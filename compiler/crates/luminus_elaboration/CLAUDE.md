@@ -162,13 +162,16 @@ nothing.
   expected, made only where the tree writes a `match` of the core.
 - **The search for tokens** (`tokens.rs`) is an item of the first stage,
   posted beside a decided hole for a hole the source leaves out asked for
-  at a type held `tracked`: of what is in scope, a variable or its fields at any
-  depth (`hypothesis.rs`, `met_in_scope`), the one token of the request's
-  head whose arguments the request fixes convert with its own is told,
-  each argument it leaves open required the same as the token's. The
-  count of the hole is the count of that token. The search reads no use,
-  and builds, opens and moves no token: two candidates, or none, are
-  counted apart.
+  at a type held `tracked`: of what is in scope, a variable or its fields
+  at any depth (`hypothesis.rs`, `met_in_scope`), the one token of the
+  request's head whose arguments the request fixes convert with its own,
+  and that no statement bound since its variable used, is told, each
+  argument it leaves open required the same as the token's. A statement's
+  value is the hole its local keeps (`Local::Value`), counted by the
+  checker. The count of the hole is the count of that token. A fact, of
+  an `external` former held `ghost`, is the same search in the fifth
+  stage, copied and never spent. The search builds, opens and moves no
+  token: two candidates, or none, are counted apart.
 - **A decided hole** (`decided.rs`) is an item of the third stage,
   posted by the question that asks for a hole the source leaves out at a
   type. Where the checker reads the type as a goal a `decided` term

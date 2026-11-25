@@ -165,6 +165,7 @@ pub(crate) fn loop_form<'w, 'b>(
             name: Some(token),
             type_: Some(own),
             key: binder.constant,
+            value: None,
         };
         inside_locals = world.locals_then(inside_locals, &[local]);
         function_binders = function_binders.with(Binder { type_, ..binder }, world);

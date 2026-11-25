@@ -264,6 +264,7 @@ pub(crate) fn lambda<'w, 'b>(
                 index: index as u32,
                 within: at.hole,
             },
+            locals: at.locals,
         };
         let written_at = filled.read(world)[index].unwrap_or(at.node);
         let stands = crate::holes::Stands::Unwritten {
@@ -896,7 +897,7 @@ fn block_written<'w, 'b>(
             }
             let taken = patterns::bound((at, acting), item, (scope, locals), world).await?;
             scope = taken.scope;
-            locals = world.locals_with(locals, taken.names.read(world));
+            locals = pattern_locals(locals, taken, world);
             bindings = bindings.extended(taken.statements.read(world).iter().copied(), world);
             let texts: Vec<Option<Name>> = taken
                 .names
@@ -994,6 +995,36 @@ fn block_written<'w, 'b>(
     Ok(written.sequence(&statements, names.read(world), result))
 }
 
+/// The names `locals`, with those a binding by a pattern binds, `taken`,
+/// after them: the first holds the hole of the value the binding takes
+/// apart, its subject, where the first statement writes one, so the
+/// search for tokens counts the binding (`tokens.rs`, `spent`).
+fn pattern_locals(locals: Locals, taken: patterns::TakenApart, world: &Elaborating<'_>) -> Locals {
+    let first = match taken.statements.read(world).first() {
+        Some(Sequenced::Take(taking)) => Some(taking.value),
+        Some(Sequenced::Open { value, .. }) => Some(*value),
+        Some(Sequenced::Bind((_, _, _, value))) => Some(*value),
+        _ => None,
+    };
+    let subject = first.and_then(|value| match world.world.growing().form(value) {
+        luminus_terms::Form::Unknown { unknown, .. } => Some(unknown),
+        _ => None,
+    });
+    let more: Vec<Local> = taken
+        .names
+        .read(world)
+        .iter()
+        .enumerate()
+        .map(|(index, &name)| Local::Value {
+            name,
+            type_: None,
+            key: false,
+            value: subject.filter(|_| index == 0),
+        })
+        .collect();
+    world.locals_then(locals, &more)
+}
+
 /// That the type of the node of `at` is `Unit`.
 #[waits]
 fn unit_required<'w, 'b>(at: At<'b>, world: &'w Elaborating<'b>) -> Result<(), Refusal> {
@@ -1059,6 +1090,7 @@ fn statement<'w, 'b>(
         name,
         type_: Some(type_cell),
         key: constant,
+        value: None,
     };
     bound_as(
         (at, acting),
@@ -1225,6 +1257,7 @@ fn write<'w, 'b>(
         type_: Some(hidden),
         name: Some(bound),
         key,
+        ..
     } = names[level]
     else {
         return Err(at.fault(
@@ -1282,6 +1315,7 @@ fn write<'w, 'b>(
         name: Some(name),
         type_: Some(type_cell),
         key,
+        value: None,
     };
     bound_as(
         (at, acting),
@@ -1365,6 +1399,17 @@ fn bound_as<'w, 'b>(
     let value_cell = made_giving(acting, stands, (scope, type_cell, gives), world).await?;
     let value = At { locals, ..at }.mention(world, value_cell)?;
     let after = checker.scope_given(scope, (type_value, mark), gives.hole());
+    let local = match local {
+        Local::Value {
+            name, type_, key, ..
+        } => Local::Value {
+            name,
+            type_,
+            key,
+            value: Some(value_cell),
+        },
+        join => join,
+    };
     Ok(((type_, mark, constant, value), local, after))
 }
 

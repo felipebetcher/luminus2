@@ -34,7 +34,7 @@ use crate::forms::roles::DefaultTerm;
 use crate::holes::{Elaborate, Give};
 use crate::hypothesis::FromHypothesis;
 use crate::table::FromTable;
-use crate::tokens::{FromTokens, TokenAsked};
+use crate::tokens::{FromFacts, FromTokens, TokenAsked};
 use crate::unify::Taught;
 
 /// A place of the source as the engine compares it: the statement, then
@@ -87,6 +87,12 @@ impl<'b> Placed<Elaborating<'b>> for Decide {
 }
 
 impl<'b> Placed<Elaborating<'b>> for TokenAsked {
+    fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
+        world.hole_place(world.requests.get(self.0).hole, descriptions)
+    }
+}
+
+impl<'b> Placed<Elaborating<'b>> for FromFacts {
     fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
         world.hole_place(world.requests.get(self.0).hole, descriptions)
     }

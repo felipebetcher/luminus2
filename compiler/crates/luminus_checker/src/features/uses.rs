@@ -403,6 +403,31 @@ impl Mentioning {
     }
 }
 
+impl World<'_> {
+    /// Each path a term used, or whose value flows out of it: its
+    /// variable's level and the fields taken of it. What the search for
+    /// tokens reads of the statements before a request, a token on such a
+    /// path being spent there (`luminus_elaboration`, `tokens.rs`).
+    /// O(the paths).
+    pub fn used_paths(&self, uses: Uses) -> Vec<(u32, Box<[u32]>)> {
+        let Some(node) = self.uses_node(uses) else {
+            return Vec::new();
+        };
+        let counted = node.counts.iter().map(|(path, _)| *path);
+        let flowing = node.flows.iter().filter_map(|flow| match &flow.what {
+            Flowing::Path(path) | Flowing::Counted(path) => Some(*path),
+            _ => None,
+        });
+        counted
+            .chain(flowing)
+            .map(|path| {
+                let node = self.path_node(path);
+                (node.level, node.fields.clone())
+            })
+            .collect()
+    }
+}
+
 impl Uses {
     /// Each variable a term used or whose value flows out of it, by its
     /// level, with where it was first written: what a part the checker

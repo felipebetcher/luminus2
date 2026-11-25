@@ -181,6 +181,7 @@ pub(crate) fn listed<'w, 'b: 'w>(
                 .perform(unwritten)
                 .perform(crate::tokens::token_asked)
                 .choose(crate::tokens::from_tokens)
+                .choose(crate::tokens::from_facts)
                 .choose(entries::default_required)
                 .choose(crate::table::from_table)
                 .choose(crate::decided::decided)
@@ -408,6 +409,7 @@ impl<'b> Elaborating<'b> {
                 name,
                 type_: None,
                 key: false,
+                value: None,
             })
             .collect();
         self.locals_then(locals, &more)
@@ -580,6 +582,7 @@ pub(crate) fn binders_holed<'w, 'b>(
             name: Some(name),
             type_: Some(type_hole),
             key: constant,
+            value: None,
         };
         locals = world.locals_then(locals, &[local]);
     }
@@ -689,6 +692,7 @@ pub(crate) fn left_out<'w, 'b>(
         statement: at.index,
         node: call,
         left,
+        locals,
     };
     let cell = made(acting, stands, (scope, TypeOfHole::Made), world).await?;
     At { locals, ..at }.mention(world, cell)

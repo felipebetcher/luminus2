@@ -86,11 +86,13 @@ pub enum Stands {
     /// What the source leaves out, found as the language finds a binder
     /// left out (`language/syntax.md`, What is left out): by unification,
     /// then by the stages after it. Its statement, the node it is left
-    /// out at, and what it is there.
+    /// out at, what it is there, and the names of the variables of its
+    /// scope.
     LeftOut {
         statement: u32,
         node: luminus_syntax::Node,
         left: Left,
+        locals: Locals,
     },
     /// What the hole it was pruned from stands for, interned in the
     /// world: a pruned hole stands for the same.
@@ -289,13 +291,16 @@ pub struct Locals(pub(crate) luminus_structures::Handle<Box<[Local]>>);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum Local {
     /// A value, by the name the source gives it, or none, the hole of its
-    /// type where the elaborator made one, over the scope before it, and
+    /// type where the elaborator made one, over the scope before it,
     /// whether it is a key, a binder written `constant`
-    /// (`language/values.md`, Constants and keys), or a write of one.
+    /// (`language/values.md`, Constants and keys), or a write of one, and
+    /// where a statement of a sequence binds it, the hole of the value that
+    /// statement writes, which the search for tokens counts (`tokens.rs`).
     Value {
         name: Option<luminus_syntax::Token>,
         type_: Option<Hole>,
         key: bool,
+        value: Option<Hole>,
     },
     /// A join point (`forms/joins.rs`): the node of the function or the
     /// `loop` whose join point it is, and the name it goes by there, a
@@ -962,6 +967,7 @@ fn alone_typed<'w, 'b>(
                     statement,
                     node,
                     left: Left::Hole,
+                    ..
                 } => place_of(statement, node),
                 Stands::TypeOf(of) => match world.made_at(*world.stands.get(of)) {
                     (Stands::Node { .. }, Some(place)) => place,
@@ -1001,6 +1007,7 @@ fn left_out_held<'w, 'b>(
         statement,
         node,
         left,
+        ..
     } = entry.stands
     else {
         return Ok(Held::Nothing);
@@ -1176,7 +1183,10 @@ impl Elaborating<'_> {
     fn made_for(&self, stands: Stands) -> Stands {
         match stands {
             Stands::Node {
-                statement, node, ..
+                statement,
+                node,
+                locals,
+                ..
             } if self.syntax.statements[statement as usize].kind(node)
                 == luminus_syntax::NodeKind::Hole =>
             {
@@ -1184,6 +1194,7 @@ impl Elaborating<'_> {
                     statement,
                     node,
                     left: Left::Hole,
+                    locals,
                 }
             }
             _ => stands,

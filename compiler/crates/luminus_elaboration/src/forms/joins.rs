@@ -1025,6 +1025,7 @@ pub(crate) fn labelled<'w, 'b>(
                 name: token,
                 type_: Some(own),
                 key: binder.constant,
+                value: None,
             }],
         );
         tokens = tokens.with(token, world);
