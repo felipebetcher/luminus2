@@ -1,38 +1,41 @@
 #!/bin/sh
-# A push of a commit that changes scratchpad/proof/ is refused where
-# scratchpad/proof/check.sh fails on it. check.sh builds the tree here, so
-# the tree must be the commit pushed: the commit is the one checked out and
-# nothing in scratchpad/proof/ is modified or untracked. A push that changes
-# nothing there is not read. `git push --no-verify` skips this.
+# A push of a commit that changes a Rocq file of scratchpad/proof/ is
+# refused where scratchpad/proof/check.sh fails on it. check.sh builds the
+# .v files of the tree here, so those must be the commit pushed: the commit
+# is the one checked out and no .v file there is modified or untracked. A
+# push that changes no .v file there, such as a claim or a note, is not
+# read. `git push --no-verify` skips this.
 #
 # Git gives each ref pushed on standard input as
 # `<local ref> <local sha> <remote ref> <remote sha>`.
 zero=0000000000000000000000000000000000000000
 dir=scratchpad/proof
+# What check.sh builds.
+built=":(glob)$dir/**/*.v"
 touches=
 while read -r local_ref local_sha remote_ref remote_sha; do
     [ "$local_sha" = "$zero" ] && continue
     if [ "$remote_sha" = "$zero" ]; then
         # A new branch: the commits no remote branch holds.
-        [ -n "$(git rev-list "$local_sha" --not --remotes -- "$dir")" ] || continue
+        [ -n "$(git rev-list "$local_sha" --not --remotes -- "$built")" ] || continue
     else
         # A remote commit not held here cannot be compared: build to be safe.
         if git cat-file -e "$remote_sha^{commit}" 2>/dev/null &&
-            git diff --quiet "$remote_sha" "$local_sha" -- "$dir"; then
+            git diff --quiet "$remote_sha" "$local_sha" -- "$built"; then
             continue
         fi
     fi
     if [ "$(git rev-parse "$local_sha^{commit}")" != "$(git rev-parse HEAD)" ]; then
-        echo "$local_ref changes $dir/, which is built in the tree here: check it out first, then push." >&2
+        echo "$local_ref changes a .v file of $dir/, which is built in the tree here: check it out first, then push." >&2
         exit 1
     fi
     touches=1
 done
 [ -n "$touches" ] || exit 0
 
-dirty=$(git status --porcelain -- "$dir")
+dirty=$(git status --porcelain -- "$built")
 if [ -n "$dirty" ]; then
-    echo "$dir/ holds changes that are not in the commit pushed, so a build of it says nothing of the commit:" >&2
+    echo "$dir/ holds .v files that are not in the commit pushed, so a build of it says nothing of the commit:" >&2
     echo "$dirty" >&2
     echo "commit them, or remove them, and push again." >&2
     exit 1
