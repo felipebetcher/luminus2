@@ -1108,7 +1108,11 @@ the language's equation (`meeting_depth`), so none is dropped.
 
 **`equate`: `a = b` told in a group.** Where the group's own layer joins
 the two already, nothing more (where it is explaining, the tell is kept
-for where it comes from). Else the equation is added to the group's
+for where it comes from). Where the view joins them and the group's own
+layer does not, the tell is kept in the group's layer all the same, and
+meets the two classes as that layer joins them: so which groups run an
+equation follows what each told, never which told first, as a group runs
+what its own layer posts. Else the equation is added to the group's
 layer, and the two classes meet: in the group, through their canonical
 members, and in each group inside it that holds more of either class
 than the group does (`holds_more`, which reads a class by what it holds,
@@ -1130,26 +1134,47 @@ waits on and tells the hole the value's head. So a class meets each value
 told it once, one taking apart or one equation for each value, never one
 for each pair, and no consequence walks a class.
 
-**The equation's run.** The language's equation of `a` and `b`, oriented
-by the order by structure, posted in the group where its own layer has
-not posted it (`posted_here`), runs as a task named under the mark 3. Its
-run writes nothing until it accepts: what it tells, makes, reads by head,
-tells of a fact, posts and decides is kept in its frame (`kept_write`),
-found through the frames of the questions it asks (`keeping`), and a
-round inside it (`RoundOf`) drops what it kept since it began when it
-goes again. Accepted, the run tells `a = b` and everything it kept at
-once. Refused, it is a conflict `Unequal` of the class of `a`, or, where
-the tell met two makers, the fault `OneHoleTwoUnknowns`. A verb that
-would open a task or a group (`Require`, `Attempt`) waits for ever inside
-it, and its group is refused as stuck. The law the language promises of
-it (`equation_law`): an equivalence, read by the two classes it joins,
-that agrees with taking apart and only rises as the view grows; an
-equation of two values of one class does not refuse. This part waits for
-the work in progress on an equation's run
-(`../proof/fixpoint/findings/fixing-layer-share-read.md`): which layer a
-run writes into, when a group runs its own copy, and one reading of the
-equation a task's frames run, under the frames of the questions it asks,
-which every reader uses.
+**The equation's run.** The language's equation of `a` and `b`, the two
+in the order by structure, runs as a task of the group whose own layer
+posts it (`posted_here`), named under the mark 3. A group runs its own
+copy where its own layer joins the two classes, whatever the layers
+around hold; two groups on one chain may each run a copy at once, and
+each copy's frame is its own. A copy reads its own view, which may hold
+more than its frame's, so it may accept where the frame's copy waits.
+
+Its run writes nothing until it accepts. What it would write is kept in
+its frame (`EquationOf`, its `kept_write`s): a tell, a hole made, a head
+read (with the head and its number of parts, which make the imitation),
+a fact told, an action posted, a decision. A question the run asks runs
+in the same task, under the frames of the questions it asks (`Back`); a
+question that assumes something of itself runs as a round in the same
+task (`RoundOf`), which notes how many writes the run had kept when it
+began and drops those since when it goes again. A write of a rule asked
+from the run is kept in the innermost equation's frame under those frames
+(`keeping`). Every reader finds the run the same way, through the frames
+of the questions it asks (`equation_run`): `alike`, the settling of
+`TwoHeads`, the premise of `one_head_parts_one`, and the search's key. So
+a run partway through a question is read as the run it is. A verb that
+would open a task or a group (`Require`, `Attempt`) waits for ever in it,
+and its group is refused as stuck; a barrier never answers it "not
+proved".
+
+Accepted, the run tells `a = b` and writes everything it kept at once,
+into the layer of its group, and nothing into a group around it or
+inside it. Refused, it is a conflict `Unequal` of the class of `a`, or,
+where the tell met two makers, the fault `OneHoleTwoUnknowns`. A run
+partway has written nothing a run not begun has not. In the Rust the
+writes live in the run's frame, a list per run, until it accepts.
+
+The law the language promises of its equation (`equation_law`): an
+equivalence, read by the two classes it joins, for members that are
+values; an equation with a hole member is that hole told the other side,
+and reads nothing of the hole. It agrees with taking apart, only rises as
+the view grows where no class holds two heads, and an equation of two
+values of one class does not refuse. The checker's conversion keeps it:
+where it requires, a hole at a head is given to `Unify` unread; where it
+tests, it reads the hole's head and waits. So an equation task is read by
+the two classes it joins, and one with a hole member by its hole.
 
 **The imitation's parts.** A read of a hole's head answers the hole's
 own imitation at its class's head, `H` over the parts `(x, H, i)`, and
@@ -1521,30 +1546,24 @@ private types in `equality.rs`, `known.rs`, `properties/mod.rs`),
 
 ## What the design leaves open
 
-1. **The equation's run** (section 8). Which layer a run writes into,
-   when a group runs its own copy, and one reading of the equation a
-   task's frames run, which every reader uses, `fault_now`'s settling
-   among them. The work in progress is
-   `../proof/fixpoint/findings/fixing-layer-share-read.md`. This part is
-   written from its landing.
-2. **Whether a rule can make the engine's refusal.** The model lets a
+1. **Whether a rule can make the engine's refusal.** The model lets a
    rule write `Ret TakenBack`, and `GivenUp` explains it as any other.
    The Rust can make `TakenBack` a token only the engine builds, which a
    rule receives and returns but cannot make. Pick the token: the type
    then says what only the explanation catches now.
-3. **The meeting's walk, in the Rust's form.** The model orders every
+2. **The meeting's walk, in the Rust's form.** The model orders every
    group of the state by the length of its chain. The Rust walks only the
    groups inside the telling group that hold more of the class, which each
    root keeps, outside-in by their depth. That is the model's walk with
    the groups that do nothing left out. Its cost per tell, the groups that
    hold more, is not measured.
-4. **What a trial's failure costs.** A copy given back tells its layer
+3. **What a trial's failure costs.** A copy given back tells its layer
    again (`given_back`), and a trial copies its frame's paused runs as
    bytes. Neither is measured on the library.
-5. **The explanation's sources in memory.** The model keeps lists; the
+4. **The explanation's sources in memory.** The model keeps lists; the
    Rust keeps, per binding and fact value, a handle to an interned set of
    sources, and a tell adds its own. Its bytes on a failing definition are
    not measured.
-6. **What the search cannot reach.** Values deeper than its programs and
+5. **What the search cannot reach.** Values deeper than its programs and
    more than three blocks. The Rust's measure (`RUST.md`, step 8) is
    where they are met.

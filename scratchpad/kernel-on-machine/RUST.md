@@ -79,9 +79,12 @@ earlier a step, the more of the later ones rest on it.
    differences between orders; the library's instructions, steps and
    peak bytes against the base, each difference named.
 
-The equation's run (`kept_write`, what it posts and where it lives) is
-built last within step 4, from the session that is changing it
-(`../proof/fixpoint/findings/fixing-layer-share-read.md`), once it lands.
+The equation's run is built last within step 4, as `engine.md` section 8
+gives it: a copy per group whose own layer joins its two classes, its
+writes kept in its frame until it accepts, and found by every reader
+through the frames of the questions it asks (`equation_run`). Measured
+by: the equation tasks of each program, and the copies of one equation
+run on one chain, equal to the extraction's.
 
 ## How it reaches the switch
 
