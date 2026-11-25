@@ -15,10 +15,21 @@
 //! once and never written again. So the order of two data is fixed once
 //! both are made, whatever is pushed after.
 //!
+//! A handle of a store that is one of many of its kind (a term or a site
+//! of a block, where each block is a store of its own) is a number of
+//! that store alone, so its kind does not say where its content is. A
+//! structure that holds one holds beside it, in an earlier field, what
+//! names the store (`NamesLocalStore`, the field marked `#[store]`): the
+//! fields after that one compare inside the store it names
+//! (`Contents::within`). They compare only where the two names were
+//! equal, so one store serves both sides, and the order stays a function
+//! of content.
+//!
 //! A hole of the engine compares by what its maker said of it, which the
 //! engine alone knows: the engine hands its comparison in `Contents`
-//! (`Contents::with_holes`), and an order a rule reads where no hole can
-//! be met is handed none.
+//! (`Contents::with_holes`). An order a rule reads where no hole can be
+//! met is handed none; a set that may hold a hole, a rule reads in order
+//! through the engine (`luminus_rules`, `in_order`).
 //!
 //! Time: the common prefix of the two data, stopping at the first
 //! difference or at the first handle they share; a set, its items sorted,
@@ -44,6 +55,14 @@ pub trait Stores {
     /// The store whose handles are of `kind`, the `TypeId` of the handle
     /// type (`Handle<T>`, `InternedSet<T>`).
     fn store(&self, kind: TypeId) -> Option<&dyn Any>;
+
+    /// The local store a world holds as a field of its own, by the
+    /// `TypeId` of the type that names it there (`contents!`, `local:`):
+    /// the block in work, the store of terms that grows.
+    fn local(&self, name: TypeId) -> Option<&dyn LocalStore> {
+        let _ = name;
+        None
+    }
 }
 
 /// A world that holds no store: what a datum made of numbers alone is
@@ -56,11 +75,29 @@ impl Stores for NoStores {
     }
 }
 
-/// What a comparison reads: the stores of a world, and, where the engine
-/// compares, its order of holes.
+/// A store whose handles are numbers of that store alone: one of many of
+/// its kind, as the terms and the sites of each block are. Its handles
+/// compare inside it, where a datum names it (`NamesLocalStore`).
+pub trait LocalStore {
+    /// Two handles of `kind` of this store, given by their words, by what
+    /// they hold.
+    fn compare(&self, kind: TypeId, first: u64, second: u64, contents: &Contents<'_>) -> Ordering;
+}
+
+/// What names the local store the fields after it in a structure are
+/// read in: the field `#[derive(ContentOrder)]` marks `#[store]`.
+pub trait NamesLocalStore {
+    /// The store, found through the stores of the world.
+    fn store<'a>(&self, contents: &Contents<'a>) -> &'a dyn LocalStore;
+}
+
+/// What a comparison reads: the stores of a world, the local store a
+/// field before named, and, where the engine compares, its order of
+/// holes.
 #[derive(Clone, Copy)]
 pub struct Contents<'a> {
     stores: &'a dyn Stores,
+    local: Option<&'a dyn LocalStore>,
     holes: Option<&'a dyn Fn(u32, u32) -> Ordering>,
 }
 
@@ -70,6 +107,7 @@ impl<'a> Contents<'a> {
     pub fn of(stores: &'a dyn Stores) -> Contents<'a> {
         Contents {
             stores,
+            local: None,
             holes: None,
         }
     }
@@ -83,6 +121,7 @@ impl<'a> Contents<'a> {
     ) -> Contents<'a> {
         Contents {
             stores,
+            local: None,
             holes: Some(holes),
         }
     }
@@ -101,15 +140,59 @@ impl<'a> Contents<'a> {
         holes(first, second)
     }
 
-    /// The store a world names for handles of `kind`: where an order by
-    /// structure written beside a store of its own (a term's, a site's)
-    /// reads its content.
+    /// The store a world names for handles of `kind`: where a datum that
+    /// names a local store (`NamesLocalStore`) finds it.
     #[must_use]
-    pub fn store(&self, kind: TypeId) -> Option<&dyn Any> {
+    pub fn store(&self, kind: TypeId) -> Option<&'a dyn Any> {
         self.stores.store(kind)
     }
 
-    fn content<T: 'static>(&self, handle: Handle<T>) -> &T {
+    /// The local store the world names by `N` (`Stores::local`).
+    ///
+    /// # Panics
+    ///
+    /// Where the world names none: add it to its `contents!`, `local:`.
+    #[must_use]
+    pub fn local<N: 'static>(&self) -> &'a dyn LocalStore {
+        self.stores.local(TypeId::of::<N>()).unwrap_or_else(|| {
+            panic!(
+                "the world names no local store `{}`: add it to its `contents!`, `local:`",
+                std::any::type_name::<N>()
+            )
+        })
+    }
+
+    /// These contents, with `store` the local store the fields after its
+    /// name compare in.
+    #[must_use]
+    pub fn within(self, store: &'a dyn LocalStore) -> Contents<'a> {
+        Contents {
+            local: Some(store),
+            ..self
+        }
+    }
+
+    /// Two handles of `kind` of the local store in force, by their words.
+    ///
+    /// # Panics
+    ///
+    /// Where no field before named one: a structure holds such a handle
+    /// with no `#[store]` field before it.
+    #[must_use]
+    pub fn in_local_store(&self, kind: TypeId, first: u64, second: u64) -> Ordering {
+        let store = self.local.expect(
+            "a handle of a local store compared where no field before it named the store: mark that field `#[store]`",
+        );
+        store.compare(kind, first, second, self)
+    }
+
+    /// What `handle` points to, in the store the world names for it.
+    ///
+    /// # Panics
+    ///
+    /// Where the world names no store of `T`, or one that is no arena.
+    #[must_use]
+    pub fn get<T: 'static>(&self, handle: Handle<T>) -> &'a T {
         let store = self
             .stores
             .store(TypeId::of::<Handle<T>>())
@@ -154,10 +237,13 @@ impl<T: 'static> Store for InternedSets<T> {
 
 /// The stores of a world, one line for each: `contents!(World<'_>:
 /// values, terms.nodes)` reads each named field of the world, or a field
-/// of a field, as a store.
+/// of a field, as a store. After `; local:`, each `Name = field` is a
+/// local store the world holds, found by the type that names it
+/// (`Contents::local::<Name>()`): `contents!(World<'_>: values; local:
+/// InWork = block, Grown = store.written)`.
 #[macro_export]
 macro_rules! contents {
-    ($world:ty : $($($field:ident).+),* $(,)?) => {
+    ($world:ty : $($($field:ident).+),* $(,)? $(; local: $($name:ty = $($local:ident).+),* $(,)?)?) => {
         impl $crate::Stores for $world {
             fn store(&self, kind: ::std::any::TypeId) -> ::std::option::Option<&dyn ::std::any::Any> {
                 $(
@@ -167,6 +253,19 @@ macro_rules! contents {
                 )*
                 ::std::option::Option::None
             }
+            $(
+                fn local(
+                    &self,
+                    name: ::std::any::TypeId,
+                ) -> ::std::option::Option<&dyn $crate::LocalStore> {
+                    $(
+                        if name == ::std::any::TypeId::of::<$name>() {
+                            return ::std::option::Option::Some(&self.$($local).+);
+                        }
+                    )*
+                    ::std::option::Option::None
+                }
+            )?
         }
     };
 }
@@ -177,8 +276,8 @@ impl<T: ContentOrder + 'static> ContentOrder for Handle<T> {
             return Ordering::Equal;
         }
         contents
-            .content(*self)
-            .content_cmp(contents.content(*other), contents)
+            .get(*self)
+            .content_cmp(contents.get(*other), contents)
     }
 }
 

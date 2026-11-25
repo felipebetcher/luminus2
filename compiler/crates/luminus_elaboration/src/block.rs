@@ -3,56 +3,54 @@
 //! the block's try.
 //!
 //! - Each member is an action the try posts (`ElaborateMember`), its
-//!   signature then its body, all at once: a reader waits on the fact it
-//!   reads, so no order of the members is kept, and a signature may
-//!   unfold the body of a member before it. The signature's attempt makes
-//!   the hole of the member's type and asks `Declare` of it; the body's
-//!   makes the hole of its body, of that type, and asks `Define`. Each
-//!   hole stands for the member's statement. A hole is made inside the
-//!   attempt that decides it: an attempt that tells a hole made outside it
-//!   waits for the store around to bind it, and never settles.
+//!   signature then its body, all at once and each in the block's own
+//!   work, not in an attempt: a reader waits on the fact it reads, so no
+//!   order of the members is kept, and a signature may unfold the body of
+//!   a member before it. The signature makes the hole of the member's type
+//!   and asks `Declare` of it; the body makes the hole of its body, of
+//!   that type, and asks `Define`. Each hole stands for the member's
+//!   statement.
 //! - Members read each other through facts of the block
-//!   (`luminus_checker`, `member_facts.rs`): once a member's signature
-//!   attempt has ended, its task tells `Signature(member)` its declared
-//!   type, every hole read through, or that it failed; once its body
-//!   attempt has ended, `Body(member)` its definition, or its declared
-//!   type alone where the body failed; then `Verdict(member)`, that it
-//!   stands or its refusal, which the try reads. A term with its holes
-//!   read through is written again into the store that grows
-//!   (`GrowingTerms::written_through`), once each hole it reaches is
-//!   bound, by the attempt that made the holes before it ends: a hole is
-//!   decided in the attempt that makes it, so one nothing decides is a
-//!   group the engine refuses as stuck there, and no hole is read after
-//!   its attempt.
-//! - A member whose attempt fails is run again with its steps taken in
-//!   the order of the source (`attempt_in(Order::Source, ..)`): the
-//!   verdict is the same in every order, and that run is refused with the
-//!   fault it meets first, the member's (`language/errors.md`, What a run
-//!   reports; `faults.rs`). A member that fails keeps its declared type,
-//!   and nothing reads its body.
-//! - Then which members are actions, found from what every member's
-//!   attempts told, read whole, and stated (`actions_found`).
-//! - Then what the block asks of the members that stood (`BlockEnds`), in
-//!   an action of its own (`EndBlock`), so a conflict there is a refusal
-//!   too, with the questions asked again of a member whose attempt read
-//!   as none a member found an action; and its levels, read whole by the
-//!   try. A fault of the ends that
-//!   names a member is the one error of its statement, and the ends are
-//!   asked again over the members of the other statements; one that names
-//!   none, or a refusal of the levels, is each member's that stood.
+//!   (`luminus_checker`, `member_facts.rs`): once a member's signature is
+//!   read, its work tells `Signature(member)` its declared type, every
+//!   hole read through; once its body is, `Body(member)` its definition. A
+//!   term with its holes read through is written again into the store that
+//!   grows (`GrowingTerms::written_through`) once the block's work is
+//!   stable, each hole at the value it settles at: one nothing decides
+//!   leaves the work stuck there, which the engine refuses at the hole.
+//! - A member that goes wrong refuses its action, a conflict of the
+//!   block's work. The block is then refused, and the engine explains it
+//!   past every such conflict, so each member that goes wrong on its own
+//!   leaves a root, and the world says each (`Runs::fault`, `faults.rs`).
+//!   A member whose work reads what another got wrong waits on it for
+//!   ever and reports nothing of its own: the other's error stands for
+//!   both. A cycle is one block (`language/theory.md`, Blocks), so its
+//!   members are never set apart to report alone
+//!   (`scratchpad/kernel-on-machine/engine.md`, section 10, What reports
+//!   on its own).
+//! - Then which members are actions, found from what every member's work
+//!   told, read whole, and stated (`actions_found`).
+//! - Then what the block asks of its members at its end (`BlockEnds`),
+//!   asked by the try in rounds: a refusal there that names a member is
+//!   the one error of its statement, and the ends are asked again over the
+//!   members of the other statements; one that names none is each
+//!   member's. Then its levels, read whole: a refusal of them is each
+//!   member's that has none.
 //!
-//! The answer says, for each member, that it stands or its refusal.
+//! The answer says, for each member, that it stands or the refusal its
+//! ends or its levels gave; a member whose own work goes wrong refuses the
+//! block instead.
 //!
-//! Time: two holes and two attempts for each member, and twice the steps
-//! of a member that fails; a term read through once for each fact.
+//! Time: two holes for each member; each round of the ends asks them over
+//! the members left, at most one round for each statement.
 
 use luminus_checker::{
     ActionTold, BlockEnds, DeclarationPart, ElaborateBlock, Elaborated, FoundKind, KindAt,
     MemberFact, MemberPart, SolutionNode, Solved, Source, Wrong, levels_settled, value_at,
 };
 use luminus_rules::{
-    Acting, Action, Array, Datum, Fact, Hole, Order, Refusal, Single, ask, attempt, attempt_in,
-    final_value, indices, lead, owned, post, require, settled_value, waits,
+    Acting, Action, Array, Datum, Fact, Hole, PlacedNowhere, Refusal, Single, ask, attempt,
+    final_value, head, indices, owned, post, require, settled_value, waits,
 };
 use luminus_structures::{Dictionary, Handle};
 use luminus_terms::{Class, Declaration, Member, Polarities, SourcePlace, Term};
@@ -65,9 +63,9 @@ use crate::frame::{Laid, Laying};
 use crate::holes::{Reading, Stands, TypeOfHole, made};
 use crate::marks::{Marking, marking};
 
-/// The question of the block in work, its try taking its steps in `order`.
-pub fn block_question(order: Order) -> ElaborateBlock {
-    ElaborateBlock(order)
+/// The question of the block in work.
+pub fn block_question() -> ElaborateBlock {
+    ElaborateBlock
 }
 
 #[waits]
@@ -80,32 +78,22 @@ pub(crate) fn elaborate_block<'w, 'b>(
     let count = world.syntax.frame.members.len();
     for index in indices(0..count) {
         post(ElaborateMember {
-            block: question,
             member: Member::of_index(index),
         })
         .await;
     }
-    let mut said = Array::new();
-    let mut stood = Array::new();
-    for index in indices(0..count) {
-        let member = Member::of_index(index);
-        let Single(verdict) = final_value(owned(question, Verdict(member))).await;
-        let refused = *world.verdicts.get(verdict);
-        if refused.is_none() {
-            stood = stood.with(member, checker);
-        }
-        said = said.with(refused, checker);
-    }
-    // Which members are actions, found once every member's attempts have
-    // ended, and stated for what reads them after.
+    let members = Array::of((0..count).map(Member::of_index), checker);
+    let mut said = Array::of(std::iter::repeat_n(None, count), checker);
+    // Which members are actions, found once every member's work has told
+    // what it found, and stated for what reads them after.
     let (actions, again) = actions_found((count, acting), world).await;
     checker.state_actions(actions.read(checker)).await;
-    // What the block asks of the members that stood, in an action of its
-    // own (`EndBlock`). A fault there that names a member is the one error
-    // of its statement, and the ends are asked again over the members of
-    // the other statements; one that names none is each member's.
+    // What the block asks of its members at its end. A refusal there that
+    // names a member is the one error of its statement, and the ends are
+    // asked again over the members of the other statements; one that
+    // names none is each member's.
     let statement_of = |member: Member| world.syntax.frame.members[member.index()].statement;
-    let mut round = 0;
+    let mut stood = members;
     loop {
         let ends = {
             let asked_again: Vec<Member> = again
@@ -116,9 +104,7 @@ pub(crate) fn elaborate_block<'w, 'b>(
                 .collect();
             checker.block_ends(stood.read(checker), &asked_again)
         };
-        post(EndBlock(world.ends.intern((question, ends, round)))).await;
-        let Single(ended) = final_value(owned(question, Ended(round))).await;
-        let Some(refusal) = *world.verdicts.get(ended) else {
+        let Err(refusal) = ask(ends).await else {
             break;
         };
         let named = checker
@@ -137,9 +123,8 @@ pub(crate) fn elaborate_block<'w, 'b>(
             .filter(|other| !refused(other))
             .collect();
         stood = Array::of(left, checker);
-        round += 1;
     }
-    kinds_found(question, stood, world).await;
+    kinds_found(question, members, world).await;
     // The levels of the block, read whole: where they do not settle, the
     // refusal is each member's that stood.
     let levels = match levels_settled(acting, checker).await {
@@ -159,11 +144,11 @@ pub(crate) fn elaborate_block<'w, 'b>(
 /// Which of the block's `count` members are actions, at what rank, and
 /// which members' questions are asked again where they are stated.
 ///
-/// A member's attempt reads each member of the block as no action, since
+/// A member's work reads each member of the block as no action, since
 /// what is one depends on the bodies of the whole cycle, and tells what it
 /// found (`luminus_checker`, `actions.rs`): a reason of its own, each
 /// member it mentions where it runs, and each member it read as none. The
-/// try reads that whole once every attempt has ended. The actions are the
+/// try reads that whole once nothing in the block's work can move. The actions are the
 /// members a reason of their own reaches backwards along the mentions,
 /// the least set the rules allow, and one breadth-first walk from the
 /// members with a reason of their own finds them all, each at the rank
@@ -224,19 +209,18 @@ fn actions_found<'w, 'b>(
     (Array::of(actions, checker), Array::of(again, checker))
 }
 
-/// Each kind nobody wrote in a member that stood, a site of the block
-/// (`KindAt`), asked once the members are told, and told as `KindFound`,
-/// which freezing writes. It runs before the levels are read whole, which
-/// the classes it reads may tell.
+/// Each kind nobody wrote in a member, a site of the block (`KindAt`),
+/// asked once the members are told, and told as `KindFound`, which
+/// freezing writes. It runs before the levels are read whole, which the
+/// classes it reads may tell.
 #[waits]
 fn kinds_found<'w, 'b>(
     question: ElaborateBlock,
-    stood: Array<Member>,
+    members: Array<Member>,
     world: &'w Elaborating<'b>,
 ) -> () {
     let checker = &world.world;
     let written = checker.growing();
-    let members = stood;
     for index in indices(0..members.len()) {
         let member = members.read(checker)[index];
         let Single(told) = final_value(owned(
@@ -247,9 +231,7 @@ fn kinds_found<'w, 'b>(
             },
         ))
         .await;
-        let Some(declaration) = checker.told_declaration(told) else {
-            continue;
-        };
+        let declaration = checker.told_declaration(told);
         let body = match declaration {
             luminus_terms::Declaration::Definition { body, .. } => Some(body),
             _ => None,
@@ -258,14 +240,17 @@ fn kinds_found<'w, 'b>(
             std::iter::once(declaration.type_())
                 .chain(body)
                 .flat_map(|term| written.unknowns(term))
-                .filter(|cell| !cell.is_hole()),
+                .filter_map(Hole::named),
             checker,
         );
         for at in indices(0..sites.len()) {
             let site = sites.read(checker)[at];
-            if let (Ok(found), Some((_, _, place))) =
-                (ask(KindAt(site)).await, checker.kind_sites.get(&site))
-            {
+            let (made, _) = checker
+                .kind_sites
+                .get(&site)
+                .expect("a kind site is kept where it is made");
+            let place = checker.kind_sites_made.get(made).place;
+            if let Ok(found) = ask(KindAt(site)).await {
                 luminus_rules::tells::<KindFound>()
                     .tell(question, KindFound::at(place), Single(found))
                     .await;
@@ -320,67 +305,15 @@ fn refused_where(
     Array::of(now, checker)
 }
 
-/// What the block asks of the members that stood at its end (`BlockEnds`),
-/// in a round of its try, interned in the world: an action, so the ends
-/// are asked in an attempt of their own, run again in the order of the
-/// source where it fails, and a conflict there is a refusal, as a member's
-/// is (`faults.rs`). It tells `Ended` of its round.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
-pub struct EndBlock(pub(crate) Handle<(ElaborateBlock, BlockEnds, u32)>);
-
-impl Action for EndBlock {}
-
-#[waits]
-pub(crate) fn end_block<'w, 'b>(
-    action: EndBlock,
-    acting: Acting,
-    world: &'w Elaborating<'b>,
-) -> Result<(), Refusal> {
-    let (block, ends, round) = *world.ends.get(action.0);
-    let refused = match attempt(acting, ends_stand(ends, world)).await {
-        Ok(()) => None,
-        Err(_) => attempt_in(acting, Order::Source, ends_stand(ends, world))
-            .await
-            .err(),
-    };
-    luminus_rules::tells::<Ended>()
-        .tell(block, Ended(round), Single(world.verdicts.intern(refused)))
-        .await;
-    Ok(())
-}
-
-/// That the ends `ends` stand.
-#[waits]
-fn ends_stand<'w, 'b>(ends: BlockEnds, _: &'w Elaborating<'b>) -> Result<(), Refusal> {
-    ask(ends).await
-}
-
-/// What the ends of a round said: none where they stand, or the refusal.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
-pub struct Ended(pub u32);
-
-/// Told once.
-impl Fact for Ended {
-    type Holds = Single<Handle<Option<Refusal>>>;
-}
-
-/// Whether a member stands, or its refusal: told by its task once its
-/// body's attempt has ended, and read by the try.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
-pub struct Verdict(pub Member);
-
-/// Told once.
-impl Fact for Verdict {
-    type Holds = Single<Handle<Option<Refusal>>>;
-}
-
 /// The work of a member in the try of its block: its signature, then its
-/// body where its signature stood, each fact told once its attempt has
-/// ended, then its verdict. An action, posted by the block's question:
-/// it opens attempts and makes holes.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+/// body where it has one, each fact told once its part is read. An action,
+/// posted by the block's question: it makes holes. It runs in the block's
+/// own work, so a refusal of it is a conflict the block's explanation goes
+/// on past, and the member's error is a root of it (`faults.rs`). It is
+/// about no node: what goes wrong in it stands at the node of the
+/// innermost `Elaborate` it was met under, or where its rule placed it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct ElaborateMember {
-    pub block: ElaborateBlock,
     pub member: Member,
 }
 
@@ -392,101 +325,74 @@ pub(crate) fn elaborate_member<'w, 'b>(
     acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
-    let ElaborateMember { block, member } = action;
+    let ElaborateMember { member } = action;
     let checker = &world.world;
     let laid = world.syntax.frame.members[member.index()];
-    // Where nothing writes its type, the signature's attempt reads its
-    // body too, and its type is that body's type.
-    let signature = stands((member, acting), Run::Signature, world).await?;
-    let told = match signature {
-        Ok(read) => Some((read.declared(), Source::Written)),
-        Err(_) => None,
-    };
+    // Where nothing writes its type, the signature reads its body too, and
+    // its type is that body's type.
+    let signature = read_member((member, acting), Run::Signature, world).await?;
     checker
         .tell_member(
             MemberFact {
                 member,
                 part: DeclarationPart::Signature,
             },
-            told,
+            (signature.declared(), Source::Written),
         )
         .await;
-    let (told, refused) = match (signature, laid.kind) {
+    let declaration = match (signature, laid.kind) {
         // Its body was read with its type, which it gave.
         (
-            Ok(MemberRead::Inferred {
+            MemberRead::Inferred {
                 type_: signature,
                 body: written,
-            }),
+            },
             Laying::Definition,
         ) => {
             let run = Run::Defined { signature, written };
-            match stands((member, acting), run, world).await? {
-                Ok(_) => (
-                    Some(Declaration::Definition {
-                        type_: signature,
-                        body: written,
-                    }),
-                    None,
-                ),
-                Err(refused) => (
-                    Some(Declaration::Declared { type_: signature }),
-                    Some(refused),
-                ),
+            read_member((member, acting), run, world).await?;
+            Declaration::Definition {
+                type_: signature,
+                body: written,
             }
         }
         (
-            Ok(MemberRead::Signature {
+            MemberRead::Signature {
                 hole, type_: term, ..
-            }),
+            },
             Laying::Definition,
         ) => {
             let run = Run::Body {
                 type_: hole,
                 signature: term,
             };
-            match stands((member, acting), run, world).await? {
-                Ok(read) => (
-                    Some(Declaration::Definition {
-                        type_: term,
-                        body: read.term(),
-                    }),
-                    None,
-                ),
-                Err(refused) => (Some(Declaration::Declared { type_: term }), Some(refused)),
+            let read = read_member((member, acting), run, world).await?;
+            Declaration::Definition {
+                type_: term,
+                body: read.term(),
             }
         }
-        (Ok(read), _) => (Some(read.declared()), None),
-        (Err(refused), _) => (None, Some(refused)),
+        (read, _) => read.declared(),
     };
-    let told = told.map(|declaration| (declaration, Source::Written));
     checker
         .tell_member(
             MemberFact {
                 member,
                 part: DeclarationPart::Body,
             },
-            told,
-        )
-        .await;
-    luminus_rules::tells::<Verdict>()
-        .tell(
-            block,
-            Verdict(member),
-            Single(world.verdicts.intern(refused)),
+            (declaration, Source::Written),
         )
         .await;
     Ok(())
 }
 
 /// `term`, a term of the store that grows under `depth` binders, written
-/// again there as a member's attempt freezes it: each hole it reaches at
-/// the solution it is settled at (`settled_value`), the least by what it
-/// holds of those its equations take as one, so the same in every order,
-/// once nothing in the attempt that made it can move; and the holes that
-/// mentions, each once. A hole settled at no value is undecided: its lead
-/// never comes, and the engine refuses the attempt as stuck there, at the
-/// hole.
+/// again there as a member's work freezes it: each hole it reaches at the
+/// solution it is settled at (`settled_value`), the least by what it holds
+/// of those its equations take as one, so the same in every order, once
+/// nothing in the block's work can move; and the holes that mentions, each
+/// once. A hole settled at no value is undecided: its head never comes,
+/// and the engine refuses the block's work as stuck there, at the hole.
 ///
 /// Time: O(the nodes that mention a hole, and the solutions read) to find
 /// the holes; then the walk (`GrowingTerms::written_through`).
@@ -504,11 +410,12 @@ fn settled_through<'w, 'b>(
     while next < pending.len() {
         let cell = pending.read(checker)[next];
         next += 1;
-        // A kind's site is no hole: it stays, read where the block is
-        // whole (`kinds_found`).
-        let Some(hole) = cell.hole() else {
+        // A kind's site is a name, no hole: it stays, read where the block
+        // is whole (`kinds_found`).
+        if cell.named().is_some() {
             continue;
-        };
+        }
+        let hole = cell;
         if told.get(&cell, checker).is_some() {
             continue;
         }
@@ -521,8 +428,10 @@ fn settled_through<'w, 'b>(
                 Some(decided) => luminus_rules::bound::<Solved>(decided).await,
                 None => match settled_value::<Solved>(acting, at).await {
                     Some(solved) => solved,
+                    // Undecided: the class holds no value, so its head never
+                    // comes, and the block's work is stuck here, at the hole.
                     None => {
-                        lead::<luminus_checker::Lead>(at).await;
+                        let _: Solved = head(at).await;
                         return Err(checker.member_fault(member, Wrong::Malformed));
                     }
                 },
@@ -551,31 +460,27 @@ fn settled_through<'w, 'b>(
             },
             &mut |cell| match solution(cell) {
                 Some(SolutionNode::Kind(kind)) => Some(luminus_terms::Kinded::Is(kind)),
-                _ if !cell.is_hole() => Some(luminus_terms::Kinded::Waits(cell)),
+                _ if cell.named().is_some() => Some(luminus_terms::Kinded::Waits(cell)),
                 _ => None,
             },
         )
         .map_err(|_| checker.member_fault(member, Wrong::Malformed))
 }
 
-/// Whether the run `run` of `member` stands, asked in an attempt of its
-/// own that makes the member's hole: what it read (`run_of`), or its
-/// refusal as a run in the order of the source meets it.
+/// What the run `run` of `member` read (`run_of`), in the block's own
+/// work.
 #[waits]
-fn stands<'w, 'b>(
+fn read_member<'w, 'b>(
     (member, acting): (Member, Acting),
     run: Run,
     world: &'w Elaborating<'b>,
-) -> Result<Result<MemberRead, Refusal>, Refusal> {
-    let read = match attempt(acting, run_of((member, acting), run, world)).await {
-        Ok(read) => Ok(read),
-        Err(_) => attempt_in(acting, Order::Source, run_of((member, acting), run, world)).await,
-    };
-    Ok(read.map(|read| *world.members_read.get(read)))
+) -> Result<MemberRead, Refusal> {
+    let read = run_of((member, acting), run, world).await?;
+    Ok(*world.members_read.get(read))
 }
 
-/// What a member's attempt read, every hole it made read through before
-/// it ends (`run_of`).
+/// What a member's work read, every hole it made read through
+/// (`run_of`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum MemberRead {
     /// A type written: the hole of its node, its term, and what the
@@ -600,7 +505,7 @@ impl MemberRead {
         }
     }
 
-    /// What a signature's attempt read declares, with no body.
+    /// What a signature's work read declares, with no body.
     fn declared(self) -> Declaration {
         match self {
             MemberRead::Signature {
@@ -613,7 +518,7 @@ impl MemberRead {
     }
 }
 
-/// What an attempt of a member runs.
+/// What a member's work runs.
 #[derive(Clone, Copy, Debug)]
 enum Run {
     /// Its signature; where nothing writes its type, its body read with
@@ -621,13 +526,13 @@ enum Run {
     Signature,
     /// Its body, of the type hole `type_`, against its signature as told.
     Body { type_: Hole, signature: Term },
-    /// Its definition, of the body its signature's attempt read,
+    /// Its definition, of the body its signature's work read,
     /// `written`, against its signature as told.
     Defined { signature: Term, written: Term },
 }
 
 /// What a member's statement declares besides its type, read from the
-/// syntax in its signature's attempt, where what does not fit is its
+/// syntax in its signature's work, where what does not fit is its
 /// fault: the kind the frame lays, with what the attributes give
 /// (`attributes.rs`) and, of an `external`, the mark before its type and
 /// where `...` stands.
@@ -919,10 +824,9 @@ fn value_node(statement: Statement<'_>) -> Option<Node> {
 /// (`scratchpad/kernel-on-machine/design.md`, What a definition asks).
 /// A body is defined against its signature as told, and a body read with
 /// its signature as read through: terms with no hole, as every other
-/// reader reads them. A hole is decided in the attempt that makes it: the
-/// attempt reads its terms through before it ends, so a hole nothing
-/// decides is a group the engine refuses as stuck there, and no hole is
-/// read after its attempt.
+/// reader reads them. Its terms are read through once the block's work
+/// can move no more (`settled_through`), so a hole nothing decides leaves
+/// the work stuck there, which the engine refuses at the hole.
 #[waits]
 fn run_of<'w, 'b>(
     (member, acting): (Member, Acting),
@@ -1092,7 +996,7 @@ fn same_as<'w, 'b>(
     Ok(())
 }
 
-/// The type hole of `hole`, a hole `member`'s attempt made with one.
+/// The type hole of `hole`, a hole `member`'s work made with one.
 #[waits]
 fn type_of<'w, 'b>(
     member: Member,

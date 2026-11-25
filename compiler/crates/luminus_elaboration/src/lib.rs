@@ -22,10 +22,9 @@
 //!   fills holes, prunes, and waits.
 //! - **A block** is the question `ElaborateBlock` (`block.rs`), which
 //!   posts an action for each member, `ElaborateMember`: a type hole and a
-//!   body hole, declared then defined, each in an attempt of its own, all
-//!   members at once; a member that fails is run again in the order of the
-//!   source, which is refused with its fault, read off its work
-//!   (`faults.rs`).
+//!   body hole, declared then defined, all members at once in the block's
+//!   own work; a member that goes wrong refuses the block, and each error
+//!   of its explanation is said from the conflict it met (`faults.rs`).
 
 #![feature(coroutines, coroutine_clone)]
 
@@ -79,8 +78,6 @@ pub struct Elaborating<'b> {
     /// (`Reading::End`, `forms/joins.rs`).
     loopings: Interned<holes::Looping>,
     written: Interned<Box<[luminus_syntax::Token]>>,
-    /// What the members' verdicts hold (`block.rs`).
-    verdicts: Interned<Option<luminus_rules::Refusal>>,
     /// The names of the variables of the scopes of holes (`forms`).
     locals: Interned<Box<[holes::Local]>>,
     /// What each prune keeps (`rename.rs`).
@@ -95,14 +92,8 @@ pub struct Elaborating<'b> {
         luminus_terms::SourcePlace,
         luminus_terms::Member,
     )>,
-    /// What each member's attempt read (`block.rs`).
+    /// What each member's work read (`block.rs`).
     members_read: Interned<block::MemberRead>,
-    /// What each round of a block's ends asks (`block.rs`).
-    ends: Interned<(
-        luminus_checker::ElaborateBlock,
-        luminus_checker::BlockEnds,
-        u32,
-    )>,
     /// What each default carries: the scope of its call, the callee's
     /// binders and the arguments up to its hole (`forms/entries.rs`).
     defaults: Interned<(
@@ -156,7 +147,6 @@ impl<'b> Elaborating<'b> {
             patterned: Interned::new(),
             loopings: Interned::new(),
             written: Interned::new(),
-            verdicts: Interned::new(),
             locals: Interned::new(),
             prunings: Interned::new(),
             renamings: rename::Renamings::default(),
@@ -167,7 +157,6 @@ impl<'b> Elaborating<'b> {
             givings: Interned::new(),
             kinds: Interned::new(),
             members_read: Interned::new(),
-            ends: Interned::new(),
         }
     }
 
@@ -262,14 +251,11 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
         .feature::<Conversion, _>(|conversion| conversion.perform(unify::unify))
         .feature::<Blocks, _>(|blocks| blocks.block(block::elaborate_block));
     elaborating
-        .fact::<block::Verdict>()
-        .fact::<block::Ended>()
         .fact::<block::KindFound>()
         .equation::<Solved, _, _>(unify::equate)
         .choose(unify::taught)
         .perform(holes::give)
         .perform(block::elaborate_member)
-        .perform(block::end_block)
 }
 
 #[cfg(test)]

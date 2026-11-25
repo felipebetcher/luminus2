@@ -6,22 +6,27 @@
 //! engine's verbs.
 //!
 //! A rule reads only by threshold (`ask`, `at_least`, `final_value`,
-//! `head`, `bound`, `description`), tells (`tell`, `decide`, `post`,
+//! `head`, `bound`, `description`), reads content in order
+//! (`in_order`), tells (`tell`, `decide`, `post`,
 //! `Tells::tell`, `hole`), and reads at a barrier only with what acts
 //! (`settled_value`, `whole_value`). No read says what is missing now.
 //!
 //! Time: O(1) for each verb, with the work the engine does for it.
 
+use std::any::TypeId;
+use std::hash::Hash;
 use std::marker::PhantomData;
 use std::ops::{Coroutine, CoroutineState};
 use std::pin::Pin;
 
+use luminus_structures::{Array, ContentOrder, Contents, InternedSet, InternedSets, Kept};
+
 use crate::datum::{
-    Answer, Datum, DecidedHole, Erased, Hole, Made, Refusal, datum_of, made, word_of,
+    Answer, Datum, DecidedHole, Erased, Hole, Made, Refusal, ValueId, datum_of, made, word_of,
 };
 use crate::declared::{Action, Description, Fact, Question, ReadAsTold, ReadWhole};
 use crate::runs::{Frame, Mark, Pushed, Run, Start, Waitable, begin, taken};
-use crate::verbs::{Acting, Owned, Reply, Verb, posed_of};
+use crate::verbs::{Acting, InOrder, Owned, Reply, Verb, posed_of};
 
 /// `operand` awaited in the frame coroutine of a bracket, as `#[waits]`
 /// writes an `.await` (`luminus_rule`, `waits.rs`).
@@ -266,6 +271,61 @@ pub fn description<D: Datum>(hole: Hole) -> Handed<D> {
     once(Verb::Description(hole), erased::<D>)
 }
 
+/// The items of `set`, a set of the world, in the order by structure: a
+/// hole among what they hold compared by what its maker said, which the
+/// engine alone reads, so the engine sorts them. The one way a rule reads
+/// in order what may hold a hole; where nothing can, `items_by` with the
+/// world's own contents (`Contents::of`) needs no verb. It reads content
+/// alone, so it waits on nothing and needs nothing that acts. O(n log n)
+/// comparisons.
+pub fn in_order<T: ContentOrder + Copy + Eq + Hash + 'static>(
+    set: InternedSet<T>,
+) -> Handed<Array<T>> {
+    once(
+        Verb::InOrder(InOrder {
+            kind: TypeId::of::<InternedSet<T>>(),
+            set: word_of(set),
+            put: put_in_order::<T>,
+        }),
+        ordered::<T>,
+    )
+}
+
+/// The items of the set `set` names, sorted by `contents`, kept as an
+/// array in `kept`: what the engine runs for `in_order`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the crossing of an array from the engine"
+)]
+fn put_in_order<T: ContentOrder + Copy + Eq + Hash + 'static>(
+    kept: &Kept,
+    set: ValueId,
+    contents: &Contents<'_>,
+) -> u64 {
+    let sets = contents
+        .store(TypeId::of::<InternedSet<T>>())
+        .and_then(|store| store.downcast_ref::<InternedSets<T>>())
+        .unwrap_or_else(|| {
+            panic!(
+                "the world names no sets of `{}`: add them to its `contents!`",
+                std::any::type_name::<T>()
+            )
+        });
+    let items = sets.items_by(datum_of(set), |one, other| one.content_cmp(other, contents));
+    Array::of(items.into_iter().copied(), kept).word()
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the crossing of an array from the engine"
+)]
+fn ordered<T: Copy + 'static>(reply: Reply) -> Array<T> {
+    match reply {
+        Reply::Ordered(word) => Array::from_word(word),
+        other => unreachable!("a set is read in order: {other:?}"),
+    }
+}
+
 /// The hole's imitation read through, at a barrier: what a term is written
 /// with once its holes are decided, the same in every order; or none,
 /// where nothing gives it one, "not proved" to a decider. It reads an
@@ -285,13 +345,14 @@ pub fn settled_value<S: Datum>(acting: Acting, hole: Hole) -> Handed<Option<S>> 
 }
 
 /// The hole `description` names: two makers in one block that say the
-/// same make one hole. Its type says whether its rule alone decides it.
+/// same make one hole. Its type says how it is made: a hole any rule may
+/// tell, one its rule alone decides, or a name no rule tells.
 pub fn hole<W: ?Sized, D: Description<W>>(acting: Acting, description: D) -> Handed<D::Made> {
     once(
         Verb::MakeHole {
             acting,
             description: Erased::of(description),
-            decides: <D::Made as Made>::DECIDES,
+            making: <D::Made as Made>::MAKING,
         },
         |reply| match reply {
             Reply::Made(hole) => made::<D::Made>(hole),

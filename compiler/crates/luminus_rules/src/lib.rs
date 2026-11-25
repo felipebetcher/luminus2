@@ -21,7 +21,7 @@
 
 extern crate self as luminus_rules;
 
-pub use luminus_rule::{ContentOrder, Datum, Identity, waits};
+pub use luminus_rule::{ContentOrder, Datum, Identity, PlacedNowhere, waits};
 
 mod datum;
 mod declared;
@@ -34,8 +34,8 @@ mod runs;
 mod verbs;
 
 pub use datum::{
-    Datum, DecidedHole, Descriptions, Erased, Hole, Made, Place, Refusal, Stage, TakenBack, Word,
-    refusal, refused,
+    Datum, DecidedHole, Descriptions, Erased, Hole, Made, Name, Place, Refusal, Stage, TakenBack,
+    Word, refusal, refused,
 };
 pub use declared::{
     Action, Choice, Description, Fact, FactLaw, Feature, Kind, Lattice, Placed, Question,
@@ -49,12 +49,13 @@ pub use listing::{
     by_question,
 };
 pub use luminus_structures::{
-    Arena, Array, Boxed, ContentOrder, Contents, Dictionary, Identity, InText, Kept, NoStores,
-    Shareable, Stores, contents,
+    Arena, Array, Boxed, ContentOrder, Contents, Dictionary, Identity, InText, Kept, LocalStore,
+    NamesLocalStore, NoStores, Shareable, Stores, contents,
 };
 pub use requests::{
     Attempt, BlockFact, Handed, Tells, ask, at_least, attempt, bound, decide, description,
-    final_value, handed, head, hole, owned, post, require, settled_value, tell, tells, whole_value,
+    final_value, handed, head, hole, in_order, owned, post, require, settled_value, tell, tells,
+    whole_value,
 };
 pub use runs::{
     Begins, Begun, Call, Chain, Driven, Entry, Frame, FrozenArray, FrozenList, FrozenMap, Fuel,

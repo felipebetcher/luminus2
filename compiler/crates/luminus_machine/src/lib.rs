@@ -139,6 +139,16 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         unimplemented!("{INSIDE}")
     }
 
+    /// What the world said of each root of the block asked as `block`,
+    /// where the explanation refused it (`Runs::fault`): one refusal for
+    /// each root, the roots by the least place of their sources, then by
+    /// the order by structure, so the list is a function of the roots.
+    /// Empty for a block that answered, or one its own rule refused.
+    pub fn errors<Q: Question>(&self, block: Q) -> Vec<Refusal> {
+        let _ = block;
+        unimplemented!("{INSIDE}")
+    }
+
     /// The fault of the rules the run ended at.
     pub fn fault(&self) -> Option<Fault> {
         unimplemented!("{INSIDE}")

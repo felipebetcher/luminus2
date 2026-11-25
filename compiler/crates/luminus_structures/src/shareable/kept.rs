@@ -157,6 +157,26 @@ impl<T: Copy + 'static> Array<T> {
         self.length as usize
     }
 
+    /// The array as one word, for the engine to hand back one it made in
+    /// the world's store (`luminus_rules`, `in_order`). Its chunk is a
+    /// number of the order the arrays were made in, so only the crossing
+    /// reads it (`clippy.toml`).
+    #[must_use]
+    pub fn word(self) -> u64 {
+        u64::from(self.chunk) << 32 | u64::from(self.length)
+    }
+
+    /// The array a word stands for. A word of another type's array is
+    /// refused where it is read (`read`).
+    #[must_use]
+    pub fn from_word(word: u64) -> Self {
+        Array {
+            chunk: (word >> 32) as u32,
+            length: word as u32,
+            of: PhantomData,
+        }
+    }
+
     #[must_use]
     pub fn is_empty(self) -> bool {
         self.length == 0

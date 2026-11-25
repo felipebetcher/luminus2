@@ -185,7 +185,7 @@ macro_rules! holes {
     };
 }
 
-holes!(Hole, DecidedHole);
+holes!(Hole, DecidedHole, Name);
 
 /// A handle crosses to the engine as its word, which is never zero; this
 /// is the one place a handle's word is read (`clippy.toml`).
@@ -307,7 +307,17 @@ macro_rules! own_parts {
     };
 }
 
-own_parts!(u8, u16, u32, u64, bool, (), crate::Hole, crate::DecidedHole);
+own_parts!(
+    u8,
+    u16,
+    u32,
+    u64,
+    bool,
+    (),
+    crate::Hole,
+    crate::DecidedHole,
+    crate::Name
+);
 
 impl<T: 'static> Datum for Handle<T> {
     type Parts = Handle<T>;
@@ -377,7 +387,7 @@ impl fmt::Debug for Erased {
 
 /// A hole of the engine: what a maker's description names in its block
 /// (`hole`), or a part of a hole's imitation (`head`). The engine makes
-/// it; whether its maker decides it is in it (`decided`).
+/// it; how its maker made it is in it (`decided`, `named`).
 ///
 /// ```compile_fail,E0451
 /// let _ = luminus_rules::Hole { word: 1 };
@@ -394,11 +404,38 @@ pub struct DecidedHole {
     pub(crate) word: u32,
 }
 
+/// A name: what a maker's description names in its block, which a term
+/// holds where a hole goes and no rule tells or reads by its value. It is
+/// one for one description and compares by it, as a hole does; what it
+/// stands for is the language's to answer, by a question of the name (a
+/// kind of the block a function type writes no mark for, `KindAt`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Name {
+    pub(crate) word: u32,
+}
+
+/// How a maker makes a hole, by its description's type (`Made`): the two
+/// low bits of the hole's word.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Making {
+    /// A hole any rule may tell.
+    Told,
+    /// A hole its rule alone decides.
+    Decided,
+    /// A name, which no rule tells.
+    Named,
+}
+
 impl Hole {
-    /// The hole numbered `number`, made by a maker that decides it or
-    /// not: the low bit says which.
-    pub(crate) fn numbered(number: u32, decides: bool) -> Hole {
-        let word = number.checked_mul(2).expect("fewer than 2^31 holes") | u32::from(decides);
+    /// The hole numbered `number`, made as `making` says: the two low
+    /// bits say how.
+    pub(crate) fn numbered(number: u32, making: Making) -> Hole {
+        let how = match making {
+            Making::Told => 0,
+            Making::Decided => 1,
+            Making::Named => 2,
+        };
+        let word = number.checked_mul(4).expect("fewer than 2^30 holes") | how;
         Hole { word }
     }
 
@@ -406,13 +443,43 @@ impl Hole {
     #[cfg(feature = "raw")]
     #[must_use]
     pub fn raw(number: u32, decides: bool) -> Hole {
-        Hole::numbered(number, decides)
+        let making = match decides {
+            true => Making::Decided,
+            false => Making::Told,
+        };
+        Hole::numbered(number, making)
     }
 
     /// The hole as one its maker decides, where it is one.
     #[must_use]
     pub fn decided(self) -> Option<DecidedHole> {
-        (self.word & 1 == 1).then_some(DecidedHole { word: self.word })
+        (self.word & 3 == 1).then_some(DecidedHole { word: self.word })
+    }
+
+    /// The hole as a name, where its maker made one.
+    #[must_use]
+    pub fn named(self) -> Option<Name> {
+        (self.word & 3 == 2).then_some(Name { word: self.word })
+    }
+}
+
+impl Name {
+    /// The name, as a term holds it.
+    #[must_use]
+    pub fn hole(self) -> Hole {
+        Hole { word: self.word }
+    }
+}
+
+impl fmt::Debug for Name {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Name")
+    }
+}
+
+impl ContentOrder for Name {
+    fn content_cmp(&self, other: &Self, contents: &Contents<'_>) -> std::cmp::Ordering {
+        self.hole().content_cmp(&other.hole(), contents)
     }
 }
 
@@ -453,26 +520,33 @@ impl ContentOrder for DecidedHole {
     }
 }
 
-/// What a maker makes, by its description's type: a `Hole`, or a
-/// `DecidedHole` its rule alone binds.
+/// What a maker makes, by its description's type: a `Hole`, a
+/// `DecidedHole` its rule alone binds, or a `Name` no rule tells.
 pub trait Made: sealed::Sealed + Datum {
-    /// Whether its rule alone decides it.
-    const DECIDES: bool;
+    /// How it is made.
+    const MAKING: Making;
     #[doc(hidden)]
     fn made(hole: Hole, _: sealed::Token) -> Self;
 }
 
 impl Made for Hole {
-    const DECIDES: bool = false;
+    const MAKING: Making = Making::Told;
     fn made(hole: Hole, _: sealed::Token) -> Hole {
         hole
     }
 }
 
 impl Made for DecidedHole {
-    const DECIDES: bool = true;
+    const MAKING: Making = Making::Decided;
     fn made(hole: Hole, _: sealed::Token) -> DecidedHole {
         hole.decided().expect("a hole made to be decided")
+    }
+}
+
+impl Made for Name {
+    const MAKING: Making = Making::Named;
+    fn made(hole: Hole, _: sealed::Token) -> Name {
+        hole.named().expect("a hole made as a name")
     }
 }
 
@@ -571,3 +645,22 @@ pub fn refused<T, D: Datum>(data: D) -> Result<T, Refusal> {
 
 /// What a run gives: an answer, or a refusal.
 pub type Answer = Result<ValueId, Refusal>;
+
+#[cfg(test)]
+mod tests {
+    use super::{Hole, Making};
+
+    /// A hole's word says how its maker made it, and gives each kind back
+    /// only as itself.
+    #[test]
+    fn a_hole_says_how_it_was_made() {
+        let told = Hole::numbered(7, Making::Told);
+        let decided = Hole::numbered(7, Making::Decided);
+        let named = Hole::numbered(7, Making::Named);
+        assert!(told.decided().is_none() && told.named().is_none());
+        assert!(decided.decided().is_some() && decided.named().is_none());
+        assert!(named.named().is_some() && named.decided().is_none());
+        assert_eq!(named.named().map(super::Name::hole), Some(named));
+        assert!(told != decided && decided != named);
+    }
+}
