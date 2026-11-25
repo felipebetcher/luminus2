@@ -154,29 +154,28 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Reading<'w, W, R> {
         self.holes.named(block, description, making, false, order)
     }
 
-    /// The part `index` of the imitation of `of` at `head`.
-    pub(crate) fn part(&self, of: Hole, head: ValueId, index: u32) -> Hole {
-        let description = self.rules.part(
-            of,
-            head,
-            index,
-            self.world,
-            engine::descriptions(&|hole| self.holes.description(hole)),
-        );
-        self.holes.named(
-            self.holes.block(of),
-            description,
-            Making::Told,
-            true,
-            self.rules.described(),
-        )
-    }
-
-    /// The parts of the imitation of `hole` at `head` with `parts` parts.
+    /// The parts of the imitation of `hole` at `head` with `parts` parts,
+    /// each described with the parts made before it.
     pub(crate) fn parts(&self, hole: Hole, head: ValueId, parts: u32) -> Vec<Hole> {
-        (0..parts)
-            .map(|index| self.part(hole, head, index))
-            .collect()
+        let mut made: Vec<Hole> = Vec::new();
+        for index in 0..parts {
+            let description = self.rules.part(
+                hole,
+                head,
+                index,
+                &made,
+                self.world,
+                engine::descriptions(&|hole| self.holes.description(hole)),
+            );
+            made.push(self.holes.named(
+                self.holes.block(hole),
+                description,
+                Making::Told,
+                true,
+                self.rules.described(),
+            ));
+        }
+        made
     }
 
     /// The imitation of `hole` at `head` over its parts (`imitation`).
