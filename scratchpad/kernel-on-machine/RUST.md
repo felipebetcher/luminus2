@@ -160,7 +160,9 @@ check of the net that covers it at run time.
 the proof tracks did (`../proof/TRACKS.md`). Where the Rust and the model
 differ and the model is right, the Rust is fixed. Where the Rust shows
 the model wrong, on a case the search never reached, the model is fixed
-and the case becomes a program of the search.
+and the case becomes a program of the search. The model, the design and
+the Rust are edited on `explore/engine-rust` alone, so one change of the
+engine lands once, with its program, its model and its code together.
 
 **Nobody waits, and nothing is written twice.** Code that needs a part
 another session owns and has not landed is written against that part's
