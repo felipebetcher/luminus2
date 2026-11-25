@@ -75,7 +75,7 @@ pub struct World<'b> {
     pub(crate) declarations: Filled<Member, (Declaration, crate::values::Source)>,
     /// What the facts of the members of the block in work hold
     /// (`member_facts.rs`).
-    pub(crate) told_members: Interned<Option<(Declaration, crate::values::Source)>>,
+    pub(crate) told_members: Interned<(Declaration, crate::values::Source)>,
     /// The last constructor of the block in work, where it has one, and
     /// where it is written: a clock that does not declare it reads the
     /// declarations of a `type` that lacks constructors
@@ -1183,10 +1183,6 @@ pub enum Wrong {
     /// A pattern at the top level that is no pattern on a module
     /// (`language/syntax.md`, Modules and visibility; LUS0005).
     StatementNotAllowedHere,
-    /// A mention of a member of the block in work whose signature
-    /// failed: what reads it is not checked, and this is no error of its
-    /// own (`member_facts.rs`).
-    RestsOn(Member),
     /// A term of one type where another is asked: the type found, where
     /// the term has one, and the type asked.
     Mismatch {

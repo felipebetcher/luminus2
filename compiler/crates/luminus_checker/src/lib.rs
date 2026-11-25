@@ -113,6 +113,7 @@ pub use crate::instances::{Holds, field_held};
 pub use crate::member_facts::{DeclarationPart, MemberFact, Told};
 pub use crate::number_values::{NumberType, fits as fits_word};
 pub use crate::questions::{Check, Count, CountAsked, Infer, Typing, TypingQuestion, UnknownForm};
+pub use crate::sources::GrownTerms;
 pub use crate::sources::SourceTerms;
 pub use crate::table::Table;
 pub use crate::values::{

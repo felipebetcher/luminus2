@@ -175,8 +175,17 @@ pub(crate) fn mention_written(at: At<'_>, global: Global, world: &Elaborating<'_
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub struct FromTable(pub(crate) Handle<TableItem>);
 
-/// What a `FromTable` carries.
-pub(crate) type TableItem = (Called, (u32, luminus_syntax::Node, Locals), Box<[Term]>);
+/// What a `FromTable` carries, terms of the store that grows: the call,
+/// its statement, node and names in scope, and the arguments up to the
+/// hole of the binder, its last.
+#[derive(Clone, Debug, luminus_rules::Identity, ContentOrder)]
+pub struct TableItem {
+    #[store]
+    terms: luminus_checker::GrownTerms,
+    pub(crate) called: Called,
+    pub(crate) at: (u32, luminus_syntax::Node, Locals),
+    pub(crate) arguments: Box<[Term]>,
+}
 
 /// The call a binder is left out of: its scope and its callee's type.
 pub(crate) type Called = (Scope, CalleeBinders);
@@ -199,10 +208,12 @@ impl Elaborating<'_> {
         arguments: &[Term],
     ) -> FromTable {
         let place = (at.index, at.node, at.locals);
-        FromTable(
-            self.table_items
-                .intern(((at.scope, callee), place, arguments.into())),
-        )
+        FromTable(self.table_items.intern(TableItem {
+            terms: luminus_checker::GrownTerms,
+            called: (at.scope, callee),
+            at: place,
+            arguments: arguments.into(),
+        }))
     }
 }
 
@@ -217,7 +228,12 @@ pub(crate) fn from_table<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let checker = &world.world;
-    let ((scope, callee), (statement, call, locals), arguments) = world.table_items.get(action.0);
+    let TableItem {
+        called: (scope, callee),
+        at: (statement, call, locals),
+        arguments,
+        ..
+    } = world.table_items.get(action.0);
     let (scope, callee, statement, call, locals) = (*scope, *callee, *statement, *call, *locals);
     let (&hole, before) = arguments
         .split_last()

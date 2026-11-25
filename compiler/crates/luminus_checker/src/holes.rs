@@ -71,6 +71,7 @@ use luminus_terms::{Form, Kind, Renaming, Term};
 
 use crate::World;
 use crate::evaluate::Reader;
+use crate::sources::GrownTerms;
 use crate::values::{
     Closure, Environment, FunctionKind, Head, Instance, Learned, Node, ReadUnder, Refinements,
     Source, Spine, Value,
@@ -102,14 +103,14 @@ pub struct Scope(Handle<(ReadUnder<()>, luminus_terms::Member)>);
 
 /// A solution, as the engine holds it: the handle of its interned case.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
-pub struct Solved(Handle<SolutionNode>);
+pub struct Solved(#[store] GrownTerms, Handle<SolutionNode>);
 
 /// What a head of a solution is besides its parts: a node of the store
 /// that grows, its parts left out, with the scope it stands at, or a
 /// kind. Interned in the world; a head at another number of parts is
 /// another head.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
-pub struct SolvedHead(Handle<HeadOfSolution>);
+pub struct SolvedHead(#[store] GrownTerms, Handle<HeadOfSolution>);
 
 /// What a `SolvedHead` holds.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
@@ -130,12 +131,12 @@ pub enum HeadOfSolution {
 impl World<'_> {
     /// The handle of `solution`.
     pub fn solved(&self, solution: SolutionNode) -> Solved {
-        Solved(self.solutions.intern(solution))
+        Solved(GrownTerms, self.solutions.intern(solution))
     }
 
     /// The case a handle holds.
     pub fn solution(&self, solved: Solved) -> SolutionNode {
-        *self.solutions.get(solved.0)
+        *self.solutions.get(solved.1)
     }
 
     /// The scope of a hole made where `asked` stands.
@@ -362,7 +363,7 @@ impl World<'_> {
     /// that is a hole written as its mention at the head's scope, each
     /// variable in place. O(the parts).
     pub fn with_parts(&self, head: SolvedHead, parts: &[Solved]) -> Solved {
-        let (node, scope) = match *self.heads.get(head.0) {
+        let (node, scope) = match *self.heads.get(head.1) {
             HeadOfSolution::Kind(kind) => return self.solved(SolutionNode::Kind(kind)),
             HeadOfSolution::Node { node, scope, .. } => (node, scope),
         };
@@ -399,7 +400,7 @@ impl World<'_> {
     /// The scope of the part `index` of `head`: the head's own, since no
     /// head has a part under a binder (`solution_shape`).
     pub fn part_scope(&self, head: SolvedHead, _index: u32) -> Scope {
-        match *self.heads.get(head.0) {
+        match *self.heads.get(head.1) {
             HeadOfSolution::Node { scope, .. } => scope,
             HeadOfSolution::Kind(_) => unreachable!("a kind has no part"),
         }
@@ -407,7 +408,7 @@ impl World<'_> {
 
     /// The handle of `head`.
     fn solved_head(&self, head: HeadOfSolution) -> SolvedHead {
-        SolvedHead(self.heads.intern(head))
+        SolvedHead(GrownTerms, self.heads.intern(head))
     }
 
     /// The hole `term` mentions with each variable of a scope `depth` deep

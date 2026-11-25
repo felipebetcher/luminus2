@@ -50,7 +50,7 @@ mod views;
 
 use luminus_checker::{Blocks, Conversion, Solved, Typing, UnknownForm, World};
 use luminus_elaborator::{Names, Program};
-use luminus_rules::{Hole, Kept, Refusal, Rules, Runs};
+use luminus_rules::{Kept, Refusal, Rules, Runs};
 use luminus_structures::Interned;
 use luminus_syntax::Statement;
 
@@ -96,11 +96,7 @@ pub struct Elaborating<'b> {
     members_read: Interned<block::MemberRead>,
     /// What each default carries: the scope of its call, the callee's
     /// binders and the arguments up to its hole (`forms/entries.rs`).
-    defaults: Interned<(
-        luminus_checker::Scope,
-        luminus_checker::CalleeBinders,
-        Box<[luminus_terms::Term]>,
-    )>,
+    defaults: Interned<forms::entries::Defaulting>,
     /// What each kind found reads: the scope of a function type, the
     /// function type, and its kind hole (`forms/functions.rs`).
     kinds: Interned<(
@@ -114,11 +110,7 @@ pub struct Elaborating<'b> {
     table_items: Interned<table::TableItem>,
     /// What each default of a term carries: its scope, the term and its
     /// default (`forms/roles.rs`).
-    term_defaults: Interned<(
-        luminus_checker::Scope,
-        luminus_terms::Term,
-        luminus_terms::Term,
-    )>,
+    term_defaults: Interned<forms::roles::TermDefault>,
 }
 
 /// The statements of the block in work: the statements of its file, and
@@ -198,9 +190,6 @@ impl AsRef<Kept> for Elaborating<'_> {
     }
 }
 
-/// The runs of the elaborator's rules are those of the checker's: the
-/// rules of the core run the checker's computations, which read what the
-/// run carries.
 // Where the content of each kind of handle is, for the order by
 // structure: the elaboration's own stores, and the checker's world for
 // the rest.
@@ -209,6 +198,9 @@ luminus_rules::contents!(Elaborating<'_>:
     within: world
 );
 
+/// The runs of the elaborator's rules are those of the checker's: the
+/// rules of the core run the checker's computations, which read what the
+/// run carries.
 impl<'b> Runs for Elaborating<'b> {
     type State = <World<'b> as Runs>::State;
     const SPENDS: luminus_rules::Spends = <World<'b> as Runs>::SPENDS;
@@ -242,9 +234,10 @@ impl<'b> Runs for Elaborating<'b> {
         self.world.spent(state)
     }
 
-    /// A member's fault, read off its own work (`faults.rs`).
-    fn failed(&self, met: luminus_rules::Met<'_>, under: &[luminus_rules::Asked]) -> Refusal {
-        faults::refusal_of(self, met, under)
+    /// A refused block's error, read off a root of its explanation
+    /// (`faults.rs`).
+    fn fault(&self, conflict: luminus_rules::Conflict<'_>) -> Refusal {
+        faults::refusal_of(self, conflict)
     }
 }
 

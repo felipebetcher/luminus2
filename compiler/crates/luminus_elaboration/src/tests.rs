@@ -564,13 +564,12 @@ fn said_by_hand<'b>(
     let mut machine = Machine::conduct(by_hand(node_term), world, &[posed(question)]);
     let ending = machine.run(1 << 22);
     assert!(!matches!(ending, Ending::Faulted), "{:?}", machine.fault());
-    let Some(Ok(elaborated)) = machine.verdict(question) else {
-        panic!("the block's try ends");
+    let members = world.syntax().frame.members.len();
+    let said = match machine.verdict(question) {
+        Some(Ok(elaborated)) => world.world().members_said(elaborated).to_vec(),
+        Some(Err(_)) => crate::faults::member_errors(world, &machine.errors(question), members),
+        None => panic!("the block's try ends"),
     };
-    let said = world
-        .world()
-        .members_said(luminus_checker::Elaborated::of(elaborated))
-        .to_vec();
     let faults = said
         .iter()
         .map(|refused| refused.and_then(|refused| world.world().fault_of(refused)))
@@ -932,18 +931,13 @@ fn signature_fails(at: At<'_>, world: &Elaborating<'_>) -> Term {
     }
 }
 
+/// A member whose work reads what another got wrong waits on it, and
+/// reports nothing of its own: the other's error stands for both.
 #[test]
-fn a_body_that_mentions_a_member_whose_signature_failed_is_not_checked() {
+fn a_body_that_mentions_a_member_whose_signature_failed_reports_nothing() {
     let (_, faults) = said_of_two!(Clocked::InTurn, signature_fails);
-    let wrongs: Vec<_> = faults
-        .iter()
-        .map(|fault| fault.map(|fault| fault.wrong))
-        .collect();
-    assert!(
-        matches!(wrongs[0], Some(wrong) if wrong != Wrong::RestsOn(Member::of_index(0))),
-        "{wrongs:?}"
-    );
-    assert_eq!(wrongs[1], Some(Wrong::RestsOn(Member::of_index(0))));
+    assert!(faults[0].is_some(), "{faults:?}");
+    assert!(faults[1].is_none(), "{faults:?}");
 }
 
 /// `a: Type = ()`, its cycle closed, then `b: a = ()`: the signature of

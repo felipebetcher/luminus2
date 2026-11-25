@@ -257,19 +257,30 @@ fn conducted(
         Ending::Stopped => return stopped(CoreSaid::Bounded),
         Ending::Done => {}
     }
-    let elaborated = match machine.verdict(question) {
-        Some(Ok(elaborated)) => elaborated,
+    // A block that answered says what its ends and its levels refused; a
+    // refused one, each member's error among the roots of its explanation.
+    let (said, elaborated) = match machine.verdict(question) {
+        Some(Ok(elaborated)) => (
+            world.world().members_said(elaborated).to_vec(),
+            Some(elaborated),
+        ),
         Some(Err(refusal)) => {
-            return stopped(CoreSaid::Stopped(said_of(refusal, &world).describe()));
+            let errors = machine.errors(question);
+            if errors.is_empty() {
+                // Refused by its own rule: no root to say.
+                return stopped(CoreSaid::Stopped(said_of(refusal, &world).describe()));
+            }
+            let said = crate::faults::member_errors(&world, &errors, frame.members.len());
+            (said, None)
         }
         None => return stopped(CoreSaid::Stopped("no verdict".to_owned())),
     };
-    let said = world.world().members_said(elaborated).to_vec();
     let named = named_in(syntax.names, syntax.program);
     let kinds = kinds_found(&machine);
     let bodies = bodies(&machine, &world);
     drop(machine);
-    let frozen = freeze(&mut world, (frame, &bodies, &kinds, elaborated), order);
+    let frozen = elaborated
+        .and_then(|elaborated| freeze(&mut world, (frame, &bodies, &kinds, elaborated), order));
     let admitted = frozen
         .as_ref()
         .map(|frozen| match luminus_checker::admit_described(frozen) {
@@ -403,20 +414,18 @@ pub(crate) fn bodies<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
 ) -> Vec<Option<Declaration>> {
     let checker = world.world();
     let mut bodies = vec![None; world.syntax().frame.members.len()];
-    for (fact, value) in machine.root_facts() {
-        let luminus_machine::Fact::Owned { kind, form, .. } = fact else {
-            continue;
-        };
-        if kind != std::any::TypeId::of::<luminus_checker::MemberFact>() {
-            continue;
-        }
-        if let luminus_checker::MemberFact {
+    for (fact, value) in machine.facts() {
+        let Some(luminus_checker::MemberFact {
             member,
             part: luminus_checker::DeclarationPart::Body,
-        } = luminus_checker::MemberFact::of(form)
-        {
-            bodies[member.index()] = checker.told_declaration(value);
-        }
+        }) = fact.form()
+        else {
+            continue;
+        };
+        let Some(luminus_rules::Single(told)) = value.read() else {
+            continue;
+        };
+        bodies[member.index()] = Some(checker.told_declaration(told));
     }
     bodies
 }
@@ -430,17 +439,12 @@ fn kinds_found<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
     machine: &Machine<'w, Elaborating<'w>, R>,
 ) -> KindsFound {
     machine
-        .root_facts()
+        .facts()
         .into_iter()
-        .filter_map(|(fact, value)| match fact {
-            luminus_machine::Fact::Owned { kind, form, .. }
-                if kind == std::any::TypeId::of::<crate::block::KindFound>() =>
-            {
-                let found = crate::block::KindFound::of(form);
-                let kind = <luminus_checker::FoundKind as luminus_rules::Value>::of(value).0;
-                Some(((found.statement, found.node), kind))
-            }
-            _ => None,
+        .filter_map(|(fact, value)| {
+            let found = fact.form::<crate::block::KindFound>()?;
+            let luminus_rules::Single(luminus_checker::FoundKind(kind)) = value.read()?;
+            Some(((found.statement, found.node), kind))
         })
         .collect()
 }
@@ -503,10 +507,7 @@ fn wrong_name(wrong: Wrong) -> String {
     let end = written
         .find(|c: char| !c.is_alphanumeric())
         .unwrap_or(written.len());
-    match wrong {
-        Wrong::RestsOn(member) => format!("RestsOn({})", member.index()),
-        _ => written[..end].to_owned(),
-    }
+    written[..end].to_owned()
 }
 
 /// The block the core froze: each member's declaration as its fact holds
@@ -523,6 +524,10 @@ fn freeze(
     ),
     order: &dyn Fn(u32) -> Stated,
 ) -> Option<Block> {
+    // Each member the block read in a role its names said, as the block
+    // in work read it, read once nothing else reads the world.
+    let stated = world.world_mut().stated_mentions();
+    let world = &*world;
     let growing = world.world().growing();
     let mut builder = TermBuilder::new();
     for _ in &frame.members {
@@ -573,9 +578,7 @@ fn freeze(
             _ => {}
         }
     }
-    // Each member the block read in a role its names said, as the block
-    // in work read it.
-    for mention in world.world_mut().stated_mentions() {
+    for mention in stated {
         let mention = write((&mut builder, &mut sites), mention)?;
         builder.state_rule(mention);
     }

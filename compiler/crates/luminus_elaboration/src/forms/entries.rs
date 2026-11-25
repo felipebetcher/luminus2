@@ -708,7 +708,18 @@ fn bare<'s>(statement: Statement<'s>, value: Node) -> Option<&'s str> {
 /// and the arguments of the call up to the hole of the binder, its last,
 /// interned in the world.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
-pub struct Defaulted(pub(crate) Handle<(Scope, CalleeBinders, Box<[Term]>)>);
+pub struct Defaulted(pub(crate) Handle<Defaulting>);
+
+/// What a `Defaulted` carries, terms of the store that grows.
+#[derive(Clone, Debug, luminus_rules::Identity, ContentOrder)]
+pub struct Defaulting {
+    #[store]
+    terms: luminus_checker::GrownTerms,
+    pub(crate) scope: Scope,
+    pub(crate) callee: CalleeBinders,
+    /// The arguments of the call up to the hole of the binder, its last.
+    pub(crate) arguments: Box<[Term]>,
+}
 
 impl Action for Defaulted {
     type Owner = crate::forms::Forms;
@@ -722,7 +733,12 @@ impl Elaborating<'_> {
     /// That the last of `arguments`, a hole for a binder of `callee` left
     /// out at `scope`, takes its default.
     fn defaulted(&self, scope: Scope, callee: CalleeBinders, arguments: &[Term]) -> Defaulted {
-        Defaulted(self.defaults.intern((scope, callee, arguments.into())))
+        Defaulted(self.defaults.intern(Defaulting {
+            terms: luminus_checker::GrownTerms,
+            scope,
+            callee,
+            arguments: arguments.into(),
+        }))
     }
 }
 
@@ -736,7 +752,12 @@ pub(crate) fn default_required<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let checker = &world.world;
-    let (scope, callee, arguments) = world.defaults.get(action.0);
+    let Defaulting {
+        scope,
+        callee,
+        arguments,
+        ..
+    } = world.defaults.get(action.0);
     let (scope, callee) = (*scope, *callee);
     let (&hole, before) = arguments
         .split_last()

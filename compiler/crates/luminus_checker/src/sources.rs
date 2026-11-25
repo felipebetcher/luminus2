@@ -58,6 +58,23 @@ impl luminus_structures::LocalStore for Frozen<'_> {
     }
 }
 
+/// The store that grows, named by data of the core that hold its terms
+/// and no source (`#[store]`): the core writes all its terms there, so the
+/// name takes no bits.
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, Debug, luminus_rules::Datum, luminus_rules::ContentOrder,
+)]
+pub struct GrownTerms;
+
+impl luminus_structures::NamesLocalStore for GrownTerms {
+    fn store<'a>(
+        &self,
+        contents: &luminus_structures::Contents<'a>,
+    ) -> &'a dyn luminus_structures::LocalStore {
+        contents.local::<Grown>()
+    }
+}
+
 /// The name of the frozen block in work among a world's local stores.
 pub struct TheBlock;
 

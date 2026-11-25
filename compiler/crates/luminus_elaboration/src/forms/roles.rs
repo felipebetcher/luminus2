@@ -549,7 +549,17 @@ pub(crate) fn constructor_written(
 /// action of the last stage, which requires it in a trial. Interned in the
 /// world.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
-pub struct DefaultTerm(pub(crate) Handle<(Scope, Term, Term)>);
+pub struct DefaultTerm(pub(crate) Handle<TermDefault>);
+
+/// What a `DefaultTerm` carries, terms of the store that grows.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
+pub struct TermDefault {
+    #[store]
+    terms: luminus_checker::GrownTerms,
+    pub(crate) scope: Scope,
+    pub(crate) term: Term,
+    pub(crate) default: Term,
+}
 
 impl Action for DefaultTerm {
     type Owner = Roles;
@@ -563,7 +573,12 @@ impl Elaborating<'_> {
     /// That `term`, written at `scope`, is `default` where nothing else
     /// decides it.
     pub(crate) fn defaulted_term(&self, scope: Scope, term: Term, default: Term) -> DefaultTerm {
-        DefaultTerm(self.term_defaults.intern((scope, term, default)))
+        DefaultTerm(self.term_defaults.intern(TermDefault {
+            terms: luminus_checker::GrownTerms,
+            scope,
+            term,
+            default,
+        }))
     }
 }
 
@@ -576,7 +591,12 @@ pub(crate) fn term_required<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let checker = &world.world;
-    let (scope, term, default) = *world.term_defaults.get(action.0);
+    let TermDefault {
+        scope,
+        term,
+        default,
+        ..
+    } = *world.term_defaults.get(action.0);
     let asked = checker.asked_at(scope, term);
     let value = value_at(asked, term, checker).await?;
     let default = value_at(checker.asked_at(scope, default), default, checker).await?;

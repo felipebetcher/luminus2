@@ -53,8 +53,8 @@ use luminus_checker::{
     kind_read, value_at,
 };
 use luminus_rules::{
-    Acting, Action, Array, Datum, DecidedHole, Feature, Hole, Name, Refusal, Rules, Within, ask,
-    decide, hole, indices, post, waits,
+    Acting, Action, Array, Datum, DecidedHole, Feature, Hole, Refusal, Rules, Within, ask, decide,
+    hole, indices, post, waits,
 };
 use luminus_structures::Handle;
 use luminus_syntax::{Expression, Node, Pattern, StatementForm};
@@ -557,7 +557,7 @@ fn signature<'w, 'b>(
                 place: crate::holes::place_of(at.index, at.node),
                 scope: at.scope,
             });
-            let site: Name = hole(acting, KindSiteDescribed(made)).await;
+            let site: luminus_rules::Name = hole(acting, KindSiteDescribed(made)).await;
             (Kinded::Waits(site.hole()), Some((site, made)))
         }
     };

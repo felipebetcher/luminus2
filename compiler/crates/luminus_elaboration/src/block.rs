@@ -45,8 +45,8 @@
 //! the members left, at most one round for each statement.
 
 use luminus_checker::{
-    ActionTold, BlockEnds, DeclarationPart, ElaborateBlock, Elaborated, FoundKind, KindAt,
-    MemberFact, MemberPart, SolutionNode, Solved, Source, Wrong, levels_settled, value_at,
+    ActionTold, DeclarationPart, ElaborateBlock, Elaborated, FoundKind, KindAt, MemberFact,
+    MemberPart, SolutionNode, Solved, Source, Wrong, levels_settled, value_at,
 };
 use luminus_rules::{
     Acting, Action, Array, Datum, Fact, Hole, PlacedNowhere, Refusal, Single, ask, attempt,
