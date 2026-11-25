@@ -112,24 +112,24 @@ Qed.
 
 (* A verb taken wherever its group has not failed rises. *)
 Lemma rises_of_unread (P : prog -> Prop) :
-  (forall s i t, P (program t) -> failed_at s (group_of t) = false -> waits_for_ever L t = false -> step_task L s i t <> None) -> rises L P.
+  (forall s i t, P (program t) -> failed_at s (group_of t) = false -> waits_for_ever t = false -> step_task L s i t <> None) -> rises L P.
 Proof.
   intros Hstep I J t s' _ Hp _ Hf _ _ _ _ HI.
-  assert (W : waits_for_ever L t = false) by (destruct (waits_for_ever L t) eqn:W; [unfold step_task in HI; now rewrite W in HI|reflexivity]).
+  assert (W : waits_for_ever t = false) by (destruct (waits_for_ever t) eqn:W; [unfold step_task in HI; now rewrite W in HI|reflexivity]).
   destruct (step_task L (with_tasks (state_of J) [t]) 0 t) as [s''|] eqn:E; [now exists s''|].
   exfalso. apply (Hstep (with_tasks (state_of J) [t]) 0 t Hp); [rewrite (failed_at_groups _ (state_of J)); [exact Hf|reflexivity]|exact W|exact E].
 Qed.
 
 (* A task that steps does not wait for ever. *)
-Lemma step_not_waiting s i t s' : step_task L s i t = Some s' -> waits_for_ever L t = false.
-Proof. intros H. destruct (waits_for_ever L t) eqn:W; [|reflexivity]. unfold step_task in H. now rewrite W in H. Qed.
+Lemma step_not_waiting s i t s' : step_task L s i t = Some s' -> waits_for_ever t = false.
+Proof. intros H. destruct (waits_for_ever t) eqn:W; [|reflexivity]. unfold step_task in H. now rewrite W in H. Qed.
 
 (* A read that answers replaces its task by the one reading on. *)
 Lemma read_replaces s i t s' :
   (exists f v k, program t = AtLeast f v k) \/ (exists f k, program t = FinalValue f k) \/ (exists x k, program t = Bound x k) ->
   step_task L s i t = Some s' -> exists ts, s' = replace s i ts.
 Proof.
-  intros Hp Hs. unfold step_task in Hs. destruct (waits_for_ever _ _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|].
+  intros Hp Hs. unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|].
   destruct Hp as [(f & v & k & Hp)|[(f & k & Hp)|(x & k & Hp)]]; rewrite Hp in Hs;
     destruct (read L s t) as [[p from]|]; try discriminate; injection Hs as <-; eauto.
 Qed.
@@ -137,7 +137,7 @@ End Reads.
 
 (* Each of these steps wherever its group has not failed. *)
 Ltac taken Hp Hf := unfold step_task; rewrite Hf, Hp;
-  match goal with W : waits_for_ever _ _ = false |- _ => rewrite W end;
+  match goal with W : waits_for_ever _ = false |- _ => rewrite W end;
   repeat match goal with |- context [match ?b with _ => _ end] => destruct b end; discriminate.
 
 (* ------------------------------------------------------------ a state read back from its items *)
@@ -478,7 +478,7 @@ Proof. intros (_ & _ & _ & _ & _ & _ & M). unfold reading, kept_sources. now rew
 
 Lemma reads_alike : steps_alike (fun p => (exists f v k, p = AtLeast f v k) \/ (exists f k, p = FinalValue f k) \/ (exists x k, p = Bound x k)).
 Proof.
-  intros s i t s' A Hm Ht Hp HA TA Hs. unfold step_task in Hs |- *. destruct (waits_for_ever _ _); [discriminate|]. rewrite (failed_alike s A _ HA).
+  intros s i t s' A Hm Ht Hp HA TA Hs. unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. rewrite (failed_alike s A _ HA).
   destruct (failed_at s (group_of t)); [discriminate|]. rewrite (read_alike L A s t (same_sym _ _ HA)).
   assert (E : exists p from, read L s t = Some (p, from) /\ s' = replace s i [reading s t p from] /\
                  match program t with AtLeast _ _ _ | FinalValue _ _ | Bound _ _ => True | _ => False end).
@@ -490,7 +490,7 @@ Proof.
   split; [now apply replace_alike|]. split; [reflexivity|exact (tasks_replace_alone A t 0 _ TA eq_refl)].
 Qed.
 
-Ltac open_step HA Hs Hp := unfold step_task in Hs |- *; destruct (waits_for_ever _ _); [discriminate|]; rewrite (failed_alike _ _ _ HA);
+Ltac open_step HA Hs Hp := unfold step_task in Hs |- *; destruct (waits_for_ever _); [discriminate|]; rewrite (failed_alike _ _ _ HA);
   destruct (failed_at _ _); [discriminate|]; rewrite Hp in Hs |- *.
 
 Lemma require_alike : steps_alike (fun p => exists q a k, p = Require q a k).
@@ -559,8 +559,8 @@ Proof. intros H HQ s i t s' A Hm Ht Hp. apply HQ; auto. Qed.
 Lemma ask_alike : steps_alike (fun p => exists q k, p = Ask q k).
 Proof.
   intros s i t s' A Hm Ht (q & k & Hp) HA TA Hs. open_step HA Hs Hp. injection Hs as <-.
-  unfold enter_rule. destruct (assoc question_eqb (asked t) q) as [[a|]|]; [| |destruct (assumption L q) as [x|]].
-  1,2,4: eexists; eexists; split; [reflexivity|]; split; [now apply replace_alike|];
+  unfold enter_rule. destruct (assoc question_eqb (asked t) q) as [[a|]|]; [| |destruct (assumption L q) as [x|]; [destruct (in_equation (stack t))|]].
+  1,2,3,5: eexists; eexists; split; [reflexivity|]; split; [now apply replace_alike|];
     split; [reflexivity|exact (tasks_replace_alone A t 0 _ TA eq_refl)].
   eexists; eexists (_ :: []); split; [reflexivity|].
   destruct HA as (G & W & C & X & V & K & M).
@@ -637,7 +637,7 @@ Proof.
   unfold items_of, with_tasks; simpl. rewrite !in_app_iff. simpl. rewrite ?in_app_iff. tauto.
 Qed.
 
-Ltac step_open Hs Hp := unfold step_task in Hs; destruct (waits_for_ever _ _); [discriminate|]; destruct (failed_at _ _); [discriminate|]; rewrite Hp in Hs.
+Ltac step_open Hs Hp := unfold step_task in Hs; destruct (waits_for_ever _); [discriminate|]; destruct (failed_at _ _); [discriminate|]; rewrite Hp in Hs.
 
 Lemma make_hole_kept s i t s' : wf L s -> nth_error (tasks s) i = Some t -> (exists w k, program t = MakeHole w k) ->
   step_task L s i t = Some s' -> names_apart s' /\ forall j, In j (items_of s) -> j <> ITask t -> In j (items_of s').
@@ -689,8 +689,8 @@ Lemma ask_kept s i t s' : wf L s -> nth_error (tasks s) i = Some t -> (exists q 
   step_task L s i t = Some s' -> names_apart s' /\ forall j, In j (items_of s) -> j <> ITask t -> In j (items_of s').
 Proof.
   intros Hwf Ht (q & k & Hp) Hs. step_open Hs Hp. injection Hs as <-. pose proof (wf_names_apart L s Hwf) as Hn0.
-  unfold enter_rule. destruct (assoc question_eqb (asked t) q) as [[a|]|]; [| |destruct (assumption L q) as [x|]].
-  1,2,4: split; [exact Hn0|]; intros j Hj Hne; now apply (items_replace _ _ t).
+  unfold enter_rule. destruct (assoc question_eqb (asked t) q) as [[a|]|]; [| |destruct (assumption L q) as [x|]; [destruct (in_equation (stack t))|]].
+  1,2,3,5: split; [exact Hn0|]; intros j Hj Hne; now apply (items_replace _ _ t).
   split.
   - (* the round's name is fresh *)
     pose proof (wf_opened_fresh L s Hwf) as Hf. unfold opened_fresh in Hf. rewrite forallb_forall in Hf.
@@ -1047,7 +1047,7 @@ End GrowsViews.
 Section VerbsKeep.
 Variable L : language.
 
-Ltac opened Hs Hp := unfold step_task in Hs; destruct (waits_for_ever _ _); [discriminate|]; destruct (failed_at _ _); [discriminate|]; rewrite Hp in Hs.
+Ltac opened Hs Hp := unfold step_task in Hs; destruct (waits_for_ever _); [discriminate|]; destruct (failed_at _ _); [discriminate|]; rewrite Hp in Hs.
 Ltac by_edit Hwf :=
   match goal with
   | |- context [made_in ?s ?g ?x] => let G := constr:(made_in_grown s g x (wf_names_apart L s Hwf)) in
@@ -1109,7 +1109,7 @@ Proof.
   intros Hwf Ht Hp Hs. destruct (ask_kept L s i t s' Hwf Ht Hp Hs) as [Hn Hk]. split; [exact Hn|split; [exact Hk|]].
   destruct Hp as (q & k & Hp). opened Hs Hp. injection Hs as <-.
   unfold enter_rule. destruct (assoc question_eqb (asked t) q) as [[a|]|]; [by_same Hwf|by_same Hwf|].
-  destruct (assumption L q) as [x|]; [|by_same Hwf].
+  destruct (assumption L q) as [x|]; [|by_same Hwf]. destruct (in_equation (stack t)); [by_same Hwf|].
   eapply (views_of_opened L s); [exact Hwf|reflexivity| |]; cbn [gid up].
   - (* the round's name is fresh *)
     pose proof (wf_opened_fresh L s Hwf) as Hf. unfold opened_fresh in Hf. rewrite forallb_forall in Hf.

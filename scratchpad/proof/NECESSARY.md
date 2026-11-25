@@ -131,13 +131,15 @@ a step of the first.
 | the same, of `Require` | the same | lemma | `... Require`, 1,602 |
 | the same, of `MakeDecided` | the same | lemma | `... MakeDecided`, 1,440 |
 | the same, of `AtLeast` | the same | proved of a task in no equation's run (`alike_steps_alike_read`, `necessary/AlikeTaskSteps.v`); in an equation's run, a lemma | `... AtLeast`, 1,350 |
-| the same, of `Attempt` | the same | lemma | `... Attempt`, 384 |
+| the same, of `Attempt` | the same | proved (`alike_steps_alike_attempt_assembled`, `necessary/AlikeHeadSteps.v`) from `wf_reached`, `alike_faults_alike` and `running_sources_none` | `... Attempt`, 448 |
+| `wf_reached` (`fixpoint/Information.v`): every running reached state is well formed | `alike_steps_alike_attempt_assembled`, and the `wf` of both states that `alike_steps_alike_by_given` of AlikeSteps.v takes | reached | `wf_reached`, 78,355 |
+| `running_sources_none` (`necessary/AlikeHeadSteps.v`): a running reached state's tasks keep no sources | `alike_steps_alike_attempt_assembled` | reached | `running_sources_none`, 39,048 |
 | the same, of `Decide` | the same | lemma | `... Decide`, 360 |
 | the same, of `Bound` | the same | proved of a task in no equation's run (`alike_steps_alike_read`, `necessary/AlikeTaskSteps.v`); in an equation's run, a lemma | `... Bound`, 270 |
 | the same, of `FinalValue` | the same | proved of a task in no equation's run (`alike_steps_alike_read`, `necessary/AlikeTaskSteps.v`); in an equation's run, a lemma | `... FinalValue`, 270 |
 | `alike_steps_alike_own_step` (`necessary/AlikeAssembly.v`): a group's own step | the same | lemma | `... a group's own step`, 952,508 |
 | `alike_steps_alike_barrier_step` (`necessary/AlikeAssembly.v`): a state alike to one whose barrier decides runs to a state alike to the decision's end | `alike_steps_alike_from_cases` | lemma, of the size of the old machine's diamond proofs: `alike` through every branch of `barrier_step` and through the end of the step, after the equation tasks the other state has still to run | `alike_steps_alike (every list reversed) the barrier's step`, 551; with `PAIRS=1`, `alike_steps_alike (pairs of states reached) the barrier's step`, 54, of which 4 break on TB1 (`alike_steps_alike-barrier-given-back.md`) |
-| `alike_steps_alike_fault` (`necessary/AlikeAssembly.v`): the fault | the same | lemma | `... the fault`, 7,722 |
+| `alike_faults_alike` (`necessary/AlikeAssembly.v`): two alike reached states hold the same fault, or none | `alike_steps_alike_fault_holds`, the fault's case of `alike_steps_alike_from_cases`; `fault_free_alike`, the `fault_free s2` the tell track's cases take | lemma: `fault_now` reads what `alike` does not compare, the freezes of a failed group, an equation's run partway at a `HeadOf`, and a settled value at a fuel of every layer's equations (`necessary/AlikeAssembly.v`) | `alike states fault alike (pairs of states reached)`, 1,073,342; the fault's case, `... the fault`, 10,962 |
 | `frame_untouched` (`necessary/Trials.v`), a statement of the set with no proof: a trial's own step moves nothing of its frame outside it | itself | reached: its proof needs a run invariant (an open trial's frame directly holds nothing but the trial) and a footprint lemma for every step, at the scale of the diamond | `frame_untouched`, 3,358 |
 
 A statement with no proof yet adds the premises of its proof when it

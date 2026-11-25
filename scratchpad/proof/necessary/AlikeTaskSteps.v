@@ -172,7 +172,7 @@ Proof.
   assert (Sp : forall s k j, in_equation (stack k) = false -> failed_at s (group_of k) = false ->
              (exists f v k', program k = AtLeast f v k') \/ (exists f k', program k = FinalValue f k') \/ (exists x k', program k = Bound x k') ->
              step_task L s j k = match read L s k with Some (p, from) => Some (replace s j [reading s k p from]) | None => None end).
-  { intros s k j' Qk Uk Hk. unfold step_task. cbv zeta. rewrite (waits_plain L k Qk), Uk.
+  { intros s k j' Qk Uk Hk. unfold step_task. cbv zeta. rewrite (waits_plain k Qk), Uk.
     destruct Hk as [(f & v & k' & ->)|[(f & k' & ->)|(x & k' & ->)]]; reflexivity. }
   rewrite (Sp s1 t i Qt U Hp) in Hs. destruct (read L s1 t) as [[p from]|] eqn:R1; [|discriminate Hs].
   injection Hs as <-.
@@ -221,7 +221,7 @@ Proof.
   assert (U2 : failed_at s2 (group_of u) = false) by (rewrite <- Gu; exact (failed_same L s1 s2 W1 W2 A _ G1 U)).
   assert (St : forall s v j', in_equation (stack v) = false -> failed_at s (group_of v) = false -> program v = Ask q k ->
              step_task L s j' v = Some (enter_rule L s j' v q k)).
-  { intros s v j' Qv Uv Pv. unfold step_task. cbv zeta. rewrite (waits_plain L v Qv), Uv, Pv. reflexivity. }
+  { intros s v j' Qv Uv Pv. unfold step_task. cbv zeta. rewrite (waits_plain v Qv), Uv, Pv. reflexivity. }
   rewrite (St s1 t i Qt U Hp) in Hs. injection Hs as <-.
   pose proof (St s2 u j Qu U2 (eq_trans (eq_sym Pu) Hp)) as S2.
   assert (Go : forall p, Forall2 task_alike [goes_on t p] [goes_on u p] /\ (forall w, In w [goes_on t p] -> joined_by w = None)).

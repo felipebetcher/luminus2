@@ -28,7 +28,7 @@ open Engine
 (* ------------------------------------------------------------ values *)
 
 (* A value is a number for a term: an atom (a head with no parts; the
-   small ones are numbers too), a head over parts, a hole, and nine that
+   small ones are numbers too), a head over parts, a hole, and ten that
    no head takes apart: [next(n)], which computes to n + 1, so the
    language's equation takes it as one with that number; [thr(...)],
    whose equation goes through a hole it makes; [loop(k)], which the
@@ -40,8 +40,9 @@ open Engine
    whose equation asks a question, tells fact 5 and posts action 60, then
    takes two of one parity as one; [whole(k,?h)], whose equation reads
    ?h's head, which a barrier answers where ?h's class holds no head;
-   and [settled(?h)], whose equation reads ?h settled. *)
-type term = Atom of int | Node of int * int list | HoleT of hole | Next of int | Thr of int list | Loop of int | Sel of int | Wrap of int | Checked of int | Asking of int | Whole of int * int | Settled of int
+   [settled(?h)], whose equation reads ?h settled; and [rounding(k)],
+   whose equation asks question 40, or 41 from 10, which asks itself. *)
+type term = Atom of int | Node of int * int list | HoleT of hole | Next of int | Thr of int list | Loop of int | Sel of int | Wrap of int | Checked of int | Asking of int | Whole of int * int | Settled of int | Rounding of int
 let terms : (term, int) Hashtbl.t = Hashtbl.create 1024
 let back : (int, term) Hashtbl.t = Hashtbl.create 1024
 let intern t = match Hashtbl.find_opt terms t with
@@ -62,6 +63,7 @@ let checked k = intern (Checked k)
 let asking k = intern (Asking k)
 let whole k h = intern (Whole (k, h))
 let settled_of h = intern (Settled h)
+let rounding k = intern (Rounding k)
 let wrap x = intern (Wrap x)
 let hv x = intern (HoleT x)
 let as_hole v = match term v with HoleT x -> x | _ -> failwith "not a hole"
@@ -88,6 +90,7 @@ let rec content v = match term v with
   | Asking k -> "(asking " ^ string_of_int k ^ ")"
   | Whole (k, h) -> "(whole " ^ string_of_int k ^ " " ^ content h ^ ")"
   | Settled h -> "(settled " ^ content h ^ ")"
+  | Rounding k -> "(rounding " ^ string_of_int k ^ ")"
   | Sel y -> "(sel " ^ content y ^ ")"
   | Wrap x -> "(wrap " ^ content x ^ ")"
 and datum_text w = let (c, args) = undatum w in
@@ -101,7 +104,7 @@ and hole_text = function
 
 let shape_of v = match term v with
   | Atom n -> HeadOver (n, []) | Node (h, ps) -> HeadOver (h, ps) | HoleT x -> IsHole x
-  | Next _ | Thr _ | Loop _ | Wrap _ | Checked _ | Asking _ | Whole _ | Settled _ -> Other | Sel _ -> Waits
+  | Next _ | Thr _ | Loop _ | Wrap _ | Checked _ | Asking _ | Whole _ | Settled _ | Rounding _ -> Other | Sel _ -> Waits
 let rebuild h ps = node h ps
 (* How deep a value goes: one more than its deepest part. *)
 let rec depth v = match term v with
@@ -150,6 +153,8 @@ let equation a b =
         | Checked _, Checked _ -> Require (datum 71 [], atom 0, go rest)
         | Whole (_, h), Whole (_, _) -> HeadOf (as_hole h, fun _ -> go rest)
         | Settled h, Settled _ -> SettledValue (as_hole h, fun _ -> go rest)
+        | Rounding n, Rounding _ ->
+            Ask (datum (if n < 10 then 40 else 41) [], function Ok v when v = atom 1 -> go rest | _ -> Ret (Refused (atom 1)))
         | Asking n, Asking m ->
             Ask (datum 72 [], fun _ -> TellFact (5, atom 3, Post (datum 60 [], if (n + m) mod 2 = 0 then go rest else Ret (Refused (atom 1)))))
         | Loop _, Node (24, [ y ]) -> go ((a, y) :: rest)
@@ -580,6 +585,12 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "WQ2. ?a told settled(?b) and settled(?c): the equation reads ?b settled, which nothing tells; a barrier says \"not proved\" to no equation's run, which waits there: refused as stuck",
   [ (10, fixed (giving 3 [ 20; 21 ] (fun _ -> retn 0)));
     (20, eq (fun a b _ -> tell a (settled_of b))); (21, eq (fun a _ c -> tell a (settled_of c)))], Refuses;
+  "RQ1. ?x told rounding(1) and rounding(2): the equation asks question 40, which asks itself from 0 and answers 1, so its round goes again once and settles at 1, in the equation's run: 0",
+  [ (10, fixed (made 0 [] (fun x -> tell x (rounding 1) (tell x (rounding 2) (retn 0)))));
+    (40, fixed (asks 40 [] (fun _ -> retn 1)))], Answers 0;
+  "RQ2. ?x told rounding(11) and rounding(12): the equation asks question 41, whose rule tells fact 5, told once, what it assumes; the round goes again from 1, and what its first pass told goes with it: fact 5 is 1",
+  [ (10, fixed (try_ (made 0 [] (fun x -> tell x (rounding 11) (tell x (rounding 12) (final_value 5 ret))))));
+    (41, fixed (asks 41 [] (fun v -> tell_fact 5 v (retn 1))))], AnswersV (atom 1);
   "LP1. ?x told 25(loop(0)) and 25(24(loop(0))): the equation joins loop(0) and 24(loop(0)), a class with no hole that reaches itself; a second block tells a hole of its own beside: ?x settles at 25(24(24(loop(0)))) in every order",
   [ (10, fixed (made 0 [] (fun x -> tell x (node 25 [ loop 0 ]) (tell x (node 25 [ node 24 [ loop 0 ] ]) (ret x)))));
     (11, fixed (made 1 [] (fun y -> tell y (node 26 [ atom 1; atom 2 ]) (retn 0))))], AnswersV (node 25 [ node 24 [ node 24 [ loop 0 ] ] ]);
@@ -1541,6 +1552,9 @@ let takes_tell_stays = tally "takes_tell_stays"
    its structure, and a step keeps what a tell reads of the kind of every
    group it keeps. *)
 let reached_structured = tally "reached_structured"
+(* `running_sources_none` (../necessary/AlikeHeadSteps.v): a running run
+   keeps no sources in its tasks. *)
+let running_sources_none = tally "running_sources_none"
 let kinds_stay = tally "kinds_stay"
 let tell_role k = ((match k with Trial _ | Round _ -> true | _ -> false), (match k with Try b -> Some b | _ -> None))
 
@@ -1737,6 +1751,8 @@ let checks_of_a_state s next =
         | _ -> ()) s.tasks;
     note reached_structured (groups_apart s && parents_held s && chains_reach_root s && root_held s && tasks_in_groups s)
       (fun () -> show_state s);
+    if s.mode_of = Running then
+      note running_sources_none (List.for_all (fun t -> t.depends = []) s.tasks) (fun () -> show_state s);
     List.iter (fun s2 ->
         List.iter (fun h ->
             let y = h.gid in

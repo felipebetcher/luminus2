@@ -20,7 +20,7 @@ Theorem rises_tell_fact_given_holds : rises_given L is_tell_fact.
 Proof.
   intros I J t s' Hl (f & v & k & Hp) Hcov Hf Hun WI WJ Hq _ Hs.
   pose proof Hl as ((_ & _ & _ & _ & _ & Hc & _) & _).
-  unfold step_task in Hs |- *. destruct (waits_for_ever _ _); [discriminate|]. rewrite (failed_SJ I J t Hun).
+  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. rewrite (failed_SJ I J t Hun).
   match type of Hs with context [failed_at ?a ?b] => destruct (failed_at a b); [discriminate Hs|] end.
   rewrite Hp in Hs |- *.
   destruct (fact_told L (with_tasks (state_of I) [t]) _ _ _ f v) as [a|] eqn:EI; [|discriminate Hs].

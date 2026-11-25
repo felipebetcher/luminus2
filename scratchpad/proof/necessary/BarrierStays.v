@@ -92,7 +92,7 @@ Lemma ready_of_decision s g d :
 Proof. unfold barrier_decision. now destruct (ready_barrier L s g). Qed.
 
 Lemma failed_steps_not s i t : failed_at s (group_of t) = true -> step_task L s i t = None.
-Proof. intros H. unfold step_task. destruct (waits_for_ever L t); [reflexivity|]. now rewrite H. Qed.
+Proof. intros H. unfold step_task. destruct (waits_for_ever t); [reflexivity|]. now rewrite H. Qed.
 
 (* A ready barrier is a group of the state. *)
 Lemma ready_found s g : ready_barrier L s g = true -> exists hg, In hg (groups s) /\ gid hg = g.

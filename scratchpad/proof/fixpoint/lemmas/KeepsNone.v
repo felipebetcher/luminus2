@@ -335,7 +335,7 @@ Qed.
 Lemma calm_enter_rule s i t q k : calm s -> calm (enter_rule L s i t q k).
 Proof.
   intros C. unfold enter_rule. destruct (assoc _ _ _) as [[a|]|]; try exact C.
-  destruct (assumption L q); [|exact C]. cbv zeta.
+  destruct (assumption L q); [|exact C]. destruct (in_equation (stack t)); [exact C|]. cbv zeta.
   split; [apply C|]. split; [intros h [<-|Hh]; [reflexivity|exact (proj1 (proj2 C) h Hh)]|exact (proj2 (proj2 C))].
 Qed.
 
@@ -377,7 +377,7 @@ Proof. intros C. unfold given_up. destruct r; try exact C. destruct (explained s
 
 Lemma calm_back_to s i t r : calm s -> calm (back_to L s i t r).
 Proof.
-  intros C. unfold back_to. destruct (stack t) as [|[] rest]; try exact C.
+  intros C. unfold back_to. destruct (stack t) as [|[] rest]; try exact C; try (destruct (round_end_of _ _ _ _); exact C).
   - destruct (find_group s g) as [h|] eqn:E; [|exact C]. destruct (is_failed h); [exact C|].
     apply calm_set_group; [exact C|]. exact (proj1 (proj2 C) h (proj1 (find_group_some s g h E))).
   - destruct (agrees L q a r); [exact C|now apply calm_met_conflict].
@@ -394,7 +394,7 @@ Qed.
 
 Lemma calm_step_task s i t s' : calm s -> step_task L s i t = Some s' -> calm s'.
 Proof.
-  intros C E. unfold step_task in E. destruct (waits_for_ever _ _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|].
+  intros C E. unfold step_task in E. destruct (waits_for_ever _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|].
   destruct (program t) eqn:P; cbn zeta in E.
   - destruct (stack t) as [|[] rest]; try (take E; now apply calm_back_to); try discriminate.
     destruct (same_path _ _); [take E; now apply calm_back_to|discriminate].

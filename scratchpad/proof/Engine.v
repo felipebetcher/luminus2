@@ -293,6 +293,10 @@ Inductive kept_write :=
 (* What a task returns to. *)
 Inductive frame :=
   | Back (k : result -> prog) (asked : list (question * option value)) (name : list nat)
+  (* a round run inside an equation's run, in its task: the question, what
+     it assumes, where it returns, and how many writes the run had kept
+     when it began *)
+  | RoundOf (q : question) (assumed : value) (k : result -> prog) (asked : list (question * option value)) (name : list nat) (mark : nat)
   | MainOf (g : list nat)
   | RequireOf (q : question) (a : value)
   | EquationOf (a b : value) (about : option hole) (kept : list kept_write)
@@ -1342,12 +1346,27 @@ Definition leave (s : state) g (b : block) (r : result) : state :=
 
 (* A required answer agrees where the question's join takes the two as
    one. *)
+(* What a round of [q] that assumed [x] does with its body's answer [r]:
+   it settles where the answer joined with what it assumed is what it
+   assumed, at that answer; it goes again from the join where the join
+   moved; a refusal, or answers that do not join, settle it refused. One
+   rule for a round in a group (`own_step`) and in an equation's run
+   (`back_to`). *)
+Inductive round_end := Settles (r : result) | Again (y : value).
+Definition round_end_of (q : question) (x : value) (r : result) : round_end :=
+  match r with
+  | Ok v => match answer_join L q x v with
+            | Some y => if value_eqb y x then Settles (Ok v) else Again y
+            | None => Settles TakenBack
+            end
+  | _ => Settles r
+  end.
 Definition agrees (q : question) (a : value) (r : result) : bool :=
   match r with Ok w => match answer_join L q a w with Some _ => true | None => false end | _ => false end.
 
 Definition round_kept (h : group) : bool :=
   match kind_of_group h, main h with
-  | Round q x _, Some (Answered (Ok v)) => match answer_join L q x v with Some y => value_eqb y x | None => false end
+  | Round q x _, Some (Answered r) => match round_end_of q x r with Settles (Ok _) => true | _ => false end
   | _, _ => false
   end.
 
@@ -1367,6 +1386,7 @@ Definition read_head (s : state) g (from : list source) (x : hole) (h : head) (n
 Fixpoint keeping (st : list frame) (w : kept_write) : option (list frame) :=
   match st with
   | Back k op nm :: rest => option_map (cons (Back k op nm)) (keeping rest w)
+  | RoundOf q x k op nm m :: rest => option_map (cons (RoundOf q x k op nm m)) (keeping rest w)
   | EquationOf a b about kept :: rest => Some (EquationOf a b about (kept ++ [w]) :: rest)
   | _ => None
   end.
@@ -1375,12 +1395,27 @@ Fixpoint keeping (st : list frame) (w : kept_write) : option (list frame) :=
    finds it so. *)
 Fixpoint equation_run (st : list frame) : option (value * value) :=
   match st with
-  | Back _ _ _ :: rest => equation_run rest
+  | Back _ _ _ :: rest | RoundOf _ _ _ _ _ _ :: rest => equation_run rest
   | EquationOf a b _ _ :: _ => Some (a, b)
   | _ => None
   end.
 Definition in_equation (st : list frame) : bool :=
   match equation_run st with Some _ => true | None => false end.
+(* How many writes the run has kept, and the frames with only the first
+   [n] of them: what a round started again throws away. *)
+Fixpoint kept_length (st : list frame) : nat :=
+  match st with
+  | Back _ _ _ :: rest | RoundOf _ _ _ _ _ _ :: rest => kept_length rest
+  | EquationOf _ _ _ kept :: _ => length kept
+  | _ => 0
+  end.
+Fixpoint kept_upto (st : list frame) (n : nat) : list frame :=
+  match st with
+  | Back k op nm :: rest => Back k op nm :: kept_upto rest n
+  | RoundOf q x k op nm m :: rest => RoundOf q x k op nm m :: kept_upto rest n
+  | EquationOf a b about kept :: rest => EquationOf a b about (firstn n kept) :: rest
+  | _ => st
+  end.
 (* [t] at [i] goes on with [p], its frames [st]. *)
 Definition kept_step (s : state) (i : nat) (t : task) (st : list frame) (p : prog) : state :=
   replace s i [Task p st (asked t) (group_of t) (advance (name t)) (works_for t) (origin_of t) (depends t)].
@@ -1429,6 +1464,12 @@ Definition back_to (s : state) (i : nat) (t : task) (r : result) : state :=
   | [] => replace s i []
   | Back k op nm :: rest =>
       replace s i [Task (k r) rest op (group_of t) (advance nm) (works_for t) (origin_of t) (depends t)]
+  | RoundOf q x k op nm m :: rest =>
+      match round_end_of q x r with
+      | Settles r' => replace s i [Task (k r') rest op (group_of t) (advance nm) (works_for t) (origin_of t) (depends t)]
+      | Again y => replace s i [Task (rule L q) (RoundOf q y k op nm m :: kept_upto rest m) ((q, Some y) :: op) (group_of t) (0 :: nm)
+                                     (works_for t) (origin_of t) (depends t)]
+      end
   | MainOf g :: _ =>
       match find_group s g with
       | Some h =>
@@ -1476,7 +1517,13 @@ Definition enter_rule (s : state) (i : nat) (t : task) (q : question) (k : resul
       match assumption L q with
       | None =>
           replace s i [Task (rule L q) (back :: stack t) ((q, None) :: asked t) (group_of t) at_ (works_for t) (origin_of t) (depends t)]
+      (* in an equation's run, a round runs in the run's task: what it
+         writes is kept with the run's writes (`RoundOf`) *)
       | Some x =>
+          if in_equation (stack t)
+          then replace s i [Task (rule L q) (RoundOf q x k (asked t) (name t) (kept_length (stack t)) :: stack t)
+                                 ((q, Some x) :: asked t) (group_of t) at_ (works_for t) (origin_of t) (depends t)]
+          else
           let start := Task (rule L q) [MainOf at_] ((q, Some x) :: asked t) at_ (0 :: at_) (works_for t) (origin_of t) (depends t) in
           let s1 := replace s i [] in
           State (start :: tasks s1)
@@ -1503,14 +1550,13 @@ Definition attempted (s : state) (i : nat) (t : task) (body : prog) (k : result 
 (* A task of a choice's run: its attempts are trials. *)
 Definition choosing (t : task) : bool :=
   match origin_of t with Performing a => Nat.ltb 0 (stage L a) | _ => false end.
-(* Where a verb would open a task or a group: a check, an attempt, a
-   question that assumes something of itself. In an equation's run that
-   would stand outside its frame, so the run waits there for ever, and its
-   group is stuck. *)
+(* Where a verb would open a task or a group: a check or an attempt. In
+   an equation's run that would stand outside its frame, so the run waits
+   there for ever, and its group is stuck. A question that assumes
+   something of itself runs its round in the run's task (`RoundOf`). *)
 Definition opens_outside (asked : list (question * option value)) (p : prog) : bool :=
   match p with
   | Require _ _ _ | Attempt _ _ => true
-  | Ask q _ => match assoc question_eqb asked q, assumption L q with None, Some _ => true | _, _ => false end
   | _ => false
   end.
 Definition waits_for_ever (t : task) : bool := in_equation (stack t) && opens_outside (asked t) (program t).
@@ -1605,21 +1651,35 @@ Fixpoint first_frozen (s : state) (ys : list (list nat)) (x : target) : option v
 Definition frozen_on (s : state) g (x : target) : option value := first_frozen s (chain s g) x.
 (* The run of an equation, as the engine steps it: each read through
    `read`, each question's rule run under it and returned from, with the
-   questions open above (`asked`) and what each returns to (`above`);
+   questions open above (`asked`) and what each returns to (`above`), a
+   round going again from the writes it began with (`round_end_of`);
    what it tells, makes and decides is recorded, a fact and a post go on;
    a read at a barrier reads what the view froze, as the barrier answers
    it (`barrier_answer`); it waits where a read waits and nothing is
    frozen, where a fact told of its own block is not held yet
    (`fact_told`), and where a verb would open a task or a group
    (`opens_outside`). *)
+(* Where a rule asked inside an equation's run returns: to its asker, or
+   to a round, with the run's writes when the round began. *)
+Inductive returns_to :=
+  | ReturnsTo (k : result -> prog) (asked : list (question * option value))
+  | RoundTo (q : question) (x : value) (k : result -> prog) (asked : list (question * option value))
+            (told : list (value * value)) (made : list hole).
 Inductive runs_to (s : state) g (b : block) :
-  list (question * option value) -> list ((result -> prog) * list (question * option value)) ->
+  list (question * option value) -> list returns_to ->
   prog -> list (value * value) -> list hole -> equation_end -> list (value * value) -> list hole -> Prop :=
   | run_accepts asked r told made : runs_to s g b asked [] (Ret (Ok r)) told made Accepts (rev told) (rev made)
   | run_rejects asked d told made : runs_to s g b asked [] (Ret (Refused d)) told made Rejects (rev told) (rev made)
   | run_taken_back asked told made : runs_to s g b asked [] (Ret TakenBack) told made Rejects (rev told) (rev made)
   | run_returns asked k op above r told made e t' m' :
-      runs_to s g b op above (k r) told made e t' m' -> runs_to s g b asked ((k, op) :: above) (Ret r) told made e t' m'
+      runs_to s g b op above (k r) told made e t' m' -> runs_to s g b asked (ReturnsTo k op :: above) (Ret r) told made e t' m'
+  | run_round_settles asked q x k op t0 m0 above r r' told made e t' m' :
+      round_end_of q x r = Settles r' ->
+      runs_to s g b op above (k r') told made e t' m' -> runs_to s g b asked (RoundTo q x k op t0 m0 :: above) (Ret r) told made e t' m'
+  | run_round_again asked q x k op t0 m0 above r y told made e t' m' :
+      round_end_of q x r = Again y ->
+      runs_to s g b ((q, Some y) :: op) (RoundTo q y k op t0 m0 :: above) (rule L q) t0 m0 e t' m' ->
+      runs_to s g b asked (RoundTo q x k op t0 m0 :: above) (Ret r) told made e t' m'
   | run_read asked above p p' from told made e t' m' :
       is_read p = true -> read s (Task p [] asked g [] b (Own b) []) = Some (p', from) ->
       runs_to s g b asked above p' told made e t' m' -> runs_to s g b asked above p told made e t' m'
@@ -1659,7 +1719,11 @@ Inductive runs_to (s : state) g (b : block) :
       runs_to s g b asked above (k TakenBack) told made e t' m' -> runs_to s g b asked above (Ask q k) told made e t' m'
   | run_ask asked above q k told made e t' m' :
       assoc question_eqb asked q = None -> assumption L q = None ->
-      runs_to s g b ((q, None) :: asked) ((k, asked) :: above) (rule L q) told made e t' m' ->
+      runs_to s g b ((q, None) :: asked) (ReturnsTo k asked :: above) (rule L q) told made e t' m' ->
+      runs_to s g b asked above (Ask q k) told made e t' m'
+  | run_ask_round asked above q k x told made e t' m' :
+      assoc question_eqb asked q = None -> assumption L q = Some x ->
+      runs_to s g b ((q, Some x) :: asked) (RoundTo q x k asked told made :: above) (rule L q) told made e t' m' ->
       runs_to s g b asked above (Ask q k) told made e t' m'
   | run_opens asked above p told made :
       opens_outside asked p = true -> runs_to s g b asked above p told made Waiting (rev told) (rev made).
@@ -1828,8 +1892,7 @@ Definition stable_alone (s : state) g : bool := stable_in s g g.
 (* A round that cannot take its step yet. *)
 Definition throws (h : group) : bool :=
   match kind_of_group h, main h with
-  | Round q x _, Some (Answered (Ok v)) => match answer_join L q x v with Some y => negb (value_eqb y x) | None => true end
-  | Round _ _ _, Some (Answered (Refused _)) | Round _ _ _, Some (Answered TakenBack) => true
+  | Round q x _, Some (Answered r) => match round_end_of q x r with Settles (Ok _) => false | _ => true end
   | _, _ => false
   end.
 Definition deferring (s : state) (h : group) : bool :=
@@ -1936,10 +1999,11 @@ Definition own_step (s : state) g : option state :=
       | Some (Answered r), Trial a =>
           if waited_for then Some (ended s g r)
           else Some (met_conflict (ended s g r) (up_of s g) (Conflict (Unanswered a) []) None)
-      | Some (Answered (Ok v)), Round q x start =>
-          match answer_join L q x v with
-          | Some y => Some (if value_eqb y x then keep s g v else again s g q y start)
-          | None => Some (ended s g TakenBack)
+      | Some (Answered r), Round q x start =>
+          match round_end_of q x r with
+          | Settles (Ok v) => Some (keep s g v)
+          | Settles r' => Some (ended s g r')
+          | Again y => Some (again s g q y start)
           end
       | Some (Answered (Ok v)), _ => if negb (busy || choices_left) then Some (keep s g v) else None
       | Some (Answered r), _ => Some (ended s g r)

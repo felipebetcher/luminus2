@@ -127,7 +127,7 @@ Proof. unfold resume; destruct (find _ _) as [[[? ?] ?]|]; reflexivity. Qed.
 Lemma mode_enter_rule s i t q k : mode_of (enter_rule L s i t q k) = mode_of s.
 Proof.
   unfold enter_rule; destruct (assoc question_eqb (asked t) q) as [[?|]|]; try reflexivity.
-  destruct (assumption L q); reflexivity.
+  destruct (assumption L q); [destruct (in_equation (stack t))|]; reflexivity.
 Qed.
 
 Lemma some_eq {A} (a b : A) : Some a = Some b -> a = b.
