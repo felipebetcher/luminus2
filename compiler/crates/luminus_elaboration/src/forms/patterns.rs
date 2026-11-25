@@ -69,8 +69,11 @@
 //! type expected tells before the tree is read: the tree is walked again
 //! under the join points, since which leaves take a body is known only
 //! once it is walked, and the tree must stand under the names its leaves
-//! call (`walked_joined`). Then each leaf's body hole is made, in the
-//! order of the walk, and the terms are written from the leaves up.
+//! call (`walked_joined`). That the subject is none of each earlier row
+//! made only of constructors is a binder of it, `= _` (`facts_told`),
+//! which each call leaves out and the stages after unification find where
+//! the leaf stands. Then each leaf's body hole is made, in the order of
+//! the walk, and the terms are written from the leaves up.
 //!
 //! Time: each split reads every row once, O(rows × their tests), and a
 //! row is copied into the branch of each constructor it does not rule
@@ -90,11 +93,11 @@ use luminus_terms::{Branch, Default, Name, Term};
 
 use crate::Elaborating;
 use crate::forms::entries::{
-    Callee, Leaving, One, Place as EntryPlace, Sign, applied, built, called, placed,
+    Callee, Leaving, One, Place as EntryPlace, Sign, applied, applied_to, built, called, placed,
 };
 use crate::forms::functions::{Sequenced, Taking};
 use crate::forms::names::{constructor_in, role_written};
-use crate::forms::{At, joins, part};
+use crate::forms::{At, joins, left_out, part};
 use crate::holes::{Locals, Reading, Stands, TypeOfHole, made, place_of};
 
 /// A value a pattern looks at: the subject, or a field a split bound, by
@@ -216,8 +219,16 @@ pub(crate) fn tree<'w, 'b>(
     }
     // A body taken at two leaves follows a split.
     let motive = motive.ok_or_else(|| at.fault(world, Wrong::Malformed))?;
-    let shared_at = (first, shared, motive);
-    let joined = walked_joined((at, acting), (subject, scrutinee), shared_at, world).await?;
+    let shared_at = (shared, motive);
+    let tree_at = (rows, first);
+    let joined = walked_joined(
+        (at, acting),
+        (subject, scrutinee),
+        tree_at,
+        shared_at,
+        world,
+    )
+    .await?;
     let tree = (joined.subject, Some(motive), outer, joined.walked);
     let term = written_tree((joined.at, acting), tree, rows, joined.joins, world).await?;
     let bounds: Vec<luminus_terms::Bound> = joined
@@ -245,7 +256,8 @@ pub(crate) fn tree<'w, 'b>(
 fn walked_joined<'w, 'b>(
     (at, acting): (At<'b>, Acting),
     (subject, scrutinee): (Term, Node),
-    (first, shared, result): (Array<Row>, Array<joins::Shared>, Hole),
+    (rows, first): (Array<(Node, Node)>, Array<Row>),
+    (shared, result): (Array<joins::Shared>, Hole),
     world: &'w Elaborating<'b>,
 ) -> Result<Joined<'b>, Refusal> {
     let outer = world.locals(at.locals).len() as u32;
@@ -253,6 +265,13 @@ fn walked_joined<'w, 'b>(
     if world.world.scope_depth(at.scope) != outer {
         return Err(at.fault(world, Wrong::Malformed));
     }
+    let mut with_facts = Array::new();
+    for index in indices(0..shared.len()) {
+        let one = shared.read(world)[index];
+        let facts = facts_told((at, acting), (subject, rows), one.branch, world).await?;
+        with_facts = with_facts.with(joins::Shared { facts, ..one }, world);
+    }
+    let shared = with_facts;
     let (statements, joins, scope, locals) =
         joins::rows_joined((at, acting), (shared, result), world).await?;
     let under = At {
@@ -301,6 +320,70 @@ struct Joined<'b> {
     walked: Walked,
 }
 
+/// The type of each fact a body of the branch `branch` of `rows` reached
+/// on two paths has on each path (`language/syntax.md`, Rows): for each
+/// row before it made only of constructors, that the subject is none of
+/// it, `function (Equal(subject, row)) -> Empty`, the row read as a value,
+/// each a hole told it where `at` stands. None where the run plays no
+/// `Equal` or no `Empty`.
+#[waits]
+fn facts_told<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (subject, rows): (Term, Array<(Node, Node)>),
+    branch: u32,
+    world: &'w Elaborating<'b>,
+) -> Result<Array<Hole>, Refusal> {
+    let (Some(equal), Some(empty)) = (
+        role_written(at, Role::Equal, world),
+        role_written(at, Role::Empty, world),
+    ) else {
+        return Ok(Array::new());
+    };
+    let sides = {
+        let earlier = rows.read(world)[..branch as usize].iter();
+        let sides = earlier.flat_map(|&(pattern, _)| closed_sides(at.statement, pattern));
+        Array::of(sides.collect::<Vec<Node>>(), world)
+    };
+    let checker = &world.world;
+    let mut facts = Array::new();
+    for index in indices(0..sides.len()) {
+        let side = sides.read(world)[index];
+        let side_at = At { node: side, ..at };
+        let (_, row) = part(
+            (at, acting),
+            (side, Reading::Value),
+            (at.scope, at.locals, TypeOfHole::Made),
+            world,
+        )
+        .await?;
+        let called = called(side_at, equal, world).await?;
+        let given = Array::of([("", subject), ("", row)], world);
+        let equation = applied_to((side_at, acting), (called, given), world).await?;
+        let binder = luminus_terms::Binder {
+            type_: equation,
+            name: None,
+            mark: None,
+            constant: false,
+            default: Default::Written,
+        };
+        let written = checker.growing();
+        let fact = written.function_type(luminus_terms::Kind::Erased, &[binder], empty);
+        // A told hole answers its type alone: the fact is checked here,
+        // which decides the parts it holds.
+        ask(checker.infer(checker.asked_at(at.scope, fact))).await?;
+        let of = Stands::Node {
+            statement: at.index,
+            node: side,
+            reading: Reading::Value,
+            locals: at.locals,
+        };
+        let place = place_of(at.index, side);
+        let hole = crate::holes::told(acting, (of, place), (at.scope, fact), world).await?;
+        facts = facts.with(hole, world);
+    }
+    Ok(facts)
+}
+
 /// Whether `walked` takes a place apart by a `match` of the core.
 fn split_in(walked: Walked, world: &Elaborating<'_>) -> bool {
     (walked.steps.read(world).iter()).any(|step| matches!(step, Step::Split { .. }))
@@ -341,10 +424,8 @@ struct Walked {
 /// The bodies `walked` takes at two leaves that are code, each a join point
 /// (`language/syntax.md`, Rows), of the branches `rows`: each with the
 /// names its row binds, as its first such leaf binds them. Every such leaf
-/// binds the same names (LUS2056). A body after a row made only of
-/// constructors has that the subject is none of that row, a binder of its
-/// join point a decider finds, which the core does not write: it is
-/// counted apart.
+/// binds the same names (LUS2056). What each has on each path is its
+/// join point's (`walked_joined`).
 fn shared_bodies(
     at: At<'_>,
     (walked, rows): (Walked, Array<(Node, Node)>),
@@ -383,15 +464,6 @@ fn shared_bodies(
         if paths[1..].iter().any(|&names| texts(names) != first) {
             return Err(at.fault_at(world, pattern, Wrong::NamesDisagree));
         }
-        if rows.read(world)[..branch]
-            .iter()
-            .any(|&(earlier, _)| only_constructors(statement, earlier))
-            && role_written(at, Role::Equal, world).is_some()
-            && role_written(at, Role::Empty, world).is_some()
-        {
-            let wrong = Wrong::Unwritten("the hypothesis of a row reached on two paths");
-            return Err(at.fault(world, wrong));
-        }
         let mut names: Vec<Token> = Vec::new();
         for &(name, _) in paths[0].read(world) {
             let text = statement.token_text(name);
@@ -408,6 +480,7 @@ fn shared_bodies(
                 body,
                 pattern,
                 names: Array::of(names, world),
+                facts: Array::new(),
             },
             world,
         );
@@ -415,24 +488,21 @@ fn shared_bodies(
     Ok(shared)
 }
 
-/// Whether a pattern is made only of constructors, each field placed by
-/// its place: a value of its type, which a later row reached on two paths
-/// has that the subject is not. An or-pattern is a row for each side.
-fn only_constructors(statement: luminus_syntax::Statement<'_>, pattern: Node) -> bool {
+/// The patterns made only of constructors, each field placed by its place,
+/// that `pattern` is: itself, or of an or-pattern each such side. Each is a
+/// value of its type, which a later row reached on two paths has that the
+/// subject is not. O(its nodes).
+fn closed_sides(statement: luminus_syntax::Statement<'_>, pattern: Node) -> Vec<Node> {
     let mut work = vec![pattern];
-    let mut sides = vec![];
+    let mut found = Vec::new();
     while let Some(node) = work.pop() {
         match statement.pattern(node) {
-            Pattern::Alternatives(alternatives) => sides.extend(alternatives),
-            _ => {
-                if closed(statement, node) {
-                    return true;
-                }
-            }
+            Pattern::Alternatives(sides) => work.extend(sides),
+            _ if closed(statement, node) => found.push(node),
+            _ => {}
         }
-        work.append(&mut sides);
     }
-    false
+    found
 }
 
 /// Whether a pattern is a constructor whose fields are placed by their
@@ -654,18 +724,6 @@ fn written_steps<'w, 'b>(
             let wrong = Wrong::Unwritten("a name of the value a `match` takes apart");
             return Err(at.fault(world, wrong));
         }
-        if let Some(&join) = joins.read(world).iter().find(|join| join.branch == branch) {
-            let call = join_called(at, (join, names, depth), world)?;
-            // The type of each binder is what the first leaf that is code
-            // gives it: said here, before the join point's type is read,
-            // which reads the class of each.
-            if code_at(walked, step, world) && !called.read(world).contains(&branch) {
-                called = called.with(branch, world);
-                arguments_fit(at, (join, call, scope), world).await?;
-            }
-            bodies = bodies.with((step, call), world);
-            continue;
-        }
         let locals = {
             let row = Row {
                 tests: Array::new(),
@@ -678,6 +736,19 @@ fn written_steps<'w, 'b>(
             world.locals_with(at.locals, &bound)
         };
         let (_, body) = rows.read(world)[branch as usize];
+        if let Some(&join) = joins.read(world).iter().find(|join| join.branch == branch) {
+            let leaf = (body, scope, locals);
+            let call = join_called((at, acting), (join, names, depth), leaf, world).await?;
+            // The type of each binder is what the first leaf that is code
+            // gives it: said here, before the join point's type is read,
+            // which reads the class of each.
+            if code_at(walked, step, world) && !called.read(world).contains(&branch) {
+                called = called.with(branch, world);
+                arguments_fit(at, (join, call, scope), world).await?;
+            }
+            bodies = bodies.with((step, call), world);
+            continue;
+        }
         // A branch of an end is an end, and so is a branch after `else`
         // of a binding in the rest of a block that is one.
         let reading = match at.reading.ends() {
@@ -707,21 +778,25 @@ fn written_steps<'w, 'b>(
 }
 
 /// The call of the join point `join` at a leaf that binds `names`, as deep
-/// as `depth`: with the place each name of its row is bound to there, and
-/// each value used once it carries.
-fn join_called(
-    at: At<'_>,
+/// as `depth`, at `scope` with the names `locals`: with the place each name
+/// of its row is bound to there, each value used once it carries, and a
+/// hole for each fact, which the call leaves out (`= _`), found where the
+/// leaf stands; the body of its row is the node the call is written at.
+#[waits]
+fn join_called<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
     (join, names, depth): (joins::RowJoin, Array<(Token, Place)>, u32),
-    world: &Elaborating<'_>,
+    (body, scope, locals): (Node, Scope, Locals),
+    world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let written = world.world.growing();
-    let malformed = || at.fault(world, Wrong::Malformed);
-    let variable = |level: u32| {
+    let malformed = move || at.fault(world, Wrong::Malformed);
+    let variable = move |level: u32| {
         written
             .variable(depth, depth - 1 - level)
             .map_err(|_| malformed())
     };
-    let mut arguments = Vec::new();
+    let mut arguments = Array::new();
     for &name in join.names.read(world) {
         let text = at.statement.token_text(name);
         let place = names
@@ -731,7 +806,7 @@ fn join_called(
             .find(|&&(bound, _)| at.statement.token_text(bound) == text)
             .map(|&(_, place)| place);
         match place {
-            Some(Place::Field(level)) => arguments.push(variable(level)?),
+            Some(Place::Field(level)) => arguments = arguments.with(variable(level)?, world),
             Some(Place::Subject) => {
                 let wrong = Wrong::Unwritten("a name of the value a `match` takes apart");
                 return Err(at.fault(world, wrong));
@@ -740,9 +815,19 @@ fn join_called(
         }
     }
     for &level in join.carried.read(world) {
-        arguments.push(variable(level)?);
+        arguments = arguments.with(variable(level)?, world);
     }
-    Ok(written.application(variable(join.level)?, &arguments))
+    let function = variable(join.level)?;
+    let written_binders = arguments.len() as u32;
+    for fact in indices(0..join.facts) {
+        let left = crate::holes::Left::Binder {
+            index: written_binders + fact,
+            within: at.hole,
+        };
+        let found = left_out((at, acting), (body, left), (scope, locals), world).await?;
+        arguments = arguments.with(found, world);
+    }
+    Ok(written.application(function, arguments.read(world)))
 }
 
 /// Whether the leaf step `step` of `walked` is code.
@@ -777,7 +862,9 @@ fn arguments_fit<'w, 'b>(
         }),
         world,
     );
-    for index in indices(0..arguments.len()) {
+    // A fact's argument is found where it stands, at its binder's type.
+    let written_binders = arguments.len() - join.facts as usize;
+    for index in indices(0..written_binders) {
         let argument = arguments.read(world)[index];
         let asked = checker.asked_at(scope, argument);
         let found = checker.type_found(ask(checker.infer(asked)).await?);
@@ -1665,8 +1752,9 @@ fn along<'w, 'b>(
         let tree = (subject, rest, outer, tree);
         return taken_along((at, acting), tree, rows, Array::new(), world).await;
     }
-    let shared_at = (walked, shared, rest);
-    let joined = walked_joined((at, acting), (subject, value), shared_at, world).await?;
+    let shared_at = (shared, rest);
+    let tree_at = (rows, walked);
+    let joined = walked_joined((at, acting), (subject, value), tree_at, shared_at, world).await?;
     let tree = (joined.subject, rest, outer, joined.walked);
     let taken = taken_along((joined.at, acting), tree, rows, joined.joins, world).await?;
     let joins = joined.statements.read(world).iter();

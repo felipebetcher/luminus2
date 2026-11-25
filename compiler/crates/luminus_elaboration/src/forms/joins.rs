@@ -384,21 +384,24 @@ pub(crate) fn calls_itself(statement: Statement<'_>, inner: Inner) -> bool {
 }
 
 /// A body that two leaves of a decision tree that are code take
-/// (`matches.rs`): its branch, its body, its pattern, and the names its row
-/// binds, in the order its first leaf binds them.
+/// (`patterns.rs`): its branch, its body, its pattern, the names its row
+/// binds, in the order its first leaf binds them, and the type of each fact
+/// it has on each path, a hole of the scope where the tree stands, which
+/// each leaf proves where it stands.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Shared {
     pub branch: u32,
     pub body: Node,
     pub pattern: Node,
     pub names: Array<Token>,
+    pub facts: Array<Hole>,
 }
 
 /// The join point of a shared body: its branch, the level of its name, the
 /// names of its row in the order of its binders, the level of each value
 /// used once around it that it carries, in the order of the scope, and the
 /// hole of the type of each binder, over the scope of its name and the
-/// binders before it.
+/// binders before it, then of each fact, over the scope of the tree.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RowJoin {
     pub branch: u32,
@@ -406,15 +409,17 @@ pub(crate) struct RowJoin {
     pub names: Array<Token>,
     pub carried: Array<u32>,
     pub holes: Array<Hole>,
+    pub facts: u32,
 }
 
 /// The join points of the bodies `shared`, bound in that order where `at`
 /// stands, the `match` whose motive is `motive` written under them
 /// (`language/syntax.md`, Rows): each a function of the names of its row,
-/// each of a type hole its calls decide, and of each value used once around
-/// it that its body names, to the type of the `match` (its hole's, or its
-/// motive where its hole has no type), its body checked
-/// once with its names as variables. The type and the function of each,
+/// each of a type hole its calls decide, of each value used once around
+/// it that its body names, and of each fact it has on each path, found at
+/// each call (`= _`), to the type of the `match` (its hole's, or its
+/// motive where its hole has no type), its body checked once with its
+/// names as variables. The type and the function of each,
 /// each join point, and the scope and the names under all of them.
 #[waits]
 pub(crate) fn rows_joined<'w, 'b>(
@@ -435,7 +440,8 @@ pub(crate) fn rows_joined<'w, 'b>(
         let carried = carried_by(at, (bodies, one.names), world).await?;
         // The type of each binder, a hole its calls decide, under the
         // binders before it.
-        let count = one.names.len() + carried.len();
+        let written_binders = one.names.len() + carried.len();
+        let count = written_binders + one.facts.len();
         let of = world.stands.intern(crate::holes::Stands::Node {
             statement: at.index,
             node: one.body,
@@ -451,20 +457,33 @@ pub(crate) fn rows_joined<'w, 'b>(
         let mut holes = Array::new();
         let mut binders = Array::new();
         for position in indices(0..count) {
-            let hole =
-                crate::holes::made(acting, unwritten, (inside, TypeOfHole::None), world).await?;
             let depth = level + position as u32;
-            let type_ = rebound(at, hole, (depth, depth, |level| level), world)?;
+            // A fact's type is told where the tree stands; it is found at
+            // each call, `= _`.
+            let (hole, type_, default) = match position.checked_sub(written_binders) {
+                Some(fact) => {
+                    let hole = one.facts.read(world)[fact];
+                    let type_ = rebound(at, hole, (depth, outer, |level| level), world)?;
+                    (hole, type_, Default::Found)
+                }
+                None => {
+                    let made = (inside, TypeOfHole::None);
+                    let hole = crate::holes::made(acting, unwritten, made, world).await?;
+                    let type_ = rebound(at, hole, (depth, depth, |level| level), world)?;
+                    (hole, type_, Default::Written)
+                }
+            };
             let value = value_at(checker.asked_at(inside, type_), type_, checker).await?;
             let (name, mark) = match position.checked_sub(one.names.len()) {
                 None => (Some(one.names.read(world)[position]), None),
-                Some(carried_at) => {
+                Some(carried_at) if carried_at < carried.len() => {
                     let local = carried.read(world)[carried_at];
                     (
                         world.locals(at.locals)[local as usize].name(),
                         checker.scope_mark(at.scope, local),
                     )
                 }
+                Some(_) => (None, None),
             };
             inside = checker.scope_bound(inside, value, mark);
             holes = holes.with(hole, world);
@@ -474,7 +493,7 @@ pub(crate) fn rows_joined<'w, 'b>(
                     name: name.map(|name| written.name(at.statement.token_text(name))),
                     mark,
                     constant: false,
-                    default: Default::Written,
+                    default,
                 },
                 world,
             );
@@ -519,15 +538,20 @@ pub(crate) fn rows_joined<'w, 'b>(
                 false => at_level + 1,
             };
             let hole = holes.read(world)[position];
-            let type_ = rebound(at, hole, (depth, level + position as u32, standing), world)?;
+            let written_at = match position < written_binders {
+                true => level + position as u32,
+                false => outer,
+            };
+            let type_ = rebound(at, hole, (depth, written_at, standing), world)?;
             let value = value_at(checker.asked_at(inside, type_), type_, checker).await?;
             inside = checker.scope_bound(inside, value, binder.mark);
             let token = match position.checked_sub(one.names.len()) {
                 None => Some(one.names.read(world)[position]),
-                Some(carried_at) => {
+                Some(carried_at) if carried_at < carried.len() => {
                     let local = carried.read(world)[carried_at];
                     world.locals(at.locals)[local as usize].name()
                 }
+                Some(_) => None,
             };
             inside_locals = world.locals_with(inside_locals, &[token]);
             function_binders = function_binders.with(Binder { type_, ..binder }, world);
@@ -555,6 +579,7 @@ pub(crate) fn rows_joined<'w, 'b>(
                 names: one.names,
                 carried,
                 holes,
+                facts: one.facts.len() as u32,
             },
             world,
         );
