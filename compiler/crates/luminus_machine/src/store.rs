@@ -883,17 +883,22 @@ impl<L: Language> Store<L> {
         members
     }
 
-    /// What every store keeps, for the debug net (`engine.md`, section 11):
-    /// each group inside its group around, with the chain of it; each entry
-    /// of a view an entry of the view around; and each root's groups
-    /// inside, the groups just inside that hold an entry on its class.
-    pub(crate) fn well_formed(&self) -> Result<(), String> {
+    /// What every store keeps, for the checks (`checks.rs`): each group
+    /// inside its group around, with the chain of it; each entry of a view
+    /// an entry of the view around; and each root's groups inside, the
+    /// groups just inside that hold an entry on its class. Gives the
+    /// entries of views it read: each entry three times, once from the
+    /// group around and twice from its own.
+    pub(crate) fn well_formed(&self) -> Result<u64, String> {
+        let mut read = 0;
         for (index, slot) in self.groups.iter().enumerate() {
             let Some(group) = slot else { continue };
             let here = GroupIndex(u32::try_from(index).expect("fewer than 2^32 groups"));
             if group.chain.last() != Some(&here) {
                 return Err(format!("{here:?}: its chain does not end at it"));
             }
+            let children: Set<GroupIndex> = group.children.iter().copied().collect();
+            let mut held: Set<(GroupIndex, L::Value)> = Set::new();
             for child in &group.children {
                 let Some(inner) = &self.groups[child.at()] else {
                     return Err(format!("{here:?}: a group inside it was cleared"));
@@ -901,8 +906,15 @@ impl<L: Language> Store<L> {
                 if inner.up != Some(here) || inner.chain[..inner.chain.len() - 1] != *group.chain {
                     return Err(format!("{child:?}: not inside {here:?} as its chain says"));
                 }
+                for (key, _) in inner.view.members() {
+                    read += 1;
+                    if let Some(root) = group.view.root(key) {
+                        held.insert((*child, root));
+                    }
+                }
             }
             for (key, root) in group.view.members() {
+                read += 1;
                 if let Some(up) = group.up
                     && !self.group(up).view.holds(key)
                 {
@@ -912,17 +924,12 @@ impl<L: Language> Store<L> {
                     continue;
                 }
                 for inner in &group.view.kept(root).inside {
-                    if !group.children.contains(inner) {
+                    if !children.contains(inner) {
                         return Err(format!(
                             "{here:?}: {inner:?} holds an entry on a class and is not inside it"
                         ));
                     }
-                    let holds = self
-                        .group(*inner)
-                        .view
-                        .members()
-                        .any(|(key, _)| group.view.root(key) == Some(root));
-                    if !holds {
+                    if !held.contains(&(*inner, root)) {
                         return Err(format!(
                             "{here:?}: {inner:?} named as holding an entry it does not hold"
                         ));
@@ -932,6 +939,7 @@ impl<L: Language> Store<L> {
             if let Some(up) = group.up {
                 let around = &self.group(up).view;
                 for (key, _) in group.view.members() {
+                    read += 1;
                     let root = around.root(key).expect("an entry of the view around");
                     if !around.kept(root).inside.contains(&here) {
                         return Err(format!(
@@ -941,7 +949,7 @@ impl<L: Language> Store<L> {
                 }
             }
         }
-        Ok(())
+        Ok(read)
     }
 
     // ------------------------------------------------------------ layers
