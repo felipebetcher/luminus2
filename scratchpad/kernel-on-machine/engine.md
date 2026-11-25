@@ -432,12 +432,14 @@ word. Two of them pack an index of the source with a flag by
 arithmetic.
 
 **Design.** The trait is named `Datum`, what the engine holds, since
-`Value` is the checker's name for a value of its store. `#[derive(Datum)]`
-writes the word of a fieldless enum, of a handle, and of a structure of
-one or two fields each a datum of 32 bits at most. A wider one is
-interned in the world, as today, and its type holds the handle. `id`,
-`of` and `ValueId` are private to `luminus_rules`, so no rule can make a
-datum from a word.
+`Value` is the checker's name for a value of its store. A datum says what
+it is made of, its parts, and `#[derive(Datum)]` writes them: a fieldless
+enum is its position, in the fewest bits its variants need; a structure
+of at most four fields is its fields' parts, packed by their bits into one
+word of 64 bits. A wider one is interned in the world, as today, and its
+type holds the handle. Only `luminus_rules` turns parts into a word and
+back, and `ValueId` is opaque, so no rule reads a word or makes a handle
+or a hole from a number.
 
 **Weighed.**
 - *The engine interns every value itself, by identity.* No derive, but a

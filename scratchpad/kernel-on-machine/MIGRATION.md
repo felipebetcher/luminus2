@@ -1,0 +1,2266 @@
+# The migration onto the engine's interface
+
+The crates over the engine (`luminus_checker`, `luminus_elaboration`,
+`luminus_kernel`'s `oracle/conductor.rs`, and the types of
+`luminus_terms` and `luminus_syntax` they hold) move onto the interface
+of `engine.md` (sections 1 to 6) by six transformations, T1 to T6
+(`RUST.md`, How the work is done). One session applies each, in every
+crate it reaches, from the examples here.
+
+The interface is `compiler/crates/luminus_rules` and the face of
+`compiler/crates/luminus_machine` (`boundary.md`). A crate is migrated
+against it with `cargo check -p <crate>`; a test that runs a program
+waits for the engine's inside.
+
+## How to read this
+
+Each transformation has the same parts: what it moves, with a table of
+its sites; its examples, each the code today, at its file and line, and
+the code after; its rules, one for each kind of site, then what not to
+do and what is left to another transformation; and the sites it must
+bring back. **Bring back** means: stop at the site, add what it needs to
+this file, and write it only once the case is here. A case no rule
+covers is brought back the same way, before it is written a second time.
+
+Short names: C is `luminus_checker`, E `luminus_elaboration`, K
+`luminus_kernel`, T `luminus_terms`. Counts are of `src`, at
+`explore/engine-rust` before the cut, with the pattern given; a test
+module is counted with its file. An example assumes the transformations
+before it have landed, and names what they renamed by its new name.
+
+## The order, and who touches what
+
+T1 first: every other transformation is written in its names. Then T2,
+T3, T4 and T5, in any order, each on its own sites. T6 after T2, since
+`Site` loses its order only once the checker's hand orders that read it
+are gone. Where two transformations meet in one function, the later one
+keeps the earlier's lines and changes only its own.
+
+| | Owns | Leaves to |
+|---|---|---|
+| T1 | data and their names, refusals, facts' lattices, the stores a world names (`contents!`), `luminus_terms`'s data | |
+| T2 | places, choices, every order of the checker and the core, `ContentOrder`, `InText`, the hand orders of `luminus_terms` | T1's names |
+| T3 | E's unifier (`unify.rs`, `rename.rs`, `holes.rs`), `Solution` for `Solved`, the language's equation, form C, the descriptions' types | T4 the checker's reads |
+| T4 | C's reads of a value, `node_as_it_stands`, `Head`, `identical` | T3 the unifier |
+| T5 | faults, the explanation's error, the machine's face in C and E | |
+| T6 | `oracle/conductor.rs`, `Site`'s order and the levels of `luminus_terms` | |
+
+## T1. Data and names
+
+The declarations of C and E move onto the data and the names of the new
+interface. A hand `impl Value` becomes `#[derive(Datum)]`. A fact's
+`Join` becomes `Single<T>` as what it holds, and a `Union` becomes a
+`Total` on its value. A question's `join` that says the default goes. A
+rule's refusal is data of the language's own. A word held as a number
+(`ValueId`, `.id()`, `X::of(id)`) becomes the datum it is, or an
+`Erased` read back as its type. Then the names. Each world names its
+stores, for the order by structure.
+
+| Kind of site | Pattern | C | E |
+|---|---|---|---|
+| hand `impl Value` | `fn id(self) ->` | 49 | 18 |
+| `Value as RuleValue` | `RuleValue` | 21 lines | 11 lines |
+| a word read as a number | `\.id\(\)`, `::of\(` | 62 lines | 24 lines |
+| `ValueId` outside the hand impls | `ValueId` | 32 lines, 17 files | 25 lines, 14 files |
+| `impl Join` | `impl.*\bJoin<` | 3 | 4 |
+| `impl Union` | `impl.*\bUnion<` | 2 | 0 |
+| a `join` that says the default | `then_some(first)`, `Some(())` in `impl Question` | 23 | 1 |
+| `Refusal::Data`, `Refusal::Reason` | `Refusal::(Data\|Reason)` | 2, 5 | 0, 2 |
+| the engine's `Cell` | `\bCell\b` | 49 lines | 186 lines |
+| `fill(` | `\bfill\(` | 11 | 19 |
+| `require(q, &[], a)` | `require\(` | 44 calls in both | |
+| `asked(` (the engine's) | `[^.a-z_]asked\(` | 4 | 7 |
+| `Once<` | `\bOnce<` | 4 | 0 |
+| C's `Solution` enum | `\bSolution\b` | 26 lines | 60 lines |
+| E's `holes::Hole` | `\bHole\b` | | 95 lines |
+
+### The examples
+
+**A word packed by arithmetic, and a question's default join**
+(C `features/known.rs:36-86`).
+
+Today:
+```rust
+use luminus_rules::{
+    Feature, InRun, Question, Refusal, Value as RuleValue, ValueId, region, waits,
+};
+...
+/// That a member of the block in work has the shape of the name it is
+/// stated to be.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct StatedKnown(Member);
+...
+impl RuleValue for StatedKnown {
+    fn id(self) -> ValueId {
+        (self.0.index() as u64).id()
+    }
+    fn of(id: ValueId) -> StatedKnown {
+        StatedKnown(Member::of_index(u64::of(id) as usize))
+    }
+}
+
+impl Question for StatedKnown {
+    type Answer = ();
+    type Owner = KnownNames;
+    fn join(self, (): (), (): ()) -> Option<()> {
+        Some(())
+    }
+}
+```
+After:
+```rust
+use luminus_rules::{Datum, Feature, InRun, Question, Refusal, region, waits};
+...
+/// That a member of the block in work has the shape of the name it is
+/// stated to be.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct StatedKnown(Member);
+...
+impl Question for StatedKnown {
+    type Answer = ();
+    type Owner = KnownNames;
+}
+```
+`Member` is a datum of `luminus_terms` (the rules, `luminus_terms`).
+
+**Two parts packed in one number, and a fact told once**
+(C `member_facts.rs:26-131`). The word packed a member and a flag as
+`index * 2 + body`. An enum with fields is no datum, so the flag becomes
+a fieldless enum beside the member.
+
+Today:
+```rust
+use luminus_rules::{Fact, Join, Once, Refusal, Value, ValueId, final_value, owned, waits};
+...
+/// A fact of the block in work about one of its members.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub enum MemberFact {
+    /// Its declared type.
+    Signature(Member),
+    /// Its definition, or its declared type where its body failed.
+    Body(Member),
+}
+
+impl Value for MemberFact {
+    fn id(self) -> ValueId {
+        let (member, body) = match self {
+            MemberFact::Signature(member) => (member, false),
+            MemberFact::Body(member) => (member, true),
+        };
+        (member.index() as u32 * 2 + u32::from(body)).id()
+    }
+    fn of(id: ValueId) -> MemberFact {
+        let word = u32::of(id);
+        let member = Member::of_index((word / 2) as usize);
+        match word % 2 {
+            0 => MemberFact::Signature(member),
+            _ => MemberFact::Body(member),
+        }
+    }
+}
+
+/// What a fact of a member holds: its declaration with the source its
+/// terms are in, or none where its signature failed; interned in the
+/// world.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Told(Handle<Option<(Declaration, Source)>>);
+
+impl World<'_> {
+    /// The declaration a fact of a member holds, by its value: none where
+    /// its signature failed.
+    pub fn told_declaration(&self, told: ValueId) -> Option<Declaration> {
+        self.told_members
+            .get(Told::of(told).0)
+            .map(|(declaration, _)| declaration)
+    }
+}
+
+impl Value for Told {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Told {
+        Told(Handle::of(id))
+    }
+}
+
+impl Fact for MemberFact {
+    type Holds = Told;
+}
+
+impl<'b> Join<World<'b>> for MemberFact {
+    /// Told once.
+    fn join(self, old: Told, new: Told, _: &World<'b>) -> Option<Told> {
+        (old == new).then_some(old)
+    }
+    fn is_final(self, _: Told, _: &World<'b>) -> bool {
+        true
+    }
+    /// Written with every hole read through.
+    fn holds_a_hole(self, _: Told, _: &World<'b>) -> bool {
+        false
+    }
+}
+...
+    pub fn tell_member(&self, fact: MemberFact, told: Option<(Declaration, Source)>) -> Once<()> {
+        luminus_rules::tells::<MemberFact>().tell(
+            ElaborateBlock(self.order),
+            fact,
+            Told(self.told_members.intern(told)),
+        )
+    }
+```
+After:
+```rust
+use luminus_rules::{Datum, Fact, Handed, Refusal, Single, final_value, owned, waits};
+...
+/// A fact of the block in work about one of its members.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Datum)]
+pub struct MemberFact {
+    pub member: Member,
+    pub part: MemberPart,
+}
+
+/// What a fact of a member holds of it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Datum)]
+pub enum MemberPart {
+    /// Its declared type.
+    Signature,
+    /// Its definition, or its declared type where its body failed.
+    Body,
+}
+
+/// What a fact of a member holds: its declaration with the source its
+/// terms are in, or none where its signature failed; interned in the
+/// world.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct Told(Handle<Option<(Declaration, Source)>>);
+
+impl World<'_> {
+    /// The declaration a fact of a member holds: none where its signature
+    /// failed.
+    pub fn told_declaration(&self, told: Told) -> Option<Declaration> {
+        self.told_members
+            .get(told.0)
+            .map(|(declaration, _)| declaration)
+    }
+}
+
+/// Told once, with every hole read through.
+impl Fact for MemberFact {
+    type Holds = Single<Told>;
+}
+...
+    pub fn tell_member(&self, fact: MemberFact, told: Option<(Declaration, Source)>) -> Handed<()> {
+        luminus_rules::tells::<MemberFact>().tell(
+            ElaborateBlock,
+            fact,
+            Single(Told(self.told_members.intern(told))),
+        )
+    }
+```
+Around it:
+- `MemberFact::Signature(member)` becomes `MemberFact { member, part: MemberPart::Signature }`, in an expression and in a pattern.
+- A parameter `fact: fn(Member) -> MemberFact` (`member_facts.rs:306`, `:388`) becomes `part: MemberPart`, and `fact(member)` becomes `MemberFact { member, part }`; its 13 callers pass `MemberPart::Signature` where they passed `MemberFact::Signature` (`MemberFact::(Signature|Body)[,)]`).
+- A read `let told: Told = final_value(..).await;` becomes `let Single(told) = final_value(..).await;`.
+- `ElaborateBlock(self.order)` is T5's; this example shows it after T5.
+
+**A fact read whole** (C `table.rs:150-163`). The union moves onto the
+value; the fact keeps `Holds` and `Read`.
+
+Today:
+```rust
+impl<'b> Union<World<'b>> for LevelsTold {
+    fn empty(self) -> ToldSet {
+        ToldSet(InternedSet::EMPTY)
+    }
+    fn union(self, old: ToldSet, new: ToldSet, world: &World<'b>) -> ToldSet {
+        ToldSet(world.told_sets.union(old.0, new.0))
+    }
+    /// What is told names levels, mentions and sites, never a value, so
+    /// it mentions no hole.
+    fn holds_a_hole(self, _: ToldSet, _: &World<'b>) -> bool {
+        false
+    }
+}
+```
+After:
+```rust
+impl<'b> Total<World<'b>> for ToldSet {
+    fn least() -> ToldSet {
+        ToldSet(InternedSet::EMPTY)
+    }
+    fn union(self, other: ToldSet, world: &World<'b>) -> ToldSet {
+        ToldSet(world.told_sets.union(self.0, other.0))
+    }
+}
+```
+
+**A refusal of the rule's, interned and read back** (C
+`world.rs:597-600`, `:689-695`).
+
+Today:
+```rust
+    pub(crate) fn refusal(&self, fault: Fault) -> Refusal {
+        Refusal::Data(self.faults.intern(fault).id())
+    }
+...
+    pub fn fault_of(&self, refusal: Refusal) -> Option<Fault> {
+        match refusal {
+            Refusal::Data(id) => Option::of(id).map(|id| *self.faults.get(id)),
+            Refusal::Reason(_) => None,
+        }
+    }
+```
+After:
+```rust
+    pub(crate) fn refusal(&self, fault: Fault) -> Refusal {
+        luminus_rules::refusal(self.faults.intern(fault))
+    }
+...
+    pub fn fault_of(&self, refusal: Refusal) -> Option<Fault> {
+        refusal
+            .data::<Handle<Fault>>()
+            .map(|fault| *self.faults.get(fault))
+    }
+```
+
+**The stores a world names** (C `waiting.rs:151`, the checker's `Runs`;
+E `lib.rs`, the elaboration's). Each world says once where the content
+of each kind of handle is, for the order by structure. Today there is
+none.
+
+After, beside each world's definition:
+```rust
+luminus_rules::contents!(World<'_>:
+    compared, asked, scopes, action_sets, told_sets, tables, faults,
+    store.values, store.terms, layouts.layouts, properties.bounds,
+    // every field of the world, and of a field of it, that is an `Arena`,
+    // an `Interned` or an `InternedSets`
+);
+```
+and in its `Runs`:
+```rust
+    fn stores(&self) -> &dyn luminus_rules::Stores {
+        self
+    }
+```
+The elaboration's world names its own stores and the checker's through
+its field: `contents!(Elaborating<'_>: table_items, defaults, ...,
+world.store.values, ...)`.
+
+### The rules
+
+**A hand `impl Value`.** Delete it, and add `Datum` to the type's
+derives; every other derive stays as it is. A datum is a fieldless enum
+(its position, in the fewest bits its variants need) or a structure of
+at most four fields whose parts pack into 64 bits: a handle, a set, a
+`Hole` and a `u32` are 32 bits, a `bool` 1, a `u8` 8, a `u16` 16, a
+fieldless enum as above, and a datum field its own parts. By shape:
+- one or more typed fields (a handle, `(a, b).id()`, `OfType(Handle, bool, u8)`): derive;
+- an index or a tag cast to a number (`x.index() as u32`, `tag as u32`, `Member::of_index(..)`, `Tag::ALL[..]`): derive over the typed field (`Member`, `Tag`, `Kind`);
+- a hand code of a fieldless enum (`FoundKind`, the tests' `Scenario`): derive on the enum, and delete the code;
+- an enum with fields, or a word packed of two parts by arithmetic: a structure of the parts, a flag or a tag a fieldless enum, as `MemberFact`;
+- two enums packed in one `u32` (`NodeForm` of `Elaborate`): a structure of the two enums, which derives;
+- a structure of no field (`().id()`: `AdmitBlock`, `LevelsTold`, `ActionsTold`, `ActionsStated`, the tests' `Said` and `Ended`): derive;
+- wider than 64 bits: intern the parts in the world and hold the handle. What `Question::join`, `assumption` and `subject` read takes no world, so it stays in the word: such a question is never wider;
+- a type held as a field of a datum and never a datum until now (`Values` in `OuterResult`, `Valued`, which had `Half` by hand): derive it too. `Half` by hand goes.
+
+**`luminus_terms`.** `Member`, `Tag`, `Kind` and every type of
+`luminus_terms` a datum holds derive `Datum`: `luminus_terms` takes
+`luminus_rules` as a dependency, and `compiler/architecture.md` says so
+in its row.
+
+**`Value` and `RuleValue`.** The engine's trait is `Datum`. Every
+`Value as RuleValue` and `Value as _` of `luminus_rules` goes. The
+checker's own `Value` keeps its name.
+
+**A word read as a number.** No crate holds a `ValueId` or reads a word:
+- `X::of(id)` on what a verb gave back: the verb gives `X` (`ask`, `final_value`, `whole_value`, `head`, `Machine::verdict::<Q>`). Delete the conversion.
+- a word kept beside the engine, of more than one kind (the reader's replies in C `waiting.rs`: `Answered`, `replies`, `held`, `reply`): hold an `Erased`; `Erased::of(answer)` where it is kept, `.read::<X>()` where it is read, with the same `X`.
+- a forged hole in a test (C `values.rs:1176-1178`; E `rename.rs:2370-2372`): `Hole::raw(number, decides)`, with `luminus_rules` a dev-dependency of the crate with the feature `raw`.
+
+**Facts.**
+- an `impl Join<W> for F` that says "told once" (`(old == new).then_some(old)`, `is_final` true, `holds_a_hole` false): delete it, and write `type Holds = Single<T>;`. A tell and an `at_least` wrap the value, `Single(value)`; a read unwraps it, `let Single(value) = ..`. All five joins are this one (C `MemberFact`, `ActionsStated`; E `KindFound`, `Ended`, `Verdict`), and the tests' too.
+- an `impl Union<W> for F`: an `impl Total<W>` on `F::Holds`, as `ToldSet`. `empty` becomes `least`; `old` and `new` become `self` and `other`; `holds_a_hole` goes. `ActionsTold` is the same, on `ActionsToldSet`.
+
+**Questions.** A `join` that says the default goes:
+`(first == second).then_some(first)`, and `Some(())` for an answer of
+`()`. `KindAt` (C `features/functions.rs`) and `OfType` (C
+`features/properties/mod.rs`) keep theirs.
+
+**Refusals.** No `Reason` remains.
+- `Refusal::Data(x.id())` becomes `luminus_rules::refusal(x)`; `Refusal::Data(id) => X::of(id)` becomes `refusal.data::<X>()`; an arm `Refusal::Reason(_) => None` goes with its match.
+- `Refusal::Reason(Reason::NoEntry)` given by a rule, and `Reason::AsksItself` matched: bring back.
+
+**Renames**, one name for another and nothing else:
+- `luminus_rules::Cell` → `luminus_rules::Hole`; `cell.hole()` on what is now a `Hole` goes. Where the engine's `Hole` meets a crate's own `Hole` in a file (C `reading.rs`), write the engine's as `luminus_rules::Hole`.
+- `fill(acting, cell, value)` → `tell(acting, hole, value)`.
+- `require(question, &[], answer)` → `require(question, answer)`.
+- the engine's `asked(q)` → `posed(q)`. C's own `asked(member, ..)` and `World::asked` keep theirs.
+- `Once<A>` → `Handed<A>`; `Rule<A>` → `Request<A>`.
+- C's `enum Solution` (`holes.rs`) → `SolutionNode`, with `Solved(Handle<SolutionNode>)`.
+- E's `holes::Hole` (what a maker says) → `HoleDescription`.
+
+### Do not
+- Write a number where a datum was: a word is never read, a handle never made from one.
+- Use `()` as a refusal's data.
+- Remove a `PartialOrd, Ord` derive (T2), or write a `ContentOrder` (T2).
+
+### Left to others
+`Placed`, `Choice` and every order: T2. `Solution`, `Description`,
+`lead`, `as_they_are`, `any_filled`, `Absence`: T3. `node_as_it_stands`,
+`identical`, `Head::Hole`: T4. `Order`, `Question::order`, `Runs::failed`,
+`faults.rs`, the machine's face: T5. E `rename.rs:576-597`, the
+renamer's memo keyed by `ValueId`: T3.
+
+### To bring back
+- C `features/properties/depth.rs:65-83`: the bounds of `depth` packed into a property's `u64` answer by their handle's word. A property's answer is a number, joined with no world, so the bounds cannot cross as a handle in it: `depth` needs an answer of its own type.
+- `Refusal::Reason(Reason::NoEntry)` (E `forms/functions.rs:158`, C `waiting.rs:371`): neither crate has a fault for it.
+- `Reason::AsksItself` matched (C `waiting.rs:357`): the engine's `TakenBack` also stands for a failed attempt, so matching it is not the same test.
+- `symbol()` (E `forms/functions.rs:559`, which names `KindAt` by a name cell): the engine makes no names.
+
+## T2. Places, choices and orders
+
+The language stops ordering runs. Each kind of action says only where its
+run stands (`Placed`). The six actions of a later stage become `Choice`s,
+listed by `.choose`; the engine opens their trial and orders two at one
+place by structure. Every order the checker and the core write by hand,
+or read off a handle, becomes the order by structure or a place.
+
+| Kind of site | Where | Count (pattern) |
+|---|---|---|
+| `runs_of!` entries | E `runs.rs` | 13 (`^runs_of!\(`) |
+| `OrderOfRuns` by hand | E `tests.rs:155`; C `holes.rs:692`, `:711` | 3 |
+| `fn stage`, `fn holds_to_end` | E `table.rs:193`, `decided.rs:93`, `hypothesis.rs:64`, `:69`, `forms/entries.rs:724`, `forms/roles.rs:565`, `unify.rs:177` | 7 |
+| a function that is only its own trial | E `forms/entries.rs:745`, `forms/roles.rs:586`, `unify.rs:192` | 3 (`let _ = attempt\(`) |
+| `order.rs` | E | 398 lines |
+| hand orders | C `values.rs` 1035–1120 (`at_order`, `level_order`, `instance_order`, `source_order`), `table.rs:198` `told_order`, `holes.rs:290` `scope_order`, `features/actions.rs:1020` `ActionTold::order` | 7 functions |
+| a sort by a formatted handle | C `world.rs:288` `stated_mentions` | 1 |
+| an order of a `Site` | C `values.rs:1057`, `:1093`, `table.rs:576` | 3 |
+| `#[derive(PartialOrd, Ord)]` | C 12, E 3 (`derive\(.*Ord`) | 15 |
+
+### The examples
+
+**A choice, end to end: `FromTable`.**
+
+Today, its place and order (E `runs.rs:133`, `:76`):
+```rust
+runs_of!(
+    FromTable,
+    |run, at| {
+        let (_, (statement, node, _), _) = at.world.table_items.get(run.0);
+        Some(crate::holes::place_of(*statement, *node))
+    },
+    |a, b, o| {
+        let (_, (xs, xn, _), xa) = o.world.table_items.get(a.0);
+        let (_, (ys, yn, _), ya) = o.world.table_items.get(b.0);
+        (xs, xn.word())
+            .cmp(&(ys, yn.word()))
+            .then_with(|| all_terms(xa, ya, o))
+    }
+);
+
+fn number(place: SourcePlace) -> u64 {
+    u64::from(place.statement) << 32 | u64::from(place.node)
+}
+```
+the action and its stage (E `table.rs:173`), and its listing (E
+`forms/mod.rs:183`):
+```rust
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct FromTable(pub(crate) Handle<TableItem>);
+
+impl Action for FromTable {
+    type Owner = crate::forms::Forms;
+    fn stage(self) -> Stage {
+        TABLE
+    }
+}
+...
+                .perform(crate::table::from_table)
+```
+After, in `runs.rs`:
+```rust
+/// A place of the source as the engine compares it: the statement, then
+/// the node. No run of the core stands inside a node, so `within` is 0.
+pub(crate) fn place(source: SourcePlace) -> Place {
+    Place {
+        statement: source.statement,
+        node: source.node,
+        within: 0,
+    }
+}
+
+impl<'b> Placed<Elaborating<'b>> for FromTable {
+    fn place(self, world: &Elaborating<'b>, _: Descriptions<'_>) -> Option<Place> {
+        let (_, (statement, node, _), _) = world.table_items.get(self.0);
+        Some(place(crate::holes::place_of(*statement, *node)))
+    }
+}
+```
+in `table.rs`:
+```rust
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
+pub struct FromTable(pub(crate) Handle<TableItem>);
+
+impl Action for FromTable {
+    type Owner = crate::forms::Forms;
+}
+
+impl<'b> Choice<Elaborating<'b>> for FromTable {
+    const STAGE: Stage = TABLE;
+}
+```
+and the listing:
+```rust
+                .choose(crate::table::from_table)
+```
+`from_table` does not change. Two `FromTable` at one place were ordered
+by statement, node, then terms; the engine now compares their
+`TableItem`s by structure, which derives `ContentOrder` with what it
+holds.
+
+**A choice whose function was only its own trial: `DefaultTerm`.**
+
+Today (E `forms/roles.rs:583`, listed at `:66`):
+```rust
+#[waits]
+pub(crate) fn defaulted_term<'w, 'b>(
+    action: DefaultTerm,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let _ = attempt(acting, term_required(action, world)).await;
+    Ok(())
+}
+
+#[waits]
+fn term_required<'w, 'b>(action: DefaultTerm, world: &'w Elaborating<'b>) -> Result<(), Refusal> {
+...
+        .perform(defaulted_term)
+```
+After: `defaulted_term` goes, and its body is listed, given the `Acting`
+every listed function of an action takes:
+```rust
+#[waits]
+pub(crate) fn term_required<'w, 'b>(
+    action: DefaultTerm,
+    _: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+...
+        .choose(term_required)
+```
+
+**A run placed at a hole: `Give`** (E `runs.rs`; its `runs_of!` entry
+reads `hole_place` of the hole it gives). Today the place is handed a
+`described` function; after, it reads `Descriptions`.
+
+After:
+```rust
+impl<'b> Placed<Elaborating<'b>> for Give {
+    fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
+        world.hole_place(world.givings.get(self.0).hole, descriptions)
+    }
+}
+
+impl Elaborating<'_> {
+    /// Where `hole` stands: where its maker made it, by what it said.
+    pub(crate) fn hole_place(&self, hole: Hole, descriptions: Descriptions<'_>) -> Option<Place> {
+        let described = match hole.decided() {
+            Some(_) => descriptions.of::<DescribedDecided>(hole)?.0,
+            None => descriptions.of::<Described>(hole)?.0,
+        };
+        self.described.get(described).at
+    }
+}
+```
+`Described`, `DescribedDecided` and the description's `at` are T3's.
+
+**A hand order of the checker: `ActionTold::order`.**
+
+Today (C `features/actions.rs:1006`, `:1144`):
+```rust
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ActionTold {
+    /// `member` has a reason of its own to be an action.
+    Own { member: Member },
+    /// `member` mentions `of` where it runs.
+    Mentions { member: Member, of: Member },
+    /// `member` read `of` as no action.
+    ReadAsNone { member: Member, of: Member },
+}
+
+impl ActionTold {
+    /// The order what was told is read in: by what it is, then by its
+    /// members, which the frame numbers.
+    fn order(&self, other: &ActionTold) -> std::cmp::Ordering {
+        let key = |told: &ActionTold| match *told {
+            ActionTold::Own { member } => (0, member, member),
+            ActionTold::Mentions { member, of } => (1, member, of),
+            ActionTold::ReadAsNone { member, of } => (2, member, of),
+        };
+        key(self).cmp(&key(other))
+    }
+}
+...
+    /// What the members' attempts told of actions, in the order of what
+    /// each is (`ActionTold::order`).
+    pub fn actions_told_items(&self, told: ActionsToldSet) -> Vec<ActionTold> {
+        self.action_sets
+            .items_by(told.0, ActionTold::order)
+            .into_iter()
+            .copied()
+            .collect()
+    }
+```
+After:
+```rust
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
+pub enum ActionTold {
+    /// `member` has a reason of its own to be an action.
+    Own { member: Member },
+    /// `member` mentions `of` where it runs.
+    Mentions { member: Member, of: Member },
+    /// `member` read `of` as no action.
+    ReadAsNone { member: Member, of: Member },
+}
+...
+    /// What the members' attempts told of actions, in the order by
+    /// structure.
+    pub fn actions_told_items(&self, told: ActionsToldSet) -> Vec<ActionTold> {
+        let contents = Contents::of(self.stores());
+        self.action_sets
+            .items_by(told.0, |one, other| one.content_cmp(other, &contents))
+            .into_iter()
+            .copied()
+            .collect()
+    }
+```
+The order is the same: the variants as declared, then the members, a
+member compared as its place.
+
+**A sort by a formatted handle: `stated_mentions`.**
+
+Today (C `world.rs:288`):
+```rust
+    pub fn stated_mentions(&self) -> Vec<Term> {
+        let mut read: Vec<(String, Term)> = self
+            .stated_reads
+            .entries_once_ended()
+            .into_iter()
+            .filter_map(|((stating, named), found)| {
+                let (_, _, mention) = found?;
+                Some((format!("{stating:?} {named:?}"), mention))
+            })
+            .collect();
+        read.sort_by(|left, right| left.0.cmp(&right.0));
+        read.into_iter().map(|(_, mention)| mention).collect()
+    }
+```
+After: it takes `&mut self`, as `Filled::entries_once_ended` does, and
+sorts the key by structure:
+```rust
+    pub fn stated_mentions(&mut self) -> Vec<Term> {
+        let mut read: Vec<(RoleRead, Term)> = self
+            .stated_reads
+            .entries_once_ended()
+            .into_iter()
+            .filter_map(|(role, found)| Some((role, found?.2)))
+            .collect();
+        let contents = Contents::of(self.stores());
+        read.sort_by(|left, right| left.0.content_cmp(&right.0, &contents));
+        read.into_iter().map(|(_, mention)| mention).collect()
+    }
+```
+`RoleRead` is the key `(Stating, Option<Global>)`, which derives
+`ContentOrder`. Its one caller (E `measure.rs:577`, in `freeze`) reads
+it once the machine is dropped, through a new `Elaborating::world_mut`.
+The bytes of a frozen block that states roles change once, and its
+`frozen:` digest with them, the same in every order.
+
+### The rules
+
+**Places.** Each `runs_of!` entry becomes an
+`impl<'b> Placed<Elaborating<'b>>` in `runs.rs`, its place through
+`place(SourcePlace)`; its order goes, with `all_terms`, `pairs` and
+`Ordered`.
+
+| Kind | Place |
+|---|---|
+| `ElaborateMember`, `EndBlock` | `None` |
+| `Elaborate` | `Some(place(world.elaborated_place(self)))` |
+| `FromTable` | the call's node, as the example |
+| `Give`, `FindKind`, `Decide`, `FromHypothesis` | `world.hole_place(hole, descriptions)`, as `Give` |
+| `Defaulted`, `DefaultTerm` | `world.term_place(term, descriptions)`: the place of the hole the term is |
+| `Unify`, `Taught` | `first_place` of the pair's holes as written (`heads_as_met`), each by `hole_place` |
+| `Equate` | none: it goes with T3 |
+
+A place reads the datum, the world and what makers said; never whether a
+hole is told. A test action (`Played` in E `tests.rs`, C `holes.rs`)
+answers `None`.
+
+**Choices.** For each of the six, `fn stage` (and `holds_to_end`) leaves
+`impl Action`, which keeps `Owner` and `subject`; an
+`impl<'b> Choice<Elaborating<'b>>` says `const STAGE` (and
+`const HOLDS_TO_END: bool = true` for `FromHypothesis`, with its doc
+comment); the type derives `ContentOrder`; the listing says `.choose`.
+
+| Choice | Listed today | After |
+|---|---|---|
+| `Decide` | `.perform(crate::decided::decided)` | `.choose(crate::decided::decided)`; its `attempt`s stay |
+| `Defaulted` | `.perform(entries::defaulted)` | `.choose(entries::default_required)`, which gains `_: Acting`; `defaulted` goes |
+| `DefaultTerm` | `.perform(defaulted_term)` | `.choose(term_required)`, as the example |
+| `FromHypothesis` | `.perform(crate::hypothesis::from_hypothesis)` | `.choose(..)`; its `attempt` per candidate stays |
+| `FromTable` | `.perform(crate::table::from_table)` | `.choose(..)`, as the example |
+| `Taught` | `.perform_reading_absence(unify::taught)` | `.choose(unify::taught)`, its body `unified((action.0, true), acting, world)` with no `attempt` |
+
+Only a function whose whole body is `let _ = attempt(acting, body).await;
+Ok(())` loses its trial. An `attempt` inside a choice that does more
+(E `decided.rs:182`, `:197`; `hypothesis.rs`, one per candidate) stays.
+
+**The order by structure.** `#[derive(ContentOrder)]` goes on every type
+a choice, a `Solution` value, a head or a description reaches, and on a
+key a hand order sorted. Beyond the crates' own types:
+- a member, a statement, a node or a token of the syntax is a place, and compares as one: `Member` derives `ContentOrder`; `luminus_syntax` says `impl InText for NodeOfStatement` and `for TokenOfStatement`, which orders their ids by index;
+- a term, a site and an unknown of `luminus_terms` compare by what they are: `Term` by a walk of its store from its root, a hole in it by `Contents::holes`; `Site` by where it was made (`SiteMade`, through `Contents::store`). These are the hand orders `luminus_terms/src/form.rs` writes, listed in the structure test (`HAND_ORDERS`). Another hand order is brought back.
+
+**`order.rs` and `Equation::order`.** Delete `order.rs`, its `mod` line,
+and the `fn order` of `impl Equation for Equate`; the rest of that impl
+is T3's.
+
+**Hand orders of the checker.** Each becomes the order by structure,
+`a.content_cmp(&b, &Contents::of(world.stores()))`, read where the order
+is used; the hand function goes:
+- `ActionTold::order`: the example;
+- `told_order` (C `table.rs:198`): `Told` derives `ContentOrder`, and `ToldSet::items` sorts by it;
+- `scope_order` (C `holes.rs:290`): goes with `told_order` and `order.rs`; `Scope` and what it holds derive `ContentOrder`;
+- `at_order`, `level_order`, `instance_order`, `source_order` (C `values.rs`): `World::level` sorts its atoms by `(at, Reverse(steps))` by structure, an `At`'s site by where it was made;
+- `table.rs:576`, a `BTreeMap<Site, _>`: a `Map`, walked in the order of `definable`, the block's sites as its frozen block lists them.
+
+**`#[derive(PartialOrd, Ord)]`.** On a type that is a `Datum`
+(`MemberFact`, `LevelsTold`, `ActionsTold`, `ActionsStated`; E
+`KindFound`, `Ended`, `Verdict`) it goes: a fact needs no order. On a
+type of numbers and places whose order is read (`Occurs`, `Bound`,
+`Clock`, `Blame`, `Reason`, `PathNode`, `Below`, `class::Answer`) it
+stays.
+
+**`.index()` and `.word()`.** A place keeps its order; a handle has none:
+
+| Read of | Is | Its order |
+|---|---|---|
+| `Member::index`, a statement, `StatementCursor::word`, a syntax `Node` or `Token`, `SourcePlace` | a place | kept |
+| `Handle<T>::word` | a handle | none; clippy refuses it |
+| `Site::index`, `Unknown::index` | numbered as made | none; `Site::index` only as an index into its own block's array (`table.rs:1219`) |
+| `Import::index`, a slot of `import_ways` | a slot of a frozen block's table | kept |
+
+### Do not
+- Write an order by hand where a derive gives it, or sort by `{:?}`.
+- Order by a `Handle`, a `Site`, an `Unknown`, a hole or a word.
+- Give a choice a place finer than its node to break a tie: the engine breaks ties by structure. Write `within` other than 0.
+
+### Left to others
+The derive line of `Datum`, `Value`→`Datum` and `require`'s `&[]`: T1.
+`Equation`→`Solution`, `Absence`, `heads_as_met`, the description types:
+T3. `Question::order`, `Order`, `Half`, `attempt_in`: T5. `Site`'s own
+`Ord` and the levels of `luminus_terms`: T6.
+
+### To bring back
+- A hand order of `ContentOrder` other than `luminus_terms/src/form.rs`'s.
+
+## T3. The unifier on `head`
+
+The core's unifier (E `unify.rs`, `rename.rs`, `holes.rs`) stops reading
+whether a hole is told. `as_they_are`, `any_filled`, `lead`,
+`Lead::told_first`, `ReadsAbsence` and `Absence` go. Where the pair as it
+stands tells nothing, the rule reads the first hole its reading lacks by
+`head::<Solved>(hole)`, which waits in place until the hole's class has a
+head, and reads the pair again. A binding becomes a variable with its
+definition beside it (form C), so `left_out` decides from the scope
+alone. `impl Equation for Equate` becomes `impl Solution for Solved`, and
+the equation is listed by `.equation::<Solved>(unify::equate)`. Whether a
+rule alone decides a hole moves into the types of descriptions.
+
+| Kind of site | Where | Count (pattern) |
+|---|---|---|
+| `as_they_are`, `any_filled` | E `unify.rs:444`, `:405` | 2 |
+| `lead::<` | E `unify.rs` 327, 524, 601 | 3 |
+| `told_first` | E `unify.rs` 524, 601, `tests.rs:314`; C `holes.rs:1005` | 4 |
+| `Absence` | E `unify.rs` 154, 189, 202, 378, 421, 586 | 6 |
+| `ReadsAbsence` | E `unify.rs:184`; C `features/conversion.rs:92` | 2 |
+| `perform_reading_absence` | E `lib.rs:257`, `:265` | 2 |
+| `impl Equation` | E `unify.rs:107` | 1 |
+| `decided_by_its_rule` | E `unify.rs` 118, 353, 552, 595, 669; `rename.rs:1413`; `holes.rs` 604, 942; `block.rs:595`; `faults.rs:115` | 11 |
+| `description(` read raw | E `rename.rs` (`sees`, `made_under`, `decided`, `left_out`) | 4 |
+| the census's sites in `rename.rs` | `node_as_it_stands`, `Head::Hole`, `Head::KindHole`, `identical` | 22 |
+
+### The examples
+
+**Going on through a hole: `as_they_are` and `any_filled` become
+`head`.**
+
+Today (E `unify.rs:370`):
+```rust
+/// `told`, with those of `holes` that lead to a value, read as they are
+/// all at one instant (`as_they_are`); where none of them does, read so
+/// again once any of them is filled (Agda's `UnblockOnAny`): one wait for
+/// the set, and one reading again for each hole of it filled. A pair waits
+/// only on holes the reading has not told, so the reading grows.
+#[waits]
+fn read_told<'w, 'b>(
+    (holes, told): (Array<Cell>, Array<Cell>),
+    absence: Absence,
+    world: &'w Elaborating<'b>,
+) -> Array<Cell> {
+    let checker = &world.world;
+    let region = region().await;
+    let cells = region.freeze(
+        &holes
+            .read(checker)
+            .iter()
+            .copied()
+            .filter(|cell| cell.hole().is_some() && !told.read(checker).contains(cell))
+            .collect::<Vec<Cell>>(),
+    );
+    let holes = region.freeze(
+        &cells
+            .iter()
+            .filter_map(|cell| cell.hole())
+            .collect::<Vec<luminus_rules::Hole>>(),
+    );
+    let [first, others @ ..] = holes else {
+        unreachable!("a pair no rule fits waits on a hole its reading has not told");
+    };
+    let before = told.read(checker).len();
+    let told = read_now((holes_array(cells, world), told), absence, world).await;
+    if told.read(checker).len() > before {
+        return told;
+    }
+    any_filled(*first, others).await;
+    read_now((holes_array(cells, world), told), absence, world).await
+}
+```
+and `read_now` (`unify.rs:96`), which reads 64 holes at a time with
+`as_they_are`.
+
+After (`holes_array` and `read_now` go):
+```rust
+/// `told`, with the first of `holes` it does not hold, once that hole's
+/// class has a head (`head`): the rule waits there, in place, and the
+/// pair is read again. No reading answers while the first hole it found
+/// open stays open, so waiting on that one alone wakes the rule exactly
+/// where a wait on any of them would have answered. A pair waits only on
+/// holes its reading has not told, so each wait grows the reading by one.
+#[waits]
+fn read_told<'w, 'b>(
+    (holes, told): (Array<Hole>, Array<Hole>),
+    world: &'w Elaborating<'b>,
+) -> Array<Hole> {
+    let checker = &world.world;
+    let Some(&first) = holes
+        .read(checker)
+        .iter()
+        .find(|hole| !told.read(checker).contains(hole))
+    else {
+        unreachable!("a pair no rule fits waits on a hole its reading has not told");
+    };
+    let _: Solved = head(first).await;
+    told.with(first, checker)
+}
+```
+Around it, in `unified`, which takes `acting: Acting` where it took
+`absence: Absence`:
+```rust
+// unify.rs:235, the trial of what a branch taught, at its barrier: a
+// hole with a value there is read through and compared.
+if let Unification::Solve { hole, .. } = said
+    && taught
+    && !told.read(checker).contains(&hole)
+    && settled_value::<Solved>(acting, hole).await.is_some()
+{
+    told = told.with(hole, checker);
+    continue;
+}
+// unify.rs:323, in that trial each hole met is read once it has a head.
+Unification::Waits(holes) if taught => {
+    for index in indices(0..holes.read(checker).len()) {
+        let hole = holes.read(checker)[index];
+        let _: Solved = head(hole).await;
+        told = told.with(hole, checker);
+    }
+}
+```
+
+**The type of the hole solved: `Lead::told_first` becomes `head`.**
+
+Today (E `unify.rs:509`, and its copy in `pruned`, `:598`):
+```rust
+/// The type a hole is told first, a term at its scope: the unifier's copy
+/// (`Lead::told_first`).
+#[waits]
+fn type_told<'w, 'b>(
+    (question, type_): (Unify, Option<Cell>),
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let checker = &world.world;
+    let malformed = move || checker.member_fault(checker.unify_member(question), Wrong::Malformed);
+    let Some(type_) = type_ else {
+        return Err(malformed());
+    };
+    let Some(type_) = type_.hole() else {
+        return Err(malformed());
+    };
+    match lead::<Lead>(type_).await.told_first(checker) {
+        Solution::Scoped(term, _) => Ok(term),
+        _ => Err(malformed()),
+    }
+}
+```
+After, one function for both callers:
+```rust
+/// The type of a hole, at its head (`head`): a term at the hole's scope
+/// whose parts are mentions of the type's part holes. A part met where a
+/// solution or a prune renames it is a hole met, as any.
+#[waits]
+fn type_read<'w, 'b>(
+    (question, type_): (Unify, Hole),
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let checker = &world.world;
+    match checker.solution(head::<Solved>(type_).await) {
+        SolutionNode::Scoped(term, _) => Ok(term),
+        _ => Err(checker.member_fault(checker.unify_member(question), Wrong::Malformed)),
+    }
+}
+...
+    // in `unified`, `Unification::Solve`:
+    let type_ = match (spine, entry.type_) {
+        (0, _) => None,
+        (_, Some(type_)) => Some(type_read((question, type_), world).await?),
+        (_, None) => return Err(malformed()),
+    };
+    // in `pruned`:
+    let type_ = match entry.type_ {
+        Some(type_) => Some(type_read((question, type_), world).await?),
+        None => None,
+    };
+```
+
+**The language's equation: `impl Equation for Equate` becomes
+`impl Solution for Solved`.**
+
+Today (E `unify.rs:89`, listed at `lib.rs:263`):
+```rust
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Equate(pub(crate) Handle<(Solved, Solved)>);
+...
+impl Action for Equate {}
+
+impl<'b> Equation<Elaborating<'b>> for Equate {
+    fn equating(first: ValueId, second: ValueId, world: &Elaborating<'b>) -> Equate {
+        Equate(
+            world
+                .equations
+                .intern((Solved::of(first), Solved::of(second))),
+        )
+    }
+    /// A hole its rule alone decides (`Stands::decided_by_its_rule`).
+    fn decided(description: ValueId, world: &Elaborating<'b>) -> bool {
+        let hole: Hole = *world.described.get(Handle::of(description));
+        hole.stands.decided_by_its_rule()
+    }
+    fn hole(hole: Cell, world: &Elaborating<'b>) -> ValueId {
+        world.world.solved(Solution::Hole(hole)).id()
+    }
+    fn shape(value: ValueId, world: &Elaborating<'b>, parts: &mut Vec<ValueId>) -> Shape {
+        world.world.solution_shape(Solved::of(value), parts)
+    }
+    /// The order of solutions by what they hold (`order.rs`).
+    fn order(
+        first: ValueId,
+        second: ValueId,
+        world: &Elaborating<'b>,
+        described: &dyn Fn(Cell) -> ValueId,
+    ) -> Ordering {
+        crate::order::solutions(
+            Solved::of(first),
+            Solved::of(second),
+            crate::order::Ordered { world, described },
+        )
+    }
+}
+
+#[waits]
+pub(crate) fn equate<'w, 'b>(
+    action: Equate,
+    _: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let (first, second) = *world.equations.get(action.0);
+    same_solutions((first, second), &world.world).await
+}
+// listed: .equation::<Equate>().perform(unify::equate)
+```
+After (`Equate`, `world.equations` and its `runs.rs` line go):
+```rust
+/// The values a hole is told, as the engine's holes read them: another
+/// hole of its scope, a term written under its scope, or a kind
+/// (`luminus_checker`, `holes.rs`). Each is read off the value alone.
+impl<'b> Solution<Elaborating<'b>> for Solved {
+    /// A node of the store that grows with a hole for each part, at the
+    /// scope of the hole, or a kind.
+    type Head = SolvedHead;
+    /// A part of an imitation is a hole any rule may tell.
+    type Described = Described;
+
+    fn hole(hole: Hole, world: &Elaborating<'b>) -> Solved {
+        world.world.solved(SolutionNode::Hole(hole))
+    }
+
+    fn shape(self, world: &Elaborating<'b>, parts: &mut Vec<Solved>) -> Shape<SolvedHead> {
+        world.world.solution_shape(self, parts)
+    }
+
+    fn with_parts(head: SolvedHead, parts: &[Solved], world: &Elaborating<'b>) -> Solved {
+        world.world.with_parts(head, parts)
+    }
+
+    fn depth(self, world: &Elaborating<'b>) -> u32 {
+        world.world.solution_depth(self)
+    }
+
+    /// The part `index` of the imitation of `of` at `head`: a hole any
+    /// rule may tell, at the scope the head gives that part, standing
+    /// where `of` stands.
+    fn part(
+        of: Hole,
+        head: SolvedHead,
+        index: u32,
+        world: &Elaborating<'b>,
+        descriptions: Descriptions<'_>,
+    ) -> Described {
+        let scope = world.world.part_scope(head, index);
+        Described(world.described.intern(HoleDescription {
+            stands: Stands::Part { of, head, index },
+            at: world.hole_place(of, descriptions),
+            scope,
+            type_: None,
+            gives: None,
+            under: world.world.scope_taught(scope),
+        }))
+    }
+}
+
+/// That two values of one hole are one, where the engine cannot take the
+/// pair apart: two heads that differ, or a value that is `Other` or
+/// `Waits` (`luminus_checker::same_solutions`, which requires
+/// `Converts`).
+#[waits]
+pub(crate) fn equate<'w, 'b>(
+    first: Solved,
+    second: Solved,
+    _: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    same_solutions((first, second), &world.world).await
+}
+// listed: .equation::<Solved>(unify::equate)
+```
+What the checker gives it (C `holes.rs`), new, by signature:
+```rust
+/// What a head of a solution is besides its parts: a node of the store
+/// that grows, its parts left out, with the scope it stands at, or a
+/// kind. Interned in the world; a head at another number of parts is
+/// another head.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
+pub struct SolvedHead(Handle<HeadOfSolution>);
+
+impl World<'_> {
+    /// What the holes read of `solved` (`Solution::shape`), off the value
+    /// alone, with no wait: a hole is `Shape::Hole`; a kind is a head
+    /// with no part; a term is read at its head as written, no hole read
+    /// through, and folded so that one class has one head:
+    /// - an `Equal` is folded to what it stands for, its row;
+    /// - a proof to the head "a proof of `P`", by its type;
+    /// - a number to its value (`Natural` beside `Offset` is one head);
+    /// - a mention of a hole, and a value whose head waits on one once
+    ///   what opens is opened, are `Shape::Waits`;
+    /// - a call that opens to a `match` stuck on a variable, and a call of
+    ///   the block in work, are `Shape::Other`;
+    /// - every other value is a head over its parts, pushed in order.
+    /// O(the nodes opened to reach the head).
+    pub fn solution_shape(&self, solved: Solved, parts: &mut Vec<Solved>) -> Shape<SolvedHead>;
+
+    /// `head` over `parts`: its node written with each part's term, a part
+    /// that is a hole written as its mention at the part's scope.
+    pub fn with_parts(&self, head: SolvedHead, parts: &[Solved]) -> Solved;
+
+    /// How deep a solution goes: the height of its shape's tree, kept
+    /// beside each solution as it is made, so each part is below it.
+    pub fn solution_depth(&self, solved: Solved) -> u32;
+
+    /// The scope of the part `index` of `head`: the head's scope, under
+    /// the binders the head opens above that part.
+    pub fn part_scope(&self, head: SolvedHead, index: u32) -> Scope;
+}
+```
+
+**`left_out` with form C.**
+
+Today (E `rename.rs:2026`):
+```rust
+    #[waits]
+    pub(crate) fn left_out(self, cell: Cell) -> Result<&'w [bool], Wrong> {
+        let described: luminus_structures::Handle<crate::holes::Hole> =
+            luminus_rules::description(cell).await;
+        let scope = self.described.get(described).scope;
+        let store = self.store();
+        let values = self
+            .region
+            .freeze(&store.environment_values(self.world.scope_environment(scope)));
+        let mut left_out = Array::new();
+        for place in luminus_rules::indices(0..values.len()) {
+            let mut value = values[place];
+            if let Node::Waits {
+                head: Head::Hole { cell, scope },
+                spine,
+            } = store.node_as_it_stands(value)
+            {
+                value = self.hole_opened(cell, scope, spine).await?;
+            }
+            let kept = store.variable_level(value) == Some(place as u32);
+            left_out = left_out.with(!kept, self.world);
+        }
+        Ok(left_out.read(self.world))
+    }
+```
+After:
+```rust
+    /// Which places of the scope of `hole` its inversion leaves out: those
+    /// the scope defines, a binding's variable with its definition beside
+    /// it (`luminus_checker`, `World::scope_defined`). Read off the scope
+    /// alone: a place is left out by what the scope says, never by whether
+    /// a hole is told. The inversion maps a place left out to the variable
+    /// the mention gives it there, where it gives one. O(the scope).
+    #[waits]
+    pub(crate) fn left_out(self, hole: Hole) -> &'w [bool] {
+        let scope = entry(hole, self.world).await.scope;
+        self.region.freeze(&self.world.scope_defined(scope))
+    }
+```
+and in the checker (C `holes.rs`):
+```rust
+    /// For each variable of `scope`, by level, whether the scope holds a
+    /// binding's definition beside it (`scope_given`). O(the refinements
+    /// of the scope).
+    pub fn scope_defined(&self, scope: Scope) -> Vec<bool>;
+
+    /// The refinements of `scope` a branch taught, the definitions left
+    /// out: what a hole made at `scope` is made under (`Hole::under`).
+    pub fn scope_taught(&self, scope: Scope) -> Refinements;
+```
+
+**Whether a rule alone decides a hole, in the types.** The one
+description of today splits by what it makes (E `holes.rs`):
+```rust
+/// What the maker of a hole any rule may tell says of it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
+pub struct Described(pub(crate) Handle<HoleDescription>);
+
+/// What the maker of a hole its rule alone decides says of it: a node's,
+/// a binding's, a kind the language's rule finds, a type its maker tells
+/// (`Stands::decided_by_its_rule`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
+pub struct DescribedDecided(pub(crate) Handle<HoleDescription>);
+
+impl<'b> Description<Elaborating<'b>> for Described {
+    type Made = Hole;
+    fn place(self, world: &Elaborating<'b>) -> Option<Place> {
+        world.described.get(self.0).at
+    }
+}
+
+impl<'b> Description<Elaborating<'b>> for DescribedDecided {
+    type Made = DecidedHole;
+    fn place(self, world: &Elaborating<'b>) -> Option<Place> {
+        world.described.get(self.0).at
+    }
+}
+
+/// What the maker of `hole` said it is, of the type its maker made it
+/// with.
+#[waits]
+pub(crate) fn entry<'w, 'b>(hole: Hole, world: &'w Elaborating<'b>) -> HoleDescription {
+    let described = match hole.decided() {
+        Some(_) => description::<DescribedDecided>(hole).await.0,
+        None => description::<Described>(hole).await.0,
+    };
+    *world.described.get(described)
+}
+```
+A `HoleDescription` keeps where its hole stands (`at`), written by its
+maker from `made_at(stands)`, so its place is read with no other hole.
+
+### The rules
+
+**Reads of holes.**
+- `as_they_are` and `any_filled` (`read_told`, `read_now`): the example. Nothing else reads which of a set of holes is told.
+- `lead::<Lead>(hole)`: `head::<Solved>(hole)`, awaited for its effect where the code only waits (`let _: Solved = ..`). A read that took the lead's form (`type_told`, `pruned`) reads the imitation's (`type_read`).
+- a read of absence in the trial of what a branch taught (`Taught`, a choice, at its barrier): `settled_value::<Solved>(acting, hole)`. A class of values that all wait settles at its least value by structure, so the hole is read through there and not solved.
+- `Absence` in a signature: `Acting`; `absence.acting()` becomes the `acting` handed in.
+- `.perform_reading_absence(unify::unify)`: `.perform(unify::unify)`. `.perform_reading_absence(unify::taught)` is T2's `.choose`. `impl ReadsAbsence` for `Unify` (C `conversion.rs:92`) and `Taught` go.
+- `Lead` (C `holes.rs:114-149`, exported at `lib.rs:111`) goes with `told_first`. A test that read what was told first reads `head::<Solved>`, or `settled_value` where it runs at a barrier.
+
+**The solution and its equation.**
+- `impl Equation for Equate`: the example. `.equation::<Equate>().perform(unify::equate)` becomes `.equation::<Solved>(unify::equate)`.
+- `solution_shape` reads no hole and waits on nothing: it is a function of the value. Where today's reading of a head would wait (a call of the block in work, a fact of the block), the value is `Shape::Other`; where it would wait on a hole, `Shape::Waits`. What it says of a value never changes.
+- `solution_depth` is kept beside each solution as it is made, from its shape's parts, so a part folded from outside the term (an `Equal`'s row) is below it by construction.
+- `Solved`, `SolutionNode`, `SolvedHead` and what they hold derive `ContentOrder` (T2's rule; T3 writes these lines with the types).
+
+**Descriptions and makers.**
+- whether a hole is decided (`decided_by_its_rule` through `entry`, `Unifying::decided`, `unify.rs::decided_by_its_rule`): `hole.decided().is_some()`, no description read. `Stands::decided_by_its_rule` stays, read by the maker alone, to choose the description's type.
+- a maker (`made`, `made_under`, `told`, `made_giving`, `described_made`): interns the `HoleDescription` with `at`, and makes it as `DescribedDecided` where `stands.decided_by_its_rule()`, else as `Described`. A maker whose caller decides the hole itself (`told`, a `Binding`, a `Kind` of a function type) gives back the `DecidedHole`; `Elaborate` holds one, and its forms `decide` it. `decide` and `bound` take a `DecidedHole` only.
+- a raw `luminus_rules::description(hole)` (`rename.rs` `sees`, `made_under`, `decided`, `left_out`): `entry(hole, world)`.
+- E `block.rs:595`: `match at.decided() { Some(decided) => bound::<Solved>(decided), None => settled_value::<Solved>(acting, at) }`.
+
+**Form C.**
+- `scope_given` (C `holes.rs:220`) keeps the name a variable, and adds what the binding gives it as a definition beside it: a refinement of the variable to the mention of the binding's hole, which records that it is a definition.
+- `scope_defined`, `scope_taught`: new, as the example. `made_giving` and `made` make a hole under `scope_taught`.
+- `left_out` reads `scope_defined`; `invert` maps a place left out to the variable the mention gives it there.
+- a definition is opened where conversion needs what it stands for, never by the weak head of the variable: the `Head::Variable` arm of `Reader::open_where` (C `evaluate.rs`) opens a refinement a branch taught and not a definition; conversion opens a definition where two heads differ and one is a defined variable.
+- a decider that closes a goal over the locals it reads reads a defined local's definition (E `decided.rs`, C `goal_read`).
+- `scope_kept` (E `rename.rs:1214`): a value of the scope that waits on a hole at its head gives `Unrenamed::Waits` on that hole, which the rule reads by `head`; it is never taken as bound for want of a value.
+
+### Do not
+- Read a hole in a way that answers before the hole has a head, or wait on a set of holes.
+- Copy a value told to a hole: a hole met is a mention.
+- Hand a walk a function that reads a hole's description.
+
+### Left to others
+`#[derive(Datum)]` on `Unify`, `Taught`, `Described`,
+`DescribedDecided`, `SolvedHead`, and the renames: T1. `Placed` and
+`Choice` for `Unify` and `Taught`, `order.rs`: T2. E `block.rs:601`
+(`lead` of a stuck hole, which the engine now reports) and
+`faults.rs:115`: T5. Every read of a value outside `unify.rs`,
+`rename.rs` and E `holes.rs`: T4.
+
+### To bring back
+- `part_scope` of a part under a binder needs the scope bound with the binder's type, and `World::scope_bound` takes an evaluated value, which waits. If it cannot be written from the head as written, bring it back.
+- A fold of `solution_shape` that needs an evaluation that waits (a proof's head by its type, where the type needs inference): bring back before writing it `Other`.
+
+## T4. The checker's reads of a value
+
+A value of the checker may wait on a hole. Read as it stands, it says
+"a hole here", which stops being true once the hole is told. After T4 a
+value is read in one of three ways: at its weak head
+(`Reader::weak_head`), which reads a hole through `head` and waits where
+the class has none; by a walk that writes it again, which keeps a hole as
+it stands with its scope renamed; or by the unifier (T3). The type of a
+node read at its head has no hole case, so a branch on "a hole here"
+outside those three does not compile.
+
+| Pattern | C | E |
+|---|---|---|
+| `node_as_it_stands` | 164 | 27: `rename.rs` 17 (T3), `closure.rs` 8, `views.rs` 2 |
+| `Head::Hole` | 16 | 12, all in `rename.rs` (T3) |
+| `Head::KindHole` | 16 | 8, all in `rename.rs` (T3) |
+| `identical` | 28, 3 of them `fn identical` | 3, all in `rename.rs` (T3) |
+| `Lead::of`, `lead::<` | 6: `waiting.rs:364`, `holes.rs` 421, 434, 480, 494, `world.rs:1523` | |
+
+The 40 sites of the census (`engine.md` section 3), by what they become:
+
+| What the code does with the answer | Sites | After | Owner |
+|---|---|---|---|
+| waits, or reads through once told | C `evaluate.rs` 984, 1034, 1050, 1069, 1083 | the reader reads the hole by `head` | T4 |
+| | E `rename.rs` 519, 1341, 1354, 1876, 2041, 2148, 2166, 2172, 2204 | the unifier | T3 |
+| an identity shortcut | C `convert.rs` 218, 276 | conversion's private shortcut, as it is | T4 |
+| | E `rename.rs:1862` | the unifier's, as it is | T3 |
+| writes the hole as a mention | C `canonical.rs:229`, `evaluate.rs:527`, `number_values.rs:687` | the walk that writes a value again | T4 |
+| | E `rename.rs` 653, 1704 | the unifier | T3 |
+| the same branch, told or not | C `features/functions.rs` 418, 563, `evaluate.rs:430`, `world.rs:1721` | the weak head | T4 |
+| | E `rename.rs:443` | the unifier | T3 |
+| the unifier solves the hole or hands the pair on | E `rename.rs` 456, 1866, 1867, 1872, 1873, 2067, 2071 | the unifier | T3 |
+| | C `convert.rs:291` | conversion that requires, as it is | T4 |
+| decided outside the protocol | E `rename.rs` 1226, 2045 | form C; a wait by `head` | T3 |
+| | C `features/actions.rs:252` (`Parts::answer`) | read where the share is read | T4 |
+
+### The examples
+
+**The reader, where a value waits on a hole.**
+
+Today (C `waiting.rs:360`):
+```rust
+        // What a hole was told, at the end of its bindings
+        // (`holes.rs`, `Solution`).
+        Wanted::Hole(cell) => {
+            let hole = cell.hole().ok_or(Refusal::Reason(Reason::NoEntry))?;
+            lead::<crate::holes::Lead>(hole).await.id()
+        }
+```
+After:
+```rust
+        // The hole's imitation: its class's head over a hole for each
+        // part, the same in every order (`holes.rs`, `SolutionNode`).
+        Wanted::Hole(hole) => Erased::of(head::<Solved>(hole).await),
+```
+The reader's four reads of the reply (C `holes.rs` `form_through`,
+`hole_opened`, `holes_told`, `kind_opened`) and `world.rs:1523` read it
+as `Solved` where they read `Lead::of(..)`, and open it as they opened
+the lead: `hole_opened` evaluates the imitation's term under the scope,
+and a part that is a hole waits on that hole in turn.
+
+**A branch on "a hole here".**
+
+Today (C `propositions.rs:55`):
+```rust
+    pub(crate) fn type_of(self, value: Value) -> Result<Option<Value>, Wrong> {
+        let value = self.holes_read(value).await?;
+        let store = self.store();
+        let (head, spine) = match store.node_as_it_stands(value) {
+            Node::Waits { head, spine } => (head, spine),
+            Node::Proof { proposition } => return Ok(Some(proposition)),
+            Node::Rigid {
+                global,
+                instance,
+                arguments,
+            } => {
+                let declared = self.declared_type(global, instance).await?;
+                return self.applied_type(declared, store.list(arguments)).await;
+            }
+            _ => return Ok(None),
+        };
+        let reader = self;
+        let mut type_ = match head {
+            Head::Variable(level) => match self.variable_type(level) {
+                Some(type_) => type_,
+                None => return Ok(None),
+            },
+            Head::Global(global, instance) => self.declared_type(global, instance).await?,
+            Head::Cast(cast) => cast.to,
+            Head::Join(_) => return Ok(None),
+            Head::Repeated(closure) => reader.repeated_type(closure).await?,
+            Head::Moved(closure) => reader.moved_type(closure).await?,
+            // A hole's type is what the rule that made it was asked.
+            Head::Hole { .. } | Head::KindHole { .. } => return Ok(None),
+        };
+        let mut at = store.value(Node::Waits {
+            head,
+            spine: Spine::NONE,
+        });
+```
+After:
+```rust
+    pub(crate) fn type_of(self, value: Value) -> Result<Option<Value>, Wrong> {
+        let read = self.holes_read(value).await?;
+        let store = self.store();
+        let (head, spine) = match store.node(read) {
+            Node::Waits { head, spine } => (head, spine),
+            Node::Proof { proposition } => return Ok(Some(proposition)),
+            Node::Rigid {
+                global,
+                instance,
+                arguments,
+            } => {
+                let declared = self.declared_type(global, instance).await?;
+                return self.applied_type(declared, store.list(arguments)).await;
+            }
+            _ => return Ok(None),
+        };
+        let reader = self;
+        let mut type_ = match head {
+            Head::Variable(level) => match self.variable_type(level) {
+                Some(type_) => type_,
+                None => return Ok(None),
+            },
+            Head::Global(global, instance) => self.declared_type(global, instance).await?,
+            Head::Cast(cast) => cast.to,
+            Head::Join(_) => return Ok(None),
+            Head::Repeated(closure) => reader.repeated_type(closure).await?,
+            Head::Moved(closure) => reader.moved_type(closure).await?,
+        };
+        let mut at = store.value(Node::Waits {
+            head: head.into(),
+            spine: Spine::NONE,
+        });
+```
+What makes the hole arm unwritable (C `values.rs`, `evaluate.rs`):
+```rust
+/// What a value read at its head waits on: never a hole, which the reader
+/// has read through.
+pub enum Head {
+    Variable(u32),
+    Global(Global, Instance),
+    Join(Statement),
+    Cast(Cast),
+    Repeated(Closure),
+    Moved(Closure),
+}
+
+/// What a value as it stands waits on: a head, or a hole the reader
+/// reads through (`holes.rs`).
+pub enum Waiting {
+    Head(Head),
+    Hole { hole: Hole, scope: Environment },
+    KindHole { hole: Hole, closure: Closure },
+}
+
+/// A node, its head `H`: `Waiting` as the store holds it, `Head` as a
+/// reader reads it.
+pub enum Node<H = Waiting> { /* as today, with */ Waits { head: H, spine: Spine }, /* … */ }
+
+/// A value at its head, every hole there read through: a `WeakHead`, or
+/// what `Reader::holes_read` gives, which opens no definition.
+pub trait AtItsHead: Copy {
+    fn value(self) -> Value;
+}
+
+impl Store {
+    /// The node of a value read at its head. O(1).
+    pub fn node(&self, read: impl AtItsHead) -> Node<Head>;
+    /// The node of `value` as it stands: for the reader, the store, the
+    /// walk that writes a value again, conversion that requires, and the
+    /// unifier, listed by the structure test.
+    pub fn node_as_it_stands(&self, value: Value) -> Node<Waiting>;
+}
+
+impl Reader<'_, '_> {
+    /// `value` with each hole at its head read through, nothing else
+    /// opened.
+    pub fn holes_read(self, value: Value) -> Result<HolesThrough, Wrong>;
+}
+```
+`Store::node` is the one place a `Waiting::Hole` read at a head is
+`unreachable!`; only the reader makes a `WeakHead` or a `HolesThrough`.
+
+**An `identical` whose "no" changes the outcome becomes `converts`.**
+
+Today (C `equality.rs:1022`, `cast_opened`):
+```rust
+        let mut used = 0;
+        let mut opened = None;
+        if from.value().identical(&to.value()) {
+            opened = Some(cast.value);
+        } else {
+            match (store.node(from), store.node(to)) {
+                (Node::Sort { .. }, Node::Sort { .. }) => opened = Some(cast.value),
+                // … tuple types, function types, constructors …
+                _ => {}
+            }
+        }
+        if opened.is_none()
+            && (self.is_proposition(to.value()).await?
+                || self.converts(from.value(), to.value()).await?)
+        {
+            opened = Some(cast.value);
+        }
+```
+After:
+```rust
+        let mut used = 0;
+        let mut opened = None;
+        if self.converts(from.value(), to.value()).await? {
+            opened = Some(cast.value);
+        } else {
+            match (store.node(from), store.node(to)) {
+                (Node::Sort { .. }, Node::Sort { .. }) => opened = Some(cast.value),
+                // … tuple types, function types, constructors, unchanged …
+                _ => {}
+            }
+        }
+        if opened.is_none() && self.is_proposition(to.value()).await? {
+            opened = Some(cast.value);
+        }
+```
+`Reader::converts` compares in the mode that tells nothing
+(`Holes::Wait`) and begins with the identity shortcut, so a pair that is
+one node costs what it cost.
+
+### The rules
+
+**Reads.**
+- a branch on what a value is (`store.node_as_it_stands(v)` then a `match`): `store.node(head)` of a `WeakHead`. Where the function or its caller has just read the weak head, pass the `WeakHead` down in place of `.value()`; else read `reader.weak_head(v).await?`.
+- a read that must open no definition (`operation_of`, `is_number`, `type_of`, `names_variable`, `goes_down_on_a_piece`, the canonical visitors that answer whether they met something): `store.node(read)` of `reader.holes_read(v).await?`.
+- a read of a value whose head cannot be a hole (a type the checker built, a value of a closed term): still `store.node` of a weak head. The census's "same branch, told or not" sites are of this kind.
+- the walk that writes a value again (`canonical.rs` `visit`, `describe.rs`, `evaluate.rs:527`, `number_values.rs:687`): reads as it stands, and keeps a hole with its scope renamed, in one arm over `Waiting::Hole` and `Waiting::KindHole`; a visitor has no case for a hole.
+- conversion that requires (`convert.rs` `at_hole`, `written_same`, `held_step`) and the store (`values.rs`: `mentions_hole`, making a value): read as they stand, as they do.
+- the reader (`evaluate.rs`, the `impl Reader` of `holes.rs`, `waiting.rs`): `Lead::of(reply)` becomes the reply read as `Solved`. Its `Waiting::Hole` and `Waiting::KindHole` arms are its own.
+- E `closure.rs` (8) and `views.rs` (2) read a value outside the unifier: by the rules above.
+
+**`identical`.** Conversion's own (C `convert.rs` 218, 276, 303, 477,
+491, 697, 1235) stays. The five whose "no" changes the outcome read
+`Reader::converts`: `equality.rs:1024` (the example),
+`features/properties/stated.rs:135`, `features/properties/mod.rs:1226`,
+`world.rs:1696-1699` (`wholes`, compared by its caller's reader), and
+`arithmetic.rs` 115, 329, 433, 434. `layout.rs:1897` and
+`equality.rs:921` are judged by the same test: where a "no" only goes on
+to compare, it stays; where it changes what is done, it reads
+`converts`.
+
+**`Parts::answer`** (C `features/actions.rs:252`) reads no type: whether
+the answer's share is erased is read where the share is read (`place`
+and its two other readers), on the type at its weak head, as `count`
+replays a share once its type is known.
+
+**The list.** A structure test, beside
+`the_engine_is_reached_where_it_is_listed`, names the files that call
+`node_as_it_stands` or match `Waiting::Hole` or `Waiting::KindHole`: C
+`values.rs`, `evaluate.rs`, `holes.rs`, `waiting.rs`, `convert.rs`,
+`canonical.rs`, `describe.rs`, `number_values.rs`, and E `rename.rs`. A
+new file there is a change of the design, brought back.
+
+### Do not
+- Write a `_ =>` arm or an `unreachable!` that stands for a hole outside `Store::node`.
+- Compare two values that may hold a hole by `identical` outside conversion.
+- Read a hole by anything but `head`, or wait on a type hole inside the typing that tells it.
+
+### Left to others
+Every site in `unify.rs`, `rename.rs` and E `holes.rs`, `Lead`,
+`solution_shape`, and the reads form C changes (`scope_given`,
+`open_where`'s `Head::Variable` arm, the deciders): T3. `Cell` to `Hole`
+and how a reply is kept (`Erased`): T1.
+
+### To bring back
+- An `identical` neither test above decides.
+
+## T5. Faults through `Runs::fault`
+
+A refused block's error comes from the explanation: the engine hands the
+world the least root conflict (`Conflict { met, places }`) and the world
+says it as a refusal (`Runs::fault`). Gone with it: `Runs::failed`, the
+old `Met`, `Order` with `attempt_in` and `Question::order`, the checker's
+second run in the order of the source, the machine's log of failures, and
+`faults.rs`'s reading of the questions a failure was met under. A
+verdict and Root's facts are read through the machine's face
+(`verdict::<Q>`, `facts()`).
+
+| Kind of site | Where | Count (pattern) |
+|---|---|---|
+| `attempt_in` | E `block.rs:367`, `:650` | 2 |
+| `Runs::failed` | E `lib.rs:234` → `faults::refusal_of` | 1 |
+| the machine's failures | C `lib.rs:365`, `:368` (`Failure::Unmet`), the import at `:73` | 3 |
+| `Question::order` | C `features/block.rs:74`, `:105` | 2 |
+| `Half` by hand | C `features/block.rs:88` (`ElaborateBlock`) | 1 |
+| `Order` | C `world.rs` (field `:60`, 5 constructors), `lib.rs:212-214`, `features/block.rs`, `ElaborateBlock(self.order)` 9; E `block.rs:69`, `measure.rs:232-235`; tests: E `rename.rs` 7, `tests.rs` 7, C `holes.rs` 10 | `rules::Order\|Order::\|ElaborateBlock\(self.order` |
+| `root_facts`, `luminus_machine::Fact::Owned` | E `measure.rs:410-411`, `:433-436` | 2 |
+| `Reason::Conflicted` | C `lib.rs:361`, E `faults.rs:65` | 2 |
+
+### The examples
+
+**The checker's `check`: one run, its error the engine's.**
+
+Today (C `lib.rs:206`, `:228`, `:356`):
+```rust
+    let world_in = |order| match proposes {
+        true => World::proposing(block, order),
+        false => World::new(block, order),
+    };
+    let (mut said, counts, steps) = check(&world_in(Order::Any));
+    if let Verdict::Refused(_) = said.0 {
+        said = match check(&world_in(Order::Source)).0 {
+            refused @ (Verdict::Refused(_), _, _) => refused,
+            (other, described, _) => (
+                Verdict::Stopped,
+                format!("refused in one order, {other:?} in the source's: {described}"),
+                None,
+            ),
+        };
+    }
+...
+fn check(world: &World<'_>) -> ((Verdict, String, Option<Table>), Counts, u64) {
+    let block = world.admitting();
+    let mut machine = Machine::conduct(language(), world, &[asked(block)]);
+    let ending = machine.run(u64::MAX);
+    let refused = |fault: Fault| (Verdict::Refused(fault), world.describe(fault), None);
+    let said = match (ending, machine.verdict(asked(block))) {
+        // A rule told the set of the levels after the block read it whole:
+        // a defect of the checker, not of the block.
+        (Ending::Faulted, _) => (Verdict::Stopped, format!("{:?}", machine.fault()), None),
+        (Ending::Done, Some(Ok(answer))) => {
+            let Settled(table) = Settled::of(answer);
+            let table = world.tables.get(table).clone();
+            (Verdict::Admitted, String::new(), Some(table))
+        }
+        (_, Some(Err(refusal))) => match world.fault_of(met(&machine, refusal)) {
+            Some(fault) => refused(fault),
+            None => (Verdict::Stopped, format!("{refusal:?}"), None),
+        },
+        _ => (Verdict::Stopped, String::new(), None),
+    };
+    (said, machine.counts(), machine.steps_taken())
+}
+...
+fn met<'w, W: luminus_rules::Runs + 'w, R: luminus_rules::Rules<'w, W>>(
+    machine: &Machine<'w, W, R>,
+    refusal: Refusal,
+) -> Refusal {
+    if refusal != Refusal::Reason(Reason::Conflicted) {
+        return refusal;
+    }
+    machine
+        .failures()
+        .iter()
+        .find_map(|(_, failure)| match failure {
+            Failure::Unmet {
+                given: Err(given), ..
+            } => Some(*given),
+            _ => None,
+        })
+        .unwrap_or(refusal)
+}
+```
+After:
+```rust
+    let world = match proposes {
+        true => World::proposing(block),
+        false => World::new(block),
+    };
+    let (said, counts, steps) = check(&world);
+...
+fn check(world: &World<'_>) -> ((Verdict, String, Option<Table>), Counts, u64) {
+    let block = world.admitting();
+    let mut machine = Machine::conduct(language(), world, &[posed(block)]);
+    let ending = machine.run(u64::MAX);
+    let refused = |fault: Fault| (Verdict::Refused(fault), world.describe(fault), None);
+    let said = match (ending, machine.verdict(block)) {
+        // A fault of the rules: a defect of the checker, not of the block.
+        (Ending::Faulted, _) => (Verdict::Stopped, format!("{:?}", machine.fault()), None),
+        (Ending::Done, Some(Ok(Settled(table)))) => {
+            let table = world.tables.get(table).clone();
+            (Verdict::Admitted, String::new(), Some(table))
+        }
+        (_, Some(Err(refusal))) => match world.fault_of(refusal) {
+            Some(fault) => refused(fault),
+            None => (Verdict::Stopped, format!("{refusal:?}"), None),
+        },
+        _ => (Verdict::Stopped, String::new(), None),
+    };
+    (said, machine.counts(), machine.steps_taken())
+}
+```
+`met` goes. The checker's `Runs` (C `waiting.rs:151`) says the error:
+```rust
+    /// A refused block's error: the refusal a requirement or the
+    /// language's equation met, as its rule gave it.
+    fn fault(&self, conflict: Conflict<'_>) -> Refusal {
+        match conflict.met {
+            Met::Unmet {
+                given: Err(refusal),
+                ..
+            }
+            | Met::Unequal {
+                refused: Some(refusal),
+                ..
+            } => refusal,
+            _ => self.block_fault(None, Wrong::Malformed),
+        }
+    }
+```
+
+**The elaboration's `Runs::fault`.**
+
+Today (E `lib.rs:233`, `faults.rs:52`):
+```rust
+    /// A member's fault, read off its own work (`faults.rs`).
+    fn failed(&self, met: luminus_rules::Met<'_>, under: &[luminus_rules::Asked]) -> Refusal {
+        faults::refusal_of(self, met, under)
+    }
+...
+pub(crate) fn refusal_of(world: &Elaborating<'_>, met: Met<'_>, under: &[Asked]) -> Refusal {
+    let checker = world.world();
+    let member = under.iter().find_map(|asked| {
+        (asked.question == TypeId::of::<Performed<ElaborateMember>>())
+            .then(|| ElaborateMember::of(asked.value).member)
+    });
+    let node = under.iter().find_map(|asked| {
+        (asked.question == TypeId::of::<Performed<Elaborate>>())
+            .then(|| world.elaborated_place(Elaborate::of(asked.value)))
+    });
+    let Some(member) = member else {
+        // Met in no member's work: what the try asks of the block's ends.
+        return match met {
+            Met::Refused(refusal) => refusal,
+            _ => Refusal::Reason(Reason::Conflicted),
+        };
+    };
+    let at = |place: Option<SourcePlace>, wrong| match place {
+        Some(place) => checker.node_fault(member, place, wrong),
+        None => checker.member_fault(member, wrong),
+    };
+    let refusal = match met {
+        Met::Refused(refusal) => match node {
+            Some(place) => checker.placed_at_node(refusal, place),
+            None => refusal,
+        },
+        Met::Stuck(holes) => match first_in_source(world, holes) {
+            Some(stands) => {
+                let (stands, place) = world.made_at(stands);
+                match stands {
+                    Stands::LeftOut { left, .. } => {
+                        at(place.or(node), Wrong::Unwritten(left_open(left)))
+                    }
+                    _ => at(place.or(node), Wrong::Undecided),
+                }
+            }
+            None => at(node, Wrong::Undecided),
+        },
+        Met::Unequal(refusal, described) => {
+            let made = world.made_at(world.described(described).stands).1;
+            match made.or(node) {
+                Some(place) => checker.placed_at_node(refusal, place),
+                None => refusal,
+            }
+        }
+        Met::Cycle(described) => {
+            let stands = world.described(described).stands;
+            at(world.made_at(stands).1.or(node), Wrong::Undecided)
+        }
+        Met::Unmet(_) | Met::Clash => at(node, Wrong::Malformed),
+    };
+    checker.of_member(refusal, member)
+}
+```
+After (E `lib.rs`):
+```rust
+    /// A refused block's error, read off its least root conflict
+    /// (`faults.rs`).
+    fn fault(&self, conflict: Conflict<'_>) -> Refusal {
+        faults::refusal_of(self, conflict)
+    }
+```
+and `faults.rs`:
+```rust
+use luminus_checker::Wrong;
+use luminus_rules::{Conflict, Erased, Met, Refusal, Waited};
+use luminus_terms::{Member, SourcePlace};
+
+use crate::Elaborating;
+use crate::holes::{Described, DescribedDecided, HoleDescription, Stands};
+
+/// The refusal of a block whose least root conflict is `conflict`.
+pub(crate) fn refusal_of(world: &Elaborating<'_>, conflict: Conflict<'_>) -> Refusal {
+    let checker = world.world();
+    let node = conflict.places.first().map(|place| SourcePlace {
+        statement: place.statement,
+        node: place.node,
+    });
+    let Some(member) = node.and_then(|place| world.member_stated_at(place.statement)) else {
+        return checker.block_fault(None, Wrong::Malformed);
+    };
+    let at = |place: Option<SourcePlace>, wrong| match place {
+        Some(place) => checker.node_fault(member, place, wrong),
+        None => checker.member_fault(member, wrong),
+    };
+    let entry = |described: Erased| -> Option<HoleDescription> {
+        let handle = described
+            .read::<Described>()
+            .map(|described| described.0)
+            .or_else(|| described.read::<DescribedDecided>().map(|described| described.0))?;
+        Some(*world.described.get(handle))
+    };
+    let made = |described: Option<Erased>| world.made_at(entry(described?)?.stands).1;
+    let refusal = match conflict.met {
+        Met::Stuck(waited) => {
+            let holes: Vec<Stands> = waited
+                .iter()
+                .filter_map(|waited| match *waited {
+                    Waited::Hole(described) => entry(described).map(|entry| entry.stands),
+                    Waited::Fact(_) => None,
+                })
+                .collect();
+            match first_in_source(world, &holes) {
+                Some(stands) => {
+                    let (stands, place) = world.made_at(stands);
+                    match stands {
+                        Stands::LeftOut { left, .. } => {
+                            at(place.or(node), Wrong::Unwritten(left_open(left)))
+                        }
+                        _ => at(place.or(node), Wrong::Undecided),
+                    }
+                }
+                None => at(node, Wrong::Undecided),
+            }
+        }
+        Met::Unequal { hole, refused } => match (refused, made(hole).or(node)) {
+            (Some(refusal), Some(place)) => checker.placed_at_node(refusal, place),
+            (Some(refusal), None) => refusal,
+            (None, place) => at(place, Wrong::Malformed),
+        },
+        Met::Unmet {
+            given: Err(refusal),
+            ..
+        } => match node {
+            Some(place) => checker.placed_at_node(refusal, place),
+            None => refusal,
+        },
+        Met::Cycle(described) => at(made(described).or(node), Wrong::Undecided),
+        Met::Unmet { .. } | Met::Clash(_) | Met::Unanswered(_) | Met::GivenUp => {
+            at(node, Wrong::Malformed)
+        }
+    };
+    checker.of_member(refusal, member)
+}
+
+impl Elaborating<'_> {
+    /// The first member written at `statement`: a fault there is its.
+    fn member_stated_at(&self, statement: u32) -> Option<Member> {
+        self.syntax
+            .frame
+            .members
+            .iter()
+            .position(|laid| laid.written_by(statement))
+            .map(Member::of_index)
+    }
+}
+```
+`first_in_source` takes the `Stands` of the holes; `left_open` and
+`made_at` stay; the checker's `block_fault` becomes `pub`.
+
+**Root's facts, through the face.**
+
+Today (E `measure.rs:410`, `:433`):
+```rust
+    for (fact, value) in machine.root_facts() {
+        let luminus_machine::Fact::Owned { kind, form, .. } = fact else {
+            continue;
+        };
+        if kind != std::any::TypeId::of::<luminus_checker::MemberFact>() {
+            continue;
+        }
+        if let luminus_checker::MemberFact::Body(member) = luminus_checker::MemberFact::of(form) {
+            bodies[member.index()] = checker.told_declaration(value);
+        }
+    }
+```
+After:
+```rust
+    for (fact, value) in machine.facts() {
+        let Some(MemberFact { member, part: MemberPart::Body }) = fact.form() else {
+            continue;
+        };
+        let Some(Single(told)) = value.read() else {
+            continue;
+        };
+        bodies[member.index()] = checker.told_declaration(told);
+    }
+```
+and `kinds_found`:
+```rust
+    machine
+        .facts()
+        .into_iter()
+        .filter_map(|(fact, value)| {
+            let found = fact.form::<crate::block::KindFound>()?;
+            let Single(FoundKind(kind)) = value.read()?;
+            Some(((found.statement, found.node), kind))
+        })
+        .collect()
+```
+
+### The rules
+- `Order` goes where it is the engine's: the `order` field of the checker's `World` and the parameter of `World::new`, `proposing`, `of_written`, `in_work`, `in_work_stating`, `made`; `AdmitBlock` keeps `proposes`; `ElaborateBlock(Order)` becomes the unit `ElaborateBlock`; `block_question()` takes nothing; its `Half` and both `Question::order` go. A test that writes `World::new(&block, luminus_rules::Order::Any)` writes `World::new(&block)`. `luminus_cli`'s own `Order` is not this one.
+- A second run to find a fault goes: the checker's `Order::Source` run, and its "refused in one order" `Stopped`.
+- `attempt_in(acting, order, body)` becomes `attempt(acting, body)`, once the first item to bring back is settled.
+- A verdict is read typed: `Machine::conduct(rules, world, &[posed(block)])`, `machine.verdict(block)`; no `Settled::of`, no `asked`.
+- The machine's log of failures is read nowhere: `failures()`, `failed_under`, `Failure` and `Reason::Conflicted` go. What a refusal needs is in the `Conflict`.
+- A conflict is read by its parts: `posed.read::<Q>()`, `owned.form::<F>()`, `erased.read::<D>()`; never by `TypeId`.
+- A fact of Root is read through `machine.facts()`: `fact.form::<F>()`, and its value as its `Holds`.
+
+### Do not
+- Make a refusal that depends on which conflict came first: `Runs::fault` is a function of the conflict alone.
+- Keep `faults.rs`'s `under`: nothing hands it.
+
+### Left to others
+`Refusal::Reason` and every other `Reason`: T1. `HoleDescription`,
+`Described`, `DescribedDecided`: T3.
+
+### To bring back
+- **A failed attempt is never explained.** `Engine.v` explains a conflict only in a block's own work (its group, its try, Root); a conflict in an attempt fails it and gives `TakenBack`. The elaboration runs each member in an attempt (E `block.rs`, `stands`, `end_block`), so that one fault does not hide the next member's, and reads each member's refusal from it. After T5 a failed member gives `TakenBack`, and no `Runs::fault` is called for it, since the block answers. This is a question of the design (`engine.md` section 10): each member's work a block of its own, or the explanation of an attempt's failure. T5 leaves `block.rs` until it is settled there.
+- **A question's run has no place.** `Engine.v` gives a source a place only for a run of an action (`place_of_action`). The checker performs no action, so a conflict of `AdmitBlock` has no place, and its error is the least by structure where it was the first in the source. Also a question of the design.
+
+## T6. The old kernel's one file
+
+`luminus_kernel` reaches the engine in `oracle/conductor.rs` alone and in
+two bounds. `AdmitBlock` derives `Datum` where it wrote `ValueId(0)` by
+hand; its `Question::join`, `Some(())`, is the default and goes; `asked`
+becomes `posed`; the refusal of a spent run, `Reason::Spent`, becomes
+data of the kernel's own. Its `Runs` writes no `fault`: the default
+serves, since the rule of the block never meets a conflict. The bounds
+`luminus_rules::HoldsNoRegion` (K `oracle/admit.rs:573`, `:576`,
+`oracle/facts.rs:62`) stay. In `luminus_terms`, `Site` loses `Ord`, and
+the four levels that ordered by a site (`Edge`, `One`, `Link`, `Atom`)
+find their entries by maps keyed by site.
+
+| Kind of site | Where | Count |
+|---|---|---|
+| the conductor | K `oracle/conductor.rs` | 117 lines |
+| `Ord` on a site | T `form.rs:85`; `levels.rs:41-86` | 5 types |
+
+### The examples
+
+**The conductor.**
+
+Today (K `oracle/conductor.rs:17-69`, `:107`):
+```rust
+use luminus_machine::{Ending, Machine};
+use luminus_rules::{
+    Arena, Kept, NothingIn, Reason, Refusal, Rules as _, Runs, Value, ValueId, asked, waits,
+};
+...
+/// The block in work, as the conductor asks it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct AdmitBlock;
+
+impl Value for AdmitBlock {
+    fn id(self) -> ValueId {
+        ValueId(0)
+    }
+    fn of(_: ValueId) -> AdmitBlock {
+        AdmitBlock
+    }
+}
+
+impl luminus_rules::Question for AdmitBlock {
+    type Answer = ();
+    fn join(self, (): (), (): ()) -> Option<()> {
+        Some(())
+    }
+}
+...
+impl<M: MakeReading> Runs for Admitting<'_, M> {
+    type State = ();
+    fn kept(&self) -> &Kept {
+        &self.kept
+    }
+    fn starting(&self) {}
+    fn spent(&self, (): ()) -> Refusal {
+        Refusal::Reason(Reason::Spent)
+    }
+}
+...
+        let mut machine = Machine::conduct(language, &world, &[asked(AdmitBlock)]);
+```
+After:
+```rust
+use luminus_machine::{Ending, Machine};
+use luminus_rules::{
+    Arena, Datum, Kept, NothingIn, Refusal, Rules as _, Runs, posed, refusal, waits,
+};
+...
+/// The block in work, as the conductor asks it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+struct AdmitBlock;
+
+impl luminus_rules::Question for AdmitBlock {
+    type Answer = ();
+}
+
+/// Why the rule of the block was refused.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+enum Refused {
+    /// Its run spent its fuel.
+    Spent,
+}
+...
+impl<M: MakeReading> Runs for Admitting<'_, M> {
+    type State = ();
+    fn kept(&self) -> &Kept {
+        &self.kept
+    }
+    fn starting(&self) {}
+    fn spent(&self, (): ()) -> Refusal {
+        refusal(Refused::Spent)
+    }
+}
+...
+        let mut machine = Machine::conduct(language, &world, &[posed(AdmitBlock)]);
+```
+It reads no `verdict`, `fault` or `facts`: the walk is the rule's effect,
+put in the arena; `Ending::Done` excludes `Faulted`; the rule makes no
+hole, tells no fact and posts no choice, so `Runs::stores` keeps its
+default.
+
+**A site's order: the levels** (T `form.rs:85`, `levels.rs:41-86`,
+`:117-253`). Today the four levels derive `PartialOrd, Ord`, and
+`Levels` holds `edges`, `ranks`, `ones` and `defined` sorted by site,
+found by binary search.
+
+After, `form.rs`:
+```rust
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Site(pub(crate) Id<SiteMark>);
+```
+and `levels.rs` (`Variance`, `Place`, `place`, `places`, `has_levels` as
+today; `OneKind` keeps its order, since it holds no site):
+```rust
+use luminus_structures::{Map, Set};
+
+use crate::form::{Member, Site};
+
+/// A fact `lower + steps <= upper`. An end that is none is the lowest
+/// level.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Edge {
+    pub lower: Option<Site>,
+    pub upper: Option<Site>,
+    pub steps: u32,
+}
+
+/// Two mentions of `member` that are one.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct One {
+    pub left: Site,
+    pub right: Site,
+    pub kind: OneKind,
+    pub member: Member,
+}
+
+/// A mention that is one with the mention at `from`, as the table keeps
+/// a pair: once from each of its mentions.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Link {
+    pub from: Site,
+    pub to: Site,
+    pub kind: OneKind,
+    pub member: Member,
+    /// Whether `from` is the left mention of the pair.
+    pub forward: bool,
+}
+
+/// One part of a `max`: a level, or the lowest one, and how far above it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Atom {
+    pub level: Option<Site>,
+    pub steps: u32,
+}
+
+#[derive(Default)]
+pub struct Levels {
+    /// One edge for each pair of levels, those of one lower end side by
+    /// side.
+    edges: Vec<Edge>,
+    /// The edges whose lower end is a level: their start in `edges`, and
+    /// how many.
+    edges_from: Map<Option<Site>, (u32, u32)>,
+    /// One rank for each level raised.
+    ranks: Vec<(Site, u32)>,
+    /// Where a level's rank is in `ranks`.
+    rank_at: Map<Site, u32>,
+    /// Each link once, those from one mention side by side; each pair is
+    /// there from each of its mentions.
+    ones: Vec<Link>,
+    /// The links from a mention: their start in `ones`, and how many.
+    ones_from: Map<Site, (u32, u32)>,
+    /// A defined site's atoms: their start in `atoms`, and how many.
+    defined: Map<Site, (u32, u32)>,
+    atoms: Vec<Atom>,
+    /// By the index of the site; none for a site no term of a member
+    /// writes.
+    places: Vec<Option<Place>>,
+    /// Whether a term of a member writes a site that is no constant.
+    has_levels: bool,
+}
+
+/// `items`, those of one key side by side, the keys in the order first
+/// met; and the start and the count of each key's.
+fn grouped<K: Copy + Eq + std::hash::Hash, T>(
+    items: impl IntoIterator<Item = T>,
+    key: impl Fn(&T) -> K,
+) -> (Vec<T>, Map<K, (u32, u32)>) {
+    let mut groups: Map<K, Vec<T>> = Map::new();
+    for item in items {
+        groups.entry(key(&item)).or_default().push(item);
+    }
+    let (mut flat, mut ranges) = (Vec::new(), Map::with_capacity(groups.len()));
+    for (key, group) in groups.drain() {
+        ranges.insert(key, (flat.len() as u32, group.len() as u32));
+        flat.extend(group);
+    }
+    (flat, ranges)
+}
+
+impl Levels {
+    /// The table of these entries. `places` is by the index of the site,
+    /// none for a site no term of a member writes.
+    #[must_use]
+    pub fn new(
+        edges: Vec<Edge>,
+        ranks: Vec<(Site, u32)>,
+        pairs: &[One],
+        defined_sites: Vec<(Site, Vec<Atom>)>,
+        places: Vec<Option<Place>>,
+    ) -> Self {
+        // Of two edges between one pair of levels, the one that asks more.
+        let mut most: Map<(Option<Site>, Option<Site>), u32> = Map::new();
+        for edge in edges {
+            let steps = most.entry((edge.lower, edge.upper)).or_default();
+            *steps = (*steps).max(edge.steps);
+        }
+        let (edges, edges_from) = grouped(
+            most.iter().map(|(&(lower, upper), &steps)| Edge { lower, upper, steps }),
+            |edge| edge.lower,
+        );
+        // Of two ranks of one level, the least.
+        let mut least: Map<Site, u32> = Map::new();
+        for (site, rank) in ranks {
+            least
+                .entry(site)
+                .and_modify(|kept| *kept = (*kept).min(rank))
+                .or_insert(rank);
+        }
+        let ranks: Vec<(Site, u32)> = least.iter().map(|(&site, &rank)| (site, rank)).collect();
+        let rank_at = ranks
+            .iter()
+            .enumerate()
+            .map(|(index, &(site, _))| (site, index as u32))
+            .collect();
+        let mut links = Set::new();
+        for pair in pairs {
+            let link = |from, to, forward| Link {
+                from,
+                to,
+                kind: pair.kind,
+                member: pair.member,
+                forward,
+            };
+            links.insert(link(pair.left, pair.right, true));
+            links.insert(link(pair.right, pair.left, false));
+            // Two mentions that are one, and not one that fits another,
+            // are one both ways.
+            if pair.kind != OneKind::Fits {
+                links.insert(link(pair.right, pair.left, true));
+                links.insert(link(pair.left, pair.right, false));
+            }
+        }
+        let (ones, ones_from) = grouped(links.iter().copied(), |link| link.from);
+        let (mut defined, mut atoms) = (Map::with_capacity(defined_sites.len()), Vec::new());
+        // A sort defined as the `max` of nothing is the lowest level.
+        let mut constant = Set::new();
+        for (site, parts) in defined_sites {
+            if parts.is_empty() {
+                constant.insert(site.index());
+            }
+            defined
+                .entry(site)
+                .or_insert((atoms.len() as u32, parts.len() as u32));
+            atoms.extend(parts);
+        }
+        let has_levels = places
+            .iter()
+            .enumerate()
+            .any(|(index, place)| place.is_some() && !constant.contains(&index));
+        Self {
+            edges,
+            edges_from,
+            ranks,
+            rank_at,
+            ones,
+            ones_from,
+            defined,
+            atoms,
+            places,
+            has_levels,
+        }
+    }
+
+    /// The edges whose lower end is this level.
+    #[must_use]
+    pub fn edges_from(&self, lower: Option<Site>) -> &[Edge] {
+        self.edges_from
+            .get(&lower)
+            .map_or(&[], |&(start, count)| {
+                &self.edges[start as usize..(start + count) as usize]
+            })
+    }
+
+    /// The rank the block gave a level it raised.
+    #[must_use]
+    pub fn rank(&self, site: Site) -> Option<u32> {
+        self.rank_at
+            .get(&site)
+            .map(|&index| self.ranks[index as usize].1)
+    }
+
+    /// The mentions that are one with the mention at a site.
+    #[must_use]
+    pub fn ones_of(&self, from: Site) -> &[Link] {
+        self.ones_from
+            .get(&from)
+            .map_or(&[], |&(start, count)| {
+                &self.ones[start as usize..(start + count) as usize]
+            })
+    }
+
+    /// The `max` a defined site stands at.
+    #[must_use]
+    pub fn defined(&self, site: Site) -> Option<&[Atom]> {
+        let &(start, count) = self.defined.get(&site)?;
+        Some(&self.atoms[start as usize..(start + count) as usize])
+    }
+```
+`edges`, `ranks` and `links` keep their signatures. The header's cost
+line becomes: "A lookup is O(1) expected; the space is the entries, and a
+map from each site that has some to where they are." Of two definitions
+of one site, the first is kept.
+
+### The rules
+- `conductor.rs` changes as the example, and nothing else of K's `src` changes for the engine.
+- `Site` and the four levels lose `PartialOrd, Ord`; `Levels` keeps its public functions and their types, so K's `rules/level.rs`, `oracle/facts.rs` and the tests that call it do not change.
+- What follows the order of `edges()`, `ranks()` and `links()` (K `check_table`, `level.rs:904-950`) meets the entries in the order `Levels::new` was given them. Run `cargo test -p luminus_kernel -p luminus_terms`.
+- No type of K that derives `Ord` holds a site: `Level` and `Found` (K `rules/level.rs:64`, `:75`) order by `Id`, and keep it.
+
+### Do not
+- Sort to restore the old order of the levels.
+
+### Left to others
+The checker's orders of a site (C `values.rs:1057`, `:1093`,
+`table.rs:297`, `:576`): T2, which lands first.
+
+### To bring back
+- A test that names which entry of a table failed, and changes with the order the entries are met in.
+
+## What the compiler refuses
+
+Each door of `engine.md` ("The doors") and the two the design left to
+convention, with what closes it. A door closed by a type or a visibility
+does not compile when opened; one closed by a lint fails `check.sh`'s
+`clippy -D warnings`; one closed by the structure test fails
+`luminus_cli`'s `structure`.
+
+| Door | What closes it | By |
+|---|---|---|
+| 1. a hole read through the value told first | `lead`, `Leads` and `Lead::told_first` do not exist; a hole's class is read by `head`, its imitation, or at a barrier by `settled_value` | type |
+| 2. a hole read as it is, now | `as_they_are`, `any_filled`, `every_value`, `Absence`, `ReadsAbsence` do not exist; no read says what is missing now; `settled_value` and `whole_value` take an `Acting`, which only the listing makes, for an action, a choice, the equation and a block's try | type, visibility |
+| 3. an order written by hand | `OrderOfRuns`, `Equation::order`, `Question::order`, `Order` do not exist; a choice gives a place (`Placed`) and nothing else; the order of two choices at one place is `ContentOrder`, which `#[derive(ContentOrder)]` writes from every field | type |
+| 3. an order by structure written by hand | `every_order_by_structure_is_derived`, with the hand orders it lists (`HAND_ORDERS`) | structure test |
+| 4. a number of creation: a word | `ValueId` has no order, no public word and prints no number; `Datum` is written by parts (numbers, handles, sets, holes), each a value of its own type, and only `luminus_rules` turns parts into a word and back, so no code reads a word or makes a handle or a hole from a number | type, visibility |
+| 4. a handle's number | `Handle` has no `Ord`; its `Debug` prints no number; `Handle::word` and `from_word` are read only where a handle crosses to the engine | type; `clippy.toml` |
+| 4. a hole's number | `Hole` and `DecidedHole` have no public constructor, no order and print no number; only the engine makes one (`engine::hole`) | visibility; `clippy.toml`; `only_the_engine_names_its_crossing` |
+| 4. the length or an index of a store that only grows | the stores rules share while they grow (`Arena`, `Interned`, `InternedSets`, `Filled`) give no length, no index and no walk through `&`: a handle is all a push gives, `into_values` takes the store, `Filled::entries_once_ended` takes `&mut`, which no rule holds; a set's items come only sorted by an order its reader gives | type |
+| 4. a handle formatted and ordered by the text | a handle, a `ValueId`, a hole and an `Erased` print no number, so the text of a datum holds no number of creation | type |
+| 5. a join told which value came first | `Lattice::join(self, other)`, `Total::union(self, other)` and `Question::join(one, other)` name no first and no second | type |
+| 6. a node read as it stands | the engine reads a value only through `Solution::shape`, a function of the value alone, and a rule reads a hole only by `head`, which waits in place; in the checker, T4 makes `node_as_it_stands` private to the reader, the walk and the unifier | type; visibility (T4) |
+| a rule makes the engine's refusal | `Refusal::TakenBack` holds a token only the engine makes (`engine::taken_back`) | visibility; `clippy.toml` |
+| a datum read as the wrong type | a datum handed back by kind (`Erased`, a description, a refusal's data, a value of a hole) is read only as its kind | type, checked at the crossing |
+| a hole decided by a rule that does not decide it | `decide` and `bound` take a `DecidedHole`, which only a description whose `Made` is `DecidedHole` makes | type |
+
+## What no type can hold
+
+Each is a law a language promises, or a fact of a run, which the engine
+checks at run time. The net is `measure.py --permute=SEED` (`engine.md`,
+section 11); a fault ends the run naming what broke.
+
+| What | Checked by |
+|---|---|
+| a fact's join is commutative, associative and idempotent, and nothing joins above a final value | the net joins every pair both ways and compares |
+| a fact read whole starts from its union's identity | the audit of the least value on each layer |
+| `Question::join` is symmetric | the net joins every pair of answers both ways |
+| the language's equation keeps `equation_law`: an equivalence, read by the two classes it joins, agreeing with taking apart, rising as the view grows, never refusing two values of one class | the net runs the equation of a pair with no imitation both ways and compares what each told; the search covers it on the reference's programs |
+| `shape` is a function of the value alone, and `with_parts` and `hole` give back what `shape` reads (`value_laws`) | the net, on the values met; the search |
+| a value's parts lie below it (`depth`) | the fault `Unmeasured` |
+| one head to a class, where `shape` does not fold two heads conversion takes as one | the fault `TwoHeads` |
+| a description says all that tells two unknowns apart | the fault `OneHoleTwoUnknowns` |
+| the order by structure tells two distinct choices apart (every store a choice reaches interns by content) | the fault `Alike` |
+| a `Datum` written by hand gives itself back from its parts | an assertion at the crossing, where assertions run |
+| a world names every store a datum reaches (`contents!`) | a panic at the first comparison that follows a handle into a store it does not name |
+| a rule is a function of its question and its replies | the driver takes a pause up twice from copies and compares (`luminus_rules`, `driving.rs`); `Shareable` keeps a world from changing behind `&` |
