@@ -93,7 +93,8 @@ pub fn typed_alone<'w, 'b>(
 /// value under binders, whose scope is read here (`solution_scope`); a
 /// hole and a term a head over parts wrote are read at the other's. Two
 /// terms written at two scopes, a term and a kind, or two solutions
-/// neither of which names a scope, refuse.
+/// neither of which names a scope, refuse; but two heads of one key are
+/// compared by their heads alone, at the scope either names.
 #[waits]
 pub fn same_solutions<'w, 'b>(
     (first, second): (crate::holes::Solved, crate::holes::Solved),
@@ -108,12 +109,33 @@ pub fn same_solutions<'w, 'b>(
         (SolutionNode::Kind(_), _) | (_, SolutionNode::Kind(_)) => return Err(apart()),
         _ => {}
     }
+    // Two heads of one key over as many parts: the engine meets the
+    // parts, and what is left to compare is what the key leaves out, the
+    // level sites. A head is written with each part the lowest sort, and
+    // where two heads differ beside one key they reach no variable, so
+    // they read alike at the scope of either solution.
+    let heads = {
+        let (mut one_parts, mut other_parts) = (Vec::new(), Vec::new());
+        match (
+            world.solution_shape(first, &mut one_parts),
+            world.solution_shape(second, &mut other_parts),
+        ) {
+            (luminus_rules::Shape::Head(one), luminus_rules::Shape::Head(other))
+                if one != other
+                    && world.head_key(one) == world.head_key(other)
+                    && one_parts.len() == other_parts.len() =>
+            {
+                world.head_term(one).zip(world.head_term(other))
+            }
+            _ => None,
+        }
+    };
     let written = |solved| match world.solution(solved) {
         SolutionNode::Scoped(_, scope) | SolutionNode::Proof(_, scope) => Some(scope),
         _ => None,
     };
     let scope = match (written(first), written(second)) {
-        (Some(scope), Some(other)) if scope != other => return Err(apart()),
+        (Some(scope), Some(other)) if scope != other && heads.is_none() => return Err(apart()),
         (Some(scope), _) | (None, Some(scope)) => scope,
         (None, None) => match solution_scope(first, world).await? {
             Some(scope) => scope,
@@ -131,7 +153,11 @@ pub fn same_solutions<'w, 'b>(
         }
         _ => world.solution_term(solved),
     };
-    let (Some(one), Some(other)) = (term(first), term(second)) else {
+    let terms = match heads {
+        Some((one, other)) => (Some(one), Some(other)),
+        None => (term(first), term(second)),
+    };
+    let (Some(one), Some(other)) = terms else {
         return Err(apart());
     };
     let at = world.asked_at(scope, one);
