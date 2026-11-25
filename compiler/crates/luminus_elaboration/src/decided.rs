@@ -308,10 +308,7 @@ fn not_proved<'w, 'b>(
     acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
-    let Some(settled) = cell.hole() else {
-        return Ok(());
-    };
-    let decided: Option<luminus_checker::Solved> = settled_value(acting, settled).await;
+    let decided: Option<luminus_checker::Solved> = settled_value(acting, cell).await;
     if decided.is_some() {
         return Ok(());
     }
@@ -333,12 +330,13 @@ pub(crate) fn mention(world: &Elaborating<'_>, hole: Hole, depth: u32) -> Result
         .map_err(|_| ())
 }
 
-/// Which places of the scope of `hole` are written through: those that
-/// stand for a value other than their variable where the hole stands,
-/// one a binding gives or one the refinements of the scope decide, but a
-/// proof, which is read by its type alone whatever its value. Each is
-/// read at its weak head, which waits on the hole of what a binding gives
-/// until the binding is checked. O(the scope).
+/// Which places of the scope of `hole` are written through: those a
+/// binding defines (form C, `luminus_checker`, `World::scope_defined`),
+/// whose definition the writing walk opens where it meets the variable
+/// (`Reader::definition_through`), and those that stand for a value other
+/// than their variable where the hole stands, as the refinements of the
+/// scope decide; but a proof, which is read by its type alone whatever
+/// its value. A value is read at its weak head. O(the scope).
 #[waits]
 fn written_out<'w, 'b>(
     world: &'w Elaborating<'b>,
@@ -354,11 +352,13 @@ fn written_out<'w, 'b>(
             .environment_values(checker.scope_environment(hole.scope)),
     );
     let types = reader.region.freeze(&checker.types_of(reader.context));
+    let defined = reader.region.freeze(&checker.scope_defined(hole.scope));
     let mut left_out = Array::new();
     for place in indices(0..values.len()) {
         let value = reader.weak_head(values[place]).await.map_err(fault)?;
-        let kept = reader.store().variable_level(value.value()) == Some(place as u32)
-            || reader.is_proposition(types[place]).await.map_err(fault)?;
+        let stands = reader.store().variable_level(value.value()) == Some(place as u32)
+            && defined.get(place) != Some(&true);
+        let kept = stands || reader.is_proposition(types[place]).await.map_err(fault)?;
         left_out = left_out.with(!kept, world);
     }
     Ok(left_out)

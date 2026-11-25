@@ -163,6 +163,9 @@ impl Elaborating<'_> {
                 } => {
                     return (stands, Some(crate::holes::place_of(statement, node)));
                 }
+                // A part stands where the hole it is a part of does, which
+                // its description keeps (`HoleDescription::at`).
+                Stands::Part { .. } => return (stands, None),
                 Stands::TypeOf(of)
                 | Stands::Unwritten { of, .. }
                 | Stands::PrunedFrom(of)
