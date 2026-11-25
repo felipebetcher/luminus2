@@ -1429,7 +1429,7 @@ mod tests {
     /// What a scenario's maker says of the one hole it makes: nothing
     /// more, as no test reads where it stands.
     #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
-    struct TestHole;
+    pub struct TestHole;
 
     impl luminus_rules::Description<World<'_>> for TestHole {
         type Made = Hole;
@@ -1575,6 +1575,13 @@ mod tests {
         world.solved(SolutionNode::Scoped(term, closed_scope(world)))
     }
 
+    /// `term`, told at the scope of one variable of the type `type_`:
+    /// the scope of a hole mentioned under one binder.
+    fn told_under_one(world: &World<'_>, term: Term, type_: Value) -> Solved {
+        let scope = world.scope_bound(closed_scope(world), type_, None);
+        world.solved(SolutionNode::Scoped(term, scope))
+    }
+
     #[waits]
     fn scenario_played<'w, 'b>(
         question: Scenario,
@@ -1608,12 +1615,8 @@ mod tests {
                 ));
                 require(HeadOf(Valued(value)), Valued(type_)).await;
                 if telling {
-                    tell(
-                        acting,
-                        cell,
-                        told_term(world, written.variable(1, 0).expect("under its binder")),
-                    )
-                    .await;
+                    let x = written.variable(1, 0).expect("under its binder");
+                    tell(acting, cell, told_under_one(world, x, type_)).await;
                 }
                 Ok(0)
             }
@@ -1685,7 +1688,8 @@ mod tests {
                 let a = written.variable(1, 0).expect("under its binder");
                 let mention = written.unknown(2, cell, &[1]).expect("under its binders");
                 let type_ = written.function_type(Kind::Runs, &[binder(sort), binder(a)], mention);
-                tell(acting, cell, told_term(world, a)).await;
+                let sort_value = evaluated(sort, world).await?;
+                tell(acting, cell, told_under_one(world, a, sort_value)).await;
                 let imitation: Solved = head(cell).await;
                 assert_eq!(world.solution_term(imitation), Some(a));
                 Ok(type_.structure())
@@ -1723,6 +1727,59 @@ mod tests {
             .fact::<Said>()
             .description::<TestHole>()
             .perform(played)
+            .equation::<Solved, _, _>(equate)
+    }
+
+    /// The values a test's hole is told, read by the engine as the
+    /// elaborator's are (`luminus_elaboration`, `unify.rs`): through the
+    /// world's own reads of a solution. A part of an imitation is a hole
+    /// of the test's.
+    impl<'b> luminus_rules::Solution<World<'b>> for Solved {
+        type Head = super::SolvedHead;
+        type Described = TestHole;
+
+        fn hole(hole: Hole, world: &World<'b>) -> Solved {
+            world.solved(SolutionNode::Hole(hole))
+        }
+
+        fn shape(
+            self,
+            world: &World<'b>,
+            parts: &mut Vec<Solved>,
+        ) -> luminus_rules::Shape<Self::Head> {
+            world.solution_shape(self, parts)
+        }
+
+        fn with_parts(head: Self::Head, parts: &[Solved], world: &World<'b>) -> Solved {
+            world.with_parts(head, parts)
+        }
+
+        fn depth(self, world: &World<'b>) -> u32 {
+            world.solution_depth(self)
+        }
+
+        fn part(
+            _: Hole,
+            _: Self::Head,
+            _: u32,
+            _: &[Hole],
+            _: &World<'b>,
+            _: luminus_rules::Descriptions<'_>,
+        ) -> TestHole {
+            TestHole
+        }
+    }
+
+    /// The language's equation of two values of one hole, in the
+    /// checker's world (`same_solutions`).
+    #[waits]
+    fn equate<'w, 'b>(
+        first: Solved,
+        second: Solved,
+        _: Acting,
+        world: &'w World<'b>,
+    ) -> Result<(), Refusal> {
+        crate::features::typing::same_solutions((first, second), world).await
     }
 
     fn told(world: &World<'_>, scenario: Scenario) -> Option<Result<u32, Refusal>> {
