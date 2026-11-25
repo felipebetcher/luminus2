@@ -21,9 +21,9 @@ use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, waits};
 use luminus_terms::{Kind, Kinded, Member, Target, Term};
 
 use crate::Elaborating;
-use crate::forms::{At, at, binders, kind_hole, node_kinds, part, written};
+use crate::forms::{At, at, binders, function_type_kind_hole, node_kinds, part, written};
 use crate::frame::{TypeDefined, type_defined};
-use crate::holes::{Elaborate, KindOf, Reading, TypeOfHole};
+use crate::holes::{Elaborate, Reading, TypeOfHole};
 
 pub struct Types;
 impl Feature for Types {}
@@ -59,8 +59,8 @@ pub(crate) fn type_signature<'w, 'b>(
         return crate::forms::written(at, sort, acting, world).await;
     }
     let (binders, _, _) = binders((at, acting), nodes, (at.scope, at.locals), world).await?;
-    let kind = kind_hole((at, acting), KindOf::FunctionType, world).await?;
-    let term = written.function_type(Kinded::Waits(kind), binders.read(world), sort);
+    let kind = function_type_kind_hole((at, acting), world).await?;
+    let term = written.function_type(Kinded::Waits(kind.hole()), binders.read(world), sort);
     crate::forms::functions::kind_found((at.scope, term, kind), world).await?;
     crate::forms::written(at, term, acting, world).await
 }

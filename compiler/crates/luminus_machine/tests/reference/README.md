@@ -128,3 +128,13 @@ taken as one:
 - `(parts N)`: the part holes made, each group and hole once;
 - `(barriers N)`: the barriers' decisions, one for each state and each
   group whose decision there is its barrier's.
+
+## The store's cases
+
+`store.cases` is what `Engine.v`'s store does on the states the search
+reaches: each state's groups, the classes, canonical members, heads and
+settled values of each view, and each tell, decision, read of a head,
+fact told and equation kept that a task of the state could take, with
+what it leaves. `scratchpad/proof/search/checks_store.ml` says each
+line and writes the file (`STORE=1 CHECKS=0 EXPLAIN=0 DRAWS=0
+./holes.sh`); the store's test reads it (`src/model_states.rs`).

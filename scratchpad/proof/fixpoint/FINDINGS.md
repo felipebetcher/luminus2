@@ -101,8 +101,8 @@ A revision removes the entries it resolves.
    A decision reaches its group's view and every view inside it, and two
    decisions are a conflict of the innermost group whose view holds both
    (`decided_in`, Engine.v), which goes where every conflict goes
-   (`met_conflict`): the attempt around it fails; at Root, which no
-   attempt is around, it is the fault `Twice`. A kept layer's decision
+   (`met_conflict`): the attempt around it fails. No decision is taken
+   at Root, which runs no task and is kept no group into. A kept layer's decision
    is told into the group around by the same rule (`kept_equation`),
    whichever side of its equality the hole is on (`decided_side`). This
    rule, of the ones that end alike, accepts the most: a frame's
@@ -355,3 +355,14 @@ A revision removes the entries it resolves.
     checker's error, met in questions, was the least by structure. A
     run's place is that of the innermost question or action it runs that
     the language places (`place_of_question`, `run_place`).
+37. **The clash walk read the list of groups** (the engine A session;
+    CW1). A fact told in a group meets every group inside whose view
+    now clashes, and a group inside one that failed or met the clash
+    already meets it no more. Walked in list order, an inner group could
+    fail before the group around it met the clash, so which groups
+    failed followed the list. The walk is outside-in (`outside_in`), as
+    the meeting's (cause 26). The search compares every explaining state
+    with its lists reversed, as it does running states. And `Twice`, two
+    decisions Root's view holds, was a fault no run reaches: Root runs no
+    task and no group is kept into it, so no decision is taken there. It
+    is no longer a case of `fault`.

@@ -607,7 +607,7 @@ first is written as a lattice where the round's assumption absorbs, as
 **Kind sites.** A kind nobody wrote is a `Name` made by the maker of its
 function type (the example), never a fresh number:
 - `luminus_rules::symbol()` goes; its one caller makes `hole(acting, KindSiteDescribed(..))`.
-- a site told apart from a hole by `site.is_hole()` (C `features/functions.rs:373`, `holes.rs:463`, `evaluate.rs:287`; E `block.rs:261`, `:560`): `hole.named()`, `Some(name)` for a site and `None` for a hole. A kind hole (`Head::KindHole`, decided by `FindKind`) is a `Hole` whose `named()` is `None`.
+- a site told apart from a hole by `site.is_hole()` (C `features/functions.rs:373`, `holes.rs:654`, `evaluate.rs:287`; E `block.rs`, done): `hole.named()`, `Some(name)` for a site and `None` for a hole. A kind hole (`Head::KindHole`, decided by `FindKind`) is a `Hole` whose `named()` is `None`.
 - `cell.hole()` where it skipped a site (E `block.rs:528`): `if cell.named().is_some() { continue; }`.
 - freezing (E `measure.rs:541`) finds a site's place through `kind_sites` and `kind_sites_made`, with no engine: a name is kept beside what it stands for, as its maker wrote it.
 
@@ -1594,19 +1594,29 @@ maker from `made_at(stands)`, so its place is read with no other hole.
 - `solution_shape` reads no hole and waits on nothing: it is a function of the value. Where today's reading of a head would wait (a call of the block in work, a fact of the block), the value is `Shape::Other`; where it would wait on a hole, `Shape::Waits`. What it says of a value never changes.
 - `solution_depth` is kept beside each solution as it is made, from its shape's parts, so a part folded from outside the term (an `Equal`'s row) is below it by construction.
 - `Solved`, `SolutionNode`, `SolvedHead` and what they hold derive `ContentOrder` (T2's rule; T3 writes these lines with the types).
+- a head is a node of the store that grows with each part written as the lowest sort, which stands under no binder (`GrowingTerms::with_parts`, one level, over `Form::parts_as`'s one table), with its scope and its number of parts: two terms of one head are one node by the store's sharing. `with_parts` writes a part that is a hole as its mention, each variable in place, and `solution_shape` reads such a mention as that hole, so the imitation's parts are its part holes.
+- what is a head, by the term as written: a variable and a chain of applications and projections down to one; a mention of a member; a call conversion does not open, read off the declaration of another block at once (a `type`, a constructor, an external, a definition held shut); a sort, a tuple, a number, an offset, a list. A mention of a hole, and a chain down to one, is `Waits`, and so is a call that may open where its term mentions a hole. A call of the block in work or of a definition that opens, a `match`, a sequence, and what binds a variable (a function, a function type, a tuple type) are `Other`, as are the forms only the checker writes.
+- `solution_depth` is the height of a term's tree, kept with its node in the store that grows (`GrowingTerms::height`), as whether it mentions an unknown is: each part of a head is a node below it, or a hole, of depth none.
+- `part_scope` is the head's own scope: no head has a part under a binder (below, brought back).
 
 **Descriptions and makers.**
 - whether a hole is decided (`decided_by_its_rule` through `entry`, `Unifying::decided`, `unify.rs::decided_by_its_rule`): `hole.decided().is_some()`, no description read. `Stands::decided_by_its_rule` stays, read by the maker alone, to choose the description's type.
 - a maker (`made`, `made_under`, `told`, `made_giving`, `described_made`): interns the `HoleDescription` with `at`, and makes it as `DescribedDecided` where `stands.decided_by_its_rule()`, else as `Described`. A maker whose caller decides the hole itself (`told`, a `Binding`, a `Kind` of a function type) gives back the `DecidedHole`; `Elaborate` holds one, and its forms `decide` it. `decide` and `bound` take a `DecidedHole` only.
 - a raw `luminus_rules::description(hole)` (`rename.rs` `sees`, `made_under`, `decided`, `left_out`): `entry(hole, world)`.
 - E `block.rs:595`: `match at.decided() { Some(decided) => bound::<Solved>(decided), None => settled_value::<Solved>(acting, at) }`.
+- a maker writes a `HoleDescription` through `Elaborating::description`, which reads `at` off the standing (`made_at`); a caller that decides the hole itself makes it by `made_decided` (a binding's hole, the kind of a function type through `function_type_kind_hole`, `told`). `Give` and `FindKind` hold the `DecidedHole`.
+- `At::hole` stays a `Hole`: an `At` is also made for a hole no form decides (a call's binder in `table.rs`, an operand in `operators.rs`). `forms::written`, where a form decides its node, reads it as decided, and refuses as malformed where it is not.
+- a part of an imitation stands as `Stands::Part { of, head, index }`, any rule may tell it, and its `at` is where `of` stands (`hole_place`); `made_at` gives a part no place, its description does.
+- `entry` reads through `entry_in(hole, described)`, which the walks use with the descriptions they hold.
 
 **Form C.**
-- `scope_given` (C `holes.rs:220`) keeps the name a variable, and adds what the binding gives it as a definition beside it: a refinement of the variable to the mention of the binding's hole, which records that it is a definition.
+- `scope_given` (C `holes.rs:220`) keeps the name a variable, and adds what the binding gives it as a definition beside it: a refinement of the variable to the mention of the binding's hole, which records that it is a definition (`RefinementNode::learned`, `Learned::Defined`; `Store::define`, `Store::defined`). `Store::refined`, what a weak head reads, gives only what a branch taught.
+- what a branch taught is compared without the definitions: `refinements_extend` reads `Store::taught` of both sides, so a pair read inside a binding sees a hole made outside it. A prune keeps each refinement of a variable it keeps as it was learned (`Store::learn`).
 - `scope_defined`, `scope_taught`: new, as the example. `made_giving` and `made` make a hole under `scope_taught`.
 - `left_out` reads `scope_defined`; `invert` maps a place left out to the variable the mention gives it there.
-- a definition is opened where conversion needs what it stands for, never by the weak head of the variable: the `Head::Variable` arm of `Reader::open_where` (C `evaluate.rs`) opens a refinement a branch taught and not a definition; conversion opens a definition where two heads differ and one is a defined variable.
-- a decider that closes a goal over the locals it reads reads a defined local's definition (E `decided.rs`, C `goal_read`).
+- a definition is opened where conversion needs what it stands for, never by the weak head of the variable: the `Head::Variable` arm of `Reader::open_where` (C `evaluate.rs`) opens a refinement a branch taught and not a definition; conversion opens a definition where two heads differ and one is a defined variable (`convert.rs`, `heads`, `Reader::definition_opened`). Two sides at one defined variable compare their spines as they stand.
+- a decider that closes a goal over the locals it reads reads a defined local's definition: `written_out` (E `decided.rs`) writes a defined place through, and the walk that waits on each hole (`HolesRead::waiting`) opens a variable a binding defines to its definition where it meets it (`Unifying::defined_through`, `Reader::definition_through`), as Lean's `checkAssignment` expands a let-variable. C `goal_read` reads the closed goal it is given and needs nothing.
+- `Reader::holes_read` (C `evaluate.rs`), the read of a value that opens no member's definition (`is_number`, `operation_of`, `type_of`, `written_same`, a canonical visitor that answers, the piece a recursion goes down on), reads a variable a binding defines as its definition, as it read the binding's hole when the name was one. Without it those readers see a bare variable where the base saw the number or the call the binding gave: the cause found for the prototype's 5 `Mismatch` in `fixed_integers.lus`, not run yet.
 - `scope_kept` (E `rename.rs:1214`): a value of the scope that waits on a hole at its head gives `Unrenamed::Waits` on that hole, which the rule reads by `head`; it is never taken as bound for want of a value.
 
 ### Do not
@@ -1620,11 +1630,15 @@ maker from `made_at(stands)`, so its place is read with no other hole.
 `Choice` for `Unify` and `Taught`, `order.rs`: T2. E `block.rs:601`
 (`lead` of a stuck hole, which the engine now reports) and
 `faults.rs:115`: T5. Every read of a value outside `unify.rs`,
-`rename.rs` and E `holes.rs`: T4.
+`rename.rs` and E `holes.rs`: T4. `ContentOrder` of what the
+descriptions and solutions hold from other crates (`Term`, `Kind`,
+`Scope`, `Refinements`, `Global`, `Class`, `SourcePlace`), `InText` of
+the syntax's nodes and tokens, `ContentOrder` of `Unify` and of
+`CalleeBinders`: T2.
 
-### To bring back
-- `part_scope` of a part under a binder needs the scope bound with the binder's type, and `World::scope_bound` takes an evaluated value, which waits. If it cannot be written from the head as written, bring it back.
-- A fold of `solution_shape` that needs an evaluation that waits (a proof's head by its type, where the type needs inference): bring back before writing it `Other`.
+### Brought back
+- **A part under a binder.** Its scope binds the binder at its type, a value, and evaluating a type that mentions a member of the block in work waits on that member's facts (`Reader::mention`), so `part_scope` cannot be written from the head as written while `Solution::part` waits on nothing. A function type, a function and a tuple type are therefore `Other`: two of them in one class meet through the language's equation, and a rule that reads such a hole by its head waits for the barrier that settles it. That is sound and slower: the measure must count how many reads by head meet a class of function types. The two ways out are the interface's: `Solution::part` may wait (the engine runs it as part of `head`), or a part's description keeps the head and the index and its scope is read where the description is read (`entry`, which waits). A function stays `Other` either way: conversion compares a function by eta, not by its head (`engine.md` section 2, the five classes of eta).
+- **The folds of `solution_shape`.** An `Equal` by its row and a proof by its type need the type of a term, which waits on inference; a `Natural` beside an `Offset` needs a head of one step, whose depth is the number's magnitude, past 32 bits for some numbers. None is written: each is a head of its own form, and a class that holds two of them and is read by its head ends at `Fault::TwoHeads` (156, 116 and 10 classes in the prototype's measure, `engine.md` section 2). Before the switch, the measure counts how many of those classes a rule reads by head; each fold is written where the count says it is met.
 
 ## T4. The checker's reads of a value
 

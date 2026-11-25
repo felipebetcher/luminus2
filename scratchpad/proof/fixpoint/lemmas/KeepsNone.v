@@ -165,7 +165,7 @@ Lemma calm_met_conflict s g c on : calm s -> calm (met_conflict s g c on).
 Proof. intros C. unfold met_conflict. rewrite (calm_explained s g C). now apply calm_edit. Qed.
 
 Lemma calm_two_decisions s g x : calm s -> calm (two_decisions L s g x).
-Proof. intros C. unfold two_decisions. destruct (same_path g []); [now apply calm_fault|now apply calm_met_conflict]. Qed.
+Proof. intros C. unfold two_decisions. now apply calm_met_conflict. Qed.
 
 Lemma calm_decided_in s g by_ kept x v : calm s -> calm (decided_in L s g by_ kept x v).
 Proof.

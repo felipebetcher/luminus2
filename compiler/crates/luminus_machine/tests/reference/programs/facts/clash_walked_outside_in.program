@@ -1,0 +1,6 @@
+; block 0's try makes ?h and posts 60, which asks 25, a round telling fact 5 = 1 that opens a frame posting choice 50, whose trial waits on ?h; at the try's barrier the try reads fact 8 whole and tells fact 5 = 2, which the round, the frame and the trial each clash with: refused
+;~ REFUSED
+(rule 10 _ (try (giving (h) (60) (fact-whole 8 _ (fact-tell 5 2 (ret 0))))))
+(rule 60 (h) (asks 25 (list h) _ (ret 0)))
+(rule 25 (h) (fact-tell 5 1 (attempt (check 50 (list h) (head h v (ret v))) v (ret v) d (ret 0))))
+(rule 50 (h) (head h v (ret v)))

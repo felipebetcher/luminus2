@@ -18,7 +18,7 @@
 use std::any::TypeId;
 
 use luminus_checker::{Scope, SolutionNode, Value, Wrong, value_at};
-use luminus_rules::{Acting, Datum, Feature, Hole, Refusal, Rules, decide, waits};
+use luminus_rules::{Acting, Datum, DecidedHole, Feature, Hole, Refusal, Rules, decide, waits};
 use luminus_syntax::{Node, NodeKind, Statement, StatementForm, Token};
 use luminus_terms::{SourcePlace, Term};
 
@@ -282,7 +282,7 @@ pub(crate) fn at<'w, 'b>(action: Elaborate, world: &'w Elaborating<'b>) -> Resul
         );
         world.world.node_fault(member, place, Wrong::Malformed)
     };
-    let hole = world.elaborated_hole(action);
+    let hole = world.elaborated_hole(action).hole();
     let entry = entry(hole, world).await;
     let Stands::Node {
         statement,
@@ -344,9 +344,13 @@ pub(crate) fn written<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let checker = &world.world;
+    // The hole of a node is one its form decides (`Elaborate`).
+    let Some(hole) = at.hole.decided() else {
+        return Err(at.fault(world, Wrong::Malformed));
+    };
     decide(
         acting,
-        at.hole,
+        hole,
         checker.solved(SolutionNode::Scoped(term, at.scope)),
     )
     .await;
@@ -605,18 +609,29 @@ pub(crate) fn kind_hole<'w, 'b>(
     of: KindOf,
     world: &'w Elaborating<'b>,
 ) -> Result<Hole, Refusal> {
-    let kind = HoleDescription {
-        stands: Stands::Kind {
-            statement: at.index,
-            node: at.node,
-            of,
-        },
-        scope: at.scope,
-        type_: None,
-        gives: None,
-        under: world.world.scope_refinements(at.scope),
+    Ok(crate::holes::described_made(acting, kind_described(at, of, world), world).await)
+}
+
+/// The kind hole of a function type `at` writes with no mark, which the
+/// language's rule finds (`FindKind`).
+#[waits]
+pub(crate) fn function_type_kind_hole<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    world: &'w Elaborating<'b>,
+) -> Result<DecidedHole, Refusal> {
+    let stands = kind_described(at, KindOf::FunctionType, world).stands;
+    crate::holes::made_decided(acting, stands, at.scope, world).await
+}
+
+/// What the maker of the kind hole of `at`, `of` saying which, says of it.
+fn kind_described(at: At<'_>, of: KindOf, world: &Elaborating<'_>) -> HoleDescription {
+    let stands = Stands::Kind {
+        statement: at.index,
+        node: at.node,
+        of,
     };
-    Ok(luminus_rules::hole(acting, world.described.intern(kind)).await)
+    let under = world.world.scope_taught(at.scope);
+    world.description(stands, at.scope, (None, None, under))
 }
 
 /// A hole for the binder `left` a call written by `call` of `at`'s

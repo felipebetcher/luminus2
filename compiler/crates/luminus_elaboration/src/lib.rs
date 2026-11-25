@@ -16,7 +16,8 @@
 //!   effect (`holes.rs`). A hole that stands for a node has an action,
 //!   `Elaborate`, which writes the node (`forms`).
 //! - **Unification** is the function of the action `Unify` and the
-//!   equation `Equate` (`unify.rs`): what a pair needs is read over the
+//!   language's equation of two values of one hole, `Solution` for
+//!   `Solved` (`unify.rs`): what a pair needs is read over the
 //!   checker's values (`rename.rs`, `unification`), and the function
 //!   fills holes, prunes, and waits.
 //! - **A block** is the question `ElaborateBlock` (`block.rs`), which
@@ -47,7 +48,7 @@ mod table;
 mod unify;
 mod views;
 
-use luminus_checker::{Blocks, Conversion, Typing, UnknownForm, World};
+use luminus_checker::{Blocks, Conversion, Solved, Typing, UnknownForm, World};
 use luminus_elaborator::{Names, Program};
 use luminus_rules::{Hole, Kept, Refusal, Rules, Runs};
 use luminus_structures::Interned;
@@ -59,7 +60,6 @@ pub use crate::frame::{Frame, Laid, Laying};
 pub use crate::holes::{Elaborate, HoleDescription, Reading, Stands};
 pub use crate::measure::{CoreSaid, Measured, measure};
 pub use crate::paths::{Bound, Misnamed, Spot, bound};
-pub use crate::unify::Equate;
 
 /// What the elaborator's rules share: the checker's world, the syntax of
 /// the block, and what each hole is, by content.
@@ -85,11 +85,13 @@ pub struct Elaborating<'b> {
     /// What each value was written as in a walk of the renamer, and how
     /// many walks were begun (`rename.rs`, `Renamings`).
     renamings: rename::Renamings,
-    /// What each `Equate` equates, and of which hole (`unify.rs`).
-    equations: Interned<(luminus_checker::Solved, luminus_checker::Solved)>,
     /// The hole each `Elaborate` writes the node of, the node's place, and
     /// the member whose work it is (`holes.rs`).
-    elaborations: Interned<(Hole, luminus_terms::SourcePlace, luminus_terms::Member)>,
+    elaborations: Interned<(
+        luminus_rules::DecidedHole,
+        luminus_terms::SourcePlace,
+        luminus_terms::Member,
+    )>,
     /// What each member's work read (`block.rs`).
     members_read: Interned<block::MemberRead>,
     /// What each default carries: the scope of its call, the callee's
@@ -101,7 +103,11 @@ pub struct Elaborating<'b> {
     )>,
     /// What each kind found reads: the scope of a function type, the
     /// function type, and its kind hole (`forms/functions.rs`).
-    kinds: Interned<(luminus_checker::Scope, luminus_terms::Term, Hole)>,
+    kinds: Interned<(
+        luminus_checker::Scope,
+        luminus_terms::Term,
+        luminus_rules::DecidedHole,
+    )>,
     /// What each `Give` carries (`holes.rs`).
     givings: Interned<holes::Giving>,
     /// What each item of the table of instances carries (`table.rs`).
@@ -144,7 +150,6 @@ impl<'b> Elaborating<'b> {
             locals: Interned::new(),
             prunings: Interned::new(),
             renamings: rename::Renamings::default(),
-            equations: Interned::new(),
             elaborations: Interned::new(),
             defaults: Interned::new(),
             term_defaults: Interned::new(),
@@ -243,12 +248,11 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
                 .answer_for::<UnknownForm, _, _, _>(holes::count_hole)
                 .answer(forms::functions::kind_at)
         })
-        .feature::<Conversion, _>(|conversion| conversion.perform_reading_absence(unify::unify))
+        .feature::<Conversion, _>(|conversion| conversion.perform(unify::unify))
         .feature::<Blocks, _>(|blocks| blocks.block(block::elaborate_block));
     elaborating
         .fact::<block::KindFound>()
-        .equation::<Equate>()
-        .perform(unify::equate)
+        .equation::<Solved, _, _>(unify::equate)
         .choose(unify::taught)
         .perform(holes::give)
         .perform(block::elaborate_member)

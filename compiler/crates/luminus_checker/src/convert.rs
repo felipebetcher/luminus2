@@ -697,6 +697,19 @@ impl<'w, 'b> Comparing<'w, 'b> {
         if left.value().identical(&right.value()) {
             return Ok(Some(needs));
         }
+        // A variable a binding defines is opened where the other side is
+        // not that variable: what it stands for is needed only there
+        // (`holes.rs`, form C).
+        if let Some(opened) = reader.definition_opened(left, right).await? {
+            return self
+                .same(needs, rows, depth, (opened, right.value()), comparison)
+                .await;
+        }
+        if let Some(opened) = reader.definition_opened(right, left).await? {
+            return self
+                .same(needs, rows, depth, (left.value(), opened), comparison)
+                .await;
+        }
         // A call held shut is opened one step against a value of another
         // head that is no number (`computation.rs`, `held_shut`).
         if let Some(held) = reader.held_definition(left.value())

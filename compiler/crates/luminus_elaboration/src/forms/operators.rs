@@ -212,9 +212,7 @@ fn type_of_part<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(Asked, Value), Refusal> {
     let checker = &world.world;
-    let entry = entry(part, world).await;
-    let Some(SolutionNode::Scoped(term, scope)) = decided_solution((part, entry), world).await
-    else {
+    let Some(SolutionNode::Scoped(term, scope)) = decided_solution(part, world).await else {
         return Err(at.fault(world, Wrong::Malformed));
     };
     let asked = checker.asked_at(scope, term);

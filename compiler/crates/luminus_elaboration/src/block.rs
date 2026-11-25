@@ -424,13 +424,9 @@ fn settled_through<'w, 'b>(
         // told; one bound to another hole, as that hole.
         let mut at = hole;
         let solved = loop {
-            let decided = crate::holes::entry(at.cell(), world)
-                .await
-                .stands
-                .decided_by_its_rule();
-            let solved = match decided {
-                true => luminus_rules::bound::<Solved>(at).await,
-                false => match settled_value::<Solved>(acting, at).await {
+            let solved = match at.decided() {
+                Some(decided) => luminus_rules::bound::<Solved>(decided).await,
+                None => match settled_value::<Solved>(acting, at).await {
                     Some(solved) => solved,
                     // Undecided: the class holds no value, so its head never
                     // comes, and the block's work is stuck here, at the hole.
@@ -441,9 +437,7 @@ fn settled_through<'w, 'b>(
                 },
             };
             match checker.solution(solved) {
-                SolutionNode::Hole(next) if decided && next.hole().is_some() => {
-                    at = next.hole().expect("a hole");
-                }
+                SolutionNode::Hole(next) if at.decided().is_some() => at = next,
                 _ => break solved,
             }
         };

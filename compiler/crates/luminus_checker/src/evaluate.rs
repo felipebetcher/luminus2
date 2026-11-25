@@ -1026,17 +1026,26 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// `value` with each hole at its head read through, once told, and
-    /// nothing else opened: no definition is unfolded.
+    /// each variable there that a binding defines read as its definition
+    /// (form C, `holes.rs`): what a name of the scope stands for, as a
+    /// binding's hole was read before its name was a variable. Nothing
+    /// else is opened: no member's definition is unfolded, and no
+    /// refinement a branch taught is read.
     #[waits]
     pub fn holes_read(self, value: Value) -> Result<Value, Wrong> {
         let mut value = value;
         loop {
-            let Node::Waits { head, spine } = self.store().node_as_it_stands(value) else {
+            let store = self.store();
+            let Node::Waits { head, spine } = store.node_as_it_stands(value) else {
                 return Ok(value);
             };
             value = match head {
                 Head::Hole { cell, scope } => self.hole_opened(cell, scope, spine).await?,
                 Head::KindHole { cell, closure } => self.kind_opened(cell, closure, spine).await?,
+                Head::Variable(level) => match store.defined(self.refinements, level) {
+                    Some(definition) => self.eliminated(definition, spine).await?,
+                    None => return Ok(value),
+                },
                 _ => return Ok(value),
             };
         }
@@ -1082,6 +1091,55 @@ impl<'w, 'b> Reader<'w, 'b> {
             Some(opened) => Ok(Some(opened)),
             None => self.match_by_type(head, spine).await,
         }
+    }
+
+    /// `value` with the variable at its head opened to the definition a
+    /// binding gives it (`Learned::Defined`), where `other` is not that
+    /// variable: conversion needs what it stands for. None where its head
+    /// is no defined variable, or `other` is the same variable, whose
+    /// spines are compared as they stand.
+    #[waits]
+    pub(crate) fn definition_opened(
+        self,
+        value: WeakHead,
+        other: WeakHead,
+    ) -> Result<Option<Value>, Wrong> {
+        let store = self.store();
+        if let (
+            Node::Waits {
+                head: Head::Variable(level),
+                ..
+            },
+            Node::Waits {
+                head: Head::Variable(other),
+                ..
+            },
+        ) = (store.node(value), store.node(other))
+            && level == other
+        {
+            return Ok(None);
+        }
+        self.definition_through(value.value()).await
+    }
+
+    /// `value`, whose head as it stands is a variable a binding defines,
+    /// opened to that definition with its eliminations; none where its
+    /// head is no such variable. What a writer that needs the value a name
+    /// stands for reads, as Lean's `checkAssignment` expands a let-variable.
+    #[waits]
+    pub fn definition_through(self, value: Value) -> Result<Option<Value>, Wrong> {
+        let store = self.store();
+        let Node::Waits {
+            head: Head::Variable(level),
+            spine,
+        } = store.node_as_it_stands(value)
+        else {
+            return Ok(None);
+        };
+        let Some(definition) = store.defined(self.refinements, level) else {
+            return Ok(None);
+        };
+        self.eliminated(definition, spine).await.map(Some)
     }
 
     /// A value that waits, at the first `match` in its spine read as the

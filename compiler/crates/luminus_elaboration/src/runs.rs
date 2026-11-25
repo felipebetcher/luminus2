@@ -60,13 +60,13 @@ impl<'b> Placed<Elaborating<'b>> for FromTable {
 
 impl<'b> Placed<Elaborating<'b>> for Give {
     fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
-        world.hole_place(world.givings.get(self.0).0, descriptions)
+        world.hole_place(world.givings.get(self.0).0.hole(), descriptions)
     }
 }
 
 impl<'b> Placed<Elaborating<'b>> for FindKind {
     fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
-        world.hole_place(world.kinds.get(self.0).2, descriptions)
+        world.hole_place(world.kinds.get(self.0).2.hole(), descriptions)
     }
 }
 
