@@ -587,7 +587,6 @@ fn fits_each<'w, 'b>(
         let (context, found, expected) = needed.read(world)[at];
         require(
             world.converts(asked, (context, found, expected, Comparison::Fits)),
-            &[],
             (),
         )
         .await;

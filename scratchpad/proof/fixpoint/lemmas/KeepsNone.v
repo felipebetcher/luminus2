@@ -450,6 +450,7 @@ Proof.
   repeat match type of E with
          | (match ?x with _ => _ end) = Some _ => destruct x
          | (if ?b then _ else _) = Some _ => destruct b
+         | Some (if ?b then _ else _) = Some _ => destruct b
          | None = Some _ => discriminate E
          end;
     take E; try (destruct (value_eqb _ _));

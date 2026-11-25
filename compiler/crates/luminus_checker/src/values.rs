@@ -50,7 +50,7 @@ use std::convert::Infallible;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use luminus_rules::Identity;
+use luminus_rules::{Datum, Identity};
 use luminus_structures::{Filled, Handle, Interned, Queue, Set};
 use luminus_terms::{Block, Class, Kind, Member, Site, Term};
 
@@ -73,7 +73,7 @@ use crate::world::{Clock, Context};
 ///     a == b
 /// }
 /// ```
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Datum)]
 pub struct Value(pub(crate) Handle<Noted<Node>>);
 
 impl luminus_structures::Identity for Value {
@@ -119,29 +119,6 @@ pub struct Noted<T> {
 pub struct NotedValues {
     item: Box<[Value]>,
     mentions_hole: bool,
-}
-
-/// A type asked, or none where a term is inferred, as a value of the
-/// engine.
-#[derive(Clone, Copy, Debug, Identity)]
-pub struct Expected(pub Option<Value>);
-
-impl luminus_rules::Value for Expected {
-    fn id(self) -> luminus_rules::ValueId {
-        self.0.map(|value| value.0).id()
-    }
-    fn of(id: luminus_rules::ValueId) -> Expected {
-        Expected(Option::of(id).map(Value))
-    }
-}
-
-impl luminus_rules::Value for Value {
-    fn id(self) -> luminus_rules::ValueId {
-        self.0.id()
-    }
-    fn of(id: luminus_rules::ValueId) -> Value {
-        Value(Handle::of(id))
-    }
 }
 
 /// Where the terms a value reads are: the block in work, one it
@@ -252,7 +229,7 @@ pub struct StatementClosure {
 /// tuple.
 ///
 /// It has identity and no equality, as a value has.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Datum)]
 pub struct Values(pub(crate) Option<Handle<NotedValues>>);
 
 impl luminus_structures::Identity for Values {
@@ -328,14 +305,14 @@ pub enum Head {
     /// scope there, as a move waits on its closure: it opens to the term
     /// the hole stands for, read under them (`holes.rs`).
     Hole {
-        cell: luminus_rules::Cell,
+        cell: luminus_rules::Hole,
         scope: Environment,
     },
     /// A function type or a function, the closure of its whole form,
     /// whose kind waits on a hole: it opens to the function type or the
     /// function of the kind the hole stands for (`holes.rs`).
     KindHole {
-        cell: luminus_rules::Cell,
+        cell: luminus_rules::Hole,
         closure: Closure,
     },
 }
@@ -437,12 +414,12 @@ impl Spine {
 #[derive(Clone, Copy, Debug, Identity)]
 pub enum FunctionKind {
     Is(Kind),
-    Site(luminus_rules::Cell),
+    Site(luminus_rules::Hole),
 }
 
 impl FunctionKind {
     /// The kind as a term writes it.
-    pub fn written(self) -> luminus_terms::Kinded<luminus_rules::Cell> {
+    pub fn written(self) -> luminus_terms::Kinded<luminus_rules::Hole> {
         match self {
             FunctionKind::Is(kind) => luminus_terms::Kinded::Is(kind),
             FunctionKind::Site(site) => luminus_terms::Kinded::Waits(site),
@@ -450,7 +427,7 @@ impl FunctionKind {
     }
 
     /// The kind a term writes that waits on no hole.
-    pub(crate) fn of(kind: luminus_terms::Kinded<luminus_rules::Cell>) -> FunctionKind {
+    pub(crate) fn of(kind: luminus_terms::Kinded<luminus_rules::Hole>) -> FunctionKind {
         match kind {
             luminus_terms::Kinded::Is(kind) => FunctionKind::Is(kind),
             luminus_terms::Kinded::Waits(site) => FunctionKind::Site(site),
@@ -598,7 +575,7 @@ impl<T> ReadUnder<T> {
 pub struct Store {
     /// The store of terms that grows, read as `Source::Written`
     /// (`sources.rs`).
-    pub(crate) written: luminus_terms::GrowingTerms<luminus_rules::Cell>,
+    pub(crate) written: luminus_terms::GrowingTerms<luminus_rules::Hole>,
     nodes: Interned<Noted<Node>>,
     environments: Interned<EnvironmentNode>,
     lists: Interned<NotedValues>,
@@ -1166,15 +1143,15 @@ pub(crate) mod tests {
     //! Whether a value mentions a hole is kept with it, from its parts
     //! and from the terms of the store that grows its closures read.
 
-    use luminus_rules::{Cell, Value as _};
+    use luminus_rules::Hole;
     use luminus_terms::{Binder, Default, Kind};
 
     use super::{Closure, Elimination, Environment, Head, Instance, Node, Source, Spine, Store};
 
-    /// A cell no engine made, for a test that reads values with holes and
+    /// A hole no engine made, for a test that reads values with holes and
     /// runs no rule.
-    pub(crate) fn cell(word: u32) -> Cell {
-        Cell::of(word.id())
+    pub(crate) fn cell(number: u32) -> Hole {
+        Hole::raw(number, false)
     }
 
     fn closure(term: luminus_terms::Term, environment: Environment) -> Closure {

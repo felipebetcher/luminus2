@@ -21,7 +21,7 @@
 //!
 //! Time: O(1) for each read.
 
-use luminus_rules::Cell;
+use luminus_rules::Hole;
 use luminus_structures::Filled;
 use luminus_terms::{
     Acts, Block, Branch, BranchForm, Declaration, Form, GrowingTerms, Import, Known, Member,
@@ -42,7 +42,7 @@ pub(crate) struct Frozen<'w> {
     block: &'w Block,
     /// The store that holds the block's sites and imports, where the
     /// block is the frame of the block in work the elaborator writes.
-    growing: Option<&'w GrowingTerms<Cell>>,
+    growing: Option<&'w GrowingTerms<Hole>>,
 }
 
 impl<'w> Frozen<'w> {
@@ -152,7 +152,7 @@ pub struct SourceTerms<'w> {
 #[derive(Clone, Copy)]
 enum Terms<'w> {
     Block(&'w Block),
-    Growing(&'w GrowingTerms<Cell>),
+    Growing(&'w GrowingTerms<Hole>),
 }
 
 impl<'b> World<'b> {
@@ -186,7 +186,7 @@ impl<'b> World<'b> {
 }
 
 impl<'w> SourceTerms<'w> {
-    pub fn form(self, term: Term) -> Form<'w, Cell> {
+    pub fn form(self, term: Term) -> Form<'w, Hole> {
         match self.terms {
             Terms::Block(block) => block.form(term).with_unknown(|never| match never {}),
             Terms::Growing(growing) => growing.form(term),

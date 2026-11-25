@@ -1,6 +1,7 @@
 ; what Engine.v says of decided/frame_decides_after_kept_attempt.program, written by holes.sh (MODEL=1)
 (block 0 refused)
-(explanation (unequal (-)))
+(explanation 0 (unequal (-)))
+(error 0 (unequal (-)))
 (states 11)
 (meetings 3)
 (equations 0)

@@ -11,7 +11,7 @@
 
 use std::any::TypeId;
 
-use luminus_rules::{Feature, Kind, Question, Value, ValueId};
+use luminus_rules::{Datum, Feature, Kind, Question};
 use luminus_structures::Handle;
 use luminus_terms::Tag;
 
@@ -20,41 +20,12 @@ use crate::features::uses::Uses;
 use crate::world::{Asked, Standing, Typed};
 
 /// What type a term has.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Infer(pub(crate) Handle<Asked>, pub(crate) Tag);
 
 /// Whether a term has the type asked.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Check(pub(crate) Handle<Asked>, pub(crate) Tag);
-
-fn word(id: Handle<Asked>, tag: Tag) -> ValueId {
-    (id, tag as u32).id()
-}
-
-fn read(id: ValueId) -> (Handle<Asked>, Tag) {
-    let (asked, tag) = <(Handle<Asked>, u32)>::of(id);
-    (asked, Tag::ALL[tag as usize])
-}
-
-impl Value for Infer {
-    fn id(self) -> ValueId {
-        word(self.0, self.1)
-    }
-    fn of(id: ValueId) -> Infer {
-        let (asked, tag) = read(id);
-        Infer(asked, tag)
-    }
-}
-
-impl Value for Check {
-    fn id(self) -> ValueId {
-        word(self.0, self.1)
-    }
-    fn of(id: ValueId) -> Check {
-        let (asked, tag) = read(id);
-        Check(asked, tag)
-    }
-}
 
 /// A question of typing: whether a term has the type asked, or what type
 /// it has.
@@ -97,7 +68,7 @@ impl From<Infer> for TypingQuestion {
 /// is the form of the term typed, so the count of a term that is a hole is
 /// the elaborator's. It names the typing's answer beside its question,
 /// which whoever asks it holds, so the count does not ask it again.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Count(Handle<CountAsked>, Tag);
 
 /// What a count asks of: a typing, its answer, and where it stands.
@@ -108,24 +79,11 @@ pub struct CountAsked {
     pub standing: Standing,
 }
 
-impl Value for Count {
-    fn id(self) -> ValueId {
-        (self.0, self.1 as u32).id()
-    }
-    fn of(id: ValueId) -> Count {
-        let (counted, tag) = <(Handle<CountAsked>, u32)>::of(id);
-        Count(counted, Tag::ALL[tag as usize])
-    }
-}
-
 impl Question for Count {
     type Answer = Uses;
     type Owner = Typing;
     fn subject(self) -> Option<TypeId> {
         Some(form_kind(self.1))
-    }
-    fn join(self, first: Uses, second: Uses) -> Option<Uses> {
-        (first == second).then_some(first)
     }
 }
 
@@ -139,9 +97,6 @@ impl Question for Infer {
     fn subject(self) -> Option<TypeId> {
         Some(form_kind(self.1))
     }
-    fn join(self, first: Typed, second: Typed) -> Option<Typed> {
-        (first == second).then_some(first)
-    }
 }
 
 impl Question for Check {
@@ -149,9 +104,6 @@ impl Question for Check {
     type Owner = Typing;
     fn subject(self) -> Option<TypeId> {
         Some(form_kind(self.1))
-    }
-    fn join(self, first: Typed, second: Typed) -> Option<Typed> {
-        (first == second).then_some(first)
     }
 }
 

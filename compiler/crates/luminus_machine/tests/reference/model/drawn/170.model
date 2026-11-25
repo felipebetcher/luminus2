@@ -1,6 +1,7 @@
 ; what Engine.v says of drawn/170.program, written by holes.sh (MODEL=1)
 (block 0 refused)
-(explanation (unequal (-)))
+(explanation 0 (unequal (-)))
+(error 0 (unequal (-)))
 (states 1029)
 (meetings 5)
 (equations 1)

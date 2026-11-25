@@ -72,9 +72,11 @@ pub trait Action: Datum {
 }
 
 /// Where a run stands in the source: the place a fault, a stuck group and
-/// a choice are reported at and taken in. None for a run about no node,
-/// which stands after every run that names one. A run about a hole reads
-/// what the hole's maker said (`described`), which never changes.
+/// a choice are reported at and taken in. A question or an action about a
+/// node of the source is placed at it, and a run stands at the innermost
+/// one it runs that is placed. Each question and action listed gives its
+/// place, None where it is about no node. A run about a hole reads what
+/// the hole's maker said (`described`), which never changes.
 pub trait Placed<W: ?Sized>: Datum {
     fn place(self, world: &W, descriptions: Descriptions<'_>) -> Option<Place>;
 }

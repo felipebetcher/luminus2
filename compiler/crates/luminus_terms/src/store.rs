@@ -61,6 +61,7 @@
 
 use std::sync::Arc;
 
+use luminus_rules::Datum;
 use luminus_structures::{Id, Names, Table};
 
 use crate::block::Block;
@@ -80,7 +81,7 @@ pub struct Node {
 /// without its parts (`Read::tag`). Each walk of the store matches every
 /// tag, with no arm for the others, so a tag added is a case each must
 /// say what to do with.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 #[repr(u8)]
 pub enum Tag {
     Variable = 0,

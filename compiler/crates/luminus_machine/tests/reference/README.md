@@ -34,7 +34,9 @@ block 0's question; a program with a rule 11 has a second block, whose
 question it is, and one with 12 a third. What a code is, an action, a
 choice and its stage, a question that asks itself from 0, a fact's join,
 is the language's, written once on each side: `holes.ml` ("the
-language") and `luminus_machine/tests/reference/language.rs`.
+language") and `language.rs` here. In Rust a rule cannot give the
+engine's refusal itself, `(taken-back)`; a program that does is read
+and not run there.
 
 ### Values
 
@@ -103,10 +105,18 @@ What every order ends with:
   its group made, settled, at the step it leaves.
 
 What the explanation comes to, the run that takes one step at a time by
-the engine's names: `(explanation ROOT ...)`, each root what it met and
-the places it rests on, the statement of each, `-` for a run of no place:
-`((clash 5) (- 60))`, `(unequal (-))`, `((unanswered (51 HOLE)) (-))`,
-`cycle`, `unmet`, `stuck`, `given-up`; or `(explanation (fault NAME))`.
+the engine's names, for each block `B`:
+- `(explanation B ROOT ...)`: the roots of the block's own work, each
+  what it met and the places it rests on, the statement of each, `-` for
+  a run of no place: `((clash 5) (- 60))`, `(unequal (-))`,
+  `((unanswered (51 HOLE)) (-))`, `(cycle (…))`, `(unmet (…))`,
+  `(stuck ())`, `(given-up (…))`; none for a block that answers;
+- `(error B ROOT ...)`: the block's error, where it has roots: the roots
+  at the least place, a run of no place after every place, of which the
+  engine's order by structure takes one.
+
+Or `(explanation (fault NAME))` alone, where the explanation ends at a
+fault.
 
 What is counted over the states that every order reaches, states alike
 taken as one:

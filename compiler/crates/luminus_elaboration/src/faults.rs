@@ -29,7 +29,7 @@
 use std::any::TypeId;
 
 use luminus_checker::Wrong;
-use luminus_rules::{Asked, Met, Performed, Reason, Refusal, Value as _};
+use luminus_rules::{Asked, Met, Performed, Refusal};
 use luminus_terms::SourcePlace;
 
 use crate::Elaborating;

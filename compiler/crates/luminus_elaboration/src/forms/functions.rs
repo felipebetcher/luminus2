@@ -48,10 +48,12 @@
 //!
 //! Time: O(the binders, or the statements), a hole for each part.
 
-use luminus_checker::{FoundKind, KindAt, KindRead, Scope, Solution, Wrong, kind_read, value_at};
+use luminus_checker::{
+    FoundKind, KindAt, KindRead, Scope, SolutionNode, Wrong, kind_read, value_at,
+};
 use luminus_rules::{
-    Acting, Action, Array, Cell, Feature, Refusal, Rules, Value, ValueId, Within, ask, decide,
-    indices, post, waits,
+    Acting, Action, Array, Datum, Feature, Hole, Refusal, Rules, Within, ask, decide, indices,
+    post, waits,
 };
 use luminus_structures::Handle;
 use luminus_syntax::{Expression, Node, Pattern, StatementForm};
@@ -99,17 +101,8 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
 /// hole (`language/theory.md`, Three kinds of function): an action, since
 /// it fills the hole; the checker only reads the classes the rule reads
 /// (`luminus_checker::kind_read`). Interned in the world.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct FindKind(pub(crate) Handle<(Scope, Term, Cell)>);
-
-impl Value for FindKind {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> FindKind {
-        FindKind(Handle::of(id))
-    }
-}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct FindKind(pub(crate) Handle<(Scope, Term, Hole)>);
 
 impl Action for FindKind {
     type Owner = Functions;
@@ -119,7 +112,7 @@ impl Action for FindKind {
 /// `scope`, is found by the language's rule.
 #[waits]
 pub(crate) fn kind_found<'w, 'b>(
-    (scope, term, hole): (Scope, Term, Cell),
+    (scope, term, hole): (Scope, Term, Hole),
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     post(FindKind(world.kinds.intern((scope, term, hole)))).await;
@@ -140,7 +133,7 @@ fn find_kind<'w, 'b>(
     let checker = &world.world;
     let (scope, term, hole) = *world.kinds.get(action.0);
     let kind = kind_by_rule(kind_read(checker.asked_at(scope, term), checker).await?);
-    decide(acting, hole, checker.solved(Solution::Kind(kind))).await;
+    decide(acting, hole, checker.solved(SolutionNode::Kind(kind))).await;
     Ok(())
 }
 
@@ -486,7 +479,7 @@ fn kind_of<'w, 'b>(
     (at, acting): (At<'b>, Acting),
     (marked, of): (Option<Kind>, KindOf),
     world: &'w Elaborating<'b>,
-) -> Result<Kinded<luminus_rules::Cell>, Refusal> {
+) -> Result<Kinded<luminus_rules::Hole>, Refusal> {
     match marked {
         Some(kind) => Ok(Kinded::Is(kind)),
         None => Ok(Kinded::Waits(kind_hole((at, acting), of, world).await?)),
@@ -783,7 +776,7 @@ fn unit_required<'w, 'b>(at: At<'b>, world: &'w Elaborating<'b>) -> Result<(), R
         unit,
         luminus_checker::Comparison::Same,
     );
-    luminus_rules::require(checker.converts(asked, same), &[], ()).await;
+    luminus_rules::require(checker.converts(asked, same), ()).await;
     Ok(())
 }
 
@@ -1034,7 +1027,7 @@ fn writes(statement: luminus_syntax::Statement<'_>, text: &str) -> bool {
 fn bound_as<'w, 'b>(
     (at, acting): (At<'b>, Acting),
     (item, value, reading): (Node, Node, Reading),
-    (mark, constant, type_cell): (Option<Class>, bool, Cell),
+    (mark, constant, type_cell): (Option<Class>, bool, Hole),
     (scope, locals): (Scope, Locals),
     local: Local,
     world: &'w Elaborating<'b>,

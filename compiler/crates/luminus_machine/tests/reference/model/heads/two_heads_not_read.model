@@ -1,7 +1,7 @@
 ; what Engine.v says of heads/two_heads_not_read.program, written by holes.sh (MODEL=1)
 (block 0 (answer 1))
 (left 0 (settled (hole 0 (0 0)) 20))
-(explanation)
+(explanation 0)
 (states 77)
 (meetings 2)
 (equations 1)

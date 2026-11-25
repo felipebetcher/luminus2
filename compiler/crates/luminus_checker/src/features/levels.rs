@@ -5,9 +5,7 @@
 //! facts the comparisons need are (`features/conversion.rs`).
 
 use crate::values::Level;
-use luminus_rules::{
-    Feature, InRun, Question, Refusal, Value, ValueId, ask, indices, region, waits,
-};
+use luminus_rules::{Datum, Feature, InRun, Question, Refusal, ask, indices, region, waits};
 use luminus_structures::Handle;
 use luminus_terms::Term;
 use luminus_terms::{Declaration, Form};
@@ -25,24 +23,12 @@ impl Feature for Levels {}
 /// The level of each field of a constructor of the block, told to the
 /// `max` the sort of its `type` stands at: the declaration `Declare`
 /// checks.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct FieldsFit(pub(crate) Handle<Declaring>);
-
-impl Value for FieldsFit {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> FieldsFit {
-        FieldsFit(Handle::of(id))
-    }
-}
 
 impl Question for FieldsFit {
     type Answer = ();
     type Owner = Levels;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
 }
 
 #[waits]
@@ -70,7 +56,7 @@ pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> R
             source: crate::values::Source::Work,
             member: former,
         },
-        crate::member_facts::MemberFact::Signature,
+        crate::member_facts::DeclarationPart::Signature,
         world,
     )
     .await?

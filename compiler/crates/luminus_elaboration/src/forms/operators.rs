@@ -46,11 +46,11 @@
 //! field of its instance costs.
 
 use luminus_checker::{
-    Asked, Global, NumberType, Played, Solution, Value, Wrong, played_at, type_former, value_at,
+    Asked, Global, NumberType, Played, SolutionNode, Value, Wrong, played_at, type_former, value_at,
 };
 use luminus_elaborator::Role;
 use luminus_rules::{
-    Acting, Array, Cell, Feature, Refusal, Rules, Within, ask, post, require, waits,
+    Acting, Array, Feature, Hole, Refusal, Rules, Within, ask, post, require, waits,
 };
 use luminus_syntax::{Expression, Level, Node, NodeKind, TokenKind};
 use luminus_terms::Term;
@@ -107,7 +107,7 @@ pub(crate) fn arithmetic<'w, 'b>(
     // Each operand, a hole of a type of its own; the type of the first
     // with one, read where nothing runs.
     let mut sides: Array<Term> = Array::new();
-    let mut untyped: Array<Cell> = Array::new();
+    let mut untyped: Array<Hole> = Array::new();
     let mut found: Option<(Asked, Value)> = None;
     for index in luminus_rules::indices(0..operands.len()) {
         let (_, node) = operands.read(world)[index];
@@ -208,12 +208,13 @@ pub(crate) fn arithmetic<'w, 'b>(
 #[waits]
 fn type_of_part<'w, 'b>(
     at: At<'b>,
-    (part, node): (Cell, Node),
+    (part, node): (Hole, Node),
     world: &'w Elaborating<'b>,
 ) -> Result<(Asked, Value), Refusal> {
     let checker = &world.world;
     let entry = entry(part, world).await;
-    let Some(Solution::Scoped(term, scope)) = decided_solution((part, entry), world).await else {
+    let Some(SolutionNode::Scoped(term, scope)) = decided_solution((part, entry), world).await
+    else {
         return Err(at.fault(world, Wrong::Malformed));
     };
     let asked = checker.asked_at(scope, term);
@@ -231,7 +232,7 @@ fn type_of_part<'w, 'b>(
 #[waits]
 fn typed_as<'w, 'b>(
     at: At<'b>,
-    untyped: Array<Cell>,
+    untyped: Array<Hole>,
     (asked, type_): (Asked, Value),
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
@@ -249,7 +250,7 @@ fn typed_as<'w, 'b>(
             type_,
             luminus_checker::Comparison::Same,
         );
-        require(checker.converts(asked, same), &[], ()).await;
+        require(checker.converts(asked, same), ()).await;
     }
     Ok(())
 }
@@ -329,7 +330,7 @@ pub(crate) fn comparison<'w, 'b>(
     // first's, and its own reading may wait on what that tells it, as a
     // constructor whose type a binder of its call fixes.
     let mut sides = [None; 2];
-    let mut untyped: Array<Cell> = Array::new();
+    let mut untyped: Array<Hole> = Array::new();
     let mut compared: Option<(Played, Asked, Value)> = None;
     // What each operand with a type of its own is a number of, where both
     // are read.

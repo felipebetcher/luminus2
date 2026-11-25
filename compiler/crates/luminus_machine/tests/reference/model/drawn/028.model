@@ -1,7 +1,7 @@
 ; what Engine.v says of drawn/028.program, written by holes.sh (MODEL=1)
 (block 0 (answer 7))
 (left 0 (settled (hole 0 (0 0)) (node 7 (node 8 3 3))) (settled (hole 0 (0 1)) (node 7 (node 8 4 3))) (settled (hole 0 (0 2)) 3))
-(explanation)
+(explanation 0)
 (states 81)
 (meetings 3)
 (equations 0)

@@ -2518,17 +2518,110 @@ fn only_the_engine_names_its_crossing() {
     );
 }
 
+/// `Acting::raw` and `Hole::raw` stand behind `luminus_rules`' feature
+/// `raw`, which a build of every test turns on for every crate, so where
+/// each may be named is read here. `Acting::raw` lets code act where no
+/// action may: only `luminus_machine`'s tests name it, whose raw rules act
+/// as `Engine.v` lets any task. `Hole::raw` makes a hole from a number,
+/// for a test that reads values with holes and runs no rule: test code
+/// may name it, a file under a crate's `tests` or an item under
+/// `#[cfg(test)]`, and no other code. `luminus_rules`, which defines
+/// both, is not read. A `use` that gives `Acting`, `Hole` or
+/// `DecidedHole` another name (`Hole as H`) would hide the name, and is
+/// read where the type's own name would be.
+#[test]
+fn only_tests_name_the_raw_verbs() {
+    let mut found = Vec::new();
+    for file in every_source() {
+        let name = name_in_crates(&file);
+        if name.starts_with("luminus_rules/") {
+            continue;
+        }
+        let machine_tests = name.starts_with("luminus_machine/tests/");
+        let test_file = name.split('/').nth(1) == Some("tests");
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        let tests = test_items(&text);
+        let in_test =
+            |at: usize| test_file || tests.iter().any(|(open, close)| *open < at && at < *close);
+        for (door, kinds, allowed) in [
+            (
+                "Acting",
+                &["Acting"][..],
+                &(|_: usize| machine_tests) as &dyn Fn(usize) -> bool,
+            ),
+            ("Hole", &["Hole", "DecidedHole"][..], &in_test),
+        ] {
+            for (at, _) in text.match_indices(&format!("{door}::raw")) {
+                if !allowed(at) && !text[..at].ends_with(|c: char| is_word(c as u8)) {
+                    found.push(format!("{name} names {door}::raw"));
+                }
+            }
+            for kind in kinds {
+                for (at, _) in text.match_indices(kind) {
+                    let before = text[..at].trim_end();
+                    let after = text[at + kind.len()..].trim_start();
+                    let renamed =
+                        (before.ends_with("::") || before.ends_with('{') || before.ends_with(','))
+                            && after.starts_with("as")
+                            && after[2..].starts_with(|c: char| c.is_whitespace());
+                    if renamed && !text[..at].ends_with(|c: char| is_word(c as u8)) && !allowed(at)
+                    {
+                        found.push(format!("{name} names {kind} otherwise"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "a raw verb named where it may not be: {found:#?}"
+    );
+}
+
+/// The ranges of the items a text keeps for its tests: each item under
+/// `#[cfg(test)]`, to the bracket that closes it.
+fn test_items(text: &str) -> Vec<(usize, usize)> {
+    let flat_attribute = |at: usize| {
+        let rest: String = text[at..]
+            .chars()
+            .take(32)
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        rest.starts_with("#[cfg(test)]")
+    };
+    let bytes = text.as_bytes();
+    let mut ranges = Vec::new();
+    for (at, _) in text.match_indices('#') {
+        if !flat_attribute(at) {
+            continue;
+        }
+        let Some(open) = text[at..].find('{').map(|open| at + open) else {
+            break;
+        };
+        ranges.push((at, closing(bytes, open)));
+    }
+    ranges
+}
+
 /// The order by structure is derived (`#[derive(ContentOrder)]`), never
 /// written by hand: a hand order can leave a field out, or read a number
 /// of creation. `luminus_structures` writes it for numbers, handles, sets
 /// and ids in the text, and `luminus_rules` for places and holes. A kind
 /// whose content is a walk of a store of its own writes it by hand, listed
 /// here by its file with what it walks.
-const HAND_ORDERS: &[(&str, &str)] = &[(
-    "luminus_terms/src/form.rs",
-    "a term compares the nodes of its store from its root, a hole by what its maker said \
+const HAND_ORDERS: &[(&str, &str)] = &[
+    (
+        "luminus_machine/tests/reference/language.rs",
+        "the search's language orders a value by the text the search writes it with \
+         (`holes.ml`, `before`), a hole by what its maker said (`Contents::holes`), and an \
+         action by its code, then the text of its arguments (`action_before`)",
+    ),
+    (
+        "luminus_terms/src/form.rs",
+        "a term compares the nodes of its store from its root, a hole by what its maker said \
      (`Contents::holes`), and a site by where it was made, in the stores the world names",
-)];
+    ),
+];
 
 #[test]
 fn every_order_by_structure_is_derived() {
@@ -2538,6 +2631,7 @@ fn every_order_by_structure_is_derived() {
         if ["luminus_structures/", "luminus_rules/", "luminus_rule/"]
             .iter()
             .any(|allowed| name.starts_with(allowed))
+            || HAND_ORDERS.iter().any(|(listed, _)| name == *listed)
         {
             continue;
         }
@@ -3111,6 +3205,11 @@ fn every_table_of_the_elaborator_is_listed() {
 /// may: what an arena holds was pushed in an order of the steps, and
 /// with what trials that failed pushed, so no answer may read it whole.
 const ARENAS_TAKEN_APART: &[(&str, &str)] = &[
+    (
+        "luminus_machine/tests/reference/language.rs errors",
+        "the test of the reference reads every root the world was told once the run is over, \
+         each matched with the model's whatever its order",
+    ),
     (
         "luminus_kernel/src/oracle/conductor.rs walks",
         "the old kernel, run as one rule, gives back the one walk it pushed; it goes \

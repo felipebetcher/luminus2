@@ -22,7 +22,7 @@ use std::sync::Arc;
 use luminus_checker::{World, Wrong};
 use luminus_elaborator::{Export, Gives, Names, Program, Stands};
 use luminus_machine::{Ending, Machine};
-use luminus_rules::{Order, Refusal, Value as _, asked};
+use luminus_rules::{Order, Refusal, posed};
 use luminus_syntax::Statement;
 use luminus_terms::{
     Block, Declaration, Form, Member, Read, Target, Term, TermBuilder, WrittenSites,
@@ -233,7 +233,7 @@ fn conducted(
         syntax,
     );
     let question = block_question(Order::Any);
-    let mut machine = Machine::conduct(language(), &world, &[asked(question)]);
+    let mut machine = Machine::conduct(language(), &world, &[posed(question)]);
     if let Some(seed) = seed {
         machine.draw_order(seed);
     }
@@ -259,8 +259,8 @@ fn conducted(
         Ending::Stopped => return stopped(CoreSaid::Bounded),
         Ending::Done => {}
     }
-    let elaborated = match machine.verdict(asked(question)) {
-        Some(Ok(answer)) => luminus_checker::Elaborated::of(answer),
+    let elaborated = match machine.verdict(question) {
+        Some(Ok(elaborated)) => elaborated,
         Some(Err(refusal)) => {
             return stopped(CoreSaid::Stopped(said_of(refusal, &world).describe()));
         }
@@ -414,7 +414,11 @@ pub(crate) fn bodies<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
         if kind != std::any::TypeId::of::<luminus_checker::MemberFact>() {
             continue;
         }
-        if let luminus_checker::MemberFact::Body(member) = luminus_checker::MemberFact::of(form) {
+        if let luminus_checker::MemberFact {
+            member,
+            part: luminus_checker::DeclarationPart::Body,
+        } = luminus_checker::MemberFact::of(form)
+        {
             bodies[member.index()] = checker.told_declaration(value);
         }
     }
@@ -533,7 +537,7 @@ fn freeze(
     let mut sites = WrittenSites::default();
     // A kind nobody wrote, a site of the block, is written as the block's
     // end found it (`KindFound`).
-    let kind_of = |site: luminus_rules::Cell| {
+    let kind_of = |site: luminus_rules::Hole| {
         let (_, _, place) = world.world.kind_sites.get(&site)?;
         kinds
             .get(&(place.statement, place.node))

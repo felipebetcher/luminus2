@@ -341,3 +341,17 @@ A revision removes the entries it resolves.
     only with the fault every running end holds
     (`explanation_faults_as_the_run`); it read only the ends that did not
     fault, and explained the named programs alone.
+36. **One error for the run, and a question's run with no place** (T5
+    of the migration; QP1 to QP3). The explanation's roots were the
+    run's: two refused blocks got one error. And a block that met a
+    conflict left while explaining, where running refused it, so a block
+    reading its facts answered while explaining and was refused as stuck
+    while running, with no error of its own. Each block has the
+    explanation of its own work (`explanation_of`, its discarded
+    conflicts named by `InWork`), and an explained group that kept a
+    conflict ends refused once its work settles (`own_step`). So each
+    refused block has its own error, and a unit whose error must be its
+    own is a block of its own. Only an action's run had a place, so a
+    checker's error, met in questions, was the least by structure. A
+    run's place is that of the innermost question or action it runs that
+    the language places (`place_of_question`, `run_place`).

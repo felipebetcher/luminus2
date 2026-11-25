@@ -72,7 +72,7 @@
 //! costs; a question of a class for each binder whose two marks differ,
 //! and the type of the value two branches take apart, each read once.
 
-use luminus_rules::{Array, FrozenArray, InRun, Region, Value as _, waits};
+use luminus_rules::{Array, FrozenArray, InRun, Region, waits};
 use luminus_structures::Identity as _;
 use luminus_terms::{
     Branch, Declaration, Form, OneKind, SequenceStatement, StatementCursor, Terms,
@@ -114,9 +114,9 @@ pub enum Need {
     /// That the kind at a site of the block (`KindAt`), which a
     /// comparison that keeps what it needs does not read, is `kind`: the
     /// block's end checks it, as it reads the facts about levels.
-    KindIs(luminus_rules::Cell, luminus_terms::Kind),
+    KindIs(luminus_rules::Hole, luminus_terms::Kind),
     /// That the kinds at two sites of the block are one.
-    KindsOne(luminus_rules::Cell, luminus_rules::Cell),
+    KindsOne(luminus_rules::Hole, luminus_rules::Hole),
     /// That two values, one at least a hole whose head was not read,
     /// compare as the comparison did where it met them (`holes.rs`), in its
     /// mode and with its levels: each as it stands, so that what is
@@ -440,8 +440,8 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 reader
                     .world
                     .property(Property::OneValue, type_, reader.context, reader.clock);
-            let answer = reader.reply(Wanted::Property(question)).await?;
-            if Answered::of(answer).0 == 1 {
+            let answer: Answered = reader.reply(Wanted::Property(question)).await?;
+            if answer.0 == 1 {
                 return Ok(true);
             }
         }

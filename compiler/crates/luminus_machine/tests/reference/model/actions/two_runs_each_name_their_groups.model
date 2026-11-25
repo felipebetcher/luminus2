@@ -1,7 +1,7 @@
 ; what Engine.v says of actions/two_runs_each_name_their_groups.program, written by holes.sh (MODEL=1)
 (block 0 (answer 3))
 (left 0 (settled (hole 0 (0 0)) 3))
-(explanation)
+(explanation 0)
 (states 1476)
 (meetings 1)
 (equations 0)

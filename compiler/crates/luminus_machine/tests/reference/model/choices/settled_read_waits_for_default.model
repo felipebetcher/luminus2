@@ -1,7 +1,7 @@
 ; what Engine.v says of choices/settled_read_waits_for_default.program, written by holes.sh (MODEL=1)
 (block 0 (answer 1))
 (left 0 (settled (hole 0 (0 0)) 4))
-(explanation)
+(explanation 0)
 (states 14)
 (meetings 1)
 (equations 0)

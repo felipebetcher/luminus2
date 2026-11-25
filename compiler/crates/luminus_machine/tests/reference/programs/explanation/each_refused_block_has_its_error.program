@@ -1,0 +1,4 @@
+; blocks 0 and 1 each tell a fact of theirs, told once, 1 and 2: each refused, with an error of its own
+;~ REFUSED
+(rule 10 _ (try (fact-tell 5 1 (fact-tell 5 2 (ret 0)))))
+(rule 11 _ (try (fact-tell 15 1 (fact-tell 15 2 (ret 0)))))

@@ -53,7 +53,7 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-use luminus_rules::{Fact, Union, Value, ValueId};
+use luminus_rules::{Datum, Fact, Total};
 use luminus_structures::{InternedSet, Map, Set};
 use luminus_terms::{
     Atom, Block, Declaration, Default, Edge, Form, Levels, Member, One, OneKind, Place, Read, Role,
@@ -92,7 +92,7 @@ impl Blame {
 /// needed it stands, for the fault. What was told is read in the order of
 /// what it is (`World::told_order`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum Told {
+pub enum Told {
     /// `lower` is at most `upper`.
     AtMost {
         lower: Level,
@@ -116,62 +116,39 @@ pub(crate) enum Told {
     },
     /// The kind at a site of the block is `kind` (`Need::KindIs`).
     KindIs {
-        site: luminus_rules::Cell,
+        site: luminus_rules::Hole,
         kind: luminus_terms::Kind,
         at: Blame,
     },
     /// The kinds at two sites of the block are one (`Need::KindsOne`).
     KindsOne {
-        one: luminus_rules::Cell,
-        other: luminus_rules::Cell,
+        one: luminus_rules::Hole,
+        other: luminus_rules::Hole,
         at: Blame,
     },
 }
 
 /// What the rules told of the block's levels: one fact of the block, read
 /// whole.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub(crate) struct LevelsTold;
-
-impl Value for LevelsTold {
-    fn id(self) -> ValueId {
-        ().id()
-    }
-    fn of(_: ValueId) -> LevelsTold {
-        LevelsTold
-    }
-}
 
 impl Fact for LevelsTold {
     type Holds = ToldSet;
     type Read = luminus_rules::ReadWhole;
 }
 
-impl<'b> Union<World<'b>> for LevelsTold {
-    fn empty(self) -> ToldSet {
-        ToldSet(InternedSet::EMPTY)
-    }
-    fn union(self, old: ToldSet, new: ToldSet, world: &World<'b>) -> ToldSet {
-        ToldSet(world.told_sets.union(old.0, new.0))
-    }
-    /// What is told names levels, mentions and sites, never a value, so
-    /// it mentions no hole.
-    fn holds_a_hole(self, _: ToldSet, _: &World<'b>) -> bool {
-        false
-    }
-}
-
 /// A set of what was told of the block's levels, one handle for equal
 /// items (`World::told_sets`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct ToldSet(InternedSet<Told>);
 
-impl Value for ToldSet {
-    fn id(self) -> ValueId {
-        self.0.id()
+impl<'b> Total<World<'b>> for ToldSet {
+    fn least() -> ToldSet {
+        ToldSet(InternedSet::EMPTY)
     }
-    fn of(id: ValueId) -> ToldSet {
-        ToldSet(InternedSet::of(id))
+    fn union(self, other: ToldSet, world: &World<'b>) -> ToldSet {
+        ToldSet(world.told_sets.union(self.0, other.0))
     }
 }
 
@@ -209,12 +186,12 @@ impl World<'_> {
         // by their sites are of one member and one kind, the only things
         // their fault names, so which is read first changes no fault.
         let kind_rank = |kind: luminus_terms::Kind| kind as u8;
-        let written = |site: luminus_rules::Cell| {
+        let written = |site: luminus_rules::Hole| {
             self.kind_sites
                 .get(&site)
                 .map(|(scope, _, place)| ((place.statement, place.node), scope))
         };
-        let sites = |one: luminus_rules::Cell, other: luminus_rules::Cell| match (
+        let sites = |one: luminus_rules::Hole, other: luminus_rules::Hole| match (
             written(one),
             written(other),
         ) {
@@ -498,7 +475,7 @@ pub(crate) fn formers_definable<'w, 'b>(
         let declared = crate::member_facts::whole_declaration_of(
             crate::world::Clock::whole(ends),
             global,
-            crate::member_facts::MemberFact::Signature,
+            crate::member_facts::DeclarationPart::Signature,
             world,
         )
         .await?;
@@ -1321,7 +1298,7 @@ fn joined(left: Variance, right: Variance) -> Variance {
 impl World<'_> {
     /// Tells the block's levels `told`, in the block's try: the fact of
     /// the block's question, the checker's or the elaborator's.
-    pub(crate) fn tell_levels(&self, told: ToldSet) -> luminus_rules::Once<()> {
+    pub(crate) fn tell_levels(&self, told: ToldSet) -> luminus_rules::Handed<()> {
         let tells = luminus_rules::tells::<LevelsTold>();
         match self.elaborating() {
             true => tells.tell(

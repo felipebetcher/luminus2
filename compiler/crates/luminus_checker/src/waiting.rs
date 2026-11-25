@@ -39,15 +39,15 @@
 use std::cell::RefCell;
 
 use luminus_rules::{
-    Begun, Driven, HoldsNoRegion, Reason, Refusal, Root, Value as _, ValueId, ask, drive,
-    final_value, lead, waits,
+    Begun, Datum, Driven, Erased, HoldsNoRegion, Refusal, Root, Single, ask, drive, final_value,
+    lead, waits,
 };
 use luminus_structures::{Array, Dictionary, Handle, Kept};
 
 use crate::World;
 use crate::evaluate::Reader;
 use crate::features::properties::OfType;
-use crate::layout::{LaidOut, Laying};
+use crate::layout::Laying;
 use crate::world::{Asked, Wrong};
 
 /// A question a computation reads the answer of.
@@ -56,19 +56,14 @@ pub(crate) enum Wanted {
     Layout(Laying),
     Property(OfType),
     /// What a hole stands for, once it is told (`holes.rs`).
-    Hole(luminus_rules::Cell),
+    Hole(luminus_rules::Hole),
     /// The kind at a site of the block (`KindAt`).
-    Kind(luminus_rules::Cell),
+    Kind(luminus_rules::Hole),
     /// A fact of a member of the block in work (`member_facts.rs`).
     Member(crate::member_facts::MemberFact),
     /// Which members of the elaborator's block are actions, as its try
     /// states them (`features/actions.rs`).
     Actions,
-    /// What the elaborator's renamer wrote of a value in a walk
-    /// (`Renaming`): kept in the run's state as a reply is, so a copy of a
-    /// paused run keeps what it found, and what another copy found after
-    /// it is not read.
-    Renaming(Renaming),
 }
 
 /// The questions a kept value read, each once, in the order it read them,
@@ -80,16 +75,21 @@ pub(crate) enum Wanted {
 pub(crate) struct Reads(pub(crate) Option<Handle<Box<[Answered]>>>);
 
 /// A question read, with the answer it was read to have.
-pub(crate) type Answered = (Wanted, ValueId);
+pub(crate) type Answered = (Wanted, Erased);
 
 /// What a run carries (`luminus_rules::Run::state`): the replies it
-/// received, and what the elaborator's renamer wrote in its walks, where a refusal of a property is placed, the question it
-/// waits for, where its reads start in `READS`, and, while it waits, the
-/// reads it made since it was taken up. It is saved with the run where it
-/// waits.
+/// received, what the elaborator's renamer wrote in its walks, where a
+/// refusal of a property is placed, the question it waits for, where its
+/// reads start in `READS`, and, while it waits, the reads it made since it
+/// was taken up. It is saved with the run where it waits.
 #[derive(Clone, Copy, Debug)]
 pub struct Computing {
-    replies: Dictionary<Wanted, ValueId>,
+    replies: Dictionary<Wanted, Erased>,
+    /// What the elaborator's renamer wrote of a value in a walk
+    /// (`Renaming`): kept in the run's state as a reply is, so a copy of a
+    /// paused run keeps what it found, and what another copy found after
+    /// it is not read.
+    renamings: Dictionary<Renaming, Erased>,
     /// The question of the rule the run answers, once it reads it
     /// (`Here::in_run`).
     pub(crate) at: Option<Asked>,
@@ -104,6 +104,7 @@ impl Computing {
     fn starting() -> Computing {
         Computing {
             replies: Dictionary::new(),
+            renamings: Dictionary::new(),
             at: None,
             waits_on: None,
             reads: reads_now(),
@@ -116,7 +117,7 @@ impl Computing {
 /// `rename.rs`): the handle of what names it there, the walk, the value
 /// and the binders inside the solution it stands under, which the
 /// elaborator interns.
-pub type Renaming = ValueId;
+pub type Renaming = Erased;
 
 impl World<'_> {
     /// What the run in work wrote of `key`, where it wrote it.
@@ -124,23 +125,14 @@ impl World<'_> {
         &self,
         region: luminus_rules::Region<'_>,
         key: Renaming,
-    ) -> Option<ValueId> {
-        region.state(|computing: &mut Computing| {
-            computing.replies.get(&Wanted::Renaming(key), &self.kept)
-        })
+    ) -> Option<Erased> {
+        region.state(|computing: &mut Computing| computing.renamings.get(&key, &self.kept))
     }
 
     /// That the run in work wrote `renamed` of `key`.
-    pub fn renaming_keep(
-        &self,
-        region: luminus_rules::Region<'_>,
-        key: Renaming,
-        renamed: ValueId,
-    ) {
+    pub fn renaming_keep(&self, region: luminus_rules::Region<'_>, key: Renaming, renamed: Erased) {
         region.state(|computing: &mut Computing| {
-            computing.replies = computing
-                .replies
-                .insert(Wanted::Renaming(key), renamed, self);
+            computing.renamings = computing.renamings.insert(key, renamed, self);
         });
     }
 }
@@ -278,21 +270,21 @@ impl Reader<'_, '_> {
 
     /// The answer of `wanted` where the rule has received it, read as
     /// `reply` reads it; none where it has not.
-    pub(crate) fn held(self, wanted: Wanted) -> Option<ValueId> {
+    pub(crate) fn held<X: Datum>(self, wanted: Wanted) -> Option<X> {
         let world = self.world;
         let held = self
             .region
             .state(|computing: &mut Computing| computing.replies.get(&wanted, &world.kept))?;
         READS.with(|reads| reads.borrow_mut().push(wanted));
-        Some(held)
+        Some(read_as(held))
     }
 
     /// The answer of `wanted`, in a run: as the rule received it, or, where
     /// it holds no reply to it, asked, and waited for in place. A refusal
     /// of it is the rule's (`Wrong::Refused`).
     #[waits]
-    pub(crate) fn reply(self, wanted: Wanted) -> Result<ValueId, Wrong> {
-        self.world.reply(self.region, wanted).await
+    pub(crate) fn reply<X: Datum>(self, wanted: Wanted) -> Result<X, Wrong> {
+        Ok(read_as(self.world.reply(self.region, wanted).await?))
     }
 
     /// Reads again, in a run, the questions a kept value read, each as
@@ -303,7 +295,7 @@ impl Reader<'_, '_> {
         let read = self.world.store.reads_of(reads);
         for index in 0..read.len() {
             let (wanted, answer) = read[index];
-            if self.reply(wanted).await? != answer {
+            if self.world.reply(self.region, wanted).await? != answer {
                 return Ok(false);
             }
         }
@@ -319,7 +311,7 @@ impl World<'_> {
         &'w self,
         region: luminus_rules::Region<'w>,
         wanted: Wanted,
-    ) -> Result<ValueId, Wrong> {
+    ) -> Result<Erased, Wrong> {
         let world = self;
         let (held, at) = region.state(|computing: &mut Computing| {
             (computing.replies.get(&wanted, &world.kept), computing.at)
@@ -348,37 +340,37 @@ pub(crate) fn answer_of<'w, 'b>(
     at: Option<Asked>,
     wanted: Wanted,
     world: &'w World<'b>,
-) -> Result<ValueId, Refusal> {
+) -> Result<Erased, Refusal> {
     Ok(match wanted {
-        // A type met again inside its own layout holds itself by
-        // value: it has no size.
-        Wanted::Layout(layout) => match ask(layout).await {
-            Ok(laid) => laid.id(),
-            Err(Refusal::Reason(Reason::AsksItself)) => LaidOut::STUCK.id(),
-            Err(refusal) => return Err(refusal),
-        },
+        Wanted::Layout(layout) => Erased::of(ask(layout).await?),
         // What a hole was told, at the end of its bindings
-        // (`holes.rs`, `Solution`).
-        Wanted::Hole(cell) => {
-            let hole = cell.hole().ok_or(Refusal::Reason(Reason::NoEntry))?;
-            lead::<crate::holes::Lead>(hole).await.id()
+        // (`holes.rs`, `SolutionNode`).
+        Wanted::Hole(hole) => Erased::of(lead::<crate::holes::Lead>(hole).await),
+        Wanted::Kind(site) => Erased::of(ask(crate::KindAt(site)).await?),
+        Wanted::Member(fact) => {
+            let Single(told) = final_value(world.member_fact(fact)).await;
+            Erased::of(told)
         }
-        Wanted::Kind(site) => ask(crate::KindAt(site)).await?.id(),
-        Wanted::Member(fact) => final_value(world.member_fact(fact)).await.id(),
-        Wanted::Actions => final_value(world.actions_stated_fact()).await.id(),
-        // What the renamer wrote is kept where it writes it, and is never
-        // asked.
-        Wanted::Renaming(_) => return Err(Refusal::Reason(Reason::NoEntry)),
+        Wanted::Actions => {
+            let Single(stated) = final_value(world.actions_stated_fact()).await;
+            Erased::of(stated)
+        }
         Wanted::Property(property) => {
             let answer = ask(property).await;
-            answer
-                .map_err(|refusal| match at {
-                    Some(at) => world.placed(at, refusal),
-                    None => refusal,
-                })?
-                .id()
+            Erased::of(answer.map_err(|refusal| match at {
+                Some(at) => world.placed(at, refusal),
+                None => refusal,
+            })?)
         }
     })
+}
+
+/// A reply read as the answer its question gives: each `Wanted` is
+/// answered by one type, which its reader names.
+pub(crate) fn read_as<X: Datum>(reply: Erased) -> X {
+    reply
+        .read()
+        .expect("a reply is read as the type its question answers")
 }
 
 /// What `call` gives, a computation whose result no rule reads: the

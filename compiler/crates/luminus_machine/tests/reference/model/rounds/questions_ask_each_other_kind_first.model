@@ -1,7 +1,7 @@
 ; what Engine.v says of rounds/questions_ask_each_other_kind_first.program, written by holes.sh (MODEL=1)
 (block 0 (answer 1))
 (left 0)
-(explanation)
+(explanation 0)
 (states 23)
 (meetings 0)
 (equations 0)

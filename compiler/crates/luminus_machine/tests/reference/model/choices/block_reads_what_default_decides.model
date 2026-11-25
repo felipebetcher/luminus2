@@ -1,7 +1,7 @@
 ; what Engine.v says of choices/block_reads_what_default_decides.program, written by holes.sh (MODEL=1)
 (block 0 (answer 3))
 (left 0 (settled (hole 0 (0 0)) 3))
-(explanation)
+(explanation 0)
 (states 16)
 (meetings 1)
 (equations 0)

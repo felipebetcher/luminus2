@@ -1,6 +1,6 @@
 ; what Engine.v says of explanation/rule_refuses_itself.program, written by holes.sh (MODEL=1)
 (block 0 (refused-by 0))
-(explanation)
+(explanation 0)
 (states 7)
 (meetings 0)
 (equations 0)

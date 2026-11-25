@@ -1,7 +1,7 @@
 ; what Engine.v says of trials/trial_given_back_in_try.program, written by holes.sh (MODEL=1)
 (block 0 (answer 99))
 (left 0 (settled (hole 0 (0 0)) open) (settled (hole 0 (0 1)) (node 7 (node 7 3))) (settled (hole 0 (0 2)) 3))
-(explanation)
+(explanation 0)
 (states 126)
 (meetings 7)
 (equations 3)

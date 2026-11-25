@@ -33,11 +33,12 @@ nothing.
   of a value under a hole's scope, pruning, and what a pair asks of
   `Unify` (`unification`). This crate makes holes, keeps their entries
   and tells them.
-- **The order of solutions** (`order.rs`) is the language's order of
-  values (`Equation::order`), which a hole told two solutions that
-  convert is settled at the least of: total, and read off what a term
-  holds, a hole by what its maker said it is and a site by where it was
-  made, never by a number the order of the steps gave.
+- **No order is written here.** Each kind of action says where its run
+  stands (`runs.rs`, `Placed`); the six of a later stage are choices
+  (`Choice`), whose trial the engine opens. Two choices at one place, and
+  the value a class settles at, compare by structure (`ContentOrder`): a
+  hole by what its maker said it is, a term from its root, a site by
+  where it was made, never by a number the order of the steps gave.
 - **Members read each other through facts of the block**: the block's
   try tells each member's `Signature` and `Body` once its attempt has
   ended, every hole read through (`block.rs`); the checker's readers wait

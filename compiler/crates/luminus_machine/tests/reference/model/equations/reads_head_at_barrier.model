@@ -1,7 +1,7 @@
 ; what Engine.v says of equations/reads_head_at_barrier.program, written by holes.sh (MODEL=1)
 (block 0 (answer 0))
 (left 0 (settled (hole 0 (0 0)) (whole 1 (hole 0 (0 3)))) (settled (hole 0 (0 1)) (whole 1 (hole 0 (0 3)))) (settled (hole 0 (0 2)) (whole 1 (hole 0 (0 3)))) (settled (hole 0 (0 3)) (next 3)))
-(explanation)
+(explanation 0)
 (states 9103)
 (meetings 6)
 (equations 3)

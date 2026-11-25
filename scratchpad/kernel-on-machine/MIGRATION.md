@@ -218,12 +218,12 @@ use luminus_rules::{Datum, Fact, Handed, Refusal, Single, final_value, owned, wa
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Datum)]
 pub struct MemberFact {
     pub member: Member,
-    pub part: MemberPart,
+    pub part: DeclarationPart,
 }
 
-/// What a fact of a member holds of it.
+/// The part of a member's declaration a fact of it holds.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Datum)]
-pub enum MemberPart {
+pub enum DeclarationPart {
     /// Its declared type.
     Signature,
     /// Its definition, or its declared type where its body failed.
@@ -260,10 +260,11 @@ impl Fact for MemberFact {
     }
 ```
 Around it:
-- `MemberFact::Signature(member)` becomes `MemberFact { member, part: MemberPart::Signature }`, in an expression and in a pattern.
-- A parameter `fact: fn(Member) -> MemberFact` (`member_facts.rs:306`, `:388`) becomes `part: MemberPart`, and `fact(member)` becomes `MemberFact { member, part }`; its 13 callers pass `MemberPart::Signature` where they passed `MemberFact::Signature` (`MemberFact::(Signature|Body)[,)]`).
+- `MemberFact::Signature(member)` becomes `MemberFact { member, part: DeclarationPart::Signature }`, in an expression and in a pattern.
+- A parameter `fact: fn(Member) -> MemberFact` (`member_facts.rs:306`, `:388`) becomes `part: DeclarationPart`, and `fact(member)` becomes `MemberFact { member, part }`; its 13 callers pass `DeclarationPart::Signature` where they passed `MemberFact::Signature` (`MemberFact::(Signature|Body)[,)]`).
 - A read `let told: Told = final_value(..).await;` becomes `let Single(told) = final_value(..).await;`.
 - `ElaborateBlock(self.order)` is T5's; this example shows it after T5.
+- The flag is `DeclarationPart`, since C names `MemberPart` already (`features/block.rs`: the part of a member a scope is in, which E reads).
 
 **A fact read whole** (C `table.rs:150-163`). The union moves onto the
 value; the fact keeps `Holds` and `Read`.
@@ -365,11 +366,15 @@ fieldless enum as above, and a datum field its own parts. By shape:
 - a structure of no field (`().id()`: `AdmitBlock`, `LevelsTold`, `ActionsTold`, `ActionsStated`, the tests' `Said` and `Ended`): derive;
 - wider than 64 bits: intern the parts in the world and hold the handle. What `Question::join`, `assumption` and `subject` read takes no world, so it stays in the word: such a question is never wider;
 - a type held as a field of a datum and never a datum until now (`Values` in `OuterResult`, `Valued`, which had `Half` by hand): derive it too. `Half` by hand goes.
+- a public datum that holds a handle of a type its crate keeps to itself (`Handle<Declaring>`, `Handle<PropertyAsked>`, `Handle<Laid>`): the derived `Parts` names that type in a public impl, so the type becomes `pub`, its fields as they were. Its module is the crate's own, so nothing outside names it.
+- a datum no code reads or asks (C `Expected`): it goes, with its export.
 
 **`luminus_terms`.** `Member`, `Tag`, `Kind` and every type of
 `luminus_terms` a datum holds derive `Datum`: `luminus_terms` takes
 `luminus_rules` as a dependency, and `compiler/architecture.md` says so
 in its row.
+`luminus_syntax` does the same for `NodeKind`, which `NodeForm` holds
+(the rule for two enums packed in one word).
 
 **`Value` and `RuleValue`.** The engine's trait is `Datum`. Every
 `Value as RuleValue` and `Value as _` of `luminus_rules` goes. The
@@ -378,7 +383,7 @@ checker's own `Value` keeps its name.
 **A word read as a number.** No crate holds a `ValueId` or reads a word:
 - `X::of(id)` on what a verb gave back: the verb gives `X` (`ask`, `final_value`, `whole_value`, `head`, `Machine::verdict::<Q>`). Delete the conversion.
 - a word kept beside the engine, of more than one kind (the reader's replies in C `waiting.rs`: `Answered`, `replies`, `held`, `reply`): hold an `Erased`; `Erased::of(answer)` where it is kept, `.read::<X>()` where it is read, with the same `X`.
-- a forged hole in a test (C `values.rs:1176-1178`; E `rename.rs:2370-2372`): `Hole::raw(number, decides)`, with `luminus_rules` a dev-dependency of the crate with the feature `raw`.
+- a forged hole in a test (C `values.rs:1176-1178`; E `rename.rs:2370-2372`): `Hole::raw(number, decides)`, with `luminus_rules` a dev-dependency of the crate with the feature `raw`. Only test code forges a hole (an item under `#[cfg(test)]`, or a file under the crate's `tests`), for a test that reads values with holes and runs no rule; none acts raw (`Acting::raw`), which only `luminus_machine`'s tests do. The structure test `only_tests_name_the_raw_verbs` holds both.
 
 **Facts.**
 - an `impl Join<W> for F` that says "told once" (`(old == new).then_some(old)`, `is_final` true, `holds_a_hole` false): delete it, and write `type Holds = Single<T>;`. A tell and an `at_least` wrap the value, `Single(value)`; a read unwraps it, `let Single(value) = ..`. All five joins are this one (C `MemberFact`, `ActionsStated`; E `KindFound`, `Ended`, `Verdict`), and the tests' too.
@@ -391,7 +396,8 @@ checker's own `Value` keeps its name.
 
 **Refusals.** No `Reason` remains.
 - `Refusal::Data(x.id())` becomes `luminus_rules::refusal(x)`; `Refusal::Data(id) => X::of(id)` becomes `refusal.data::<X>()`; an arm `Refusal::Reason(_) => None` goes with its match.
-- `Refusal::Reason(Reason::NoEntry)` given by a rule, and `Reason::AsksItself` matched: bring back.
+- `Reason::AsksItself` matched to read a question met inside itself as an answer (C `waiting.rs`, `Wanted::Layout`: `LaidOut::STUCK`): the question says that answer as its `assumption`, and the arm goes. `ask` then gives the assumption where the question is asked inside itself, and the engine's rounds settle it; `TakenBack`, which also stands for a failed attempt, is passed on as any refusal.
+- `Refusal::Reason(Reason::NoEntry)` given for a case that is never asked: the case leaves the type the rule matches on, so no arm is written for it. C `waiting.rs`: what the renamer wrote (`Renaming`) is kept in a dictionary of its own in the run's state (`Computing::renamings`), not as a `Wanted`; a reply of `Wanted::Hole` needs no check, since what it holds is a `Hole`.
 
 **Renames**, one name for another and nothing else:
 - `luminus_rules::Cell` → `luminus_rules::Hole`; `cell.hole()` on what is now a `Hole` goes. Where the engine's `Hole` meets a crate's own `Hole` in a file (C `reading.rs`), write the engine's as `luminus_rules::Hole`.
@@ -416,9 +422,7 @@ renamer's memo keyed by `ValueId`: T3.
 
 ### To bring back
 - C `features/properties/depth.rs:65-83`: the bounds of `depth` packed into a property's `u64` answer by their handle's word. A property's answer is a number, joined with no world, so the bounds cannot cross as a handle in it: `depth` needs an answer of its own type.
-- `Refusal::Reason(Reason::NoEntry)` (E `forms/functions.rs:158`, C `waiting.rs:371`): neither crate has a fault for it.
-- `Reason::AsksItself` matched (C `waiting.rs:357`): the engine's `TakenBack` also stands for a failed attempt, so matching it is not the same test.
-- `symbol()` (E `forms/functions.rs:559`, which names `KindAt` by a name cell): the engine makes no names.
+- `symbol()` (E `forms/functions.rs:550`), with the `NoEntry` of `kind_at` (E `forms/functions.rs:148`) for a site with no entry: the engine makes no names. A kind site is a name, not a hole: the checker reads `Kinded::Waits` of a name by asking `KindAt` (C `features/functions.rs:373`, `site.is_hole()`), and a frozen block keeps it (E `block.rs:582`), where a hole is read through. With every `Hole` a hole, the site needs a name of the language's own that a term can hold, or a hole the unifier never tells: a question of the design, which spans `luminus_terms`' unknowns and T3's unifier.
 
 ## T2. Places, choices and orders
 
@@ -768,6 +772,8 @@ T3. `Question::order`, `Order`, `Half`, `attempt_in`: T5. `Site`'s own
 
 ### To bring back
 - A hand order of `ContentOrder` other than `luminus_terms/src/form.rs`'s.
+- **A term compares in the store of its source.** Every choice reaches the checker's values: `Defaulted` and `FromTable` hold a `CalleeBinders`, whose `Value` is a node of the checker's store, and `Taught` a `Unify`, whose pair is read under a context. A value's closure (C `values.rs`, `Closure { source, term, .. }`) holds a `Term` of the store its `source` names: the store that grows, the block in work or an imported block (`Source::Imported(Handle<Held>)`). A `Term`'s hand order walks one store, and `contents!` names a store by the kind of its handle, so the walk cannot find a frozen block's nodes from the `Term` alone. Either `Closure` writes its order by hand (a second hand order, beside `form.rs`'s), or a `Term` of a frozen block becomes a datum that names its block. Until this is settled, `Term`'s and `Site`'s hand orders in `form.rs` and the derive over the checker's values are not written.
+- **A kind site in what is told of levels** (C `table.rs`, `Told::KindIs`, `Told::KindsOne`). `told_order` compared two sites by the place and scope `kind_sites` gives them. By structure a `Hole` compares by `Contents::holes`, which only the engine hands, and `ToldSet::items` is read by the block's try with `Contents::of(self.stores())`, which has none: two sites would panic there. This is the kind site of T1's `symbol()`, and is settled with it.
 
 ## T3. The unifier on `head`
 
@@ -1835,7 +1841,7 @@ Today (E `measure.rs:410`, `:433`):
 After:
 ```rust
     for (fact, value) in machine.facts() {
-        let Some(MemberFact { member, part: MemberPart::Body }) = fact.form() else {
+        let Some(MemberFact { member, part: DeclarationPart::Body }) = fact.form() else {
             continue;
         };
         let Some(Single(told)) = value.read() else {
@@ -1860,7 +1866,10 @@ and `kinds_found`:
 ### The rules
 - `Order` goes where it is the engine's: the `order` field of the checker's `World` and the parameter of `World::new`, `proposing`, `of_written`, `in_work`, `in_work_stating`, `made`; `AdmitBlock` keeps `proposes`; `ElaborateBlock(Order)` becomes the unit `ElaborateBlock`; `block_question()` takes nothing; its `Half` and both `Question::order` go. A test that writes `World::new(&block, luminus_rules::Order::Any)` writes `World::new(&block)`. `luminus_cli`'s own `Order` is not this one.
 - A second run to find a fault goes: the checker's `Order::Source` run, and its "refused in one order" `Stopped`.
-- `attempt_in(acting, order, body)` becomes `attempt(acting, body)`, once the first item to bring back is settled.
+- `attempt_in(acting, order, body)` goes from the members (E `block.rs:367`, `:650`): a member runs in its block's own work, not in an attempt (below). An `attempt` elsewhere stays `attempt(acting, body)`.
+- A block's members run in its own work, not each in an attempt (E `block.rs`, `stands`, `end_block`). The explanation goes on past every conflict of a block's own work, so each member that goes wrong on its own leaves a root, and the engine calls `Runs::fault` for each root of each refused block (`engine.md` section 10, "What reports on its own"). `faults.rs` keeps, of the roots that stand in one member, the least by place. A member in an attempt that fails would leave no root: an attempt's conflict is never explained.
+- A cycle stays one block (`language/theory.md`, Blocks): its levels, its actions and its termination are the cycle's as one. Inside it, a member whose work reads what another member got wrong waits on it for ever in the explanation, and reports nothing of its own; the other's error stands for both. That is the documented cost, against running each member in an attempt (`engine.md` section 10, "What reports on its own").
+- A question is `Placed`, as an action is: the listing takes no question without it. The checker's and the core's questions of a node (`Infer`, `Elaborate`, `ElaborateMember`) give the node's place; every other question gives `None`. A conflict's places are those of the innermost placed question or action each of its sources was told under, so an error stands where the source is first wrong. `faults.rs` reads the node from the conflict's places, not from the questions a failure was met `under`.
 - A verdict is read typed: `Machine::conduct(rules, world, &[posed(block)])`, `machine.verdict(block)`; no `Settled::of`, no `asked`.
 - The machine's log of failures is read nowhere: `failures()`, `failed_under`, `Failure` and `Reason::Conflicted` go. What a refusal needs is in the `Conflict`.
 - A conflict is read by its parts: `posed.read::<Q>()`, `owned.form::<F>()`, `erased.read::<D>()`; never by `TypeId`.
@@ -1873,10 +1882,6 @@ and `kinds_found`:
 ### Left to others
 `Refusal::Reason` and every other `Reason`: T1. `HoleDescription`,
 `Described`, `DescribedDecided`: T3.
-
-### To bring back
-- **A failed attempt is never explained.** `Engine.v` explains a conflict only in a block's own work (its group, its try, Root); a conflict in an attempt fails it and gives `TakenBack`. The elaboration runs each member in an attempt (E `block.rs`, `stands`, `end_block`), so that one fault does not hide the next member's, and reads each member's refusal from it. After T5 a failed member gives `TakenBack`, and no `Runs::fault` is called for it, since the block answers. This is a question of the design (`engine.md` section 10): each member's work a block of its own, or the explanation of an attempt's failure. T5 leaves `block.rs` until it is settled there.
-- **A question's run has no place.** `Engine.v` gives a source a place only for a run of an action (`place_of_action`). The checker performs no action, so a conflict of `AdmitBlock` has no place, and its error is the least by structure where it was the first in the source. Also a question of the design.
 
 ## T6. The old kernel's one file
 
@@ -2240,6 +2245,8 @@ does not compile when opened; one closed by a lint fails `check.sh`'s
 | 4. a handle formatted and ordered by the text | a handle, a `ValueId`, a hole and an `Erased` print no number, so the text of a datum holds no number of creation | type |
 | 5. a join told which value came first | `Lattice::join(self, other)`, `Total::union(self, other)` and `Question::join(one, other)` name no first and no second | type |
 | 6. a node read as it stands | the engine reads a value only through `Solution::shape`, a function of the value alone, and a rule reads a hole only by `head`, which waits in place; in the checker, T4 makes `node_as_it_stands` private to the reader, the walk and the unifier | type; visibility (T4) |
+| a rule that acts where no action may | `Acting::raw` stands behind `luminus_rules`' feature `raw`, which a build of every test turns on for every crate; only `luminus_machine`'s tests name it, whose raw rules act as `Engine.v` lets any task | structure test (`only_tests_name_the_raw_verbs`) |
+| a hole made from a number | `Hole::raw` stands behind the same feature, for a test that reads values with holes and runs no rule: only test code names it, an item under `#[cfg(test)]` or a file under a crate's `tests`; no `src` code outside a test does, and no `use` gives `Acting`, `Hole` or `DecidedHole` another name where its own would be refused | structure test (`only_tests_name_the_raw_verbs`) |
 | a rule makes the engine's refusal | `Refusal::TakenBack` holds a token only the engine makes (`engine::taken_back`) | visibility; `clippy.toml` |
 | a datum read as the wrong type | a datum handed back by kind (`Erased`, a description, a refusal's data, a value of a hole) is read only as its kind | type, checked at the crossing |
 | a hole decided by a rule that does not decide it | `decide` and `bound` take a `DecidedHole`, which only a description whose `Made` is `DecidedHole` makes | type |

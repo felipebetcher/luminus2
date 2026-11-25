@@ -71,36 +71,25 @@
 //! a rename of its type).
 
 use luminus_checker::{
-    Comparison, Lead, Solution, Solved, Unify, Wrong, same_solutions, unify_rigid,
+    Comparison, Lead, SolutionNode, Solved, Unify, Wrong, same_solutions, unify_rigid,
 };
 use luminus_rules::{
-    Absence, Acting, Action, Array, Cell, Equation, ReadsAbsence, Refusal, Shape,
-    Value as RuleValue, ValueId, any_filled, as_they_are, attempt, fill, indices, lead, post,
-    region, waits,
+    Absence, Acting, Action, Array, Choice, ContentOrder, Datum, Equation, Hole, ReadsAbsence,
+    Refusal, Shape, Stage, any_filled, as_they_are, indices, lead, post, region, tell, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Binder, Form, Term};
-use std::cmp::Ordering;
 
 use crate::Elaborating;
-use crate::holes::{Hole, Stands, TypeOfHole, entry as entry_of, made_under};
+use crate::holes::{HoleDescription, Stands, TypeOfHole, entry as entry_of, made_under};
 use crate::rename::{HolesRead, Prune, Step, Unification, heads_as_met, pruned_scope, unification};
 
 /// That two values told to one hole are one: the language's equation, the
 /// two in the order of solutions (`order.rs`), so the pair is one action
 /// however it was met. A conflict in it stands at the hole the engine met
 /// the pair at that comes first (`faults.rs`, `Met::Unequal`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Equate(pub(crate) Handle<(Solved, Solved)>);
-
-impl RuleValue for Equate {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Equate {
-        Equate(Handle::of(id))
-    }
-}
 
 impl Action for Equate {}
 
@@ -114,27 +103,14 @@ impl<'b> Equation<Elaborating<'b>> for Equate {
     }
     /// A hole its rule alone decides (`Stands::decided_by_its_rule`).
     fn decided(description: ValueId, world: &Elaborating<'b>) -> bool {
-        let hole: Hole = *world.described.get(Handle::of(description));
+        let hole: HoleDescription = *world.described.get(Handle::of(description));
         hole.stands.decided_by_its_rule()
     }
-    fn hole(hole: Cell, world: &Elaborating<'b>) -> ValueId {
-        world.world.solved(Solution::Hole(hole)).id()
+    fn hole(hole: Hole, world: &Elaborating<'b>) -> ValueId {
+        world.world.solved(SolutionNode::Hole(hole)).id()
     }
     fn shape(value: ValueId, world: &Elaborating<'b>, parts: &mut Vec<ValueId>) -> Shape {
         world.world.solution_shape(Solved::of(value), parts)
-    }
-    /// The order of solutions by what they hold (`order.rs`).
-    fn order(
-        first: ValueId,
-        second: ValueId,
-        world: &Elaborating<'b>,
-        described: &dyn Fn(Cell) -> ValueId,
-    ) -> Ordering {
-        crate::order::solutions(
-            Solved::of(first),
-            Solved::of(second),
-            crate::order::Ordered { world, described },
-        )
     }
 }
 
@@ -161,22 +137,13 @@ pub(crate) fn unify<'w, 'b>(
 /// hole's scope lacks, decides the hole where nothing else did: an action
 /// of the last stage, which solves it so in a trial, given up where the
 /// hole was decided otherwise (`Unification::Taught`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub struct Taught(pub(crate) Unify);
 
-impl RuleValue for Taught {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Taught {
-        Taught(Unify::of(id))
-    }
-}
+impl Action for Taught {}
 
-impl Action for Taught {
-    fn stage(self) -> luminus_rules::Stage {
-        crate::forms::entries::DEFAULT
-    }
+impl<'b> Choice<Elaborating<'b>> for Taught {
+    const STAGE: Stage = crate::forms::entries::DEFAULT;
 }
 
 /// The rule for `Unify`, in a trial: it reads holes as they are as
@@ -186,11 +153,10 @@ impl ReadsAbsence for Taught {}
 #[waits]
 pub(crate) fn taught<'w, 'b>(
     action: Taught,
-    absence: Absence,
+    acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
-    let _ = attempt(absence.acting(), unified((action.0, true), absence, world)).await;
-    Ok(())
+    unified((action.0, true), acting, world).await
 }
 
 /// The rule for `Unify`, `taught` where a pair read under a refinement the
@@ -206,9 +172,9 @@ fn unified<'w, 'b>(
     let acting = absence.acting();
     // What the run has read of the holes, what it filled, and what it
     // waits on in place of solving or pruning.
-    let mut told: Array<Cell> = Array::new();
-    let mut filled: Array<(Cell, Solved)> = Array::new();
-    let mut waited: Array<Cell> = Array::new();
+    let mut told: Array<Hole> = Array::new();
+    let mut filled: Array<(Hole, Solved)> = Array::new();
+    let mut waited: Array<Hole> = Array::new();
     loop {
         let reading = HolesRead {
             told: told.read(checker),
@@ -257,8 +223,8 @@ fn unified<'w, 'b>(
             // The kind is one part of the pair: the rest is compared once
             // it is read through, as the run told it.
             Unification::Kind { hole, kind } => {
-                let solved = checker.solved(Solution::Kind(kind));
-                fill(acting, hole, solved).await;
+                let solved = checker.solved(SolutionNode::Kind(kind));
+                tell(acting, hole, solved).await;
                 filled = filled.with((hole, solved), checker);
             }
             Unification::Solve { hole, spine, body } => {
@@ -276,13 +242,13 @@ fn unified<'w, 'b>(
                     return Err(conflict(question, met_at(question, world).await, world));
                 };
                 let solved = checker.solved(solution);
-                fill(acting, hole, solved).await;
+                tell(acting, hole, solved).await;
                 // Told at levels of its own, the solution is read again to
                 // fit as the pair asked, read as the run told it. A hole
                 // told another hole of its scope is that hole, and the pair
                 // is one: no level of its own was written.
                 if checker.unify_comparison(question) != Comparison::Fits
-                    || matches!(solution, Solution::Hole(_))
+                    || matches!(solution, SolutionNode::Hole(_))
                 {
                     if standing.read(checker).is_empty() {
                         return Ok(());
@@ -374,10 +340,10 @@ fn unified<'w, 'b>(
 /// only on holes the reading has not told, so the reading grows.
 #[waits]
 fn read_told<'w, 'b>(
-    (holes, told): (Array<Cell>, Array<Cell>),
+    (holes, told): (Array<Hole>, Array<Hole>),
     absence: Absence,
     world: &'w Elaborating<'b>,
-) -> Array<Cell> {
+) -> Array<Hole> {
     let checker = &world.world;
     let region = region().await;
     let cells = region.freeze(
@@ -386,7 +352,7 @@ fn read_told<'w, 'b>(
             .iter()
             .copied()
             .filter(|cell| cell.hole().is_some() && !told.read(checker).contains(cell))
-            .collect::<Vec<Cell>>(),
+            .collect::<Vec<Hole>>(),
     );
     let holes = region.freeze(
         &cells
@@ -407,7 +373,7 @@ fn read_told<'w, 'b>(
 }
 
 /// `cells` as an array kept in the world.
-fn holes_array(cells: &[Cell], world: &Elaborating<'_>) -> Array<Cell> {
+fn holes_array(cells: &[Hole], world: &Elaborating<'_>) -> Array<Hole> {
     Array::of(cells.iter().copied(), &world.world)
 }
 
@@ -417,10 +383,10 @@ fn holes_array(cells: &[Cell], world: &Elaborating<'_>) -> Array<Cell> {
 /// least what its first 64 saw.
 #[waits]
 fn read_now<'w, 'b>(
-    (holes, told): (Array<Cell>, Array<Cell>),
+    (holes, told): (Array<Hole>, Array<Hole>),
     absence: Absence,
     world: &'w Elaborating<'b>,
-) -> Array<Cell> {
+) -> Array<Hole> {
     let checker = &world.world;
     let region = region().await;
     let cells = region.freeze(
@@ -429,7 +395,7 @@ fn read_now<'w, 'b>(
             .iter()
             .copied()
             .filter(|cell| cell.hole().is_some() && !told.read(checker).contains(cell))
-            .collect::<Vec<Cell>>(),
+            .collect::<Vec<Hole>>(),
     );
     let holes = region.freeze(
         &cells
@@ -457,14 +423,14 @@ fn read_now<'w, 'b>(
 /// action's value, the same in every order; what was told before the
 /// conflict was met is not.
 #[waits]
-fn met_at<'w, 'b>(question: Unify, world: &'w Elaborating<'b>) -> Option<(Cell, Hole)> {
-    let at = |(_, entry): &(Cell, Hole)| {
+fn met_at<'w, 'b>(question: Unify, world: &'w Elaborating<'b>) -> Option<(Hole, HoleDescription)> {
+    let at = |(_, entry): &(Hole, HoleDescription)| {
         world
             .made_at(entry.stands)
             .1
             .map_or((u32::MAX, u32::MAX), |place| (place.statement, place.node))
     };
-    let mut flexible: Option<(Cell, Hole)> = None;
+    let mut flexible: Option<(Hole, HoleDescription)> = None;
     for head in heads_as_met(question, world) {
         let Some(hole) = head else { continue };
         let found = described(hole, world).await;
@@ -477,13 +443,17 @@ fn met_at<'w, 'b>(question: Unify, world: &'w Elaborating<'b>) -> Option<(Cell, 
 
 /// `hole`, with what its maker said it is.
 #[waits]
-fn described<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> (Cell, Hole) {
+fn described<'w, 'b>(hole: Hole, world: &'w Elaborating<'b>) -> (Hole, HoleDescription) {
     (hole, entry_of(hole, world).await)
 }
 
 /// The refusal of a pair that cannot be one: a conflict placed at its
 /// flexible hole's node (`placed`).
-fn conflict(question: Unify, flexible: Option<(Cell, Hole)>, world: &Elaborating<'_>) -> Refusal {
+fn conflict(
+    question: Unify,
+    flexible: Option<(Hole, HoleDescription)>,
+    world: &Elaborating<'_>,
+) -> Refusal {
     let checker = &world.world;
     let (left, right) = checker.unified_sides(question);
     let refused = checker.member_fault(
@@ -499,7 +469,11 @@ fn conflict(question: Unify, flexible: Option<(Cell, Hole)>, world: &Elaborating
 /// `refused`, placed at the node `flexible` stands for, or was made at,
 /// where nothing inside placed it: a conflict of `Unify` is no rule's to
 /// see, so the hole it solves is where it is said, while the hole lives.
-fn placed(flexible: Option<(Cell, Hole)>, refused: Refusal, world: &Elaborating<'_>) -> Refusal {
+fn placed(
+    flexible: Option<(Hole, HoleDescription)>,
+    refused: Refusal,
+    world: &Elaborating<'_>,
+) -> Refusal {
     match flexible.and_then(|(_, entry)| world.made_at(entry.stands).1) {
         Some(place) => world.world.placed_at_node(refused, place),
         None => refused,
@@ -510,7 +484,7 @@ fn placed(flexible: Option<(Cell, Hole)>, refused: Refusal, world: &Elaborating<
 /// (`Lead::told_first`).
 #[waits]
 fn type_told<'w, 'b>(
-    (question, type_): (Unify, Option<Cell>),
+    (question, type_): (Unify, Option<Hole>),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let checker = &world.world;
@@ -522,7 +496,7 @@ fn type_told<'w, 'b>(
         return Err(malformed());
     };
     match lead::<Lead>(type_).await.told_first(checker) {
-        Solution::Scoped(term, _) => Ok(term),
+        SolutionNode::Scoped(term, _) => Ok(term),
         _ => Err(malformed()),
     }
 }
@@ -532,10 +506,10 @@ fn type_told<'w, 'b>(
 /// place and decided by unification, else the term at its scope; under a function over the `spine`
 /// binders of its type, `type_`, where it has a spine.
 fn solution_of(
-    (entry, other): (Hole, Option<Hole>),
+    (entry, other): (HoleDescription, Option<HoleDescription>),
     (spine, type_, body): (u32, Option<Term>, Term),
     world: &Elaborating<'_>,
-) -> Option<Solution> {
+) -> Option<SolutionNode> {
     let checker = &world.world;
     let written = checker.growing();
     let term = match type_ {
@@ -550,14 +524,14 @@ fn solution_of(
                 // solution gives; a hole its form decides is never one of
                 // them, so another hole is told its mention, a term.
                 if other.scope == entry.scope && identity && !other.stands.decided_by_its_rule() {
-                    return Some(Solution::Hole(unknown));
+                    return Some(SolutionNode::Hole(unknown));
                 }
             }
             body
         }
         Some(type_) => function_over(type_, spine, body, world)?,
     };
-    Some(Solution::Scoped(term, entry.scope))
+    Some(SolutionNode::Scoped(term, entry.scope))
 }
 
 /// A function over the first `spine` binders of the function type
@@ -599,7 +573,7 @@ fn pruned<'w, 'b>(
     let type_ = match entry.type_ {
         Some(type_) => match type_.hole() {
             Some(type_) => match lead::<Lead>(type_).await.told_first(checker) {
-                Solution::Scoped(term, _) => Some(term),
+                SolutionNode::Scoped(term, _) => Some(term),
                 _ => return Err(malformed()),
             },
             None => return Err(malformed()),
@@ -620,18 +594,18 @@ fn pruned<'w, 'b>(
     // it keeps: the hole is made under its origin's.
     let new = made_under(acting, pruned_from, (scope, typed, entry.under), world).await?;
     if let (Some(type_hole), Some(kept_type)) = (entry_of(new, world).await.type_, kept_type) {
-        fill(
+        tell(
             acting,
             type_hole,
-            checker.solved(Solution::Scoped(kept_type, scope)),
+            checker.solved(SolutionNode::Scoped(kept_type, scope)),
         )
         .await;
     }
     let Some(told) = told_pruned(prune, new, type_, world) else {
         return Err(malformed());
     };
-    let solved = checker.solved(Solution::Scoped(told, entry.scope));
-    fill(acting, hole, solved).await;
+    let solved = checker.solved(SolutionNode::Scoped(told, entry.scope));
+    tell(acting, hole, solved).await;
     Ok(Some(solved))
 }
 
@@ -640,7 +614,7 @@ fn pruned<'w, 'b>(
 /// the binders and the kind of its type.
 fn told_pruned(
     prune: Prune,
-    new: Cell,
+    new: Hole,
     type_: Option<Term>,
     world: &Elaborating<'_>,
 ) -> Option<Term> {
@@ -666,6 +640,6 @@ fn told_pruned(
 /// Whether `hole` is one its rule decides (a node's, a binding's): one
 /// value in every order.
 #[waits]
-fn decided_by_its_rule<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> bool {
+fn decided_by_its_rule<'w, 'b>(hole: Hole, world: &'w Elaborating<'b>) -> bool {
     entry_of(hole, world).await.stands.decided_by_its_rule()
 }

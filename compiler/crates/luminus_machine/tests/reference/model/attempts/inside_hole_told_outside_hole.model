@@ -1,7 +1,7 @@
 ; what Engine.v says of attempts/inside_hole_told_outside_hole.program, written by holes.sh (MODEL=1)
 (block 0 (answer 3))
 (left 0 (settled (hole 0 (0 0)) 3) (settled (hole 0 (1001 0)) 3))
-(explanation)
+(explanation 0)
 (states 125)
 (meetings 3)
 (equations 0)

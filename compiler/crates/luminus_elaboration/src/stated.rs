@@ -33,7 +33,7 @@ impl luminus_checker::Statings for StatedRoles<'_> {
         &self,
         stating: Stating,
         named: Option<(&Arc<Block>, Member)>,
-        written: &luminus_terms::GrowingTerms<luminus_rules::Cell>,
+        written: &luminus_terms::GrowingTerms<luminus_rules::Hole>,
     ) -> Option<Term> {
         if stating == Stating::Layout {
             return None;

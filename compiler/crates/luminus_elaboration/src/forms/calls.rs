@@ -556,7 +556,7 @@ fn with_type<'w, 'b>(
         stated,
         Comparison::Fits,
     );
-    require(checker.converts(asked, fits), &[], ()).await;
+    require(checker.converts(asked, fits), ()).await;
     Ok(term)
 }
 

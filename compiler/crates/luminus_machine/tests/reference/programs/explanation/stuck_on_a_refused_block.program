@@ -1,0 +1,4 @@
+; block 1 tells fact 16 = 1 and its fact 15 1 and 2; block 0 reads fact 16 at least 1: both refused, block 0 as stuck, with an error of its own
+;~ REFUSED
+(rule 10 _ (try (fact-at-least 16 1 (ret 0))))
+(rule 11 _ (try (fact-tell 16 1 (fact-tell 15 1 (fact-tell 15 2 (ret 0))))))

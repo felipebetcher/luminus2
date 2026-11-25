@@ -1,0 +1,5 @@
+; a cycle is one block: member 60 tells fact 5, told once, 1 and 2; member 61 reads fact 5 at least 2, then goes wrong on fact 6 of its own: refused, one root, member 60's, since 61's read waits on what 60 got wrong
+;~ REFUSED
+(rule 10 _ (try (checks (60 61) (list) (ret 0))))
+(rule 60 _ (fact-tell 5 1 (fact-tell 5 2 (ret 0))))
+(rule 61 _ (fact-at-least 5 2 (fact-tell 6 1 (fact-tell 6 2 (ret 0)))))

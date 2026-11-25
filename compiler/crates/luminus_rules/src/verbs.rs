@@ -38,6 +38,14 @@ impl Posed {
         (self.kind == TypeId::of::<D>()).then(|| datum_of(self.value))
     }
 
+    /// The action or the choice, where it is an `A` posted: what a
+    /// conflict names of a choice whose run found no answer.
+    #[must_use]
+    pub fn action<A: crate::Action>(self) -> Option<A> {
+        self.read::<crate::declared::Performed<A>>()
+            .map(|performed| performed.0)
+    }
+
     /// Its type.
     #[must_use]
     pub fn kind(self) -> TypeId {
