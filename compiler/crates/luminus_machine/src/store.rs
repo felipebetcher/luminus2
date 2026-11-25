@@ -106,7 +106,6 @@ pub(crate) struct Layer<L: Language> {
     pub(crate) kept_makers: Set<L::Hole>,
     /// The pairs met here, each in the order by structure.
     pub(crate) equated: Set<(L::Value, L::Value)>,
-    pub(crate) heads_read: Set<L::Hole>,
     /// Explaining: where each fact's join comes from.
     pub(crate) told_by: Map<L::Fact, Sources>,
     /// Explaining: the conflicts of the block's own work met here, each
@@ -124,7 +123,6 @@ impl<L: Language> Clone for Layer<L> {
             made: self.made.clone(),
             kept_makers: self.kept_makers.clone(),
             equated: self.equated.clone(),
-            heads_read: self.heads_read.clone(),
             told_by: self.told_by.clone(),
             met_here: self.met_here.clone(),
         }
@@ -141,7 +139,6 @@ impl<L: Language> Layer<L> {
             made: Set::new(),
             kept_makers: Set::new(),
             equated: Set::new(),
-            heads_read: Set::new(),
             told_by: Map::new(),
             met_here: Vec::new(),
         }
@@ -225,8 +222,6 @@ pub(crate) enum Change<L: Language> {
     Decided(L::Hole),
     /// A fact told in a layer.
     Fact(L::Fact),
-    /// A group met a conflict, running: what runs in it runs no more.
-    Failed(GroupIndex),
 }
 
 impl<L: Language> Clone for Change<L> {
@@ -415,7 +410,6 @@ impl<L: Language> Store<L> {
     pub(crate) fn fail(&mut self, group: GroupIndex) {
         let attempt = self.attempt_of(group);
         self.group_mut(attempt).failed = true;
-        self.changes.push(Change::Failed(attempt));
     }
 
     // ------------------------------------------------------------ views

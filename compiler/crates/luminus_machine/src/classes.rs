@@ -4,7 +4,7 @@
 //! A `Summary` is what `Engine.v` reads of a class's members, as sets:
 //! how many are no hole (`holds_more`), the least of them and the least
 //! with a head (`canonical`), the two least heads with their numbers of
-//! parts (`heads_in`, `the_head`, and the two a `TwoHeads` fault names),
+//! parts (`heads_in`, `the_head`: a class of two heads has none to read),
 //! the least value that waits and the least hole (`meet`, `settled_in`).
 //! Two summaries of disjoint classes merge into the summary of their
 //! union, so a merge reads no member.

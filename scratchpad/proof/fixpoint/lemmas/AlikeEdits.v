@@ -27,7 +27,7 @@ Import ListNotations.
 Definition edited (add : list nat -> list act) (h h' : group) : Prop :=
   gid h' = gid h /\ up h' = up h /\ kind_of_group h' = kind_of_group h /\ opened_at h' = opened_at h /\
   facts h' = facts h /\ equations h' = equations h /\ posted h' = add (gid h) ++ posted h /\
-  main h' = main h /\ ends h' = ends h /\ frozen h' = frozen h /\ heads_read h' = heads_read h /\
+  main h' = main h /\ ends h' = ends h /\ frozen h' = frozen h /\
   met_here h' = met_here h /\ kept_makers h' = kept_makers h.
 
 Definition edits (add : list nat -> list act) (s r : state) : Prop := Forall2 (edited add) (groups s) (groups r).
@@ -106,7 +106,7 @@ Lemma kept_in_edit g w x src : kept_in r g w x src <-> kept_in s g w x src.
 Proof.
   unfold kept_in. pose proof (find_edit g) as F.
   destruct (find_group s g) as [h|], (find_group r g) as [h'|]; try contradiction.
-  - rewrite (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 F)))))))))))).
+  - rewrite (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 F))))))))))).
     split; intros (from & y & H1 & H2 & H3); exists from, y; (split; [exact H1|]); (split; [|exact H3]);
       destruct x, y; try exact H2; [rewrite same_subject_edit in *; exact H2..].
   - split; intros (from & y & [] & _).
@@ -350,12 +350,12 @@ Proof. intros [I1 I2]. split; apply incl_app; try apply incl_appl, incl_refl; ap
 
 Lemma gat_edit add x y x' y' : group_alike_top x y -> edited add x x' -> edited add y y' -> group_alike_top x' y'.
 Proof.
-  intros G (A1 & B1 & C1 & D1 & E1 & F1 & P1 & M1 & N1 & O1 & H1 & K1 & Q1) (A2 & B2 & C2 & D2 & E2 & F2 & P2 & M2 & N2 & O2 & H2 & K2 & Q2).
+  intros G (A1 & B1 & C1 & D1 & E1 & F1 & P1 & M1 & N1 & O1 & K1 & Q1) (A2 & B2 & C2 & D2 & E2 & F2 & P2 & M2 & N2 & O2 & K2 & Q2).
   pose proof (gat_gid _ _ G) as Eg.
   unfold group_alike_top, group_alike in *. rewrite M1. destruct (main x) as [[]|] eqn:Mx;
-    try (destruct G as (Ga & Gb & Gc & Gd & Ge & Gf & Gg & Gh & Gi & Gj & Gk);
-         rewrite A1, B1, C1, D1, E1, N1, O1, H1, Q1, P1, A2, B2, C2, D2, E2, M2, N2, O2, H2, Q2, P2, Eg;
-         do 10 (split; [first [assumption|reflexivity]|]); rewrite !filter_app; apply same_set_app; assumption).
+    try (destruct G as (Ga & Gb & Gc & Gd & Ge & Gf & Gg & Gh & Gi & Gj);
+         rewrite A1, B1, C1, D1, E1, N1, O1, Q1, P1, A2, B2, C2, D2, E2, M2, N2, O2, Q2, P2, Eg;
+         do 9 (split; [first [assumption|reflexivity]|]); rewrite !filter_app; apply same_set_app; assumption).
   destruct G as (Ga & Gb & Gc & Gd). rewrite A1, B1, C1, A2, B2, C2, M2. repeat split; congruence.
 Qed.
 
@@ -513,5 +513,5 @@ Proof.
   { unfold failed_at in U. pose proof (existsb_false_in' _ _ g U (chain_has s1 g)) as N. cbn beta in N. now rewrite E1 in N. }
   unfold posted_here, posted_of. rewrite E1, E2, (posted_performed a (posted h1)), (posted_performed a (posted h2)). apply existsb_same_set.
   unfold group_alike_top, is_failed in *. destruct (main h1) as [[]|]; try discriminate;
-    exact (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 G)))))))))).
+    exact (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 G))))))))).
 Qed.

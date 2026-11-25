@@ -115,25 +115,20 @@ let rec depth v = match term v with
   | Node (_, ps) -> 1 + List.fold_left (fun m p -> max m (depth p)) 0 ps
   | _ -> 0
 
-(* The atoms 20 and 21 are one number to the equation: a class may hold
-   both heads, as `Natural` beside `Offset` does. *)
+(* The number a value is to the equation: an atom's, and one more than
+   its value for [next]. *)
 let rec number v = match term v with
-  | Atom 21 -> Some 20 | Atom n -> Some n
+  | Atom n -> Some n
   | Next x -> Option.map (fun n -> n + 1) (number x)
   | _ -> None
 
-(* 23() and 23(v) are one value to the equation where v is one with 5:
-   a class may hold the head 23 at two numbers of parts. *)
-let one_part_of_23 a b = match term a, term b with
-  | Atom 23, Node (23, [ w ]) | Node (23, [ w ]), Atom 23 -> Some w
-  | _ -> None
-
 (* The language's equation of two values the tell does not take apart:
-   23() and 23(v) as v and 5, two numbers by their number, a hole told the other
-   side, [sel] once its hole has a head, two [thr] through a hole it
-   makes and every part told that hole, two [checked] once question 71
-   answers 0, [loop(k)] and 24(v) where it is
-   one with v, two values of one head part by part; else refused. *)
+   two numbers by their number, a hole told the other side, [sel] once
+   its hole has a head, two [thr] through a hole it makes and every part
+   told that hole, two [checked] once question 71 answers 0, [loop(k)]
+   and 24(v) where it is one with v, two values of one head part by
+   part; else refused. Two heads it refuses at once, reading nothing
+   (`value_laws`): two atoms are two numbers. *)
 let equation a b =
   let rec go = function
     | [] -> Ret (Ok (atom 0))
@@ -144,8 +139,6 @@ let equation a b =
     | (a, b) :: rest when (match term a with Sel _ -> true | _ -> false) || (match term b with Sel _ -> true | _ -> false) ->
         let s, o = match term a with Sel y -> (y, b) | _ -> (match term b with Sel y -> (y, a) | _ -> assert false) in
         HeadOf (as_hole s, fun yv -> go ((sel yv, o) :: rest))
-    | (a, b) :: rest when one_part_of_23 a b <> None ->
-        (match one_part_of_23 a b with Some w -> go ((w, atom 5) :: rest) | None -> go rest)
     | (a, b) :: rest when number a <> None && number b <> None ->
         if number a = number b then go rest else Ret (Refused (atom 1))
     | (a, b) :: rest when is_hole_v a -> Tell (as_hole a, b, go rest)
@@ -447,7 +440,7 @@ let group_key g =
       List.sort compare (List.map (fun (f, t) -> (f, told_key t)) (latest g.facts)),
       closure_key g.equations,
       List.sort_uniq compare g.made, List.sort_uniq compare (List.filter (function Equated _ -> false | _ -> true) g.posted), g.main, g.ends,
-      List.sort_uniq compare g.frozen, List.sort_uniq compare g.heads_read,
+      List.sort_uniq compare g.frozen,
       List.sort_uniq compare (List.map (fun (Conflict (w, from), x) -> ms (w, List.sort_uniq compare (List.map ms from), x)) g.met_here),
       List.sort_uniq compare g.kept_makers)
 (* A state's fingerprint: its parts as bytes, closures with what they
@@ -462,7 +455,7 @@ let fingerprint s =
                      s.faulted))
 
 let fault_text = function
-  | FedBack _ -> "FedBack" | TwoHeads _ -> "TwoHeads" | OneHoleTwoUnknowns _ -> "OneHoleTwoUnknowns"
+  | FedBack _ -> "FedBack" | OneHoleTwoUnknowns _ -> "OneHoleTwoUnknowns"
   | Unmeasured _ -> "Unmeasured"
 (* How a run ended: block 0's verdict or the fault; then each other
    block's verdict, each hole Root made settled, and each fact Root
@@ -595,7 +588,6 @@ let item_text = function
   | IMain (g, Failed, _) -> Printf.sprintf "%s failed" (ints g)
   | IMain (g, Answered _, e) -> Printf.sprintf "%s answered, ends %s" (ints g) (ints e)
   | IFrozen (g, _, v) -> Printf.sprintf "frozen at %s in %s" (content v) (ints g)
-  | IHeadRead (g, x) -> Printf.sprintf "head of ?%s read in %s" (hole_text x) (ints g)
   | IKept (g, _) -> Printf.sprintf "a conflict kept in %s" (ints g)
   | IMark (g, x) -> Printf.sprintf "mark ?%s in %s" (hole_text x) (ints g)
   | IAside _ -> "set aside" | IConflict _ -> "a conflict"
@@ -935,14 +927,14 @@ let reversed s =
   { s with tasks = List.rev s.tasks; awaiting = List.rev s.awaiting; choices = List.rev s.choices; aside = List.rev s.aside;
            verdicts = List.rev s.verdicts; conflicts = List.rev s.conflicts;
            groups = List.rev_map (fun g -> { g with facts = List.rev g.facts; equations = List.rev g.equations; made = List.rev g.made;
-                                                    posted = List.rev g.posted; frozen = List.rev g.frozen; heads_read = List.rev g.heads_read;
+                                                    posted = List.rev g.posted; frozen = List.rev g.frozen;
                                                     met_here = List.rev g.met_here; kept_makers = List.rev g.kept_makers }) s.groups }
 (* What a trial set aside, read as `alike` reads it (`saved_alike`): its
    lists as multisets, and in each group and task its own lists too. *)
 let sort_ms l = List.sort (fun a b -> compare (ms a) (ms b)) l
 let normal_group g =
   { g with facts = sort_ms g.facts; equations = sort_ms g.equations; made = sort_ms g.made; posted = sort_ms g.posted;
-           frozen = sort_ms g.frozen; heads_read = sort_ms g.heads_read; met_here = sort_ms g.met_here;
+           frozen = sort_ms g.frozen; met_here = sort_ms g.met_here;
            kept_makers = sort_ms g.kept_makers }
 let normal_task t = { t with depends = sort_ms t.depends }
 let rec normal_saved (Saved (ts, gs, ws, cs, xs)) =
@@ -998,6 +990,9 @@ let reached_structured = tally "reached_structured"
 (* `running_sources_none` (../necessary/AlikeHeadSteps.v): a running run
    keeps no sources in its tasks. *)
 let running_sources_none = tally "running_sources_none"
+(* `rests_with_one_head` (../fixpoint/lemmas/Assembly.v): a state at rest,
+   running, holds no class of two heads outside a failed group. *)
+let rests_with_one_head = tally "rests_with_one_head"
 let kinds_stay = tally "kinds_stay"
 let tell_role k = ((match k with Trial _ | Round _ -> true | _ -> false), (match k with Try b -> Some b | _ -> None))
 
@@ -1182,6 +1177,8 @@ let checks_of_a_state s next =
       (fun () -> show_state s);
     if s.mode_of = Running then
       note running_sources_none (List.for_all (fun t -> t.depends = []) s.tasks) (fun () -> show_state s);
+    if s.mode_of = Running && at_rest_b language s && fault_free_b language s then
+      note rests_with_one_head (one_head_each_b language s) (fun () -> show_state s);
     List.iter (fun s2 ->
         List.iter (fun h ->
             let y = h.gid in
@@ -1248,7 +1245,7 @@ let check_alike_pairs () =
     let group h =
       if failed_above s h.gid then None
       else if h.main = Some Failed then Some (ms (h.gid, h.up, ms h.kind_of_group))
-      else Some (ms (h.gid, h.up, ms h.kind_of_group, h.opened_at, h.main, h.ends, uniq h.frozen, uniq h.heads_read,
+      else Some (ms (h.gid, h.up, ms h.kind_of_group, h.opened_at, h.main, h.ends, uniq h.frozen,
                      uniq (List.filter (function Performed _ -> true | Equated _ -> false) h.posted), uniq h.kept_makers)) in
     let task t =
       if failed_at s t.group_of || in_equation t.stack then None

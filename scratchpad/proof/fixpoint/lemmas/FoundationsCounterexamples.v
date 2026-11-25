@@ -20,7 +20,7 @@ From Proof Require Import Engine fixpoint.Information fixpoint.Meeting fixpoint.
 Import ListNotations.
 
 Definition zero_is_one := Equality (Value 0) (Value 1) [] false.
-Definition root_with (es : list equality) := Group [] [] Root None [] es [] [] None [] [] [] [] [].
+Definition root_with (es : list equality) := Group [] [] Root None [] es [] [] None [] [] [] [].
 (* Two groups named [[]], the second holding [0 = 1]. *)
 Definition two_roots := State [] [root_with []; root_with [zero_is_one]] [] [] [] [] [] None Running.
 (* No group at all. *)
@@ -76,7 +76,8 @@ Proof.
   { intros s g f H; unfold edit_group, find_group; now rewrite H. }
   assert (Eq : forall s g by_ a b, groups s = [] -> groups (equation_task L s g by_ a b) = []).
   { intros s g by_ a b H; unfold equation_task; destruct (oriented L a b);
-      destruct (_ || _); [exact H|]. cbn; now apply Ed. }
+      destruct (_ || _); [exact H|].
+      destruct (_ && _); [unfold met_conflict; destruct (explained _ _); cbv zeta; apply Ed|cbn]; now apply Ed. }
   induction n as [|m [IHe [IHm IHo]]]; (split; [|split]).
   - intros s g by0 kept br a b H; cbn [equate]. destruct (_ && _); [|now apply Eq].
     destruct (existsb _ _); [destruct (mode_of s); [exact H|now apply Ed]|]. apply Eq, Ed, H.

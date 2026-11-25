@@ -1,0 +1,5 @@
+; ?a told the atoms 20 and 21, two heads, and read by head: the tell that joins them meets them as unequal, refused in every order
+;~ REFUSED
+(rule 10 _ (giving (a) (20 21) (head a h (ret h))))
+(rule 20 (a) (tell a 20 (ret 0)))
+(rule 21 (a) (tell a 21 (ret 0)))

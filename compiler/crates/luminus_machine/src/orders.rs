@@ -414,18 +414,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         let posted = multiset(work.posted.iter().map(hashed).collect());
         let main = if group.failed { None } else { Some(work.main) };
         let frozen = multiset(work.frozen.iter().map(hashed).collect());
-        let heads_read = multiset(layer.heads_read.iter().map(hashed).collect());
         let kept_makers = multiset(layer.kept_makers.iter().map(hashed).collect());
         hashed((
             (&work.gid, up, Self::kind_key(&work.kind), work.opened_at),
             (facts, closure, decisions, made, posted),
-            (
-                (group.failed, main),
-                &work.ends,
-                frozen,
-                heads_read,
-                kept_makers,
-            ),
+            ((group.failed, main), &work.ends, frozen, kept_makers),
         ))
     }
 

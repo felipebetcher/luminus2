@@ -49,7 +49,7 @@ extracts to OCaml as it stands.
 | kinds of hole | 2: a hole a maker describes (open or decided, by type), a part of an imitation |
 | kinds of group | 6: Root, a block's work, its try, an attempt, a choice's trial, a round |
 | parts of the state | 9: tasks, groups, attempts waiting, choices not taken, what trials set aside, verdicts, conflicts (the explanation's, read through the store they were kept in), a fault, the mode |
-| faults of the rules | 4: `FedBack`, `TwoHeads`, `OneHoleTwoUnknowns`, `Unmeasured`; of several, the least by structure is named |
+| faults of the rules | 3: `FedBack`, `OneHoleTwoUnknowns`, `Unmeasured`; of several, the least by structure is named |
 
 ## Each part, and how far it is forced
 
@@ -87,7 +87,7 @@ the engine too.
 | a decided hole is a type (`decided`), decided only by `Decide`, read only by `Bound`; two decisions are a conflict | determinism by the interface | relative | `Bound` reads the decision, which only its rule tells, so it reads the same in every order however its class grows; a tell into the class is an equation as any, and one that disagrees is a conflict, the same in every order. A decision reaches its group's view and every view inside it, and two decisions meet in the innermost group whose view holds both, as any conflict: an attempt there fails. No decision is taken at Root, which runs no task. The search's D1 to D9d | |
 | four shapes; only `HeadOver` is taken apart | every case can be written: conversion with computation stays the language's | relative | argued (`../kernel-on-machine/engine.md` §2): taking apart a call stuck on a variable chooses an equality no conversion chose; a value that waits, read as it stands, follows the order | 1.8% of the reads by head wait for a barrier, where a wider `Other` makes it 9% |
 | a hole two makers side by side each made and told meets a conflict: `OneHoleTwoUnknowns` ends the run | determinism by the interface | over every design (abstract) | without it, which maker's group fails follows the order (the search's `makers/two_attempts_make_hole_two_values`): `told_first_follows_the_order` (Necessity) | a binding records the group it was kept from (`kept_from_maker`) |
-| one head to a class; `TwoHeads` ends the run | determinism by the interface | over every design (abstract) | `told_first_follows_the_order` (Necessity): with two heads, which one a read sees follows the order | |
+| one head to a class: the tell meets two heads as unequal | determinism by the interface | over every design (abstract) | `told_first_follows_the_order` (Necessity): with two heads, which one a read sees follows the order; the language's law that two heads are never one (`value_laws`) makes the meeting the equation's own end, taken at once | the language's `shape` gives each value its canonical form under its type's kind |
 | a fact's lattice: a join in no order | the order of telling changes nothing | over every design (abstract) | `order_free_iff`, `told_twice_iff` (Joins) | |
 | a fact read whole, frozen at a barrier; `FedBack` | a set many rules add to is read once complete | relative | `frozen_stays` (EngineStatements); `freeze_before_a_choice_moves_it` (Necessity) | |
 | an order only among choices: stage, place, then structure | determinism by the interface | over every design (abstract) | `ties_need_an_order`, `least_is_order_free`, `creation_follows_the_schedule` (Necessity) | about one node walked per tie (`../kernel-on-machine/engine.md` §4) |
@@ -228,10 +228,10 @@ What a statement may assume of a state is named once, in
   (`wf_clash_free`); `quiet`: that, and no conflict mark, which `rises`
   assumes of the more information.
 
-A run that rests where a class holds two heads is left out
-(`one_head_each`): a read by head waits there, and `TwoHeads` waits for an
-equation of the class still running, which may yet refuse. That case is
-layer 2's (`two_heads_end_alike`).
+A run that rests where a view outside a failed group holds a class of
+two heads is left out (`one_head_each`). The tell meets two heads as
+unequal in the step that joins them, so no such run rests: that is
+`rests_with_one_head` (layer 2).
 
 The contract is frozen at the tag `engine-model-contract-6`: `Engine.v`,
 `EngineStatements.v` and `fixpoint/Information.v`, with the verbs'
@@ -314,7 +314,7 @@ Lemmas left with no user are kept for that work: `some_eq` and
 | `reads_see_the_closure` | moderate: `heads_in`, `canonical` and `least_by` read a list only as a set; a walk down never goes into a class above it, so its fuel is never reached | what a read sees is the closure's | every program ends with one state; `heads/one_head_two_numbers_of_parts` and `equations/class_reaches_itself` | **proved** (necessary/Closure.v) |
 | `through_the_imitation_closes_like_pairs` | moderate, small model | meeting a class through its imitation loses no equality | `THROUGH=1`, every program alike | prove |
 | `one_equation_per_value_is_least` | moderate, graph connectivity | the cost row | | prove |
-| `two_heads_end_alike` (fixpoint/lemmas/Assembly.v) | moderate once the fixed point holds: two heads are a fact of the closure, the same both ways; the barrier refuses what is stuck, which reads the groups alone | the case `propagation_ends_alike` leaves out: two heads at rest are met in every order and end in the same refusal | the programs of `holes.sh` that rest with two heads | prove, as the step of `every_order_ends_alike`'s induction at a rest with two heads |
+| `rests_with_one_head` (fixpoint/lemmas/Assembly.v) | moderate: the meetings owed of `necessary/Classes.v`, with a meeting of two heads discharged by the conflict it meets, then an induction over the steps of a run, which `reached_met` lacks too | the premise `one_head_each` of `propagation_ends_alike` | `one_head_each` on every state at rest of `holes.sh`, the `rises` premise | prove |
 
 **Layer 3: trials.**
 

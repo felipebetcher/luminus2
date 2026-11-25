@@ -171,12 +171,13 @@ Proof. intros N D. apply met2_by; intros; now apply (joined_discharge _ _ P). Qe
 (* ------------------------------------------------------------ marks *)
 
 Lemma entries_around_grown ok s r k : Forall2 (group_grown ok) (groups s) (groups r) ->
-  entries_around r k = entries_around s k.
+  incl (entries_around s k) (entries_around r k).
 Proof.
-  intros G. unfold entries_around. rewrite (chain_grown _ _ _ G). apply flat_map_ext. intros x.
+  intros G. unfold entries_around. rewrite (chain_grown _ _ _ G). intros e He.
+  apply in_flat_map in He as (x & Hx & He). apply in_flat_map. exists x. split; [exact Hx|].
   pose proof (find_group_grown _ _ _ G x) as F.
-  destruct (find_group s x) as [h|], (find_group r x) as [h'|]; try contradiction; [|reflexivity].
-  destruct F as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & M & _). exact M.
+  destruct (find_group s x) as [h|], (find_group r x) as [h'|]; try contradiction; try destruct He as [].
+  destruct F as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & M & _). exact (M e He).
 Qed.
 
 Lemma same_subject_grown ok s r k x y : Forall2 (group_grown ok) (groups s) (groups r) ->
@@ -186,8 +187,8 @@ Proof. intros G. destruct x, y; cbn; try discriminate; [apply (same_class_grown 
 Lemma marked_as_grown ok s r k kind x : Forall2 (group_grown ok) (groups s) (groups r) ->
   marked_as s k kind x = true -> marked_as r k kind x = true.
 Proof.
-  intros G. unfold marked_as. rewrite (entries_around_grown _ _ _ _ G). rewrite !existsb_exists.
-  intros (e & He & H). exists e. split; [exact He|]. apply andb_prop in H as [H1 H2]. rewrite H1. cbn.
+  intros G. unfold marked_as. rewrite !existsb_exists.
+  intros (e & He & H). exists e. split; [exact (entries_around_grown _ _ _ _ G e He)|]. apply andb_prop in H as [H1 H2]. rewrite H1. cbn.
   destruct (snd e); [|discriminate]. exact (same_subject_grown _ _ _ _ _ _ G H2).
 Qed.
 
@@ -703,11 +704,12 @@ End Tell.
 
 (* ------------------------------------------------------------ steps that leave the classes as they are *)
 
-(* [r] reads every layer, failure and conflict kept as [s] does. *)
+(* [r] reads every layer as [s] does, and keeps each failure and conflict
+   [s] kept. *)
 Definition alike_layers (s r : state) : Prop :=
   map gid (groups r) = map gid (groups s) /\ (forall k, chain r k = chain s k) /\
-  (forall j, layer_equations r j = layer_equations s j) /\ (forall k, failed_at r k = failed_at s k) /\
-  (forall k, entries_around r k = entries_around s k).
+  (forall j, layer_equations r j = layer_equations s j) /\ (forall k, failed_at s k = true -> failed_at r k = true) /\
+  (forall k, incl (entries_around s k) (entries_around r k)).
 
 Lemma store_alike s r k : alike_layers s r -> store_at r k = store_at s k.
 Proof.
@@ -720,10 +722,11 @@ Proof. intros A. unfold same_class, class_of. now rewrite (store_alike _ _ _ A).
 Lemma class_of_alike s r k v : alike_layers s r -> class_of r k v = class_of s k v.
 Proof. intros A. unfold class_of. now rewrite (store_alike _ _ _ A). Qed.
 
-Lemma marked_as_alike s r k kind x : alike_layers s r -> marked_as r k kind x = marked_as s k kind x.
+Lemma marked_as_alike s r k kind x : alike_layers s r -> marked_as s k kind x = true -> marked_as r k kind x = true.
 Proof.
-  intros A. unfold marked_as. rewrite (proj2 (proj2 (proj2 (proj2 A)))). apply existsb_ext. intros e.
-  destruct (snd e) as [y|]; [|reflexivity]. f_equal. destruct x, y; unfold same_subject; try reflexivity.
+  intros A. unfold marked_as. rewrite !existsb_exists. intros (e & He & H). exists e.
+  split; [exact (proj2 (proj2 (proj2 (proj2 A))) k e He)|].
+  destruct (snd e) as [y|]; [|exact H]. rewrite <- H. f_equal. destruct x, y; unfold same_subject; try reflexivity.
   now rewrite (same_class_alike _ _ _ _ _ A).
 Qed.
 
@@ -738,8 +741,8 @@ Lemma view_met_alike s r k Q : alike_layers s r -> view_met s k Q -> view_met r 
 Proof.
   intros A V v w h ps F Mk Sv O C. apply (parts_joined_map s r k Q); [intros x0 y0 H0; exact (joined_alike _ _ _ _ _ _ A H0)|].
   apply (V v w h ps).
-  - now rewrite <- (proj1 (proj2 (proj2 (proj2 A)))).
-  - unfold marked in *. now rewrite <- (marked_as_alike _ _ _ _ _ A).
+  - destruct (failed_at s k) eqn:E; [|reflexivity]. now rewrite (proj1 (proj2 (proj2 (proj2 A))) k E) in F.
+  - unfold marked in *. destruct (marked_as s k _ _) eqn:E; [|reflexivity]. now rewrite (marked_as_alike _ _ _ _ _ A E) in Mk.
   - exact Sv.
   - intros u h' us Hu Su. apply (O u h' us); [now rewrite (class_of_alike _ _ _ _ A)|exact Su].
   - now rewrite <- (same_class_alike _ _ _ _ _ A).
@@ -782,10 +785,13 @@ Proof.
   - intros k. exact (chain_grown _ _ _ G k).
   - intros j. unfold layer_equations. specialize (Same j).
     destruct (find_group (posting s g act) j), (find_group s j); congruence.
-  - intros k. unfold failed_at. rewrite (chain_grown _ _ _ G). apply existsb_ext. intros x. specialize (Same x).
+  - intros k. unfold failed_at. rewrite (chain_grown _ _ _ G). intros E; rewrite <- E. apply existsb_ext. intros x. specialize (Same x).
     unfold is_failed. destruct (find_group (posting s g act) x), (find_group s x);
       apply (f_equal (fun t => snd (fst t))) in Same; cbn in Same; first [rewrite Same | rewrite <- Same | idtac]; reflexivity.
-  - intros k. unfold entries_around. rewrite (chain_grown _ _ _ G). apply flat_map_same. intros x _. specialize (Same x).
+  - intros k. unfold entries_around. rewrite (chain_grown _ _ _ G).
+    replace (flat_map (fun h => match find_group (posting s g act) h with Some k0 => met_here k0 | None => [] end) (chain s k))
+      with (flat_map (fun h => match find_group s h with Some k0 => met_here k0 | None => [] end) (chain s k)); [apply incl_refl|].
+    apply flat_map_same. intros x _. specialize (Same x).
     destruct (find_group (posting s g act) x), (find_group s x); congruence.
 Qed.
 
@@ -799,14 +805,15 @@ Qed.
 Lemma tasks_alike s ts : alike_layers s (with_tasks s ts).
 Proof.
   assert (E : groups (with_tasks s ts) = groups s) by reflexivity.
-  repeat split; intros;
-    first [exact (chain_groups _ _ _ E _) | (unfold failed_at; rewrite (chain_groups _ _ _ E); reflexivity)
-          | (unfold entries_around; rewrite (chain_groups _ _ _ E); reflexivity) | reflexivity].
+  split; [reflexivity|]. split; [intros k; exact (chain_groups _ _ k E)|]. split; [intros j; reflexivity|]. split.
+  - intros k F. unfold failed_at in *. rewrite (chain_groups _ _ _ E). exact F.
+  - intros k. unfold entries_around. rewrite (chain_groups _ _ _ E). apply incl_refl.
 Qed.
 
 Lemma alike_trans s r t : alike_layers s r -> alike_layers r t -> alike_layers s t.
 Proof.
-  intros (A1 & B1 & C1 & D1 & E1) (A2 & B2 & C2 & D2 & E2). repeat split; intros; congruence.
+  intros (A1 & B1 & C1 & D1 & E1) (A2 & B2 & C2 & D2 & E2). repeat split; intros; try congruence; [auto|].
+  eapply incl_tran; [apply E1|apply E2].
 Qed.
 
 (* ------------------------------------------------------------ taking apart *)
@@ -1020,6 +1027,36 @@ Proof.
   rewrite (taken_apart_heads x y h xs ys Sx Sy (eq_sym Hl)) in T. discriminate.
 Qed.
 
+(* A conflict met edits one group, keeping its layer and what it posted. *)
+Lemma met_conflict_edit s g c on : exists f, (forall k, gid (f k) = gid k /\ equations (f k) = equations k /\ posted (f k) = posted k) /\
+  met_conflict s g c on = edit_group s (attempt_of s g) f.
+Proof. unfold met_conflict. destruct (explained s g); cbv zeta; eexists; (split; [|reflexivity]); intros k; repeat split. Qed.
+
+Lemma met_conflict_alike s g c on : names_apart s ->
+  alike_layers s (met_conflict s g c on) /\ (forall j, posted_of (met_conflict s g c on) j = posted_of s j) /\
+  (store_in s -> store_in (met_conflict s g c on)).
+Proof.
+  intros D. pose proof (proj1 (met_conflict_grown (fun _ => True) s g c on D)) as G.
+  destruct (met_conflict_edit s g c on) as (f & Hf & E).
+  assert (Find : forall j, match find_group (met_conflict s g c on) j with Some h => (equations h, posted h) | None => ([], []) end =
+                          match find_group s j with Some h => (equations h, posted h) | None => ([], []) end).
+  { intros j. rewrite E. destruct (find_group s (attempt_of s g)) as [hh|] eqn:F; [|unfold edit_group; now rewrite F].
+    rewrite (find_group_edit s _ f hh j F (fun k => proj1 (Hf k))).
+    destruct (same_path j (attempt_of s g)) eqn:S; [|reflexivity]. apply same_path_eq in S; subst j. rewrite F.
+    now rewrite (proj1 (proj2 (Hf hh))), (proj2 (proj2 (Hf hh))). }
+  split; [|split].
+  - repeat split.
+    + exact (gids_grown _ _ _ G).
+    + intros k. exact (chain_grown _ _ _ G k).
+    + intros j. unfold layer_equations. specialize (Find j).
+      destruct (find_group (met_conflict s g c on) j), (find_group s j); congruence.
+    + intros k. exact (failed_at_grown _ _ _ G k).
+    + intros k. exact (entries_around_grown _ _ _ _ G).
+  - intros j. unfold posted_of. specialize (Find j).
+    destruct (find_group (met_conflict s g c on) j), (find_group s j); congruence.
+  - intros S. rewrite E. apply store_in_edit; [exact S|]. intros hh _ e He. left. now rewrite <- (proj1 (proj2 (Hf hh))).
+Qed.
+
 Lemma equation_task_after s g by_ a b Qv Qp : fit s -> taken_apart L a b = None -> met2 s Qv Qp ->
   after s (equation_task L s g by_ a b) Qv Qp.
 Proof.
@@ -1028,13 +1065,24 @@ Proof.
   assert (Txy : taken_apart L x y = None)
     by (destruct (oriented_cases a b) as [E|E]; rewrite O in E; injection E as <- <-; [exact T|exact (taken_apart_swap _ _ T)]).
   destruct (value_eqb x y || posted_here s g (Equated x y)); intros G; [now apply after_refl|].
-  match goal with |- after _ (with_tasks ?s1 ?ts) _ _ => set (r := with_tasks s1 ts) end.
-  assert (A : alike_layers s r) by exact (alike_trans _ _ _ (posting_alike s g _ (proj1 F)) (tasks_alike _ _)).
-  split; [exact G|split; [|split]].
-  - apply (fit_alike s r A); [apply store_in_tasks, store_in_posting, (proj2 (proj2 F))|exact F].
-  - rewrite (classes_left_alike _ _ A). lia.
-  - apply (met2_alike s r Qv Qp A); [|exact M]. intros j act Hp. destruct (posted_posting s g _ j act Hp) as [H|[-> ->]]; [now left|].
-    right. intros x0 y0 E k _ _. injection E as <- <-. now apply posted_unapart.
+  set (s0 := posting s g (Equated x y)).
+  assert (A0 : alike_layers s s0) by exact (posting_alike s g _ (proj1 F)).
+  assert (S0 : store_in s0) by exact (store_in_posting _ _ _ (proj2 (proj2 F))).
+  (* the equation posted, as a task or as the conflict it meets at once *)
+  assert (Done : forall r, grown (fun _ => True) s r -> alike_layers s0 r -> (forall j, posted_of r j = posted_of s0 j) ->
+                   store_in r -> after s r Qv Qp).
+  { intros r Gr Ar Pr Sr. assert (A : alike_layers s r) by exact (alike_trans _ _ _ A0 Ar).
+    split; [exact Gr|split; [|split]].
+    - exact (fit_alike s r A Sr F).
+    - rewrite (classes_left_alike _ _ A). lia.
+    - apply (met2_alike s r Qv Qp A); [|exact M]. intros j act Hp. rewrite Pr in Hp.
+      destruct (posted_posting s g _ j act Hp) as [H|[-> ->]]; [now left|].
+      right. intros x0 y0 E k _ _. injection E as <- <-. now apply posted_unapart. }
+  assert (D0 : names_apart s0) by (unfold names_apart; rewrite (proj1 A0); exact (proj1 F)).
+  destruct (unmatched L x y && _).
+  - destruct (met_conflict_alike s0 g (Conflict Unequal (kept_sources s [FromRun None])) (Some (OfValue x)) D0) as (Ar & Pr & Sr).
+    exact (Done _ G Ar Pr (Sr S0)).
+  - exact (Done _ G (tasks_alike _ _) (fun _ => eq_refl) S0).
 Qed.
 
 Lemma incl_cons_mid {X} (x : X) l1 l2 : incl (l1 ++ x :: l2) (x :: l1 ++ l2).

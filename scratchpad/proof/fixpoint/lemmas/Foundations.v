@@ -198,6 +198,35 @@ Proof.
   now rewrite (marked_as_groups _ _ _ _ _ H).
 Qed.
 
+(* What [r] keeps of [s]: everything but the groups and the conflicts. *)
+Definition keeps_but_groups (s r : state) : Prop :=
+  tasks r = tasks s /\ awaiting r = awaiting s /\ choices r = choices s /\ aside r = aside s /\
+  verdicts r = verdicts s /\ faulted r = faulted s /\ mode_of r = mode_of s.
+
+(* An edit of a group changes the groups alone, by the groups. *)
+Lemma edit_group_reads_groups s1 s2 g f : groups s1 = groups s2 ->
+  groups (edit_group s1 g f) = groups (edit_group s2 g f) /\
+  conflicts (edit_group s1 g f) = conflicts s1 /\ keeps_but_groups s1 (edit_group s1 g f).
+Proof.
+  intros H. unfold edit_group, find_group, set_group, with_groups. rewrite H.
+  destruct (find _ (groups s2)); cbn; [|rewrite H]; repeat split.
+Qed.
+
+(* A conflict met edits one group, chosen by the groups and the mode. *)
+Lemma met_conflict_reads_groups s1 s2 g c on :
+  groups s1 = groups s2 -> mode_of s1 = mode_of s2 ->
+  groups (met_conflict s1 g c on) = groups (met_conflict s2 g c on) /\
+  conflicts (met_conflict s1 g c on) = conflicts s1 /\ keeps_but_groups s1 (met_conflict s1 g c on).
+Proof.
+  intros H Hm.
+  assert (A : attempt_of s1 g = attempt_of s2 g)
+    by (unfold attempt_of, is_round, kind_at, find_group; rewrite (chain_groups _ _ _ H), H; reflexivity).
+  assert (E : explained s1 g = explained s2 g) by (unfold explained, kind_at, find_group; rewrite A, Hm, H; reflexivity).
+  unfold met_conflict; rewrite A, E.
+  cbv zeta; rewrite (what_follows_groups _ _ g c on H).
+  destruct (explained s2 g); apply edit_group_reads_groups, H.
+Qed.
+
 (* ------------------------------------------------------------ the meeting *)
 
 (* What [r] keeps of [s]: everything but the groups, and the tasks, to
@@ -235,22 +264,36 @@ Proof.
   split; [reflexivity|]. exists []; split; [intros t []|]. split; repeat split; reflexivity.
 Qed.
 
-Lemma equation_task_alike s1 s2 g by_ a b : groups s1 = groups s2 ->
+Lemma alike_meeting_mode s1 s2 r1 r2 : alike_meeting s1 s2 r1 r2 -> mode_of r1 = mode_of s1 /\ mode_of r2 = mode_of s2.
+Proof. intros [_ [a [_ [A1 A2]]]]; split; [apply A1|apply A2]. Qed.
+
+(* A conflict met changes the groups alone, by the groups and the mode. *)
+Lemma met_conflict_alike s1 s2 g c on : groups s1 = groups s2 -> mode_of s1 = mode_of s2 ->
+  alike_meeting s1 s2 (met_conflict s1 g c on) (met_conflict s2 g c on).
+Proof.
+  intros H Hm.
+  destruct (met_conflict_reads_groups s1 s2 g c on H Hm) as (G & C1 & T1 & W1 & Ch1 & A1 & V1 & F1 & M1).
+  destruct (met_conflict_reads_groups s2 s1 g c on (eq_sym H) (eq_sym Hm)) as (_ & C2 & T2 & W2 & Ch2 & A2 & V2 & F2 & M2).
+  split; [exact G|]. exists []; split; [intros t []|]. split; repeat split; cbn; congruence.
+Qed.
+
+Lemma equation_task_alike s1 s2 g by_ a b : groups s1 = groups s2 -> mode_of s1 = mode_of s2 ->
   alike_meeting s1 s2 (equation_task L s1 g by_ a b) (equation_task L s2 g by_ a b).
 Proof.
-  intros H; unfold equation_task; destruct (oriented L a b) as [x y].
+  intros H Hm; unfold equation_task; destruct (oriented L a b) as [x y].
   rewrite (posted_here_groups _ _ _ _ H), (block_around_groups _ _ _ H).
   destruct (value_eqb x y || posted_here s2 g (Equated x y)); [now apply alike_meeting_refl|].
   eapply alike_meeting_trans; [apply edit_group_alike, H|].
-  pose proof (edit_group_alike s1 s2 g (fun h => with_posted h (Equated x y :: posted h)) H) as [Hg _].
+  pose proof (edit_group_alike s1 s2 g (fun h => with_posted h (Equated x y :: posted h)) H) as Hp.
+  destruct (unmatched L x y && _).
+  { unfold kept_sources; rewrite Hm. unfold posting. apply met_conflict_alike; [apply Hp|].
+    destruct (alike_meeting_mode _ _ _ _ Hp) as [M1 M2]. rewrite M1, M2; exact Hm. }
+  destruct Hp as [Hg _].
   split; [exact Hg|].
   exists [Task (equation L x y) [EquationOf x y (about by_) []] [] g (0 :: word_of_value y :: word_of_value x :: 3 :: g) (block_around s2 g) (Equating x y (about by_)) []].
   split; [intros t [<-|[]]; discriminate|].
   split; repeat split; reflexivity.
 Qed.
-
-Lemma alike_meeting_mode s1 s2 r1 r2 : alike_meeting s1 s2 r1 r2 -> mode_of r1 = mode_of s1 /\ mode_of r2 = mode_of s2.
-Proof. intros [_ [a [_ [A1 A2]]]]; split; [apply A1|apply A2]. Qed.
 
 Lemma fold_alike {A} (l : list A) (F1 F2 : state -> A -> state) s1 s2 a1 a2 :
   (forall x b1 b2, groups b1 = groups b2 -> mode_of b1 = mode_of b2 -> alike_meeting b1 b2 (F1 b1 x) (F2 b2 x)) ->
@@ -278,11 +321,12 @@ Proof.
     destruct (existsb _ _); [destruct (mode_of s2); [now apply alike_meeting_refl|now apply edit_group_alike]|].
     (* a meeting cut short: the equation, after the equality added *)
     unfold add_equation. eapply alike_meeting_trans; [apply edit_group_alike, H|].
-    apply equation_task_alike. exact (proj1 (edit_group_alike s1 s2 g _ H)).
-  - intros s1 s2 g by_ c1 c2 H _; cbn [meet].
+    apply equation_task_alike; [exact (proj1 (edit_group_alike s1 s2 g _ H))|].
+    destruct (alike_meeting_mode _ _ _ _ (edit_group_alike s1 s2 g (fun h => with_equations h (Equality a b (told_from (meeting L s2 g by0 a b)) false :: equations h)) H)); congruence.
+  - intros s1 s2 g by_ c1 c2 H Hm; cbn [meet].
     destruct (canonical L (values_in L c1)), (canonical L (values_in L c2));
       first [now apply equation_task_alike | now apply alike_meeting_refl].
-  - intros s1 s2 g by_ a b H _; cbn [meet_one]; now apply equation_task_alike.
+  - intros s1 s2 g by_ a b H Hm; cbn [meet_one]; now apply equation_task_alike.
   - intros s1 s2 g by0 kept br a b H Hm; cbn [equate].
     rewrite (meeting_groups _ _ _ _ _ _ H), (same_class_groups _ _ _ _ _ H), Hm.
     set (by_ := meeting L s2 g by0 a b).
@@ -331,7 +375,8 @@ Proof.
     destruct (canonical L (values_in L c1)) as [x|], (canonical L (values_in L c2)) as [y|];
       [pose proof (IHo s1 s2 g by_ x y H Hm) as Hs|pose proof (alike_meeting_refl _ _ H) as Hs ..];
       repeat match goal with |- context [match ?z with _ => _ end] => destruct z end;
-      try exact Hs; (eapply alike_meeting_trans; [exact Hs|]; apply equation_task_alike, Hs).
+      try exact Hs; (eapply alike_meeting_trans; [exact Hs|]; apply equation_task_alike; [apply Hs|];
+                     destruct (alike_meeting_mode _ _ _ _ Hs); congruence).
   - intros s1 s2 g by_ a b H Hm; cbn [meet_one].
     destruct (oriented L a b) as [x y].
     rewrite (posted_here_groups _ _ _ _ H).
@@ -350,35 +395,6 @@ Proof.
 Qed.
 
 (* ------------------------------------------------------------ the end of a step *)
-
-(* What [r] keeps of [s]: everything but the groups and the conflicts. *)
-Definition keeps_but_groups (s r : state) : Prop :=
-  tasks r = tasks s /\ awaiting r = awaiting s /\ choices r = choices s /\ aside r = aside s /\
-  verdicts r = verdicts s /\ faulted r = faulted s /\ mode_of r = mode_of s.
-
-(* An edit of a group changes the groups alone, by the groups. *)
-Lemma edit_group_reads_groups s1 s2 g f : groups s1 = groups s2 ->
-  groups (edit_group s1 g f) = groups (edit_group s2 g f) /\
-  conflicts (edit_group s1 g f) = conflicts s1 /\ keeps_but_groups s1 (edit_group s1 g f).
-Proof.
-  intros H. unfold edit_group, find_group, set_group, with_groups. rewrite H.
-  destruct (find _ (groups s2)); cbn; [|rewrite H]; repeat split.
-Qed.
-
-(* A conflict met edits one group, chosen by the groups and the mode. *)
-Lemma met_conflict_reads_groups s1 s2 g c on :
-  groups s1 = groups s2 -> mode_of s1 = mode_of s2 ->
-  groups (met_conflict s1 g c on) = groups (met_conflict s2 g c on) /\
-  conflicts (met_conflict s1 g c on) = conflicts s1 /\ keeps_but_groups s1 (met_conflict s1 g c on).
-Proof.
-  intros H Hm.
-  assert (A : attempt_of s1 g = attempt_of s2 g)
-    by (unfold attempt_of, is_round, kind_at, find_group; rewrite (chain_groups _ _ _ H), H; reflexivity).
-  assert (E : explained s1 g = explained s2 g) by (unfold explained, kind_at, find_group; rewrite A, Hm, H; reflexivity).
-  unfold met_conflict; rewrite A, E.
-  cbv zeta; rewrite (what_follows_groups _ _ g c on H).
-  destruct (explained s2 g); apply edit_group_reads_groups, H.
-Qed.
 
 (* The end of a step edits groups alone, each chosen by the groups and the
    mode. *)
@@ -517,7 +533,7 @@ Lemma with_failed_items h i : In i (group_items h) ->
   In i (group_items (with_failed h)) \/ (is_failed (with_failed h) = true /\ item_group i = Some (gid h)).
 Proof.
   unfold group_items; cbn [with_failed gid up kind_of_group opened_at facts equations made posted main ends frozen
-                          heads_read met_here kept_makers].
+                          met_here kept_makers].
   intros [H|H]; [left; now left|].
   repeat rewrite in_app_iff in H.
   destruct H as [H|[H|[H|[H|[H|H]]]]];
@@ -530,11 +546,11 @@ Lemma with_met_here_items h x i : In i (group_items h) ->
   (is_failed (with_met_here h (x :: met_here h)) = true /\ item_group i = Some (gid h)).
 Proof.
   intros H; left. unfold group_items in *; cbn [with_met_here gid up kind_of_group opened_at facts equations made posted
-                                               main ends frozen heads_read met_here kept_makers] in *.
+                                               main ends frozen met_here kept_makers] in *.
   destruct H as [H|H]; [now left|right].
   repeat rewrite in_app_iff in *.
-  destruct H as [H|[H|[H|[H|[H|[H|[H|[H|H]]]]]]]]; try tauto.
-  do 7 right; left; now right.
+  destruct H as [H|[H|[H|[H|[H|[H|[H|H]]]]]]]; try tauto.
+  do 6 right; left; now right.
 Qed.
 
 

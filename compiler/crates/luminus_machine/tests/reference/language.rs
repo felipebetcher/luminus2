@@ -103,11 +103,10 @@ impl Value {
         }
     }
 
-    /// The number it is to the equation: 20 and 21 are one, `next(v)` one
+    /// The number it is to the equation: an atom's, and `next(v)` one
     /// more than `v`.
     fn number(self, world: &World) -> Option<u32> {
         match (self.atom_number(), world.term(self)) {
-            (Some(21), _) => Some(20),
             (Some(n), _) => Some(n),
             (None, Some(Term::Next(inner))) => inner.number(world).map(|n| n + 1),
             _ => None,
@@ -978,24 +977,6 @@ fn unequal() -> Refusal {
     refusal(Value::atom(1))
 }
 
-/// The part `w` where one side is `23()` and the other `23(w)`.
-fn one_part_of_23(world: &World, a: Value, b: Value) -> Option<Value> {
-    match (
-        a.atom_number(),
-        world.term(a),
-        b.atom_number(),
-        world.term(b),
-    ) {
-        (Some(23), _, _, Some(Term::Node(23, parts)))
-        | (_, Some(Term::Node(23, parts)), Some(23), _)
-            if parts.len() == 1 =>
-        {
-            Some(parts[0])
-        }
-        _ => None,
-    }
-}
-
 #[waits]
 fn equate<'w>(
     world: &'w World,
@@ -1028,9 +1009,6 @@ fn equate<'w>(
         let read: Value = head(hole).await;
         let chosen = world.value(Term::Select(read));
         return equate(world, acting, pushed(world, chosen, o, rest)).await;
-    }
-    if let Some(w) = one_part_of_23(world, a, b) {
-        return equate(world, acting, pushed(world, w, Value::atom(5), rest)).await;
     }
     if let (Some(m), Some(n)) = (a.number(world), b.number(world)) {
         return if m == n {

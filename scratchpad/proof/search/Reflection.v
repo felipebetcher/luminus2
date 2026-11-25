@@ -241,7 +241,7 @@ Proof.
               exists g, item_group i = Some g /\ failed_at s g = true).
   { destruct (item_group i) as [g|]; split; [eauto|intros (h & E & H); congruence|discriminate|intros (h & E & _); discriminate]. }
   rewrite F. apply or_iff_compat_l. clear F.
-  destruct i as [g u k a|t|t|w|c|b r|g f v|g e|g x|g a|g o en|g x v|g x|g e|g x|e|c]; cbv beta iota zeta;
+  destruct i as [g u k a|t|t|w|c|b r|g f v|g e|g x|g a|g o en|g x v|g e|g x|e|c]; cbv beta iota zeta;
     try apply member_iff.
   - apply holds_task_b_iff.
   - split; easy.
@@ -430,17 +430,19 @@ Qed.
 Theorem one_head_each_b_iff s : laws L -> one_head_each_b L s = true <-> one_head_each L s.
 Proof.
   intros Laws. pose proof Laws as ((Hof & _) & _). unfold one_head_each_b, one_head_each. rewrite forallb_forall.
-  transitivity (forall g, In g (names_read s) -> forall x, length (heads_of L s g x) <= 1).
-  - apply Morphisms_Prop.all_iff_morphism; intros g. apply imp_iff_compat_l. rewrite forallb_forall. split.
-    + intros H x. destruct (in_dec hole_dec x (holes_of L (flat_map (fun e => [one e; other e]) (store_at s g)))) as [Hx|N].
+  transitivity (forall g, In g (names_read s) -> failed_at s g = false -> forall x, length (heads_of L s g x) <= 1).
+  - apply Morphisms_Prop.all_iff_morphism; intros g. apply imp_iff_compat_l. rewrite orb_true_iff, forallb_forall. split.
+    + intros [Fa|H] Fg x; [congruence|].
+      destruct (in_dec hole_dec x (holes_of L (flat_map (fun e => [one e; other e]) (store_at s g)))) as [Hx|N].
       * now apply Nat.leb_le, H.
       * assert (U : ~ In (of_hole L x) (flat_map (fun e => [one e; other e]) (store_at s g))).
         { intros Hv. apply N. unfold holes_of. apply in_flat_map. exists (of_hole L x). rewrite Hof. split; [exact Hv|now left]. }
         unfold heads_of, class_values, class_of. rewrite (class_in_unnamed _ _ (unnamed_of_values _ _ U)).
         cbn. rewrite Hof. cbn. auto.
-    + intros H x _. apply Nat.leb_le, H.
-  - symmetry. apply names_read_cover. intros g F N H x. destruct (unnamed_alike s g F N) as (_ & Es & _).
-    unfold heads_of, class_values, class_of. rewrite Es. apply H.
+    + intros H. destruct (failed_at s g) eqn:Fg; [now left|right]. intros x _. apply Nat.leb_le, H; reflexivity.
+  - symmetry. transitivity (forall g, failed_at s g = false -> forall x, length (heads_of L s g x) <= 1); [firstorder|].
+    apply names_read_cover. intros g F N H Fg x. destruct (unnamed_alike s g F N) as (Ef & Es & _).
+    unfold heads_of, class_values, class_of. rewrite Es. apply H. congruence.
 Qed.
 
 (* ------------------------------------------------------------ alike *)

@@ -60,8 +60,9 @@ A revision removes the entries it resolves.
    which fails it first never opens. A run that rests covers an item
    inside a group it failed, by the groups derivable (`covered_by_run`,
    `inside_derivably`).
-5. **A law or a premise too strong, or missing.** `equation_law`'s last
-   clause holds where no class holds two heads; `rises` takes the more
+5. **A law or a premise too strong, or missing.** The clauses of
+   `equation_law` that read a class hold where no class holds two heads
+   (`one_head_in`); `rises` takes the more
    information quiet, a clash being an upper bound missing
    (`clash_free`), and nothing on the less's chain of the task's group
    failed in the more (`chain_unfailed`); an equality its rule decided is
@@ -288,15 +289,12 @@ A revision removes the entries it resolves.
     no record, is not given to an equation's run, which waits there
     (`reads_open`). A freeze goes into the innermost group on the run's
     line, the one a rejection fails, so it goes with a rejected run.
-31. **A fault read a failed group**
-    (`heads/two_heads_beside_failed_attempt`). `TwoHeads` waits while an
-    equation of the class runs, and read every task for one, a task of a
-    failed group too, which runs no more and which `alike` does not
-    compare: two alike states, one with an equation left in a failed
-    attempt, faulted in one and not the other. An equation in a failed
-    group holds no fault back (`fault_now`), as a read in one reads
-    nothing. The search's pair check now asks of every two alike states
-    that they hold the same fault.
+31. **A fault read a failed group.** A task of a failed group runs no
+    more and `alike` does not compare it: two alike states, one with an
+    equation left in a failed attempt, could fault in one and not the
+    other. A fault reads nothing in a failed group (`fault_now`). The
+    search's pair check asks of every two alike states that they hold
+    the same fault.
 32. **The law read a hole as any member of its class**
     (`equations/head_waits_on_hole_clash`).
     `equation_law` said an equation ends alike for any members of its two
@@ -312,8 +310,8 @@ A revision removes the entries it resolves.
     (`equations/asks_tells_and_posts`, `equations/rejected_run_drops_writes`).
     A run that
     asks a question has the question's frames above its `EquationOf`.
-    `keeping` looked through them, but `alike`, the settling of
-    `TwoHeads`, the premise of `one_head_parts_one` and the search's key
+    `keeping` looked through them, but `alike`, the premise of
+    `one_head_parts_one` and the search's key
     read the top frame alone, so a run partway through a question was a
     plain task, which the same run further on did not hold. Every reader
     finds the run by `equation_run`, through the frames of the questions
@@ -332,9 +330,8 @@ A revision removes the entries it resolves.
     D9d, 9, 11, P4, 7b and 73 drawn programs). Running, a conflict fails
     its group, and a fault reads nothing in a failed group. Explaining,
     the conflict is kept on the class it met and the group goes on, so
-    `fault_now` read that class: one that two decisions or a clash of
-    Nat and Bool had met held two heads, and the explanation ended at
-    `TwoHeads` where every run is refused. A fault reads nothing that met
+    `fault_now` read that class, and the explanation ended at a fault
+    where every run is refused. A fault reads nothing that met
     a conflict (`conflicting_in`), as it reads nothing in a failed group;
     `frozen_stays` takes the same premise. The search explains every
     program, named and drawn, and checks that an explaining end faults
@@ -390,3 +387,18 @@ A revision removes the entries it resolves.
     block refused gives nothing: it ends as any group refused
     (`leave`). Root's layer holds values with no source
     (`root_holds_values_alone`).
+40. **Two heads the language took as one** (`heads/`). A tell that
+    joins two classes of two heads and runs the language's equation as a
+    task lets a class hold two heads where the equation accepts: a read
+    by head then follows the order, a fault that waits for the equation
+    refuses correct programs, and taking two values apart can invent an
+    equality (`lemma(?a)` against `lemma(b)` gives `?a = b`). The law
+    (`value_laws`): two heads, or one head at two numbers of parts, are
+    never one, their equation refusing at once and reading nothing; the
+    language's `shape` gives each value its canonical form under its
+    type's kind, so that this holds. The tell meets two heads as
+    `Unequal` there and then (`equation_task`), with the sources the
+    task's refusal would have had, but where two makers side by side
+    meet, whose task's refusal is `OneHoleTwoUnknowns`. A class at rest
+    holds one head (`rests_with_one_head`). The search's language takes
+    no two heads as one.

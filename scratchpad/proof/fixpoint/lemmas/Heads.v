@@ -305,9 +305,7 @@ Proof.
   destruct (keeping (stack t) (KeptRead x h n)).
   { apply some_inj in Hs; subst s'; eexists; split; [reflexivity|exact (beside_start s i t A _ HA TA)]. }
   all: apply some_inj in Hs; subst s'; unfold read_head; eexists; split; [reflexivity|].
-  all: assert (H1 : beside s (edit_group (replace s i [reading s t p from]) (group_of t) (fun k => with_heads_read k (x :: heads_read k)))
-                        (edit_group (replace A 0 [reading s t p from]) (group_of t) (fun k => with_heads_read k (x :: heads_read k))))
-    by (apply beside_edit; exact (beside_start s i t A _ HA TA)).
+  all: pose proof (beside_start s i t A [reading s t p from] HA TA) as H1.
   all: rewrite (same_class_groups (replace A 0 [reading s t p from]) s _ _ _ (eq_sym G)),
     (same_class_groups (replace s i [reading s t p from]) s _ _ _ eq_refl);
     destruct (same_class s (group_of t) (of_hole L x) (imitation L x h n)); [exact H1|].
@@ -602,13 +600,6 @@ Definition kept_apart (j : item) (r : state) : Prop := names_apart r /\ covered 
 Lemma edit_kept_apart j r a e : keeps_layers e -> kept_apart j r -> kept_apart j (edit_group r a e).
 Proof. intros E (D & C). split; [apply names_apart_edit; [apply E|exact D]|now apply covered_edit]. Qed.
 
-Lemma heads_read_keeps_layers x : keeps_layers (fun k => with_heads_read k (x :: heads_read k)).
-Proof.
-  intros h. repeat split; try reflexivity; try apply incl_refl; [intros F; exact F|].
-  intros i' Hi; left. unfold group_items in *; cbn in *. destruct Hi as [Hi|Hi]; [now left|right].
-  rewrite !in_app_iff in *. cbn in *. rewrite ?in_app_iff in *. tauto.
-Qed.
-
 Lemma made_in_keeps_layers x : keeps_layers (fun h => if existsb (hole_eqb x) (made h) then h else with_made h (x :: made h)).
 Proof.
   intros h. destruct (existsb _ _).
@@ -627,13 +618,11 @@ Proof.
   apply fold_invariant; [|exact H']. intros r'' p H''. now apply made_in_kept_apart.
 Qed.
 
-(* A read by head writes the read, the parts of its imitation, and the
-   imitation's tell: each keeps the names apart and what is covered. *)
+(* A read by head writes the parts of its imitation and the imitation's
+   tell: each keeps the names apart and what is covered. *)
 Lemma read_head_kept_apart j r g from x hd n : laws L -> kept_apart j r -> kept_apart j (read_head L r g from x hd n).
 Proof.
-  intros Hl C0. unfold read_head.
-  assert (C1 : kept_apart j (edit_group r g (fun k => with_heads_read k (x :: heads_read k))))
-    by (apply edit_kept_apart; [apply heads_read_keeps_layers|exact C0]).
+  intros Hl C1. unfold read_head.
   destruct (same_class r g (of_hole L x) (imitation L x hd n)); [exact C1|].
   pose proof (make_parts_kept_apart j _ g x hd n C1) as (D2 & C2).
   unfold tell. split; [now apply equated_names_apart|].
@@ -798,7 +787,7 @@ Proof.
   - apply same_path_eq in S. rewrite (names_apart_one s k hh D Hk Hhh S) in Hj.
     exists (with_entry f v hh). split; [apply in_map_iff; exists hh; split; [cbn; now rewrite same_path_refl|exact Hhh]|].
     unfold group_items in Hj |- *. cbn [with_entry with_facts gid up kind_of_group opened_at facts equations made posted main
-                                         ends frozen heads_read met_here kept_makers] in Hj |- *.
+                                         ends frozen met_here kept_makers] in Hj |- *.
     destruct Hj as [Hj|Hj]; [now left|right]. apply in_app_or in Hj as [Hj|Hj].
     + exfalso. apply in_map_iff in Hj as ([f' w] & <- & _). eapply Nf. reflexivity.
     + apply in_or_app. right. exact Hj.

@@ -1,0 +1,4 @@
+; an attempt tells ?z = 20 and ?z = 21, and ?y = Nat and ?y = Bool, each two heads its tell meets as unequal: the attempt fails, whichever met first, and the block answers 99
+;~ ANSWER 99
+(rule 10 _ (holes 801 (list) (z y) (attempt (checks (23) (list z y) (ret 0)) v (ret v) _ (ret 99))))
+(rule 23 (z y) (tell y Nat (tell z 20 (tell y Bool (tell z 21 (ret 0))))))

@@ -511,9 +511,13 @@ class's head, or the least value where it has no head:
 - two values of one head are taken apart by the tell itself, in the same
   step, part by part, down through every head, with no rule run and no
   task;
+- two heads that differ, or one head at two numbers of parts, are
+  unequal there and then: the language's equation of them refuses at
+  once, reading nothing (the law below), so the tell meets the conflict
+  it would meet, from the same sources;
 - only a pair the tell cannot take apart becomes the language's
-  equation, run as a task: two heads that differ, or a value of `Other`
-  or `Waits` shape, the two in the order by structure (section 4);
+  equation, run as a task: a value of `Other` or `Waits` shape, the two
+  in the order by structure (section 4);
 - a value that waits, in a class with no head, is equated with the
   class's least hole: the language's rule waits on what the value waits
   on, by threshold, and tells the hole the value's head once it has one.
@@ -589,15 +593,20 @@ the binding's hole (form C), so it waits, and is never a head beside the
 value it is defined as. What is left is a proof whose head does not say
 so at once: a variable whose type is a hole, a call, or a former of the
 block in work, and a value that names no scope (an imitation, a settled
-value). The engine checks what is left: a class
-that a rule reads by head and that holds two heads, whichever came first,
-ends the run at the fault of the rules (`Fault::TwoHeads`), naming both.
-A run that reaches the read and the second head reaches the fault in
-every order; where it reaches the read in some orders only, the fault
-comes in some, as a fact read whole moved after its freeze does today.
-No answer follows the order: the run ends. Before folding, 1,454 reads
-met a class of two heads, in 211 classes; how many of those 22 classes a
-rule reads by head was not counted apart.
+value). Before folding, 1,454 reads met a class of two heads, in 211
+classes.
+
+The law closes what is left (`Engine.v`, `value_laws`): two heads, or
+one head at two numbers of parts, are never one. Each type has a
+comparison kind, and `shape` gives each value its canonical form under
+it, so that the law holds of every value (`language/theory.md`). The
+language's equation of two heads then refuses at once, reading nothing,
+and the tell meets them as unequal in the step that joins them, as the
+equation's task would have met them: the attempt they are in fails, and
+a class at rest holds one head in every order (`rests_with_one_head`).
+Where two makers side by side meet at a hole, the task runs all the
+same, so that its refusal is the fault `OneHoleTwoUnknowns` at the end
+of a step.
 
 **A class with no head.** A class whose values are all `Other` has no
 imitation. `head` of it waits; at a barrier the class is settled at its
@@ -1181,9 +1190,11 @@ more (`absorbed`). A decision is added whatever the view holds.
 **`meet` and `meet_one`.** Two classes meet through their canonical
 members alone. Two values of one head over as many parts are taken apart
 in the same step, part by part, down through every head, with no task;
-the pair is posted (`Equated`) so it is met once in the group. Any other
-pair, two heads or a value of shape `Other` or `Waits`, is the language's
-equation, run as a task. A class left with a value that waits and no
+the pair is posted (`Equated`) so it is met once in the group. Two heads,
+or one head at two numbers of parts, are unequal at once: posted too, the
+conflict met as the equation's refusal would meet it, but where two
+makers side by side meet. Any other pair, a value of shape `Other` or
+`Waits`, is the language's equation, run as a task. A class left with a value that waits and no
 head meets its least hole by the equation, which waits on what the value
 waits on and tells the hole the value's head. So a class meets each value
 told it once, one taking apart or one equation for each value, never one
@@ -1207,8 +1218,8 @@ task (`RoundOf`), which notes how many writes the run had kept when it
 began and drops those since when it goes again. A write of a rule asked
 from the run is kept in the innermost equation's frame under those frames
 (`keeping`). Every reader finds the run the same way, through the frames
-of the questions it asks (`equation_run`): `alike`, the settling of
-`TwoHeads`, the premise of `one_head_parts_one`, and the search's key. So
+of the questions it asks (`equation_run`): `alike`, the premise of
+`one_head_parts_one`, and the search's key. So
 a run partway through a question is read as the run it is. A verb that
 would open a task or a group (`Require`, `Attempt`) waits for ever in it,
 and its group is refused as stuck; a barrier never answers it "not
@@ -1225,8 +1236,10 @@ The law the language promises of its equation (`equation_law`): an
 equivalence, read by the two classes it joins, for members that are
 values; an equation with a hole member is that hole told the other side,
 and reads nothing of the hole. It agrees with taking apart, only rises as
-the view grows where no class holds two heads, and an equation of two
-values of one class does not refuse. The checker's conversion keeps it:
+the view grows, and an equation of two values of one class does not
+refuse; what reads a class holds of the views where no class holds two
+heads, a view that holds one being in the middle of the tell that meets
+them. Of two heads it refuses at once, reading nothing (`value_laws`). The checker's conversion keeps it:
 where it requires, a hole at a head is given to `Unify` unread; where it
 tests, it reads the hole's head and waits. So an equation task is read by
 the two classes it joins, and one with a hole member by its hole.
@@ -1381,13 +1394,9 @@ several a state holds, the least by structure is named (`fault_now`). A
 fault reads nothing in a failed group, and nothing that met a conflict:
 running, a conflict fails its group; explaining, it is kept on the class
 or fact it met, the top of it, which a read waits on for ever and which
-takes in what is told of it after, so two heads or a moved value there
-are the conflict, not a fault.
+takes in what is told of it after, so a moved value there is the
+conflict, not a fault.
 - `FedBack`: a value frozen at a barrier moved;
-- `TwoHeads`: a class read by head holds two heads the language took as
-  one, where none of the class's equations still runs, which may yet
-  refuse (a head at another number of parts is another head); the two
-  least heads are named;
 - `OneHoleTwoUnknowns`: a conflict at a hole that two makers side by side
   each made and told;
 - `Unmeasured`: a value whose parts do not lie below it by the language's

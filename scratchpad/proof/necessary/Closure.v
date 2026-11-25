@@ -160,7 +160,7 @@ Proof. destruct n; now left. Qed.
 Lemma below_values_closed n a : depth L a < n ->
   forall w, In w (below_values L n a) -> forall p, In p (parts_of L w) -> In p (below_values L n a).
 Proof.
-  pose proof Hl as ((_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Hdepth) & _).
+  pose proof Hl as ((_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Hdepth) & _).
   revert a. induction n as [|n IH]; intros a Ha w Hw p Hp; [lia|].
   cbn in Hw |- *. destruct (shape_of L a) as [|h ps| |] eqn:Sa.
   - destruct Hw as [<-|[]]. unfold parts_of in Hp. now rewrite Sa in Hp.

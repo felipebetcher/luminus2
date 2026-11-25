@@ -10,7 +10,8 @@ Import ListNotations.
 (* A read that answers with the value told first, of a class, of a hole's
    heads, or of the conflicts met, is no function of what was told: two
    orders of the same tells read two answers. This is what goes with
-   `Leads`, with a second head in a class (`TwoHeads`), and with an error
+   `Leads`, with a second head in a class (which the tell meets as
+   unequal), and with an error
    taken as the first conflict a run meets. *)
 Definition order_free {A B} (r : list A -> B) : Prop := forall l l', Permutation l l' -> r l = r l'.
 Definition told_first_follows_the_order : Prop :=

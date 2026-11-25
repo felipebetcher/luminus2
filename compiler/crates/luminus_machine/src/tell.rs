@@ -6,10 +6,12 @@
 //! classes, in the group and in each group inside whose view holds more of
 //! either. Two classes meet through their canonical members alone
 //! (`meet`): two values of one head over as many parts are taken apart in
-//! the same tell, part by part (`meet_one`), and any other pair is the
-//! language's equation, posted as a task; a class left with a value that
-//! waits and no head meets its least hole so. So a class meets each value
-//! told it once, never one for each pair.
+//! the same tell, part by part (`meet_one`); two heads are unequal there
+//! and then, since the language's equation of two heads refuses reading
+//! nothing; any other pair is the language's equation, posted as a task.
+//! A class left with a value that waits and no head meets its least hole
+//! so. So a class meets each value told it once, never one for each pair,
+//! and a class at rest holds one head at most.
 //!
 //! The model's three functions are mutually recursive on a fuel no
 //! meeting reaches. Here they are one loop over a stack of what is left to
@@ -29,7 +31,7 @@
 use std::cmp::Ordering;
 
 use crate::classes::Summary;
-use crate::explanation::{Met, Sources, Subject};
+use crate::explanation::{Met, Source, Sources, Subject};
 use crate::language::{Language, Shape};
 use crate::store::{Decision, Equality, EquationTask, Facts, GroupIndex, Held, Kind, Store};
 
@@ -82,6 +84,20 @@ enum Step<L: Language> {
         one: L::Value,
         other: L::Value,
     },
+}
+
+/// Two values of two heads, or of one head at two numbers of parts.
+fn unmatched<L: Language>(language: &L, one: L::Value, other: L::Value) -> bool {
+    let (mut one_parts, mut other_parts) = (Vec::new(), Vec::new());
+    match (
+        language.shape(one, &mut one_parts),
+        language.shape(other, &mut other_parts),
+    ) {
+        (Shape::Head(one_head), Shape::Head(other_head)) => {
+            one_head != other_head || one_parts.len() != other_parts.len()
+        }
+        _ => false,
+    }
 }
 
 /// The two in the order by structure.
@@ -333,7 +349,11 @@ impl<L: Language> Store<L> {
     }
 
     /// The language's equation of the two posted in `group`, where its own
-    /// layer has not met them (`equation_task`).
+    /// layer has not met them (`equation_task`). Of two heads it refuses
+    /// at once, reading nothing, so its end is met here with the sources
+    /// the task's would have; but where two makers side by side meet, the
+    /// task runs, so that its refusal is the fault `OneHoleTwoUnknowns` at
+    /// the end of a step, not in the middle of a meeting.
     fn equation_task(
         &mut self,
         language: &L,
@@ -344,6 +364,15 @@ impl<L: Language> Store<L> {
     ) {
         let (one, other) = oriented(language, one, other);
         if one == other || !self.layer_mut(group).equated.insert((one, other)) {
+            return;
+        }
+        if teller.about.is_none() && unmatched(language, one, other) {
+            let from = self.kept(Source::Run(None), Sources::NONE);
+            let met = Met::Unequal {
+                hole: None,
+                refused: None,
+            };
+            self.met_conflict(group, met, from, Some(Subject::Value(one)));
             return;
         }
         self.work.equation_tasks += 1;
@@ -591,9 +620,8 @@ impl<L: Language> Store<L> {
     // ------------------------------------------------------------ heads
 
     /// A rule in `group` read `hole`'s head, `head` over as many parts as
-    /// `parts`, the part holes of its imitation (`read_head`): the read
-    /// kept, and the imitation told the hole where its class does not
-    /// hold it yet, its parts made in `group` and in every group that made
+    /// `parts`, the part holes of its imitation (`read_head`): the
+    /// imitation told the hole where its class does not hold it yet, its parts made in `group` and in every group that made
     /// `hole`, but not outside the innermost trial around `group`.
     pub(crate) fn read_head(
         &mut self,
@@ -604,7 +632,6 @@ impl<L: Language> Store<L> {
         head: L::Head,
         parts: &[L::Hole],
     ) {
-        self.layer_mut(group).heads_read.insert(hole);
         let part_values: Vec<L::Value> = parts
             .iter()
             .map(|part| language.hole_value(*part))

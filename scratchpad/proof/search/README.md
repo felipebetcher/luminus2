@@ -228,7 +228,9 @@ failed, on a class that met no conflict and whose values with a head
 have one head over one number of parts, and `reached_met`
 (`../necessary/Classes.v`): the same with equation tasks running, and
 every pair posted on a group's chain of one head over as many parts
-having its parts in one class. With `PAIRS` set, it checks `alike_steps_alike` as
+having its parts in one class; on every state at rest, running,
+`rests_with_one_head` (`../fixpoint/lemmas/Assembly.v`): no class of two
+heads outside a failed group. With `PAIRS` set, it checks `alike_steps_alike` as
 stated too: each two states one program reaches that `alike_b` takes as
 alike, each step of one against every state the other runs to, counted
 again per case of the assembly (`../necessary/AlikeAssembly.v`): the

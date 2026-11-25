@@ -83,7 +83,7 @@ Qed.
 Section Opened.
 Variable L : language.
 Variables (s x : state) (T : task) (Wt : waiter) (n g : list nat) (k : kind) (p : option place).
-Let G := Group n g k p [] [] [] [] None [] [] [] [] [].
+Let G := Group n g k p [] [] [] [] None [] [] [] [].
 Let o := opened x T G Wt.
 Hypotheses (Ws : wf L s) (Gx : groups x = groups s).
 Hypothesis Fresh : ~ In n (map gid (groups s)).
@@ -359,7 +359,7 @@ Qed.
 Section Two.
 Variable L : language.
 Variables (s1 x1 s2 x2 : state) (T : task) (Wt : waiter) (n g : list nat) (k : kind) (p : option place).
-Local Abbreviation G := (Group n g k p [] [] [] [] None [] [] [] [] []).
+Local Abbreviation G := (Group n g k p [] [] [] [] None [] [] [] []).
 Hypotheses (W1 : wf L s1) (W2 : wf L s2) (G1 : groups x1 = groups s1) (G2 : groups x2 = groups s2).
 Hypotheses (F1 : ~ In n (map gid (groups s1))) (F2 : ~ In n (map gid (groups s2))).
 Hypotheses (U1 : In g (map gid (groups s1))) (U2 : In g (map gid (groups s2))).
@@ -400,7 +400,7 @@ Proof.
   - cbn [groups opened filter gid].
     rewrite (failed_above_on L s1 x1 T Wt n g k p W1 G1 F1 U1 V1), (failed_above_on L s2 x2 T Wt n g k p W2 G2 F2 U2 V2). cbn [negb].
     rewrite (filter_ext' _ _ (groups x1) (fun h => f_equal negb (Fa1 (gid h)))), (filter_ext' _ _ (groups x2) (fun h => f_equal negb (Fa2 (gid h)))).
-    exists (Group n g k p [] [] [] [] None [] [] [] [] [] :: l). split; [apply perm_skip, P|constructor; [apply group_alike_self; reflexivity|exact Gl]].
+    exists (Group n g k p [] [] [] [] None [] [] [] [] :: l). split; [apply perm_skip, P|constructor; [apply group_alike_self; reflexivity|exact Gl]].
   - intros h [<-|Hh] Fh.
     + cbn [gid]. pose proof U1 as U1'. apply in_map_iff in U1' as (hg & Eg & Hg). rewrite <- G1 in Hg.
       assert (Fg : failed_at x1 (gid hg) = false) by (rewrite Eg, (failed_at_of_groups x1 s1 g G1); exact V1).
@@ -499,7 +499,7 @@ Lemma attempted_opened s i t body k :
   opened (replace s i []) (Task body [MainOf (advance (name t))] (asked t) (advance (name t)) (0 :: advance (name t)) (works_for t) (origin_of t) (depends t))
     (Group (advance (name t)) (group_of t)
        (if match kind_at s (frame_of s (group_of t)) with OfBlock _ => Nat.eqb (length (asked t)) 1 && match name t with 0 :: _ => true | _ => false end | _ => false end
-        then Try (works_for t) else Frame) (run_place L t) [] [] [] [] None [] [] [] [] [])
+        then Try (works_for t) else Frame) (run_place L t) [] [] [] [] None [] [] [] [])
     (advance (name t), k, Task (program t) (stack t) (asked t) (group_of t) (advance (advance (name t))) (works_for t) (origin_of t) (depends t)).
 Proof. reflexivity. Qed.
 

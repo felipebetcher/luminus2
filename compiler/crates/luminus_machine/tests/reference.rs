@@ -221,7 +221,6 @@ fn every_program_counts_as_the_model() {
 fn fault_name(fault: Fault) -> &'static str {
     match fault {
         Fault::FedBack(_) => "FedBack",
-        Fault::TwoHeads { .. } => "TwoHeads",
         Fault::OneHoleTwoUnknowns(_) => "OneHoleTwoUnknowns",
         Fault::Unmeasured(_) => "Unmeasured",
         Fault::Alike(..) => "Alike",

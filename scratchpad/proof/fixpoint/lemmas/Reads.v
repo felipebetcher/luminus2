@@ -77,7 +77,7 @@ Lemma covered_replace s i t ts j : laws L -> wf L s -> mode_of s = Running -> wf
   nth_error (tasks s) i = Some t -> In j (items_of s) -> j <> ITask t -> covered L (replace s i ts) j.
 Proof.
   intros Hl Hwf Hm Hcf Ht Hj Hne.
-  destruct j as [| u | | | | | | | | | | | | | | |];
+  destruct j as [| u | | | | | | | | | | | | | |];
     try (apply covered_with_tasks; [intros ? E; discriminate E|]; apply (covered_running L s); [exact Hl|exact Hwf|exact Hm|now apply Hcf|exact Hj]).
   right. apply holds_task_in.
   pose proof (items_replace s i t ts (ITask u) Ht Hj Hne) as Hu.
@@ -222,7 +222,6 @@ Definition pick_made g i := match i with IMade g' x => if same_path g g' then So
 Definition pick_posted g i := match i with IPosted g' a => if same_path g g' then Some a else None | _ => None end.
 Definition pick_main g i := match i with IMain g' o e => if same_path g g' then Some (o, e) else None | _ => None end.
 Definition pick_frozen g i := match i with IFrozen g' x v => if same_path g g' then Some (x, v) else None | _ => None end.
-Definition pick_head_read g i := match i with IHeadRead g' x => if same_path g g' then Some x else None | _ => None end.
 Definition pick_kept g i := match i with IKept g' x => if same_path g g' then Some x else None | _ => None end.
 Definition pick_mark g i := match i with IMark g' x => if same_path g g' then Some x else None | _ => None end.
 
@@ -231,7 +230,7 @@ Lemma group_from_picks I g up k a :
   Group g up k a (picks (pick_fact g) I) (picks (pick_equality g) I) (picks (pick_made g) I) (picks (pick_posted g) I)
         (option_map fst (hd_error (picks (pick_main g) I)))
         (match hd_error (picks (pick_main g) I) with Some (_, e) => e | None => [] end)
-        (picks (pick_frozen g) I) (picks (pick_head_read g) I) (picks (pick_kept g) I) (picks (pick_mark g) I).
+        (picks (pick_frozen g) I) (picks (pick_kept g) I) (picks (pick_mark g) I).
 Proof. reflexivity. Qed.
 
 Lemma flat_map_nil {A B} (l : list A) : flat_map (fun _ => @nil B) l = [].
@@ -250,8 +249,6 @@ Proof. one_group. Qed.
 Lemma pick_posted_group g h : picks (pick_posted g) (group_items h) = if same_path g (gid h) then posted h else [].
 Proof. one_group. Qed.
 Lemma pick_frozen_group g h : picks (pick_frozen g) (group_items h) = if same_path g (gid h) then frozen h else [].
-Proof. one_group. Qed.
-Lemma pick_head_read_group g h : picks (pick_head_read g) (group_items h) = if same_path g (gid h) then heads_read h else [].
 Proof. one_group. Qed.
 Lemma pick_kept_group g h : picks (pick_kept g) (group_items h) = if same_path g (gid h) then met_here h else [].
 Proof. one_group. Qed.
@@ -282,7 +279,7 @@ Qed.
 
 Ltac field := apply field_back; try assumption; first [intros ? ?; apply pick_fact_group | intros ? ?; apply pick_equality_group
   | intros ? ?; apply pick_made_group | intros ? ?; apply pick_posted_group | intros ? ?; apply pick_frozen_group
-  | intros ? ?; apply pick_head_read_group | intros ? ?; apply pick_kept_group | intros ? ?; apply pick_mark_group
+  | intros ? ?; apply pick_kept_group | intros ? ?; apply pick_mark_group
   | intros ? ?; apply pick_main_group | reflexivity | intros; reflexivity].
 
 (* Each group of a well-formed state is read back from its items. *)
@@ -292,15 +289,15 @@ Proof.
   intros Hwf Hh. pose proof (wf_names_apart L s Hwf) as Hn.
   rewrite group_from_picks.
   rewrite (field_back pick_fact facts), (field_back pick_equality equations), (field_back pick_made made),
-    (field_back pick_posted posted), (field_back pick_frozen frozen), (field_back pick_head_read heads_read),
+    (field_back pick_posted posted), (field_back pick_frozen frozen),
     (field_back pick_kept met_here), (field_back pick_mark kept_makers),
     (field_back pick_main (fun h => match main h with Some o => [(o, ends h)] | None => [] end));
     try assumption; try (intros; reflexivity);
     try (intros ? ?; first [apply pick_fact_group | apply pick_equality_group | apply pick_made_group | apply pick_posted_group
-      | apply pick_frozen_group | apply pick_head_read_group | apply pick_kept_group | apply pick_mark_group | apply pick_main_group]).
+      | apply pick_frozen_group | apply pick_kept_group | apply pick_mark_group | apply pick_main_group]).
   pose proof (wf_ends_after_main L s Hwf) as He. unfold ends_after_main in He.
   rewrite forallb_forall in He. specialize (He h Hh).
-  destruct h as [g u k a fs es ms ps [o|] e z r c m]; simpl in *; [reflexivity|].
+  destruct h as [g u k a fs es ms ps [o|] e z c m]; simpl in *; [reflexivity|].
   destruct e; [reflexivity|discriminate].
 Qed.
 
@@ -311,15 +308,15 @@ Proof. intros H; induction l; simpl; [reflexivity|]. rewrite H by (simpl; auto).
 Lemma picks_no_group {A} (p : item -> option A) h :
   (forall g f v, p (IFact g f v) = None) -> (forall g e, p (IEquality g e) = None) ->
   (forall g x, p (IMade g x) = None) -> (forall g a, p (IPosted g a) = None) -> (forall g o e, p (IMain g o e) = None) ->
-  (forall g x v, p (IFrozen g x v) = None) -> (forall g x, p (IHeadRead g x) = None) -> (forall g x, p (IKept g x) = None) ->
+  (forall g x v, p (IFrozen g x v) = None) -> (forall g x, p (IKept g x) = None) ->
   (forall g x, p (IMark g x) = None) ->
   picks p (group_items h) = match p (IGroup (gid h) (up h) (kind_of_group h) (opened_at h)) with Some a => [a] | None => [] end.
 Proof.
-  intros H0 H1 H2 H3 H4 H5 H6 H7 H8. unfold group_items; rewrite !picks_cons, !picks_app, !picks_map.
+  intros H0 H1 H2 H3 H4 H5 H7 H8. unfold group_items; rewrite !picks_cons, !picks_app, !picks_map.
   destruct (main h); simpl; rewrite ?H4;
   rewrite (flat_map_none _ (facts h)), (flat_map_none _ (equations h)), (flat_map_none _ (made h)), (flat_map_none _ (posted h)),
-    (flat_map_none _ (frozen h)), (flat_map_none _ (heads_read h)), (flat_map_none _ (met_here h)), (flat_map_none _ (kept_makers h))
-    by (intros; rewrite ?H0, ?H1, ?H2, ?H3, ?H5, ?H6, ?H7, ?H8; reflexivity); now rewrite ?app_nil_r.
+    (flat_map_none _ (frozen h)), (flat_map_none _ (met_here h)), (flat_map_none _ (kept_makers h))
+    by (intros; rewrite ?H0, ?H1, ?H2, ?H3, ?H5, ?H7, ?H8; reflexivity); now rewrite ?app_nil_r.
 Qed.
 
 (* A well-formed state is read back from its items, but its tasks, its
@@ -960,7 +957,7 @@ Lemma grows_of_views (P : prog -> Prop) :
 Proof.
   intros Hk Hends Hcf s i t s' Hl Hm Hwf Ht Hp Hs _ j Hj Hne.
   destruct (Hk s i t s' Hwf Ht Hp Hs) as (Hn & K & F & V). apply Hends; [exact Hl|exact Hn|].
-  destruct j as [| u | | | | | | | | | | | | | | |];
+  destruct j as [| u | | | | | | | | | | | | | |];
     try (apply (covered_kept L s s'); [exact F|exact V| |exact Hj|intros ? E; discriminate E|];
          [intros i' Hi' Hnt; apply K; [exact Hi'|intros E; eapply Hnt; exact E]
          |apply (covered_running L s); [exact Hl|exact Hwf|exact Hm|now apply Hcf|exact Hj]]).

@@ -34,7 +34,7 @@ Proof.
     apply filter_In. split; [|exact Hn]. exact (class_rises L Hl I J t Hcov Hun WI WJ _ _ Hv). }
   destruct Hv as (v & h' & ps & Hv & S).
   assert (E : exists e, class_head L SJ g x = Some e).
-  { pose proof (Hone g x) as O. unfold heads_of in O. unfold class_values, class_of in O.
+  { pose proof (Hone g x Hf) as O. unfold heads_of in O. unfold class_values, class_of in O.
     rewrite (store_at_groups (state_of J) SJ g eq_refl) in O. fold (class_of SJ g (of_hole L x)) in O.
     fold (class_values L SJ g x) in O. unfold class_head, the_head. rewrite heads_in_fold in O |- *.
     pose proof (fold_heads_some L _ [] v h' ps Hv S) as N.

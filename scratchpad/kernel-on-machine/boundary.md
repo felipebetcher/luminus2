@@ -37,7 +37,7 @@ is a change of this document and of `MIGRATION.md`.
 | `Machine::counts(&self) -> Counts`, `steps_taken` | what the run did, counted; no step reads it | the search's counts |
 | `Machine::every_order(&mut self, cap) -> Reached` | every order from the run's state, each step enabled taken from a copy, alike states one: the states, meetings, equations, part holes and barriers the model counts; the run left as it was | the search |
 | `Ending` | `Done`, `Stopped` (the limit), `Faulted` | |
-| `Fault` | `FedBack`, `TwoHeads`, `OneHoleTwoUnknowns`, `Unmeasured`, `Alike` | `fault` |
+| `Fault` | `FedBack`, `OneHoleTwoUnknowns`, `Unmeasured`, `Alike` | `fault` |
 | `Counts` | rules run, rounds, rounds again, answered at once, meetings, equation tasks, part holes made, barriers taken | `RUST.md`, what is counted |
 
 ## What the inside reads of a language

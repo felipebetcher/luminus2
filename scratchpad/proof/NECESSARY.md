@@ -25,7 +25,7 @@ statement found which kind of defect:
 | Kind of statement | Engine changes it found | Wording only |
 |---|---|---|
 | one step, against a change of its input: `rises_*`, `sound_*`, `grows_*`, `covered_refl` | the tell's limit read from the store (`rises_tell`); a round that could not read its own tells, one entry per fact, a decision by its side (`covered_refl`); a block's frame over another (`sound_ret`) | a falling layer, from a state no run reaches |
-| the search's check of every order, once it had the program or the invariant | two decisions of one hole; groups named alike (`well_formed` on every state); a block's store read by another (`blocks/head_not_taken_apart_beside_block`, `blocks/action_runs_in_each_block`); a fault named by what came first (`heads/two_heads_read`); a copy of sources taken where a thing is read (`sources/fact_from_two_places`) | |
+| the search's check of every order, once it had the program or the invariant | two decisions of one hole; groups named alike (`well_formed` on every state); a block's store read by another (`blocks/head_not_taken_apart_beside_block`, `blocks/action_runs_in_each_block`); a copy of sources taken where a thing is read (`sources/fact_from_two_places`) | |
 | assembly: `completeness`, `frontier`, `covered_transitive`, `run_covers`, `start_kept`, `left_by_its_step`, `ends_covered`, `wf_steps` | none | every finding |
 | what an end answers, of a step or a run's end: `refusal_reaches_its_work`, `refused_exactly_where_its_work_refused`, `root_holds_values_alone`, `root_moves_only_by_an_answer`, `roots_stand_in_its_work` | an action's refusal dropped; a block refused gave Root its facts; a block's error stood at another block's places (`fixpoint/FINDINGS.md`, causes 38 and 39) | |
 
@@ -248,8 +248,7 @@ state the search reaches, which is where its engine findings came from.
   every step treats as one: a step of one state is matched by a run of
   the other, running. The search merges states by `alike`, so its
   evidence rests on this statement too. A failure changes a step, as
-  `heads/two_heads_read` and `actions/frame_run_reads_hole_only_attempt_told`
-  did. Every list reversed, it holds on every state; on pairs of
+  `actions/frame_run_reads_hole_only_attempt_told` did. Every list reversed, it holds on every state; on pairs of
   reached states (`PAIRS=1`) it holds on every named program it was run
   on, the trials' among them. It takes both states reached, and is proved from its cases
   (`alike_steps_alike_holds`,
@@ -276,16 +275,17 @@ reversing does not reach.
   These assemble the set. The search checks 44,190 pairs of steps to meet
   again.
 - A group's own step: it can come undone beside another step
-  (`rounds/round_inside_round_reads_part`,
-  `makers/two_attempts_make_hole_two_values`,
+  (`makers/two_attempts_make_hole_two_values`,
   `makers/two_attempts_make_hole_two_lists`,
-  `makers/two_attempts_and_frame_make_hole`: 18 of 2,206), and every such
+  `makers/two_attempts_and_frame_make_hole`,
+  `trials/class_named_twice_in_frame`: 16 of 3,482), and every such
   program still ends alike. The
   run meets again later, which is the diamond's work, not a one-step
   rule.
 - `decision_reads_the_stable_state`, which follows from
   `alike_steps_alike`.
-- `two_heads_end_alike`; the programs of `heads/` end alike.
+- `rests_with_one_head`: a run of propagation at rest holds no class of
+  two heads outside a failed group.
 - `head_is_the_imitation` and `settled_through_the_imitation`, which
   follow from the definition of `read` and from `reads_see_the_closure`.
 - `every_order_ends`, an assumption.

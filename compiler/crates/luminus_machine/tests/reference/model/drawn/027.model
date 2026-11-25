@@ -4,6 +4,6 @@
 (error 0 (cycle (-)) (unequal (-)))
 (states 262)
 (meetings 5)
-(equations 3)
+(equations 0)
 (parts 2)
 (barriers 0)

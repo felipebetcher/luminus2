@@ -706,9 +706,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         let holes = self.reading.parts(hole, head, parts);
         let (reading, store) = self.split(at.block);
         store.read_head(reading, at.group, from, hole, head, &holes);
-        // a class read by head, which may hold another head already
-        let value = self.reading.hole_value(hole);
-        self.state.suspects.class(at, value);
     }
 
     /// An action posted in `at` by a run of `block` that read `depends`:
@@ -1038,8 +1035,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 let from = self.sources_of_task(&task);
                 let depends = task.depends;
                 self.drop_task(task);
-                // the class no longer settling, a fault may read it
-                self.state.suspects.class(at, one);
                 match (answer, about) {
                     (Ok(_), _) => {
                         let (reading, store) = self.split(at.block);

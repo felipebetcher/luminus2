@@ -107,14 +107,11 @@ Qed.
 (* Two alike states a run reaches hold the same fault, or none. Not proved:
    it rests on the search's check of pairs of reached states (`PAIRS=1 sh
    search/holes.sh`, the tally `alike states fault alike`). A proof needs
-   what `fault_now` reads to be what `alike` compares, and three of its
+   what `fault_now` reads to be what `alike` compares, and two of its
    reads are not:
    - `FedBack` reads what every group froze, a failed group and the groups
      inside it too, which `group_alike_top` does not compare, through
      `frozen_now` of their views, which `views_alike` does not compare;
-   - `TwoHeads` reads every task at a `HeadOf`, an equation's run partway
-     among them, which `holds_task_here` holds by the two classes it
-     joins and not by where its run stands;
    - `frozen_now` settles a value with a fuel of every equation every
      layer holds (`value_settled`), which alike states need not share; a
      proof needs the settled value the same at every fuel past the

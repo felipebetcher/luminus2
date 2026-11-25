@@ -37,9 +37,11 @@
    set; a class is their closure, and every read reads a class alone
    ("the holes", below). A tell that joins two classes meets their
    canonical members: two values of one head are taken apart in the same
-   step, down through every head; any other pair (two heads, or a value
-   of shape `Other` or `Waits`) is the language's equation, run as a task,
-   whose acceptance joins the two classes. A read of a hole's head answers
+   step, down through every head; two heads are unequal there and then,
+   since the language's equation of two heads refuses reading nothing
+   (`value_laws`); any other pair (a value of shape `Other` or `Waits`)
+   is the language's equation, run as a task, whose acceptance joins the
+   two classes. So a class at rest holds one head at most. A read of a hole's head answers
    the hole's own imitation at the class's head, H over the parts
    (x, H, i), made in every group that made x: a function of x and the
    head alone (`HeadOf`). A decided hole is read by its decision, its
@@ -59,10 +61,9 @@
    block reads nothing another block writes but the facts it waits for.
 
    Faults of the rules end the run, in no order a rule can catch: a
-   frozen fact moved (`FedBack`), a class read by head that holds two
-   heads the language took as one (`TwoHeads`), a conflict at a hole that
-   two makers side by side each made and told (`OneHoleTwoUnknowns`): a
-   description that leaves out what tells two unknowns apart; and a value
+   frozen fact moved (`FedBack`), a conflict at a hole that two makers
+   side by side each made and told (`OneHoleTwoUnknowns`): a description
+   that leaves out what tells two unknowns apart; and a value
    whose parts do not lie below it by the language's own measure
    (`Unmeasured`), where a walk down it cannot end. Of several faults
    a state holds, the least by structure is named.
@@ -144,7 +145,7 @@ Definition is_decided (x : hole) : bool := match x with Described _ (Decides _) 
 (* What the holes read of a value: a function of the value alone. *)
 Inductive shape :=
   | IsHole (x : hole)                     (* the value is this hole *)
-  | HeadOver (h : head) (parts : list value)  (* one with another of head h exactly where their parts are *)
+  | HeadOver (h : head) (parts : list value)  (* one with another of head h exactly where their parts are, never with another head *)
   | Other                                 (* compared only by the language's equation *)
   | Waits.                                (* its head waits on a hole; the language's equation tells it *)
 
@@ -219,6 +220,12 @@ Definition strict_total {A} (lt : A -> A -> bool) : Prop :=
   (forall a, lt a a = false) /\
   (forall a b c, lt a b = true -> lt b c = true -> lt a c = true) /\
   (forall a b, lt a b = false -> lt b a = false -> a = b).
+(* Two values of two heads, or of one head at two numbers of parts. *)
+Definition unmatched (L : language) (a b : value) : bool :=
+  match shape_of L a, shape_of L b with
+  | HeadOver h xs, HeadOver k ys => negb (head_eqb h k && Nat.eqb (length xs) (length ys))
+  | _, _ => false
+  end.
 Definition value_laws (L : language) : Prop :=
   (forall x, shape_of L (of_hole L x) = IsHole x) /\
   (forall h ps, shape_of L (rebuild L h ps) = HeadOver h ps) /\
@@ -235,6 +242,10 @@ Definition value_laws (L : language) : Prop :=
   (forall f z, whole L f = Some z -> (forall a, join L f z a = Some a) /\ forall a b, join L f a b <> None) /\
   (forall q a b, answer_join L q a b = answer_join L q b a) /\
   strict_total (value_before L) /\ strict_total (action_before L) /\
+  (* two heads, or one head at two numbers of parts, are never one: their
+     equation refuses at once, reading nothing, so the tell meets them as
+     unequal without running it *)
+  (forall a b, unmatched L a b = true -> exists d, equation L a b = Ret (Refused d)) /\
   (* a value's parts lie below it *)
   (forall v h ps, shape_of L v = HeadOver h ps -> forall p, In p ps -> depth L p < depth L v).
 
@@ -349,7 +360,6 @@ Record group := Group {
   main : option outcome;                    (* what its body came to *)
   ends : list nat;                          (* where its body ended *)
   frozen : list (target * value);           (* what it froze at a barrier *)
-  heads_read : list hole;                   (* the holes a rule read by head in it *)
   met_here : list (conflict * option subject);  (* in the explanation: the conflicts of a block's own work, with what each met *)
   kept_makers : list hole;                  (* holes a maker described that a group kept into this one made *)
 }.
@@ -363,7 +373,6 @@ Definition trial_of (e : set_aside) := match e with Aside x _ => x end.
 
 Inductive fault :=
   | FedBack (f : target) (frozen_in : list nat)
-  | TwoHeads (x : hole) (h k : head * nat)
   | OneHoleTwoUnknowns (x : hole)
   | Unmeasured (v : value).
 
@@ -426,10 +435,6 @@ Fixpoint insert_by {A} (lt : A -> A -> bool) (x : A) (l : list A) : list A :=
 Definition as_set {A} (lt : A -> A -> bool) (l : list A) : list A := fold_right (insert_by lt) [] l.
 (* The order of what the language names by a word and gives no order of
    its own: the word's, a function of what it names. *)
-Definition head_before (a b : head) := match a, b with Head x, Head y => Nat.ltb x y end.
-(* A head with its number of parts: by the head, then the number. *)
-Definition head_parts_before (a b : head * nat) :=
-  head_before (fst a) (fst b) || (negb (head_before (fst b) (fst a)) && Nat.ltb (snd a) (snd b)).
 Definition fact_before (a b : fact) := match a, b with Fact x, Fact y => Nat.ltb x y end.
 
 Section Engine.
@@ -630,6 +635,9 @@ Definition heads_in (vs : list value) : list (head * nat) :=
 Definition the_head (vs : list value) : option (head * nat) := match heads_in vs with [e] => Some e | _ => None end.
 Definition has_head (h : head) (v : value) : bool := match shape_of L v with HeadOver h' _ => head_eqb h h' | _ => false end.
 Definition heads_of (s : state) g (x : hole) := heads_in (class_values s g x).
+(* No class of [g]'s view holds two heads: so is every view at rest, the
+   tell meeting two heads as unequal (`equation_task`). *)
+Definition one_head_in (s : state) g : Prop := forall v, length (heads_in (values_in (class_of s g v))) <= 1.
 Definition class_head (s : state) g (x : hole) := the_head (class_values s g x).
 (* The canonical member of a class's values: the least of those with its
    head, where it has one, else the least. *)
@@ -759,16 +767,15 @@ Definition set_group (s : state) (h : group) :=
   with_groups s (map (fun x => if same_path (gid x) (gid h) then h else x) (groups s)).
 Definition edit_group (s : state) g (edit : group -> group) :=
   match find_group s g with Some h => set_group s (edit h) | None => s end.
-Definition with_made h m := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) m (posted h) (main h) (ends h) (frozen h) (heads_read h) (met_here h) (kept_makers h).
-Definition with_posted h p := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) p (main h) (ends h) (frozen h) (heads_read h) (met_here h) (kept_makers h).
-Definition with_facts h fs := Group (gid h) (up h) (kind_of_group h) (opened_at h) fs (equations h) (made h) (posted h) (main h) (ends h) (frozen h) (heads_read h) (met_here h) (kept_makers h).
-Definition with_equations h es := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) es (made h) (posted h) (main h) (ends h) (frozen h) (heads_read h) (met_here h) (kept_makers h).
-Definition with_main h r e := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (Some (Answered r)) e (frozen h) (heads_read h) (met_here h) (kept_makers h).
-Definition with_frozen h z := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) z (heads_read h) (met_here h) (kept_makers h).
-Definition with_heads_read h r := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) (frozen h) r (met_here h) (kept_makers h).
-Definition with_met_here h c := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) (frozen h) (heads_read h) c (kept_makers h).
-Definition with_failed h := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (Some Failed) (ends h) (frozen h) (heads_read h) (met_here h) (kept_makers h).
-Definition with_up h u := Group (gid h) u (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) (frozen h) (heads_read h) (met_here h) (kept_makers h).
+Definition with_made h m := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) m (posted h) (main h) (ends h) (frozen h) (met_here h) (kept_makers h).
+Definition with_posted h p := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) p (main h) (ends h) (frozen h) (met_here h) (kept_makers h).
+Definition with_facts h fs := Group (gid h) (up h) (kind_of_group h) (opened_at h) fs (equations h) (made h) (posted h) (main h) (ends h) (frozen h) (met_here h) (kept_makers h).
+Definition with_equations h es := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) es (made h) (posted h) (main h) (ends h) (frozen h) (met_here h) (kept_makers h).
+Definition with_main h r e := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (Some (Answered r)) e (frozen h) (met_here h) (kept_makers h).
+Definition with_frozen h z := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) z (met_here h) (kept_makers h).
+Definition with_met_here h c := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) (frozen h) c (kept_makers h).
+Definition with_failed h := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (Some Failed) (ends h) (frozen h) (met_here h) (kept_makers h).
+Definition with_up h u := Group (gid h) u (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) (frozen h) (met_here h) (kept_makers h).
 
 Definition made_in (s : state) g (x : hole) :=
   edit_group s g (fun h => if existsb (hole_eqb x) (made h) then h else with_made h (x :: made h)).
@@ -966,13 +973,20 @@ Record teller := Teller { told_from : list source; about : option hole }.
    it tells, the holes it makes and the heads it reads are kept in its
    frame (`kept_write`), and its answer, accepted, writes them at once
    with [a] = [b]. So a run partway has written nothing a run that has
-   not begun has not, and reads the store as `runs_to` reads it. The Rust keeps them the same way: in the run,
-   until it accepts. *)
+   not begun has not, and reads the store as `runs_to` reads it. The Rust
+   keeps them the same way: in the run, until it accepts.
+   Two heads: the equation refuses at once, reading nothing
+   (`value_laws`), so its end is met here, as the task would meet it, with
+   the same sources. But where two makers side by side meet, the task
+   runs, so that its refusal is the fault `OneHoleTwoUnknowns` at the end
+   of a step, not in the middle of a meeting. *)
 Definition equation_task (s : state) g (by_ : teller) (a b : value) : state :=
   let '(x, y) := oriented a b in
   if value_eqb x y || posted_here s g (Equated x y) then s
   else let s1 := posting s g (Equated x y) in
-       with_tasks s1 (Task (equation L x y) [EquationOf x y (about by_) []] [] g (0 :: word_of_value y :: word_of_value x :: 3 :: g) (block_around s g)
+       if unmatched L x y && match about by_ with Some _ => false | None => true end
+       then met_conflict s1 g (Conflict Unequal (kept_sources s [FromRun None])) (Some (OfValue x))
+       else with_tasks s1 (Task (equation L x y) [EquationOf x y (about by_) []] [] g (0 :: word_of_value y :: word_of_value x :: 3 :: g) (block_around s g)
                            (Equating x y (about by_)) [] :: tasks s1).
 
 (* Two values of one head over as many parts: the pairs of their parts. *)
@@ -1185,7 +1199,7 @@ Definition kept_marks (s : state) u g : state :=
   let marks := filter (fun x => is_opened x && negb (existsb (hole_eqb x) (kept_makers_of s u)))
                       (filter is_opened (made_of s g) ++ kept_makers_of s g) in
   edit_group s u (fun h => Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h)
-                                 (main h) (ends h) (frozen h) (heads_read h) (met_here h) (marks ++ kept_makers h)).
+                                 (main h) (ends h) (frozen h) (met_here h) (marks ++ kept_makers h)).
 
 (* What a group told of the holes made outside it, against the store
    around: entailed, or waiting on the holes it names that the store
@@ -1410,15 +1424,14 @@ Definition round_kept (h : group) : bool :=
   | _, _ => false
   end.
 
-(* What a read of [x]'s head at [h] with [n] parts writes in [g]: the read
-   kept, for `TwoHeads`, and [x]'s imitation met with its class, entailed,
-   and what joins [x]'s parts to the class. [x] itself is not told, so a
+(* What a read of [x]'s head at [h] with [n] parts writes in [g]: [x]'s
+   imitation met with its class, entailed, and what joins [x]'s parts to
+   the class. [x] itself is not told, so a
    decided hole is read as any. The imitation is the class's, not the
    reader's: it comes from what the class was told. *)
 Definition read_head (s : state) g (from : list source) (x : hole) (h : head) (n : nat) : state :=
-  let s1 := edit_group s g (fun k => with_heads_read k (x :: heads_read k)) in
   let i0 := imitation x h n in
-  if same_class s g (of_hole L x) i0 then s1 else tell (make_parts s1 g x h n) g from (of_hole L x) i0.
+  if same_class s g (of_hole L x) i0 then s else tell (make_parts s g x h n) g from (of_hole L x) i0.
 (* The frames of an equation's run with [w] kept in its frame: the
    innermost `EquationOf`, under the frames of the questions the run asks,
    so that a rule asked from the run keeps what it writes there too. None
@@ -1573,7 +1586,7 @@ Definition enter_rule (s : state) (i : nat) (t : task) (q : question) (k : resul
           let start := Task (rule L q) [MainOf at_] ((q, Some x) :: asked t) at_ (0 :: at_) (works_for t) (origin_of t) (depends t) in
           let s1 := replace s i [] in
           State (start :: tasks s1)
-                (Group at_ (group_of t) (Round q x start) (run_place t) [] [] [] [] None [] [] [] [] [] :: groups s1)
+                (Group at_ (group_of t) (Round q x start) (run_place t) [] [] [] [] None [] [] [] [] :: groups s1)
                 ((at_, k, Task (Ret (Ok x)) (stack t) (asked t) (group_of t) (advance (name t)) (works_for t) (origin_of t) (depends t))
                    :: awaiting s1)
                 (choices s1) (aside s1) (verdicts s1) (conflicts s1) (faulted s1) (mode_of s1)
@@ -1589,7 +1602,7 @@ Definition attempted (s : state) (i : nat) (t : task) (body : prog) (k : result 
   let try_ := match kind_at s (frame_of s g) with OfBlock _ => Nat.eqb (length (asked t)) 1 && first | _ => false end in
   let s1 := replace s i [] in
   State (Task body [MainOf n] (asked t) n (0 :: n) (works_for t) (origin_of t) (depends t) :: tasks s1)
-        (Group n g (if try_ then Try (works_for t) else Frame) (run_place t) [] [] [] [] None [] [] [] [] [] :: groups s1)
+        (Group n g (if try_ then Try (works_for t) else Frame) (run_place t) [] [] [] [] None [] [] [] [] :: groups s1)
         ((n, k, Task (program t) (stack t) (asked t) g (advance n) (works_for t) (origin_of t) (depends t)) :: awaiting s1)
         (choices s1) (aside s1) (verdicts s1) (conflicts s1) (faulted s1) (mode_of s1).
 
@@ -1783,7 +1796,10 @@ Definition as_equalities (l : list (value * value)) : list equality := map (fun 
 (* The law of the language's equation: an equivalence, read by the two
    classes it joins, that agrees with taking apart and only rises as the
    view grows. So an equation task is read by the two classes it joins:
-   which members a meeting handed it no read sees. *)
+   which members a meeting handed it no read sees. What reads a class
+   holds of the views where no class holds two heads (`one_head_in`): a
+   view that holds one is in the middle of a tell, which meets the two
+   heads as unequal in the same step. *)
 (* A value that is no hole. *)
 Definition is_value (v : value) : bool := match shape_of L v with IsHole _ => false | _ => true end.
 Definition equation_law : Prop :=
@@ -1794,12 +1810,12 @@ Definition equation_law : Prop :=
        least hole), and an equation with a hole member is that hole told
        the other side: it reads nothing of the hole, so whether the
        hole's class holds a value, an absence, is nowhere in it *)
-    (forall a' b' e, same_class s g a a' = true -> same_class s g b b' = true ->
+    (forall a' b' e, one_head_in s g -> same_class s g a a' = true -> same_class s g b b' = true ->
        forallb is_value [a; b; a'; b'] = true ->
        ends_at s g a b e <-> ends_at s g b' a' e) /\
     (* what an accepted equation tells joins what the two classes alone
        decide: the closure it leaves is the same, but the holes it made *)
-    (forall a' b' t1 m1 t2 m2, same_class s g a a' = true -> same_class s g b b' = true ->
+    (forall a' b' t1 m1 t2 m2, one_head_in s g -> same_class s g a a' = true -> same_class s g b b' = true ->
        equation_ends s g a b Accepts t1 m1 -> equation_ends s g a' b' Accepts t2 m2 ->
        forall v w, negb (existsb (fun x => value_eqb (of_hole L x) v || value_eqb (of_hole L x) w) (m1 ++ m2)) = true ->
          (In w (class_in (as_equalities ((a, b) :: t1) ++ store_at s g) v) <->
@@ -1809,15 +1825,14 @@ Definition equation_law : Prop :=
     (* agrees with taking apart *)
     (forall h ps qs, shape_of L a = HeadOver h ps -> shape_of L b = HeadOver h qs -> length ps = length qs ->
        (ends_at s g a b Accepts <-> forall p q, In (p, q) (combine ps qs) -> ends_at s g p q Accepts)) /\
-    (* rises: an end once reached goes_on as the view grows and keeps what
-       it froze, where no class of the view grown holds two heads (a read
-       of a head waits there) *)
+    (* rises: an end once reached goes on as the view grows and keeps what
+       it froze, where no class of the view grown holds two heads *)
     (forall s2 e, (forall v w, In w (class_of s g v) -> In w (class_of s2 g v)) ->
        (forall x v, frozen_on s g x = Some v -> frozen_on s2 g x = Some v) ->
-       (forall x, length (heads_of s2 g x) <= 1) ->
+       one_head_in s2 g ->
        e <> Waiting -> ends_at s g a b e -> ends_at s2 g a b e) /\
     (* an equation of two values of one class does not refuse *)
-    (same_class s g a b = true -> ~ ends_at s g a b Rejects).
+    (one_head_in s g -> same_class s g a b = true -> ~ ends_at s g a b Rejects).
 
 Definition step_task (s : state) (i : nat) (t : task) : option state :=
   let g := group_of t in
@@ -1956,7 +1971,7 @@ Definition again (s : state) g (q : question) (y : value) (start : task) :=
   let begun := Task (program start) (stack start) ((q, Some y) :: tl (asked start)) g (name start) (works_for start)
                     (origin_of start) (depends start) in
   let s1 := cleared s g in
-  State (begun :: tasks s1) (Group g (up_of s g) (Round q y begun) (run_place start) [] [] [] [] None [] [] [] [] [] :: groups s1)
+  State (begun :: tasks s1) (Group g (up_of s g) (Round q y begun) (run_place start) [] [] [] [] None [] [] [] [] :: groups s1)
         (awaiting s1) (choices s1) (aside s1) (verdicts s1) (conflicts s1) (faulted s1) (mode_of s1).
 
 (* ------------------------------------------------------------ trials *)
@@ -1974,7 +1989,7 @@ Definition opened_trial (s : state) g n (a : action) (body : task) (waiting : op
                      (filter (fun e => x (trial_of e) g) (aside s)) in
   let s1 := rehomed s g n in
   State (body :: tasks s1)
-        (Group n g (Trial a) (place_of_action L a) [] [] [] [] None [] [] [] [] [] :: groups s1)
+        (Group n g (Trial a) (place_of_action L a) [] [] [] [] None [] [] [] [] :: groups s1)
         (match waiting with Some w => w :: awaiting s1 | None => awaiting s1 end)
         (choices s1) (Aside n saved :: aside s1) (verdicts s1) (conflicts s1) (faulted s1) (mode_of s1).
 
@@ -2207,13 +2222,11 @@ Fixpoint refuted (fuel : nat) (s : state) : state :=
   end.
 Definition step_ends (s : state) := refuted (S (length (groups s))) s.
 
-(* A fault the state holds: a frozen read moved, or a class read by head
-   holding two heads; of several, the least by structure, and a class's
-   two least heads, so that which was told first is nowhere in it. A
-   fault reads nothing that met a conflict, as it reads nothing in a
-   failed group: running, the conflict fails the group; explaining, it is
-   kept on the class or fact it met, the top of it, which takes in what is
-   told of it after (`conflicting_in`). *)
+(* A fault the state holds: a frozen read moved; of several, the least
+   by structure. A fault reads nothing that met a conflict, as it reads
+   nothing in a failed group: running, the conflict fails the group;
+   explaining, it is kept on the class or fact it met, the top of it,
+   which takes in what is told of it after (`conflicting_in`). *)
 Definition fault_now (s : state) : option fault :=
   match least (fun a b => earlier (fst a) (fst b) || (same_path (fst a) (fst b) && target_before (snd a) (snd b)))
               (flat_map (fun h => flat_map (fun e => let '(x, v) := e in
@@ -2221,26 +2234,7 @@ Definition fault_now (s : state) : option fault :=
                                                      match frozen_now s (gid h) x with Some w => value_eqb w v | None => false end
                                                   then [] else [(gid h, x)]) (frozen h)) (groups s)) with
   | Some (y, x) => Some (FedBack x y)
-  | None =>
-      (* a read in a failed group, or of a class that met a conflict, reads
-         nothing that goes on *)
-      let readers := filter (fun e => negb (failed_at s (fst e)) && negb (conflicting_in s (fst e) (OnHole (snd e))))
-                       (flat_map (fun h => map (fun x => (gid h, x)) (heads_read h)) (groups s) ++
-                        flat_map (fun t => match program t with HeadOf x _ => [(group_of t, x)] | _ => [] end) (tasks s)) in
-      (* two heads the language took as one: none of the class's equations
-         still runs, which may yet refuse; one in a failed group runs no
-         more *)
-      let settling g x := let members := class_of s g (of_hole L x) in
-                          existsb (fun t => negb (failed_at s (group_of t)) &&
-                                            match equation_run (stack t) with
-                                            | Some (a, b) => existsb (value_eqb a) members || existsb (value_eqb b) members
-                                            | None => false end) (tasks s) in
-      match least (fun a b => value_before L (of_hole L (snd a)) (of_hole L (snd b))
-                              || (hole_eqb (snd a) (snd b) && earlier (fst a) (fst b)))
-                  (filter (fun e => Nat.ltb 1 (length (heads_of s (fst e) (snd e))) && negb (settling (fst e) (snd e))) readers) with
-      | Some (g, x) => match as_set head_parts_before (heads_of s g x) with h :: k :: _ => Some (TwoHeads x h k) | _ => None end
-      | None => None
-      end
+  | None => None
   end.
 
 (* ------------------------------------------------------------ well-formed *)
@@ -2428,8 +2422,8 @@ Definition steps (s : state) : list state :=
 Definition start (m : mode) (blocks : list block) (given : list (fact * value)) : state :=
   let bs := combine (seq 1 (length blocks)) blocks in
   State (map (fun e => Task (Ask (block_question L (snd e)) (fun r => Ret r)) [BlockOf (snd e)] [] [fst e] [0; fst e] (snd e) (Own (snd e)) []) bs)
-        (map (fun e => Group [fst e] [] (OfBlock (snd e)) None [] [] [] [] None [] [] [] [] []) bs ++
-         [Group [] [] Root None (map (fun e => (fst e, Told (snd e) [])) (first_each given)) [] [] [] None [] [] [] [] []])
+        (map (fun e => Group [fst e] [] (OfBlock (snd e)) None [] [] [] [] None [] [] [] []) bs ++
+         [Group [] [] Root None (map (fun e => (fst e, Told (snd e) [])) (first_each given)) [] [] [] None [] [] [] []])
         [] [] [] [] [] None m.
 
 (* Take the step [pick] says, of those there are: the search's and the

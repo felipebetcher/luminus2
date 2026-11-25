@@ -138,22 +138,17 @@ Local Ltac split_on H := match type of H with (match ?c with _ => _ end) = _ => 
 
 End Mode.
 
-(* ------------------------------------------------------------ two heads at rest *)
+(* ------------------------------------------------------------ one head at rest *)
 
-(* The case `propagation_ends_alike` leaves out, for layer 2: where a run
-   of propagation rests with two heads in a class, every run from the same
-   start rests with two heads in that class, and the runs on from there,
-   through the barrier that refuses what is stuck, end alike: both fault
-   or neither, and those that do not are observed alike. Stated, not
-   proved. *)
-Definition two_heads_end_alike (L : language) : Prop :=
-  forall s s1 s2 g x, laws L -> reached L s -> mode_of s = Running ->
-    propagates L s s1 -> (forall s', ~ propagation_step L s1 s') -> fault_free L s1 ->
-    propagates L s s2 -> (forall s', ~ propagation_step L s2 s') -> fault_free L s2 ->
-    1 < length (heads_of L s1 g x) ->
-    1 < length (heads_of L s2 g x) /\
-    forall e1 e2, runs L s1 e1 -> at_end L e1 -> runs L s2 e2 -> at_end L e2 ->
-      (faulted e1 = None <-> faulted e2 = None) /\ (faulted e1 = None -> observed_alike L e1 e2).
+(* What `propagation_ends_alike` assumes of its two ends: a run of
+   propagation that rests, running, holds no class of two heads outside a
+   failed group. The tell meets two heads as unequal in the step that
+   joins them (`equation_task`), failing the group, but where two makers
+   side by side meet, whose equation's task refuses at once and so is no
+   rest. Stated, not proved. *)
+Definition rests_with_one_head (L : language) : Prop :=
+  forall s, laws L -> reached L s -> mode_of s = Running ->
+    (forall s', ~ propagation_step L s s') -> fault_free L s -> one_head_each L s.
 
 (* ------------------------------------------------------------ the end *)
 

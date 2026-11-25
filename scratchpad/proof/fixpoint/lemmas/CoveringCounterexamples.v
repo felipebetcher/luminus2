@@ -18,7 +18,7 @@ Definition decided_x := Described (Block 0) (Decides 0).
 Definition opened (w : nat) := of_hole L (Described (Block 0) (Opened w)).
 Definition x_is (w : nat) := Equality (of_hole L decided_x) (opened w) [] true.
 Definition two_decisions_kept :=
-  State [] [Group [] [] Root None [] [x_is 2; x_is 1] [] [] None [] [] []
+  State [] [Group [] [] Root None [] [x_is 2; x_is 1] [] [] None [] []
                   [(Conflict Unequal [], Some (OfValue (of_hole L decided_x)))] []] [] [] [] [] [] None Explaining.
 
 Lemma shapes : forall y, shape_of L (of_hole L y) = IsHole y.

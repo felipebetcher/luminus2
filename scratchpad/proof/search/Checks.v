@@ -245,7 +245,8 @@ Definition quiet_b (s : state) : bool := unmarked_b s && clash_free_b s.
 (* `one_head_each`: a hole no equality names is its own class, one
    value. *)
 Definition one_head_each_b (s : state) : bool :=
-  forallb (fun g => forallb (fun x => Nat.leb (length (heads_of L s g x)) 1)
+  forallb (fun g => failed_at s g ||
+                    forallb (fun x => Nat.leb (length (heads_of L s g x)) 1)
                             (holes_of L (flat_map (fun e => [one e; other e]) (store_at s g))))
           (names_read s).
 
@@ -267,7 +268,7 @@ Definition group_alike_b (h k : group) : bool :=
   forallb (fun f => option_same told_alike_b (assoc fact_eqb (facts h) f) (assoc fact_eqb (facts k) f))
           (map fst (facts h ++ facts k)) &&
   same_list (kept_makers h) (kept_makers k) && same (main h) (main k) && same_path (ends h) (ends k) &&
-  same_list (frozen h) (frozen k) && same_list (heads_read h) (heads_read k) &&
+  same_list (frozen h) (frozen k) &&
   same_list (filter (fun a => match a with Performed _ => true | Equated _ _ => false end) (posted h))
             (filter (fun a => match a with Performed _ => true | Equated _ _ => false end) (posted k)).
 Definition group_alike_top_b (h k : group) : bool :=

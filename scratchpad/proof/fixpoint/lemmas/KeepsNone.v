@@ -116,8 +116,17 @@ Qed.
 
 (* ------------------------------------------------------------ the tell *)
 
+Lemma calm_explained s g : calm s -> explained s g = false.
+Proof. intros (M & _). unfold explained. now rewrite M. Qed.
+
+Lemma calm_met_conflict s g c on : calm s -> calm (met_conflict s g c on).
+Proof. intros C. unfold met_conflict. rewrite (calm_explained s g C). now apply calm_edit. Qed.
+
 Lemma calm_equation_task s g by_ a b : calm s -> calm (equation_task L s g by_ a b).
-Proof. intros C. unfold equation_task. destruct (oriented L a b). destruct (_ || _); [exact C|]. now apply calm_posting. Qed.
+Proof.
+  intros C. unfold equation_task. destruct (oriented L a b). destruct (_ || _); [exact C|].
+  destruct (_ && _); [apply calm_met_conflict|]; now apply calm_posting.
+Qed.
 
 Lemma calm_meeting n :
   (forall s g by0 kept br a b, calm s -> calm (equate L n s g by0 kept br a b)) /\
@@ -157,12 +166,6 @@ Lemma calm_tell s g from a b : calm s -> calm (tell L s g from a b).
 Proof. apply calm_equated. Qed.
 
 (* ------------------------------------------------------------ conflicts *)
-
-Lemma calm_explained s g : calm s -> explained s g = false.
-Proof. intros (M & _). unfold explained. now rewrite M. Qed.
-
-Lemma calm_met_conflict s g c on : calm s -> calm (met_conflict s g c on).
-Proof. intros C. unfold met_conflict. rewrite (calm_explained s g C). now apply calm_edit. Qed.
 
 Lemma calm_two_decisions s g x : calm s -> calm (two_decisions L s g x).
 Proof. intros C. unfold two_decisions. now apply calm_met_conflict. Qed.
@@ -352,8 +355,8 @@ Proof. intros C. unfold make_parts. cbv zeta. apply calm_fold; [|exact C]. intro
 
 Lemma calm_read_head s g from x h n : calm s -> calm (read_head L s g from x h n).
 Proof.
-  intros C. unfold read_head. cbv zeta. pose proof (calm_edit s g (fun k => with_heads_read k (x :: heads_read k)) C (fun h M => M)) as C1.
-  destruct (same_class _ _ _ _); [exact C1|]. now apply calm_tell, calm_make_parts.
+  intros C. unfold read_head. cbv zeta.
+  destruct (same_class _ _ _ _); [exact C|]. now apply calm_tell, calm_make_parts.
 Qed.
 
 Lemma calm_made_by s i t x p : calm s -> calm (made_by s i t x p).

@@ -60,12 +60,6 @@ pub enum Fault {
     /// A value frozen at a barrier moved: a fact read whole, or a hole by
     /// its description.
     FedBack(Frozen),
-    /// A class read by head holds two heads the language took as one: the
-    /// hole, and the two least heads, each with its number of parts.
-    TwoHeads {
-        hole: Erased,
-        heads: [(Erased, u32); 2],
-    },
     /// A conflict at a hole that two makers side by side each made and
     /// told.
     OneHoleTwoUnknowns(Erased),

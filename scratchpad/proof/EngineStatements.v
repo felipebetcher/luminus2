@@ -54,7 +54,7 @@ Definition group_alike (h k : group) : Prop :=
   gid h = gid k /\ up h = up k /\ kind_of_group h = kind_of_group k /\ opened_at h = opened_at k /\
   (forall f, option_rel told_alike (assoc fact_eqb (facts h) f) (assoc fact_eqb (facts k) f)) /\
   same_set (kept_makers h) (kept_makers k) /\ main h = main k /\ ends h = ends k /\
-  same_set (frozen h) (frozen k) /\ same_set (heads_read h) (heads_read k) /\
+  same_set (frozen h) (frozen k) /\
   (* the actions it posted, each of which it runs; which equations it met,
      no read sees *)
   same_set (filter (fun a => match a with Performed _ => true | Equated _ _ => false end) (posted h))
@@ -227,8 +227,8 @@ Definition grows (s s2 : state) : Prop :=
 
 (* Every read a rule can make by threshold answers what stays true as the
    store grows: the same program to go on with; but a read of a head
-   where the class has come to hold a second head, which the language
-   took as one with the first (`TwoHeads`). *)
+   where the class has come to hold a second head, which the tell that
+   joined them meets as unequal (`equation_task`). *)
 Definition reads_are_thresholds : Prop :=
   forall s s2 t p from, laws L -> grows s s2 -> read L s t = Some (p, from) ->
     (exists from2, read L s2 t = Some (p, from2)) \/
@@ -262,9 +262,12 @@ Definition alike_steps_alike : Prop :=
   forall s1 s2 s1', laws L -> reached s1 -> reached s2 -> mode_of s1 = Running -> alike s1 s2 -> step s1 s1' ->
     exists s2', runs s2 s2' /\ alike s1' s2'.
 
-(* No class a view of [s] holds has two heads. A state at rest can hold two
-   where an equation of the class still waits, which `TwoHeads` waits for. *)
-Definition one_head_each (s : state) : Prop := forall g x, length (heads_of L s g x) <= 1.
+(* No class a view of [s] holds has two heads, but in a failed group. A
+   state a step reaches holds two only where the tell that joined them
+   met them as unequal: in a failed group, in a class that met the
+   conflict explaining, or at a hole two makers side by side met, whose
+   equation still runs. *)
+Definition one_head_each (s : state) : Prop := forall g x, failed_at s g = false -> length (heads_of L s g x) <= 1.
 
 (* Propagation reaches one state in every order. *)
 Definition propagation_ends_alike : Prop :=
@@ -435,7 +438,7 @@ Definition task_without_sources (t : task) : task :=
 Definition group_without_sources (h : group) : group :=
   Group (gid h) (up h) (kind_of_group h) (opened_at h) (map (fun e => (fst e, Told (holds (snd e)) [])) (facts h))
         (map (fun e => Equality (one e) (other e) [] (by_rule e)) (equations h)) (made h) (posted h) (main h) (ends h)
-        (frozen h) (heads_read h) (met_here h) (kept_makers h).
+        (frozen h) (met_here h) (kept_makers h).
 Definition waiter_without_sources (e : waiter) : waiter := let '(a, k, t) := e in (a, k, task_without_sources t).
 Fixpoint saved_without_sources (x : saved) : saved :=
   match x with

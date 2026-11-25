@@ -1,5 +1,5 @@
-; `heads/two_heads_read` beside an equation through a hole it makes: the fault TwoHeads taken from states alike
-;~ FAULT
+; `heads/two_heads_unequal` beside an equation through a hole it makes: refused, from states alike
+;~ REFUSED
 (rule 10 _ (giving (a) (29 20 21) (head a h (ret h))))
 (rule 20 (a) (tell a 20 (ret 0)))
 (rule 21 (a) (tell a 21 (ret 0)))

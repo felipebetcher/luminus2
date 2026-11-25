@@ -56,13 +56,8 @@ Lemma read_head_alike s1 s2 g from x h n : groups s1 = groups s2 -> mode_of s1 =
   alike_meeting s1 s2 (read_head L s1 g from x h n) (read_head L s2 g from x h n).
 Proof.
   intros G M. unfold read_head. rewrite (same_class_groups _ _ _ _ _ G).
-  pose proof (edit_group_alike s1 s2 g (fun k => with_heads_read k (x :: heads_read k)) G) as E.
-  destruct (same_class s2 g (of_hole L x) (imitation L x h n)); [exact E|].
-  eapply alike_meeting_trans; [exact E|].
-  destruct (alike_meeting_mode _ _ _ _ E) as [M1 M2].
-  assert (ME : mode_of (edit_group s1 g (fun k => with_heads_read k (x :: heads_read k)))
-             = mode_of (edit_group s2 g (fun k => with_heads_read k (x :: heads_read k)))) by congruence.
-  pose proof (make_parts_alike _ _ g x h n (proj1 E) ME) as P.
+  destruct (same_class s2 g (of_hole L x) (imitation L x h n)); [now apply alike_meeting_refl|].
+  pose proof (make_parts_alike _ _ g x h n G M) as P.
   eapply alike_meeting_trans; [exact P|].
   destruct (alike_meeting_mode _ _ _ _ P) as [P1 P2].
   unfold tell. apply equated_alike; [exact (proj1 P)|congruence].
@@ -87,10 +82,8 @@ Proof.
   - now apply beside_equated.
   - unfold made_in. now apply beside_edit.
   - unfold read_head. cbv zeta. rewrite (same_class_groups x y _ _ _ G).
-    assert (H1 : beside s (edit_group x g (fun k => with_heads_read k (u :: heads_read k)))
-                          (edit_group y g (fun k => with_heads_read k (u :: heads_read k)))) by now apply beside_edit.
-    destruct (same_class y g (of_hole L u) (imitation L u h n)); [exact H1|].
-    unfold tell. apply beside_equated, make_parts_beside, H1.
+    destruct (same_class y g (of_hole L u) (imitation L u h n)); [exact H|].
+    unfold tell. apply beside_equated, make_parts_beside, H.
   - pose proof (fact_told_beside L s x y g from (block_eqb (owner L f) b) f v H) as T.
     destruct (fact_told L x g from _ f v), (fact_told L y g from _ f v); try contradiction; [exact T|exact H].
   - now apply post_in_beside.
@@ -230,10 +223,8 @@ Qed.
 Lemma kept_rises_read_head r g from x h n : names_apart r -> mode_of r = Running -> kept_rises r (read_head L r g from x h n).
 Proof.
   intros D M. unfold read_head. cbv zeta.
-  pose proof (kept_rises_edit r g (fun k => with_heads_read k (x :: heads_read k)) D M (heads_read_keeps_layers x)) as K1.
-  destruct (same_class _ _ _ _); [exact K1|].
-  eapply kept_rises_trans; [exact K1|]. destruct K1 as (D1 & M1 & _).
-  pose proof (kept_rises_make_parts _ g x h n D1 M1) as K2. eapply kept_rises_trans; [exact K2|].
+  destruct (same_class _ _ _ _); [exact (kept_rises_refl r D M)|].
+  pose proof (kept_rises_make_parts _ g x h n D M) as K2. eapply kept_rises_trans; [exact K2|].
   destruct K2 as (D2 & M2 & _). unfold tell. apply kept_rises_equated; [exact D2|exact M2|intros E; discriminate E].
 Qed.
 
@@ -353,13 +344,13 @@ Proof.
       destruct (grown_covers _ _ j D0 (with_main_grown _ (replace s i []) g h r (name t) D0 F Mh) (Rep _)) as [Dr Cr].
       exact (End _ Dr Cr E').
     - destruct (agrees L q a r); [exact (End (replace s i _) D (Rep _) E')|].
-      destruct (grown_covers _ _ j D0 (met_conflict_grown _ _ (group_of t) (Conflict (Unmet q a) (passed_on s (group_of t) (sources_of L s t) r)) None M0 D0) (Rep _))
+      destruct (grown_covers _ _ j D0 (met_conflict_grown _ _ (group_of t) (Conflict (Unmet q a) (passed_on s (group_of t) (sources_of L s t) r)) None D0) (Rep _))
         as [Dr Cr].
       exact (End _ Dr Cr E').
     - assert (Refused_ : (forall v, r <> Ok v) -> covered L (step_ends L s') j).
       { intros Nr. destruct r as [v|d|]; [now destruct (Nr v)| |];
           (destruct about as [x|]; [subst s'; now rewrite faulted_ends in Hf|]);
-          (destruct (grown_covers _ _ j D0 (met_conflict_grown _ _ (group_of t) (Conflict Unequal (sources_of L s t)) (Some (OfValue a)) M0 D0) (Rep _))
+          (destruct (grown_covers _ _ j D0 (met_conflict_grown _ _ (group_of t) (Conflict Unequal (sources_of L s t)) (Some (OfValue a)) D0) (Rep _))
              as [Dr Cr]; exact (End _ Dr Cr E')). }
       destruct r as [v|d|]; [|apply Refused_; intros v E; discriminate E..].
       (* the tell, then each kept write *)
@@ -388,7 +379,7 @@ Proof.
         exists w. split; [exact Hw|]. exact (le_trans L Hl _ _ _ _ Le J).
     - destruct r as [v|d|]; [exact (End (replace s i _) D (Rep _) E')|..];
         (match type of E' with _ = met_conflict _ ?g ?c ?o =>
-           destruct (grown_covers _ _ j D0 (met_conflict_grown _ _ g c o M0 D0) (Rep _)) as [Dr Cr]; exact (End _ Dr Cr E') end).
+           destruct (grown_covers _ _ j D0 (met_conflict_grown _ _ g c o D0) (Rep _)) as [Dr Cr]; exact (End _ Dr Cr E') end).
     - exfalso. exact (NB b rest eq_refl). }
   destruct (stack t) as [|fr rest] eqn:St; [apply Back; [intros b rest E; discriminate E|exact Hs]|].
   destruct fr; try (apply Back; [intros b' rest' E; injection E as E; discriminate E|exact Hs]).

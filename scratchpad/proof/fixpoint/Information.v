@@ -55,7 +55,6 @@ Inductive item :=
   | IPosted (g : list nat) (a : act)
   | IMain (g : list nat) (o : outcome) (ends : list nat)
   | IFrozen (g : list nat) (x : target) (v : value)
-  | IHeadRead (g : list nat) (x : hole)
   | IKept (g : list nat) (e : conflict * option subject)
   | IMark (g : list nat) (x : hole)
   | IAside (e : set_aside)
@@ -69,7 +68,6 @@ Definition group_items (h : group) : list item :=
   map (IPosted (gid h)) (posted h) ++
   (match main h with Some o => [IMain (gid h) o (ends h)] | None => [] end) ++
   map (fun e => IFrozen (gid h) (fst e) (snd e)) (frozen h) ++
-  map (IHeadRead (gid h)) (heads_read h) ++
   map (IKept (gid h)) (met_here h) ++
   map (IMark (gid h)) (kept_makers h).
 
@@ -89,7 +87,6 @@ Definition group_from (I : list item) (g up : list nat) (k : kind) (at_ : option
         (option_map fst (hd_error main_end))
         (match hd_error main_end with Some (_, e) => e | None => [] end)
         (mine (fun i => match i with IFrozen g' x v => if same_path g g' then Some (x, v) else None | _ => None end))
-        (mine (fun i => match i with IHeadRead g' x => if same_path g g' then Some x else None | _ => None end))
         (mine (fun i => match i with IKept g' e => if same_path g g' then Some e else None | _ => None end))
         (mine (fun i => match i with IMark g' x => if same_path g g' then Some x else None | _ => None end)).
 
@@ -159,7 +156,7 @@ Definition quiet (s : state) : Prop := (forall g x, conflicting_in L s g x = fal
 Definition item_group (i : item) : option (list nat) :=
   match i with
   | IGroup g _ _ _ | IFact g _ _ | IEquality g _ | IMade g _ | IPosted g _ | IMain g _ _
-  | IFrozen g _ _ | IHeadRead g _ | IKept g _ | IMark g _ => Some g
+  | IFrozen g _ _ | IKept g _ | IMark g _ => Some g
   | ITask t | IStepped t => Some (group_of t)
   | IWaiter w => Some (group_of (snd w))
   | IChoice c => Some (fst c)

@@ -158,12 +158,10 @@ pub(crate) struct State<L: Language> {
     pub(crate) suspects: Suspects,
 }
 
-/// What a step changed that a fault may read: the classes it merged, or
-/// whose equation's run it ended, each by the group whose view changed
-/// and a value of the class; and the blocks whose store changed.
+/// What a step changed that a fault may read: the blocks whose store
+/// changed.
 #[derive(Clone, Default)]
 pub(crate) struct Suspects {
-    pub(crate) classes: Vec<(At, ValueId)>,
     pub(crate) blocks: Vec<u32>,
 }
 
@@ -173,12 +171,6 @@ impl Suspects {
         if !self.blocks.contains(&block) {
             self.blocks.push(block);
         }
-    }
-
-    /// The class of `value` in `at`'s view changed.
-    pub(crate) fn class(&mut self, at: At, value: ValueId) {
-        self.block(at.block);
-        self.classes.push((at, value));
     }
 }
 
@@ -543,13 +535,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             let block = u32::try_from(block).expect("fewer than 2^32 blocks");
             for change in changes {
                 let key = match change {
-                    Change::Failed(group) => {
-                        self.settled_no_more(At { block, group });
-                        continue;
-                    }
                     Change::Class(group, root) => {
                         self.merged.push((At { block, group }, root));
-                        self.state.suspects.class(At { block, group }, root);
+                        self.state.suspects.block(block);
                         Key::Class(block, root)
                     }
                     Change::Made(hole) | Change::Decided(hole) => Key::Hole(block, hole),
@@ -571,24 +559,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     equation.other,
                     equation.about,
                 );
-            }
-        }
-    }
-
-    /// The equations' runs in `at` and inside it run no more: what they
-    /// settled, a fault may read, in the view of the block's group and
-    /// each group inside it (`settling`).
-    pub(crate) fn settled_no_more(&mut self, at: At) {
-        let block = At {
-            block: at.block,
-            group: self.store(at.block).block(),
-        };
-        for id in self.task_ids() {
-            let task = self.task(id);
-            if let Some((one, _)) = crate::tasks::equation_run(&task.stack)
-                && self.within(task.group, at)
-            {
-                self.state.suspects.class(block, one);
             }
         }
     }

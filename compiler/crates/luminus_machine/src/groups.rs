@@ -167,7 +167,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// conflicts kept in them are read through the store first, and kept
     /// in the group around, or given to the block.
     fn cleared(&mut self, at: At) {
-        self.settled_no_more(at);
         let read = self.read_before_clearing(at);
         let up = self.store(at.block).group(at.group).up;
         for id in self.task_ids() {
@@ -353,17 +352,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 block,
                 group: index,
             };
-            let read: Vec<luminus_rules::Hole> = self
-                .store(block)
-                .layer(index)
-                .heads_read
-                .iter()
-                .copied()
-                .collect();
-            for hole in read {
-                let value = self.reading.hole_value(hole);
-                self.state.suspects.class(at, value);
-            }
             let root = std::mem::take(&mut self.state.root);
             let (reading, store) = self.split(block);
             let (equations, facts) = store.empty_layer(reading, index);
