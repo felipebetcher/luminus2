@@ -8,8 +8,9 @@ use luminus_checker::{Context, Scope, SolutionNode, Solved, Source, Value, Wrong
 use luminus_elaborator::{Below, Header, Names, Program};
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Acting, Action, Datum, Fact, Feature, Hole, PlacedNowhere, Question, Refusal, Rules, Single,
-    attempt, final_value, owned, posed, post, require, settled_value, tell, tells, waits,
+    Acting, Action, Array, Datum, Dictionary, Fact, Feature, Hole, PlacedNowhere, Question,
+    Refusal, Rules, Single, attempt, final_value, owned, posed, post, require, settled_value, tell,
+    tells, waits,
 };
 use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Target, Term, TermBuilder};
 
@@ -254,6 +255,43 @@ fn told<'w, 'b>(hole: Hole, acting: Acting, world: &'w Elaborating<'b>) -> Resul
         .expect("a hole told a term settles at a term"))
 }
 
+/// The term `hole` is settled at, with each hole it reaches read through
+/// to the term that hole settles at, as a member's work freezes it
+/// (`block.rs`, `settled_through`): a value no head takes apart, as a
+/// function is, settles as it stands, its holes inside it unread.
+#[waits]
+fn told_through<'w, 'b>(
+    hole: Hole,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let checker = world.world();
+    let written = checker.growing();
+    let term = told(hole, acting, world).await?;
+    let depth = checker.scope_depth(entry(hole, world).await.scope);
+    let mut settled: Dictionary<Hole, Term> = Dictionary::new();
+    let mut pending = Array::of(written.unknowns(term), checker);
+    let mut next = 0;
+    while next < pending.len() {
+        let inner = pending.read(checker)[next];
+        next += 1;
+        if settled.get(&inner, checker).is_some() {
+            continue;
+        }
+        let read = told(inner, acting, world).await?;
+        settled = settled.insert(inner, read, checker);
+        pending = pending.extended(written.unknowns(read), checker);
+    }
+    Ok(written
+        .written_through(
+            depth,
+            term,
+            &mut |inner| settled.get(&inner, checker),
+            &mut |_| None,
+        )
+        .expect("every hole the term reaches is settled"))
+}
+
 /// The hole `hole`'s solution `(?d[x0], x0)` names.
 #[waits]
 fn pruned_to<'w, 'b>(
@@ -318,7 +356,7 @@ fn scenario_played<'w, 'b>(
             let applied = written.application(mention(1, f, &[]), &[variable(1, 0)]);
             same(one, (applied, variable(1, 0)), world).await?;
             let function = written.function(Kind::Runs, &[binder(sort)], variable(1, 0));
-            assert_eq!(told(f, acting, world).await?, function);
+            assert_eq!(told_through(f, acting, world).await?, function);
         }
         Case::Prune => {
             let a = test_hole_at((one, None), 13, acting, world).await?;

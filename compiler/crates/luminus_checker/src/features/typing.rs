@@ -137,12 +137,17 @@ pub fn same_solutions<'w, 'b>(
     let at = world.asked_at(scope, one);
     let one = value_at(at, one, world).await?;
     let other = value_at(at, other, world).await?;
-    require(
-        world.converts(at, (at.context, one, other, Comparison::Same)),
-        (),
+    // Run here, not required: in the equation's run a requirement would
+    // stand outside its frame and wait there for ever (`Engine.v`,
+    // `opens_outside`); what the comparison tells and posts is kept with
+    // the run.
+    crate::features::conversion::compared_here(
+        at,
+        (at.context, one, other),
+        (Comparison::Same, crate::convert::Levels::Told),
+        world,
     )
-    .await;
-    Ok(())
+    .await
 }
 
 /// The scope a solution names: the one it is written at, or for a part of

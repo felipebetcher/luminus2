@@ -247,7 +247,27 @@ pub(crate) fn converts<'w, 'b>(question: Converts, world: &'w World<'b>) -> Resu
         comparison,
         levels,
     } = *world.compared.get(question.0);
-    let asked = world.asked(asked);
+    compared_here(
+        world.asked(asked),
+        (context, found, expected),
+        (comparison, levels),
+        world,
+    )
+    .await
+}
+
+/// That `found` and `expected` compare as `comparison` at `context`, the
+/// faults placed at `asked`, run where it is called: the comparison, then
+/// what it needs of the levels told and a `Unify` posted for each pair
+/// met at a hole. What `Converts` runs, and what the language's equation
+/// runs in its own run, where a requirement would stand outside it.
+#[waits]
+pub(crate) fn compared_here<'w, 'b>(
+    asked: Asked,
+    (context, found, expected): (Context, Valued, Valued),
+    (comparison, levels): (Comparison, Levels),
+    world: &'w World<'b>,
+) -> Result<(), Refusal> {
     let needs = compared(
         asked,
         (context, found, expected),
