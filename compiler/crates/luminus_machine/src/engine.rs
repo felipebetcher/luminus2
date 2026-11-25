@@ -203,6 +203,8 @@ pub(crate) struct Engine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     pub(crate) hole_rounds: Map<ValueId, u32>,
     pub(crate) current_round: u32,
     pub(crate) max_round: u32,
+    /// The barrier prototype's trace (`trace.rs`), where it is asked.
+    pub(crate) trace: crate::trace::Trace,
 }
 
 /// A step the engine may take (`Engine.v`, `steps`): a task's, or a
@@ -234,6 +236,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             hole_rounds: Map::new(),
             current_round: 0,
             max_round: 0,
+            trace: crate::trace::Trace::default(),
         }
     }
 
@@ -489,6 +492,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             }
         };
         self.state.ready.push(id);
+        self.trace.woken(id);
         if self.rounds.len() <= id as usize {
             self.rounds.resize(id as usize + 1, 0);
         }
@@ -532,12 +536,16 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
 
     /// The task at `id` taken up again: it may step.
     pub(crate) fn wake_task(&mut self, id: u32) {
+        self.trace.woken(id);
         self.state.ready.push(id);
     }
 
     /// Every task waiting on `key` taken up again.
     fn wake(&mut self, key: Key) {
         if let Some(waiting) = self.state.waits.remove(&key) {
+            for id in &waiting {
+                self.trace.woken(*id);
+            }
             self.state.ready.extend(waiting);
         }
     }
@@ -816,7 +824,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         if self.state.faulted.is_some() {
             return false;
         }
-        if self.fault_now().is_some() {
+        if let Some(fault) = self.fault_now() {
+            self.trace_fault(fault);
             self.take(Move::Fault);
             return true;
         }
@@ -932,6 +941,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         }
         match chosen {
             Move::Task(id) => {
+                self.trace_move(id);
                 let plan = self.plan(id).expect("a task that may step");
                 self.apply(id, plan);
                 if self
@@ -945,6 +955,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             }
             Move::Group(at) => {
                 let decision = self.group_decision(at).expect("a group that may decide");
+                self.trace.tag_now = None;
                 self.decide_group(at, decision);
             }
             Move::Fault => {

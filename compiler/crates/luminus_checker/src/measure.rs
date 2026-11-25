@@ -68,6 +68,7 @@ pub(crate) fn measure(
         equation_tasks,
         part_holes,
         barriers,
+        ..
     } = counts;
     let regions = luminus_rules::region_measure();
     let most_fuel_spent = crate::waiting::most_fuel_spent();

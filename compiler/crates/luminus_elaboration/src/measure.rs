@@ -236,6 +236,17 @@ fn conducted(
     }
     let ending = machine.run(STEPS);
     let steps = machine.steps_taken();
+    if std::env::var_os("LUMINUS_BARRIER_TRACE").is_some() {
+        let (barriers, reads) = machine.barrier_counts();
+        eprintln!(
+            "barrier-core seed={seed:?} ending={ending:?} steps={steps} barriers={barriers} reads={reads} verdict={}",
+            match machine.verdict(block_question()) {
+                Some(Ok(_)) => "answered",
+                Some(Err(_)) => "refused",
+                None => "none",
+            }
+        );
+    }
     let line = |statement, core| Measured {
         statement,
         seed,
@@ -285,7 +296,7 @@ fn conducted(
                         }
                         let said = format!("{stands:?}");
                         let head: String = said
-                            .split(|c: char| c == ' ' || c == '{' || c == '(')
+                            .split([' ', '{', '('])
                             .next()
                             .unwrap_or_default()
                             .to_owned();

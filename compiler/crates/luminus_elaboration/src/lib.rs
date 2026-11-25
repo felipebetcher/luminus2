@@ -234,10 +234,39 @@ impl<'b> Runs for Elaborating<'b> {
         self.world.spent(state)
     }
 
+    fn trace_said(&self, datum: luminus_rules::Erased) -> String {
+        let described = datum
+            .read::<crate::holes::Described>()
+            .map(|described| described.0)
+            .or_else(|| {
+                datum
+                    .read::<crate::holes::DescribedDecided>()
+                    .map(|described| described.0)
+            });
+        if let Some(handle) = described {
+            let said = format!("{:?}", self.described.get(handle).stands);
+            return said.chars().take(140).collect();
+        }
+        if let Some(solved) = datum.read::<luminus_checker::Solved>() {
+            let said = format!("{:?}", self.world.solution(solved));
+            return said.chars().take(140).collect();
+        }
+        String::new()
+    }
+
     /// A refused block's error, read off a root of its explanation
     /// (`faults.rs`).
     fn fault(&self, conflict: luminus_rules::Conflict<'_>) -> Refusal {
-        faults::refusal_of(self, conflict)
+        let refusal = faults::refusal_of(self, conflict);
+        if std::env::var_os("LUMINUS_BARRIER_TRACE").is_some() {
+            eprintln!(
+                "barrier-trace root {:?} at {:?}: {}",
+                conflict.met,
+                conflict.places.first(),
+                luminus_elaborator_said(self, refusal)
+            );
+        }
+        refusal
     }
 }
 
@@ -273,3 +302,12 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
 
 #[cfg(test)]
 mod tests;
+
+/// What a refusal says, for the barrier prototype's trace.
+fn luminus_elaborator_said(world: &Elaborating<'_>, refusal: Refusal) -> String {
+    let said = format!(
+        "{:?}",
+        world.world().fault_of(refusal).map(|fault| fault.wrong)
+    );
+    said.chars().take(200).collect()
+}

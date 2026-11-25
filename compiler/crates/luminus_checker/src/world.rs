@@ -621,6 +621,18 @@ impl<'b> World<'b> {
 
     /// The refusal that carries `fault`.
     pub(crate) fn refusal(&self, fault: Fault) -> Refusal {
+        if matches!(fault.wrong, Wrong::Malformed)
+            && std::env::var_os("LUMINUS_BARRIER_BACKTRACE").is_some()
+        {
+            let trace = std::backtrace::Backtrace::force_capture().to_string();
+            let frames: Vec<&str> = trace
+                .lines()
+                .filter(|line| line.contains("luminus_") && line.contains("::"))
+                .filter(|line| !line.contains("::refusal") && !line.contains("coroutine"))
+                .take(6)
+                .collect();
+            eprintln!("barrier-trace malformed made at {}", frames.join(" <- "));
+        }
         luminus_rules::refusal(self.faults.intern(fault))
     }
 

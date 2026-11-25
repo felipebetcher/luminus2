@@ -115,6 +115,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             return Census { block, groups };
         }
         let order = store.subtree(store.block());
+        self.trace.read(order.len() + self.state.tasks.len());
         for group in &order {
             groups[group.0 as usize] = Some(Read::default());
         }

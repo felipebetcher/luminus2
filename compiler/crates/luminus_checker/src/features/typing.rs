@@ -100,7 +100,56 @@ pub fn same_solutions<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<(), Refusal> {
     use crate::holes::SolutionNode;
-    let apart = || world.block_fault(None, Wrong::Malformed);
+    let apart = move || {
+        if std::env::var_os("LUMINUS_BARRIER_TRACE").is_some() {
+            let scope_said = |solved| match world.solution(solved) {
+                SolutionNode::Scoped(_, scope) | SolutionNode::Proof(_, scope) => {
+                    let (under, member) = world.scope_parts(scope);
+                    format!(
+                        "depth {} clock {:?} refinements {:?} context {:?} member {member:?}",
+                        world.scope_depth(scope),
+                        under.clock,
+                        under.refinements,
+                        under.context
+                    )
+                }
+                _ => String::new(),
+            };
+            if let (
+                SolutionNode::Scoped(_, one) | SolutionNode::Proof(_, one),
+                SolutionNode::Scoped(_, other) | SolutionNode::Proof(_, other),
+            ) = (world.solution(first), world.solution(second))
+            {
+                let (mut a, mut b) = (
+                    world.scope_parts(one).0.context,
+                    world.scope_parts(other).0.context,
+                );
+                let mut level = 0;
+                while let (Some(x), Some(y)) = (world.context(a), world.context(b)) {
+                    eprintln!(
+                        "barrier-trace apart from the innermost {level}: type {} environment {} variable {} mark {} undecided {} refinements {}",
+                        luminus_structures::Identity::identical(&x.type_, &y.type_),
+                        x.environment == y.environment,
+                        x.variable == y.variable,
+                        x.mark == y.mark,
+                        x.undecided == y.undecided,
+                        x.refinements == y.refinements
+                    );
+                    a = x.parent;
+                    b = y.parent;
+                    level += 1;
+                }
+            }
+            eprintln!(
+                "barrier-trace apart {:?} [{}] | {:?} [{}]",
+                world.solution(first),
+                scope_said(first),
+                world.solution(second),
+                scope_said(second)
+            );
+        }
+        world.block_fault(None, Wrong::Malformed)
+    };
     match (world.solution(first), world.solution(second)) {
         (SolutionNode::Kind(one), SolutionNode::Kind(other)) => {
             return if one == other { Ok(()) } else { Err(apart()) };
@@ -113,7 +162,37 @@ pub fn same_solutions<'w, 'b>(
         _ => None,
     };
     let scope = match (written(first), written(second)) {
-        (Some(scope), Some(other)) if scope != other => return Err(apart()),
+        (Some(scope), Some(other)) if scope != other => {
+            // the barrier prototype's `scopes`: two scopes that differ only
+            // in how the types of their variables are written are one
+            // where those types convert, each pair at the first's context
+            let one_but_types = std::env::var("LUMINUS_BARRIER")
+                .is_ok_and(|taken| taken.split(',').any(|change| change == "scopes"))
+                && types_apart(scope, other, world).is_some();
+            let (true, Some(term)) = (one_but_types, world.solution_term(first)) else {
+                return Err(apart());
+            };
+            let at = world.asked_at(scope, term);
+            for index in 0..world.scope_depth(scope) {
+                let (Some(one), Some(other)) = (
+                    world.type_of(world.scope_parts(scope).0.context, index),
+                    world.type_of(world.scope_parts(other).0.context, index),
+                ) else {
+                    return Err(apart());
+                };
+                if luminus_structures::Identity::identical(&one, &other) {
+                    continue;
+                }
+                crate::features::conversion::compared_here(
+                    at,
+                    (at.context, one, other),
+                    (Comparison::Same, crate::convert::Levels::Told),
+                    world,
+                )
+                .await?;
+            }
+            scope
+        }
         (Some(scope), _) | (None, Some(scope)) => scope,
         (None, None) => match solution_scope(first, world).await? {
             Some(scope) => scope,
@@ -148,6 +227,43 @@ pub fn same_solutions<'w, 'b>(
         world,
     )
     .await
+}
+
+/// Where two scopes are one but for how the types of their variables are
+/// written: those types, pair by pair, the innermost first; none where they
+/// differ in anything else. O(their depth).
+fn types_apart(
+    one: crate::holes::Scope,
+    other: crate::holes::Scope,
+    world: &World<'_>,
+) -> Option<Vec<(crate::values::Value, crate::values::Value)>> {
+    let ((under, member), (under_other, member_other)) =
+        (world.scope_parts(one), world.scope_parts(other));
+    if member != member_other
+        || under.clock != under_other.clock
+        || under.refinements != under_other.refinements
+        || world.scope_depth(one) != world.scope_depth(other)
+    {
+        return None;
+    }
+    let (mut a, mut b) = (under.context, under_other.context);
+    let mut pairs = Vec::new();
+    while let (Some(x), Some(y)) = (world.context(a), world.context(b)) {
+        if x.environment != y.environment
+            || x.variable != y.variable
+            || x.mark != y.mark
+            || x.undecided != y.undecided
+            || x.refinements != y.refinements
+        {
+            return None;
+        }
+        if !luminus_structures::Identity::identical(&x.type_, &y.type_) {
+            pairs.push((x.type_, y.type_));
+        }
+        a = x.parent;
+        b = y.parent;
+    }
+    Some(pairs)
 }
 
 /// The scope a solution names: the one it is written at, or for a part of

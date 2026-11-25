@@ -817,7 +817,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                         .summary(&self.reading, task.group.group, value);
                 (summary.values > 0
                     && summary.heads[0].is_none()
-                    && !self.settling(task.group, value))
+                    && (crate::barrier_takes("unsettled") || !self.settling(task.group, value)))
                 .then(|| answering(Target::Hole(hole)))
                 .flatten()
             }
@@ -831,6 +831,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     fn settling(&self, at: At, value: ValueId) -> bool {
         let chain = self.chain(at);
         let store = self.store(at.block);
+        self.trace.read(self.state.tasks.len());
         self.state.tasks.iter().flatten().any(|task| {
             chain.contains(&task.group)
                 && !self.failed_at(task.group)
@@ -859,9 +860,23 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         let Some(value) = self.frozen_now(at, target) else {
             return;
         };
-        if !self.work(at).frozen.iter().any(|(t, _)| *t == target) {
+        // pinned: a value read by head at a barrier stays what that read
+        // saw; a value told the class after meets it by the language's
+        // equation, which refuses where they do not convert
+        let pinned = crate::barrier_takes("pin")
+            && matches!(target, Target::Hole(_))
+            && self.task_ids().into_iter().all(|id| {
+                let task = self.task(id);
+                !self.within(task.group, at)
+                    || !matches!(
+                        (task.program, target),
+                        (Program::Verb(Verb::SettledValue(_, hole)), Target::Hole(frozen)) if hole == frozen
+                    )
+            });
+        if !pinned && !self.work(at).frozen.iter().any(|(t, _)| *t == target) {
             self.work_mut(at).frozen.push((target, value));
         }
+        self.trace.read(self.state.tasks.len());
         for id in self.task_ids() {
             let task = self.task(id);
             if !self.within(task.group, at) {
@@ -906,6 +921,27 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     && store.group(y.group).kind != Kind::Round
                     && store.made_around(y.group, hole)
                     && store.settled_value(&self.reading, y.group, hole).is_none()
+            })
+    }
+
+    /// Whether the class of `target` the task at `id` reads holds a
+    /// decided hole its rule has not decided yet: a teller of the class
+    /// is promised (`promised`).
+    pub(crate) fn promised(&self, id: u32, target: Target) -> bool {
+        let Target::Hole(hole) = target else {
+            return false;
+        };
+        let at = self.task(id).group;
+        let store = self.store(at.block);
+        let mut parts = Vec::new();
+        store
+            .class_members(at.group, self.reading.hole_value(hole))
+            .into_iter()
+            .any(|member| match self.reading.shape(member, &mut parts) {
+                crate::language::Shape::Hole(found) => found
+                    .decided()
+                    .is_some_and(|decided| store.decision_of(at.group, decided.hole()).is_none()),
+                _ => false,
             })
     }
 
@@ -1034,9 +1070,53 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         if let Some((group, action)) = least {
             return Some(BarrierStep::Trial(group, action));
         }
-        let frozen: Vec<(At, Target)> = inside
+        let reads: Vec<(u32, At, Target)> = inside
             .iter()
-            .filter_map(|id| self.reads_whole(at, self.task(*id)))
+            .filter_map(|id| {
+                self.reads_whole(at, self.task(*id))
+                    .map(|(group, target)| (*id, group, target))
+            })
+            .collect();
+        if crate::trace::asked()
+            && std::env::var("LUMINUS_BARRIER_TRACE").is_ok_and(|said| said == "reads")
+        {
+            for read in &reads {
+                let task = self.task(read.0);
+                let hole = match read.2 {
+                    Target::Hole(hole) => format!(
+                        "#{} ({})",
+                        luminus_rules::engine::number(hole),
+                        self.reading
+                            .world
+                            .trace_said(self.reading.holes.description(hole))
+                    ),
+                    Target::Fact(_) => "a fact".to_owned(),
+                };
+                eprintln!(
+                    "barrier-trace read at barrier {}: task {} {:?} at {:?}, hole {hole}, promised {}",
+                    self.counts.barriers + 1,
+                    read.0,
+                    task.program,
+                    self.run_place(task),
+                    self.promised(read.0, read.2)
+                );
+            }
+        }
+        // a read of a class whose decided hole its rule has not decided
+        // waits while a read of another class can be answered
+        let reads = if crate::barrier_takes("promised")
+            && reads.iter().any(|read| !self.promised(read.0, read.2))
+        {
+            reads
+                .into_iter()
+                .filter(|read| !self.promised(read.0, read.2))
+                .collect()
+        } else {
+            reads
+        };
+        let frozen: Vec<(At, Target)> = reads
+            .into_iter()
+            .map(|(_, group, target)| (group, target))
             .collect();
         if !frozen.is_empty() {
             return Some(BarrierStep::Freeze(frozen));
@@ -1075,16 +1155,24 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             },
             Decision::Barrier(step) => {
                 self.counts.barriers += 1;
+                let barrier = self.counts.barriers;
                 match step {
-                    BarrierStep::Trial(group, action) => self.open_trial(group, action),
+                    BarrierStep::Trial(group, action) => {
+                        self.trace_barrier(crate::trace::Cause::Trial(barrier));
+                        self.open_trial(group, action);
+                    }
                     BarrierStep::Freeze(frozen) => {
-                        for (group, target) in frozen {
+                        for (index, (group, target)) in frozen.into_iter().enumerate() {
+                            let index = u32::try_from(index).expect("fewer than 2^32 reads");
+                            self.trace_barrier(crate::trace::Cause::Freeze(barrier, index));
+                            self.trace_frozen(target, barrier, index);
                             if self.exists(group) {
                                 self.freeze(group, target);
                             }
                         }
                     }
                     BarrierStep::NotProved(id) => {
+                        self.trace_barrier(crate::trace::Cause::NotProved(barrier));
                         let group = self.task(id).group;
                         self.read_after_conflicts(id, group);
                         self.goes_on(id, Reply::Settled(None));

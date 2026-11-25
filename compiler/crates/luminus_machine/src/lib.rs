@@ -24,6 +24,7 @@ mod stability;
 mod store;
 mod tasks;
 mod tell;
+mod trace;
 
 use std::any::TypeId;
 
@@ -59,6 +60,28 @@ pub(crate) fn steps_are_rounds() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("LUMINUS_STEPS_ARE_ROUNDS").is_some())
 }
+/// The barrier prototype's variant, for the measure alone
+/// (`LUMINUS_BARRIER`): which of its changes a run takes, by name, apart
+/// by commas: `promised` (a read at a barrier waits while its class holds
+/// a decided hole not decided yet), `pin` (a hole read by head at a
+/// barrier is not watched for `FedBack`), `unsettled` (a read by head is
+/// answered at a barrier whatever equation runs on its class); `scopes`
+/// is read by the checker (`same_solutions`).
+pub(crate) fn barrier_takes(change: &str) -> bool {
+    static TAKEN: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    TAKEN
+        .get_or_init(|| {
+            std::env::var("LUMINUS_BARRIER")
+                .unwrap_or_default()
+                .split(',')
+                .filter(|taken| !taken.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .iter()
+        .any(|taken| taken == change)
+}
+
 pub use crate::orders::Reached;
 use crate::reading::Reading;
 
@@ -124,6 +147,9 @@ pub struct Counts {
     pub part_holes: u64,
     /// Decisions taken at a barrier.
     pub barriers: u64,
+    /// What barriers read (the barrier prototype's `trace.rs`): each task
+    /// and group a census or a freeze walks.
+    pub barrier_reads: u64,
 }
 
 impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
@@ -149,6 +175,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// refused running is refused explaining.
     pub fn run(&mut self, limit: u64) -> Ending {
         let ended = self.steps_until(limit);
+        self.say_counts("run", ended);
         if ended != Ending::Done || self.engine.explaining || !self.engine.any_taken_back() {
             return ended;
         }
@@ -162,6 +189,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .collect();
         self.engine.explain();
         let explained = self.steps_until(limit);
+        self.say_counts("explained", explained);
         if explained != Ending::Done {
             return explained;
         }
@@ -173,6 +201,19 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             };
         }
         Ending::Done
+    }
+
+    /// The barrier prototype's counts of a run, where its trace is asked.
+    fn say_counts(&self, what: &str, ended: Ending) {
+        if crate::trace::asked() {
+            eprintln!(
+                "barrier-count {what} {ended:?} drawn={} steps={} barriers={} reads={}",
+                self.engine.drawn.is_some(),
+                self.engine.steps,
+                self.engine.counts.barriers,
+                self.engine.trace.reads.get()
+            );
+        }
     }
 
     fn steps_until(&mut self, limit: u64) -> Ending {
@@ -248,6 +289,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             return ran;
         }
         let mut counts = self.engine.counts;
+        counts.barrier_reads = self.engine.trace.reads.get();
         for block in &self.engine.state.blocks {
             let work = block.store.work;
             counts.meetings += work.meetings;
@@ -255,6 +297,13 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             counts.part_holes += work.part_holes;
         }
         counts
+    }
+
+    /// The barrier prototype's counts: decisions at barriers, and what
+    /// barriers read (`trace.rs`).
+    pub fn barrier_counts(&self) -> (u64, u64) {
+        let ran = self.counts();
+        (ran.barriers, ran.barrier_reads)
     }
 
     /// The steps taken.

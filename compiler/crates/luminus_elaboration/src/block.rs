@@ -451,6 +451,25 @@ fn settled_through<'w, 'b>(
             }
         };
         told = told.insert(cell, solved, checker);
+        if std::env::var_os("LUMINUS_BARRIER_TRACE").is_some() {
+            let inner: Vec<String> = checker
+                .solution_term(solved)
+                .map(|inner| {
+                    written
+                        .unknowns(inner)
+                        .iter()
+                        .map(|hole| format!("#{}", luminus_rules::engine::number(*hole)))
+                        .collect()
+                })
+                .unwrap_or_default();
+            eprintln!(
+                "barrier-trace settled #{} decided {} := {:?} mentioning {:?}",
+                luminus_rules::engine::number(cell),
+                cell.decided().is_some(),
+                checker.solution(solved),
+                inner
+            );
+        }
         if let Some(inner) = checker.solution_term(solved) {
             pending = pending.extended(written.unknowns(inner), checker);
         }
@@ -473,7 +492,12 @@ fn settled_through<'w, 'b>(
                 _ => None,
             },
         )
-        .map_err(|_| checker.member_fault(member, Wrong::Malformed))
+        .map_err(|error| {
+            if std::env::var_os("LUMINUS_BARRIER_TRACE").is_some() {
+                eprintln!("barrier-trace written_through {error:?}");
+            }
+            checker.member_fault(member, Wrong::Malformed)
+        })
 }
 
 /// What the run `run` of `member` read (`run_of`), in the block's own

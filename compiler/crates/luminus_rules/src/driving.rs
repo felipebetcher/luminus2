@@ -63,6 +63,11 @@ pub trait Runs: Shareable {
     fn ended(&self, _state: Self::State, _spent: u64) {}
     /// What a run that spent past its fuel is refused with.
     fn spent(&self, state: Self::State) -> Refusal;
+    /// What a datum is, said for the barrier prototype's trace alone.
+    fn trace_said(&self, datum: Erased) -> String {
+        let _ = datum;
+        String::new()
+    }
     /// The error of a block the explanation refused: the least root of
     /// what its run met, by place, then by the order by structure. The
     /// world says it as a refusal of its own; by default, the engine's.
