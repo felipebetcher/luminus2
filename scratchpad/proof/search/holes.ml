@@ -1127,7 +1127,7 @@ let show_state s =
   List.iter (fun g -> List.iter (fun x -> Printf.printf "    mark in %s: ?%s\n" (ints g.gid) (hole_text x)) g.kept_makers) s.groups;
   List.iter (fun g -> List.iter (fun a -> match a with Equated (x, y) -> Printf.printf "    posted in %s: %s = %s\n" (ints g.gid) (content x) (content y) | _ -> ()) g.posted) s.groups;
   List.iter (fun t -> Printf.printf "    task in %s at %s: %s%s\n" (ints t.group_of) (ints t.name) (prog_text t.program)
-      (match t.stack with EquationOf (a, b, _, _) :: _ -> " (equation " ^ content a ^ " = " ^ content b ^ ")" | _ -> "")) s.tasks;
+      (match equation_run t.stack with Some (a, b) -> " (equation " ^ content a ^ " = " ^ content b ^ ")" | None -> "")) s.tasks;
   Printf.printf "    choices %s waiting %d aside %d verdicts %s\n"
     (String.concat ", " (List.map (fun (g, a) -> ints g ^ datum_text a) s.choices)) (List.length s.awaiting) (List.length s.aside)
     (String.concat ", " (List.map (fun (b, r) -> string_of_int b ^ (match r with Ok v -> " ok " ^ content v | Refused _ -> " refused" | TakenBack -> " taken back")) s.verdicts))
@@ -1501,7 +1501,7 @@ let normal_aside s = { s with aside = List.map (fun (Aside (n, w)) -> Aside (n, 
    ends differ only in equation tasks and the pairs a tell met is no
    failure of the statement. *)
 let without_equations s =
-  { s with tasks = List.filter (fun t -> match t.stack with EquationOf _ :: _ -> false | _ -> true) s.tasks }
+  { s with tasks = List.filter (fun t -> not (in_equation t.stack)) s.tasks }
 let prints_of next = List.sort_uniq compare (List.map (fun s' -> fingerprint (without_equations (normal_aside s'))) next)
 let step_prints s = prints_of (steps language s)
 
@@ -1595,7 +1595,7 @@ let posts_broken s g =
    not, every view met and every post. *)
 let reached_met = tally "reached_met"
 let heads_parts s =
-  let no_equation = List.for_all (fun t -> match t.stack with EquationOf _ :: _ -> false | _ -> true) s.tasks in
+  let no_equation = List.for_all (fun t -> not (in_equation t.stack)) s.tasks in
   List.iter (fun h ->
       let g = h.gid in
       let view = not (failed_at s g) && view_broken s g in
@@ -1806,7 +1806,7 @@ let check_alike_pairs () =
       else Some (ms (h.gid, h.up, ms h.kind_of_group, h.opened_at, h.main, h.ends, uniq h.frozen, uniq h.heads_read,
                      uniq (List.filter (function Performed _ -> true | Equated _ -> false) h.posted), uniq h.kept_makers)) in
     let task t =
-      if failed_at s t.group_of || (match t.stack with EquationOf _ :: _ -> true | _ -> false) then None
+      if failed_at s t.group_of || in_equation t.stack then None
       else Some (ms (t.program, t.stack, t.asked, t.group_of, t.name, t.works_for, t.origin_of, uniq (List.map ms t.depends))) in
     ms (List.sort compare (List.filter_map group s.groups), uniq (List.filter_map task s.tasks),
         uniq (List.filter_map (fun ((g, _), _) -> if failed_at s g then None else Some g) s.awaiting),

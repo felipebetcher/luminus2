@@ -79,7 +79,7 @@ Definition views_alike (s1 s2 : state) (g : list nat) : Prop :=
   (forall x, made_around s1 g x = made_around s2 g x).
 (* The two values an equation task joins. *)
 Definition joined_by (t : task) : option (value * value) :=
-  match stack t with EquationOf a b _ _ :: _ => Some (a, b) | _ => None end.
+  equation_run (stack t).
 
 (* Two members of an equation one as the law reads them
    (`equation_law`): two values by their class, a hole only as itself, an
@@ -297,7 +297,7 @@ Definition head_is_the_imitation : Prop :=
    go through any value of the head, the canonical member among them. *)
 Definition one_head_parts_one : Prop :=
   forall s g v w h ps qs i p q, laws L -> reached s ->
-    (forall t, In t (tasks s) -> match stack t with EquationOf _ _ _ _ :: _ => False | _ => True end) ->
+    (forall t, In t (tasks s) -> in_equation (stack t) = false) ->
     same_class s g v w = true -> shape_of L v = HeadOver h ps -> shape_of L w = HeadOver h qs ->
     length ps = length qs -> nth_error ps i = Some p -> nth_error qs i = Some q ->
     same_class s g p q = true.

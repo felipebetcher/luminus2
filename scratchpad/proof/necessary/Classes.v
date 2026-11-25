@@ -46,7 +46,7 @@ Definition one_shape (s : state) (g : list nat) (v : value) (h : head) (n : nat)
 
 Definition one_head_parts_one_given : Prop :=
   forall s g v w h ps qs i p q, laws L -> reached L s ->
-    (forall t, In t (tasks s) -> match stack t with EquationOf _ _ _ _ :: _ => False | _ => True end) ->
+    (forall t, In t (tasks s) -> in_equation (stack t) = false) ->
     failed_at s g = false -> marked s g (OfValue v) = false -> one_shape s g v h (length ps) ->
     same_class s g v w = true -> shape_of L v = HeadOver h ps -> shape_of L w = HeadOver h qs ->
     nth_error ps i = Some p -> nth_error qs i = Some q ->

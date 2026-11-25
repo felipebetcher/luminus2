@@ -240,6 +240,6 @@ Proof.
       pose proof (Un _ eq_refl) as S2.
       refine (replaces_alone s1 s2 i j t u _ _ M A W1 W2 F2 Ht Hu Tu Jt _ _ S2).
       * constructor; [|constructor]. repeat split; cbn; try reflexivity; apply Du.
-      * intros w [<-|[]]. reflexivity.
+      * intros w [<-|[]]. exact Jt.
 Qed.
 End TaskSteps.
