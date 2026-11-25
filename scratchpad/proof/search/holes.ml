@@ -1552,6 +1552,9 @@ let takes_tell_stays = tally "takes_tell_stays"
    its structure, and a step keeps what a tell reads of the kind of every
    group it keeps. *)
 let reached_structured = tally "reached_structured"
+(* `running_sources_none` (../necessary/AlikeHeadSteps.v): a running run
+   keeps no sources in its tasks. *)
+let running_sources_none = tally "running_sources_none"
 let kinds_stay = tally "kinds_stay"
 let tell_role k = ((match k with Trial _ | Round _ -> true | _ -> false), (match k with Try b -> Some b | _ -> None))
 
@@ -1748,6 +1751,8 @@ let checks_of_a_state s next =
         | _ -> ()) s.tasks;
     note reached_structured (groups_apart s && parents_held s && chains_reach_root s && root_held s && tasks_in_groups s)
       (fun () -> show_state s);
+    if s.mode_of = Running then
+      note running_sources_none (List.for_all (fun t -> t.depends = []) s.tasks) (fun () -> show_state s);
     List.iter (fun s2 ->
         List.iter (fun h ->
             let y = h.gid in
