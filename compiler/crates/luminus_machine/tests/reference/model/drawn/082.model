@@ -1,0 +1,8 @@
+; what Engine.v says of drawn/082.program, written by holes.sh (MODEL=1)
+(block 0 refused)
+(explanation (cycle -))
+(states 201)
+(meetings 3)
+(equations 0)
+(parts 2)
+(barriers 0)

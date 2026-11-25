@@ -1,0 +1,5 @@
+; random: ?a = ?c | ?c = List(List(Nat)); read ?c
+;~ ANSWER 7
+(rule 10 _ (giving (a b c) (20 21) (head c h (ret h))))
+(rule 20 (a b c) (tell a c (ret 0)))
+(rule 21 (a b c) (tell c (List (List Nat)) (ret 0)))

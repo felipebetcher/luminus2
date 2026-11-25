@@ -1,0 +1,5 @@
+; random: ?a = ?b | ?b = Bool; read ?a
+;~ ANSWER 4
+(rule 10 _ (giving (a b c) (20 21) (head a h (ret h))))
+(rule 20 (a b c) (tell a b (ret 0)))
+(rule 21 (a b c) (tell b Bool (ret 0)))

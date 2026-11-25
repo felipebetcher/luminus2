@@ -1,0 +1,5 @@
+; random: ?c = Pair(?b,Nat) | ?c = Pair(List(?b),Pair(Bool,Bool)); read ?a
+;~ REFUSED
+(rule 10 _ (giving (a b c) (20 21) (head a h (ret h))))
+(rule 20 (a b c) (tell c (Pair b Nat) (ret 0)))
+(rule 21 (a b c) (tell c (Pair (List b) (Pair Bool Bool)) (ret 0)))

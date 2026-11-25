@@ -1,0 +1,5 @@
+; random: ?b = Bool, ?c = Bool | ?c = Nat; read ?a
+;~ REFUSED
+(rule 10 _ (giving (a b c) (20 21) (head a h (ret h))))
+(rule 20 (a b c) (tell b Bool (tell c Bool (ret 0))))
+(rule 21 (a b c) (tell c Nat (ret 0)))

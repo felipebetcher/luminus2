@@ -1,0 +1,8 @@
+; what Engine.v says of alike/AS5.program, written by holes.sh (MODEL=1)
+(fault TwoHeads)
+(explanation (fault TwoHeads))
+(states 3551)
+(meetings 6)
+(equations 2)
+(parts 0)
+(barriers 0)

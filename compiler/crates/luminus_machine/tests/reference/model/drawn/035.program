@@ -1,0 +1,6 @@
+; random: ?a = ?c | ?c = List(?b) | ?a = List(?b); read ?c
+;~ ANSWER 7
+(rule 10 _ (giving (a b c) (20 21 22) (head c h (ret h))))
+(rule 20 (a b c) (tell a c (ret 0)))
+(rule 21 (a b c) (tell c (List b) (ret 0)))
+(rule 22 (a b c) (tell a (List b) (ret 0)))

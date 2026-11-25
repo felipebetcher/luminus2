@@ -1,0 +1,5 @@
+; random: ?b = Pair(List(Bool),Pair(?a,?a)) | ?c = ?b; read ?b
+;~ ANSWER 8
+(rule 10 _ (giving (a b c) (20 21) (head b h (ret h))))
+(rule 20 (a b c) (tell b (Pair (List Bool) (Pair a a)) (ret 0)))
+(rule 21 (a b c) (tell c b (ret 0)))

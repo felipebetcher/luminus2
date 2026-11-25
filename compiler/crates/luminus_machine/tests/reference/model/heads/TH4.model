@@ -1,0 +1,8 @@
+; what Engine.v says of heads/TH4.program, written by holes.sh (MODEL=1)
+(fault TwoHeads)
+(explanation (fault TwoHeads))
+(states 2394)
+(meetings 6)
+(equations 3)
+(parts 0)
+(barriers 0)

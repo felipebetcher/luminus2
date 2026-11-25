@@ -1,0 +1,8 @@
+; what Engine.v says of decided/D2L.program, written by holes.sh (MODEL=1)
+(block 0 refused)
+(explanation (unequal -))
+(states 124)
+(meetings 2)
+(equations 0)
+(parts 1)
+(barriers 0)

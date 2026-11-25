@@ -1,0 +1,5 @@
+; random: ?a = List(List(Nat)) | ?b = ?b, ?c = ?c; read ?c
+;~ REFUSED
+(rule 10 _ (giving (a b c) (20 21) (head c h (ret h))))
+(rule 20 (a b c) (tell a (List (List Nat)) (ret 0)))
+(rule 21 (a b c) (tell b b (tell c c (ret 0))))

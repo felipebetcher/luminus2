@@ -1,0 +1,5 @@
+; random: ?c = Pair(Pair(?a,?a),?a), ?a = Nat | ?a = Nat; read ?c
+;~ ANSWER 8
+(rule 10 _ (giving (a b c) (20 21) (head c h (ret h))))
+(rule 20 (a b c) (tell c (Pair (Pair a a) a) (tell a Nat (ret 0))))
+(rule 21 (a b c) (tell a Nat (ret 0)))

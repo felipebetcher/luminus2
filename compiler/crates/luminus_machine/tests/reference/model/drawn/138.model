@@ -1,0 +1,8 @@
+; what Engine.v says of drawn/138.program, written by holes.sh (MODEL=1)
+(block 0 refused)
+(explanation (fault TwoHeads))
+(states 66)
+(meetings 4)
+(equations 2)
+(parts 0)
+(barriers 0)

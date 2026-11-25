@@ -1,0 +1,8 @@
+; what Engine.v says of rounds/9d.program, written by holes.sh (MODEL=1)
+(block 0 refused)
+(explanation (stuck))
+(states 13)
+(meetings 2)
+(equations 0)
+(parts 0)
+(barriers 1)
