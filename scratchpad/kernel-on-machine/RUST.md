@@ -233,12 +233,6 @@ lines, definition by definition against the base:
   functions, of `Equal`s, of let-bound names or of taught variables has no
   head, so a rule that reads it by head waits for a barrier where it had
   one. Each is counted.
-- **A proof `shape` does not recognize** (T3): a variable whose type is a
-  hole, a call or a former of the block in work, or a proof inside a value
-  that names no scope, beside another proof in a class a rule reads by
-  head, ends at `TwoHeads` and refuses a program the theory allows. Each
-  such class is counted, and a count above zero is a defect to fix before
-  the switch.
 
 ## What the Rust can take as proved
 
