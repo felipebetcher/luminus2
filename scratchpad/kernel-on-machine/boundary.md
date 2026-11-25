@@ -130,8 +130,8 @@ everywhere and the machine allows where it mints:
 ## Rules the inside keeps
 
 - **No order of a name.** No order the inside takes reads a type's
-  name: where two kinds tie, of choices or of descriptions, the order is
-  where the language lists them, stated once and on purpose, so a rename
+  name: where two kinds tie, of choices, of descriptions or of facts, the
+  order is where the language lists them, stated once and on purpose, so a rename
   or a moved file changes nothing (`a_moved_language_counts_alike`).
 - **No order of a `ValueId`.** It has none. Where the engine needs an
   order of data (the least choice, a class of `Other` values, the sides

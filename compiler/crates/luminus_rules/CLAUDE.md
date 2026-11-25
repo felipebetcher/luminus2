@@ -98,8 +98,9 @@ crate, `engine`, and a language never names it.
   `fact` or `whole_fact`; the one solution and its equation, a function
   of two values that acts, with `equation`; each other kind of
   description with `description`. Where two kinds tie, two choices at
-  one stage and place or two holes, they go as the language lists them,
-  never by a name. A rule is found by its place,
+  one stage and place, two holes or two facts, they go as the language
+  lists them, never by a name; two facts of one kind go by their forms,
+  since a `Fact` is a `ContentOrder`, so a fault names the least. A rule is found by its place,
   a question's rules by the question's type, a fact by its kind; each
   rule keeps its frames in a table of its own (`Tables`), made where it
   first starts. The type of a language carries only its keys (`KeySet`),
