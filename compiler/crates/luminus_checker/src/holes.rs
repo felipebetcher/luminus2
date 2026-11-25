@@ -338,12 +338,13 @@ impl World<'_> {
     }
 
     /// What the holes read of `solved` (`Solution::shape`), off the value
-    /// alone, with no wait; what it says of a value never changes. A hole
-    /// is `Shape::Hole`, a kind a head of no part, a proof `Other`. A term
+    /// alone, with no wait; what it says of a value never changes. A hole,
+    /// and a term that mentions one with each variable in place, is
+    /// `Shape::Hole`, a kind a head of no part, a proof `Other`. A term
     /// is read at its node as written, no hole read through, and folded so
     /// that one head stands where conversion sees one value:
-    /// - a mention of a hole is `Shape::Waits`, and so is a chain of
-    ///   eliminations down to one, and a call that may open to one;
+    /// - a mention of a hole any other way is `Shape::Waits`, and so is a
+    ///   chain of eliminations down to one, and a call that may open to one;
     /// - a number of the `Natural`, an offset of it, and its constructors
     ///   are `Zero`, or the `Successor` of one part, the number one less;
     /// - a chain of applications and projections down to a variable, or
@@ -380,6 +381,13 @@ impl World<'_> {
             SolutionNode::Bound(term, binding) => (term, Standing::Binding(binding)),
         };
         let depth = self.standing_depth(place);
+        // A term that mentions a hole with each variable in place is that
+        // hole, as a part is (`part_value`): a hole told it is one with that
+        // hole in the store, whatever makes or decides it, so no value of a
+        // class reaches the class again through a mention.
+        if let Some(hole) = self.mentioned_in_place(term, depth) {
+            return Shape::Hole(hole);
+        }
         let written = self.growing();
         let head = match self.term_shape(term, (depth, self.root_scope(place))) {
             TermShape::Waits => return Shape::Waits,
