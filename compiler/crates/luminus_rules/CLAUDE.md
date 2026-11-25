@@ -97,7 +97,9 @@ crate, `engine`, and a language never names it.
   (`perform`, `perform_for`) or chooses (`choose`); a fact is listed with
   `fact` or `whole_fact`; the one solution and its equation, a function
   of two values that acts, with `equation`; each other kind of
-  description with `description`. A rule is found by its place,
+  description with `description`. Where two kinds tie, two choices at
+  one stage and place or two holes, they go as the language lists them,
+  never by a name. A rule is found by its place,
   a question's rules by the question's type, a fact by its kind; each
   rule keeps its frames in a table of its own (`Tables`), made where it
   first starts. The type of a language carries only its keys (`KeySet`),

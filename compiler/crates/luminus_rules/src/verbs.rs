@@ -210,10 +210,11 @@ pub enum Reply {
 /// The order by structure of a kind of description, which the request that
 /// makes a hole knows and the engine does not: the engine orders two holes
 /// by what their makers said (`engine::compare_described`), two kinds by
-/// their names. Two are one where they are of one kind.
+/// where the language lists them (`Rules::description_rank`), never by a
+/// name. Two are one where they are of one kind.
 #[derive(Clone, Copy)]
 pub struct DescriptionOrder {
-    pub(crate) kind: &'static str,
+    pub(crate) kind: TypeId,
     pub(crate) compare: fn(ValueId, ValueId, &Contents<'_>) -> std::cmp::Ordering,
 }
 
@@ -221,7 +222,7 @@ impl DescriptionOrder {
     /// The order of descriptions of the kind `D`.
     pub(crate) fn of<D: Datum + luminus_structures::ContentOrder>() -> DescriptionOrder {
         DescriptionOrder {
-            kind: std::any::type_name::<D>(),
+            kind: TypeId::of::<D>(),
             compare: |one, other, contents| {
                 datum_of::<D>(one).content_cmp(&datum_of::<D>(other), contents)
             },
@@ -245,7 +246,7 @@ impl std::hash::Hash for DescriptionOrder {
 
 impl std::fmt::Debug for DescriptionOrder {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(self.kind)
+        formatter.write_str("DescriptionOrder")
     }
 }
 

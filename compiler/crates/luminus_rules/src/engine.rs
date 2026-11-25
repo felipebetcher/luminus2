@@ -96,9 +96,9 @@ pub fn compare_described(
     (order.compare)(one, other, contents)
 }
 
-/// The name of the kind of description `order` is of: two kinds are
-/// ordered by it, the same in every build of one source.
+/// The kind of description `order` is of: two kinds are ordered by where
+/// the language lists them (`Rules::description_rank`).
 #[must_use]
-pub fn described_kind(order: DescriptionOrder) -> &'static str {
+pub fn described_kind(order: DescriptionOrder) -> std::any::TypeId {
     order.kind
 }

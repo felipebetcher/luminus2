@@ -647,9 +647,9 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// Where the run of a question, an action or a choice stands
     /// (`Placed`); none for a question about no node.
     fn place(&self, posed: Posed, world: &W, descriptions: Descriptions<'_>) -> Option<Place>;
-    /// Two choices, by the order by structure: of two kinds, by the names
-    /// of their kinds, as two kinds of description are; of one kind, by
-    /// their content.
+    /// Two choices, by the order by structure: of two kinds, by where the
+    /// language first lists a rule of each, which it states once and on
+    /// purpose, never by a name; of one kind, by their content.
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering;
     /// Two values of the fact `fact`, in no order: a `Lattice` join or a
     /// `Total` union. `None` refuses.
@@ -702,6 +702,11 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// The order by structure of the descriptions of the solution's holes,
     /// which a part of an imitation is described by (`Solution::Described`).
     fn described(&self) -> DescriptionOrder;
+    /// Where the kind of description `kind` stands among the kinds the
+    /// language lists, the solution's own where `equation` lists it and
+    /// each other where `description` does: what orders two holes of two
+    /// kinds, stated once by the language, never a name.
+    fn description_rank(&self, kind: TypeId) -> u32;
 
     /// The listing as a `Language`, to which a rule, a fact or the
     /// equation is added.
@@ -1441,6 +1446,9 @@ macro_rules! lists_nothing {
         fn described(&self) -> DescriptionOrder {
             no_solution()
         }
+        fn description_rank(&self, _: TypeId) -> u32 {
+            no_solution()
+        }
     };
 }
 
@@ -1683,6 +1691,9 @@ pub struct Language<'w, W, K> {
     solution: Option<Box<dyn SolutionEntry<'w, W> + 'w>>,
     /// Each kind of description listed besides the solution's own.
     descriptions: Map<TypeId, Box<dyn DescriptionEntry<W> + 'w>>,
+    /// Every kind of description, the solution's own among them, in the
+    /// order listed: what orders two holes of two kinds.
+    description_kinds: Vec<TypeId>,
     keys: PhantomData<fn() -> K>,
 }
 
@@ -1746,9 +1757,6 @@ fn equated_input<S: Datum>(input: Input) -> Equated<S> {
 trait Entry<'w, W>: 'w {
     /// The type of its question.
     fn question(&self) -> TypeId;
-    /// The name of that type: what orders two kinds of choice at one
-    /// stage and place.
-    fn name(&self) -> &'static str;
     fn declared(&self, posed: Posed) -> Declared;
     fn answer_join(&self, posed: Posed, one: ValueId, other: ValueId) -> Option<ValueId>;
     fn place(&self, posed: Posed, world: &W, descriptions: Descriptions<'_>) -> Option<Place>;
@@ -1879,9 +1887,6 @@ where
 {
     fn question(&self) -> TypeId {
         TypeId::of::<Q>()
-    }
-    fn name(&self) -> &'static str {
-        std::any::type_name::<Q>()
     }
     fn declared(&self, posed: Posed) -> Declared {
         St::declared(posed_input(Input::Posed(posed)))
@@ -2118,9 +2123,6 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> Entry<'w, Whole>
     fn question(&self) -> TypeId {
         self.entry.question()
     }
-    fn name(&self) -> &'static str {
-        self.entry.name()
-    }
     fn declared(&self, posed: Posed) -> Declared {
         self.entry.declared(posed)
     }
@@ -2247,6 +2249,7 @@ impl<'w, W: Runs + 'w> Language<'w, W, Nil> {
             of_fact: Map::default(),
             solution: None,
             descriptions: Map::default(),
+            description_kinds: Vec::new(),
             keys: PhantomData,
         }
     }
@@ -2262,6 +2265,7 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
             of_fact: self.of_fact,
             solution: self.solution,
             descriptions: self.descriptions,
+            description_kinds: self.description_kinds,
             keys: PhantomData,
         }
     }
@@ -2270,6 +2274,15 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
     fn with_description<D: Description<W>>(mut self) -> Self {
         self.descriptions
             .insert(TypeId::of::<D>(), Box::new(DescriptionOf::<D>(PhantomData)));
+        self.with_description_kind(TypeId::of::<D>())
+    }
+
+    /// The language with the kind of description `kind` ranked after those
+    /// listed before it, where it is not listed yet.
+    fn with_description_kind(mut self, kind: TypeId) -> Self {
+        if !self.description_kinds.contains(&kind) {
+            self.description_kinds.push(kind);
+        }
         self
     }
 
@@ -2332,7 +2345,8 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
             function,
             marker: PhantomData,
         }));
-        self.keyed()
+        self.with_description_kind(TypeId::of::<S::Described>())
+            .keyed()
     }
 
     /// The language run in `Whole`, each entry given the part, in the
@@ -2348,6 +2362,7 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
         if let Some(entry) = self.solution {
             lifted.solution = Some(Box::new(Lifted::<_, W, Whole>::of(entry)));
         }
+        lifted.description_kinds = self.description_kinds;
         for (kind, entry) in self.descriptions {
             lifted
                 .descriptions
@@ -2369,6 +2384,15 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
         frames.rules[at]
             .get_or_insert_with(|| self.rules[at].table())
             .as_mut()
+    }
+
+    /// Where the first rule of the kind `kind` stands in the listing.
+    fn listed_at(&self, kind: TypeId) -> u32 {
+        *self
+            .of_question
+            .get(&kind)
+            .and_then(|rules| rules.first())
+            .unwrap_or_else(|| unlisted_kind())
     }
 
     /// The first rule listed of the kind `kind`, which every rule of it
@@ -2475,11 +2499,13 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
             .place(posed, world, descriptions)
     }
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering {
-        let entry = |posed: Posed| self.entry(posed.kind()).unwrap_or_else(|| unlisted_kind());
         if one.kind() == other.kind() {
-            entry(one).compare(one, other, contents)
+            self.entry(one.kind())
+                .unwrap_or_else(|| unlisted_kind())
+                .compare(one, other, contents)
         } else {
-            entry(one).name().cmp(entry(other).name())
+            self.listed_at(one.kind())
+                .cmp(&self.listed_at(other.kind()))
         }
     }
     fn fact_join(&self, fact: TypeId, one: ValueId, other: ValueId, world: &W) -> Option<ValueId> {
@@ -2544,6 +2570,15 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
     }
     fn described(&self) -> DescriptionOrder {
         self.solved().described()
+    }
+    fn description_rank(&self, kind: TypeId) -> u32 {
+        let rank = self
+            .description_kinds
+            .iter()
+            .position(|listed| *listed == kind);
+        rank.unwrap_or_else(|| {
+            panic!("a kind of description the language does not list: list it with `description`")
+        }) as u32
     }
 
     fn listed(self) -> Language<'w, W, K> {
@@ -2628,20 +2663,21 @@ mod tests {
         Ok(())
     }
 
-    /// A second kind of choice, at the stage and place of `Pick`.
+    /// A second kind of choice, at the stage and place of `Pick`: listed
+    /// after it, its name before it.
     #[derive(Clone, Copy, Debug, crate::Datum, crate::Identity, crate::ContentOrder)]
-    struct Prefer(u32);
-    impl Action for Prefer {}
-    impl Placed<Kept> for Prefer {
+    struct Accept(u32);
+    impl Action for Accept {}
+    impl Placed<Kept> for Accept {
         fn place(self, _: &Kept, _: Descriptions<'_>) -> Option<Place> {
             None
         }
     }
-    impl Choice<Kept> for Prefer {
+    impl Choice<Kept> for Accept {
         const STAGE: Stage = Stage(2);
     }
     #[waits]
-    fn prefer(_: Prefer, _: Acting, _: &Kept) -> Result<(), Refusal> {
+    fn accept(_: Accept, _: Acting, _: &Kept) -> Result<(), Refusal> {
         Ok(())
     }
 
@@ -2724,10 +2760,10 @@ mod tests {
     }
 
     /// A description of a hole its rule decides, besides the solution's
-    /// own.
+    /// own: listed before it, its name after it.
     #[derive(Clone, Copy, Debug, crate::Datum, crate::Identity, crate::ContentOrder)]
-    struct Chosen(u32);
-    impl<W: ?Sized> Description<W> for Chosen {
+    struct Taken(u32);
+    impl<W: ?Sized> Description<W> for Taken {
         type Made = crate::DecidedHole;
         fn place(self, _: &W) -> Option<Place> {
             Some(Place {
@@ -2744,10 +2780,10 @@ mod tests {
             .answer(typed)
             .perform(tick)
             .choose(pick)
-            .choose(prefer)
+            .choose(accept)
             .fact::<Seen>()
             .whole_fact::<Gathered>()
-            .description::<Chosen>()
+            .description::<Taken>()
             .equation(equate)
     }
 
@@ -2857,17 +2893,16 @@ mod tests {
         assert_eq!(language.compare(one, other, &contents), Ordering::Less);
         assert_eq!(language.compare(other, one, &contents), Ordering::Greater);
         assert_eq!(language.compare(one, one, &contents), Ordering::Equal);
-        let (pick, prefer) = (posed_of(Performed(Pick(9))), posed_of(Performed(Prefer(0))));
-        let order = language.compare(pick, prefer, &contents);
-        assert_ne!(
-            order,
-            Ordering::Equal,
-            "two kinds of choice at one place are ordered"
-        );
-        assert_eq!(language.compare(prefer, pick, &contents), order.reverse());
+        let (pick, accept) = (posed_of(Performed(Pick(9))), posed_of(Performed(Accept(0))));
         assert_eq!(
-            language.compare(posed_of(Performed(Pick(0))), prefer, &contents),
-            order,
+            language.compare(pick, accept, &contents),
+            Ordering::Less,
+            "two kinds of choice at one place go as the language lists them, whatever their names"
+        );
+        assert_eq!(language.compare(accept, pick, &contents), Ordering::Greater);
+        assert_eq!(
+            language.compare(posed_of(Performed(Pick(0))), accept, &contents),
+            Ordering::Less,
             "by their kinds, whatever their content"
         );
     }
@@ -2935,13 +2970,18 @@ mod tests {
             Some(12)
         );
         assert_eq!(
-            language.describes(Erased::of(Chosen(4)), &kept),
+            language.describes(Erased::of(Taken(4)), &kept),
             Some(Place {
                 statement: 4,
                 node: 2,
                 within: 0
             }),
             "a description of a kind listed besides the solution's is read as its kind"
+        );
+        assert!(
+            language.description_rank(TypeId::of::<Taken>())
+                < language.description_rank(TypeId::of::<Said>()),
+            "two kinds of description go as the language lists them, whatever their names"
         );
         let contents = Contents::of(&NoStores);
         let (zero, one) = (word_of(Term::Zero), word_of(Term::One));

@@ -6,6 +6,18 @@
 
 #[path = "reference/language.rs"]
 mod language;
+/// The same language at another path, so every kind of it has another
+/// name (`a_moved_language_counts_alike`).
+#[path = "reference/language.rs"]
+#[allow(
+    dead_code,
+    reason = "only its listing is run, beside the language's own"
+)]
+#[allow(
+    clippy::duplicate_mod,
+    reason = "the one file at a second path is what the test moves"
+)]
+mod moved;
 #[path = "reference/read.rs"]
 mod read;
 
@@ -361,4 +373,57 @@ fn is_root(error: &Error, root: &Root) -> bool {
     places.sort_unstable();
     places.dedup();
     error.met == met && error.places == places
+}
+
+/// The language moved to another path, every kind of it named otherwise,
+/// reaches in every order the states it reaches where it stands, and
+/// counts the same over them: no order the engine takes reads a name,
+/// and where two kinds tie, the listing's order decides.
+#[test]
+fn a_moved_language_counts_alike() {
+    let cases = read::cases().unwrap_or_else(|errors| panic!("{}", errors.join("\n")));
+    let mut differing = Vec::new();
+    for case in cases {
+        if language::writable(&case.program).is_err() || !chosen(&case) {
+            continue;
+        }
+        let here = {
+            let world = World::new(case.program.clone());
+            let blocks = language::blocks(&world);
+            let reached =
+                Machine::conduct(language::listing(), &world, &blocks).every_order(STATES);
+            (
+                reached.states,
+                reached.meetings,
+                reached.equations,
+                reached.parts,
+                reached.barriers,
+                reached.cut,
+            )
+        };
+        let there = {
+            let world = moved::World::new(case.program.clone());
+            let blocks = moved::blocks(&world);
+            let reached = Machine::conduct(moved::listing(), &world, &blocks).every_order(STATES);
+            (
+                reached.states,
+                reached.meetings,
+                reached.equations,
+                reached.parts,
+                reached.barriers,
+                reached.cut,
+            )
+        };
+        if here != there {
+            differing.push(format!(
+                "{}: {here:?} where it stands, {there:?} moved",
+                case.path.display()
+            ));
+        }
+    }
+    assert!(
+        differing.is_empty(),
+        "programs a moved language runs otherwise:\n{}",
+        differing.join("\n")
+    );
 }
