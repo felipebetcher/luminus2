@@ -926,7 +926,7 @@ fn a_solution_writes_a_mention_as_the_mention() {
     let mut machine = Machine::conduct(by_hand(mentions_earlier), &world, &[posed(question)]);
     assert_eq!(machine.run(1 << 22), Ending::Done);
     let Some(luminus_terms::Declaration::Definition { body, .. }) =
-        crate::measure::bodies(&machine, &world)[1]
+        crate::proposed::bodies(&machine, &world)[1]
     else {
         panic!("b stands");
     };

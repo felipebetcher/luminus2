@@ -1,10 +1,10 @@
 //! The measure of the core against the elaborator of today
 //! (`scratchpad/kernel-on-machine/design.md`, The measure): the core
-//! elaborates the statements of a block with the same names and imported
-//! blocks, freezes what it told, and the checker admits that block as it
-//! admits any. A definition stands in the core only where no error is
-//! placed on it and the checker admits that block; one with no error whose
-//! block is not admitted says why. Where today's elaborator froze a block
+//! proposes the block of the same statements with the same names and
+//! imported blocks (`proposed.rs`), and the measure reads what it did. A
+//! definition stands in the core only where no error is placed on it and
+//! the checker admits the block it froze; one with no error whose block
+//! is not admitted says why. Where today's elaborator froze a block
 //! and the core froze one with no error on the definition, the two frozen
 //! terms are compared and the first node where they part is named. The
 //! language decides which is right; the measure only finds the place.
@@ -16,23 +16,20 @@
 //! the bound is said stopped, never taken as an answer. A run that panics
 //! is said so for its block and its order, and the other runs go on.
 //!
-//! Time: for each order, the run of the core, the check of the block it
-//! froze, and one walk of each pair of terms compared.
+//! Time: for each order, the core's proposal (`proposed.rs`), and one
+//! walk of each pair of terms compared.
 
 use std::ops::Range;
 use std::sync::Arc;
 
-use luminus_checker::{World, Wrong};
-use luminus_machine::{Ending, Machine};
+use luminus_checker::Wrong;
 use luminus_names::{Export, Gives, Names, Program, Stands};
-use luminus_rules::{Refusal, posed};
 use luminus_syntax::Statement;
-use luminus_terms::{
-    Block, Declaration, Form, Member, Read, Target, Term, TermBuilder, WrittenSites,
-};
+use luminus_terms::{Block, Declaration, Form, Member, Read, Target, Term};
 
+use crate::Syntax;
 use crate::frame::{Frame, Laying, Stated};
-use crate::{Elaborating, Syntax, block_question, language};
+use crate::proposed::{Ended, Erred, propose};
 
 /// What the core says of a definition.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -221,7 +218,7 @@ fn conducted(
     (today, exports): (Option<&Arc<Block>>, &[Export]),
     order: &dyn Fn(u32) -> Stated,
     seed: Option<u64>,
-) -> (Vec<Measured>, Option<Block>) {
+) -> (Vec<Measured>, Option<Arc<Block>>) {
     let frame = syntax.frame;
     // A block of statements that make no member freezes no block, and its
     // lines are what each binds.
@@ -241,29 +238,11 @@ fn conducted(
             .collect();
         return (lines, None);
     }
-    // What the block reads in a role, from its names; its mentions written
-    // at the root of its first statement.
-    let first = block.first().copied().unwrap_or(0);
-    let statings = crate::stated::StatedRoles {
-        names: syntax.names,
-        program: syntax.program,
-        place: luminus_terms::SourcePlace {
-            statement: first,
-            node: syntax.statements[first as usize].root().word(),
-        },
-    };
-    let mut world = Elaborating::new(World::in_work_stating(&frame.block, &statings), syntax);
-    let question = block_question();
-    let mut machine = Machine::conduct(language(), &world, &[posed(question)]);
-    if let Some(seed) = seed {
-        machine.draw_order(seed);
-    }
-    let ending = machine.run(STEPS);
-    let steps = machine.steps_taken();
+    let proposed = propose(syntax, block, order, seed, STEPS);
     let line = |statement, core| Measured {
         statement,
         seed,
-        steps,
+        steps: proposed.steps,
         core,
         admitted: None,
         parts: None,
@@ -276,46 +255,23 @@ fn conducted(
             .collect();
         (lines, None)
     };
-    match ending {
-        Ending::Faulted => return stopped(CoreSaid::Stopped(format!("{:?}", machine.fault()))),
-        Ending::Stopped => return stopped(CoreSaid::Bounded),
-        Ending::Done => {}
-    }
-    // A block that answered says what its ends and its levels refused; a
-    // refused one, each member's error among the roots of its explanation.
-    let (said, elaborated) = match machine.verdict(question) {
-        Some(Ok(elaborated)) => (
-            world.world().members_said(elaborated).to_vec(),
-            Some(elaborated),
-        ),
-        Some(Err(refusal)) => {
-            let errors = machine.errors(question);
-            if errors.is_empty() {
-                // Refused by its own rule: no root to say.
-                return stopped(CoreSaid::Stopped(said_of(refusal, &world).describe()));
-            }
-            let said = crate::faults::member_errors(&world, &errors, frame.members.len());
-            (said, None)
+    let answer = match proposed.ended {
+        Ended::Faulted(fault) => return stopped(CoreSaid::Stopped(fault)),
+        Ended::Bounded => return stopped(CoreSaid::Bounded),
+        Ended::Unanswered => return stopped(CoreSaid::Stopped("no verdict".to_owned())),
+        Ended::Unrooted(erred) => {
+            return stopped(CoreSaid::Stopped(said_of(&erred, syntax).describe()));
         }
-        None => return stopped(CoreSaid::Stopped("no verdict".to_owned())),
+        Ended::Answered(answer) => answer,
     };
-    let block_refused = elaborated.is_none();
     let named = named_in(syntax.names, syntax.program);
-    let kinds = kinds_found(&machine);
-    let bodies = bodies(&machine, &world);
-    drop(machine);
-    let frozen = elaborated
-        .and_then(|elaborated| freeze(&mut world, (frame, &bodies, &kinds, elaborated), order));
-    let admitted = frozen
-        .as_ref()
-        .map(|frozen| match luminus_checker::admit_described(frozen) {
-            (luminus_checker::Verdict::Admitted, _) => Ok(()),
-            (_, described) => Err(described),
-        });
+    let (frozen, admitted) = (&answer.block, &answer.admitted);
     // What a member no error is placed on says: that it stands only where
     // the checker admits the block, and else why the block is not.
-    let unerred = match (block_refused, &admitted) {
-        (true, _) if said.iter().any(Option::is_some) => CoreSaid::Unadmitted(Unadmitted::Beside),
+    let unerred = match (answer.refused, admitted) {
+        (true, _) if answer.erred.iter().any(Option::is_some) => {
+            CoreSaid::Unadmitted(Unadmitted::Beside)
+        }
         (true, _) => CoreSaid::Unadmitted(Unadmitted::Unplaced),
         (false, None) => CoreSaid::Unadmitted(Unadmitted::Unfrozen),
         (false, Some(Err(_))) => CoreSaid::Unadmitted(Unadmitted::Checker),
@@ -335,21 +291,22 @@ fn conducted(
             // is refused on the line of the statement its fault is placed
             // in, as today says it there, and of its definition where it
             // is placed at none.
-            let placed_elsewhere = |member: Member, refused: Refusal| {
-                let fault = world.world().fault_of(refused);
+            let placed_elsewhere = |member: Member, erred: &Erred| {
                 let laid = frame.members[member.index()];
-                let placed = fault.and_then(|fault| {
-                    (fault.node().map(|place| place.statement))
-                        .or_else(|| fault.token().map(|place| place.statement))
-                });
+                let placed = match erred {
+                    Erred::Fault(fault) => (fault.node().map(|place| place.statement))
+                        .or_else(|| fault.token().map(|place| place.statement)),
+                    Erred::Engine(_) => None,
+                };
                 laid.declared.is_some() && placed.unwrap_or(laid.statement) != statement
             };
             let core = members
                 .iter()
                 .find_map(|member| {
-                    said[member.index()]
-                        .filter(|&refused| !placed_elsewhere(*member, refused))
-                        .map(|refused| said_of(refused, &world))
+                    answer.erred[member.index()]
+                        .as_ref()
+                        .filter(|erred| !placed_elsewhere(*member, erred))
+                        .map(|erred| said_of(erred, syntax))
                 })
                 .unwrap_or_else(|| unerred.clone());
             // The terms are compared wherever the core froze a block and
@@ -358,7 +315,7 @@ fn conducted(
                 core,
                 CoreSaid::Stands | CoreSaid::Unadmitted(Unadmitted::Checker)
             );
-            let parts = match (today, &frozen) {
+            let parts = match (today, frozen) {
                 (Some(today), Some(frozen))
                     if compared && today.members().count() == frame.members.len() =>
                 {
@@ -379,7 +336,7 @@ fn conducted(
             bound_line(measured, syntax, exports)
         })
         .collect();
-    (lines, frozen)
+    (lines, answer.block)
 }
 
 /// The line of a statement that makes no member: its fault, or that it
@@ -393,7 +350,7 @@ fn bound_line(line: Measured, syntax: Syntax<'_>, exports: &[Export]) -> Measure
     let (core, parts) = match bound.fault {
         Some(misnamed) => (
             CoreSaid::Refused {
-                wrong: wrong_name(misnamed.wrong),
+                wrong: wrong_name(&misnamed.wrong),
                 bytes: Some(match misnamed.at {
                     crate::Spot::Token(token) => statement.token_bytes(token),
                     crate::Spot::Node(node) => statement.node_bytes(node),
@@ -446,77 +403,33 @@ impl CoreSaid {
     }
 }
 
-/// What each member's body fact holds once the run has ended: its
-/// declaration, where the try told one.
-pub(crate) fn bodies<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
-    machine: &Machine<'w, Elaborating<'w>, R>,
-    world: &'w Elaborating<'w>,
-) -> Vec<Option<Declaration>> {
-    let checker = world.world();
-    let mut bodies = vec![None; world.syntax().frame.members.len()];
-    for (fact, value) in machine.facts() {
-        let Some(luminus_checker::MemberFact {
-            member,
-            part: luminus_checker::DeclarationPart::Body,
-        }) = fact.form()
-        else {
-            continue;
-        };
-        let Some(luminus_rules::Single(told)) = value.read() else {
-            continue;
-        };
-        bodies[member.index()] = Some(checker.told_declaration(told));
-    }
-    bodies
-}
-
-/// The kinds the block's end found at its sites (`block::KindFound`), by the
-/// place of each function type.
-type KindsFound = luminus_structures::Map<(u32, u32), luminus_terms::Kind>;
-
-/// The kinds the block's end found, read from the facts in Root.
-fn kinds_found<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
-    machine: &Machine<'w, Elaborating<'w>, R>,
-) -> KindsFound {
-    machine
-        .facts()
-        .into_iter()
-        .filter_map(|(fact, value)| {
-            let found = fact.form::<crate::block::KindFound>()?;
-            let luminus_rules::Single(luminus_checker::FoundKind(kind)) = value.read()?;
-            Some(((found.statement, found.node), kind))
-        })
-        .collect()
-}
-
-/// What a refusal of a member says: its fault, which the member's attempt
-/// in the order of the source is refused with, read off its work
-/// (`faults.rs`), at the node or token it was placed at; a field that is
-/// not positive, at the field. A refusal with no fault is the engine's.
-fn said_of(refusal: Refusal, world: &Elaborating<'_>) -> CoreSaid {
-    let Some(fault) = world.world().fault_of(refusal) else {
-        return CoreSaid::Stopped(format!("{refusal:?}"));
+/// What a member's error says: its fault, at the node or token it was
+/// placed at, a field that is not positive at the field. A refusal with
+/// no fault is the engine's.
+fn said_of(erred: &Erred, syntax: Syntax<'_>) -> CoreSaid {
+    let token_bytes = |place: luminus_checker::TokenPlace| {
+        let statement = syntax.statements[place.statement as usize];
+        Some(statement.token_bytes(luminus_syntax::Token::from_word(place.token)?))
+    };
+    let fault = match erred {
+        Erred::Fault(fault) => fault,
+        Erred::Engine(refusal) => return CoreSaid::Stopped(refusal.clone()),
     };
     if let Wrong::Unwritten(form) = fault.wrong {
         return CoreSaid::Apart(form);
     }
     let at_field = || match (fault.wrong, fault.member) {
-        (Wrong::NotPositive { field }, Some(member)) => field_node(world, member, field),
+        (Wrong::NotPositive { field }, Some(member)) => field_node(syntax, member, field),
         _ => None,
     };
-    let at_token = || {
-        let place = fault.token()?;
-        let statement = world.syntax().statements[place.statement as usize];
-        Some(statement.token_bytes(luminus_syntax::Token::from_word(place.token)?))
-    };
-    let bytes = at_token().or_else(|| {
+    let bytes = fault.token().and_then(token_bytes).or_else(|| {
         fault.node().or_else(at_field).and_then(|place| {
-            let statement = world.syntax().statements[place.statement as usize];
+            let statement = syntax.statements[place.statement as usize];
             Some(statement.node_bytes(luminus_syntax::Node::from_word(place.node)?))
         })
     });
     CoreSaid::Refused {
-        wrong: wrong_name(fault.wrong),
+        wrong: wrong_name(&fault.wrong),
         bytes,
     }
 }
@@ -524,15 +437,15 @@ fn said_of(refusal: Refusal, world: &Elaborating<'_>) -> CoreSaid {
 /// The node of the field at `field` among the fields of the constructor
 /// `member`, or of its result where none is given.
 fn field_node(
-    world: &Elaborating<'_>,
+    syntax: Syntax<'_>,
     member: Member,
     field: Option<u32>,
 ) -> Option<luminus_terms::SourcePlace> {
-    let laid = world.syntax().frame.members.get(member.index())?;
+    let laid = syntax.frame.members.get(member.index())?;
     let Laying::Constructor { node, .. } = laid.kind else {
         return None;
     };
-    let statement = world.syntax().statements[laid.statement as usize];
+    let statement = syntax.statements[laid.statement as usize];
     let declared = statement.constructor(node);
     let at = match field {
         Some(field) => declared.fields.into_iter().flatten().nth(field as usize)?,
@@ -542,147 +455,12 @@ fn field_node(
 }
 
 /// The name of what was wrong, with no value it holds.
-fn wrong_name(wrong: Wrong) -> String {
+fn wrong_name(wrong: &dyn std::fmt::Debug) -> String {
     let written = format!("{wrong:?}");
     let end = written
         .find(|c: char| !c.is_alphanumeric())
         .unwrap_or(written.len());
     written[..end].to_owned()
-}
-
-/// The block the core froze: each member's declaration as its fact holds
-/// it, `bodies`, written into a builder laid as the frame is, with the
-/// table of its levels the block's end settled and the actions its try
-/// stated; none where a member has none, or the levels did not settle.
-fn freeze(
-    world: &mut Elaborating<'_>,
-    (frame, bodies, kinds, elaborated): (
-        &Frame,
-        &[Option<Declaration>],
-        &KindsFound,
-        luminus_checker::Elaborated,
-    ),
-    order: &dyn Fn(u32) -> Stated,
-) -> Option<Block> {
-    // Each member the block read in a role its names said, as the block
-    // in work read it, read once nothing else reads the world.
-    let stated = world.world_mut().stated_mentions();
-    let world = &*world;
-    let growing = world.world().growing();
-    let mut builder = TermBuilder::new();
-    for _ in &frame.members {
-        builder.reserve();
-    }
-    let declarations: Vec<Declaration> = bodies.iter().copied().collect::<Option<_>>()?;
-    // The sites of the store, numbered as freezing first meets each.
-    let mut sites = WrittenSites::default();
-    // A kind nobody wrote, a site of the block, is written as the block's
-    // end found it (`KindFound`).
-    let kind_of = |site: luminus_rules::Hole| {
-        let (made, _) = world.world.kind_sites.get(&site.named()?)?;
-        let place = world.world.kind_sites_made.get(made).place;
-        kinds
-            .get(&(place.statement, place.node))
-            .map(|kind| luminus_terms::Kinded::Is(*kind))
-    };
-    let write = |into: (&mut TermBuilder, &mut WrittenSites), term: Term| {
-        growing
-            .write_into(into, term, &mut |_| None, &mut |site| kind_of(site))
-            .ok()
-    };
-    for (index, declaration) in declarations.iter().enumerate() {
-        let member = Member::of_index(index);
-        match *declaration {
-            Declaration::Former {
-                type_,
-                parameters,
-                tag,
-            } => {
-                let type_ = write((&mut builder, &mut sites), type_)?;
-                builder.former(member, type_, parameters, tag);
-            }
-            Declaration::Constructor { type_, former, .. } => {
-                let type_ = write((&mut builder, &mut sites), type_)?;
-                builder.constructor(member, former, type_);
-            }
-            Declaration::External {
-                type_,
-                mark,
-                variadic,
-                polarities,
-                depth,
-            } => {
-                let type_ = write((&mut builder, &mut sites), type_)?;
-                builder.external_held(member, type_, mark, variadic, polarities, depth);
-            }
-            _ => {}
-        }
-    }
-    for mention in stated {
-        let mention = write((&mut builder, &mut sites), mention)?;
-        builder.state_rule(mention);
-    }
-    let definitions: Vec<(Member, Term, Term, u32)> = declarations
-        .iter()
-        .enumerate()
-        .filter_map(|(index, declaration)| match *declaration {
-            Declaration::Definition { type_, body } => Some((
-                Member::of_index(index),
-                type_,
-                body,
-                frame.members[index].statement,
-            )),
-            _ => None,
-        })
-        .collect();
-    let stated: Vec<Stated> = definitions.iter().map(|d| order(d.3)).collect();
-    let holds: Vec<Box<[luminus_terms::Holds]>> = stated
-        .iter()
-        .map(|stated| stated.holds_in(&mut builder))
-        .collect();
-    let ending = |at: usize| (definitions[at].0, &stated[at].order[..], holds[at].clone());
-    match definitions.len() {
-        0 => {}
-        1 => {
-            let (member, type_, body, _) = definitions[0];
-            let (type_, body) = (
-                write((&mut builder, &mut sites), type_)?,
-                write((&mut builder, &mut sites), body)?,
-            );
-            builder.define(member, type_, body);
-            builder.close_cycle(&[ending(0)]);
-        }
-        _ => {
-            for &(member, type_, _, _) in &definitions {
-                let type_ = write((&mut builder, &mut sites), type_)?;
-                builder.declare_ahead(member, type_);
-            }
-            for &(member, type_, body, _) in &definitions {
-                let (type_, body) = (
-                    write((&mut builder, &mut sites), type_)?,
-                    write((&mut builder, &mut sites), body)?,
-                );
-                builder.define(member, type_, body);
-            }
-            let cycle: Vec<_> = (0..definitions.len()).map(ending).collect();
-            builder.close_cycle(&cycle);
-        }
-    }
-    // Which members are actions, as the block's try stated them.
-    let actions = world.world().elaborated_actions(elaborated);
-    for (index, &acts) in actions.iter().enumerate() {
-        if acts.is_action() {
-            builder.set_acts(Member::of_index(index), acts);
-        }
-    }
-    let (mut block, frozen) = builder.freeze_with_sites().ok()?;
-    // The ranks of the levels the block's end settled, the choice the
-    // block is handed in with, each site of the store as freezing wrote
-    // it, through the builder's; the rest of the table its check derives.
-    let written = |site: luminus_terms::Site| frozen.get(sites.site(site)?.index()).copied()?;
-    let levels = world.world().elaborated_levels(elaborated)?;
-    levels.ranks().state_written(&mut block, &written);
-    Some(block)
 }
 
 /// The first node where the declarations of `member` in two blocks laid
