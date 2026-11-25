@@ -34,12 +34,13 @@
 //! one order reads the tasks that may step for the earliest name. Space:
 //! running, none; explaining, a node for each tell, read and conflict.
 
-use luminus_rules::engine::{Answer, Posed, Rules, ValueId};
+use luminus_rules::engine::{Answer, Posed, Posing, Rules, ValueId};
 use luminus_rules::{Place, Refusal, Runs};
 use luminus_structures::Map;
 
 use crate::engine::{At, Engine, Move, Target};
 use crate::language::{Language, Shape};
+use crate::reading::Reading;
 use crate::store::{Facts, GroupIndex, Kind, Store};
 use crate::tasks::Task;
 
@@ -807,11 +808,18 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 question,
                 required,
                 given,
-            } => luminus_rules::Met::Unmet {
-                question: *question,
-                required: self.reading.value(*required),
-                given: given.map(|value| self.reading.value(value)),
-            },
+            } => {
+                // Answers of the question, handed back as its answer's kind.
+                let Some(Posing::Question { answer, .. }) = self.posing(*question) else {
+                    unreachable!("what is required is a question")
+                };
+                let answered = |value| Reading::<W, R>::erased(answer, value);
+                luminus_rules::Met::Unmet {
+                    question: *question,
+                    required: answered(*required),
+                    given: given.map(answered),
+                }
+            }
             Met::Cycle(hole) => luminus_rules::Met::Cycle(Some(described(*hole))),
             Met::Stuck(_) => luminus_rules::Met::Stuck(&waited),
             Met::Unanswered(choice) => luminus_rules::Met::Unanswered(*choice),

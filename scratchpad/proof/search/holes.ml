@@ -169,7 +169,9 @@ let equation a b =
 (* Codes: 10 the block; 25, 26 and 40 to 49 questions that ask
    themselves, from 0; 30 and 50 to 57 choices of stage 1, 58 and 59 of
    stage 2, 52 and 53 tried to the end of their frame; 60 to 69 actions
-   that propagate; every other code a question. *)
+   that propagate; every other code a question. Two answers of a question
+   join by the greatest, but of 70 to 79, which join only where they are
+   one: a requirement of one answered otherwise is a conflict (`Unmet`). *)
 let is_action c = c = 30 || (c >= 50 && c < 70)
 let stage_of c = if c = 30 || (c >= 50 && c < 58) then 1 else if c = 58 || c = 59 then 2 else 0
 let rules : (int * (int list -> prog)) list ref = ref []
@@ -196,7 +198,8 @@ let language : language = {
   join = fact_join;
   is_final = fact_final; whole = (fun f -> if f mod 10 >= 8 then Some (atom 0) else None); owner = (fun f -> f / 10);
   rule = rule_of;
-  answer_join = (fun _ a b -> Some (max a b));
+  answer_join = (fun q a b -> let (c, _) = undatum q in
+                   if c >= 70 && c < 80 then (if a = b then Some a else None) else Some (max a b));
   assumption = (fun q -> let (c, _) = undatum q in if c = 25 || c = 26 || (c >= 40 && c < 50) then Some (atom 0) else None);
   block_question = (fun b -> datum (10 + b) []);
   perform = rule_of;

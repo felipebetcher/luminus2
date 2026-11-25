@@ -1,0 +1,4 @@
+; question 71, required to answer 0, answers 1: refused, its root unmet
+;~ REFUSED
+(rule 10 _ (check 71 (list) (ret 0)))
+(rule 71 _ (ret 1))

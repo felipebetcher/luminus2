@@ -6,8 +6,9 @@
 //! The codes are the search's: 10, 11 and 12 the blocks' questions; 30
 //! and 50 to 57 choices of stage 1, 52 and 53 held to the end of their
 //! frame, 58 and 59 of stage 2; 60 to 69 actions; every other code a
-//! question, 25, 26 and 40 to 49 assuming 0 of themselves, 80 to 89
-//! standing at their code. Fact `f` is
+//! question, 25, 26 and 40 to 49 assuming 0 of themselves, 70 to 79
+//! answering a number and no value, two answers one only where they are
+//! one, 80 to 89 standing at their code. Fact `f` is
 //! block `f / 10`'s, and by its last digit rises over the atoms 0 to 9,
 //! final at 9 (0 to 4), is told once (5 to 7), or is read whole, the
 //! greatest from 0 (8, 9).
@@ -299,7 +300,31 @@ impl Runs for World {
                     .expect("a fact of the language"),
             ),
             Met::Unequal { .. } => Kind::Unequal,
-            Met::Unmet { .. } => Kind::Unmet,
+            Met::Unmet {
+                question,
+                required,
+                given,
+            } => {
+                // The answers of the question required, handed back as the
+                // kind it answers: a number for 70 to 79, else a value.
+                let numbered = question.read::<Counted>().is_some();
+                let answered = |answer: luminus_rules::Erased| {
+                    if numbered {
+                        answer.read::<Number>().is_some()
+                    } else {
+                        answer.read::<Value>().is_some()
+                    }
+                };
+                let given_answered = match given {
+                    Ok(given) => answered(given),
+                    Err(_) => true,
+                };
+                assert!(
+                    answered(required) && given_answered,
+                    "an unmet answer handed back as another kind than its question answers"
+                );
+                Kind::Unmet
+            }
             Met::Cycle(_) => Kind::Cycle,
             Met::Stuck(_) => Kind::Stuck,
             Met::Unanswered(choice) => Kind::Unanswered(
@@ -596,6 +621,35 @@ impl Placed<World> for Asked {
         } else {
             None
         }
+    }
+}
+
+/// A question of codes 70 to 79, whose answer is a `Number`, no value of
+/// the language's solution: a conflict that hands its answer back shows
+/// the kind it is handed back as.
+#[derive(Clone, Copy, Debug, Datum, Identity)]
+pub struct Counted {
+    code: u32,
+    arguments: Arguments,
+}
+
+/// What a question of codes 70 to 79 answers.
+#[derive(Clone, Copy, Debug, Datum, Identity)]
+pub struct Number(pub u32);
+
+impl Question for Counted {
+    type Answer = Number;
+    /// Two answers in no order, which join only where they are one
+    /// (`holes.ml`, `answer_join`): a requirement answered otherwise is a
+    /// conflict.
+    fn join(self, Number(one): Number, Number(other): Number) -> Option<Number> {
+        (one == other).then_some(Number(one))
+    }
+}
+
+impl Placed<World> for Counted {
+    fn place(self, _: &World, _: Descriptions<'_>) -> Option<Place> {
+        None
     }
 }
 
@@ -1014,14 +1068,7 @@ fn equate<'w>(
             equate(world, acting, more).await
         }
         (Some(Term::Checked(_)), Some(Term::Checked(_))) => {
-            require(
-                Asked {
-                    code: 71,
-                    arguments: world.arguments(Vec::new()),
-                },
-                Value::atom(0),
-            )
-            .await;
+            checked(71, world.arguments(Vec::new())).await;
             equate(world, acting, rest).await
         }
         (Some(Term::Whole(_, h)), Some(Term::Whole(..))) => {
@@ -1046,11 +1093,7 @@ fn equate<'w>(
             }
         }
         (Some(Term::Asking(n)), Some(Term::Asking(m))) => {
-            let _ = ask(Asked {
-                code: 72,
-                arguments: world.arguments(Vec::new()),
-            })
-            .await;
+            let _ = asked(world, 72, world.arguments(Vec::new())).await;
             tells::<Once>()
                 .tell(Tried(0), Once(5), Single(Value::atom(3)))
                 .await;
@@ -1089,6 +1132,11 @@ fn asked<'w>(world: &'w World, code: u32, arguments: Arguments) -> Result<Value,
             ask(Block(block)).await
         };
     }
+    if (70..80).contains(&code) {
+        return ask(Counted { code, arguments })
+            .await
+            .map(|Number(n)| Value::atom(n));
+    }
     ask(Asked { code, arguments }).await
 }
 
@@ -1096,6 +1144,9 @@ fn asked<'w>(world: &'w World, code: u32, arguments: Arguments) -> Result<Value,
 /// action posted, of its kind, or a question required to answer 0.
 #[waits]
 fn checked(code: u32, arguments: Arguments) {
+    if (70..80).contains(&code) {
+        return require(Counted { code, arguments }, Number(0)).await;
+    }
     if !is_action(code) {
         return require(Asked { code, arguments }, Value::atom(0)).await;
     }
@@ -1527,6 +1578,18 @@ fn rule<'w>(
     interpret(world, acting, &rule.run, names).await
 }
 
+/// The rule of a question of codes 70 to 79: its answer, an atom, as a
+/// number.
+#[waits]
+fn counted<'w>(world: &'w World, code: u32, arguments: Arguments) -> Result<Number, Refusal> {
+    let answer = rule(world, Acting::raw(), code, arguments).await?;
+    Ok(Number(
+        answer
+            .atom_number()
+            .expect("a question of codes 70 to 79 answers an atom"),
+    ))
+}
+
 /// An action's or a choice's rule: its answer is no record.
 #[waits]
 fn performed<'w>(
@@ -1556,6 +1619,9 @@ pub fn listing<'w>() -> Listing<'w> {
     NothingIn::<World>::new()
         .answer(|question: Asked, world: &'w World| {
             rule(world, Acting::raw(), question.code, question.arguments)
+        })
+        .answer(|question: Counted, world: &'w World| {
+            counted(world, question.code, question.arguments)
         })
         .answer(|Block(block): Block, world: &'w World| {
             rule(
