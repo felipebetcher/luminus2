@@ -353,8 +353,9 @@ impl World<'_> {
     ///   (`HeadOfSolution::Chain`): a function position is never a part,
     ///   so the head rebuilt over holes is that head again, never a call
     ///   of a hole, which waits;
-    /// - a variable, a mention of a member, a sort, a function type, a
-    ///   tuple type, a tuple, any other number and a list are each a head
+    /// - a variable, a mention of a member whose call does not open, a
+    ///   sort, a function type, a tuple type, a tuple, any other number and
+    ///   a list are each a head
     ///   over the parts `Form::parts_as` lists, pushed in order, a part
     ///   that mentions a hole with each variable in place written as the
     ///   hole, and a part under binders of the node a `Bound` value;
@@ -362,7 +363,9 @@ impl World<'_> {
     ///   equation alone: an `Equal`, which conversion compares by its row
     ///   (`equality.rs`); a function, which it compares by eta; a proof
     ///   the checker decided; a call that opens, of the block in work or
-    ///   of a definition; a `match` and a sequence.
+    ///   of a definition, and a mention of such a member alone, which
+    ///   conversion unfolds as it does the call; a `match` and a
+    ///   sequence.
     ///
     /// O(the parts of one node, and the nodes of a chain of eliminations).
     pub fn solution_shape(&self, solved: Solved, parts: &mut Vec<Solved>) -> Shape<SolvedHead> {
@@ -907,8 +910,9 @@ impl World<'_> {
                             _ => {}
                         }
                     }
+                    // A member mentioned alone opens as a call of it does.
                     return match eliminations {
-                        0 => TermShape::Node,
+                        0 if !self.call_opens(target) => TermShape::Node,
                         _ if self.known_at(target) == Some(KnownAt::Equal) => TermShape::Other,
                         _ if !self.call_opens(target) => TermShape::Chain,
                         _ if written.mentions_unknown(term) => TermShape::Waits,
