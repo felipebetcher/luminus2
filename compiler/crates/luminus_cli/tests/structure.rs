@@ -1193,16 +1193,10 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          which the run is said bounded and answers nothing",
     ),
     (
-        "luminus_machine/src/names.rs",
-        &["RUN"],
-        "the bit a step that is a run carries, above every step of the text: a place, \
-         which bounds nothing",
-    ),
-    (
-        "luminus_machine/src/lib.rs",
-        &["QUANTUM"],
-        "how many steps a task takes before the others have a turn: the order of the \
-         steps, and no ending depends on it where every order ends alike",
+        "luminus_rules/src/datum.rs",
+        &["BITS"],
+        "the width in bits of a part of a datum, as its type gives it, which the parts of a \
+         datum pack into one word by: no bound",
     ),
     (
         "luminus_rules/src/listing.rs",
@@ -1473,12 +1467,6 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          every answer a property writes",
     ),
     (
-        "luminus_checker/src/features/properties/depth.rs",
-        &["ATOM"],
-        "a mark: the answer of a type whose `depth` is an atom, above every handle of a list \
-         of bounds",
-    ),
-    (
         "luminus_checker/src/layout.rs",
         &["WORD"],
         "no bound: the bytes of an address and of code on the target, a row of the \
@@ -1593,7 +1581,10 @@ fn every_constant_is_said_a_bound_or_not() {
 
 /// Each place where a pattern that decides a question is matched, by its
 /// file and the innermost function around it, that is no place the
-/// table lists. And each listed place where it is not.
+/// table lists. And each listed place where it is not. A pattern is
+/// matched as a prefix, so `.searching` finds `.searching_mut(` too, but
+/// one that ends in a number is no prefix of a longer number: `>> 3` is
+/// no `>> 32`.
 fn decided(pattern: &str, within: &str, places: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
     let mut found = BTreeSet::new();
     for file in sources() {
@@ -1607,6 +1598,14 @@ fn decided(pattern: &str, within: &str, places: &[(&str, &str)]) -> (Vec<String>
         while let Some(at) = text[from..].find(pattern) {
             let at = from + at;
             from = at + pattern.len();
+            let goes_on = pattern
+                .bytes()
+                .next_back()
+                .is_some_and(|byte| byte.is_ascii_digit())
+                && text.as_bytes().get(from).is_some_and(u8::is_ascii_digit);
+            if goes_on {
+                continue;
+            }
             let around = functions
                 .iter()
                 .filter(|(_, open, close)| *open < at && at < *close)

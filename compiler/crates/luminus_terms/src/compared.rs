@@ -32,7 +32,7 @@ use crate::form::{
     SequenceStatement, Site, Target, Term,
 };
 use crate::growing::{GrowingTerms, SiteMade};
-use crate::{Block, Never};
+use crate::{Block, Import, Never};
 
 /// What a store gives the walk of two of its terms.
 trait Walked {
@@ -81,48 +81,66 @@ impl<U: ContentOrder + Copy + Eq + std::hash::Hash + luminus_structures::Shareab
     fn text(&self, name: Name) -> &str {
         GrowingTerms::text(self, name)
     }
+    /// Two sites by how each was made: written, told, then a path; two
+    /// paths by their parents, then by their inner sites in the block the
+    /// parents read. A path's parent may be a path again, as deep as the
+    /// program reads blocks through mentions, so the parents are walked
+    /// down in a loop, the two chains side by side, to where they first
+    /// differ in kind or are one, and the inner sites compared back up.
     fn sites(&self, one: Site, other: Site, contents: &Contents<'_>) -> Ordering {
-        if one == other {
-            return Ordering::Equal;
-        }
         let rank = |made: &SiteMade<U>| match made {
             SiteMade::Written(..) => 0,
             SiteMade::Told(..) => 1,
             SiteMade::Path(..) => 2,
         };
-        let (first, second) = (self.site_made(one), self.site_made(other));
-        rank(&first)
-            .cmp(&rank(&second))
-            .then_with(|| match (first, second) {
+        let import_index = |import: Option<Import>| import.map(|import| import.index());
+        // The pairs of paths walked through, the outermost first.
+        let mut paths: Vec<(Site, Site, Site)> = Vec::new();
+        let (mut one, mut other) = (one, other);
+        let at_root = loop {
+            if one == other {
+                break Ordering::Equal;
+            }
+            let (first, second) = (self.site_made(one), self.site_made(other));
+            let order = rank(&first).cmp(&rank(&second));
+            if order != Ordering::Equal {
+                break order;
+            }
+            match (first, second) {
                 (
                     SiteMade::Written(place, import),
                     SiteMade::Written(other_place, other_import),
-                ) => (place.statement, place.node)
-                    .cmp(&(other_place.statement, other_place.node))
-                    .then(
-                        import
-                            .map(|import| import.index())
-                            .cmp(&other_import.map(|import| import.index())),
-                    ),
+                ) => {
+                    break (place.statement, place.node)
+                        .cmp(&(other_place.statement, other_place.node))
+                        .then(import_index(import).cmp(&import_index(other_import)));
+                }
                 (SiteMade::Told(unknown, import), SiteMade::Told(other_unknown, other_import)) => {
-                    unknown.content_cmp(&other_unknown, contents).then(
-                        import
-                            .map(|import| import.index())
-                            .cmp(&other_import.map(|import| import.index())),
-                    )
+                    break unknown
+                        .content_cmp(&other_unknown, contents)
+                        .then(import_index(import).cmp(&import_index(other_import)));
                 }
                 (SiteMade::Path(parent, inner), SiteMade::Path(other_parent, other_inner)) => {
-                    self.sites(parent, other_parent, contents).then_with(|| {
-                        // Equal parents name one mention, so one block.
-                        let import = self
-                            .of_site(parent)
-                            .mentioned
-                            .expect("a path stands under a mention of another block");
-                        let block: &Block = self.imported(import).0;
-                        Walked::sites(block, inner, other_inner, contents)
-                    })
+                    paths.push((parent, inner, other_inner));
+                    (one, other) = (parent, other_parent);
                 }
                 _ => unreachable!("two sites of one rank"),
+            }
+        };
+        // Equal parents name one mention, so one block, where the inner
+        // sites are compared, the innermost parents first.
+        paths
+            .iter()
+            .rev()
+            .fold(at_root, |order, &(parent, inner, other_inner)| {
+                order.then_with(|| {
+                    let import = self
+                        .of_site(parent)
+                        .mentioned
+                        .expect("a path stands under a mention of another block");
+                    let block: &Block = self.imported(import).0;
+                    Walked::sites(block, inner, other_inner, contents)
+                })
             })
     }
     fn unknowns(&self, one: U, other: U, contents: &Contents<'_>) -> Ordering {

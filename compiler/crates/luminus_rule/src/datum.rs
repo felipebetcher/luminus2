@@ -171,14 +171,18 @@ fn of_fields(all: &Fields, fields: &[&Field]) -> (TokenStream, TokenStream, Toke
     }
 }
 
-/// Whether `type_` names one of `parameters`.
+/// Whether `type_` names one of `parameters`: its tokens read in a loop,
+/// each group's kept to read after.
 fn mentions(type_: &Type, parameters: &[Ident]) -> bool {
-    fn walk(tokens: TokenStream, parameters: &[Ident]) -> bool {
-        tokens.into_iter().any(|token| match token {
-            TokenTree::Ident(ident) => parameters.contains(&ident),
-            TokenTree::Group(group) => walk(group.stream(), parameters),
-            _ => false,
-        })
+    let mut groups: Vec<TokenStream> = vec![quote!(#type_)];
+    while let Some(tokens) = groups.pop() {
+        for token in tokens {
+            match token {
+                TokenTree::Ident(ident) if parameters.contains(&ident) => return true,
+                TokenTree::Group(group) => groups.push(group.stream()),
+                _ => {}
+            }
+        }
     }
-    walk(quote!(#type_), parameters)
+    false
 }
