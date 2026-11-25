@@ -8,12 +8,12 @@
 //!   scope there; a final read follows a hole told a hole to the term at
 //!   the end.
 //! - **A mention evaluates** to a value that waits on the hole
-//!   (`Head::Hole`), with the values of its scope where it stands: for
+//!   (`Waiting::Hole`), with the values of its scope where it stands: for
 //!   each variable of the scope, the value of the variable the mention's
 //!   renaming gives it.
 //! - **A kind may wait on a hole**: a function type or a function whose
 //!   term holds a hole for its kind evaluates to a value that waits on it
-//!   (`Head::KindHole`), and opens to the function type or the function
+//!   (`Waiting::KindHole`), and opens to the function type or the function
 //!   of the kind the hole is told (`SolutionNode::Kind`), read as a hole's head is.
 //!   The rule of a function takes the kind of the type expected, and
 //!   requires the hole to be that kind by requiring the value with the

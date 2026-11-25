@@ -1167,7 +1167,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     pub fn definition_through(self, value: Value) -> Result<Option<Value>, Wrong> {
         let store = self.store();
         let Node::Waits {
-            head: Head::Variable(level),
+            head: Waiting::Head(Head::Variable(level)),
             spine,
         } = store.node_as_it_stands(value)
         else {
