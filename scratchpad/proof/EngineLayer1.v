@@ -15,11 +15,15 @@ Proof. intros H. induction l as [|a l IH]; simpl; [reflexivity|]. now rewrite H,
 Lemma value_eqb_false a b : a <> b -> value_eqb a b = false.
 Proof. intros H. destruct (value_eqb a b) eqn:E; [now apply value_eqb_true in E | reflexivity]. Qed.
 
-(* The reads of an absence wait for a barrier. *)
+(* The reads of an absence wait for a barrier: a step of one is a read of
+   a freeze. *)
 Theorem barrier_reads_wait_for_a_barrier L : EngineStatements.barrier_reads_wait_for_a_barrier L.
 Proof.
-  intros s i t [[x [k H]] | [f [k H]]]; unfold step_task; destruct (waits_for_ever t); [reflexivity| |reflexivity|];
-    destruct (failed_at _ _); [reflexivity | rewrite H; reflexivity|reflexivity|rewrite H; reflexivity].
+  intros s i t Hp Hs. unfold step_task in Hs. destruct (waits_for_ever t); [contradiction|].
+  destruct (failed_at _ _); [contradiction|].
+  destruct Hp as [[x [k H]] | [f [k H]]]; rewrite H in Hs; unfold frozen_read in Hs; rewrite H in Hs; cbn [barrier_target] in Hs |- *;
+    rewrite H; cbn [barrier_target]; eexists; split; try reflexivity;
+    match type of Hs with context [frozen_at ?a ?b ?c] => destruct (frozen_at a b c); [discriminate|contradiction] end.
 Qed.
 
 (* Over a join with the laws, "at least" climbs: a value below [w], and [w]

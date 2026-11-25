@@ -61,6 +61,8 @@ break it, and a document cannot say that for a machine.
 | `rises_final_value` | reads | `rises FinalValue` |
 | `sound_bound` | reads | `local Bound` |
 | `rises_bound` | reads | `rises Bound` |
+| `closed_at_barrier` | reads | `closed AtBarrier` |
+| `rises_at_barrier` | reads | `rises AtBarrier` |
 | `ends_read_groups` | reads | `ends_read_groups` |
 | `sound_tell` | tell | `local Tell` |
 | `grows_tell` | tell | `grows Tell` |
@@ -144,6 +146,7 @@ a step of the first.
 | the same, of `Decide` | the same | lemma | `... Decide`, 360 |
 | the same, of `Bound` | the same | proved of a task in no equation's run (`alike_steps_alike_read`, `necessary/AlikeTaskSteps.v`); in an equation's run, a lemma | `... Bound`, 270 |
 | the same, of `FinalValue` | the same | proved of a task in no equation's run (`alike_steps_alike_read`, `necessary/AlikeTaskSteps.v`); in an equation's run, a lemma | `... FinalValue`, 270 |
+| `alike_steps_alike_by_given is_at_barrier` (`necessary/AlikeAssembly.v`): a read of a freeze (`SettledValue`, `WholeValue`) | `alike_steps_alike_holds` | lemma: the read reads the freeze of its chain (`frozen_read`), which `alike` compares group by group | `alike_steps_alike (pairs of states reached) AtBarrier`, with `PAIRS=1`; on every state, `alike_steps_alike (every list reversed)` |
 | `alike_steps_alike_own_step` (`necessary/AlikeAssembly.v`): a group's own step | the same | lemma | `... a group's own step`, 952,508 |
 | `alike_steps_alike_barrier_step` (`necessary/AlikeAssembly.v`): a state alike to one whose barrier decides runs to a state alike to the decision's end | `alike_steps_alike_holds` | lemma, of the size of the old machine's diamond proofs: `alike` through every branch of `barrier_step` and through the end of the step, after the equation tasks the other state has still to run | `alike_steps_alike (every list reversed) the barrier's step`, 551; with `PAIRS=1`, `alike_steps_alike (pairs of states reached) the barrier's step` holds on every pair of the programs with trials (those of `trials/` and `choices/`), 8 of them on `trials/trial_given_back_after_action` |
 | `alike_faults_alike` (`necessary/AlikeAssembly.v`): two alike reached states hold the same fault, or none | `alike_steps_alike_fault_holds`, the fault's case of `alike_steps_alike_holds`; `fault_free_alike`, the `fault_free s2` the tell track's cases take | lemma: `fault_now` reads what `alike` does not compare, the freezes of a failed group, an equation's run partway at a `HeadOf`, and a settled value at a fuel of every layer's equations (`necessary/AlikeAssembly.v`) | `alike states fault alike (pairs of states reached)`, 1,011,078; the fault's case, `... the fault`, 7,722 |

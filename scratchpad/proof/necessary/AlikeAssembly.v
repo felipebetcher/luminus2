@@ -1,7 +1,9 @@
 (* `alike_steps_alike` (EngineStatements.v) assembled from its cases: a
    step of a task, by its verb (`alike_steps_alike_by`, AlikeSteps.v); a
    group's own step; the barrier's step; and the fault. `SettledValue` and
-   `WholeValue` take no step of a task (`barrier_reads_wait_for_a_barrier`).
+   `WholeValue` step only on a freeze of their chain
+   (`barrier_reads_wait_for_a_barrier`), one case for the two
+   (`is_at_barrier`), stated here and not proved.
 
    The statement takes the other state reached too: `Ask`'s case is false
    without it. Each case is taken in that form, which every case stated
@@ -24,7 +26,7 @@ From Proof Require Import Engine EngineStatements EngineLayer1 necessary.AlikeSt
   fixpoint.lemmas.Foundations fixpoint.lemmas.Heads fixpoint.lemmas.Reads
   fixpoint.lemmas.Assembly fixpoint.Ask fixpoint.Require fixpoint.AtLeast fixpoint.FinalValue
   fixpoint.HeadOf fixpoint.Bound fixpoint.MakeHole fixpoint.MakeDecided fixpoint.Tell
-  fixpoint.TellFact fixpoint.Decide fixpoint.Post fixpoint.Attempt fixpoint.Ret.
+  fixpoint.TellFact fixpoint.Decide fixpoint.Post fixpoint.Attempt fixpoint.Ret fixpoint.AtBarrier.
 Import ListNotations.
 
 Section Assembly.
@@ -63,11 +65,11 @@ Theorem alike_steps_alike_holds :
   alike_steps_alike_by_given is_make_hole -> alike_steps_alike_by_given is_make_decided ->
   alike_steps_alike_by_given is_tell -> alike_steps_alike_by_given is_tell_fact ->
   alike_steps_alike_by_given is_decide -> alike_steps_alike_by_given is_post ->
-  alike_steps_alike_by_given is_attempt ->
+  alike_steps_alike_by_given is_attempt -> alike_steps_alike_by_given is_at_barrier ->
   alike_steps_alike_own_step -> alike_steps_alike_barrier_step ->
   alike_steps_alike L.
 Proof.
-  intros Fa Rt Ak Rq AL FV HO Bd MH MD Tl TF Dc Ps At Own Bar s1 s2 s1' La R1 R2 M A St.
+  intros Fa Rt Ak Rq AL FV HO Bd MH MD Tl TF Dc Ps At AB Own Bar s1 s2 s1' La R1 R2 M A St.
   unfold step, steps in St.
   destruct (faulted s1) as [x|] eqn:Fd; [contradiction St|].
   destruct (fault_now L s1) as [f|] eqn:Fn.
@@ -92,8 +94,8 @@ Proof.
     + exact (Dc s1 s2 i t r' La R1 R2 M A FF Hi (ex_intro _ _ (ex_intro _ _ (ex_intro _ _ P))) S).
     + exact (Ps s1 s2 i t r' La R1 R2 M A FF Hi (ex_intro _ _ (ex_intro _ _ P)) S).
     + exact (At s1 s2 i t r' La R1 R2 M A FF Hi (ex_intro _ _ (ex_intro _ _ P)) S).
-    + rewrite (barrier_reads_wait_for_a_barrier L s1 i t (or_introl (ex_intro _ _ (ex_intro _ _ P)))) in S. discriminate.
-    + rewrite (barrier_reads_wait_for_a_barrier L s1 i t (or_intror (ex_intro _ _ (ex_intro _ _ P)))) in S. discriminate.
+    + exact (AB s1 s2 i t r' La R1 R2 M A FF Hi (or_introl (ex_intro _ _ (ex_intro _ _ P))) S).
+    + exact (AB s1 s2 i t r' La R1 R2 M A FF Hi (or_intror (ex_intro _ _ (ex_intro _ _ P))) S).
   - unfold decision_steps in Hr. apply in_flat_map in Hr as [h [_ Hs]].
     destruct (group_decision L s1 (gid h)) as [r'|] eqn:D; [|destruct Hs].
     destruct Hs as [<-|[]].

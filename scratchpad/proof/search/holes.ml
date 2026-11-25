@@ -970,9 +970,9 @@ let decision_stays = tally "barrier_stays and own steps: the same decision"
 (* Layer 2: a task that cannot step stays so while nothing it waits on
    changes: what a target is, as a task's step reads it. *)
 let waits_on_is_enough = tally "waits_on_is_enough"
-let target_view s g = function
+let target_view s g x = ms (frozen_at s g x, match x with
   | OnFact f -> ms (Option.map (fun t -> t.holds) (held language s g f), gone s (language.owner f), conflicting_in language s g (OnFact f))
-  | OnHole y -> ms (List.sort_uniq compare (class_of s g (hv y)), made_around s g y, decision_of language s g y, conflicting_in language s g (OnHole y))
+  | OnHole y -> ms (List.sort_uniq compare (class_of s g (hv y)), made_around s g y, decision_of language s g y, conflicting_in language s g (OnHole y)))
 let rec index_of p i = function [] -> None | x :: rest -> if p x then Some (i, x) else index_of p (i + 1) rest
 (* The task [t] in [l]: a step leaves the tasks it does not touch as
    they were, so the same object is looked for first, then the same

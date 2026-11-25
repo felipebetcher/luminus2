@@ -6,7 +6,7 @@
 (explanation 0 (stuck ()))
 (error 0 (stuck ()))
 (explanation 1)
-(states 240)
+(states 248)
 (meetings 1)
 (equations 0)
 (parts 0)

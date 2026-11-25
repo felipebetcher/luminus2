@@ -150,6 +150,38 @@ Proof. unfold class_head, class_values, class_of. now rewrite view_store. Qed.
 Lemma view_head_read x : head_read_of L s2 g x = head_read_of L s g x.
 Proof. unfold head_read_of. now rewrite view_class_head, view_decision. Qed.
 
+Lemma view_frozen_at x : frozen_at s2 g x = frozen_at s g x.
+Proof.
+  unfold frozen_at. rewrite view_chain.
+  assert (E : forall y, In y (chain s g) ->
+    match find_group s2 y with Some h => assoc target_eqb (frozen h) x | None => None end =
+    match find_group s y with Some h => assoc target_eqb (frozen h) x | None => None end)
+    by (intros y Hy; apply (layer_read s s2 t y (fun h => assoc target_eqb (frozen h) x) None (proj1 V y Hy)); intros h fs; destruct h; reflexivity).
+  revert E. generalize (chain s g) as l. induction l as [|y l IH]; intros E; [reflexivity|]. cbn [find]. cbv beta.
+  pose proof (E y (or_introl eq_refl)) as Ey. rewrite Ey.
+  destruct (match find_group s y with Some h => assoc target_eqb (frozen h) x | None => None end) eqn:D; cbv beta iota.
+  - rewrite ?Ey, ?D. reflexivity.
+  - apply IH. intros z Hz. apply E. now right.
+Qed.
+
+Lemma frozen_at_in_chain s0 g0 x y v : frozen_at s0 g0 x = Some (y, v) -> In y (chain s0 g0).
+Proof.
+  unfold frozen_at. destruct (find _ (chain s0 g0)) as [z|] eqn:F; [|discriminate].
+  apply find_some in F as [Hz _]. destruct (match find_group s0 z with Some h => _ | None => _ end); cbn; [|discriminate].
+  intros E; injection E as <- _. exact Hz.
+Qed.
+
+Lemma view_frozen_read : frozen_read s2 t = frozen_read s t.
+Proof.
+  unfold frozen_read. destruct (barrier_target (program t)) as [x|]; [|reflexivity]. fold g.
+  rewrite view_frozen_at. destruct (frozen_at s g x) as [[y v]|] eqn:Fz; [|reflexivity].
+  pose proof (frozen_at_in_chain s g x y v Fz) as Hy.
+  unfold after_conflicts, entries_around. rewrite (view_chains y Hy).
+  rewrite (flat_map_ext_in _ (fun h => match find_group s h with Some k => met_here k | None => [] end)); [reflexivity|].
+  intros z Hz. apply (layer_read s s2 t z met_here [] (proj1 V z (Chains.chain_suffix L s g y W (Reads.wf_rooted L s W) Hy z Hz))).
+  intros; reflexivity.
+Qed.
+
 Lemma view_read : read L s2 t = read L s t.
 Proof.
   unfold read. fold g. destruct (program t); try reflexivity;
@@ -210,7 +242,7 @@ Theorem step_reads_its_view s s2 i i2 t : wf L s -> wf L s2 -> view_same s s2 t 
 Proof.
   intros W W2 V. pose proof (view_failed s s2 t W W2 V _ (chain_has _ _)) as F.
   unfold step_task. destruct (waits_for_ever t); [tauto|]. rewrite F. destruct (failed_at s (group_of t)); [tauto|].
-  rewrite (view_read s s2 t W W2 V).
+  rewrite (view_read s s2 t W W2 V), (view_frozen_read s s2 t W W2 V).
   Ltac both := repeat (match goal with |- context [match ?x with _ => _ end] =>
                         lazymatch x with context [match _ with _ => _ end] => fail | _ => destruct x end end; cbv iota beta);
                 try tauto; split; intros E; discriminate E.
@@ -218,7 +250,7 @@ Proof.
   - (* Ret *) both.
   - (* the reads *) both.
   - both.
-  - (* HeadOf *) rewrite (view_head_read s s2 t W W2 V). both.
+  - (* HeadOf *) rewrite (view_head_read s s2 t W W2 V). destruct (frozen_read s t) as [[p from]|]; [split; intros E; discriminate E|]. both.
   - both.
   - (* Tell *) destruct (keeping (stack t) _); [split; discriminate|];
       (destruct (holes_in L (S (depth L v)) v) as [hs|]; [|split; discriminate]);
@@ -230,5 +262,7 @@ Proof.
   - (* Decide *) rewrite (view_made_around s s2 t W W2 V). both.
   - (* Post *) both.
   - (* Attempt *) both.
+  - (* SettledValue *) both.
+  - (* WholeValue *) both.
 Qed.
 End StepReads.

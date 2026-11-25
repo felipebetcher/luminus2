@@ -16,8 +16,8 @@
    - require an answer (`Require`), try a body (`Attempt`), make a hole
      (`MakeHole`, `MakeDecided`);
    - read at a barrier only: a hole's settled value (`SettledValue`) and
-     a fact frozen whole (`WholeValue`). The Rust lets only an action's
-     run reach them.
+     a fact frozen whole (`WholeValue`), read once a barrier of the view
+     froze it. The Rust lets only an action's run reach them.
    A read either answers or waits in place. No read sees an absence:
    propagation is LVars' (Kuper and Newton, FHPC 2013), and every read of
    an absence is a barrier's (Kuper et al., "Freeze after writing", POPL
@@ -53,7 +53,9 @@
 
    Order. Propagation needs none. A barrier takes one decision, the first
    that applies: the least choice (stage, then place, then the order by
-   structure) opens its trial; else every frozen read is answered; else
+   structure) opens its trial; else what a read waits on at the barrier
+   is frozen, and every read of it in the view reads that, whenever it
+   comes (`frozen_read`); else
    the least settled read of an open hole answers "not proved"; else the
    stuck groups at the least place are refused, at once.
 
@@ -1753,6 +1755,28 @@ Fixpoint first_frozen (s : state) (ys : list (list nat)) (x : target) : option v
                  end
   end.
 Definition frozen_on (s : state) g (x : target) : option value := first_frozen s (chain s g) x.
+(* What the innermost group of [g]'s chain that froze [x] froze it at,
+   with that group. *)
+Definition frozen_at (s : state) g (x : target) : option (list nat * value) :=
+  let frozen_in y := match find_group s y with Some h => assoc target_eqb (frozen h) x | None => None end in
+  match find (fun y => match frozen_in y with Some _ => true | None => false end) (chain s g) with
+  | Some y => option_map (fun v => (y, v)) (frozen_in y)
+  | None => None
+  end.
+(* A read of what a group of the reader's chain froze: the innermost
+   freeze, read whenever the read comes, before the freeze or after it,
+   so no read depends on which came first; with what the freezing group's
+   decision rests on. A head read of a hole no freeze holds reads its
+   class. *)
+Definition frozen_read (s : state) (t : task) : option (prog * list source) :=
+  match barrier_target (program t) with
+  | None => None
+  | Some x =>
+      match frozen_at s (group_of t) x with
+      | Some (y, v) => option_map (fun p => (p, after_conflicts s y)) (barrier_answer (program t) x v)
+      | None => None
+      end
+  end.
 (* The run of an equation, as the engine steps it: each read through
    `read`, each question's rule run under it and returned from, with the
    questions open above (`asked`) and what each returns to (`above`), a
@@ -1900,6 +1924,7 @@ Definition step_task (s : state) (i : nat) (t : task) : option state :=
   | AtLeast _ _ _ | FinalValue _ _ | Bound _ _ =>
       match read s t with Some (p, from) => Some (replace s i [reading s t p from]) | None => None end
   | HeadOf x _ =>
+      match frozen_read s t with Some (p, from) => Some (replace s i [reading s t p from]) | None =>
       match read s t, head_read_of s g x with
       | Some (p, from), Some (HeadOfDecision _) => Some (replace s i [reading s t p from])
       | Some (p, from), Some (HeadOfClass h n) =>
@@ -1909,6 +1934,7 @@ Definition step_task (s : state) (i : nat) (t : task) : option state :=
           | None => Some (read_head (replace s i [reading s t p from]) g (kept_sources s from) x h n)
           end
       | _, _ => None
+      end
       end
   | MakeHole w k =>
       let x := Described (works_for t) (Opened w) in Some (made_by s i t x (k x))
@@ -1950,8 +1976,10 @@ Definition step_task (s : state) (i : nat) (t : task) : option state :=
   (* an attempt in a choice's run is a trial, opened by its attempt's
      group once it is settled (`own_step`) *)
   | Attempt body k => if choosing t then None else Some (attempted s i t body k)
-  (* read at a barrier: `freeze` and `not_proved` answer them *)
-  | SettledValue _ _ | WholeValue _ _ => None
+  (* read once a barrier froze what they read; `not_proved` answers a
+     settled read of an open hole *)
+  | SettledValue _ _ | WholeValue _ _ =>
+      match frozen_read s t with Some (p, from) => Some (replace s i [reading s t p from]) | None => None end
   end.
 
 (* ------------------------------------------------------------ stability *)
@@ -2172,17 +2200,16 @@ Definition frozen_now (s : state) y (x : target) : option value :=
   | OnHole z => match frozen_on s y x with Some v => Some v | None => settled_value s y z end
   | OnFact f => held_whole s y f
   end.
-Definition answered (s : state) y (x : target) (v : value) (t : task) : task :=
-  let after := after_conflicts s y in
-  if negb (within s (group_of t) y) then t else
-  match barrier_answer (program t) x v with Some p => reading s t p after | None => t end.
-(* [y] freezes [x] at what it holds, and every reader inside [y] reads it. *)
+(* [y] freezes [x] at what it holds: every read of [x] inside [y] reads
+   that from now on (`frozen_read`). A group's freezes are a set in the
+   order of targets, so a barrier that freezes several reads no order
+   they come in. *)
 Definition freeze (s : state) (e : list nat * target) : state :=
   let '(y, x) := e in
   match find_group s y, frozen_now s y x with
   | Some h, Some v =>
-      let s1 := if existsb (fun e => target_eqb (fst e) x) (frozen h) then s else set_group s (with_frozen h ((x, v) :: frozen h)) in
-      with_tasks s1 (map (answered s y x v) (tasks s1))
+      if existsb (fun e => target_eqb (fst e) x) (frozen h) then s
+      else set_group s (with_frozen h (insert_by (fun a b => target_before (fst a) (fst b)) (x, v) (frozen h)))
   | _, _ => s
   end.
 

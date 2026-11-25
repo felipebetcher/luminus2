@@ -33,9 +33,10 @@ Definition barrier_stays : Prop :=
 (* A target as a step reads it: a fact by its value in the view and
    whether its owner has left; a hole by its class, whether it is made
    around the group, and its decision; either by whether it met a
-   conflict. *)
+   conflict and by what a barrier of the chain froze it at. *)
 Definition target_unchanged (s s2 : state) (g : list nat) (x : target) : Prop :=
   conflicting_in L s g x = conflicting_in L s2 g x /\
+  frozen_at s g x = frozen_at s2 g x /\
   match x with
   | OnFact f => option_map holds (held L s g f) = option_map holds (held L s2 g f) /\
                 gone s (owner L f) = gone s2 (owner L f)

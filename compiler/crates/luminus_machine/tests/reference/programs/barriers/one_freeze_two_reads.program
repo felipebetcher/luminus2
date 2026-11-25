@@ -1,0 +1,5 @@
+; at one barrier the block's run reads ?b settled and then ?a, and an action's run reads ?a: the barrier freezes both, and each read reads its freeze whenever it comes, so the order of the barrier's list is never read
+;~ ANSWER 1
+(rule 10 _ (giving (a b) (20 60) (settled b _ (settled a r (if (= r 4) (ret 1) (ret 2)) (refuse 0)) (refuse 0))))
+(rule 20 (a b) (tell a 4 (tell b 5 (ret 0))))
+(rule 60 (a b) (settled a _ (ret 0) (ret 0)))

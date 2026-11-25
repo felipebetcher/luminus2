@@ -151,7 +151,7 @@ runs, and named where a theorem uses it.
 | Statement | Hard | Guards | Search today | Choice |
 |---|---|---|---|---|
 | `reads_are_thresholds` | moderate: four reads, each over a lemma that `held` and `class_head` only rise | the base of every order theorem | alike machines step alike, on every state | **proved** (EngineLayer1.v) |
-| `barrier_reads_wait_for_a_barrier` | trivial | no read of absence outside a barrier | | **proved** (EngineLayer1.v) |
+| `barrier_reads_wait_for_a_barrier` | trivial | no read of absence outside a barrier: a settled or whole read steps only on a freeze of its chain | | **proved** (EngineLayer1.v) |
 | `frozen_stays` | easy: `fault_now` names the least freeze that moved | what a barrier froze is what every order holds | `facts/read_whole_then_told` and the programs read whole | **proved** (EngineLayer1.v) |
 | `alike_steps_alike` | large but closed once (`alike_step`, rules/Respect.v) | that "alike" is the right equality | every state | prove, porting Respect.v |
 | `propagation_ends_alike` | by the least fixed point of `fixpoint/` (below), where no class at either end holds two heads | determinism of propagation | every state of every program reaches one end (`holes.sh`) | prove, by the fixed point below |
@@ -179,7 +179,7 @@ them are alike. `fixpoint/Information.v` is the contract:
 
 The statements are proved apart. Each verb has a file of four, beside
 `Meeting.v` (the tell's meeting), `Ends.v` (the end of a step) and
-`AtBarrier.v` (the reads a barrier answers, proved). `Assembly.v` proves
+`AtBarrier.v` (the reads a barrier answers, each a read of a freeze). `Assembly.v` proves
 the four statements of every step from those of every verb, and states
 how soundness, completeness and the frontier give the end.
 
@@ -193,7 +193,7 @@ how soundness, completeness and the frontier give the end.
 | the four of `Tell` and of `Ret` | Tell.v, Ret.v | `steps_within` (fixpoint/lemmas/Reads.v): a step alike on the state and on its items, but the tasks it may drop; `meeting_grows`; for `grows_ret`, a body that returns once (`bodies_unanswered`, a part of `well_formed`) | **proved** |
 | the four of `HeadOf`, `Decide`, `TellFact` and `Attempt` | HeadOf.v, Decide.v, TellFact.v, Attempt.v | `chains_nest` and `chains_rise` (fixpoint/lemmas/Reads.v), **proved**, the second where nothing on the less's chain of the task's group has failed in the more (`chain_unfailed`, a premise of `rises`) | `rises_attempt` **proved**; `rises_decide` and `rises_tell_fact` **proved**; `rises_head_of` to re-prove (below); each other's state is in its file, the `closed_*` outside the set |
 | `ends_read_groups`, `ends_grow` | Ends.v | `names_apart` | **proved**; `ends_grow` by each conflict met being an edit that keeps what is covered (`covered_met_conflict`, fixpoint/lemmas/Edits.v) |
-| `sound_at_barrier`, `grows_at_barrier`, `closed_at_barrier`, `rises_at_barrier` | AtBarrier.v | `barrier_reads_wait_for_a_barrier` | **proved** |
+| `sound_at_barrier`, `grows_at_barrier`, `closed_at_barrier`, `rises_at_barrier` | AtBarrier.v | the step reads its chain's freeze alone (`frozen_read_alike`, fixpoint/lemmas/Reads.v) | `sound_at_barrier` and `grows_at_barrier` **proved**; `closed_at_barrier` and `rises_at_barrier` open, as for the other reads |
 | `local_of_verbs`, `grows_of_verbs`, `closed_of_verbs`, `rises_of_verbs`, `verbs_cover` | Assembly.v | the verbs' files | **proved** |
 | `soundness_from_local` | Assembly.v | `wf_steps`, `wf_items`, `local`, the rule `by_step` | open: an induction on the run, over `mode_along` (fixpoint/lemmas/Assembly.v, to re-prove) |
 | `start_kept_from_grows` | Assembly.v | `grows`, `ends_grow`, `wf_steps`, `covered_transitive` | moderate: `covered` carried along a run (D) |

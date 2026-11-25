@@ -234,10 +234,11 @@ Definition reads_are_thresholds : Prop :=
     (exists from2, read L s2 t = Some (p, from2)) \/
     (exists x k, program t = HeadOf x k /\ 1 < length (heads_of L s2 (group_of t) x)).
 
-(* The reads of an absence are a barrier's alone: no task steps on them. *)
+(* The reads of an absence are a barrier's alone: a task steps on one
+   only where a barrier of its chain froze what it reads. *)
 Definition barrier_reads_wait_for_a_barrier : Prop :=
   forall s i t, (exists x k, program t = SettledValue x k) \/ (exists f k, program t = WholeValue f k) ->
-    step_task L s i t = None.
+    step_task L s i t <> None -> exists x, barrier_target (program t) = Some x /\ frozen_at s (group_of t) x <> None.
 
 (* Wherever a group holds a freeze that its view no longer reads, the
    state holds a fault: no step goes on past a frozen value moved. A

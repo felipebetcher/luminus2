@@ -365,6 +365,17 @@ Proof.
     destruct s1, s2; cbn in *; subst; reflexivity.
 Qed.
 
+(* What a freeze gives a read reads the groups alone. *)
+Lemma frozen_at_groups s1 s2 g x : groups s1 = groups s2 -> frozen_at s1 g x = frozen_at s2 g x.
+Proof. intros G. unfold frozen_at. rewrite (chain_groups _ _ _ G). destruct s1, s2; cbn in *; subst; reflexivity. Qed.
+
+Lemma frozen_read_alike s A t : same_but_tasks s A -> frozen_read A t = frozen_read s t.
+Proof.
+  intros (G & _). unfold frozen_read. destruct (barrier_target (program t)) as [x|]; [|reflexivity].
+  rewrite (frozen_at_groups A s _ x (eq_sym G)). destruct (frozen_at s (group_of t) x) as [[y v]|]; [|reflexivity].
+  unfold after_conflicts. now rewrite (entries_around_groups A s y (eq_sym G)).
+Qed.
+
 (* The rebuilt state a task steps on alone, beside the state. *)
 Lemma alone_alike s t : wf L s -> mode_of s = Running ->
   same_but_tasks s (with_tasks (state_of (items_of s)) [t]) /\ tasks (with_tasks (state_of (items_of s)) [t]) = [t].

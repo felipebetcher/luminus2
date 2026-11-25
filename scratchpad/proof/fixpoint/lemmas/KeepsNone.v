@@ -406,7 +406,8 @@ Proof.
   - take E. exact C.
   - destruct (read L s t) as [[p0 from0]|]; [take E; exact C|discriminate].
   - destruct (read L s t) as [[p0 from0]|]; [take E; exact C|discriminate].
-  - destruct (read L s t) as [[p0 from0]|], (head_read_of L s (group_of t) x) as [[w|h n]|]; try discriminate.
+  - destruct (frozen_read s t) as [[p0 from0]|]; [take E; exact C|].
+    destruct (read L s t) as [[p0 from0]|], (head_read_of L s (group_of t) x) as [[w|h n]|]; try discriminate.
     + take E. exact C.
     + destruct (keeping _ _); take E; first [exact C|now apply calm_read_head].
   - destruct (read L s t) as [[p0 from0]|]; [take E; exact C|discriminate].
@@ -421,14 +422,14 @@ Proof.
     destruct (made_around _ _ _); [take E; now apply calm_decided_in|discriminate].
   - destruct (keeping _ _); take E; [exact C|now apply calm_post_in].
   - destruct (choosing L t); [discriminate|]. take E. now apply calm_attempted.
-  - discriminate.
-  - discriminate.
+  - destruct (frozen_read s t) as [[p0 from0]|]; [take E; exact C|discriminate].
+  - destruct (frozen_read s t) as [[p0 from0]|]; [take E; exact C|discriminate].
 Qed.
 
 Lemma calm_freeze s e : calm s -> calm (freeze L s e).
 Proof.
   intros C. unfold freeze. destruct e as [y x]. destruct (find_group s y) as [h|] eqn:E, (frozen_now L s y x); try exact C.
-  apply calm_tasks. destruct (existsb _ _); [exact C|]. apply calm_set_group; [exact C|].
+  destruct (existsb _ _); [exact C|]. apply calm_set_group; [exact C|].
   exact (proj1 (proj2 C) h (proj1 (find_group_some s y h E))).
 Qed.
 

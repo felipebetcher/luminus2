@@ -68,19 +68,20 @@ Qed.
 Theorem closed_of_verbs s0 :
   closed_ret L s0 -> closed_ask L s0 -> closed_require L s0 -> closed_at_least L s0 -> closed_final_value L s0 ->
   closed_head_of L s0 -> closed_bound L s0 -> closed_make_hole L s0 -> closed_make_decided L s0 -> closed_tell L s0 ->
-  closed_tell_fact L s0 -> closed_decide L s0 -> closed_post L s0 -> closed_attempt L s0 -> closed L s0 (fun _ => True).
+  closed_tell_fact L s0 -> closed_decide L s0 -> closed_post L s0 -> closed_attempt L s0 -> closed_at_barrier L s0 ->
+  closed L s0 (fun _ => True).
 Proof.
   intros. apply (closed_all _ _ verbs_cover).
-  repeat (apply closed_or; [assumption|]). apply closed_at_barrier.
+  repeat (apply closed_or; [assumption|]). assumption.
 Qed.
 
 Theorem rises_of_verbs :
   rises_ret L -> rises_ask L -> rises_require L -> rises_at_least L -> rises_final_value L -> rises_head_of L ->
   rises_bound L -> rises_make_hole L -> rises_make_decided L -> rises_tell L -> rises_tell_fact L -> rises_decide L ->
-  rises_post L -> rises_attempt L -> rises L (fun _ => True).
+  rises_post L -> rises_attempt L -> rises_at_barrier L -> rises L (fun _ => True).
 Proof.
   intros. apply (rises_all _ verbs_cover).
-  repeat (apply rises_or; [assumption|]). apply rises_at_barrier.
+  repeat (apply rises_or; [assumption|]). assumption.
 Qed.
 
 (* ------------------------------------------------------------ to be proved, each apart *)

@@ -12,6 +12,7 @@
    always, or never. *)
 From Stdlib Require Import List Arith Bool PeanoNat Lia.
 From Proof Require Import Engine EngineStatements EngineLayer1 fixpoint.lemmas.Classes necessary.Barrier.
+From Proof Require fixpoint.lemmas.Covering.
 Import ListNotations.
 
 (* ------------------------------------------------------------ the heads of a set *)
@@ -156,7 +157,7 @@ Proof.
   - (* Ret *) destruct (stack t) as [|[] rest]; first [discriminate | reflexivity | idtac].
     destruct (same_path (group_of t) g); [discriminate|reflexivity].
   - (* AtLeast *)
-    destruct (Hun (OnFact f) (or_introl eq_refl)) as (Hc & Hheld & Hgone).
+    destruct (Hun (OnFact f) (or_introl eq_refl)) as (Hc & _ & Hheld & Hgone).
     unfold read in *. rewrite Hp in *. rewrite <- Hc.
     destruct (conflicting_in L s (group_of t) (OnFact f)); [reflexivity|].
     unfold seen in *. rewrite <- Hgone.
@@ -167,7 +168,7 @@ Proof.
       * reflexivity.
     + reflexivity.
   - (* FinalValue *)
-    destruct (Hun (OnFact f) (or_introl eq_refl)) as (Hc & Hheld & Hgone).
+    destruct (Hun (OnFact f) (or_introl eq_refl)) as (Hc & _ & Hheld & Hgone).
     unfold read in *. rewrite Hp in *. rewrite <- Hc.
     destruct (conflicting_in L s (group_of t) (OnFact f)); [reflexivity|].
     unfold seen in *. rewrite <- Hgone.
@@ -177,7 +178,10 @@ Proof.
       * reflexivity.
     + reflexivity.
   - (* HeadOf: a decided hole waits on its decision, else on its class *)
-    destruct (Hun (OnHole x) (holes_of_has s _ x Hl)) as (Hc & Hsame & _ & Hdec).
+    destruct (Hun (OnHole x) (holes_of_has s _ x Hl)) as (Hc & Hfz & Hsame & _ & Hdec).
+    unfold frozen_read in *. try rewrite Hp in *. cbn [barrier_target] in *. rewrite <- Hfz.
+    destruct (frozen_at s (group_of t) (OnHole x)) as [[y w]|].
+    { cbn [barrier_answer option_map] in Hnone. rewrite Covering.hole_eqb_refl in Hnone. discriminate. }
     unfold read in *. rewrite Hp in *. rewrite <- Hc.
     destruct (conflicting_in L s (group_of t) (OnHole x)); [reflexivity|].
     unfold head_read_of in *. rewrite <- Hdec.
@@ -191,7 +195,7 @@ Proof.
       destruct (decision_of L s (group_of t) x) as [w|]; [|reflexivity].
       destruct (shape_of L w); cbn in *; try discriminate; reflexivity.
   - (* Bound *)
-    destruct (Hun (OnHole (decided_hole x)) (or_introl eq_refl)) as (Hc & _ & _ & Hdec).
+    destruct (Hun (OnHole (decided_hole x)) (or_introl eq_refl)) as (Hc & _ & _ & _ & Hdec).
     unfold read in *. rewrite Hp in *. rewrite <- Hc, <- Hdec.
     destruct (conflicting_in L s (group_of t) (OnHole (decided_hole x))); [reflexivity|].
     destruct (decision_of L s (group_of t) (decided_hole x)); [discriminate|reflexivity].
@@ -203,9 +207,9 @@ Proof.
     all: symmetry; apply not_true_iff_false; intros K; apply not_true_iff_false in E; apply E;
          apply forallb_forall; intros y Hy; apply forallb_forall with (x := y) in K; [|exact Hy];
          destruct (made_around s (group_of t) y) eqn:My; [reflexivity|];
-         destruct (Hun (OnHole y)) as (_ & _ & Hm & _); [apply in_map, filter_In; split; [exact Hy|now rewrite My]|congruence].
+         destruct (Hun (OnHole y)) as (_ & _ & _ & Hm & _); [apply in_map, filter_In; split; [exact Hy|now rewrite My]|congruence].
   - (* TellFact *)
-    destruct (Hun (OnFact f) (or_introl eq_refl)) as (_ & Hheld & _).
+    destruct (Hun (OnFact f) (or_introl eq_refl)) as (_ & _ & Hheld & _).
     destruct (fact_told L s (group_of t) _ _ f v) eqn:E1; [destruct (keeping _ _); discriminate|].
     unfold fact_told in E1 |- *. cbv zeta in E1 |- *.
     destruct (takes_tell L s (group_of t) f) eqn:Et.
@@ -217,13 +221,23 @@ Proof.
         destruct (value_eqb v0 (holds w)); [discriminate|reflexivity].
       * reflexivity.
   - (* Decide *)
-    destruct (Hun (OnHole (decided_hole x)) (or_introl eq_refl)) as (_ & _ & Hm & _).
+    destruct (Hun (OnHole (decided_hole x)) (or_introl eq_refl)) as (_ & _ & _ & Hm & _).
     destruct (keeping _ _); [discriminate|].
     rewrite <- Hm. destruct (made_around s (group_of t) (decided_hole x)); [discriminate|reflexivity].
   - (* Post *)
     destruct (keeping _ _); discriminate.
   - (* Attempt *)
     destruct (choosing L t); [reflexivity|discriminate].
+  - (* SettledValue: it reads a freeze, unchanged *)
+    destruct (Hun (OnHole x) (holes_of_has s _ x Hl)) as (_ & Hfz & _).
+    unfold frozen_read in *. try rewrite Hp in *. cbn [barrier_target] in *. rewrite <- Hfz.
+    destruct (frozen_at s (group_of t) (OnHole x)) as [[y w]|]; [|reflexivity].
+    cbn [barrier_answer option_map] in Hnone. rewrite Covering.hole_eqb_refl in Hnone. discriminate.
+  - (* WholeValue: the same *)
+    destruct (Hun (OnFact f) (or_introl eq_refl)) as (_ & Hfz & _).
+    unfold frozen_read in *. try rewrite Hp in *. cbn [barrier_target] in *. rewrite <- Hfz.
+    destruct (frozen_at s (group_of t) (OnFact f)) as [[y w]|]; [|reflexivity].
+    cbn [barrier_answer option_map] in Hnone. rewrite Covering.fact_eqb_refl in Hnone. discriminate.
 Qed.
 
 End Waits.
