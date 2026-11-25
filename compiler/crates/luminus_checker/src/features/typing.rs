@@ -85,9 +85,13 @@ pub fn typed_alone<'w, 'b>(
     answer(at, (Parts::default(), type_), world).await
 }
 
-/// That two solutions of one hole are one (`luminus_rules::Equation`):
-/// two terms at one scope, read there, are the same value; two kinds are
-/// one kind. Two scopes apart, or a term and a kind, refuse.
+/// That two solutions of one class are one (the language's equation):
+/// two kinds are one kind; two terms, read at the scope of the class, are
+/// the same value. The scope is the one a solution names: a term written
+/// at a scope, then a part of a value under binders, whose scope is read
+/// here (`solution_scope`); a term a head over parts wrote is read at the
+/// other's. Two terms written at two scopes, a term and a kind, or two
+/// terms neither of which names a scope, refuse.
 #[waits]
 pub fn same_solutions<'w, 'b>(
     (first, second): (crate::holes::Solved, crate::holes::Solved),
@@ -95,23 +99,80 @@ pub fn same_solutions<'w, 'b>(
 ) -> Result<(), Refusal> {
     use crate::holes::SolutionNode;
     let apart = || world.block_fault(None, Wrong::Malformed);
-    match (world.solution(first), world.solution(second)) {
-        (SolutionNode::Kind(one), SolutionNode::Kind(other)) if one == other => Ok(()),
-        (SolutionNode::Scoped(one, scope), SolutionNode::Scoped(other, other_scope))
-            if scope == other_scope =>
-        {
-            let at = world.asked_at(scope, one);
-            let one = value_at(at, one, world).await?;
-            let other = value_at(at, other, world).await?;
-            require(
-                world.converts(at, (at.context, one, other, Comparison::Same)),
-                (),
-            )
-            .await;
-            Ok(())
-        }
-        _ => Err(apart()),
+    if let (SolutionNode::Kind(one), SolutionNode::Kind(other)) =
+        (world.solution(first), world.solution(second))
+    {
+        return if one == other { Ok(()) } else { Err(apart()) };
     }
+    let (Some(one), Some(other)) = (world.solution_term(first), world.solution_term(second)) else {
+        return Err(apart());
+    };
+    let written = |solved| match world.solution(solved) {
+        SolutionNode::Scoped(_, scope) | SolutionNode::Proof(_, scope) => Some(scope),
+        _ => None,
+    };
+    let scope = match (written(first), written(second)) {
+        (Some(scope), Some(other)) if scope != other => return Err(apart()),
+        (Some(scope), _) | (None, Some(scope)) => scope,
+        (None, None) => match solution_scope(first, world).await? {
+            Some(scope) => scope,
+            None => match solution_scope(second, world).await? {
+                Some(scope) => scope,
+                None => return Err(apart()),
+            },
+        },
+    };
+    let at = world.asked_at(scope, one);
+    let one = value_at(at, one, world).await?;
+    let other = value_at(at, other, world).await?;
+    require(
+        world.converts(at, (at.context, one, other, Comparison::Same)),
+        (),
+    )
+    .await;
+    Ok(())
+}
+
+/// The scope a solution names: the one it is written at, or for a part of
+/// a value under binders, the scope of that value under those binders,
+/// each at the type the value writes, evaluated here. None for a term a
+/// head over parts wrote, which names none. O(the binders between the
+/// part and a value written at a scope, each an evaluation of its type).
+#[waits]
+pub(crate) fn solution_scope<'w, 'b>(
+    solved: crate::holes::Solved,
+    world: &'w World<'b>,
+) -> Result<Option<crate::holes::Scope>, Refusal> {
+    use crate::holes::SolutionNode;
+    // The bindings from the part out to a value that names a scope.
+    let mut bindings = luminus_rules::Array::new();
+    let mut at = solved;
+    let mut scope = loop {
+        match world.solution(at) {
+            SolutionNode::Scoped(_, scope) | SolutionNode::Proof(_, scope) => break scope,
+            SolutionNode::Bound(_, binding) => {
+                bindings = bindings.with(binding, world);
+                at = world.binding_parts(binding).0;
+            }
+            _ => return Ok(None),
+        }
+    };
+    // From the outermost binding in.
+    for step in luminus_rules::indices(0..bindings.len()) {
+        let binding = bindings.read(world)[bindings.len() - 1 - step];
+        let (around, part, _) = world.binding_parts(binding);
+        let Some(term) = world.solution_term(around) else {
+            return Ok(None);
+        };
+        let binders = world.binders_above(term, part);
+        for binder in luminus_rules::indices(0..binders.len()) {
+            let (type_term, mark) = binders.read(world)[binder];
+            let at = world.asked_at(scope, type_term);
+            let type_ = value_at(at, type_term, world).await?;
+            scope = world.scope_bound(scope, type_, mark);
+        }
+    }
+    Ok(Some(scope))
 }
 
 /// The former at the head of `type_`, read at its weak head where `at`

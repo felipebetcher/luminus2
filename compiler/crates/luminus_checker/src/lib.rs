@@ -108,7 +108,7 @@ pub use crate::features::typing::{
     kind_of, played_at, same_solutions, type_former, typed_alone, value_at,
 };
 pub use crate::features::uses::Uses;
-pub use crate::holes::{HeadOfSolution, Holes, Scope, SolutionNode, Solved, SolvedHead};
+pub use crate::holes::{Binding, HeadOfSolution, Holes, Scope, SolutionNode, Solved, SolvedHead};
 pub use crate::instances::{Holds, field_held};
 pub use crate::member_facts::{DeclarationPart, MemberFact, Told};
 pub use crate::number_values::{NumberType, fits as fits_word};

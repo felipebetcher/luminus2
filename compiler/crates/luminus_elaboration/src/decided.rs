@@ -281,7 +281,9 @@ fn searched<'w, 'b>(
     Ok(Searched::Proved(term))
 }
 
-/// The hole `cell` told `term`, written at `scope`.
+/// The hole `cell` told `term`, written at `scope`: a proof of its goal,
+/// which a proposition is, so no rule reads it by its head
+/// (`SolutionNode::Proof`).
 #[waits]
 fn told<'w, 'b>(
     (cell, scope, term): (Hole, luminus_checker::Scope, Term),
@@ -292,7 +294,7 @@ fn told<'w, 'b>(
     tell(
         acting,
         cell,
-        checker.solved(SolutionNode::Scoped(term, scope)),
+        checker.solved(SolutionNode::Proof(term, scope)),
     )
     .await;
     Ok(())
