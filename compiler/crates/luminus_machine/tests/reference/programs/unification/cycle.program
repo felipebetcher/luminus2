@@ -1,0 +1,5 @@
+; a cycle, ?a = List(?b) and ?b = ?a: refused
+;~ REFUSED
+(rule 10 _ (giving (a b) (20 21) (head a h (ret h))))
+(rule 20 (a b) (tell a (List b) (ret 0)))
+(rule 21 (a b) (tell b a (ret 0)))

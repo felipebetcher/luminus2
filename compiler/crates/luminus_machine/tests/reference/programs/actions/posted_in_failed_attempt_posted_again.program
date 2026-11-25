@@ -1,0 +1,6 @@
+; an action posted in an attempt that fails is posted again in the frame
+;~ ANSWER 7
+(rule 10 _ (giving (a) ()
+  (attempt (check 60 (list a) (tell a Nat (ret 0))) _ (ret 1)
+    _ (check 60 (list a) (head a h (ret h))))))
+(rule 60 (a) (tell a (List Nat) (ret 0)))

@@ -1,0 +1,4 @@
+; a rule tells fact 0 = 9, its final value; the block reads the final value: 9
+;~ ANSWER 9
+(rule 10 _ (try (giving () (20) (fact-final 0 v (ret v)))))
+(rule 20 _ (fact-tell 0 9 (ret 0)))

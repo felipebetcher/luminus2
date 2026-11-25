@@ -1,0 +1,4 @@
+; a decided hole made and bound by one action posted in an attempt and again in its frame
+;~ ANSWER 3
+(rule 10 _ (giving (a) () (attempt (check 62 (list a) (ret 0)) _ (check 62 (list a) (make-decided (list a) d (head (decided d) h (ret h)))) _ (ret 99))))
+(rule 62 (a) (make-decided (list a) d (decide d Nat (ret 0))))

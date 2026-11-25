@@ -1,0 +1,5 @@
+; a decided hole decided Nat and read by its decision, beside an equation through a hole it makes: the steps of Bound taken from states alike
+;~ ANSWER 3
+(rule 10 _ (giving (a) (29 20) (make-decided (list a) d (bound d v (ret v)))))
+(rule 20 (a) (make-decided (list a) d (decide d Nat (ret 0))))
+(rule 29 _ (holes 800 (list) (a x) (tell a (thr x Nat) (tell a (thr Nat x) (ret 0)))))

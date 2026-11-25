@@ -1,0 +1,6 @@
+; a cycle through three: refused
+;~ REFUSED
+(rule 10 _ (giving (a b c) (20 21 22) (head a h (ret h))))
+(rule 20 (a b) (tell a (List b) (ret 0)))
+(rule 21 (_ b c) (tell b c (ret 0)))
+(rule 22 (a _ c) (tell c a (ret 0)))

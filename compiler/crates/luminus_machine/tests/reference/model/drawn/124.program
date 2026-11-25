@@ -1,0 +1,5 @@
+; random: ?b = Bool, ?a = List(?b) | ?a = ?c, ?c = List(Bool); read ?b
+;~ ANSWER 4
+(rule 10 _ (giving (a b c) (20 21) (head b h (ret h))))
+(rule 20 (a b c) (tell b Bool (tell a (List b) (ret 0))))
+(rule 21 (a b c) (tell a c (tell c (List Bool) (ret 0))))

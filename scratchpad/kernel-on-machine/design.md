@@ -298,7 +298,8 @@ the call turns around.
   stopped 95. Those are nodes whose term is a mention of another hole:
   the rule binds the node's hole to that hole, whose class unification
   grows, so where such a hole leads follows the order, and only its
-  binding is the rule's (the search's D7).
+  binding is the rule's (the search's
+  `decided/bound_to_hole_settled_at_head`).
 - **A search that decides a hole is an item of a later stage**, run in a
   trial, which may decide the holes of its frame. An attempt of the
   first stage decides no hole made outside it: what it says of one waits
@@ -431,18 +432,21 @@ the memory notes no read of it.
   holes were, a hole an attempt made and decided was its own where the
   attempt was kept before the frame made it, and the frame's where the
   frame made it first, which left the attempt waiting for ever: the
-  search's M4 and M5 parted by the order.
+  search's `makers/attempt_makes_hole_frame_waits` and
+  `makers/two_attempts_make_hole_alike` parted by the order.
 - *A hole made the same way by many runs is one.* The unifier's
   imitation of a told hole `h` tells it its head `H` over new holes, one
   for each part: described by `(h, H, i)`, part `i` is one hole in every
   run that imitates `h`, so the class of `h` grows by one imitation, not
-  by one for each run (the search's I1; I2, each run's own part, grows it
+  by one for each run (the search's `imitation/two_runs_tell_imitation`;
+  I2, each run's own part, grows it
   by one for each run, as a copy of `every_value` did). The description
   holds nothing of the run: not the pair it unifies, nor where it stands.
 - *Two spaces beside each other that make one hole and tell it values
   that do not convert* are the language's fault, as a rule that reads a
   hole as it is and tells what it read is: which of them fails follows the
-  order (the search's M6, `Differs`).
+  order (the search's `makers/two_attempts_make_hole_two_values`,
+  `Differs`).
 - *Of two holes made in one space, which is bound to the other* is the
   language's order of holes (`Equation::order` of their values), which
   reads what their makers said; the place each was first made at in the
@@ -2332,8 +2336,9 @@ total frozen at one barrier, "not proved" as a settled read answered
 open after every freeze, a wait that goes on at any one hole stable only
 where none can be written from outside, a body answering its attempt only
 from it, and a read of a hole as it is for the unifier
-(`../proof/search/README.md`, the programs C1 to C6, N1, N2, P1, R1 to
-R4). What is left of it:
+(`../proof/search/README.md`: the programs of `choices/`, C4,
+`settled/not_proved`, `settled/second_freeze`, and R1 to R4). What is
+left of it:
 
 5. **A run's place, from its value.** Built.
    - *Design:* a run of an action or of an equation stands at the place
@@ -2458,7 +2463,8 @@ R4). What is left of it:
       value equated with the first value of a class alone left a part one
       with that value's part only, and the hole settled at another value
       in another order. The search compares the values each hole's class
-      holds across the orders; S4 and S5 end two ways with an equation
+      holds across the orders; `settled/part_of_pairs` and
+      `settled/part_after_joining` end two ways with an equation
       against the first value alone, one way with every pair.
 
 11. **A trial kept once its frame has no choice left.** Built.
@@ -2473,14 +2479,16 @@ R4). What is left of it:
       other trial is kept once its body has answered.
     - *Machine.v:* `Trial whole`; the language says of a question whose
       rule opens trials whether they hold to the end (`to_end`), read off
-      the opener's innermost question (`holds_to_end`). The search's H1:
+      the opener's innermost question (`holds_to_end`). The search's
+      `trials/hypotheses_to_the_end`:
       `p: P(?x) = _` and `q: Q(?x) = _`, with `h1: P(1)`, `h2: P(2)`,
       `k: Q(2)`; p tries `h1`, `q` finds nothing, p's trial fails and p
-      takes `h2`: `?x = 2` in every order. H1b, the trials kept at once,
-      is refused. The quick check holds.
+      takes `h2`: `?x = 2` in every order. `trials/hypotheses_kept_first`,
+      the trials kept at once, is refused. The quick check holds.
     - *Rust:* `Action::holds_to_end`, read off the action whose rule opens
-      the trial (`SpaceKind::Trial { whole }`); the corpus holds H1 and
-      H1b, and agrees in every order.
+      the trial (`SpaceKind::Trial { whole }`); the corpus holds
+      `trials/hypotheses_to_the_end` and `trials/hypotheses_kept_first`,
+      and agrees in every order.
     - *Who:* the hypotheses (stage 6), when they are written.
 
 12a. **The barrier found by a scan.** A barrier's choice, freeze and
@@ -2866,11 +2874,15 @@ search catch it.
         proved in the search (`../proof/search/wide.ml`). An action of each
         hole that reads every value of its class (`every_value`) and tells
         a rigid one's head over parts named `(hole, head, place)` holds
-        (IMa to IM4; `./run.sh wide imitation`: IMb, IM1, IM3), but costs
+        (`imitation/part_settles`, `imitation/part_is_told`,
+        `imitation/part_read_from_head`, `imitation/hole_never_read`, IM1,
+        IM2, `imitation/part_holds_two_numbers` and IM4; `./run.sh wide
+        imitation`: `imitation/part_is_told`, IM1,
+        `imitation/part_holds_two_numbers`), but costs
         the library 9.3% more instructions for reading the classes alone,
         one action for each of 60,407 holes where 22,016 pairs of a hole
         and a head are ever imitated, and leaves a group waiting on a hole
-        nothing tells (IMd), which refused three library definitions that
+        nothing tells (`imitation/hole_never_read`), which refused three library definitions that
         were counted apart. The other place is the engine's tell, built in
         Machine.v (`told_value`, `equation_one`). The language gives the
         engine only a value's shape (a hole, a rigid head over its parts,
@@ -2890,23 +2902,29 @@ search catch it.
         compute or make a hole, so their parts are not one exactly where
         the values are.
       - *What the search proves of it* (`./run.sh wide join`; each of the
-        122 programs of holes run alone, in seconds, IMb, IM1 and IM3 under
-        `CAP=100000`). Every tell of a rigid value imitates: a hole no
+        122 programs of holes run alone, in seconds,
+        `imitation/part_is_told`, IM1 and
+        `imitation/part_holds_two_numbers` under `CAP=100000`). Every tell of a rigid value imitates: a hole no
         rule decides that a layer binds to a rigid value is bound to its
-        imitation, in every state reached (the check fails 735 of IMJ's
-        919 states with the imitation off). Every program ends alike in
+        imitation, in every state reached (the check fails 735 of the 919
+        states of the join's programs with the imitation off). Every program ends alike in
         every order and as expected, its classes read alike, and two
         machines alike end alike (96,933 pairs). A class with an imitation
         met through it alone (`THROUGH=1`) gives the same in every
-        program, in 164,376 states where every pair takes 165,060; IM3
-        takes 56,192 where it takes 97,676. With the taking apart posted
+        program, in 164,376 states where every pair takes 165,060;
+        `imitation/part_holds_two_numbers` takes 56,192 where it takes 97,676. With the taking apart posted
         as tasks, one for each pair, the search tried every interleaving
-        of them: E2 took more than 60,000 states, where it takes 1,589, as
-        each order took 38 steps of equations alone where it takes 6. IMJ1
-        to IMJ4 take 93, 86, 546 and 94 states. V2, which reads `?a` as it
+        of them: `equations/through_made_hole_in_attempt_and_frame` took
+        more than 60,000 states, where it takes 1,589, as
+        each order took 38 steps of equations alone where it takes 6.
+        `imitation/part_read_and_told`, IMJ2,
+        `imitation/part_of_two_numbers_told` and
+        `imitation/second_part_read_and_told` take 93, 86, 546 and 94
+        states. V2, which reads `?a` as it
         is, answers alike with the join: `?b`'s part is read through to
         `?a`'s class, which holds both values. Its store still follows the
-        order, as IMJ1's and IMJ4's do: each reads a hole as it is. Run
+        order, as `imitation/part_read_and_told`'s and
+        `imitation/second_part_read_and_told`'s do: each reads a hole as it is. Run
         with the imitation off, the search's quick check holds but one
         part: `holes, random` checks 435,311 pairs where its share is
         400,000, all in one program that no engine ends within 40,000
@@ -2925,8 +2943,9 @@ search catch it.
           to an imitation, but where two classes that each hold one meet,
           each hole keeps its own, and a hole told after they met leads
           to the other's: which part holes a lead names follows the order
-          (S5). Whether a hole is open or told follows it too (IMJ1, IMJ4,
-          V2). A typed read, the head by threshold and a lead that gives
+          (`settled/part_after_joining`). Whether a hole is open or told
+          follows it too (`imitation/part_read_and_told`,
+          `imitation/second_part_read_and_told`, V2). A typed read, the head by threshold and a lead that gives
           no form, removes it.
         - every value of a class, each as told (`Each`). It sees the
           imitation as a value of the class, and a value in two

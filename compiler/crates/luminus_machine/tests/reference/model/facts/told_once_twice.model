@@ -1,0 +1,8 @@
+; what Engine.v says of facts/told_once_twice.program, written by holes.sh (MODEL=1)
+(block 0 refused)
+(explanation ((clash 5) (-)))
+(states 55)
+(meetings 0)
+(equations 0)
+(parts 0)
+(barriers 0)

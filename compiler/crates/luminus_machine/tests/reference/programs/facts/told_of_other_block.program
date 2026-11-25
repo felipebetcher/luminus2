@@ -1,0 +1,3 @@
+; block 0 tells block 1's fact 10: a conflict, refused
+;~ REFUSED
+(rule 10 _ (try (fact-tell 10 1 (ret 0))))

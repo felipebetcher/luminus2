@@ -1,0 +1,4 @@
+; the reader of fact 8 whole tells it 3 once it has read it: the fault FedBack
+;~ FAULT
+(rule 10 _ (try (giving () (20) (fact-whole 8 v (fact-tell 8 3 (ret v))))))
+(rule 20 _ (fact-tell 8 1 (ret 0)))

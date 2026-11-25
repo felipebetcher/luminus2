@@ -1,0 +1,6 @@
+; actions at three places tell fact 5, told once, 1, 2 and 3: refused
+;~ REFUSED
+(rule 10 _ (try (giving () (60 61 62) (ret 0))))
+(rule 60 _ (fact-tell 5 1 (ret 0)))
+(rule 61 _ (fact-tell 5 2 (ret 0)))
+(rule 62 _ (fact-tell 5 3 (ret 0)))

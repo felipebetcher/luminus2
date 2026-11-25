@@ -1,0 +1,7 @@
+; two defaults, each deciding the other's hole through a rule: ?a = Nat first, ?b = Bool given up
+;~ ANSWER 3
+(rule 10 _ (giving (a b) (20 21 50 51) (head b h (ret h))))
+(rule 20 (a b) (head a _ (tell b Nat (ret 0))))
+(rule 21 (a b) (head b _ (tell a Nat (ret 0))))
+(rule 50 (a) (attempt (tell a Nat (ret 0)) _ (ret 0) _ (ret 0)))
+(rule 51 (_ b) (attempt (tell b Bool (ret 0)) _ (ret 0) _ (ret 0)))

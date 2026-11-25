@@ -1,0 +1,5 @@
+; two producers side by side inside an attempt, on holes made in it
+;~ ANSWER 3
+(rule 10 _ (attempt (giving (a b) (20 21) (head b h (ret h))) v (ret v) _ (ret 99)))
+(rule 20 (a u) (tell a (List u) (ret 0)))
+(rule 21 (a) (tell a (List Nat) (ret 0)))

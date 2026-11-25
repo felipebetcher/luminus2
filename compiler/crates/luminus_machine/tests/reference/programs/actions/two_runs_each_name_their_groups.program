@@ -1,0 +1,7 @@
+; two actions posted in one group, each opening an attempt and asking a question that asks itself: each run opens its groups under a name of its own
+;~ ANSWER 3
+(rule 10 _ (giving (a) (60 61) (head a h (ret h))))
+(rule 60 (a) (tell a Nat (attempt (ret 0) _ (asks 40 (list) _ (ret 0)) _ (ret 0))))
+(rule 61 (a) (tell a Nat (attempt (ret 0) _ (asks 40 (list) _ (ret 0)) _ (ret 0))))
+(rule 40 _ (asks 41 (list) k (if (= k 0) (ret 1) (ret 1))))
+(rule 41 _ (asks 40 (list) c (if (= c 0) (ret 0) (ret 1))))

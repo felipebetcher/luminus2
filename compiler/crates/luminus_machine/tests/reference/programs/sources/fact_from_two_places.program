@@ -1,0 +1,6 @@
+; actions at two places tell fact 0 = 2; a third reads it at least 2 and tells fact 1 = 9: 9
+;~ ANSWER 9
+(rule 10 _ (try (giving () (60 61 62) (fact-final 1 v (ret v)))))
+(rule 60 _ (fact-tell 0 2 (ret 0)))
+(rule 61 _ (fact-tell 0 2 (ret 0)))
+(rule 62 _ (fact-at-least 0 2 (fact-tell 1 9 (ret 0))))

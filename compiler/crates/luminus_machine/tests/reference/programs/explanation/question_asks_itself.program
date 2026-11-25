@@ -1,0 +1,3 @@
+; block 0's question asks itself, with no assumption: refused
+;~ REFUSED
+(rule 10 _ (ruled 10 (list) v (ret v) r (give r)))

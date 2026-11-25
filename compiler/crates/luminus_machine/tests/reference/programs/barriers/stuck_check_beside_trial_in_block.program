@@ -1,0 +1,6 @@
+; as `barriers/stuck_check_beside_trial_in_try`, in block 0's group, with no try, and the trial's frame the block's group
+;~ REFUSED
+(rule 10 _ (giving (a) (24 30) (ret 5)))
+(rule 11 _ (try (fact-tell 10 3 (attempt (ret 0) v (ret v) _ (ret 99)))))
+(rule 24 (a) (head a _ (ret 0)))
+(rule 30 _ (hole 100 (list) z (settled z _ (ret 1) (ret 2))))

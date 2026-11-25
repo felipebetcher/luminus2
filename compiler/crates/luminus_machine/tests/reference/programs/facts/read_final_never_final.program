@@ -1,0 +1,4 @@
+; fact 0 told 3, never final; the block reads its final value: stuck, refused
+;~ REFUSED
+(rule 10 _ (try (giving () (20) (fact-final 0 v (ret v)))))
+(rule 20 _ (fact-tell 0 3 (ret 0)))

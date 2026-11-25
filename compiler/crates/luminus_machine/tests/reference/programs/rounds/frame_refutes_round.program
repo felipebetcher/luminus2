@@ -1,0 +1,11 @@
+; a round's ?y = Bool, which its frame refutes by ?u = ?y and ?u = Nat beside it: refused
+;~ REFUSED
+(rule 10 _ (giving (u y) (20 21) (asks 25 (list u y) v (ret v))))
+(rule 20 (u y) (tell u y (ret 0)))
+(rule 21 (u) (tell u Nat (ret 0)))
+(rule 25 args
+  (ruled 25 args r
+    (if (= r 0)
+        (let (u y) args (tell y Bool (holes 1004 (list) (x) (tell x u (head x h (ret h))))))
+        (ret r))
+    s (give s)))

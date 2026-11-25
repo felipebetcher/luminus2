@@ -1,0 +1,6 @@
+; block 0's default opens a trial in its frame; block 1 reads ?y settled and tells its fact 10 beside it: Nat
+;~ ANSWER 3
+(rule 10 _ (giving (a) (50) (head a h (ret h))))
+(rule 50 (a) (attempt (tell a Nat (ret 0)) _ (ret 0) _ (ret 0)))
+(rule 11 _ (try (hole 100 (list) y
+  (settled y _ (ret 1) (fact-tell 10 3 (ret 2))))))

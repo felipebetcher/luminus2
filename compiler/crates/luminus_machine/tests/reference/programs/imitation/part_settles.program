@@ -1,0 +1,4 @@
+; ?h = List(Nat): the part of its imitation settles at Nat
+;~ ANSWER 1
+(rule 10 _ (giving (a) (20) (parts a ps (settled (nth ps 0) r (if (= r Nat) (ret 1) (ret 2)) (refuse 0)))))
+(rule 20 (a) (tell a (List Nat) (ret 0)))

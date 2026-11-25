@@ -2158,16 +2158,22 @@ Definition step_ends (s : state) := refuted (S (length (groups s))) s.
 
 (* A fault the state holds: a frozen read moved, or a class read by head
    holding two heads; of several, the least by structure, and a class's
-   two least heads, so that which was told first is nowhere in it. *)
+   two least heads, so that which was told first is nowhere in it. A
+   fault reads nothing that met a conflict, as it reads nothing in a
+   failed group: running, the conflict fails the group; explaining, it is
+   kept on the class or fact it met, the top of it, which takes in what is
+   told of it after (`conflicting_in`). *)
 Definition fault_now (s : state) : option fault :=
   match least (fun a b => earlier (fst a) (fst b) || (same_path (fst a) (fst b) && target_before (snd a) (snd b)))
               (flat_map (fun h => flat_map (fun e => let '(x, v) := e in
-                                                  if match frozen_now s (gid h) x with Some w => value_eqb w v | None => false end
+                                                  if conflicting_in s (gid h) x ||
+                                                     match frozen_now s (gid h) x with Some w => value_eqb w v | None => false end
                                                   then [] else [(gid h, x)]) (frozen h)) (groups s)) with
   | Some (y, x) => Some (FedBack x y)
   | None =>
-      (* a read in a failed group reads nothing that goes_on *)
-      let readers := filter (fun e => negb (failed_at s (fst e)))
+      (* a read in a failed group, or of a class that met a conflict, reads
+         nothing that goes on *)
+      let readers := filter (fun e => negb (failed_at s (fst e)) && negb (conflicting_in s (fst e) (OnHole (snd e))))
                        (flat_map (fun h => map (fun x => (gid h, x)) (heads_read h)) (groups s) ++
                         flat_map (fun t => match program t with HeadOf x _ => [(group_of t, x)] | _ => [] end) (tasks s)) in
       (* two heads the language took as one: none of the class's equations

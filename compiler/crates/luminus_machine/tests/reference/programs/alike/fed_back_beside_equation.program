@@ -1,0 +1,5 @@
+; `facts/read_whole_then_told` beside an equation through a hole it makes: the fault FedBack taken from states alike
+;~ FAULT
+(rule 10 _ (try (giving () (29 20) (fact-whole 8 v (fact-tell 8 3 (ret v))))))
+(rule 20 _ (fact-tell 8 1 (ret 0)))
+(rule 29 _ (holes 800 (list) (a x) (tell a (thr x Nat) (tell a (thr Nat x) (ret 0)))))

@@ -1,0 +1,5 @@
+; ?b told the decided hole, then List(Nat); the hole's rule decides it Nat: one class holds Nat and List(Nat), refused
+;~ REFUSED
+(rule 10 _ (giving (a b) (20 21) (make-decided (list a) d (head (decided d) h (ret h)))))
+(rule 20 (a) (make-decided (list a) d (decide d Nat (ret 0))))
+(rule 21 (a b) (make-decided (list a) d (tell b (decided d) (tell b (List Nat) (ret 0)))))

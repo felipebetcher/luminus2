@@ -1,0 +1,5 @@
+; a hole told next(3) and 4, one number: settled at its head, 4
+;~ ANSWER 1
+(rule 10 _ (giving (a) (20 21) (settled a r (if (= r 4) (ret 1) (ret 2)) (refuse 0))))
+(rule 20 (a) (tell a (next 3) (ret 0)))
+(rule 21 (a) (tell a 4 (ret 0)))

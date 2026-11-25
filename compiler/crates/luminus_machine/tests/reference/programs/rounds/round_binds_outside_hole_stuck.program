@@ -1,0 +1,4 @@
+; a round tells ?y = Bool of a hole made outside it that nothing else binds: refused as stuck
+;~ REFUSED
+(rule 10 _ (giving (a b) () (ruled 25 (list a b) _ (head b h (ret h)) _ (head b h (ret h)))))
+(rule 25 args (asks 25 args _ (let (_ y) args (tell y Bool (ret 4)))))

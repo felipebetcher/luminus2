@@ -1,0 +1,5 @@
+; two rules add 1 and 2 to fact 8, read whole; the block reads it whole at the try's barrier: 2
+;~ ANSWER 2
+(rule 10 _ (try (giving () (20 21) (fact-whole 8 v (ret v)))))
+(rule 20 _ (fact-tell 8 1 (ret 0)))
+(rule 21 _ (fact-tell 8 2 (ret 0)))

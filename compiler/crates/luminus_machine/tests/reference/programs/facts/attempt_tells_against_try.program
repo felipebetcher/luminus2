@@ -1,0 +1,5 @@
+; an attempt inside the try tells fact 5 = 2 where the try told it 1: the attempt fails, 8
+;~ ANSWER 8
+(rule 10 _ (try (giving () (20)
+  (attempt (fact-tell 5 2 (ret 7)) v (ret v) _ (ret 8)))))
+(rule 20 _ (fact-tell 5 1 (ret 0)))

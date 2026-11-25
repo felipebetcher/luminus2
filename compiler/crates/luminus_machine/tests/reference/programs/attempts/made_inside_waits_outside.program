@@ -1,0 +1,5 @@
+; in an attempt, ?l made in it = List(?a) and = List(Nat): waits for ?a = Nat outside
+;~ ANSWER 3
+(rule 10 _ (giving (a) (20)
+  (attempt (holes 1001 (list) (l) (tell l (List a) (tell l (List Nat) (head a h (ret h))))) v (ret v) _ (ret 99))))
+(rule 20 (a) (tell a Nat (ret 0)))

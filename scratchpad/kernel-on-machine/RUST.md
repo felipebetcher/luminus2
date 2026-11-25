@@ -16,10 +16,11 @@ at the peak. A count past what the step should cost is the finding
 The model runs. `../proof/search/holes.sh` extracts `Engine.v` to OCaml
 and runs every named program in every order. The Rust is checked
 against that extraction, program by program:
-- **the programs**: the named programs of `holes.ml` and the drawn
+- **the programs**: the named programs, one file each, and the drawn
   ones, written once as data (their rules and their expected ending)
-  and run by both. The Rust ports them as tests of `luminus_machine`,
-  each a program and what the engine must say of it (`tests/CLAUDE.md`);
+  and run by both (`luminus_machine/tests/reference/`). The Rust runs
+  them as tests of `luminus_machine`, each a program and what the
+  engine must say of it (`tests/CLAUDE.md`);
 - **what is compared**: for each program, every block's verdict, the
   fault, each fact Root holds and each hole a block settled, in every
   order the Rust's drawn orders take; explaining, the roots and the
@@ -28,6 +29,27 @@ against that extraction, program by program:
   equation tasks, the part holes made and the barriers taken. The Rust
   counts the same on the same program, so a count that differs points at
   the step that differs.
+
+The model's counts are taken over every order at once: the search
+reaches each state every order reaches, merges the states `alike`
+takes as one, and counts over what is left (`tests/reference/README.md`,
+"What the model says"). A count of one order, or of drawn orders, is
+none of these. So the engine owes its tests a run of every order of
+one program, as the search makes it:
+- **a state that can be copied**, whole, so that each step enabled in a
+  state is taken from a copy of it;
+- **every step enabled in a state**, each a task's step, a group's
+  decision or the fault, as `labelled_steps` lists them, and not only
+  the one the engine would take;
+- **a fingerprint by which alike states are one**: what `alike` reads
+  and no more, lists as multisets, a layer by the latest value of each
+  fact and its equations by their closure, the pairs a tell met left
+  out (`../proof/search/holes.ml`, `fingerprint`). A fingerprint that
+  tells apart two states the search merges counts more states, and one
+  that merges two it tells apart counts fewer.
+
+Without them the tests compare the endings and the explanation, and
+none of the counts.
 
 ## The order to build in
 
@@ -154,6 +176,15 @@ as a finding; no session waits for them.
 
 **Models.** Opus at high effort for what needs judgment, Opus at medium
 for the mechanical, and Sonnet only for what is trivial.
+
+**Subagents.** A session does its own implementing and testing. Agents
+compiling side by side on one machine go no faster, since the builds
+queue on one `target`, and code written by several hands loses its one
+style. A subagent is worth it only for a change that repeats an example
+exactly, many times over; that is weighed case by case, and the report
+says where one was used and why. A subagent that compiles works in its
+session's worktree, never in one of its own, which would build from
+nothing beside the others.
 
 **The report** of a session gives what it landed, each finding with its
 owner, and what kept going wrong while it worked.

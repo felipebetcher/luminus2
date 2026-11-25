@@ -3,9 +3,12 @@
 ## Engine.v's programs (`holes.sh`)
 
 `./holes.sh [PREFIX]` extracts `../Engine.v` (`EngineExtract.v`), builds
-`holes.ml` against it and runs every named program of the holes, the
+`holes.ml` against it and runs every named program, each a file of
+`compiler/crates/luminus_machine/tests/reference/programs/` (its README
+says their language): the holes, the
 imitation, the barrier, trials, rounds, decided holes, facts, two and
-three blocks, M1 to M7, E1 and E2 in every order, then 200 random
+three blocks, holes named by their makers (`makers/`) and equations
+through holes they make (`equations/`) in every order, then 200 random
 programs of three holes checked against an independent unifier (`DRAWS`,
 `SEED`). States alike are merged by a fingerprint: lists as multisets, a
 layer by its latest value of each fact and its equations by their
@@ -30,79 +33,112 @@ class (V1 to V6, IM1, IM1x, I2), whether any hole is filled (F1, F2, C4)
 and a hole at least a value (5c) read what Engine.v has no verb for, and
 are not ported. Where Engine.v's rules differ from Machine.v's, the
 expectation follows Engine.v and the program says so:
-- a class with a head settles at its head: S1 to S5, IM3, IMJ3, W1, W2
-  and D7 settle at 4, where Machine.v settled at the least by text,
-  next(3);
+- a class with a head settles at its head: `settled/at_its_head`,
+  `settled/at_its_head_in_attempt`, `settled/imitation_read_through`,
+  `settled/part_of_pairs`, `settled/part_after_joining`,
+  `imitation/part_holds_two_numbers`, `imitation/part_of_two_numbers_told`,
+  `choices/settled_read_waits_for_default`,
+  `choices/default_settles_over_propagation` and
+  `decided/bound_to_hole_settled_at_head` settle at 4, where Machine.v
+  settled at the least by text, next(3);
 - two makers side by side that each made and told a hole fault, whether
-  or not the frame made it too: M6, M6b and M6c end at
-  `OneHoleTwoUnknowns` in every order;
-- a decided hole is read by its decision, and its class is any class: D3
-  is refused (its class holds Nat and List(Nat)), D8 answers Nat (a tell
-  of the value its rule decides), and D8b, a tell of another value, is
-  refused; two decisions of one hole are a conflict of the innermost
-  group whose view holds both: in one group the group is refused (D2,
-  D5), and a frame's decision fails an attempt that decided otherwise,
-  whether the attempt decided first, the frame did, or the attempt was
-  kept first (D9 to D9d).
+  or not the frame made it too: `makers/two_attempts_make_hole_two_values`,
+  `makers/two_attempts_make_hole_two_lists` and
+  `makers/two_attempts_and_frame_make_hole` end at `OneHoleTwoUnknowns` in
+  every order;
+- a decided hole is read by its decision, and its class is any class:
+  `decided/class_of_two_heads_refused` is refused (its class holds Nat and
+  List(Nat)), `decided/told_what_rule_decides` answers Nat (a tell of the
+  value its rule decides), and `decided/told_other_than_rule_decides`, a
+  tell of another value, is refused; two decisions of one hole are a
+  conflict of the innermost group whose view holds both: in one group the
+  group is refused (`decided/two_decisions_refused`,
+  `decided/two_numbers_decided_refused`), and a frame's decision fails an
+  attempt that decided otherwise, whether the attempt decided first, the
+  frame did, or the attempt was kept first
+  (`decided/attempt_decides_otherwise_fails`,
+  `decided/attempt_decides_otherwise_before_barrier`,
+  `decided/frame_decides_after_kept_attempt`,
+  `decided/frame_decides_after_barrier`).
 
 The language of the programs gives facts: fact `f` is block `f / 10`'s;
 by its last digit it rises over the atoms 0 to 9 by the greatest, final
 at 9 (0 to 4), is told once (5 to 7), or is read whole, a set joined by
 the greatest from 0 (8, 9). A block's rule that opens its try as its
 first step answers what the try comes to (`try_`). The programs:
-- F1 to F12: a block's facts told, read at least a value, read final,
-  read whole and frozen (F7 faults `FedBack`), told twice and three
-  times once (a conflict), asked from an attempt inside the try, told of
-  another block (a conflict), told beside two tells of one hole in
-  either order, so that two states alike hold the hole's tell in
-  different layers (F12);
-- X1 to X10: two blocks and three. A block reads another's fact once it
-  has left; a block's holes and posts end with it, so X1, X6 and X10
-  answer `next(3)` whatever another block tells, X4 runs its action in
-  each block, and X5 reads a fact whose value held a hole as its block
-  settled it; X8, two blocks that each read the other's fact, ends with
-  neither;
-- BS1 to BS3: a barrier in a trial, with a check of its block stuck
-  beside the trial's frame and a second block that tells, attempts and
-  leaves beside it; in BS2 the frame is the block's group, in BS3 a
-  trial opens inside the trial;
-- B1 to B5: a barrier beside other blocks' work. B1 has three blocks,
-  each with a barrier; in B2 a barrier waits beside a read of another
-  block's fact until that block leaves; in B3 a block's default opens a
-  trial in its frame while another block's barrier decides; in B4
-  another block's cycle is refused at its step's end; in B5 another
-  block's fact met a conflict, so its block is refused, leaves no value,
-  and the read of it waits until the reader is refused as stuck;
-- P2 to P6: tells and reads from actions, each at a place of its own, so
-  that where each thing comes from is seen: a run of a question has no
+- `facts/`: a block's facts told, read at least a value, read final,
+  read whole and frozen (`facts/read_whole_then_told` faults `FedBack`),
+  told twice and three times once (a conflict), asked from an attempt
+  inside the try, told of another block (a conflict), told beside two
+  tells of one hole in either order, so that two states alike hold the
+  hole's tell in different layers
+  (`facts/tell_beside_attempt_in_either_order`);
+- `blocks/`: two blocks and three. A block reads another's fact once it
+  has left; a block's holes and posts end with it, so
+  `blocks/head_not_taken_apart_beside_block`,
+  `blocks/head_not_taken_apart_in_try` and
+  `blocks/one_description_in_two_blocks` answer `next(3)` whatever
+  another block tells, `blocks/action_runs_in_each_block` runs its action
+  in each block, and `blocks/fact_holding_hole_read_by_other_block` reads
+  a fact whose value held a hole as its block settled it;
+  `blocks/each_reads_other_fact`, two blocks that each read the other's
+  fact, ends with neither;
+- `barriers/stuck_check_beside_trial_in_try`,
+  `barriers/stuck_check_beside_trial_in_block` and
+  `barriers/trial_inside_trial_stuck`: a barrier in a trial, with a check
+  of its block stuck beside the trial's frame and a second block that
+  tells, attempts and leaves beside it; in the second the frame is the
+  block's group, in the third a trial opens inside the trial;
+- the other programs of `barriers/`: a barrier beside other blocks' work.
+  `barriers/three_blocks_read_settled` has three blocks, each with a
+  barrier; in `barriers/settled_read_beside_other_block_fact` a barrier
+  waits beside a read of another block's fact until that block leaves; in
+  `barriers/default_trial_beside_other_block` a block's default opens a
+  trial in its frame while another block's barrier decides; in
+  `barriers/settled_read_beside_other_block_cycle` another block's cycle
+  is refused at its step's end; in
+  `barriers/settled_read_beside_refused_block` another block's fact met a
+  conflict, so its block is refused, leaves no value, and the read of it
+  waits until the reader is refused as stuck;
+- `sources/`: tells and reads from actions, each at a place of its own,
+  so that where each thing comes from is seen: a run of a question has no
   place;
-- EX1 to EX6: refused runs, each explained with a root. In EX1, two
-  runs each read what the other then meets. EX2's rule refuses by
-  itself, and is no refusal of the engine's. EX3's rule writes the
-  engine's refusal, EX4's question asks itself, and EX5 answers what a
-  failed frame came to: each block meets `GivenUp`. EX6 tells a fact
-  that met a conflict again, after a read that rests on that conflict;
-- EX7, SC1: a frame tells an equation its block holds already, before or
-  after the block tells it, and is kept: a script reads only what the
-  store around does not entail;
-- C1L, D2L, D2La: a trial's reader taking a hole of its frame apart, and
-  two decisions of one hole over parts, in the block and in an attempt;
-- TB1, TB2: a trial given back while its block, or the try around it,
-  posted an action that tells; the barrier opens the trial only once the
-  action has told, so its copy holds every meeting. TB1 sets aside a
-  group whose layer holds four equations (`../fixpoint/FINDINGS.md`,
-  cause 28);
-- FB1: FU2 with a class: while choice 50's trial waits, the try's barrier
-  freezes fact 8, and an action woken by it tells into a frame around the
-  trial's a value an attempt inside the trial's frame holds a head of;
-  the trial, stuck, is given back, and the copy meets what was told
-  (cause 29);
-- HM1: a value `wrap(v)`, which no head takes apart and which the
-  language's equation computes to `v`, stands for conversion with
-  computation; a class's values in a frame are `wrap(List(List(Nat)))`,
-  named twice on the frame's line, and an attempt inside holds
-  `List(List(?r))` in the class, which a tell in the frame meets there
-  (`../fixpoint/FINDINGS.md`, cause 23).
+- `explanation/`: refused runs, each explained with a root. In
+  `explanation/two_reads_each_meet_other`, two runs each read what the
+  other then meets. `explanation/rule_refuses_itself`'s rule refuses by
+  itself, and is no refusal of the engine's.
+  `explanation/rule_gives_engine_refusal`'s rule writes the engine's
+  refusal, `explanation/question_asks_itself`'s question asks itself, and
+  `explanation/answers_failed_frame` answers what a failed frame came to:
+  each block meets `GivenUp`. `explanation/fact_told_again_after_conflict`
+  tells a fact that met a conflict again, after a read that rests on that
+  conflict;
+- `explanation/frame_tells_what_block_holds`,
+  `alike/frame_tells_what_action_tells`: a frame tells an equation its
+  block holds already, before or after the block tells it, and is kept: a
+  script reads only what the store around does not entail;
+- `choices/default_list_taken_apart_in_trial`,
+  `decided/two_decisions_of_lists_refused`,
+  `decided/two_decisions_of_lists_fail_attempt`: a trial's reader taking a
+  hole of its frame apart, and two decisions of one hole over parts, in
+  the block and in an attempt;
+- `trials/trial_given_back_after_action`, `trials/trial_given_back_in_try`:
+  a trial given back while its block, or the try around it, posted an
+  action that tells; the barrier opens the trial only once the action has
+  told, so its copy holds every meeting. The first sets aside a group
+  whose layer holds four equations (`../fixpoint/FINDINGS.md`, cause 28);
+- `trials/frozen_fact_wakes_class_tell`:
+  `trials/frozen_fact_wakes_outer_frame` with a class: while choice 50's
+  trial waits, the try's barrier freezes fact 8, and an action woken by it
+  tells into a frame around the trial's a value an attempt inside the
+  trial's frame holds a head of; the trial, stuck, is given back, and the
+  copy meets what was told (cause 29);
+- `trials/class_named_twice_in_frame`: a value `wrap(v)`, which no head
+  takes apart and which the language's equation computes to `v`, stands
+  for conversion with computation; a class's values in a frame are
+  `wrap(List(List(Nat)))`, named twice on the frame's line, and an attempt
+  inside holds `List(List(?r))` in the class, which a tell in the frame
+  meets there (`../fixpoint/FINDINGS.md`, cause 23).
 
 ### The statements of layer 1 (`Checks.v`)
 
@@ -157,8 +193,8 @@ stand for it: a counterexample to `completeness`, `closed`,
 items and of what the step checked adds; a derivable group no state
 holds is not read, so a failure there may be the stand-in's.
 
-The fact programs (F, X, P) hold `TellFact`, `AtLeast` and
-`FinalValue` tasks, and the D programs `Bound`.
+The programs of `facts/`, `blocks/` and `sources/` hold `TellFact`,
+`AtLeast` and `FinalValue` tasks, and those of `decided/` `Bound`.
 
 ### The statements of `../necessary/`
 
@@ -187,11 +223,14 @@ class of its end is among those the other state runs to, so it costs a
 comparison per state and class, not per pair; every named program with
 it, `PAIRS=1 DRAWS=0 ./holes.sh`, takes about 50 seconds.
 `BREAK=alike_steps_alike` takes the first task out of the end of every
-step, which the other state's runs keep, to show it breaks. The AS
-programs set each case beside an equation through a hole it makes, whose
-run partway is alike to the same run further on, so that the case is
-taken from many states alike. It runs each named program again explaining,
-which takes one order (`explaining_step`), and checks on its end
+step, which the other state's runs keep, to show it breaks. The programs
+of `alike/`, but `alike/frame_tells_what_action_tells`, set each case
+beside an equation through a hole it makes, whose run partway is alike
+to the same run further on, so that the case is taken from many states
+alike. It runs every program again explaining, named and drawn, which
+takes one order (`explaining_step`), and checks on each end that faults
+`explanation_faults_as_the_run` (every running end holds the same
+fault), and on each end that does not
 `roots_order_free`, `explains_every_refusal` (where the run is refused
 `TakenBack`) and `explains_only_refusals`, with
 `quiet_explanation_is_the_run` and `a_conflict_explained_is_a_refusal`,
@@ -211,7 +250,8 @@ same. `explains_only_refusals`
 is checked where every block answers, block 0 and each other. A program that gives the rule 11
 runs a second block, and one that gives 12 a third. Each statement prints
 how often its premises held and how often it failed, and the first
-failure. The drawn programs run without these checks.
+failure. The drawn programs run without the checks of every state, and
+with the checks of the explaining run's ends.
 
 **The gate of the set.** A whole run (`./holes.sh` with no prefix) ends
 by reading the table "The set and its checks" of `../NECESSARY.md`: each
@@ -245,11 +285,12 @@ state is well formed: 86,272 states, and 64,922 pairs of steps checked to
 meet again. Every statement of the set holds on everything it runs on.
 Each statement has a check (the gate). With `PAIRS` set,
 `alike_steps_alike` holds on every named program it was run on, the
-programs with trials (T, C, H, FB, FU) among them. Each case's
+programs with trials (those of `trials/` and `choices/`) among them. Each case's
 count is a row of "What the set rests on" in `../NECESSARY.md`. `one_head_parts_one` holds with its three
 premises: the view has not failed, the class met no conflict, and its
 values with a head have one head over one number of parts; without them,
-D2L and D2La break it explaining. `reached_met`,
+`decided/two_decisions_of_lists_refused` and
+`decided/two_decisions_of_lists_fail_attempt` break it explaining. `reached_met`,
 its premise in `../necessary/Classes.v`, holds on every state: 131,561
 checks. The one outside
 the set that does not hold, a group's own step coming undone beside
@@ -257,7 +298,8 @@ another step, ends alike. 600 more random programs (`SEED=11
 DRAWS=600`) do the same.
 
 The statements of layer 1 hold on everything they run on, the named and
-drawn programs and 600 more drawn (`SEED=11 DRAWS=600`), but on A7,
+drawn programs and 600 more drawn (`SEED=11 DRAWS=600`), but on
+`actions/frame_run_reads_hole_only_attempt_told`,
 where `propagation_ends_alike` breaks: a table at the
 end of each run gives, per statement and per verb, how often it ran, how
 often its premises held, how often it held. `covered` reads a hole made
@@ -702,9 +744,9 @@ bindings, an equation of two values taken apart by the language's rule
 are terms: a head over arguments, one number for each term
 (`codes.ml`). The holes are given to checks, each a task beside the
 others, through slot 0 of the scope. By hand, each with its verdict:
-a trial of a later stage that decides a hole of its frame, alone (T1)
-or as the second of two trials, the first refused by a check of the
-frame (T2); two producers that agree below the head (`?a = List(?U)`, `?a =
+a trial of a later stage that decides a hole of its frame, alone
+(`trials/later_stage_decides`) or as the second of two trials, the first
+refused by a check of the frame (`trials/two_candidates`); two producers that agree below the head (`?a = List(?U)`, `?a =
 List(Nat)`), clashes at and below the head, chains of holes, cycles of
 one, two and three holes, a reader of the head of `?a.0` and `?a.1`
 before anything is known, entailment read by `AtLeast`, a part kept as
@@ -712,10 +754,12 @@ the producer's own hole and reduced once the holes it reads have heads,
 and attempts: holes made in them against holes made outside, kept,
 refused, refused as stuck, producers inside on holes made inside or
 outside; a reader in a frame inside the frame that made a hole bound to
-it, beside a tell outside of the hole it is bound to (8, 8b); a trial
+it, beside a tell outside of the hole it is bound to
+(`attempts/frame_hole_read_in_inner_frame`,
+`attempts/frame_holes_side_by_side_read_inside`); a trial
 that tells of a hole made outside its frame what a tell beside the frame
 refutes, which fails the trial alone in every order and leaves the frame
-to answer (10); and rounds (9 to 12), below.
+to answer (`trials/candidate_fails_frame_kept`); and rounds, below.
 
 The barrier (`../Machine.v`, `own_step`, `barrier_step`), each with its
 verdict in every order; codes 50 to 57 are of stage 1, 58 and 59 of
@@ -724,25 +768,29 @@ not fit:
 
 | Program | Verdict |
 |---|---|
-| C1: an attempt's body reads `?a` with `Final`, and only a default decides it | `Nat`: chosen while the body waits |
-| C1b: the same in the try | `Nat` |
-| C2: two defaults, each deciding the other's hole through a rule | `Nat`: the first runs, the second is given up |
-| C2b: the same, each default leading to a clash | refused as stuck: both given up |
-| C3, C3c: an attempt, or two nested, reading a hole of the try a default decides | `Nat` |
-| C3b: the default posted inside the attempt, deciding a hole outside it | the attempt is refused as stuck |
+| `choices/attempt_reads_what_default_decides`: an attempt's body reads `?a` with `Final`, and only a default decides it | `Nat`: chosen while the body waits |
+| `choices/block_reads_what_default_decides`: the same in the try | `Nat` |
+| `choices/two_defaults_one_given_up`: two defaults, each deciding the other's hole through a rule | `Nat`: the first runs, the second is given up |
+| `choices/two_defaults_both_given_up`: the same, each default leading to a clash | refused as stuck: both given up |
+| `choices/attempt_reads_default_of_block`, `choices/nested_attempts_read_default_of_outer`: an attempt, or two nested, reading a hole of the try a default decides | `Nat` |
+| `choices/default_posted_inside_attempt_stuck`: the default posted inside the attempt, deciding a hole outside it | the attempt is refused as stuck |
 | C4: in an attempt, a read whether `?x` (its own) or `?b` (made outside) is filled, `?b = Nat` beside | `Nat`: suspended, not stable, until `?b` is told |
-| C5: two members, each with a default of its own, of stages 2 and 1 | both stand |
-| C6: a trial inside a trial wakes an attempt's body, then clashes | refused as stuck: the body answers its attempt only from it |
-| N1: a decider of a hole nothing tells | not proved |
-| N2: a decider of `?b`, which a reader of a first freeze tells | `Nat`, at the second freeze |
-| P1: two rules post one action whose run makes a default, a default between them | `Nat`: the run's default stands at the place its value is given, whoever posted it |
-| H1: p tries `h1: P(1)` then `h2: P(2)`, q tries `k: Q(2)`, each a trial that holds to the end of its frame (52, 53) | `2`: q finds nothing under `h1`, so p's trial fails and p takes `h2` |
-| H1b: the same, each trial kept once its body has answered (50, 51) | refused |
+| `choices/members_defaults_of_two_stages`: two members, each with a default of its own, of stages 2 and 1 | both stand |
+| `choices/trial_inside_trial_clashes`: a trial inside a trial wakes an attempt's body, then clashes | refused as stuck: the body answers its attempt only from it |
+| `settled/not_proved`: a decider of a hole nothing tells | not proved |
+| `settled/second_freeze`: a decider of `?b`, which a reader of a first freeze tells | `Nat`, at the second freeze |
+| `choices/default_of_earlier_place_first`: two rules post one action whose run makes a default, a default between them | `Nat`: the run's default stands at the place its value is given, whoever posted it |
+| `trials/hypotheses_to_the_end`: p tries `h1: P(1)` then `h2: P(2)`, q tries `k: Q(2)`, each a trial that holds to the end of its frame (52, 53) | `2`: q finds nothing under `h1`, so p's trial fails and p takes `h2` |
+| `trials/hypotheses_kept_first`: the same, each trial kept once its body has answered (50, 51) | refused |
 
 On the base rule (a frame chose only once its body answered or read a
 total, and one hole made inside was enough for a wait on any of
-several), C1, C1b, C2, C3 and C3c are refused as stuck and C4 ends two
-ways; with a run standing at its first poster, P1 ends `Nat` or `Bool`.
+several), `choices/attempt_reads_what_default_decides`,
+`choices/block_reads_what_default_decides`,
+`choices/two_defaults_one_given_up`, `choices/attempt_reads_default_of_block`
+and `choices/nested_attempts_read_default_of_outer` are refused as stuck
+and C4 ends two ways; with a run standing at its first poster,
+`choices/default_of_earlier_place_first` ends `Nat` or `Bool`.
 
 A hole read as it is (`AsItIs`): R1 decides `?b = ?a` by reading `?a`
 and telling `?b` its value, or `?a` where it is open; R3 waits on any of
@@ -784,66 +832,80 @@ Root holds and the values the equations posted there hold equal to the
 one it leads to, compared across the orders (`hole_classes`). The
 language's equation takes `next(3)` and `4` as one number and tells
 their parts nothing, so a value met with the first value of a hole's
-class alone would make a part one with that value's part only. S4 tells
+class alone would make a part one with that value's part only.
+`settled/part_of_pairs` tells
 `?a` `Pair(next(3), Nat)`, `Pair(4, Nat)` and `Pair(?c, Nat)` beside each
-other; S5 tells `?a` `List(next(3))`, `?b` `List(4)` and `List(?c)`,
+other; `settled/part_after_joining` tells `?a` `List(next(3))`, `?b` `List(4)` and `List(?c)`,
 then `?a = ?b`. Each settles `?c` at `next(3)` in every order. With an
 equation posted only against the first value told, each ends `next(3)`
 in some orders and `4` in others; with every pair of the two classes
 posted (`equation_posted`), one way.
 
-Holes named by what their makers say (`Makes`, codes 74 to 77: the
-code and the values it is asked on describe the hole, `QMade`; Machine.v
+Holes named by what their makers say (`Makes`, codes 74 to 77: the code
+and the values it is asked on describe the hole, `QMade`; Machine.v
 `described`). The language's equation describes the hole it takes two
-values of `through` apart through by the pair, so E1's two equations make
-two holes and E2's runs in an attempt and its frame make one. Each ends
-alike in every order, with the verdict given:
-- M1: two rules each make the element of `?a`, one tells `?a = List(?e)`,
-  the other `?e = Nat`: `Nat`.
-- M2: a trial makes the hole its frame made and decides it: `Nat`.
-- M3: a trial that made the hole and told it `Bool` is refused by a check
-  of the frame; the next makes it again and tells `Nat`: `Nat`.
-- M4: an attempt makes the hole and tells it `Nat` while a check of its
-  frame made it and waits on its head: `Nat`.
-- M5: two attempts beside each other make the hole and tell it `Nat`:
-  `Nat`.
-- M7: two descriptions of one value make two holes: `Bool`.
-M6, two attempts beside each other that make the hole and tell it `Nat`
-and `Bool`, ends two ways (`Differs`): a description that leaves out what
-tells two unknowns apart. With a hole kept in the outermost group that
-made it alone (the run's holes' rule before), M4 and M5 end two ways too:
-in one order the attempt decides the hole as its own and is kept, in the
-other the frame made it first and the attempt waits for ever on the store
-around to entail what it told.
+values of `through` apart through by the pair, so the two equations of
+`equations/two_equations_through_made_holes` make two holes and the runs
+of `equations/through_made_hole_in_attempt_and_frame` in an attempt and
+its frame make one. Each ends alike in every order, with the verdict
+given:
+- `makers/element_made_by_two_rules`: two rules each make the element of
+  `?a`, one tells `?a = List(?e)`, the other `?e = Nat`: `Nat`.
+- `makers/trial_makes_frame_hole`: a trial makes the hole its frame made
+  and decides it: `Nat`.
+- `makers/candidate_makes_hole_again`: a trial that made the hole and
+  told it `Bool` is refused by a check of the frame; the next makes it
+  again and tells `Nat`: `Nat`.
+- `makers/attempt_makes_hole_frame_waits`: an attempt makes the hole and
+  tells it `Nat` while a check of its frame made it and waits on its
+  head: `Nat`.
+- `makers/two_attempts_make_hole_alike`: two attempts beside each other
+  make the hole and tell it `Nat`: `Nat`.
+- `makers/two_descriptions_two_holes`: two descriptions of one value
+  make two holes: `Bool`.
+`makers/two_attempts_make_hole_two_values`, two attempts beside each
+other that make the hole and tell it `Nat` and `Bool`, ends two ways
+(`Differs`): a description that leaves out what tells two unknowns
+apart. With a hole kept in the outermost group that made it alone (the
+run's holes' rule before), `makers/attempt_makes_hole_frame_waits` and
+`makers/two_attempts_make_hole_alike` end two ways too: in one order the
+attempt decides the hole as its own and is kept, in the other the frame
+made it first and the attempt waits for ever on the store around to
+entail what it told.
 
 A hole its maker decides (code 77, Machine.v `decided`) is bound by its
 rule alone (code 78, `Decides`); a tell that would bind it, or a second
 binding of it to another value, is the rules' fault, the run's end in
 every order (`Faults`):
-- D1: bound to `Nat` by its rule, read by another: `Nat`.
-- D2: bound to `Nat` and `Bool` by two rules: fault.
-- D3: `?b` told the hole, then `List(Nat)`, the hole's rule binding it to
-  `Nat`: `?b` is bound to the hole, so its second tell tells the hole:
-  fault, in either order of the two rules.
-- D4: made and bound by one action posted in an attempt and its frame:
+- `decided/bound_by_its_rule`: bound to `Nat` by its rule, read by
+  another: `Nat`.
+- `decided/two_decisions_refused`: bound to `Nat` and `Bool` by two
+  rules: fault.
+- `decided/class_of_two_heads_refused`: `?b` told the hole, then
+  `List(Nat)`, the hole's rule binding it to `Nat`: `?b` is bound to the
+  hole, so its second tell tells the hole: fault, in either order of the
+  two rules.
+- `decided/action_decides_in_attempt_and_frame`: made and bound by one
+  action posted in an attempt and its frame: `Nat`.
+- `decided/two_numbers_decided_refused`: bound to `next(3)` and to `4`,
+  one number by the equation: two bindings, fault.
+- `decided/same_decision_twice`: bound to `Nat` by two rules alike:
   `Nat`.
-- D5: bound to `next(3)` and to `4`, one number by the equation: two
-  bindings, fault.
-- D6: bound to `Nat` by two rules alike: `Nat`.
-- D7: bound by its rule to `?b`, which two rules tell `next(3)` and `4`:
-  `?b`'s class grows, its binding does not, and it is settled at
-  `next(3)` in every order.
-- D8: a rule tells it `Nat`: fault.
-A rule that refused a second value in the class of such a hole ends D7 at
-the fault: the hole leads where `?b` leads.
+- `decided/bound_to_hole_settled_at_head`: bound by its rule to `?b`,
+  which two rules tell `next(3)` and `4`: `?b`'s class grows, its
+  binding does not, and it is settled at `next(3)` in every order.
+- `decided/told_what_rule_decides`: a rule tells it `Nat`: fault.
+A rule that refused a second value in the class of such a hole ends
+`decided/bound_to_hole_settled_at_head` at the fault: the hole leads
+where `?b` leads.
 
 The unifier's imitation of a told hole tells it its head over new holes,
-one for each part (`Classes`: the answer, and how many values the largest
-class at the end holds):
-- I1: `?h` told `List(Nat)`; two runs each read its head and tell it
-  `List` of its part, the part described by `(?h, head, 0)`: one hole, so
-  `?h`'s class holds `List(Nat)` and one imitation, 2 values, in every
-  order.
+one for each part (`Classes`: the answer, and how many values the
+largest class at the end holds):
+- `imitation/two_runs_tell_imitation`: `?h` told `List(Nat)`; two runs
+  each read its head and tell it `List` of its part, the part described
+  by `(?h, head, 0)`: one hole, so `?h`'s class holds `List(Nat)` and
+  one imitation, 2 values, in every order.
 - I2: the same, each run making a part of its own (`NewCell Hole`): 3
   values, one more for each run that imitates.
 
@@ -852,12 +914,13 @@ a rigid head is bound to that head over parts named `(hole, head, place)`,
 and the value is taken apart against it in the same step. Only a pair the
 engine cannot take apart, two heads apart or a neutral value, is the
 language's equation, run as a task. `./run.sh wide join` runs the join's
-programs (IMJ) with it on; `HOLE=` a prefix runs the programs of holes
+programs with it on; `HOLE=` a prefix runs the programs of holes
 whose names start with it, `HOLE=` empty all of them. `NOIMITATE=1` turns
 the imitation off and `THROUGH=1` meets a class with an imitation through
 it alone; `NOCONFLUENCE=1` leaves local confluence out and `CAP` bounds
 the states of each program. Each program alone runs in seconds; three,
-IMb, IM1 and IM3, which imitate by an action of their own as well, need
+`imitation/part_is_told`, IM1 and `imitation/part_holds_two_numbers`,
+which imitate by an action of their own as well, need
 `CAP=100000`. A class is counted by the values told, the imitation left
 out, and compared between orders as a reader reads it (`classes_read`).
 
@@ -888,23 +951,26 @@ try made:
 
 | Program | Verdict |
 |---|---|
-| 9: the round tells `?y = Bool` and reads its own `?x` through `?x = ?u`; the frame tells `?u = ?y` and `?u = Nat` | refused |
-| 9b: the round tells `?y = Bool`, which nothing else binds, and runs again | refused as stuck |
-| 9h: the same, the frame telling `?y = Bool` | `Bool` |
-| 9c: its first run tells `?y = Bool`, its second `?y = Nat` | refused as stuck |
+| `rounds/frame_refutes_round`: the round tells `?y = Bool` and reads its own `?x` through `?x = ?u`; the frame tells `?u = ?y` and `?u = Nat` | refused |
+| `rounds/round_binds_outside_hole_stuck`: the round tells `?y = Bool`, which nothing else binds, and runs again | refused as stuck |
+| `rounds/round_binds_outside_hole_told_beside`: the same, the frame telling `?y = Bool` | `Bool` |
+| `rounds/round_runs_disagree_stuck`: its first run tells `?y = Bool`, its second `?y = Nat` | refused as stuck |
 | 9g: the same, the first run reading `?y` through `?x = ?y` of its own `?x` | refused as stuck |
-| 9d: the first run tells `?x = ?u` and `?x = Bool` of its own `?x`, the second `?x = Nat` of its own `?x`, made at the same place | refused as stuck |
-| 9e: the same, the frame telling `?u = Nat` | refused |
-| 9f: the round reads its own `?x` through `?x = ?u`, the frame telling `?u = Nat` | `Nat` |
-| 11: the round tells `?y = Bool`, the frame `?y = ?w` and `?w = Nat`; a round inside it (q26) reads its own `?x = List(?w)` at least `List(Bool)` | refused |
+| `rounds/round_runs_disagree_on_own_hole`: the first run tells `?x = ?u` and `?x = Bool` of its own `?x`, the second `?x = Nat` of its own `?x`, made at the same place | refused as stuck |
+| `rounds/round_runs_disagree_on_own_hole_refused`: the same, the frame telling `?u = Nat` | refused |
+| `rounds/round_reads_own_hole`: the round reads its own `?x` through `?x = ?u`, the frame telling `?u = Nat` | `Nat` |
+| `rounds/round_inside_round_reads_part`: the round tells `?y = Bool`, the frame `?y = ?w` and `?w = Nat`; a round inside it (q26) reads its own `?x = List(?w)` at least `List(Bool)` | refused |
 | 11b: the same, an attempt in place of the inner round | refused |
-| 12: the round tells `?x = ?u` and `?x = Bool` side by side, of its own `?x`, reads `?x` at least `Bool` and answers what it assumed | `Bool` |
+| `rounds/round_tells_own_hole_kept`: the round tells `?x = ?u` and `?x = Bool` side by side, of its own `?x`, reads `?x` at least `Bool` and answers what it assumed | `Bool` |
 
-Design.v answers 9b (`Bool`), 9c, 9g (`Nat`) and 9d: its next run
+Design.v answers `rounds/round_binds_outside_hole_stuck` (`Bool`),
+`rounds/round_runs_disagree_stuck`, 9g (`Nat`) and
+`rounds/round_runs_disagree_on_own_hole`: its next run
 starts from the store before the round and forgets what the last run
 told. The machine refuses them as stuck: the first run told of a hole
 made outside the round what the store around never entails, and a round
-is not cleared to run again before it does (9h, where it does).
+is not cleared to run again before it does
+(`rounds/round_binds_outside_hole_told_beside`, where it does).
 
 On Machine.v at the commit of this text, with 200 nests in place of 400
 (70 seconds; 400 run past the minute): every program by hand and at
@@ -927,8 +993,8 @@ own: the group's task tells what the binding around adds.
 The checks fail where they should: an `equate` that tells nothing fails
 local confluence on 80 pairs and alike machines end apart on 261; an
 engine that makes no task where a binding around meets a group's own
-ends 7 programs by hand two ways (6c first) and 2 of 100 nests. `HOLE=8`
-runs only the programs whose name starts so.
+ends 7 programs by hand two ways
+(`attempts/made_inside_clash_outside` first) and 2 of 100 nests.
 
 ### Rounds
 

@@ -1,0 +1,4 @@
+; block 1 reads block 0's fact 0 final; block 0 tells it 9 and leaves: 0, and block 1 9
+;~ ANSWER 0
+(rule 10 _ (try (fact-tell 0 9 (ret 0))))
+(rule 11 _ (try (fact-final 0 v (ret v))))

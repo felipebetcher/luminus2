@@ -1,0 +1,5 @@
+; random: ?c = ?b, ?c = ?b | ?c = Nat; read ?c
+;~ ANSWER 3
+(rule 10 _ (giving (a b c) (20 21) (head c h (ret h))))
+(rule 20 (a b c) (tell c b (tell c b (ret 0))))
+(rule 21 (a b c) (tell c Nat (ret 0)))

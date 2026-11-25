@@ -1,0 +1,6 @@
+; a hole made in a kept attempt joins its frame: ?l = List(Nat) inside, ?a = ?l after
+;~ ANSWER 3
+(rule 10 _ (giving (a) ()
+  (attempt (holes 1001 (list) (l) (tell l (List Nat) (ret l)))
+    m (tell a m (parts a ps (head (nth ps 0) h (ret h))))
+    _ (ret 99))))

@@ -1,0 +1,4 @@
+; ?x told rounding(1) and rounding(2): the equation asks question 40, which asks itself from 0 and answers 1, so its round goes again once and settles at 1, in the equation's run: 0
+;~ ANSWER 0
+(rule 10 _ (hole 100 (list) x (tell x (rounding 1) (tell x (rounding 2) (ret 0)))))
+(rule 40 _ (asks 40 (list) _ (ret 1)))

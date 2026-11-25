@@ -1,0 +1,4 @@
+; as `decided/frame_decides_after_kept_attempt`, the frame deciding Nat once a barrier answers a settled read, kept or not by then: refused
+;~ REFUSED
+(rule 10 _ (giving (a b) (20) (make-decided (list a) d (tell (decided d) Bool (attempt (decide d Bool (ret 0)) _ (head (decided d) h (ret h)) _ (ret 99))))))
+(rule 20 (a b) (settled b _ (ret 0) (make-decided (list a) d (decide d Nat (ret 0)))))

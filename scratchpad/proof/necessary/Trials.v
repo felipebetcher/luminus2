@@ -7,8 +7,10 @@
    it moves by the trial's own steps (`trials_step`): no group, task or
    choice. What is told around the frame reaches it as it reaches any
    group: the frame takes it in, and a failed trial gives the frame back
-   with it, since it holds whether or not the trial is kept (FU2). A
-   barrier further out may open a trial around the whole frame (FU1). With it, `trial_given_back_or_kept`
+   with it, since it holds whether or not the trial is kept
+   (`trials/frozen_fact_wakes_outer_frame`). A barrier further out may
+   open a trial around the whole frame (`trials/choice_opened_around_frame`).
+   With it, `trial_given_back_or_kept`
    is the restoring `ended` does by construction, from the copy
    `opened_trial` set aside. *)
 From Stdlib Require Import List Permutation.

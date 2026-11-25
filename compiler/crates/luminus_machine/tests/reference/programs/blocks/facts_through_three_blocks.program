@@ -1,0 +1,5 @@
+; block 2 tells fact 20 = 2; block 1 reads it at least 2 and tells fact 10 = 3; block 0 reads fact 10 at least 3: 3
+;~ ANSWER 3
+(rule 10 _ (try (fact-at-least 10 3 (ret 3))))
+(rule 11 _ (try (fact-at-least 20 2 (fact-tell 10 3 (ret 0)))))
+(rule 12 _ (try (fact-tell 20 2 (ret 0))))

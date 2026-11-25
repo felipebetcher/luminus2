@@ -1,0 +1,4 @@
+; blocks 0 and 1 each read the other's fact: neither leaves
+;~ UNDECIDED
+(rule 10 _ (try (fact-at-least 10 1 (fact-tell 0 1 (ret 0)))))
+(rule 11 _ (try (fact-at-least 0 1 (fact-tell 10 1 (ret 0)))))

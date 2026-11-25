@@ -1,0 +1,6 @@
+; a cycle told at two places, its head read at a third: refused
+;~ REFUSED
+(rule 10 _ (giving (a b) (60 61 62) (head a h (ret h))))
+(rule 60 (a b) (tell a (List b) (ret 0)))
+(rule 61 (a b) (tell b a (ret 0)))
+(rule 62 (a) (head a _ (ret 0)))

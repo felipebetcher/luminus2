@@ -1,0 +1,5 @@
+; both blocks post one action, whose run makes a hole of its block and tells it Nat; each reads the hole's head: Nat
+;~ ANSWER 3
+(rule 10 _ (try (check 60 (list) (hole 100 (list) e (head e h (ret h))))))
+(rule 11 _ (try (check 60 (list) (hole 100 (list) e (head e h (ret h))))))
+(rule 60 _ (hole 100 (list) e (tell e Nat (ret 0))))

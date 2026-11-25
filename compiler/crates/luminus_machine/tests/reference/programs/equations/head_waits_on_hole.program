@@ -1,0 +1,5 @@
+; ?a told sel(?y), a value whose head waits on ?y, and ?y = Bool beside: ?a is Nat
+;~ ANSWER 3
+(rule 10 _ (giving (a y) (20 21) (head a h (ret h))))
+(rule 20 (a y) (tell a (sel y) (ret 0)))
+(rule 21 (_ y) (tell y Bool (ret 0)))

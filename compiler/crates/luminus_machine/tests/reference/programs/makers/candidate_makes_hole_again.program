@@ -1,0 +1,7 @@
+; a candidate that made the hole and told it Bool is refused by a check of the frame; the next makes it again and tells Nat
+;~ ANSWER 3
+(rule 10 _ (giving (a) (24 30) (hole 100 (list a) e (head e h (ret h)))))
+(rule 24 (a) (hole 100 (list a) e (head e h (if (= h Nat) (ret 0) (refuse 3)))))
+(rule 30 (a)
+  (attempt (hole 100 (list a) e (tell e Bool (ret 0))) _ (ret 0)
+    _ (attempt (hole 100 (list a) e (tell e Nat (ret 0))) _ (ret 0) _ (ret 0))))

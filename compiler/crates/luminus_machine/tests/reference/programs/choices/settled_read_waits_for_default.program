@@ -1,0 +1,4 @@
+; a body reads ?a settled while a default of a later stage is still to choose: chosen first, 4
+;~ ANSWER 1
+(rule 10 _ (attempt (giving (a) (50) (settled a r (if (= r 4) (ret 1) (ret 2)) (refuse 0))) v (ret v) _ (ret 99)))
+(rule 50 (a) (tell a 4 (ret 0)))

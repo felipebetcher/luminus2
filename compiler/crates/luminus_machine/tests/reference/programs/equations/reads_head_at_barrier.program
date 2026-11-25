@@ -1,0 +1,8 @@
+; ?a, ?b, ?c told whole(1,?h), whole(2,?h), whole(3,?h) and made one, ?h told next(3): each equation reads the head of ?h, which a barrier answers, then takes the two as one: 0
+;~ ANSWER 0
+(rule 10 _ (giving (a b c h) (20 21 22 24 23) (ret 0)))
+(rule 20 (a _ _ h) (tell a (whole 1 h) (ret 0)))
+(rule 21 (_ b _ h) (tell b (whole 2 h) (ret 0)))
+(rule 22 (_ _ c h) (tell c (whole 3 h) (ret 0)))
+(rule 24 (_ _ _ h) (tell h (next 3) (ret 0)))
+(rule 23 (a b c) (tell a b (tell b c (ret 0))))

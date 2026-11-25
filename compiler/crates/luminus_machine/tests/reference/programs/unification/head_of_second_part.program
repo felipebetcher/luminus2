@@ -1,0 +1,6 @@
+; the head of ?a.1, ?a = Pair(Bool, ?U), ?U = Nat
+;~ ANSWER 3
+(rule 10 _ (giving (a u r) (22 20 21) (head r h (ret h))))
+(rule 22 (a _ r) (parts a ps (head (nth ps 1) h (tell r h (ret 0)))))
+(rule 20 (a u) (tell a (Pair Bool u) (ret 0)))
+(rule 21 (_ u) (tell u Nat (ret 0)))

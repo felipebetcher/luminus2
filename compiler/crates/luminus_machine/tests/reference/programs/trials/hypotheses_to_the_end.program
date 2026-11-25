@@ -1,0 +1,7 @@
+; hypotheses tried to the end: p takes h1, q finds nothing, so p's candidate fails and p takes h2, which q fits: ?x = 2
+;~ ANSWER 2
+(rule 10 _ (giving (a) (52 53) (head a h (ret h))))
+(rule 52 (a)
+  (attempt (tell a 1 (ret 0)) _ (ret 0)
+    _ (attempt (tell a 2 (ret 0)) _ (ret 0) _ (refuse 1))))
+(rule 53 (a) (attempt (tell a 2 (ret 0)) _ (ret 0) _ (refuse 1)))

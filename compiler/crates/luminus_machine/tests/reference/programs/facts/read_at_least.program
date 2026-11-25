@@ -1,0 +1,5 @@
+; two rules tell fact 0 = 1 and = 2 in the block's try; the block reads it at least 2: 2
+;~ ANSWER 2
+(rule 10 _ (try (giving () (20 21) (fact-at-least 0 2 (ret 2)))))
+(rule 20 _ (fact-tell 0 1 (ret 0)))
+(rule 21 _ (fact-tell 0 2 (ret 0)))

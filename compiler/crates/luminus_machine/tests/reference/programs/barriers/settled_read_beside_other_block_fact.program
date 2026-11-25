@@ -1,0 +1,5 @@
+; block 0's try reads ?y settled beside a check that waits on block 1's fact 10 at least 3; block 1 tells it 3 and leaves: 2
+;~ ANSWER 2
+(rule 10 _ (try (giving (a) (20) (settled a _ (ret 1) (ret 2)))))
+(rule 20 _ (fact-at-least 10 3 (ret 0)))
+(rule 11 _ (try (fact-tell 10 3 (ret 0))))

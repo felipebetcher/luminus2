@@ -1,0 +1,5 @@
+; as `equations/head_waits_on_hole`, ?y = Nat: ?a is Bool
+;~ ANSWER 4
+(rule 10 _ (giving (a y) (20 21) (head a h (ret h))))
+(rule 20 (a y) (tell a (sel y) (ret 0)))
+(rule 21 (_ y) (tell y Nat (ret 0)))

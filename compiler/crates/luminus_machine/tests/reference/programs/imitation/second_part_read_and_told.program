@@ -1,0 +1,6 @@
+; ?h = Pair(?c, ?d) by one step, Pair(Nat, Bool) beside, the second part read by another and told ?d: Bool
+;~ ANSWER 1
+(rule 10 _ (giving (a b c) (20 22 23) (settled b r (if (= r Bool) (ret 1) (ret 2)) (refuse 0))))
+(rule 20 (a) (tell a (Pair Nat Bool) (ret 0)))
+(rule 22 (a b c) (tell a (Pair c b) (ret 0)))
+(rule 23 (a b) (parts a ps (tell b (nth ps 1) (ret 0))))

@@ -1,0 +1,5 @@
+; ?a told 23() and 23(5), which the equation takes as one: the head 23 at two numbers of parts is two heads, read by head: the fault TwoHeads
+;~ FAULT
+(rule 10 _ (giving (a) (20 21) (parts a ps (ret (length ps)))))
+(rule 20 (a) (tell a 23 (ret 0)))
+(rule 21 (a) (tell a (node 23 5) (ret 0)))

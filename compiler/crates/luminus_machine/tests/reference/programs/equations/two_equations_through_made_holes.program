@@ -1,0 +1,5 @@
+; two equations of one group, each through a hole it makes: thr(?x,Nat) = thr(Nat,?x) and thr(?u,Bool) = thr(Bool,?u): ?x = Nat
+;~ ANSWER 3
+(rule 10 _ (giving (a b x u) (20 21) (head x h (ret h))))
+(rule 20 (a _ x) (tell a (thr x Nat) (tell a (thr Nat x) (ret 0))))
+(rule 21 (_ b _ u) (tell b (thr u Bool) (tell b (thr Bool u) (ret 0))))

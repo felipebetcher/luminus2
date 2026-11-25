@@ -474,8 +474,8 @@ maker in the block that says the same makes that hole.
    it back from `Met::Stuck`.
 2. **A description too coarse is a fault, not an order.** Two spaces
    beside each other that make one hole and tell it values that do not
-   convert end in an order the search names M6: which space fails
-   follows the order. The engine keeps where each hole was made
+   convert (the search's `makers/two_attempts_make_hole_two_values`)
+   end in an order: which space fails follows the order. The engine keeps where each hole was made
    (`made_in`). Where a conflict meets a hole made in two spaces neither
    of which holds the other, and each told it, the run ends at the fault
    of the rules (`Fault::OneHoleTwoUnknowns`), naming the description.
@@ -494,8 +494,8 @@ node's type each make "the type hole of node N", and get one hole. Named
 by run, each would get its own, joined only by equations. The count that
 shows it: when holes became named by description, the solutions the
 language's order found equal fell from 1,861 to 387, 1,474 of them two
-holes their makers said the same of (`design.md`, entry 5). The M6
-fault keeps the one risk of the description, a maker that says too
+holes their makers said the same of (`design.md`, entry 5). The fault
+of two makers side by side keeps the one risk of the description, a maker that says too
 little, from being silent.
 
 ### The imitation
@@ -1346,7 +1346,12 @@ reads only that state.
 ## 10. Faults and the explanation
 
 **Faults of the rules** end the run, in no order a rule can catch. Of
-several a state holds, the least by structure is named (`fault_now`):
+several a state holds, the least by structure is named (`fault_now`). A
+fault reads nothing in a failed group, and nothing that met a conflict:
+running, a conflict fails its group; explaining, it is kept on the class
+or fact it met, the top of it, which a read waits on for ever and which
+takes in what is told of it after, so two heads or a moved value there
+are the conflict, not a fault.
 - `FedBack`: a value frozen at a barrier moved;
 - `TwoHeads`: a class read by head holds two heads the language took as
   one, where none of the class's equations still runs, which may yet
@@ -1416,7 +1421,8 @@ The roots are the conflicts that rest on no other; the definition's
 error is the roots at the least place, then by the order by structure
 (`least_roots`). A refused run explains with a root, and a run that
 answers explains with none (`explains_every_refusal`,
-`explains_only_refusals`).
+`explains_only_refusals`). An explanation ends at a fault only where
+every run ends at it.
 
 The world says the error: `Runs::fault(conflict: Conflict<'_>) -> Refusal`,
 where `Conflict` holds what met and the places it comes from. This

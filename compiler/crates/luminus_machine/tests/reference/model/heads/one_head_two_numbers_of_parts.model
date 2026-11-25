@@ -1,0 +1,8 @@
+; what Engine.v says of heads/one_head_two_numbers_of_parts.program, written by holes.sh (MODEL=1)
+(fault TwoHeads)
+(explanation (fault TwoHeads))
+(states 141)
+(meetings 2)
+(equations 1)
+(parts 1)
+(barriers 0)

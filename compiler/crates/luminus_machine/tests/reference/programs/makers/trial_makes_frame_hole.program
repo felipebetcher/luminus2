@@ -1,0 +1,4 @@
+; a trial makes the hole its frame made, by the same description, and decides it
+;~ ANSWER 3
+(rule 10 _ (giving (a) (30) (hole 100 (list a) e (head e h (ret h)))))
+(rule 30 (a) (attempt (hole 100 (list a) e (tell e Nat (ret 0))) _ (ret 0) _ (ret 0)))

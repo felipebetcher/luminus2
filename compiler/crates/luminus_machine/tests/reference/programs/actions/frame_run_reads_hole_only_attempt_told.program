@@ -1,0 +1,7 @@
+; an action posted in an attempt, then in its frame, reads a hole only the attempt has told: the attempt waits on its run
+;~ REFUSED
+(rule 10 _ (giving (a b) (24 25)
+  (attempt (holes 700 (list) (z) (tell z Nat (check 60 (list a b) (ret 0)))) _ (ret 1) _ (ret 2))))
+(rule 24 args (let (_ b) args (head b _ (check 60 args (ret 0)))))
+(rule 25 (_ b) (tell b Nat (ret 0)))
+(rule 60 (a) (holes 700 (list) (z) (head z _ (tell a (List Nat) (ret 0)))))

@@ -1,0 +1,6 @@
+; two producers inside an attempt, on a hole made outside, nothing told outside: refused as stuck
+;~ ANSWER 99
+(rule 10 _ (giving (a b) ()
+  (attempt (checks (20 21) (list a b) (head b h (ret h))) v (ret v) _ (ret 99))))
+(rule 20 (a u) (tell a (List u) (ret 0)))
+(rule 21 (a) (tell a (List Nat) (ret 0)))

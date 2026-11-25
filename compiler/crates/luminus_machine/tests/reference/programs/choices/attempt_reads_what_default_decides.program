@@ -1,0 +1,4 @@
+; an attempt's body reads ?a's head, which only a default of a later stage decides: Nat
+;~ ANSWER 3
+(rule 10 _ (attempt (giving (a) (50) (head a h (ret h))) v (ret v) _ (ret 99)))
+(rule 50 (a) (attempt (tell a Nat (ret 0)) _ (ret 0) _ (ret 0)))

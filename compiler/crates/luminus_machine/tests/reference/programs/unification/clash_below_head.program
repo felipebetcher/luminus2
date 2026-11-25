@@ -1,0 +1,5 @@
+; a clash below the head, List(Bool) and List(Nat): refused
+;~ REFUSED
+(rule 10 _ (giving (a) (20 21) (head a h (ret h))))
+(rule 20 (a) (tell a (List Bool) (ret 0)))
+(rule 21 (a) (tell a (List Nat) (ret 0)))

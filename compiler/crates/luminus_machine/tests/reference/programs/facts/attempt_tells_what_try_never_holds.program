@@ -1,0 +1,3 @@
+; an attempt inside the try tells fact 5 = 1, which the try never holds: stuck, refused, 0
+;~ ANSWER 0
+(rule 10 _ (try (attempt (fact-tell 5 1 (ret 0)) _ (ret 1) _ (ret 0))))

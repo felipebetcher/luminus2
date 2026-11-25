@@ -133,7 +133,8 @@ let hole_classes (m : machine) =
         | At_hole c -> [ "open " ^ String.concat " " (List.sort compare (List.filter_map (fun y ->
               if root y = Some c then Some ("?" ^ content y) else None) holes)) ]
         (* the values told, the engine's imitation left out: a program
-           counts a class by what it told (I1, I2) *)
+           counts a class by what it told
+           (`imitation/two_runs_tell_imitation`, I2) *)
         | At_term (w, _, _) -> List.sort_uniq compare (List.map content (List.filter (fun v -> not (Engine.imitation_of shape_of v))
                                                                             (Engine.equal_through (List.length eqs + 1) eqs [ w ]))) in
       content x ^ " = {" ^ String.concat ", " values ^ "}")

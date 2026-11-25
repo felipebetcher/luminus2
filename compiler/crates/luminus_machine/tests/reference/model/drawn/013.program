@@ -1,0 +1,5 @@
+; random: ?b = ?a, ?a = Pair(?a,?b) | ?b = Nat, ?a = Nat; read ?a
+;~ REFUSED
+(rule 10 _ (giving (a b c) (20 21) (head a h (ret h))))
+(rule 20 (a b c) (tell b a (tell a (Pair a b) (ret 0))))
+(rule 21 (a b c) (tell b Nat (tell a Nat (ret 0))))

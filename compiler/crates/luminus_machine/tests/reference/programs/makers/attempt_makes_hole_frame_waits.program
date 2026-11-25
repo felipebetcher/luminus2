@@ -1,0 +1,7 @@
+; an attempt makes the hole and tells it Nat while a check of its frame made it and waits on its head
+;~ ANSWER 3
+(rule 10 _ (giving (a) (24)
+  (attempt (hole 100 (list a) e (tell e Nat (ret 0)))
+    _ (hole 100 (list a) e (head e h (ret h)))
+    _ (ret 99))))
+(rule 24 (a) (hole 100 (list a) e (head e _ (ret 0))))

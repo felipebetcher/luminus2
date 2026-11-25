@@ -1,0 +1,5 @@
+; fact 5, told once, told 1 and 2 by two rules: a conflict of the try, refused
+;~ REFUSED
+(rule 10 _ (try (giving () (20 21) (ret 0))))
+(rule 20 _ (fact-tell 5 1 (ret 0)))
+(rule 21 _ (fact-tell 5 2 (ret 0)))

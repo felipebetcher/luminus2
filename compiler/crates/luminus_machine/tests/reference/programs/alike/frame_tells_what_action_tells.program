@@ -1,0 +1,5 @@
+; block 0 makes ?a and ?b; an action tells ?a = ?b beside a frame that tells it too and answers 1, else 2: 1
+;~ ANSWER 1
+(rule 10 _ (giving (a b) (60)
+  (attempt (tell a b (ret 1)) v (ret v) _ (ret 2))))
+(rule 60 (a b) (tell a b (ret 0)))

@@ -1,0 +1,5 @@
+; inside an attempt, ?a made outside = List(?l): kept once ?a = List(Nat) outside entails it
+;~ ANSWER 3
+(rule 10 _ (giving (a) (20)
+  (attempt (holes 1001 (list) (l) (tell a (List l) (head l h (ret h)))) v (ret v) _ (ret 99))))
+(rule 20 (a) (tell a (List Nat) (ret 0)))

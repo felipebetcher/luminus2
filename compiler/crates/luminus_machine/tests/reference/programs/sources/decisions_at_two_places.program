@@ -1,0 +1,5 @@
+; a decided hole decided Nat and Bool at two places: refused
+;~ REFUSED
+(rule 10 _ (make-decided (list) d (checks (60 61) (list (decided d)) (bound d v (ret v)))))
+(rule 60 (x) (as-decided x d (decide d Nat (ret 0)) (refuse 9)))
+(rule 61 (x) (as-decided x d (decide d Bool (ret 0)) (refuse 9)))

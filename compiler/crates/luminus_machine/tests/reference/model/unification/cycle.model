@@ -1,0 +1,8 @@
+; what Engine.v says of unification/cycle.program, written by holes.sh (MODEL=1)
+(block 0 refused)
+(explanation (cycle (-)))
+(states 49)
+(meetings 2)
+(equations 0)
+(parts 1)
+(barriers 0)

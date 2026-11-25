@@ -1,0 +1,4 @@
+; block 0's try reads the head of ?y = next(3); block 1 tells ?x = next(3) and ?x = 4 and leaves: next(3)
+;~ ANSWER (next 3)
+(rule 10 _ (try (hole 100 (list) y (tell y (next 3) (head y h (ret h))))))
+(rule 11 _ (hole 101 (list) x (tell x (next 3) (tell x 4 (ret 0)))))

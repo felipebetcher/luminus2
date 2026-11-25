@@ -1,0 +1,6 @@
+; a rule tells fact 0 = 2 beside an attempt and a rule that each tell ?a = 1, in either order, so that two states alike hold the tell in different layers: 0
+;~ ANSWER 0
+(rule 10 _ (try (giving (a) (20 21)
+  (attempt (tell a 1 (ret 0)) v (ret v) _ (ret 8)))))
+(rule 20 (a) (tell a 1 (ret 0)))
+(rule 21 _ (fact-tell 0 2 (ret 0)))

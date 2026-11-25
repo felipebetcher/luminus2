@@ -83,9 +83,14 @@
      list. The machine posts the equation of two values that meet at a
      hole the same way ("the holes"). Every order ends alike with it: the
      run once in a group around stands for the run inside, whose view
-     holds the view around (`../search/`, the holes' programs A1 to A5,
-     E2). Posted inside first, it runs in both groups, and the two runs
-     are one: what they make is named by the action, so the hole each
+     holds the view around (`../search/`, the programs
+     `actions/posted_twice_runs_once`,
+     `actions/posted_in_frame_not_again_inside`,
+     `actions/posted_in_failed_attempt_posted_again`,
+     `actions/frame_waits_attempt_posts_again`,
+     `actions/posted_inside_and_in_frame_runs_in_both` and
+     `equations/through_made_hole_in_attempt_and_frame`). Posted inside
+     first, it runs in both groups, and the two runs are one: what they make is named by the action, so the hole each
      makes at one place of the run is one hole, which stands in each
      group that made it (`made_in`).
    - A code the language reads as `Makes` makes the hole its description
@@ -100,12 +105,15 @@
      tells of a hole it made, though a group around made it too, and what
      it told meets the group around where it is kept, as every binding
      does. So it is one whether a group around made the hole before the
-     group inside or after it was kept (the holes' programs M1 to M5). A
+     group inside or after it was kept (`makers/element_made_by_two_rules`,
+     `makers/trial_makes_frame_hole`, `makers/candidate_makes_hole_again`,
+     `makers/attempt_makes_hole_frame_waits`,
+     `makers/two_attempts_make_hole_alike`). A
      description must say all that tells two unknowns apart: two groups
      beside each other that make one hole and tell it two values that do
      not convert are the language's fault, and which of them fails follows
-     the order (M6), as a rule that reads a hole as it is and tells what
-     it read makes the ending follow it (`AsItIs`).
+     the order (`makers/two_attempts_make_hole_two_values`), as a rule
+     that reads a hole as it is and tells what it read makes the ending follow it (`AsItIs`).
    - A hole whose maker decides it (`decided`, of its name, which the
      language reads off its description) is bound by its rule alone, by a
      code the language reads as `Decides`: its rule's value, a hole
@@ -116,8 +124,13 @@
      than its own: the fault of the rules (`Twice`), as for a fact read
      whole moved after its freeze. A hole its rule binds to
      another hole is that hole, whose class the tells of that hole grow:
-     its binding, not where it leads, is what its rule decided (the
-     holes' programs D1 to D8).
+     its binding, not where it leads, is what its rule decided
+     (`decided/bound_by_its_rule`, `decided/two_decisions_refused`,
+     `decided/class_of_two_heads_refused`,
+     `decided/action_decides_in_attempt_and_frame`,
+     `decided/two_numbers_decided_refused`, `decided/same_decision_twice`,
+     `decided/bound_to_hole_settled_at_head`,
+     `decided/told_what_rule_decides`).
    - A code the language reads as `AnyFilled` is a read of whether any
      of the holes it names has a head: it goes on once one has, and says
      none; it waits on each.
@@ -134,7 +147,8 @@
      (`settled_value`). It is frozen with the facts read whole: a write
      after that moves it is the same fault of the rules
      (`moved_frozen`). Read so, a hole two orders told two values is
-     read alike (the holes' programs S1 to S3).
+     read alike (`settled/at_its_head`, `settled/at_its_head_in_attempt`,
+     `settled/imitation_read_through`).
    - A code the language reads as `AsItIs` is a read of a hole as it is,
      which steps at once: the value the hole leads to now, or that it is
      open. It reads an absence where no barrier is, so the read is no
@@ -330,7 +344,8 @@
      which poster runs an action first, and which equations a group
      holds, follow the order, so a place given to the run would name its
      holes otherwise in another order, and two equations of one group
-     would name theirs alike (the holes' program E1). A place keeps the
+     would name theirs alike (`equations/two_equations_through_made_holes`).
+     A place keeps the
      order of the text: choices, and which group is refused first, a
      run's by the language's order of its value. The order theorems
      are equalities of what the machine holds, its lists read as
@@ -1155,7 +1170,7 @@ Definition side_value (x : side) : nat := match x with Of_hole c => c | Of_value
    every value of the other meets it alone, the imitation named by its
    content, the same in every order. A class with none meets the other
    pair by pair, so a value told a hole meets every value of the hole's
-   class, not the first told alone (the holes' program S4).
+   class, not the first told alone (`settled/part_of_pairs`).
 
    [bound_in] binds [x] to [v] in [g]'s layer. Each group inside [g] but
    those [skip] says that binds [x] too meets the two values: what [g]

@@ -1,0 +1,5 @@
+; ?h = List(?d) and List(Nat): ?d is Nat
+;~ ANSWER 1
+(rule 10 _ (giving (a b) (20 22) (settled b r (if (= r Nat) (ret 1) (ret 2)) (refuse 0))))
+(rule 20 (a) (tell a (List Nat) (ret 0)))
+(rule 22 (a b) (tell a (List b) (ret 0)))

@@ -1,0 +1,3 @@
+; block 0's try tells fact 5, told once, 1 and 2, then reads fact 8 whole and tells fact 5 = 3: refused
+;~ REFUSED
+(rule 10 _ (try (fact-tell 5 1 (fact-tell 5 2 (fact-whole 8 _ (fact-tell 5 3 (ret 0)))))))
