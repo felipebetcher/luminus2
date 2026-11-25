@@ -113,20 +113,26 @@ impl<'b> Solution<Elaborating<'b>> for Solved {
         world.world.solution_depth(self)
     }
 
-    /// The part `index` of the imitation of `of` at `head`: a hole any
-    /// rule may tell, at the scope the head gives that part, standing
-    /// where `of` stands, under what a branch taught there.
+    /// The part `index` of the imitation of `of` at `head`, the parts
+    /// before it `before`: a hole any rule may tell, at `of`'s scope under
+    /// the binders of the head above the part, each at the type an
+    /// earlier part is (`World::part_scope`), standing where `of` stands,
+    /// under what a branch taught there.
     fn part(
         of: Hole,
         head: SolvedHead,
         index: u32,
+        before: &[Hole],
         world: &Elaborating<'b>,
         descriptions: Descriptions<'_>,
     ) -> Described {
-        let scope = world.world.part_scope(head, index);
+        let around = world
+            .described_in(of, descriptions)
+            .expect("a hole read by its head was made with what its maker said");
+        let scope = world.world.part_scope(around.scope, head, index, before);
         Described(world.described.intern(HoleDescription {
             stands: Stands::Part { of, head, index },
-            at: world.hole_place(of, descriptions),
+            at: around.at,
             scope,
             type_: None,
             gives: None,
@@ -445,10 +451,9 @@ fn type_read<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let checker = &world.world;
-    match checker.solution(head::<Solved>(type_).await) {
-        SolutionNode::Scoped(term, _) => Ok(term),
-        _ => Err(malformed(question, world)),
-    }
+    checker
+        .solution_term(head::<Solved>(type_).await)
+        .ok_or_else(|| malformed(question, world))
 }
 
 /// The refusal of a `Unify` whose holes are not as their makers said.

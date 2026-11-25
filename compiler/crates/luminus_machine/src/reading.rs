@@ -199,9 +199,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Reading<'w, W, R> {
 
     /// The engine's order of two holes, by their words: by block, then by
     /// how they are made, a decided hole first, as the model's text writes
-    /// them; then by the name of their descriptions' kinds, the same in
-    /// every build of one source; then by what their makers said, by
-    /// structure.
+    /// them; then by where the language lists their descriptions' kinds;
+    /// then by what their makers said, by structure.
     fn hole_order(&self, one: u32, other: u32) -> Ordering {
         #[expect(
             clippy::disallowed_methods,
@@ -214,7 +213,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Reading<'w, W, R> {
             .cmp(&second.block)
             .then(making_rank(first.making).cmp(&making_rank(second.making)))
             .then_with(|| {
-                engine::described_kind(first.order).cmp(engine::described_kind(second.order))
+                let rank = |order| self.rules.description_rank(engine::described_kind(order));
+                rank(first.order).cmp(&rank(second.order))
             })
             .then_with(|| {
                 let order = |a: u32, b: u32| self.hole_order(a, b);
@@ -262,10 +262,24 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Reading<'w, W, R> {
         Self::erased(self.rules.fact_holds(fact.kind()), value)
     }
 
-    /// Whether a fact's values are the language's values: those a block
-    /// leaves read through its store.
-    pub(crate) fn holds_values(&self, fact: Owned) -> bool {
-        self.solution == Some(self.rules.fact_holds(fact.kind()))
+    /// A fact's value with each value of the language it holds settled by
+    /// `settle`: what a block that leaves gives, read through its store.
+    pub(crate) fn fact_settled(
+        &self,
+        fact: Owned,
+        value: ValueId,
+        settle: &dyn Fn(ValueId) -> ValueId,
+    ) -> ValueId {
+        let solution = self.solution;
+        self.rules
+            .fact_values(fact.kind(), value, self.world, &mut |held| {
+                let (kind, word) = engine::parts_of(held);
+                if Some(kind) == solution {
+                    Self::erased(kind, settle(word))
+                } else {
+                    held
+                }
+            })
     }
 }
 

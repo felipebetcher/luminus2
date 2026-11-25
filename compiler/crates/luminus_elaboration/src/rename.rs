@@ -118,7 +118,7 @@
 use luminus_checker::{
     Closure, Comparison, Context, Elimination, Environment, FunctionKind, Global, Head, Holes,
     Instance, Node, Reader, Refinements, Scope, SolutionNode, Solved, Source, Spine, Unify, Value,
-    Wrong, branchings, passed,
+    Waiting, Wrong, branchings, passed,
 };
 use luminus_rules::{Array, Hole, indices, region, waits};
 use luminus_structures::{Identity as _, Interned};
@@ -449,7 +449,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             let joined = matches!(
                 store.node_as_it_stands(value),
                 Node::Waits {
-                    head: Head::Join(_),
+                    head: Waiting::Head(Head::Join(_)),
                     ..
                 }
             );
@@ -457,7 +457,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 bound.push((place as u32, value));
                 // Where the mention gives a place left out a variable, as a
                 // binding's own variable is, the place is that variable too.
-                if let Some(level) = store.variable_level(value) {
+                if let Some(level) = store.level_as_it_stands(value) {
                     given.push((level, place as u32));
                 }
                 continue;
@@ -465,7 +465,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             if joined {
                 continue;
             }
-            let level = store.variable_level(value)?;
+            let level = store.level_as_it_stands(value)?;
             levels.push((level, place as u32));
         }
         levels.sort_unstable_by_key(|&(level, _)| level);
@@ -715,25 +715,28 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 }
             }
             Node::Waits {
-                head: Head::Hole { cell, scope },
+                head: Waiting::Hole { hole: cell, scope },
                 spine,
             } => return self.hole_met((cell, scope, spine), inversion, inner).await,
             Node::Waits { head, spine } => {
                 let at = match head {
-                    Head::Variable(level) => {
+                    Waiting::Head(Head::Variable(level)) => {
                         match self.variable_written(level, inversion, inner)? {
                             Ok(term) => term,
                             Err(unrenamed) => return Ok(Err(unrenamed)),
                         }
                     }
-                    Head::Global(global, instance) => {
+                    Waiting::Head(Head::Global(global, instance)) => {
                         match self.mention_written(global, instance) {
                             Some(mention) => mention,
                             None => return Ok(Err(Unrenamed::Unwritable(MENTION))),
                         }
                     }
-                    Head::Hole { .. } => unreachable!("a hole's head is written by `hole_met`"),
-                    Head::KindHole { cell, closure } => {
+                    Waiting::Hole { .. } => unreachable!("a hole's head is written by `hole_met`"),
+                    Waiting::KindHole {
+                        hole: cell,
+                        closure,
+                    } => {
                         if cell == inversion.solved {
                             return Ok(Err(Unrenamed::Occurs));
                         }
@@ -745,12 +748,18 @@ impl<'w, 'b> Unifying<'w, 'b> {
                             Err(unrenamed) => return Ok(Err(unrenamed)),
                         }
                     }
-                    Head::Cast(_) => return Ok(Err(Unrenamed::Unwritable("a cast"))),
-                    Head::Join(_) => return Ok(Err(Unrenamed::Unwritable("a join point"))),
-                    Head::Repeated(_) => {
+                    Waiting::Head(Head::Cast(_)) => {
+                        return Ok(Err(Unrenamed::Unwritable("a cast")));
+                    }
+                    Waiting::Head(Head::Join(_)) => {
+                        return Ok(Err(Unrenamed::Unwritable("a join point")));
+                    }
+                    Waiting::Head(Head::Repeated(_)) => {
                         return Ok(Err(Unrenamed::Unwritable("an array of one item repeated")));
                     }
-                    Head::Moved(_) => return Ok(Err(Unrenamed::Unwritable("a move"))),
+                    Waiting::Head(Head::Moved(_)) => {
+                        return Ok(Err(Unrenamed::Unwritable("a move")));
+                    }
                 };
                 return self
                     .applied_written((at, head), spine, inversion, inner)
@@ -1080,7 +1089,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     #[waits]
     fn applied_written(
         self,
-        (mut at, head): (Term, Head),
+        (mut at, head): (Term, Waiting),
         spine: Spine,
         inversion: Inversion<'w>,
         inner: u32,
@@ -1175,7 +1184,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             None => Err(Unrenamed::Waits(self.waiting_on(cell, scope))),
             Some((scope_kept, indices)) => {
                 let mention = written(self.world.growing().unknown(depth, cell, indices))?;
-                let head = Head::Hole { cell, scope };
+                let head = Waiting::Hole { hole: cell, scope };
                 let spined = self
                     .spine_written((mention, head), spine, inversion, inner)
                     .await?;
@@ -1245,7 +1254,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let mut indices = Vec::new();
         let mut held_values: Option<Vec<Value>> = None;
         for (place, value) in store.environment_values(scope).into_iter().enumerate() {
-            let binder = match store.variable_level(value) {
+            let binder = match store.level_as_it_stands(value) {
                 Some(level) => binder_of(level, inversion, inner),
                 None if head_hole(store.node_as_it_stands(value)).is_some() => return None,
                 None => {
@@ -1268,7 +1277,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     #[waits]
     fn spine_written(
         self,
-        (mention, head): (Term, Head),
+        (mention, head): (Term, Waiting),
         spine: Spine,
         inversion: Inversion<'w>,
         inner: u32,
@@ -1359,7 +1368,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let mut holes = Array::new();
         for &value in values {
             if let Node::Waits {
-                head: Head::Hole { cell, .. } | Head::KindHole { cell, .. },
+                head: Waiting::Hole { hole: cell, .. } | Waiting::KindHole { hole: cell, .. },
                 ..
             } = store.node_as_it_stands(value)
             {
@@ -1376,11 +1385,15 @@ impl<'w, 'b> Unifying<'w, 'b> {
     fn opened(self, value: Value) -> Result<Option<Value>, Wrong> {
         match self.store().node_as_it_stands(value) {
             Node::Waits {
-                head: Head::Hole { cell, scope },
+                head: Waiting::Hole { hole: cell, scope },
                 spine,
             } => self.opened_hole((cell, scope, spine)).await,
             Node::Waits {
-                head: Head::KindHole { cell, closure },
+                head:
+                    Waiting::KindHole {
+                        hole: cell,
+                        closure,
+                    },
                 spine,
             } if self.reading.told(cell) => Ok(Some(self.kind_opened(cell, closure, spine).await?)),
             _ => Ok(None),
@@ -1439,7 +1452,7 @@ fn kind_met(left: Node, right: Node) -> Option<(Hole, FunctionKind)> {
     match (left, right) {
         (
             Node::Waits {
-                head: Head::KindHole { cell, .. },
+                head: Waiting::KindHole { hole: cell, .. },
                 ..
             },
             Node::FunctionType { kind, .. } | Node::Function { kind, .. },
@@ -1447,7 +1460,7 @@ fn kind_met(left: Node, right: Node) -> Option<(Hole, FunctionKind)> {
         | (
             Node::FunctionType { kind, .. } | Node::Function { kind, .. },
             Node::Waits {
-                head: Head::KindHole { cell, .. },
+                head: Waiting::KindHole { hole: cell, .. },
                 ..
             },
         ) => Some((cell, kind)),
@@ -1459,7 +1472,7 @@ fn kind_met(left: Node, right: Node) -> Option<(Hole, FunctionKind)> {
 fn head_hole(node: Node) -> Option<Hole> {
     match node {
         Node::Waits {
-            head: Head::Hole { cell, .. } | Head::KindHole { cell, .. },
+            head: Waiting::Hole { hole: cell, .. } | Waiting::KindHole { hole: cell, .. },
             ..
         } => Some(cell),
         _ => None,
@@ -1578,7 +1591,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         };
         let mut pruned = Context::EMPTY;
         for place in 0..kept.len() {
-            let Some(level) = store.variable_level(kept[place]) else {
+            let Some(level) = store.level_as_it_stands(kept[place]) else {
                 return Err(Wrong::Malformed);
             };
             let type_ = world
@@ -1707,7 +1720,7 @@ struct Flexible {
 fn flexible(node: Node) -> Option<Flexible> {
     match node {
         Node::Waits {
-            head: Head::Hole { cell, scope },
+            head: Waiting::Hole { hole: cell, scope },
             spine,
         } => Some(Flexible { cell, scope, spine }),
         _ => None,
@@ -1722,7 +1735,7 @@ pub(crate) fn heads_as_met(question: Unify, world: &Elaborating<'_>) -> [Option<
     let (left, right) = checker.unified_sides(question);
     [left, right].map(|side| match store.node_as_it_stands(side) {
         Node::Waits {
-            head: Head::Hole { cell, .. } | Head::KindHole { cell, .. },
+            head: Waiting::Hole { hole: cell, .. } | Waiting::KindHole { hole: cell, .. },
             ..
         } => Some(cell),
         _ => None,
@@ -2135,7 +2148,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let mut opened = Array::new();
         for place in luminus_rules::indices(0..raw.len()) {
             let value = raw[place];
-            let value = match store.variable_level(value) {
+            let value = match store.level_as_it_stands(value) {
                 Some(_) => value,
                 None if left_out.get(place) == Some(&true) => value,
                 None => self.through(value).await?,
@@ -2153,13 +2166,13 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let values = self.region.freeze(&store.environment_values(scope));
         if values
             .iter()
-            .all(|&value| store.variable_level(value).is_some())
+            .all(|&value| store.level_as_it_stands(value).is_some())
         {
             return Ok(scope);
         }
         let mut opened = Environment::EMPTY;
         for &value in values {
-            let value = match store.variable_level(value) {
+            let value = match store.level_as_it_stands(value) {
                 Some(_) => value,
                 None => self.through(value).await?,
             };
@@ -2204,7 +2217,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let mut holes = Array::new().with(solved, self.world);
         for &value in values {
             if let Node::Waits {
-                head: Head::Hole { cell, .. } | Head::KindHole { cell, .. },
+                head: Waiting::Hole { hole: cell, .. } | Waiting::KindHole { hole: cell, .. },
                 ..
             } = store.node_as_it_stands(value)
             {
@@ -2249,7 +2262,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         }
         let mut kept = Vec::with_capacity(first.len());
         for (&a, &b) in first.iter().zip(second) {
-            let (a, b) = (store.variable_level(a)?, store.variable_level(b)?);
+            let (a, b) = (store.level_as_it_stands(a)?, store.level_as_it_stands(b)?);
             kept.push(a == b);
         }
         let spine = match store.eliminations(one.spine).is_empty() {
@@ -2327,8 +2340,8 @@ mod tests {
     //! inversion of some of them.
 
     use luminus_checker::{
-        Clock, Closure, Context, Environment, Global, Head, Instance, Node, Reader, Refinements,
-        Source, Spine, Store, Value, Values, World, Wrong, for_words,
+        Clock, Closure, Context, Environment, Global, Instance, Node, Reader, Refinements, Source,
+        Spine, Store, Value, Values, Waiting, World, Wrong, for_words,
     };
     use luminus_rules::{Hole, waits};
     use luminus_structures::Interned;
@@ -2539,7 +2552,7 @@ mod tests {
                 .iter()
                 .fold(Environment::EMPTY, |scope, &value| store.push(scope, value));
             store.value(Node::Waits {
-                head: Head::Hole { cell: hole, scope },
+                head: Waiting::Hole { hole, scope },
                 spine: Spine::NONE,
             })
         };
@@ -2586,7 +2599,7 @@ mod tests {
                 luminus_checker::Elimination::Apply(store.values(arguments)),
             );
             store.value(Node::Waits {
-                head: Head::Hole { cell: hole, scope },
+                head: Waiting::Hole { hole, scope },
                 spine,
             })
         };

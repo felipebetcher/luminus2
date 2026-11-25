@@ -35,14 +35,14 @@
 use std::any::TypeId;
 
 use luminus_rules::engine::{Answer, Candidate, Owned, Posed, Reply, Rules, Step, ValueId, Verb};
-use luminus_rules::{Hole, Place, Refusal, Runs};
+use luminus_rules::{Hole, NoRule, Place, Refusal, Runs, refusal};
 use luminus_structures::Map;
 
 use crate::Counts;
 use crate::explanation::{Met, RootSources, Source, Sources, Subject};
 use crate::groups::{Aside, Work};
 use crate::language::Language;
-use crate::reading::{Reading, taken_back};
+use crate::reading::Reading;
 use crate::store::{Change, Facts, GroupIndex, Store};
 use crate::tasks::{Frame, Program, Run, Task, Waiter};
 
@@ -307,12 +307,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     }
 
     /// The run of `posed`'s rule, a question's or an action's, taken to
-    /// its first verb (`rule`, `perform`). A question no rule applies to
-    /// is answered the engine's refusal.
+    /// its first verb (`rule`, `perform`). What no rule applies to is
+    /// refused as the listing refuses it (`NoRule`).
     pub(crate) fn start_rule(&mut self, posed: Posed) -> (Program, Option<Run>) {
         match self.start_candidate(posed, 0) {
             Some(run) => self.take_up(run, Reply::Start),
-            None => (Program::Ret(Err(taken_back())), None),
+            None => (Program::Ret(Err(refusal(NoRule))), None),
         }
     }
 
@@ -388,7 +388,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                             run = started;
                             reply = Reply::Start;
                         }
-                        None => return (Program::Ret(Err(taken_back())), None),
+                        None => return (Program::Ret(Err(refusal(NoRule))), None),
                     }
                 }
             }

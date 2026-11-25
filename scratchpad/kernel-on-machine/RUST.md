@@ -229,6 +229,10 @@ lines, definition by definition against the base:
   type written through a definition opens where it did not.
 - **`closed_number` and `taken_from`** (T4) compare by conversion, so
   they accept more.
+- **Reads by head that wait for a barrier** (T3): a class of proofs, of
+  functions, of `Equal`s, of let-bound names or of taught variables has no
+  head, so a rule that reads it by head waits for a barrier where it had
+  one. Each is counted.
 
 ## What the Rust can take as proved
 

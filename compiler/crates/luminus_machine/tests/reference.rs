@@ -2,10 +2,22 @@
 //! model says of each (`reference/README.md`). The engine must end each
 //! as the model does, and count what the model counts.
 
-#![feature(coroutines, coroutine_clone)]
+#![feature(coroutines, coroutine_clone, type_alias_impl_trait)]
 
 #[path = "reference/language.rs"]
 mod language;
+/// The same language at another path, so every kind of it has another
+/// name (`a_moved_language_counts_alike`).
+#[path = "reference/language.rs"]
+#[allow(
+    dead_code,
+    reason = "only its listing is run, beside the language's own"
+)]
+#[allow(
+    clippy::duplicate_mod,
+    reason = "the one file at a second path is what the test moves"
+)]
+mod moved;
 #[path = "reference/read.rs"]
 mod read;
 
@@ -65,37 +77,91 @@ fn every_program_has_its_model() {
 /// verdict, or the fault, and each fact Root holds.
 #[test]
 fn every_program_ends_as_the_model_says() {
+    each_order(
+        "programs the engine ends otherwise than the model",
+        |case, world, machine, ended| ends_as_modelled(case, world, machine, ended),
+    );
+}
+
+/// Every refused block explains, in the engine's order and in each order
+/// drawn, as the model says: the world is told each of its roots once,
+/// and its verdict carries one of them.
+#[test]
+fn every_refused_block_explains_as_the_model() {
+    each_order(
+        "refused blocks the engine explains otherwise than the model",
+        |case, world, machine, _| {
+            let Ending::Ends { verdicts, .. } = &case.model.ending else {
+                return Ok(());
+            };
+            for (block, _) in verdicts {
+                error_is_modelled(case, world, *block, verdict_of(case, machine, *block))?;
+            }
+            Ok(())
+        },
+    );
+}
+
+/// Runs every program the Rust can write, and `PROGRAM` chooses, in the
+/// engine's order and in each order drawn, and checks each run with
+/// `check`; then that the world was told each root the model gives.
+fn each_order(
+    finding: &str,
+    check: impl for<'w> Fn(
+        &Case,
+        &'w World,
+        &Machine<'w, World, language::Listing<'w>>,
+        Ended,
+    ) -> Result<(), String>,
+) {
     let cases = read::cases().unwrap_or_else(|errors| panic!("{}", errors.join("\n")));
+    let roots = finding.starts_with("refused");
     let mut differing = Vec::new();
     for case in cases {
-        if language::writable(&case.program).is_err() {
-            continue;
-        }
-        if !chosen(&case) {
+        if language::writable(&case.program).is_err() || !chosen(&case) {
             continue;
         }
         let path = case.path.display().to_string();
         for seed in std::iter::once(None).chain(SEEDS.map(Some)) {
             let world = World::new(case.program.clone());
-            let ended = {
+            let checked = {
                 let blocks = language::blocks(&world);
                 let mut machine = Machine::conduct(language::listing(), &world, &blocks);
                 if let Some(seed) = seed {
                     machine.draw_order(seed);
                 }
                 let ended = machine.run(LIMIT);
-                ends_as_modelled(&case, &world, &machine, ended)
+                check(&case, &world, &machine, ended)
             };
-            if let Err(why) = ended.and_then(|()| every_root_reported(&case, world.into_errors())) {
+            let checked = if roots {
+                checked.and_then(|()| every_root_reported(&case, world.into_errors()))
+            } else {
+                checked
+            };
+            if let Err(why) = checked {
                 differing.push(format!("{path}, order {seed:?}: {why}"));
             }
         }
     }
-    assert!(
-        differing.is_empty(),
-        "programs the engine ends otherwise than the model:\n{}",
-        differing.join("\n")
-    );
+    assert!(differing.is_empty(), "{finding}:\n{}", differing.join("\n"));
+}
+
+/// The verdict of block `block`, asked as the program poses it.
+fn verdict_of<'w, R: luminus_rules::Rules<'w, World>>(
+    case: &Case,
+    machine: &Machine<'w, World, R>,
+    block: u32,
+) -> Option<Result<Value, Refusal>> {
+    let tried = case
+        .program
+        .rules
+        .iter()
+        .any(|rule| rule.code == 10 + block && matches!(rule.run, read::Run::Try(_)));
+    if tried {
+        machine.verdict(Tried(block))
+    } else {
+        machine.verdict(Block(block))
+    }
 }
 
 /// Whether the case is run: every case, or those whose path holds what
@@ -192,18 +258,10 @@ fn ends_as_modelled<'w, R: luminus_rules::Rules<'w, World>>(
             Ended::Done,
         ) => {
             for (block, expected) in verdicts {
-                let found =
-                    if case.program.rules.iter().any(|rule| {
-                        rule.code == 10 + block && matches!(rule.run, read::Run::Try(_))
-                    }) {
-                        machine.verdict(Tried(*block))
-                    } else {
-                        machine.verdict(Block(*block))
-                    };
+                let found = verdict_of(case, machine, *block);
                 if !verdict_is(world, expected, found) {
                     return Err(format!("block {block} ends {found:?}, not {expected:?}"));
                 }
-                error_is_modelled(case, world, *block, found)?;
             }
             let mut held: Vec<(u32, Value)> = machine
                 .facts()
@@ -315,4 +373,57 @@ fn is_root(error: &Error, root: &Root) -> bool {
     places.sort_unstable();
     places.dedup();
     error.met == met && error.places == places
+}
+
+/// The language moved to another path, every kind of it named otherwise,
+/// reaches in every order the states it reaches where it stands, and
+/// counts the same over them: no order the engine takes reads a name,
+/// and where two kinds tie, the listing's order decides.
+#[test]
+fn a_moved_language_counts_alike() {
+    let cases = read::cases().unwrap_or_else(|errors| panic!("{}", errors.join("\n")));
+    let mut differing = Vec::new();
+    for case in cases {
+        if language::writable(&case.program).is_err() || !chosen(&case) {
+            continue;
+        }
+        let here = {
+            let world = World::new(case.program.clone());
+            let blocks = language::blocks(&world);
+            let reached =
+                Machine::conduct(language::listing(), &world, &blocks).every_order(STATES);
+            (
+                reached.states,
+                reached.meetings,
+                reached.equations,
+                reached.parts,
+                reached.barriers,
+                reached.cut,
+            )
+        };
+        let there = {
+            let world = moved::World::new(case.program.clone());
+            let blocks = moved::blocks(&world);
+            let reached = Machine::conduct(moved::listing(), &world, &blocks).every_order(STATES);
+            (
+                reached.states,
+                reached.meetings,
+                reached.equations,
+                reached.parts,
+                reached.barriers,
+                reached.cut,
+            )
+        };
+        if here != there {
+            differing.push(format!(
+                "{}: {here:?} where it stands, {there:?} moved",
+                case.path.display()
+            ));
+        }
+    }
+    assert!(
+        differing.is_empty(),
+        "programs a moved language runs otherwise:\n{}",
+        differing.join("\n")
+    );
 }

@@ -30,7 +30,7 @@ use crate::decided::Decide;
 use crate::forms::entries::Defaulted;
 use crate::forms::functions::FindKind;
 use crate::forms::roles::DefaultTerm;
-use crate::holes::{Described, DescribedDecided, Elaborate, Give};
+use crate::holes::{Elaborate, Give};
 use crate::hypothesis::FromHypothesis;
 use crate::table::FromTable;
 use crate::unify::Taught;
@@ -110,11 +110,7 @@ impl<'b> Placed<Elaborating<'b>> for Taught {
 impl Elaborating<'_> {
     /// Where `hole` stands: where its maker made it, by what it said.
     pub(crate) fn hole_place(&self, hole: Hole, descriptions: Descriptions<'_>) -> Option<Place> {
-        let described = match hole.decided() {
-            Some(_) => descriptions.of::<DescribedDecided>(hole)?.0,
-            None => descriptions.of::<Described>(hole)?.0,
-        };
-        self.described.get(described).at
+        self.described_in(hole, descriptions)?.at
     }
 
     /// Where the hole a term is stands; none for a term that is no hole.

@@ -4,9 +4,9 @@
 //! words of its form to `out`, from where `out` ends, and gives the tag
 //! and the free range of the node; the store keeps the node as it keeps
 //! nodes. A store gives the free range of its nodes through `Ranges`,
-//! whether each mentions an unknown, and how high each stands, which the
+//! whether each mentions an unknown, and how deep each goes, which the
 //! encoder joins over the parts as it reads their ranges
-//! (`Encoder::mentions_unknown`, `Encoder::height`).
+//! (`Encoder::mentions_unknown`, `Encoder::depth`).
 //!
 //! A variable, a mention, a sort and an unknown are a node alone, which
 //! each store makes itself.
@@ -28,8 +28,9 @@ use crate::store::{
 pub(crate) trait Ranges {
     fn free_range(&self, node: Id<Node>) -> u32;
     fn mentions_unknown(&self, node: Id<Node>) -> bool;
-    /// The height of the tree of the node: one for a node of no part.
-    fn height(&self, node: Id<Node>) -> u32;
+    /// How deep the node goes: one more than its deepest part, and a
+    /// number as many more as its magnitude (`magnitude_depth`).
+    fn depth(&self, node: Id<Node>) -> u32;
 }
 
 /// A builder keeps no bit: its unknowns are read through its solutions.
@@ -40,7 +41,7 @@ impl Ranges for Table<Node> {
     fn mentions_unknown(&self, _: Id<Node>) -> bool {
         false
     }
-    fn height(&self, _: Id<Node>) -> u32 {
+    fn depth(&self, _: Id<Node>) -> u32 {
         0
     }
 }
@@ -51,12 +52,26 @@ pub(crate) struct Encoder<'a, R: ?Sized> {
     pub(crate) ranges: &'a R,
     pub(crate) out: &'a mut Vec<u32>,
     pub(crate) mentions_unknown: bool,
-    /// The height of the highest part read.
-    pub(crate) height: u32,
+    /// The depth of the deepest part read, and of a number its magnitude
+    /// more.
+    pub(crate) depth: u32,
 }
 
 /// A node's tag and free range, its words written.
 pub(crate) type Encoded = (Tag, u32);
+
+/// How much deeper a number goes than its type for its magnitude, the
+/// words of 32 bits lowest first: the magnitude, up to `2^31`. So a
+/// number's predecessor lies below it, as a reader of heads that takes a
+/// number apart into the successor of another needs, for every number
+/// below `2^31`.
+pub(crate) fn magnitude_depth(magnitude: &[u32]) -> u32 {
+    match magnitude {
+        [] => 0,
+        [low] => (*low).min(1 << 31),
+        _ => 1 << 31,
+    }
+}
 
 pub(crate) fn count(length: usize) -> u32 {
     u32::try_from(length)
@@ -70,7 +85,7 @@ impl<R: Ranges + ?Sized> Encoder<'_, R> {
     /// whether it mentions an unknown.
     fn part(&mut self, node: Id<Node>) -> u32 {
         self.mentions_unknown |= self.ranges.mentions_unknown(node);
-        self.height = self.height.max(self.ranges.height(node));
+        self.depth = self.depth.max(self.ranges.depth(node));
         self.ranges.free_range(node)
     }
 
@@ -154,6 +169,7 @@ impl<R: Ranges + ?Sized> Encoder<'_, R> {
         assert!(magnitude.last() != Some(&0), "a number has one spelling");
         assert!(!negative || !magnitude.is_empty(), "zero has no sign");
         let range = self.range(type_);
+        self.depth = self.depth.saturating_add(magnitude_depth(magnitude));
         self.out
             .extend([type_.0.word(), u32::from(negative), count(magnitude.len())]);
         self.out.extend_from_slice(magnitude);
@@ -169,6 +185,7 @@ impl<R: Ranges + ?Sized> Encoder<'_, R> {
             "a number above zero, in its one spelling"
         );
         let range = self.range(type_).max(self.range(rest));
+        self.depth = self.depth.saturating_add(magnitude_depth(by));
         self.out
             .extend([type_.0.word(), rest.0.word(), count(by.len())]);
         self.out.extend_from_slice(by);

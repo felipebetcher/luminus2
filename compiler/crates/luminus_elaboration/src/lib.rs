@@ -253,6 +253,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
     elaborating
         .fact::<block::KindFound>()
         .equation::<Solved, _, _>(unify::equate)
+        .description::<holes::DescribedDecided>()
         .choose(unify::taught)
         .perform(holes::give)
         .perform(block::elaborate_member)

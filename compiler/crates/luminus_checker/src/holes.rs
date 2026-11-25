@@ -34,9 +34,17 @@
 //!   over a hole for each part, the same in every order (`Wanted::Hole`,
 //!   `waiting.rs`). What the holes read of a solution is its shape
 //!   (`solution_shape`), a function of the solution alone: a term is a
-//!   head over its parts where conversion compares it so, a value that
-//!   waits on a hole `Waits`, and a value conversion compares otherwise
-//!   `Other`. What a hole stands for is told in the space of an attempt,
+//!   head over its parts where conversion compares it so, folded so that
+//!   one head stands where conversion sees one value (the `Natural`'s
+//!   zero and successor), a value that waits on a hole `Waits`, and a
+//!   value conversion compares otherwise `Other` (an `Equal` by its row, a
+//!   function by eta, a proof by its type). A head names no scope: every
+//!   value of a class stands at the class's. What `with_parts` writes is
+//!   read at the scope of its class (`SolutionNode::Rebuilt`), and a part
+//!   under binders keeps the value it is a part of, its scope read where
+//!   the equation needs it (`Binding`, `solution_scope`); a part hole of an
+//!   imitation stands under the binders at the types of the part holes
+//!   before it (`part_scope`). What a hole stands for is told in the space of an attempt,
 //!   and another attempt may tell it another term, while the store of
 //!   values is shared by every attempt: a value kept for every rule keeps
 //!   what each hole it read was told, and is another reader's only where
@@ -62,12 +70,12 @@
 //! outermost one its mention names and the mention) to read one where it
 //! is mentioned; `mentions_hole` O(1); `solution_shape` O(the parts of
 //! one node, and the nodes of a chain of eliminations down to its head);
-//! `solution_depth` O(1), the height of a term kept with its node;
+//! `solution_depth` O(1), the depth of a term kept with its node;
 //! `scope_defined` and `scope_taught` O(the refinements of the scope).
 
 use luminus_rules::{ContentOrder, Datum, Hole, Shape, waits};
 use luminus_structures::{Handle, Identified, Set};
-use luminus_terms::{Form, Kind, Renaming, Term};
+use luminus_terms::{Declaration, Form, Kind, Known, Renaming, Target, Term};
 
 use crate::World;
 use crate::evaluate::Reader;
@@ -79,9 +87,8 @@ use crate::waiting::Wanted;
 use crate::world::{Asked, Clock, Context, Wrong};
 
 /// What a hole is told (`scratchpad/kernel-on-machine/design.md`, What a
-/// hole is told): one of three cases, interned in the world, so that it
-/// crosses to the engine as the word of its handle and equal solutions are
-/// one word.
+/// hole is told), interned in the world, so that it crosses to the engine
+/// as the word of its handle and equal solutions are one word.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum SolutionNode {
     /// Another hole, told only where its scope is the solved hole's: the
@@ -89,9 +96,28 @@ pub enum SolutionNode {
     Hole(Hole),
     /// A term of the store that grows, written under the scope.
     Scoped(Term, Scope),
+    /// A term read at the scope of the class it is in, as deep as the
+    /// number: what a head over parts writes (`World::with_parts`), the
+    /// imitation of a hole and the value a class is settled at.
+    Rebuilt(Term, u32),
+    /// A part of a value under the binders its node opens (`Binding`),
+    /// read where those binders stand.
+    Bound(Term, Binding),
+    /// A proof of the proposition its hole's type states, written at the
+    /// scope, told by a rule that read the type as a proposition: any two
+    /// proofs of one proposition are one, so no rule reads one by its head.
+    Proof(Term, Scope),
     /// A kind, told to a hole a function type's kind waits on.
     Kind(Kind),
 }
+
+/// Where a part of a value stands under binders of the value's node: the
+/// value, the part's index among its parts (`Form::parts_as`), and how
+/// many variables stand around the part. Its scope binds the binders at
+/// the types the value writes, read where the scope is needed
+/// (`World::binding_scope`), which only the language's equation does.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
+pub struct Binding(Handle<(Solved, u32, u32)>);
 
 /// Where a hole is read: the context, the clock, the refinements in force
 /// and the depth (`ReadUnder<()>`), with the member whose question made
@@ -104,10 +130,10 @@ pub struct Scope(Handle<(ReadUnder<()>, luminus_terms::Member)>);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub struct Solved(Handle<SolutionNode>);
 
-/// What a head of a solution is besides its parts: a node of the store
-/// that grows, its parts left out, with the scope it stands at, or a
-/// kind. Interned in the world; a head at another number of parts is
-/// another head.
+/// What a head of a solution is besides its parts, by its shape alone:
+/// two values of one class stand at one scope, so a head names none.
+/// Interned in the world; a head at another number of parts is another
+/// head.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub struct SolvedHead(Handle<HeadOfSolution>);
 
@@ -116,13 +142,16 @@ pub struct SolvedHead(Handle<HeadOfSolution>);
 pub enum HeadOfSolution {
     /// A node of the store that grows, each of its parts written as the
     /// lowest sort, which stands under no binder: the same node for two
-    /// terms of one head (`GrowingTerms::with_parts`). Its parts are as
-    /// many as `Form::parts_as` lists.
-    Node {
-        node: Term,
-        scope: Scope,
-        parts: u32,
-    },
+    /// terms of one head (`GrowingTerms::with_parts`), its parts as many as
+    /// `Form::parts_as` lists; read where `depth` variables stand.
+    Node { node: Term, depth: u32 },
+    /// The `Natural` named by `natural`, zero: a number zero, or its first
+    /// constructor. No part.
+    Zero { natural: Target, depth: u32 },
+    /// The `Natural` named by `natural`, the successor of its one part: a
+    /// number above zero, an offset, or its second constructor applied, as
+    /// conversion takes them as one.
+    Successor { natural: Target, depth: u32 },
     /// A kind, of no part.
     Kind(Kind),
 }
@@ -345,106 +374,403 @@ impl World<'_> {
 
     /// What the holes read of `solved` (`Solution::shape`), off the value
     /// alone, with no wait; what it says of a value never changes. A hole
-    /// is `Shape::Hole`, a kind a head of no part. A term is read at its
-    /// node as written, no hole read through:
+    /// is `Shape::Hole`, a kind a head of no part, a proof `Other`. A term
+    /// is read at its node as written, no hole read through, and folded so
+    /// that one head stands where conversion sees one value:
     /// - a mention of a hole is `Shape::Waits`, and so is a chain of
     ///   eliminations down to one, and a call that may open to one;
+    /// - a number of the `Natural`, an offset of it, and its constructors
+    ///   are `Zero`, or the `Successor` of one part, the number one less;
     /// - a variable, a chain of applications and projections down to one,
     ///   a mention of a member, a call conversion does not open (of a
     ///   `type`, a constructor, an external, a definition held shut), a
-    ///   sort, a tuple, a number, an offset and a list are each a head
-    ///   over the parts `Form::parts_as` lists, pushed in order, a part
-    ///   that mentions a hole in place written as the hole;
+    ///   sort, a function type, a tuple type, a tuple, any other number
+    ///   and a list are each a head over the parts `Form::parts_as` lists,
+    ///   pushed in order, a part that mentions a hole with each variable
+    ///   in place written as the hole, and a part under binders of the
+    ///   node a `Bound` value;
     /// - every other term is `Shape::Other`, compared by the language's
-    ///   equation alone: a call that opens, of the block in work or of a
-    ///   definition, a `match`, a sequence, and what binds a variable (a
-    ///   function, a function type, a tuple type), whose parts stand under
-    ///   binders at a scope only an evaluation that waits gives
-    ///   (`scratchpad/kernel-on-machine/MIGRATION.md`, T3, `part_scope`).
+    ///   equation alone: an `Equal`, which conversion compares by its row
+    ///   (`equality.rs`); a function, which it compares by eta; a proof
+    ///   the checker decided; a call that opens, of the block in work or
+    ///   of a definition; a `match` and a sequence.
     ///
-    /// Each part of a head stands at the head's scope. O(the parts of one
-    /// node, and the nodes of a chain of eliminations).
+    /// O(the parts of one node, and the nodes of a chain of eliminations).
     pub fn solution_shape(&self, solved: Solved, parts: &mut Vec<Solved>) -> Shape<SolvedHead> {
-        let (term, scope) = match self.solution(solved) {
+        let (term, place) = match self.solution(solved) {
             SolutionNode::Hole(hole) => return Shape::Hole(hole),
             SolutionNode::Kind(kind) => {
                 return Shape::Head(self.solved_head(HeadOfSolution::Kind(kind)));
             }
-            SolutionNode::Scoped(term, scope) => (term, scope),
+            SolutionNode::Proof(..) => return Shape::Other,
+            SolutionNode::Scoped(term, scope) => (term, Standing::Scope(scope)),
+            SolutionNode::Rebuilt(term, depth) => (term, Standing::Depth(depth)),
+            SolutionNode::Bound(term, binding) => (term, Standing::Binding(binding)),
         };
+        let depth = self.standing_depth(place);
         let written = self.growing();
-        match self.term_shape(term) {
+        let head = match self.term_shape(term, (depth, self.root_scope(place))) {
             TermShape::Waits => return Shape::Waits,
             TermShape::Other => return Shape::Other,
-            TermShape::Head => {}
+            TermShape::Zero(natural) => HeadOfSolution::Zero { natural, depth },
+            TermShape::Successor(natural, predecessor) => {
+                parts.push(self.part_value(solved, (place, depth), (predecessor, 0, 0)));
+                HeadOfSolution::Successor { natural, depth }
+            }
+            TermShape::Node => {
+                let mut index = 0;
+                written.form(term).parts(
+                    |branch| written.branch_form(branch),
+                    &mut |part, under| {
+                        parts.push(self.part_value(solved, (place, depth), (part, index, under)));
+                        index += 1;
+                    },
+                );
+                let lowest = written.sort_at(None, None);
+                let node = written
+                    .with_parts(term, &vec![lowest; index as usize])
+                    .expect("a head is a form `with_parts` writes");
+                HeadOfSolution::Node { node, depth }
+            }
+        };
+        Shape::Head(self.solved_head(head))
+    }
+
+    /// The part `index` of `around`, `part` as written, standing `under`
+    /// binders of `around`'s node: the hole it mentions with each variable
+    /// in place, else the term where `around` stands, or under the
+    /// binders.
+    fn part_value(
+        &self,
+        around: Solved,
+        (place, depth): (Standing, u32),
+        (part, index, under): (Term, u32, u32),
+    ) -> Solved {
+        if let Some(hole) = self.mentioned_in_place(part, depth + under) {
+            return self.solved(SolutionNode::Hole(hole));
         }
-        let depth = self.scope_depth(scope);
-        let mut count = 0;
-        written
-            .form(term)
-            .parts(|branch| written.branch_form(branch), &mut |part, _| {
-                count += 1;
-                parts.push(match self.mentioned_in_place(part, depth) {
-                    Some(hole) => self.solved(SolutionNode::Hole(hole)),
-                    None => self.solved(SolutionNode::Scoped(part, scope)),
-                });
-            });
-        let lowest = written.sort_at(None, None);
-        let node = written
-            .with_parts(term, &vec![lowest; count])
-            .expect("a head is a form `with_parts` writes");
-        Shape::Head(self.solved_head(HeadOfSolution::Node {
-            node,
-            scope,
-            parts: count as u32,
-        }))
+        self.solved(match (under, place) {
+            (0, Standing::Scope(scope)) => SolutionNode::Scoped(part, scope),
+            (0, Standing::Depth(depth)) => SolutionNode::Rebuilt(part, depth),
+            (0, Standing::Binding(binding)) => SolutionNode::Bound(part, binding),
+            _ => SolutionNode::Bound(
+                part,
+                Binding(self.bindings.intern((around, index, depth + under))),
+            ),
+        })
+    }
+
+    /// The scope a value of a class names at once: its own, or for a part
+    /// under binders, the scope of the value it is a part of; none for a
+    /// term a head over parts wrote.
+    fn root_scope(&self, place: Standing) -> Option<Scope> {
+        let mut at = place;
+        loop {
+            match at {
+                Standing::Scope(scope) => return Some(scope),
+                Standing::Depth(_) => return None,
+                Standing::Binding(binding) => {
+                    at = match self.solution(self.binding_parts(binding).0) {
+                        SolutionNode::Scoped(_, scope) | SolutionNode::Proof(_, scope) => {
+                            Standing::Scope(scope)
+                        }
+                        SolutionNode::Bound(_, binding) => Standing::Binding(binding),
+                        _ => return None,
+                    }
+                }
+            }
+        }
+    }
+
+    /// What the variable `index` binders out of a term `depth` deep is to
+    /// the holes, read off `root`, the scope the value names, at once: a
+    /// variable a branch taught a value is `Other`, compared by conversion
+    /// through the refinement; one a binding defines is the mention of the
+    /// binding's hole, so it waits (`scope_given`); a proof, by its binder's
+    /// mark or the former its type names, is `Other`; any other a head. A
+    /// variable bound inside the value, or of a value that names no scope,
+    /// is a head.
+    fn variable_shape(&self, index: u32, (depth, root): (u32, Option<Scope>)) -> TermShape {
+        let Some(scope) = root else {
+            return TermShape::Node;
+        };
+        let Some(level) = (depth - 1).checked_sub(index) else {
+            return TermShape::Node;
+        };
+        let around = self.scope_depth(scope);
+        if level >= around {
+            return TermShape::Node;
+        }
+        let refinements = self.scope_refinements(scope);
+        if self.store.refined(refinements, level).is_some() {
+            return TermShape::Other;
+        }
+        if self.store.defined(refinements, level).is_some() {
+            return TermShape::Waits;
+        }
+        let context = self.scope_parts(scope).0.context;
+        let proposition = self.scope_mark(scope, level) == Some(luminus_terms::Class::Proposition)
+            || self
+                .type_of(context, around - 1 - level)
+                .is_some_and(|type_| self.proposition_at_once(type_));
+        match proposition {
+            true => TermShape::Other,
+            false => TermShape::Node,
+        }
+    }
+
+    /// Whether `type_`, as it stands, is a former another block declares
+    /// a proposition: `Equal`, or one whose type ends in a sort of the
+    /// class `Proposition`. False where that is not read at once.
+    fn proposition_at_once(&self, type_: crate::values::Value) -> bool {
+        let global = match self.store.node_as_it_stands(type_) {
+            Node::Rigid { global, .. }
+            | Node::Waits {
+                head: Waiting::Head(Head::Global(global, _)),
+                ..
+            } => global,
+            _ => return false,
+        };
+        self.former_is_proposition(global)
+    }
+
+    /// Whether the former `global` of another block is a proposition: the
+    /// `Equal`, or a `type` whose type ends in a sort of the class
+    /// `Proposition`, read off its declaration at once.
+    fn former_is_proposition(&self, global: crate::values::Global) -> bool {
+        if matches!(
+            self.source(global.source).known(global.member),
+            Some(Known::Equal { .. })
+        ) {
+            return true;
+        }
+        let Some((Declaration::Former { type_, .. }, source)) = self.declaration_at_once(global)
+        else {
+            return false;
+        };
+        let terms = self.source(source);
+        let mut at = type_;
+        loop {
+            match terms.form(at) {
+                Form::FunctionType { result, .. } => at = result,
+                Form::Sort(class, _) => return class == Some(luminus_terms::Class::Proposition),
+                _ => return false,
+            }
+        }
+    }
+
+    /// Whether the member `target` names gives a proof at once: stated to
+    /// give one at any arguments (`gives_proof`), or a constructor of a
+    /// former that is a proposition. Read for a member of another block.
+    fn gives_proof_at_once(&self, target: Target) -> bool {
+        let Some((global, declaration)) = self.declared_at_once(target) else {
+            return false;
+        };
+        if self.source(global.source).gives_proof(global.member) {
+            return true;
+        }
+        match declaration {
+            Declaration::Constructor { former, .. } => {
+                self.former_is_proposition(crate::values::Global {
+                    source: global.source,
+                    member: former,
+                })
+            }
+            _ => false,
+        }
+    }
+
+    /// How many variables stand where a value stands.
+    fn standing_depth(&self, place: Standing) -> u32 {
+        match place {
+            Standing::Scope(scope) => self.scope_depth(scope),
+            Standing::Depth(depth) => depth,
+            Standing::Binding(binding) => self.bindings.get(binding.0).2,
+        }
     }
 
     /// `head` over `parts`: its node written over each part's term, a part
-    /// that is a hole written as its mention at the head's scope, each
-    /// variable in place. O(the parts).
+    /// that is a hole written as its mention with each variable in place,
+    /// read at the scope of the class it is told to (`Rebuilt`). O(the
+    /// parts).
     pub fn with_parts(&self, head: SolvedHead, parts: &[Solved]) -> Solved {
-        let (node, scope) = match *self.heads.get(head.0) {
-            HeadOfSolution::Kind(kind) => return self.solved(SolutionNode::Kind(kind)),
-            HeadOfSolution::Node { node, scope, .. } => (node, scope),
+        let written = self.growing();
+        let term_of = |part: Solved, depth: u32| match self.solution(part) {
+            SolutionNode::Hole(hole) => {
+                let in_place: Vec<u32> = (0..depth).rev().collect();
+                written
+                    .unknown(depth, hole, &in_place)
+                    .expect("a variable of the scope is below its depth")
+            }
+            _ => self
+                .solution_term(part)
+                .expect("a part of a head is a hole or a term"),
+        };
+        match *self.heads.get(head.0) {
+            HeadOfSolution::Kind(kind) => self.solved(SolutionNode::Kind(kind)),
+            HeadOfSolution::Zero { natural, depth } => {
+                let natural = written.mention_at(natural, None);
+                self.solved(SolutionNode::Rebuilt(
+                    written.number(natural, false, &[]),
+                    depth,
+                ))
+            }
+            HeadOfSolution::Successor { natural, depth } => {
+                let natural = written.mention_at(natural, None);
+                let predecessor = term_of(parts[0], depth);
+                let term = written.offset(natural, &[1], predecessor);
+                self.solved(SolutionNode::Rebuilt(term, depth))
+            }
+            HeadOfSolution::Node { node, depth } => {
+                let mut unders = Vec::with_capacity(parts.len());
+                written
+                    .form(node)
+                    .parts(|branch| written.branch_form(branch), &mut |_, under| {
+                        unders.push(under);
+                    });
+                let terms: Vec<Term> = parts
+                    .iter()
+                    .zip(unders)
+                    .map(|(&part, under)| term_of(part, depth + under))
+                    .collect();
+                let term = written
+                    .with_parts(node, &terms)
+                    .expect("a head is written over as many parts as it has");
+                self.solved(SolutionNode::Rebuilt(term, depth))
+            }
+        }
+    }
+
+    /// The term a solution writes, where it is one.
+    pub fn solution_term(&self, solved: Solved) -> Option<Term> {
+        match self.solution(solved) {
+            SolutionNode::Scoped(term, _)
+            | SolutionNode::Rebuilt(term, _)
+            | SolutionNode::Bound(term, _)
+            | SolutionNode::Proof(term, _) => Some(term),
+            SolutionNode::Hole(_) | SolutionNode::Kind(_) => None,
+        }
+    }
+
+    /// How deep a solution goes: a hole none, a kind one, a term its depth
+    /// kept with its node (`GrowingTerms::depth`), where a number counts
+    /// its magnitude. So each part of a head lies below it: a node below
+    /// it, a hole, or the number one less. O(1).
+    pub fn solution_depth(&self, solved: Solved) -> u32 {
+        match self.solution_term(solved) {
+            Some(term) => self.growing().depth(term),
+            None => match self.solution(solved) {
+                SolutionNode::Kind(_) => 1,
+                _ => 0,
+            },
+        }
+    }
+
+    /// The scope of the part `index` of the imitation at `head` of a hole
+    /// of `scope`, the parts before it `before`: `scope`, under each
+    /// binder of the head's node above the part, bound at the type the
+    /// part of that binder's type is, the mention of its hole. No
+    /// evaluation: a binder's type is a hole the imitation made. O(the
+    /// binders above the part).
+    pub fn part_scope(&self, scope: Scope, head: SolvedHead, index: u32, before: &[Hole]) -> Scope {
+        let HeadOfSolution::Node { node, .. } = *self.heads.get(head.0) else {
+            return scope;
         };
         let written = self.growing();
-        let depth = self.scope_depth(scope);
-        let in_place: Vec<u32> = (0..depth).rev().collect();
-        let terms: Vec<Term> = parts
-            .iter()
-            .map(|&part| match self.solution(part) {
-                SolutionNode::Hole(hole) => written
-                    .unknown(depth, hole, &in_place)
-                    .expect("a variable of the scope is below its depth"),
-                SolutionNode::Scoped(term, _) => term,
-                SolutionNode::Kind(_) => unreachable!("a kind is a part of no head"),
-            })
-            .collect();
-        let term = written
-            .with_parts(node, &terms)
-            .expect("a head is written over as many parts as it has");
-        self.solved(SolutionNode::Scoped(term, scope))
+        let (Form::FunctionType { binders, .. }
+        | Form::Function { binders, .. }
+        | Form::TupleType { binders }) = written.form(node)
+        else {
+            return scope;
+        };
+        // The index among the parts of each binder's type, and how many
+        // binders stand above the part.
+        let mut types = Vec::with_capacity(binders.len());
+        let mut under = 0;
+        let mut at = 0;
+        written.form(node).parts_as(
+            |branch| written.branch_form(branch),
+            &mut |_, around, role| {
+                if at == index {
+                    under = around;
+                }
+                if matches!(role, luminus_terms::Role::Type)
+                    && types.len() == around as usize
+                    && around < binders.len() as u32
+                {
+                    types.push(at);
+                }
+                at += 1;
+            },
+        );
+        let mut scope = scope;
+        for binder in 0..under as usize {
+            let hole = before[types[binder] as usize];
+            let environment = self.scope_environment(scope);
+            let depth = self.scope_depth(scope);
+            let in_place: Vec<u32> = (0..depth).rev().collect();
+            let type_ = self.store.value(Node::Waits {
+                head: Waiting::Hole {
+                    hole,
+                    scope: self.mentioned_scope(environment, &in_place),
+                },
+                spine: Spine::NONE,
+            });
+            scope = self.scope_bound(scope, type_, binders.get(binder).mark);
+        }
+        scope
     }
 
-    /// How deep a solution goes: a hole none, a kind one, a term the
-    /// height of its tree, kept with its node, so each part of a head,
-    /// a node below it or a hole, is below it. O(1).
-    pub fn solution_depth(&self, solved: Solved) -> u32 {
-        match self.solution(solved) {
-            SolutionNode::Hole(_) => 0,
-            SolutionNode::Kind(_) => 1,
-            SolutionNode::Scoped(term, _) => self.growing().height(term),
-        }
+    /// The values of the scope of a mention whose renaming is `renaming`,
+    /// read in `environment`: what a mention evaluates its hole's scope
+    /// to (`Reader::hole`).
+    fn mentioned_scope(&self, environment: Environment, renaming: &[u32]) -> Environment {
+        let store = &self.store;
+        renaming.iter().fold(Environment::EMPTY, |scope, &index| {
+            let value = store
+                .lookup(environment, index)
+                .expect("a mention names a variable of its scope");
+            store.push(scope, value)
+        })
     }
 
-    /// The scope of the part `index` of `head`: the head's own, since no
-    /// head has a part under a binder (`solution_shape`).
-    pub fn part_scope(&self, head: SolvedHead, _index: u32) -> Scope {
-        match *self.heads.get(head.0) {
-            HeadOfSolution::Node { scope, .. } => scope,
-            HeadOfSolution::Kind(_) => unreachable!("a kind has no part"),
-        }
+    /// What a `Binding` holds: the value, the part's index, and how many
+    /// variables stand around the part.
+    pub(crate) fn binding_parts(&self, binding: Binding) -> (Solved, u32, u32) {
+        *self.bindings.get(binding.0)
+    }
+
+    /// The type and the mark of each binder of `term`'s node above its part
+    /// `index`, outermost first: none where the part is under no binder.
+    pub(crate) fn binders_above(
+        &self,
+        term: Term,
+        index: u32,
+    ) -> luminus_rules::Array<(Term, Option<luminus_terms::Class>)> {
+        let written = self.growing();
+        let (Form::FunctionType { binders, .. }
+        | Form::Function { binders, .. }
+        | Form::TupleType { binders }) = written.form(term)
+        else {
+            return luminus_rules::Array::new();
+        };
+        let mut under = 0;
+        let mut at = 0;
+        written
+            .form(term)
+            .parts(|branch| written.branch_form(branch), &mut |_, around| {
+                if at == index {
+                    under = around;
+                }
+                at += 1;
+            });
+        luminus_rules::Array::of(
+            (0..under as usize).map(|binder| {
+                let binder = binders.get(binder);
+                (binder.type_, binder.mark)
+            }),
+            self,
+        )
     }
 
     /// The handle of `head`.
@@ -468,39 +794,99 @@ impl World<'_> {
 
     /// What a term of the store that grows is to the holes, by its node as
     /// written: down a chain of applications and projections to what
-    /// stands at its head. O(the chain).
-    fn term_shape(&self, term: Term) -> TermShape {
+    /// stands at its head (`solution_shape`). O(the chain).
+    fn term_shape(&self, term: Term, (depth, root): (u32, Option<Scope>)) -> TermShape {
         let written = self.growing();
+        match written.form(term) {
+            Form::Number {
+                type_,
+                negative: false,
+                magnitude,
+            } => {
+                if let Some(natural) = self.natural_named(type_) {
+                    return match magnitude {
+                        [] => TermShape::Zero(natural),
+                        _ => {
+                            let less = magnitude_less(magnitude);
+                            TermShape::Successor(natural, written.number(type_, false, &less))
+                        }
+                    };
+                }
+                return TermShape::Node;
+            }
+            Form::Offset { type_, by, rest } => {
+                let Some(natural) = self.natural_named(type_) else {
+                    return TermShape::Node;
+                };
+                let less = magnitude_less(by);
+                let predecessor = match less.is_empty() {
+                    true => rest,
+                    false => written.offset(type_, &less, rest),
+                };
+                return TermShape::Successor(natural, predecessor);
+            }
+            _ => {}
+        }
+        // Down the chain of eliminations to its head: the arguments of an
+        // application of the head itself are those of a constructor.
         let mut at = term;
-        let mut eliminated = false;
+        let mut eliminations = 0;
+        let mut applied = None;
         loop {
             match written.form(at) {
                 Form::Unknown { .. } => return TermShape::Waits,
-                Form::Variable(_) => return TermShape::Head,
+                Form::Variable(index) => return self.variable_shape(index, (depth, root)),
                 Form::Mention(target, _) => {
-                    return match eliminated {
-                        false => TermShape::Head,
-                        true if !self.call_opens(target) => TermShape::Head,
-                        true if written.mentions_unknown(term) => TermShape::Waits,
-                        true => TermShape::Other,
+                    if self.gives_proof_at_once(target) {
+                        return TermShape::Other;
+                    }
+                    if let Some((natural, number)) = self.natural_constructor(target) {
+                        let one = applied.filter(|arguments: &luminus_terms::Terms<'_>| {
+                            eliminations == 1 && arguments.len() == 1
+                        });
+                        match (
+                            number,
+                            eliminations,
+                            one.and_then(|arguments| arguments.iter().next()),
+                        ) {
+                            (0, 0, _) => return TermShape::Zero(natural),
+                            (1, _, Some(predecessor)) => {
+                                return TermShape::Successor(natural, predecessor);
+                            }
+                            _ => {}
+                        }
+                    }
+                    return match eliminations {
+                        0 => TermShape::Node,
+                        _ if self.known_at(target) == Some(KnownAt::Equal) => TermShape::Other,
+                        _ if !self.call_opens(target) => TermShape::Node,
+                        _ if written.mentions_unknown(term) => TermShape::Waits,
+                        _ => TermShape::Other,
                     };
                 }
-                Form::Application { function, .. } => {
-                    eliminated = true;
+                Form::Application {
+                    function,
+                    arguments,
+                } => {
+                    eliminations += 1;
+                    applied = Some(arguments);
                     at = function;
                 }
                 Form::Projection { value, .. } => {
-                    eliminated = true;
+                    eliminations += 1;
+                    applied = None;
                     at = value;
                 }
                 Form::Sort(..)
+                | Form::FunctionType { .. }
+                | Form::TupleType { .. }
                 | Form::Tuple { .. }
                 | Form::Number { .. }
                 | Form::Offset { .. }
                 | Form::List { .. }
-                    if !eliminated =>
+                    if eliminations == 0 =>
                 {
-                    return TermShape::Head;
+                    return TermShape::Node;
                 }
                 _ if written.mentions_unknown(term) => return TermShape::Waits,
                 _ => return TermShape::Other,
@@ -529,14 +915,107 @@ impl World<'_> {
             None => true,
         }
     }
+
+    /// The member another block declares that `target` names, a term of
+    /// the store that grows names: none for a member of the block in work,
+    /// whose declaration is the elaborator's to find.
+    fn declared_at_once(&self, target: Target) -> Option<(crate::values::Global, Declaration)> {
+        let Target::Imported(import) = target else {
+            return None;
+        };
+        let (block, member) = self.source(Source::Written).imported(import);
+        let global = crate::values::Global {
+            source: self.store.source(block),
+            member,
+        };
+        self.declaration_at_once(global)
+            .map(|(declaration, _)| (global, declaration))
+    }
+
+    /// The `Natural` a term names, as the type of a number: a mention of
+    /// the `type` its block states to be the `Natural`.
+    fn natural_named(&self, type_: Term) -> Option<Target> {
+        let Form::Mention(target, _) = self.growing().form(type_) else {
+            return None;
+        };
+        let (global, _) = self.declared_at_once(target)?;
+        (self.source(global.source).known(global.member) == Some(Known::Natural)).then_some(target)
+    }
+
+    /// The `Natural` whose constructor `target` names, with the
+    /// constructor's number: zero, or the successor.
+    fn natural_constructor(&self, target: Target) -> Option<(Target, u32)> {
+        let (global, Declaration::Constructor { former, number, .. }) =
+            self.declared_at_once(target)?
+        else {
+            return None;
+        };
+        let block = self.source(global.source);
+        if block.known(former) != Some(Known::Natural) {
+            return None;
+        }
+        let Target::Imported(import) = target else {
+            return None;
+        };
+        let (held, _) = self.source(Source::Written).imported(import);
+        let natural = self.growing().import(held, former);
+        Some((Target::Imported(natural), number))
+    }
+
+    /// What its block states of the member `target` names, as far as the
+    /// holes read it.
+    fn known_at(&self, target: Target) -> Option<KnownAt> {
+        let (global, _) = self.declared_at_once(target)?;
+        match self.source(global.source).known(global.member) {
+            Some(Known::Equal { .. }) => Some(KnownAt::Equal),
+            _ => None,
+        }
+    }
 }
 
 /// What a term is to the holes (`World::term_shape`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum TermShape {
-    Head,
+    /// A head over the parts of its node.
+    Node,
+    /// The `Natural`'s zero.
+    Zero(Target),
+    /// The successor of the term, of the `Natural`.
+    Successor(Target, Term),
     Waits,
     Other,
+}
+
+/// What a member is to the holes (`World::known_at`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum KnownAt {
+    /// The former the library states to be `Equal`.
+    Equal,
+}
+
+/// Where a value of a class stands (`World::solution_shape`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Standing {
+    Scope(Scope),
+    Depth(u32),
+    Binding(Binding),
+}
+
+/// One less than a magnitude above zero, the words of 32 bits lowest
+/// first, with no zero word at its high end.
+fn magnitude_less(magnitude: &[u32]) -> Vec<u32> {
+    let mut less = magnitude.to_vec();
+    for word in &mut less {
+        let (value, borrowed) = word.overflowing_sub(1);
+        *word = value;
+        if !borrowed {
+            break;
+        }
+    }
+    while less.last() == Some(&0) {
+        less.pop();
+    }
+    less
 }
 
 /// What a comparison does where it meets a hole whose head it has not
@@ -591,9 +1070,9 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Form::Unknown { unknown, .. } = self.world.source(source).form(term) else {
             return Ok(self.world.source(source).form(term));
         };
-        let SolutionNode::Scoped(told, _) = self
+        let Some(told) = self
             .world
-            .solution(self.reply::<Solved>(Wanted::Hole(unknown)).await?)
+            .solution_term(self.reply::<Solved>(Wanted::Hole(unknown)).await?)
         else {
             return Err(Wrong::Malformed);
         };
@@ -605,9 +1084,9 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// hole stands for read under them, once the hole is told.
     #[waits]
     pub fn hole_opened(self, cell: Hole, scope: Environment, spine: Spine) -> Result<Value, Wrong> {
-        let SolutionNode::Scoped(term, _) = self
+        let Some(term) = self
             .world
-            .solution(self.reply::<Solved>(Wanted::Hole(cell)).await?)
+            .solution_term(self.reply::<Solved>(Wanted::Hole(cell)).await?)
         else {
             return Err(Wrong::Malformed);
         };
@@ -654,7 +1133,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             seen = seen.insert(cell, (), world);
             let imitation = self.reply::<Solved>(Wanted::Hole(cell)).await?;
-            if let SolutionNode::Scoped(inner, _) = world.solution(imitation) {
+            if let Some(inner) = world.solution_term(imitation) {
                 pending = pending.extended(written.unknowns(inner), world);
             }
         }
@@ -718,7 +1197,7 @@ impl World<'_> {
                     .reply(region, crate::waiting::Wanted::Hole(cell))
                     .await?,
             );
-            let crate::holes::SolutionNode::Scoped(term, _) = world.solution(imitation) else {
+            let Some(term) = world.solution_term(imitation) else {
                 return Err(Wrong::Malformed);
             };
             // What the solution mentions of the scope, and each hole it
@@ -1233,10 +1712,7 @@ mod tests {
                 let type_ = written.function_type(Kind::Runs, &[binder(sort), binder(a)], mention);
                 tell(acting, cell, told_term(world, a)).await;
                 let imitation: Solved = head(cell).await;
-                assert_eq!(
-                    world.solution(imitation),
-                    SolutionNode::Scoped(a, closed_scope(world))
-                );
+                assert_eq!(world.solution_term(imitation), Some(a));
                 Ok(type_.structure())
             }
         }

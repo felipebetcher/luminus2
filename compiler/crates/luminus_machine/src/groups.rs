@@ -491,11 +491,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             .facts
             .iter()
             .map(|(fact, value)| {
-                let value = if self.reading.holds_values(*fact) {
-                    settle(*value)
-                } else {
-                    *value
-                };
+                let value = self.reading.fact_settled(*fact, *value, &settle);
                 let from = layer.told_by.get(fact).copied().unwrap_or(Sources::NONE);
                 (*fact, value, from)
             })

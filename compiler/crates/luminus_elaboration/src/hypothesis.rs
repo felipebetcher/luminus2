@@ -186,7 +186,9 @@ pub(crate) fn in_scope<'w, 'b>(
 }
 
 /// The hole `cell`, at `scope` and of the type `goal`, told `term`, a
-/// hypothesis there, which the checker checks at that type.
+/// hypothesis there, which the checker checks at that type: a proof of
+/// `goal`, a proposition, so no rule reads it by its head
+/// (`SolutionNode::Proof`).
 #[waits]
 fn taken<'w, 'b>(
     (cell, scope, goal): (Hole, Scope, CheckerValue),
@@ -199,7 +201,7 @@ fn taken<'w, 'b>(
     tell(
         acting,
         cell,
-        checker.solved(SolutionNode::Scoped(term, scope)),
+        checker.solved(SolutionNode::Proof(term, scope)),
     )
     .await;
     Ok(())
