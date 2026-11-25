@@ -647,7 +647,9 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// Where the run of a question, an action or a choice stands
     /// (`Placed`); none for a question about no node.
     fn place(&self, posed: Posed, world: &W, descriptions: Descriptions<'_>) -> Option<Place>;
-    /// Two choices of one kind, by the order by structure.
+    /// Two choices, by the order by structure: of two kinds, by the names
+    /// of their kinds, as two kinds of description are; of one kind, by
+    /// their content.
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering;
     /// Two values of the fact `fact`, in no order: a `Lattice` join or a
     /// `Total` union. `None` refuses.
@@ -1744,6 +1746,9 @@ fn equated_input<S: Datum>(input: Input) -> Equated<S> {
 trait Entry<'w, W>: 'w {
     /// The type of its question.
     fn question(&self) -> TypeId;
+    /// The name of that type: what orders two kinds of choice at one
+    /// stage and place.
+    fn name(&self) -> &'static str;
     fn declared(&self, posed: Posed) -> Declared;
     fn answer_join(&self, posed: Posed, one: ValueId, other: ValueId) -> Option<ValueId>;
     fn place(&self, posed: Posed, world: &W, descriptions: Descriptions<'_>) -> Option<Place>;
@@ -1874,6 +1879,9 @@ where
 {
     fn question(&self) -> TypeId {
         TypeId::of::<Q>()
+    }
+    fn name(&self) -> &'static str {
+        std::any::type_name::<Q>()
     }
     fn declared(&self, posed: Posed) -> Declared {
         St::declared(posed_input(Input::Posed(posed)))
@@ -2109,6 +2117,9 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> Entry<'w, Whole>
 {
     fn question(&self) -> TypeId {
         self.entry.question()
+    }
+    fn name(&self) -> &'static str {
+        self.entry.name()
     }
     fn declared(&self, posed: Posed) -> Declared {
         self.entry.declared(posed)
@@ -2464,14 +2475,12 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
             .place(posed, world, descriptions)
     }
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering {
-        assert_eq!(
-            one.kind(),
-            other.kind(),
-            "two choices compared are of one kind"
-        );
-        self.entry(one.kind())
-            .unwrap_or_else(|| unlisted_kind())
-            .compare(one, other, contents)
+        let entry = |posed: Posed| self.entry(posed.kind()).unwrap_or_else(|| unlisted_kind());
+        if one.kind() == other.kind() {
+            entry(one).compare(one, other, contents)
+        } else {
+            entry(one).name().cmp(entry(other).name())
+        }
     }
     fn fact_join(&self, fact: TypeId, one: ValueId, other: ValueId, world: &W) -> Option<ValueId> {
         self.fact_entry(fact).join(one, other, world)
@@ -2619,6 +2628,23 @@ mod tests {
         Ok(())
     }
 
+    /// A second kind of choice, at the stage and place of `Pick`.
+    #[derive(Clone, Copy, Debug, crate::Datum, crate::Identity, crate::ContentOrder)]
+    struct Prefer(u32);
+    impl Action for Prefer {}
+    impl Placed<Kept> for Prefer {
+        fn place(self, _: &Kept, _: Descriptions<'_>) -> Option<Place> {
+            None
+        }
+    }
+    impl Choice<Kept> for Prefer {
+        const STAGE: Stage = Stage(2);
+    }
+    #[waits]
+    fn prefer(_: Prefer, _: Acting, _: &Kept) -> Result<(), Refusal> {
+        Ok(())
+    }
+
     #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, crate::Datum)]
     struct Seen(u32);
     impl Fact for Seen {
@@ -2718,6 +2744,7 @@ mod tests {
             .answer(typed)
             .perform(tick)
             .choose(pick)
+            .choose(prefer)
             .fact::<Seen>()
             .whole_fact::<Gathered>()
             .description::<Chosen>()
@@ -2830,6 +2857,19 @@ mod tests {
         assert_eq!(language.compare(one, other, &contents), Ordering::Less);
         assert_eq!(language.compare(other, one, &contents), Ordering::Greater);
         assert_eq!(language.compare(one, one, &contents), Ordering::Equal);
+        let (pick, prefer) = (posed_of(Performed(Pick(9))), posed_of(Performed(Prefer(0))));
+        let order = language.compare(pick, prefer, &contents);
+        assert_ne!(
+            order,
+            Ordering::Equal,
+            "two kinds of choice at one place are ordered"
+        );
+        assert_eq!(language.compare(prefer, pick, &contents), order.reverse());
+        assert_eq!(
+            language.compare(posed_of(Performed(Pick(0))), prefer, &contents),
+            order,
+            "by their kinds, whatever their content"
+        );
     }
 
     #[test]
