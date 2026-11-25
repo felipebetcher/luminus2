@@ -328,4 +328,16 @@ A revision removes the entries it resolves.
     over the view of the trial's frame (`kept_aside_alike`,
     `asides_alike`), of a trial that has not failed. Every trial set
     aside is a group (`asides_held`, `well_formed`).
-
+35. **A fault read past a conflict** (the reference's D2, D3, D8b, D9c,
+    D9d, 9, 11, P4, 7b and 73 drawn programs). Running, a conflict fails
+    its group, and a fault reads nothing in a failed group. Explaining,
+    the conflict is kept on the class it met and the group goes on, so
+    `fault_now` read that class: one that two decisions or a clash of
+    Nat and Bool had met held two heads, and the explanation ended at
+    `TwoHeads` where every run is refused. A fault reads nothing that met
+    a conflict (`conflicting_in`), as it reads nothing in a failed group;
+    `frozen_stays` takes the same premise. The search explains every
+    program, named and drawn, and checks that an explaining end faults
+    only with the fault every running end holds
+    (`explanation_faults_as_the_run`); it read only the ends that did not
+    fault, and explained the named programs alone.

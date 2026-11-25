@@ -87,11 +87,11 @@ Qed.
 (* A freeze its group no longer reads is a fault the state holds. *)
 Theorem frozen_stays_holds L : EngineStatements.frozen_stays L.
 Proof.
-  intros s h x v Hh Hx Hmoved. unfold fault_now.
+  intros s h x v Hh Hx Hc Hmoved. unfold fault_now.
   match goal with |- context [least ?lt ?l] =>
     assert (Hin : In (gid h, x) l); [|destruct (least lt l) eqn:E; [destruct p; discriminate|exfalso; exact (least_some lt l _ Hin E)]] end.
   apply in_flat_map. exists h. split; [assumption|].
-  apply in_flat_map. exists (x, v). split; [assumption|].
+  apply in_flat_map. exists (x, v). split; [assumption|]. rewrite Hc. cbn [orb].
   destruct (frozen_now L s (gid h) x) as [w|] eqn:Hw; [|now left].
   rewrite value_eqb_false by (intros ->; now apply Hmoved). now left.
 Qed.

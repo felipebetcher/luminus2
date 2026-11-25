@@ -854,7 +854,7 @@ let explore ?(wf = true) s0 =
         if next = [] then begin
           if wf && !last_end = None then last_end := Some s;
           Hashtbl.add seen fp ([], faulty);
-          if not faulty then finals_found := s :: !finals_found;
+          finals_found := s :: !finals_found;
           let e = ending s in if not (List.mem e !ends) then ends := e :: !ends;
           (match path_to with
            | Some p when not !printed && (let (v, _) = e in String.length v >= String.length p && String.sub v 0 (String.length p) = p) ->
@@ -1374,6 +1374,7 @@ let () = checks_explaining_hook := (fun s next ->
       decisions_stay explaining_settled_stays explaining_own_settled_stays explaining_decision_stays s (List.map snd next))
 let roots_order_free = tally "roots_order_free"
 let explains_every_refusal = tally "explains_every_refusal"
+let explanation_faults_as_the_run = tally "explanation_faults_as_the_run"
 let explains_only_refusals = tally "explains_only_refusals"
 let roots_key s =
   List.sort_uniq compare (List.map (fun (Conflict (w, from)) -> ms (w, List.sort_uniq compare (places_of from))) (roots language s))
@@ -1385,10 +1386,20 @@ and roots_text s = String.concat "; " (List.map (fun (Conflict (w, from)) ->
     (roots language s))
 let explain running_ends =
   let s0 = start language Explaining !blocks [] in
-  let _, cut, _, pairs, unmet, finals = explore ~wf:false s0 in
+  let _, cut, _, pairs, unmet, every_end = explore ~wf:false s0 in
   run_ended ();
   if not cut then begin
     ignore (pairs, unmet);
+    (* an explaining run faults only where the run faults, with the same
+       fault *)
+    List.iter (fun e -> match e.faulted with
+        | Some f ->
+            note explanation_faults_as_the_run
+              (List.for_all (fun (v, _) -> v = "fault " ^ fault_text f) running_ends)
+              (fun () -> Printf.printf "  the explanation faults %s; the run ends: %s\n" (fault_text f)
+                           (String.concat "; " (List.map fst running_ends)); show_state e)
+        | None -> ()) every_end;
+    let finals = List.filter (fun e -> e.faulted = None) every_end in
     (match finals with
      | f :: rest ->
          let k = roots_key f in
@@ -1560,7 +1571,9 @@ let check (path, (name, rs, expected)) =
     | Faults -> String.length v > 5 && String.sub v 0 5 = "fault"
     | Undecided -> v = "undecided" in
   let ok = alike && ends <> [] && List.for_all verdict_ok ends && unmet = 0 && not cut && !ill_formed = ill_before in
-  if checks_wanted && !checking && Sys.getenv_opt "EXPLAIN" <> Some "0" && not cut then measured "(the explaining runs)" (fun () -> explain ends);
+  (* every program, named and drawn, is run again explaining; inside the
+     explaining run only the named ones are checked step by step *)
+  if checks_wanted && Sys.getenv_opt "EXPLAIN" <> Some "0" && not cut then measured "(the explaining runs)" (fun () -> explain ends);
   if not ok then incr failures;
   (match !last_end with Some e when ok && modelling -> write_model path e n | _ -> ());
   let show = Sys.getenv_opt "SHOW" <> None in

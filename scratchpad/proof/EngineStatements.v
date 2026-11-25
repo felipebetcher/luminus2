@@ -240,11 +240,13 @@ Definition barrier_reads_wait_for_a_barrier : Prop :=
     step_task L s i t = None.
 
 (* Wherever a group holds a freeze that its view no longer reads, the
-   state holds a fault: no step goes on past a frozen value moved. That a
+   state holds a fault: no step goes on past a frozen value moved. A
+   value that met a conflict, explaining, is the top of its class or
+   fact, which a read waits on for ever: its moving is no fault. That a
    group keeps what it froze, but where a trial around it fails, is the
    barriers' (layer 2). *)
 Definition frozen_stays : Prop :=
-  forall s h x v, In h (groups s) -> In (x, v) (frozen h) ->
+  forall s h x v, In h (groups s) -> In (x, v) (frozen h) -> conflicting_in L s (gid h) x = false ->
     frozen_now L s (gid h) x <> Some v -> fault_now L s <> None.
 
 (* A step is taken alike from alike states. *)
