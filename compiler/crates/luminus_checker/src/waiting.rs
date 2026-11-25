@@ -33,8 +33,9 @@
 //! stops it, or makes it wait, as a computing reader would there first.
 //!
 //! Time: one lookup for each answer read; for each wait of a run, the
-//! answers it read since it was taken up written out and back. Space:
-//! the replies of each run, the answers each kept value read.
+//! answers it read since it was taken up written out, after those it
+//! saved before, in O(1) amortized each. Space: the replies of each run,
+//! the answers each run read, the answers each kept value read.
 
 use std::cell::RefCell;
 
@@ -79,9 +80,10 @@ pub(crate) type Answered = (Wanted, Erased);
 
 /// What a run carries (`luminus_rules::Run::state`): the replies it
 /// received, what the elaborator's renamer wrote in its walks, where a
-/// refusal of a property is placed, the question it waits for, where its
-/// reads start in `READS`, and, while it waits, the reads it made since it
-/// was taken up. It is saved with the run where it waits.
+/// refusal of a property is placed, the question it waits for, and the
+/// reads it made: those before it was last taken up, saved, then those
+/// since, in `READS` from where `reads` says. It is saved with the run
+/// where it waits.
 #[derive(Clone, Copy, Debug)]
 pub struct Computing {
     replies: Dictionary<Wanted, Erased>,
@@ -94,7 +96,10 @@ pub struct Computing {
     /// (`Here::in_run`).
     pub(crate) at: Option<Asked>,
     waits_on: Option<Wanted>,
+    /// Where the reads since the run was taken up start in `READS`.
     reads: usize,
+    /// The reads before it was last taken up, in order. Each wait adds
+    /// those since, to the array the run made last, in place.
     saved: Array<Wanted>,
 }
 
@@ -174,19 +179,16 @@ impl luminus_rules::Runs for World<'_> {
     fn paused(&self, state: &mut Computing) {
         state.saved = READS.with(|reads| {
             let mut reads = reads.borrow_mut();
-            let saved = Array::of(reads[state.reads..].iter().copied(), self);
+            let saved = state
+                .saved
+                .extended(reads[state.reads..].iter().copied(), self);
             reads.truncate(state.reads);
             saved
         });
     }
 
     fn taken_up(&self, state: &mut Computing) {
-        state.reads = READS.with(|kept| {
-            let mut kept = kept.borrow_mut();
-            let floor = kept.len();
-            kept.extend_from_slice(state.saved.read(self));
-            floor
-        });
+        state.reads = reads_now();
     }
 
     fn ended(&self, state: Computing, spent: u64) {
@@ -219,11 +221,12 @@ impl luminus_rules::Runs for World<'_> {
 }
 
 std::thread_local! {
-    /// The answers the runs of computations on this thread read, in
-    /// order, each run's from where its state says (`Computing::reads`):
-    /// what a value kept for every rule records it read. A run owns their
-    /// top while it works, and leaves them as it found them; the run keeps
-    /// them in its state where it waits (`Runs::paused`).
+    /// The answers the runs of computations on this thread read since
+    /// each was taken up, in order, each run's from where its state says
+    /// (`Computing::reads`): with what it saved before, what a value kept
+    /// for every rule records it read. A run owns their top while it
+    /// works, and leaves them as it found them; the run adds them to what
+    /// it saved where it waits (`Runs::paused`).
     static READS: RefCell<Vec<Wanted>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -269,10 +272,10 @@ impl Reader<'_, '_> {
     /// Where the answers the run reads from here on start, counted from
     /// its own first.
     pub(crate) fn read_mark(self) -> usize {
-        reads_now()
-            - self
-                .region
-                .state(|computing: &mut Computing| computing.reads)
+        let (floor, saved) = self
+            .region
+            .state(|computing: &mut Computing| (computing.reads, computing.saved));
+        saved.len() + reads_now() - floor
     }
 
     /// The questions the run read since `mark`, each once, in the order
@@ -280,12 +283,16 @@ impl Reader<'_, '_> {
     /// one it holds a reply to.
     pub(crate) fn read_since(self, mark: usize) -> Reads {
         let world = self.world;
-        let (floor, replies) = self
-            .region
-            .state(|computing: &mut Computing| (computing.reads, computing.replies));
+        let (floor, saved, replies) = self.region.state(|computing: &mut Computing| {
+            (computing.reads, computing.saved, computing.replies)
+        });
+        let saved = saved.read(&world.kept);
         let mut first: Vec<Answered> = Vec::new();
         READS.with(|reads| {
-            for &wanted in &reads.borrow()[floor + mark..] {
+            let reads = reads.borrow();
+            let before = saved.get(mark..).unwrap_or_default();
+            let since = &reads[floor + mark.saturating_sub(saved.len())..];
+            for &wanted in before.iter().chain(since) {
                 if first.iter().all(|&(read, _)| read != wanted) {
                     let answer = replies
                         .get(&wanted, &world.kept)
