@@ -32,9 +32,11 @@
 //! Time: a find, one lookup per group of the chain that holds the class,
 //! each O(log n) of its forest; a merge, its finds and one summary merge in
 //! the group and in each group inside holding an entry on either class; a
-//! read of a settled value, one find for each class read through. Space:
-//! one entry per value a layer names, and one per class and group that
-//! holds an entry on it.
+//! read of a settled value, one find for each class read through; the
+//! members of a class, its members at each group of the chain that holds
+//! it; whether a step's merges made a cycle, the classes reached from what
+//! they merged. Space: one entry per value a layer names, and one per
+//! class and group that holds an entry on it.
 
 use luminus_structures::{Map, Set};
 
@@ -223,6 +225,8 @@ pub(crate) enum Change<L: Language> {
     Decided(L::Hole),
     /// A fact told in a layer.
     Fact(L::Fact),
+    /// A group met a conflict, running: what runs in it runs no more.
+    Failed(GroupIndex),
 }
 
 impl<L: Language> Clone for Change<L> {
@@ -411,6 +415,7 @@ impl<L: Language> Store<L> {
     pub(crate) fn fail(&mut self, group: GroupIndex) {
         let attempt = self.attempt_of(group);
         self.group_mut(attempt).failed = true;
+        self.changes.push(Change::Failed(attempt));
     }
 
     // ------------------------------------------------------------ views
@@ -760,22 +765,46 @@ impl<L: Language> Store<L> {
         (equations, facts)
     }
 
+    /// Whether a class one of `merged` names in `group`'s view lies on a
+    /// cycle of classes: a walk from the parts of its members comes back
+    /// to it. A cycle `group`'s view did not hold before a step passes
+    /// through a class the step merged, so only these are walked
+    /// (`cycle_in` reads the view where one is found). Cost: the classes
+    /// the walks reach, each read in its size, each walk once.
+    pub(crate) fn cycle_through(
+        &self,
+        language: &L,
+        group: GroupIndex,
+        merged: impl Iterator<Item = L::Value>,
+    ) -> bool {
+        let mut parts = Vec::new();
+        let mut started: Set<L::Value> = Set::new();
+        for value in merged {
+            let root = self.class_root(group, value);
+            if !started.insert(root) {
+                continue;
+            }
+            let mut start = Vec::new();
+            for member in self.class_members(group, root) {
+                parts.clear();
+                if let Shape::Head(_) = language.shape(member, &mut parts) {
+                    start.extend_from_slice(&parts);
+                }
+            }
+            if self.reaches(language, group, &start, root) {
+                return true;
+            }
+        }
+        false
+    }
+
     /// A cycle `group`'s view holds, a value no term is (`Engine.v`,
     /// `cycle_in`): the least value of a head whose parts reach its own
     /// class through classes and parts, a class that holds a hole; with
-    /// the least hole of that class. Cost: the members of the view's
-    /// classes gathered once, a find for each value the block's views
-    /// name, then for each side of the view's equations a walk of the
-    /// classes its parts reach, each class once.
+    /// the least hole of that class. Cost: for each side of the view's
+    /// equations, a walk of the classes its parts reach, each class once
+    /// and read in its size.
     pub(crate) fn cycle_in(&self, language: &L, group: GroupIndex) -> Option<(L::Hole, L::Value)> {
-        let block = self.group(group).chain[0];
-        let mut members: Map<L::Value, Vec<L::Value>> = Map::new();
-        for (key, _) in self.group(block).view.members() {
-            members
-                .entry(self.class_root(group, key))
-                .or_default()
-                .push(key);
-        }
         let mut parts = Vec::new();
         let mut cyclic: Option<L::Value> = None;
         for level in self.group(group).chain.iter() {
@@ -791,7 +820,7 @@ impl<L: Language> Store<L> {
                         continue;
                     }
                     let root = self.class_root(group, side);
-                    if self.reaches(language, group, &members, &parts, root) {
+                    if self.reaches(language, group, &parts, root) {
                         cyclic = Some(side);
                     }
                 }
@@ -808,14 +837,7 @@ impl<L: Language> Store<L> {
     /// Whether a walk from `start` through `group`'s classes, each class
     /// and the parts of each of its members, meets the class whose root is
     /// `root` (`reached_from`). Each class is walked once.
-    fn reaches(
-        &self,
-        language: &L,
-        group: GroupIndex,
-        members: &Map<L::Value, Vec<L::Value>>,
-        start: &[L::Value],
-        root: L::Value,
-    ) -> bool {
+    fn reaches(&self, language: &L, group: GroupIndex, start: &[L::Value], root: L::Value) -> bool {
         let mut todo: Vec<L::Value> = start.to_vec();
         let mut walked: Set<L::Value> = Set::new();
         let mut parts = Vec::new();
@@ -827,11 +849,9 @@ impl<L: Language> Store<L> {
             if !walked.insert(at) {
                 continue;
             }
-            let alone = [value];
-            let class = members.get(&at).map_or(&alone[..], Vec::as_slice);
-            for member in class {
+            for member in self.class_members(group, value) {
                 parts.clear();
-                if let Shape::Head(_) = language.shape(*member, &mut parts) {
+                if let Shape::Head(_) = language.shape(member, &mut parts) {
                     todo.extend_from_slice(&parts);
                 }
             }
@@ -839,16 +859,31 @@ impl<L: Language> Store<L> {
         false
     }
 
-    /// Every member of `value`'s class in `group`'s view: `value`, and each
-    /// value of the block's forest whose root there is the class's. Cost:
-    /// a find for each value the block's views name.
+    /// Every member of `value`'s class in `group`'s view. The class is held
+    /// from the block's forest in to some group of the chain; there its
+    /// ring names classes of the view around, each a root of that forest
+    /// whose ring names the classes around it, down to the block's forest,
+    /// whose ring names values. Cost: the members of the class at each
+    /// level of the chain that holds it.
     pub(crate) fn class_members(&self, group: GroupIndex, value: L::Value) -> Vec<L::Value> {
-        let root = self.class_root(group, value);
-        let block = self.group(group).chain[0];
-        let mut members = vec![value];
-        for (key, _) in self.group(block).view.members() {
-            if key != value && self.class_root(group, key) == root {
-                members.push(key);
+        let chain = &self.group(group).chain;
+        let (root, kept) = self.find_kept(group, value);
+        let Some(level) = kept else {
+            return vec![value];
+        };
+        let depth = chain
+            .iter()
+            .position(|at| *at == level)
+            .expect("a group of the chain");
+        let mut members = Vec::new();
+        let mut todo = vec![(depth, root)];
+        while let Some((at, key)) = todo.pop() {
+            for member in self.group(chain[at]).view.class(key) {
+                if at == 0 {
+                    members.push(member);
+                } else if self.group(chain[at - 1]).view.root(member) == Some(member) {
+                    todo.push((at - 1, member));
+                }
             }
         }
         members

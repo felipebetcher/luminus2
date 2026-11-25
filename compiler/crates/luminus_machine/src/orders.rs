@@ -83,12 +83,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             .filter(|id| self.plan(*id).is_some())
             .map(Move::Task)
             .collect();
-        moves.extend(
-            self.groups()
-                .into_iter()
-                .filter(|at| self.group_decision(*at).is_some())
-                .map(Move::Group),
-        );
+        moves.extend(self.decisions().into_iter().map(Move::Group));
         moves
     }
 
@@ -130,6 +125,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             choices: self.state.choices.clone(),
             aside,
             faulted: self.state.faulted,
+            suspects: self.state.suspects.clone(),
         }
     }
 
@@ -230,10 +226,18 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             }
         }
         if self.state.faulted.is_none() && self.fault_now().is_none() {
-            for at in self.groups() {
-                if self.counts_a_barrier(at) {
-                    reached.barriers += 1;
-                }
+            for block in 0..self.state.blocks.len() {
+                let census = self.census(u32::try_from(block).expect("fewer than 2^32 blocks"));
+                let barriers = census
+                    .deciding()
+                    .filter(|at| {
+                        matches!(
+                            census.decision(*at),
+                            Some(crate::groups::Decision::Barrier(_))
+                        )
+                    })
+                    .count();
+                reached.barriers += barriers as u64;
             }
         }
     }
@@ -462,13 +466,5 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             ),
             multiset(saved.asides.iter().map(|a| self.aside_key(a)).collect()),
         ))
-    }
-
-    /// Whether `at`'s decision in the state is its barrier's.
-    fn counts_a_barrier(&self, at: At) -> bool {
-        matches!(
-            self.group_decision(at),
-            Some(crate::groups::Decision::Barrier(_))
-        )
     }
 }

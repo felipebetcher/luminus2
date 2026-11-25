@@ -20,6 +20,7 @@ mod language;
 mod model_states;
 mod orders;
 mod reading;
+mod stability;
 mod store;
 mod tasks;
 mod tell;

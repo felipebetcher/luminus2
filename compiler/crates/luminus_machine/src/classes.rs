@@ -13,10 +13,15 @@
 //! linear set union algorithm", JACM 1975) with no path compression, so
 //! that a read takes the store by `&` and a store is copied as it is.
 //!
+//! The members of each class are a ring through their entries, which a
+//! union splices by swapping the next members of its two roots, so a class
+//! is read in the steps of its size.
+//!
 //! Time: a find O(log n) of the class's size; a union O(1) after its two
 //! finds, with one merge of summaries, a comparison of the order by
-//! structure for each least value kept. Space: one entry for each value a
-//! class holds beyond itself.
+//! structure for each least value kept, and two writes of the rings; the
+//! members of a class, its size. Space: one entry for each value a class
+//! holds beyond itself, with the next member of its ring.
 
 use std::cmp::Ordering;
 
@@ -182,11 +187,20 @@ enum Node<V, P> {
     Root { size: u32, kept: P },
 }
 
+/// An entry of a forest: its node, and the next member of its class, the
+/// members of a class a ring.
+#[derive(Clone, Debug)]
+struct Entry<V, P> {
+    node: Node<V, P>,
+    next: V,
+}
+
 /// A union-find over values, each root keeping `P`. A value with no entry
-/// is a class of its own.
+/// is a class of its own. The members of each class are a ring, which a
+/// union splices in two writes: a class is read in the steps of its size.
 #[derive(Clone, Debug)]
 pub(crate) struct Forest<V, P> {
-    nodes: Map<V, Node<V, P>>,
+    nodes: Map<V, Entry<V, P>>,
 }
 
 impl<V: Copy + Eq + std::hash::Hash, P> Forest<V, P> {
@@ -203,7 +217,7 @@ impl<V: Copy + Eq + std::hash::Hash, P> Forest<V, P> {
     pub(crate) fn root(&self, value: V) -> Option<V> {
         let mut at = value;
         loop {
-            match self.nodes.get(&at)? {
+            match &self.nodes.get(&at)?.node {
                 Node::Link(next) => at = *next,
                 Node::Root { .. } => return Some(at),
             }
@@ -212,14 +226,14 @@ impl<V: Copy + Eq + std::hash::Hash, P> Forest<V, P> {
 
     /// What the root `root` keeps.
     pub(crate) fn kept(&self, root: V) -> &P {
-        match self.nodes.get(&root) {
+        match self.nodes.get(&root).map(|entry| &entry.node) {
             Some(Node::Root { kept, .. }) => kept,
             _ => panic!("not a root of the forest"),
         }
     }
 
     pub(crate) fn kept_mut(&mut self, root: V) -> &mut P {
-        match self.nodes.get_mut(&root) {
+        match self.nodes.get_mut(&root).map(|entry| &mut entry.node) {
             Some(Node::Root { kept, .. }) => kept,
             _ => panic!("not a root of the forest"),
         }
@@ -227,14 +241,21 @@ impl<V: Copy + Eq + std::hash::Hash, P> Forest<V, P> {
 
     /// `value`, which has no entry, as a root of its own class.
     pub(crate) fn add_root(&mut self, value: V, kept: P) {
-        let earlier = self.nodes.insert(value, Node::Root { size: 1, kept });
+        let earlier = self.nodes.insert(
+            value,
+            Entry {
+                node: Node::Root { size: 1, kept },
+                next: value,
+            },
+        );
         debug_assert!(earlier.is_none(), "a value of the forest added twice");
     }
 
     /// The classes of the two roots made one, keeping `kept`: the root
-    /// of the larger stays root. Gives the root that stays.
+    /// of the larger stays root, and the two rings are spliced into one.
+    /// Gives the root that stays.
     pub(crate) fn join(&mut self, one: V, other: V, kept: P) -> V {
-        let size_of = |forest: &Self, root: V| match forest.nodes.get(&root) {
+        let size_of = |forest: &Self, root: V| match forest.nodes.get(&root).map(|e| &e.node) {
             Some(Node::Root { size, .. }) => *size,
             _ => panic!("not a root of the forest"),
         };
@@ -244,12 +265,23 @@ impl<V: Copy + Eq + std::hash::Hash, P> Forest<V, P> {
         } else {
             (one, other)
         };
-        self.nodes.insert(goes, Node::Link(stays));
+        let stays_next = self.nodes[&stays].next;
+        let goes_next = self.nodes[&goes].next;
+        self.nodes.insert(
+            goes,
+            Entry {
+                node: Node::Link(stays),
+                next: stays_next,
+            },
+        );
         self.nodes.insert(
             stays,
-            Node::Root {
-                size: one_size + other_size,
-                kept,
+            Entry {
+                node: Node::Root {
+                    size: one_size + other_size,
+                    kept,
+                },
+                next: goes_next,
             },
         );
         stays
@@ -260,5 +292,17 @@ impl<V: Copy + Eq + std::hash::Hash, P> Forest<V, P> {
         self.nodes
             .keys()
             .map(|value| (*value, self.root(*value).expect("a key of the forest")))
+    }
+
+    /// The members of the class of `value`, which has an entry: its ring,
+    /// from `value` round.
+    pub(crate) fn class(&self, value: V) -> impl Iterator<Item = V> + '_ {
+        let mut at = Some(value);
+        std::iter::from_fn(move || {
+            let here = at?;
+            let next = self.nodes[&here].next;
+            at = (next != value).then_some(next);
+            Some(here)
+        })
     }
 }

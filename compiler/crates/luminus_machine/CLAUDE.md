@@ -24,10 +24,11 @@ between it and the rules.
   index of readers and the step; `tasks.rs`, a task's runs and frames and
   the step of each verb, the equation's run keeping what it writes;
   `groups.rs`, keeping and ending groups, trials and their copies,
-  rounds, blocks leaving, stability and a barrier's decision. Each says
-  its cost at its top. The faults of a step and the explanation (steps 6
-  and 7 of `RUST.md`) are read where `engine.rs` and `groups.rs` call
-  them.
+  rounds, blocks leaving and a barrier's decision; `stability.rs`, a
+  census of a block that reads every group's stability, own step and
+  decision at once; `faults.rs`, the faults a step made; `explanation.rs`,
+  the sources kept while explaining, the conflicts a block's own work
+  keeps, and each refused block's roots. Each says its cost at its top.
 - It is checked against the extraction of `Engine.v`, program by
   program (`RUST.md`, the reference), and its store against the model's
   states (`src/model_states.rs`, `tests/reference/store.cases`).

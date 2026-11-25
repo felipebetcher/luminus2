@@ -27,10 +27,15 @@
 //! decision, which is one of the orders `Engine.v` allows. A drawn order
 //! takes any step enabled, a task's or a group's, each as likely.
 //!
+//! **The end of a step.** What the step changed is kept for the faults
+//! the next step reads first (`Suspects`, `faults.rs`), and a view that
+//! merged a class on a cycle meets it (`step_ends`).
+//!
 //! Time: a task's step, the cost of its verb; a wake, one lookup of each
-//! target changed. A decision is found by reading the stability of each
-//! group (`groups.rs`), O(groups × tasks) of the block: the reads of
-//! stability are the model's, written as scans.
+//! target changed. A decision is found by a census of each block
+//! (`stability.rs`), each of its tasks and groups read once. The end of a
+//! step, the walks from the classes it merged (`Store::cycle_through`),
+//! and a view's every equation where one lies on a cycle.
 
 use std::any::TypeId;
 
@@ -151,6 +156,32 @@ pub(crate) struct State<L: Language> {
     pub(crate) choices: Vec<(At, Posed)>,
     pub(crate) aside: Vec<Aside<L>>,
     pub(crate) faulted: Option<crate::Fault>,
+    /// What the last step changed that a fault may read (`faults.rs`).
+    pub(crate) suspects: Suspects,
+}
+
+/// What a step changed that a fault may read: the classes it merged, or
+/// whose equation's run it ended, each by the group whose view changed
+/// and a value of the class; and the blocks whose store changed.
+#[derive(Clone, Default)]
+pub(crate) struct Suspects {
+    pub(crate) classes: Vec<(At, ValueId)>,
+    pub(crate) blocks: Vec<u32>,
+}
+
+impl Suspects {
+    /// `block`'s store changed.
+    pub(crate) fn block(&mut self, block: u32) {
+        if !self.blocks.contains(&block) {
+            self.blocks.push(block);
+        }
+    }
+
+    /// The class of `value` in `at`'s view changed.
+    pub(crate) fn class(&mut self, at: At, value: ValueId) {
+        self.block(at.block);
+        self.classes.push((at, value));
+    }
 }
 
 /// The engine: the language as it reads it, the listing's tables of
@@ -163,9 +194,10 @@ pub(crate) struct Engine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     /// the order they are tried: the listing's, read once.
     candidates: Map<(TypeId, Option<TypeId>), Vec<Candidate>>,
     pub(crate) counts: Counts,
-    /// The groups whose view made two classes one in the step being
-    /// taken: only there can a cycle be new.
-    merged: Vec<At>,
+    /// The classes made one with another in the step being taken, each by
+    /// the group whose view joined them and a root it had: only through
+    /// them can a cycle be new.
+    merged: Vec<(At, ValueId)>,
     pub(crate) steps: u64,
     /// The order drawn, where one is: the state of its generator.
     pub(crate) drawn: Option<u64>,
@@ -218,6 +250,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             choices: Vec::new(),
             aside: Vec::new(),
             faulted: None,
+            suspects: Suspects::default(),
         };
         for (index, posed) in blocks.iter().enumerate() {
             let block = u32::try_from(index).expect("fewer than 2^32 blocks");
@@ -513,15 +546,20 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             let block = u32::try_from(block).expect("fewer than 2^32 blocks");
             for change in changes {
                 let key = match change {
+                    Change::Failed(group) => {
+                        self.settled_no_more(At { block, group });
+                        continue;
+                    }
                     Change::Class(group, root) => {
-                        let at = At { block, group };
-                        if !self.merged.contains(&at) {
-                            self.merged.push(at);
-                        }
+                        self.merged.push((At { block, group }, root));
+                        self.state.suspects.class(At { block, group }, root);
                         Key::Class(block, root)
                     }
                     Change::Made(hole) | Change::Decided(hole) => Key::Hole(block, hole),
-                    Change::Fact(fact) => Key::Fact(fact),
+                    Change::Fact(fact) => {
+                        self.state.suspects.block(block);
+                        Key::Fact(fact)
+                    }
                 };
                 self.wake(key);
             }
@@ -536,6 +574,24 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     equation.other,
                     equation.about,
                 );
+            }
+        }
+    }
+
+    /// The equations' runs in `at` and inside it run no more: what they
+    /// settled, a fault may read, in the view of the block's group and
+    /// each group inside it (`settling`).
+    pub(crate) fn settled_no_more(&mut self, at: At) {
+        let block = At {
+            block: at.block,
+            group: self.store(at.block).block(),
+        };
+        for id in self.task_ids() {
+            let task = self.task(id);
+            if let Some((one, _)) = crate::tasks::equation_run(&task.stack)
+                && self.within(task.group, at)
+            {
+                self.state.suspects.class(block, one);
             }
         }
     }
@@ -689,28 +745,39 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// group whose view holds a cycle its group around does not meets it,
     /// the earliest first; one whose view marks the cycle's class already
     /// is not taken again. A cycle is new only in a view that made two
-    /// classes one in the step: a view around that held one has failed, or
-    /// marks it, as the end of every step leaves it, and so has every
-    /// group inside it.
+    /// classes one in the step, and through a class it made one: a view
+    /// around that held one has failed, or marks it, as the end of every
+    /// step leaves it, and so has every group inside it. So the view is
+    /// read only where a class merged in it or around it lies on a cycle
+    /// (`cycle_through`).
     fn step_ends(&mut self) {
+        let merged = std::mem::take(&mut self.merged);
+        let mut views: Vec<At> = Vec::new();
+        for (at, _) in &merged {
+            if !views.contains(at) {
+                views.push(*at);
+            }
+        }
         let mut found: Vec<(Name, At, Hole)> = Vec::new();
-        for at in std::mem::take(&mut self.merged) {
+        for at in views {
             if !self.exists(at) || self.failed_at(at) {
                 continue;
             }
             let store = self.store(at.block);
-            let Some((hole, _)) = store.cycle_in(&self.reading, at.group) else {
-                continue;
-            };
-            let cyclic = Subject::Value(self.reading.hole_value(hole));
-            if store.marked(at.group, cyclic, |met| matches!(met, Met::Cycle(_))) {
+            let through = merged
+                .iter()
+                .filter(|(around, _)| {
+                    around.block == at.block && store.within(at.group, around.group)
+                })
+                .map(|(_, root)| *root);
+            if !store.cycle_through(&self.reading, at.group, through) {
+                debug_assert!(
+                    self.refutation(at).is_none(),
+                    "a cycle through no class the step merged (`cycle_through`)"
+                );
                 continue;
             }
-            let around = store
-                .group(at.group)
-                .up
-                .is_some_and(|up| store.cycle_in(&self.reading, up).is_some());
-            if !around {
+            if let Some(hole) = self.refutation(at) {
                 found.push((self.work(at).gid.clone(), at, hole));
             }
         }
@@ -724,6 +791,23 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 self.met_conflict(at, Met::Cycle(hole), from, Some(cyclic));
             }
         }
+    }
+
+    /// The cycle `at`'s view holds and the view around does not, by the
+    /// least hole of its class, where `at`'s view marks it not already
+    /// (`refutation`).
+    fn refutation(&self, at: At) -> Option<Hole> {
+        let store = self.store(at.block);
+        let (hole, _) = store.cycle_in(&self.reading, at.group)?;
+        let cyclic = Subject::Value(self.reading.hole_value(hole));
+        if store.marked(at.group, cyclic, |met| matches!(met, Met::Cycle(_))) {
+            return None;
+        }
+        let around = store
+            .group(at.group)
+            .up
+            .is_some_and(|up| store.cycle_in(&self.reading, up).is_some());
+        (!around).then_some(hole)
     }
 
     /// The tasks that may step, each found so; each found otherwise kept
@@ -742,14 +826,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             }
         }
         enabled
-    }
-
-    /// Every decision a group may take (`decision_steps`).
-    fn decisions(&self) -> Vec<At> {
-        self.groups()
-            .into_iter()
-            .filter(|at| self.group_decision(*at).is_some())
-            .collect()
     }
 
     /// One step, in the engine's order or the order drawn; false where
@@ -809,15 +885,20 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             }
             self.wait(id);
         }
-        self.groups()
-            .into_iter()
-            .find(|at| self.group_decision(*at).is_some())
+        (0..self.state.blocks.len())
+            .find_map(|block| {
+                let block = u32::try_from(block).expect("fewer than 2^32 blocks");
+                self.census(block).deciding().next()
+            })
             .map(Move::Group)
     }
 
     /// `chosen` taken.
     pub(crate) fn take(&mut self, chosen: Move) {
         self.steps += 1;
+        if chosen != Move::Fault {
+            self.state.suspects = Suspects::default();
+        }
         match chosen {
             Move::Task(id) => {
                 let plan = self.plan(id).expect("a task that may step");

@@ -711,9 +711,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 .extend(able.into_iter().filter(|other| *other != id));
             return Some(Move::Task(id));
         }
-        self.groups()
+        self.decisions()
             .into_iter()
-            .filter(|at| self.group_decision(*at).is_some())
             .min_by(|a, b| self.work(*a).gid.cmp(&self.work(*b).gid))
             .map(Move::Group)
     }

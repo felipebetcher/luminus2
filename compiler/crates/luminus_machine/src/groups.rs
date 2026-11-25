@@ -1,19 +1,16 @@
 //! Groups and barriers (`Engine.v`, "a group ends", "keeping a group",
-//! "stability", "trials", "a group's own steps", "a barrier's decision").
+//! "trials", "a barrier's decision").
 //!
 //! A group's layer is its store's (`store.rs`); what the engine keeps of it
 //! beside is its `Work`: its name, what it is, where its opener's run
 //! stands, the actions posted in it, what its body came to and where, and
 //! what it froze at a barrier.
 //!
-//! **Stability.** A group is stable where nothing inside it can step and
-//! nothing outside its home can still wake a task inside it
-//! (`stable_in`); settled where, besides, no group inside it has a step to
-//! take. A settled group takes its own step (`own_step`), else, where it is
-//! a barrier, one decision (`barrier_step`): the least choice opens its
-//! trial; else every read at a barrier is frozen; else the least settled
-//! read of an open hole answers "not proved"; else the stuck groups at the
-//! least place are refused, at once.
+//! **A barrier's decision.** A settled group (`stability.rs`) takes its
+//! own step, else, where it is a barrier, one decision (`barrier_step`):
+//! the least choice opens its trial; else every read at a barrier is
+//! frozen; else the least settled read of an open hole answers "not
+//! proved"; else the stuck groups at the least place are refused, at once.
 //!
 //! **Trials.** A trial takes everything inside its frame and sets a copy
 //! aside (`Aside`): the tasks with their frames copied, the groups of the
@@ -23,19 +20,18 @@
 //!
 //! Time: keeping a group, what its layer holds told into the group around,
 //! and the views of what moves built again; ending one, what is inside it;
-//! a trial, a copy of what is inside its frame. Stability reads each task
-//! inside a group and each group's script: O(tasks + groups) of the block
-//! for each group read; a decision found, that for each group.
+//! a trial, a copy of what is inside its frame. A barrier's decision reads
+//! the choices and the tasks inside it.
 
 use luminus_rules::engine::{Answer, Owned, Posed, Posing, Reply, Rules, ValueId, Verb};
 use luminus_rules::{Place, Runs};
 
 use crate::engine::{At, Engine, Name, Target, Words};
 use crate::explanation::{Met, Source, Sources, Subject, Waited};
-use crate::language::{Language, Shape};
+use crate::language::Language;
 use crate::reading::taken_back;
 use crate::store::{Group, GroupIndex, Kind};
-use crate::tasks::{Frame, Origin, Program, RoundEnd, Run, Task, Waiter};
+use crate::tasks::{Frame, Origin, Program, Run, Task, Waiter};
 
 /// What a group is (`Engine.v`, `kind`), Root aside.
 #[derive(Clone, Debug)]
@@ -170,6 +166,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// conflicts kept in them are read through the store first, and kept
     /// in the group around, or given to the block.
     fn cleared(&mut self, at: At) {
+        self.settled_no_more(at);
         let read = self.read_before_clearing(at);
         let up = self.store(at.block).group(at.group).up;
         for id in self.task_ids() {
@@ -321,11 +318,25 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         self.state.awaiting.extend(waiters);
         self.state.choices.extend(choices);
         self.state.aside.extend(asides);
+        // what the copy read and froze meets what was told around its
+        // frame while the trial was open: a fault may read it
+        self.state.suspects.block(block);
         for index in order {
             let at = At {
                 block,
                 group: index,
             };
+            let read: Vec<luminus_rules::Hole> = self
+                .store(block)
+                .layer(index)
+                .heads_read
+                .iter()
+                .copied()
+                .collect();
+            for hole in read {
+                let value = self.reading.hole_value(hole);
+                self.state.suspects.class(at, value);
+            }
             let root = std::mem::take(&mut self.state.root);
             let (reading, store) = self.split(block);
             let (equations, facts) = store.empty_layer(reading, index);
@@ -740,241 +751,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         });
     }
 
-    // ------------------------------------------------------------ stability
-
-    /// Whether a target is made inside `home`: a hole made in a group
-    /// inside it; a block's fact, where the block's group or try is inside
-    /// it (`made_inside`).
-    fn made_inside(&self, home: At, target: Target) -> bool {
-        let store = self.store(home.block);
-        match target {
-            Target::Hole(hole) => {
-                self.reading.holes.block(hole) == home.block && store.made_inside(home.group, hole)
-            }
-            Target::Fact(fact) => {
-                self.owner(fact) == Some(home.block)
-                    && store
-                        .subtree(home.group)
-                        .into_iter()
-                        .any(|g| matches!(store.group(g).kind, Kind::Block | Kind::Try))
-            }
-        }
-    }
-
-    fn has_left(&self, target: Target) -> bool {
-        match target {
-            Target::Fact(fact) => self.owner(fact).is_some_and(|owner| self.gone(owner)),
-            Target::Hole(_) => false,
-        }
-    }
-
-    /// What `at` told of the holes made outside it, against the store
-    /// around: the holes it waits on, those the store around holds no
-    /// value for (`script_of`); none where it is entailed.
-    fn script_of(&self, at: At) -> Vec<luminus_rules::Hole> {
-        let store = self.store(at.block);
-        let up = store.group(at.group).up;
-        let mut pending = Vec::new();
-        let mut parts = Vec::new();
-        for equality in &store.layer(at.group).equations {
-            let one_already = match up {
-                Some(around) => store.same_class(around, equality.one, equality.other),
-                None => equality.one == equality.other,
-            };
-            if one_already {
-                continue;
-            }
-            for side in [equality.one, equality.other] {
-                if let Shape::Hole(hole) = self.reading.shape(side, &mut parts) {
-                    let open_around = match up {
-                        Some(around) => store.summary(&self.reading, around, side).values == 0,
-                        None => true,
-                    };
-                    if open_around && !self.made_inside(at, Target::Hole(hole)) {
-                        pending.push(hole);
-                    }
-                }
-            }
-        }
-        pending
-    }
-
-    /// Nothing inside `at` can step, and nothing outside `home` can still
-    /// wake a task inside it (`stable_in`).
-    fn stable_in(&self, at: At, home: At) -> bool {
-        for id in self.task_ids() {
-            let task = self.task(id);
-            if !self.within(task.group, at) || self.failed_at(task.group) {
-                continue;
-            }
-            if self.plan(id).is_some() {
-                return false;
-            }
-            if Self::answering(task) || self.opener(task) || Self::waits_for_ever(task) {
-                continue;
-            }
-            let targets = self.waits_on(task);
-            let unwritten = |target: &Target| {
-                self.made_inside(home, *target)
-                    || self.has_left(*target)
-                    || self.conflicting_in(task.group, *target)
-            };
-            let stays = if targets.is_empty() {
-                false
-            } else if self.wakes_on_any(id) {
-                targets.iter().all(unwritten)
-            } else {
-                targets.iter().any(unwritten)
-            };
-            if !stays {
-                return false;
-            }
-        }
-        self.store(at.block)
-            .subtree(at.group)
-            .into_iter()
-            .all(|group| {
-                self.script_of(At {
-                    block: at.block,
-                    group,
-                })
-                .into_iter()
-                .all(|hole| self.made_inside(home, Target::Hole(hole)))
-            })
-    }
-
-    fn stable(&self, at: At) -> bool {
-        self.stable_in(at, self.frame_of(at))
-    }
-
-    /// A round that cannot take its step yet (`deferring`).
-    fn deferring(&self, at: At) -> bool {
-        let work = self.work(at);
-        let GroupKind::Round {
-            question, assumed, ..
-        } = &work.kind
-        else {
-            return false;
-        };
-        let Some(answer) = work.main else {
-            return true;
-        };
-        let throws = !matches!(
-            self.round_end_of(*question, *assumed, answer),
-            RoundEnd::Settles(Ok(_))
-        );
-        throws
-            && !(self.stable_in(at, at)
-                && self
-                    .groups()
-                    .into_iter()
-                    .all(|x| !self.strictly(x, at) || !self.stable(x)))
-    }
-
-    /// The step a settled group takes that reads only its own work, the
-    /// first that applies (`own_step`).
-    pub(crate) fn own_step(&self, at: At) -> Option<OwnStep> {
-        if !self.exists(at) || self.deferring(at) {
-            return None;
-        }
-        if let Some(up) = self.up(at)
-            && self.failed_at(up)
-        {
-            return None;
-        }
-        let store = self.store(at.block);
-        let tasks = self.task_ids();
-        let busy = tasks.iter().any(|id| self.within(self.task(*id).group, at))
-            || self.groups().into_iter().any(|x| self.strictly(x, at));
-        let choices_left = self
-            .state
-            .choices
-            .iter()
-            .any(|(group, _)| self.within(*group, at));
-        let waited_for = self.state.awaiting.iter().any(|w| w.group == at);
-        let opener = tasks
-            .iter()
-            .copied()
-            .filter(|id| {
-                let task = self.task(*id);
-                task.group.block == at.block
-                    && store.attempt_of(task.group.group) == at.group
-                    && self.opener(task)
-            })
-            .min_by(|a, b| self.task(*a).name.cmp(&self.task(*b).name));
-        if let Some(id) = opener {
-            let Origin::Performing(action) = self.task(id).origin else {
-                unreachable!("an opener is a choice's run")
-            };
-            return Some(OwnStep::Candidate(id, action));
-        }
-        if store.group(at.group).failed {
-            return Some(OwnStep::End(Err(taken_back())));
-        }
-        // explaining, a group that kept a conflict ends refused once its
-        // work settles, as running fails it at the conflict
-        let kept_one = !store.layer(at.group).met_here.is_empty();
-        let work = self.work(at);
-        if matches!(work.kind, GroupKind::Block) {
-            let answered = tasks.iter().copied().find(|id| {
-                let task = self.task(*id);
-                matches!(task.program, Program::Ret(_))
-                    && matches!(task.stack.as_slice(), [Frame::Block(_)])
-                    && task.group == at
-            });
-            if let Some(id) = answered {
-                let others = tasks
-                    .iter()
-                    .any(|other| *other != id && self.within(self.task(*other).group, at));
-                let inside = self.groups().into_iter().any(|x| self.strictly(x, at));
-                if others || inside || choices_left {
-                    return None;
-                }
-                let Program::Ret(answer) = self.task(id).program else {
-                    unreachable!("an answer")
-                };
-                return Some(OwnStep::Leave(
-                    id,
-                    if kept_one { Err(taken_back()) } else { answer },
-                ));
-            }
-        }
-        let answer = work.main?;
-        match &work.kind {
-            GroupKind::Trial(action) => match answer {
-                Ok(value) => {
-                    let holds = matches!(
-                        self.posing(*action),
-                        Some(Posing::Choice {
-                            holds_to_end: true,
-                            ..
-                        })
-                    );
-                    (!(holds && choices_left)).then_some(OwnStep::Keep(value))
-                }
-                Err(_) if waited_for => Some(OwnStep::End(answer)),
-                Err(_) => Some(OwnStep::Unanswered(answer, *action)),
-            },
-            GroupKind::Round {
-                question, assumed, ..
-            } => Some(match self.round_end_of(*question, *assumed, answer) {
-                RoundEnd::Settles(Ok(value)) => OwnStep::Keep(value),
-                RoundEnd::Settles(answer) => OwnStep::End(answer),
-                RoundEnd::Again(joined) => OwnStep::Again(*question, joined),
-            }),
-            _ => match answer {
-                Ok(_) if kept_one => {
-                    (!(busy || choices_left)).then_some(OwnStep::End(Err(taken_back())))
-                }
-                Ok(value) => (!(busy || choices_left)).then_some(OwnStep::Keep(value)),
-                Err(_) => Some(OwnStep::End(answer)),
-            },
-        }
-    }
-
     // ------------------------------------------------------------ a barrier's decision
 
-    fn is_barrier(&self, at: At) -> bool {
+    pub(crate) fn is_barrier(&self, at: At) -> bool {
         matches!(
             self.work(at).kind,
             GroupKind::Try | GroupKind::Block | GroupKind::Trial(_)
@@ -1213,8 +992,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     }
 
     /// The decision of a settled barrier, the first that applies
-    /// (`barrier_step`).
-    fn barrier_step(&self, at: At) -> Option<BarrierStep> {
+    /// (`barrier_step`), the tasks inside it `inside`.
+    pub(crate) fn barrier_step(&self, at: At, inside: &[u32]) -> Option<BarrierStep> {
         let least = self
             .state
             .choices
@@ -1231,22 +1010,17 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         if let Some((group, action)) = least {
             return Some(BarrierStep::Trial(group, action));
         }
-        let tasks = self.task_ids();
-        let frozen: Vec<(At, Target)> = tasks
+        let frozen: Vec<(At, Target)> = inside
             .iter()
-            .filter(|id| self.within(self.task(**id).group, at))
             .filter_map(|id| self.reads_whole(at, self.task(*id)))
             .collect();
         if !frozen.is_empty() {
             return Some(BarrierStep::Freeze(frozen));
         }
-        let open = tasks
+        let open = inside
             .iter()
             .copied()
-            .filter(|id| {
-                let task = self.task(*id);
-                self.within(task.group, at) && self.reads_open(at, task)
-            })
+            .filter(|id| self.reads_open(at, self.task(*id)))
             .reduce(|least, id| {
                 if self.run_before(self.task(id), self.task(least)) {
                     id
@@ -1258,38 +1032,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             return Some(BarrierStep::NotProved(id));
         }
         Some(BarrierStep::Refuse(self.stuck_inside(at)))
-    }
-
-    fn ready_own(&self, at: At) -> bool {
-        self.stable(at) && self.own_step(at).is_some()
-    }
-
-    fn ready_barrier(&self, at: At) -> bool {
-        !self.failed_at(at) && self.stable(at) && self.is_barrier(at) && self.own_step(at).is_none()
-    }
-
-    /// Stable, and no group inside it has a step to take (`settled`).
-    fn settled(&self, at: At) -> bool {
-        self.stable(at)
-            && self
-                .groups()
-                .into_iter()
-                .all(|h| !self.strictly(h, at) || !(self.ready_own(h) || self.ready_barrier(h)))
-    }
-
-    /// The decision of a settled group: its own step, else a barrier's
-    /// (`group_decision`).
-    pub(crate) fn group_decision(&self, at: At) -> Option<Decision> {
-        if !self.exists(at) || !self.settled(at) {
-            return None;
-        }
-        if let Some(step) = self.own_step(at) {
-            return Some(Decision::Own(step));
-        }
-        if self.ready_barrier(at) {
-            return self.barrier_step(at).map(Decision::Barrier);
-        }
-        None
     }
 
     /// `decision` of `at` taken.
