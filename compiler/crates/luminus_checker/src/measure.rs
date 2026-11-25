@@ -4,8 +4,10 @@
 //! (`luminus_kernel`, `oracle/measure.rs`). The line is `measure`, then
 //! a field for each count, `name=number`, by tabs:
 //!
-//! - `rules_run`, `taken_from_memory`, `rounds`, `rounds_again`,
-//!   `answered_at_once`: questions asked, as the machine counts them
+//! - `rules_run`, `rounds`, `rounds_again`, `answered_at_once`: questions
+//!   asked; `meetings`, `equation_tasks`, `part_holes`, `barriers`: classes
+//!   met, runs of the language's equation, holes made as parts of an
+//!   imitation and decisions at a barrier, as the machine counts them
 //!   (`luminus_machine::Counts`);
 //! - `steps`: the machine's steps;
 //! - `runs`, `pauses`, `taken_up`: the runs of rules, the pauses of
@@ -59,17 +61,22 @@ pub(crate) fn measure(
     };
     let Counts {
         rules_run,
-        taken_from_memory,
         rounds,
         rounds_again,
         answered_at_once,
+        meetings,
+        equation_tasks,
+        part_holes,
+        barriers,
     } = counts;
     let regions = luminus_rules::region_measure();
     let most_fuel_spent = crate::waiting::most_fuel_spent();
     let runs = luminus_rules::run_measure();
     let line = format!(
-        "measure\trules_run={rules_run}\ttaken_from_memory={taken_from_memory}\t\
+        "measure\trules_run={rules_run}\t\
          rounds={rounds}\trounds_again={rounds_again}\tanswered_at_once={answered_at_once}\t\
+         meetings={meetings}\tequation_tasks={equation_tasks}\tpart_holes={part_holes}\t\
+         barriers={barriers}\t\
          steps={steps}\truns={}\tpauses={}\ttaken_up={}\t\
          microseconds={}\tinstructions={instructions}\tcycles={cycles}\tcrossings_so_far={}\t\
          trials={}\ttrial_instructions={}\t\
