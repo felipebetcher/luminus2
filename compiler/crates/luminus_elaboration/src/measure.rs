@@ -2,9 +2,12 @@
 //! (`scratchpad/kernel-on-machine/design.md`, The measure): the core
 //! elaborates the statements of a block with the same names and imported
 //! blocks, freezes what it told, and the checker admits that block as it
-//! admits any; where both stand, the two frozen terms are compared and the
-//! first node where they part is named. The language decides which is
-//! right; the measure only finds the place.
+//! admits any. A definition stands in the core only where no error is
+//! placed on it and the checker admits that block; one with no error whose
+//! block is not admitted says why. Where today's elaborator froze a block
+//! and the core froze one with no error on the definition, the two frozen
+//! terms are compared and the first node where they part is named. The
+//! language decides which is right; the measure only finds the place.
 //!
 //! The core runs in the engine's order and again in each order drawn
 //! from a seed: the engine's order changes no verdict by its theorems, so
@@ -34,7 +37,12 @@ use crate::{Elaborating, Syntax, block_question, language};
 /// What the core says of a definition.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CoreSaid {
+    /// No error is placed on it and the checker admits the block the core
+    /// froze; or, for a statement that makes no member, it binds its names
+    /// with no fault.
     Stands,
+    /// No error is placed on it, and its block is not admitted.
+    Unadmitted(Unadmitted),
     /// Refused, with what was wrong and the bytes of its node where it is
     /// placed at one.
     Refused {
@@ -49,6 +57,21 @@ pub enum CoreSaid {
     Panicked(String),
     /// The run ended for a reason of its own.
     Stopped(String),
+}
+
+/// Why the block of a member no error is placed on is not admitted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unadmitted {
+    /// The block was refused, with an error placed on another of its
+    /// members or on another statement of this one.
+    Beside,
+    /// The block was refused with errors none of which names a member.
+    Unplaced,
+    /// The block answered and the core froze no block of it.
+    Unfrozen,
+    /// The checker refuses the block the core froze, saying why in
+    /// `Measured::admitted`.
+    Checker,
 }
 
 /// The bound of steps of one run of the core over a block. A run that
@@ -70,8 +93,9 @@ pub struct Measured {
     /// Whether the checker admits the block the core froze; none where
     /// the core froze none.
     pub admitted: Option<Result<(), String>>,
-    /// Where today's block and the core's both stand: none where the
-    /// terms are the same, or the first node where they part.
+    /// Where today froze a block and the core froze one with no error on
+    /// the statement: none where the terms are the same, or the first node
+    /// where they part.
     pub parts: Option<Option<String>>,
     /// In an order drawn, where it and the engine's order both froze a
     /// block: none where the terms are the same, or the first node where
@@ -275,6 +299,7 @@ fn conducted(
         }
         None => return stopped(CoreSaid::Stopped("no verdict".to_owned())),
     };
+    let block_refused = elaborated.is_none();
     let named = named_in(syntax.names, syntax.program);
     let kinds = kinds_found(&machine);
     let bodies = bodies(&machine, &world);
@@ -287,6 +312,15 @@ fn conducted(
             (luminus_checker::Verdict::Admitted, _) => Ok(()),
             (_, described) => Err(described),
         });
+    // What a member no error is placed on says: that it stands only where
+    // the checker admits the block, and else why the block is not.
+    let unerred = match (block_refused, &admitted) {
+        (true, _) if said.iter().any(Option::is_some) => CoreSaid::Unadmitted(Unadmitted::Beside),
+        (true, _) => CoreSaid::Unadmitted(Unadmitted::Unplaced),
+        (false, None) => CoreSaid::Unadmitted(Unadmitted::Unfrozen),
+        (false, Some(Err(_))) => CoreSaid::Unadmitted(Unadmitted::Checker),
+        (false, Some(Ok(()))) => CoreSaid::Stands,
+    };
     let lines = block
         .iter()
         .map(|&statement| {
@@ -317,10 +351,16 @@ fn conducted(
                         .filter(|&refused| !placed_elsewhere(*member, refused))
                         .map(|refused| said_of(refused, &world))
                 })
-                .unwrap_or(CoreSaid::Stands);
-            let parts = match (&core, today, &frozen) {
-                (CoreSaid::Stands, Some(today), Some(frozen))
-                    if today.members().count() == frame.members.len() =>
+                .unwrap_or_else(|| unerred.clone());
+            // The terms are compared wherever the core froze a block and
+            // placed no error on the statement, admitted or not.
+            let compared = matches!(
+                core,
+                CoreSaid::Stands | CoreSaid::Unadmitted(Unadmitted::Checker)
+            );
+            let parts = match (today, &frozen) {
+                (Some(today), Some(frozen))
+                    if compared && today.members().count() == frame.members.len() =>
                 {
                     Some(
                         members
@@ -328,7 +368,7 @@ fn conducted(
                             .find_map(|member| parted(today, frozen, *member, &named)),
                     )
                 }
-                (CoreSaid::Stands, Some(_), Some(_)) => Some(Some("the members".to_owned())),
+                (Some(_), Some(_)) if compared => Some(Some("the members".to_owned())),
                 _ => None,
             };
             let measured = Measured {

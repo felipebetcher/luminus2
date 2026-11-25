@@ -875,7 +875,9 @@ fn measured(measure: &Measure, lines: &str) {
 /// the file; where the statement begins, in bytes; its name; the order,
 /// `engine` or the seed it was drawn from; the steps of the core's run;
 /// what the elaborator of today says (that it stands, or the code and the
-/// place of its fault); what the core says; whether the checker admits
+/// place of its fault); what the core says (that it stands, its block
+/// admitted; why its block is not admitted, where no error is placed on
+/// it; or its fault, or why its run stopped); whether the checker admits
 /// the block the core froze; where both stand, whether the terms frozen by
 /// the two are the same; and in an order drawn, whether its terms are
 /// those of the engine's order; and the most bytes live at once while the
@@ -888,7 +890,7 @@ fn measure_lines(
     measured: &[luminus_elaboration::Measured],
     held: usize,
 ) -> String {
-    use luminus_elaboration::CoreSaid;
+    use luminus_elaboration::{CoreSaid, Unadmitted};
     let flat = |text: &str| text.replace(['\t', '\n'], " ");
     let compared = |parts: &Option<Option<String>>| match parts {
         None => "-".to_owned(),
@@ -904,6 +906,13 @@ fn measure_lines(
         let today = today(line.statement).unwrap_or_else(|| "stands".to_owned());
         let core = match &line.core {
             CoreSaid::Stands => "stands".to_owned(),
+            CoreSaid::Unadmitted(why) => match why {
+                Unadmitted::Beside => "unadmitted, refused beside it",
+                Unadmitted::Unplaced => "unadmitted, refused at no member",
+                Unadmitted::Unfrozen => "unadmitted, froze no block",
+                Unadmitted::Checker => "unadmitted by the checker",
+            }
+            .to_owned(),
             CoreSaid::Refused { wrong, bytes } => match bytes {
                 Some(bytes) => format!("{wrong} at {}..{}", bytes.start, bytes.end),
                 None => wrong.clone(),

@@ -58,7 +58,7 @@ pub use crate::block::block_question;
 pub use crate::forms::NodeForm;
 pub use crate::frame::{Frame, Laid, Laying};
 pub use crate::holes::{Elaborate, HoleDescription, Reading, Stands};
-pub use crate::measure::{CoreSaid, Measured, measure};
+pub use crate::measure::{CoreSaid, Measured, Unadmitted, measure};
 pub use crate::paths::{Bound, Misnamed, Spot, bound};
 
 /// What the elaborator's rules share: the checker's world, the syntax of

@@ -66,7 +66,10 @@ process both runs ran alike, where it moved.
 A definition is a statement, by its file and where it begins; one seen
 by several processes (a module of the library) is counted once. Its row
 is read off its line in the engine's order, and each definition falls in
-exactly one: a line whose fields fit no row stops the script. Then each
+exactly one: a line whose fields fit no row stops the script. The core
+stands on a definition only where it places no error on it and the
+checker admits the block it froze; where it places none and the block is
+not admitted, the row says why. Then each
 order drawn is compared with the engine's: what the core says (its fault
 and its place), whether the checker admits what it froze, and the terms
 it froze. A difference is a finding: the core gives one verdict in every
@@ -122,14 +125,28 @@ ROWS = [
     "the core ends with no verdict",
     "the core panicked",
     "today stands, the core refuses",
-    "both stand, the core froze no block",
+    "today stands, the core's block is refused beside it",
+    "today stands, the core's block is refused at no member",
+    "today stands, the core froze no block",
+    "today stands, the checker refuses what the core froze",
+    "today stands, an older line: the core's block is not admitted",
     "both stand, today froze no block",
-    "both stand, the checker refuses what the core froze",
     "both stand, the terms part",
     "today refuses, the core at the same place",
     "today refuses, the core elsewhere",
+    "today refuses, the core's block is not admitted",
     "today refuses, the core stands",
 ]
+
+# What the core says of a definition with no error on it whose block is
+# not admitted (`measure_lines`), and its row where today stands.
+UNADMITTED = {
+    "unadmitted, refused beside it": "today stands, the core's block is refused beside it",
+    "unadmitted, refused at no member": "today stands, the core's block is refused at no member",
+    "unadmitted, froze no block": "today stands, the core froze no block",
+    "unadmitted by the checker": "today stands, the checker refuses what the core froze",
+    "unadmitted, an older line": "today stands, an older line: the core's block is not admitted",
+}
 
 
 def test_binary(root):
@@ -296,6 +313,15 @@ def parse(line):
         said[field] = value
     said["steps"] = int(said["steps"])
     said["held"] = None if said["held"] == "-" else int(said["held"])
+    # A commit before `Unadmitted` wrote `stands` where no error was placed
+    # on a definition, its block admitted or not. A statement that makes
+    # no member has its terms compared, so `-` in both is a member whose
+    # block the core refused or froze none of, which that line cannot
+    # tell apart.
+    if said["core"] == "stands" and said["admitted"].startswith("no "):
+        said["core"] = "unadmitted by the checker"
+    elif said["core"] == "stands" and said["admitted"] == "-" and said["terms"] == "-":
+        said["core"] = "unadmitted, an older line"
     return said
 
 
@@ -315,6 +341,8 @@ def row(said):
         return "the core ends with no verdict"
     if core.startswith("panicked "):
         return "the core panicked"
+    if core in UNADMITTED:
+        return UNADMITTED[core] if stands else "today refuses, the core's block is not admitted"
     if core != "stands":
         if stands:
             return "today stands, the core refuses"
@@ -323,14 +351,11 @@ def row(said):
             else "today refuses, the core elsewhere"
     if not stands:
         return "today refuses, the core stands"
-    # A statement that makes no member freezes no block in either, and
-    # its terms are the names it binds.
-    if admitted == "-" and terms == "-":
-        return "both stand, the core froze no block"
-    if admitted.startswith("no "):
-        return "both stand, the checker refuses what the core froze"
-    if admitted not in ("yes", "-"):
-        raise ValueError(f"admitted is written {admitted}: {said}")
+    # The core stands only where the checker admits its block; a statement
+    # that makes no member freezes no block, and its terms are the names
+    # it binds.
+    if admitted != "yes" and not (admitted == "-" and terms != "-"):
+        raise ValueError(f"the core stands where admitted is {admitted}: {said}")
     if terms == "-":
         return "both stand, today froze no block"
     if terms.startswith("differ "):
@@ -461,10 +486,14 @@ TIERS = {
     "today refuses, the core at the same place": 0,
     "both stand, today froze no block": 1,
     "both stand, the terms part": 1,
-    "both stand, the checker refuses what the core froze": 1,
-    "both stand, the core froze no block": 1,
     "today refuses, the core elsewhere": 1,
+    "today refuses, the core's block is not admitted": 1,
     "today stands, the core refuses": 2,
+    "today stands, the core's block is refused beside it": 2,
+    "today stands, the core's block is refused at no member": 2,
+    "today stands, the core froze no block": 2,
+    "today stands, the checker refuses what the core froze": 2,
+    "today stands, an older line: the core's block is not admitted": 2,
     "today refuses, the core stands": 2,
     "counted apart": 3,
     "the core ends with no verdict": 3,
