@@ -2518,48 +2518,89 @@ fn only_the_engine_names_its_crossing() {
     );
 }
 
-/// `Acting::raw` and `Hole::raw`, behind `luminus_rules`' feature `raw`,
-/// are named only by `luminus_machine`'s tests, whose raw rules act as
-/// `Engine.v` lets any task, and by `luminus_rules`, which defines them.
-/// A build of every test turns the feature on for every crate, so
-/// elsewhere a rule could act where no action may, or make a hole from a
-/// number. A name is read where a path names either, and where a `use`
-/// gives `Acting`, `Hole` or `DecidedHole` another name (`Hole as H`),
-/// which would hide it.
+/// `Acting::raw` and `Hole::raw` stand behind `luminus_rules`' feature
+/// `raw`, which a build of every test turns on for every crate, so where
+/// each may be named is read here. `Acting::raw` lets code act where no
+/// action may: only `luminus_machine`'s tests name it, whose raw rules act
+/// as `Engine.v` lets any task. `Hole::raw` makes a hole from a number,
+/// for a test that reads values with holes and runs no rule: test code
+/// may name it, a file under a crate's `tests` or an item under
+/// `#[cfg(test)]`, and no other code. `luminus_rules`, which defines
+/// both, is not read. A `use` that gives `Acting`, `Hole` or
+/// `DecidedHole` another name (`Hole as H`) would hide the name, and is
+/// read where the type's own name would be.
 #[test]
-fn only_the_machine_tests_act_raw() {
+fn only_tests_name_the_raw_verbs() {
     let mut found = Vec::new();
     for file in every_source() {
         let name = name_in_crates(&file);
-        if ["luminus_rules/", "luminus_machine/tests/"]
-            .iter()
-            .any(|allowed| name.starts_with(allowed))
-        {
+        if name.starts_with("luminus_rules/") {
             continue;
         }
+        let machine_tests = name.starts_with("luminus_machine/tests/");
+        let test_file = name.split('/').nth(1) == Some("tests");
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
-        let flat: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-        for door in ["Acting::raw", "Hole::raw"] {
-            if flat.contains(door) {
-                found.push(format!("{name} names {door}"));
+        let tests = test_items(&text);
+        let in_test =
+            |at: usize| test_file || tests.iter().any(|(open, close)| *open < at && at < *close);
+        for (door, kinds, allowed) in [
+            (
+                "Acting",
+                &["Acting"][..],
+                &(|_: usize| machine_tests) as &dyn Fn(usize) -> bool,
+            ),
+            ("Hole", &["Hole", "DecidedHole"][..], &in_test),
+        ] {
+            for (at, _) in text.match_indices(&format!("{door}::raw")) {
+                if !allowed(at) && !text[..at].ends_with(|c: char| is_word(c as u8)) {
+                    found.push(format!("{name} names {door}::raw"));
+                }
             }
-        }
-        for kind in ["Acting", "Hole", "DecidedHole"] {
-            let alias = format!("{kind}as");
-            for (at, _) in flat.match_indices(&alias) {
-                if flat[..at].ends_with("::")
-                    || flat[..at].ends_with('{')
-                    || flat[..at].ends_with(',')
-                {
-                    found.push(format!("{name} names {kind} otherwise"));
+            for kind in kinds {
+                for (at, _) in text.match_indices(kind) {
+                    let before = text[..at].trim_end();
+                    let after = text[at + kind.len()..].trim_start();
+                    let renamed =
+                        (before.ends_with("::") || before.ends_with('{') || before.ends_with(','))
+                            && after.starts_with("as")
+                            && after[2..].starts_with(|c: char| c.is_whitespace());
+                    if renamed && !text[..at].ends_with(|c: char| is_word(c as u8)) && !allowed(at)
+                    {
+                        found.push(format!("{name} names {kind} otherwise"));
+                    }
                 }
             }
         }
     }
     assert!(
         found.is_empty(),
-        "the raw verbs named outside the machine's tests: {found:#?}"
+        "a raw verb named where it may not be: {found:#?}"
     );
+}
+
+/// The ranges of the items a text keeps for its tests: each item under
+/// `#[cfg(test)]`, to the bracket that closes it.
+fn test_items(text: &str) -> Vec<(usize, usize)> {
+    let flat_attribute = |at: usize| {
+        let rest: String = text[at..]
+            .chars()
+            .take(32)
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        rest.starts_with("#[cfg(test)]")
+    };
+    let bytes = text.as_bytes();
+    let mut ranges = Vec::new();
+    for (at, _) in text.match_indices('#') {
+        if !flat_attribute(at) {
+            continue;
+        }
+        let Some(open) = text[at..].find('{').map(|open| at + open) else {
+            break;
+        };
+        ranges.push((at, closing(bytes, open)));
+    }
+    ranges
 }
 
 /// The order by structure is derived (`#[derive(ContentOrder)]`), never
