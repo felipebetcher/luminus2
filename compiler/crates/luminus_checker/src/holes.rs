@@ -702,12 +702,12 @@ mod tests {
     use luminus_machine::{Ending, Machine};
     use luminus_rules::{
         Acting, Action, Datum, Fact, Feature, Hole, Question, Refusal, Rules, Single, ask,
-        final_value, hole, lead, owned, posed, post, region, require, tell, tells, waits,
+        final_value, head, hole, owned, posed, post, region, require, tell, tells, waits,
     };
     use luminus_structures::Identity as _;
     use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Term, TermBuilder};
 
-    use super::{Lead, SolutionNode, Solved};
+    use super::{SolutionNode, Solved};
     use crate::World;
     use crate::convert::Comparison;
     use crate::evaluate::Reader;
@@ -1080,9 +1080,9 @@ mod tests {
                 let mention = written.unknown(2, cell, &[1]).expect("under its binders");
                 let type_ = written.function_type(Kind::Runs, &[binder(sort), binder(a)], mention);
                 tell(acting, cell, told_term(world, a)).await;
-                let lead: Lead = lead(cell.hole().expect("a hole")).await;
+                let imitation: Solved = head(cell).await;
                 assert_eq!(
-                    lead.told_first(world),
+                    world.solution(imitation),
                     SolutionNode::Scoped(a, closed_scope(world))
                 );
                 Ok(type_.structure())
