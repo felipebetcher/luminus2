@@ -1427,24 +1427,48 @@ same steps run; what changes:
   one conflict, which rests on another only where each of its entries
   does.
 
-**An error for each block.** Each block has the explanation of its own
+**Errors for each block.** Each block has the explanation of its own
 work (`explanation_of`): the conflicts its groups hold, and those its
-work discarded, each named by the block (`InWork`). Its roots are those
-that rest on no other; its error is the roots at the least place, then
-by the order by structure. Each block the run refuses explains with a
-root of its own, and each block it answers with none
-(`explains_every_refusal`, `explains_only_refusals`). A block stuck
-because another block was refused has its own error: what it waited on.
-An explanation ends at a fault only where every run ends at it.
+work discarded, each named by the block (`InWork`). Its errors are its
+roots, the conflicts that rest on no other. The explanation goes on past
+every conflict of a block's own work, so each part of the work that goes
+wrong on its own leaves a root, and the world says each. Each block the
+run refuses explains with a root of its own, and each block it answers
+with none (`explains_every_refusal`, `explains_only_refusals`). A block
+stuck because another block was refused has its own error: what it
+waited on. An explanation ends at a fault only where every run ends at
+it.
 
-**The unit of report is the block.** What must report its own error, so
-that one failure does not hide another, is a block of its own: a block is
-the one unit the explanation gives an error to, for the checker and the
-core alike. An attempt is part of its block's work: a rule that catches
-an attempt's refusal and goes on has handled it, as an alternative tried
-and given up is, and only a block whose verdict is the engine's refusal
-reports. A block reads another block's facts once it has left, so what
-one unit needs of another crosses as a fact it gives.
+**What reports on its own.** A block's members run in its own work, not
+each in an attempt. An attempt's conflict fails it, as running does, and
+is never explained: a rule that catches an attempt's refusal and goes on
+has handled it, as an alternative tried and given up is. So a member in
+an attempt that fails would leave no root, and members are not put in
+one.
+- *Members of different blocks* report apart: each block's errors are
+  its own, and a block reads another's facts only once it has left.
+- *Members of one block*, a cycle of members that mention one another,
+  each leave a root where each goes wrong on its own, and each reports
+  its own error.
+- *A member that reads what another member got wrong* (a class or a fact
+  another member's conflict met) waits there for ever in the
+  explanation, so a mistake of its own past that read is not found: it
+  reports nothing, and the other member's error stands for both. This is
+  the cost of the design, against running each member in an attempt,
+  which went on past the other's failure with the other's work given
+  back, at the price of an error that was the first in one order.
+
+A cycle stays one block, whatever its signatures. A block is more than a
+unit of report (`language/theory.md`, Blocks; `design.md`, The block):
+it is polymorphic in its levels as one, every mention inside it at the
+block's levels, and its levels' table is found from what every member's
+rules tell, bodies with signatures; its actions are the least set over
+the cycle, a member's questions asked again where another member is
+found to act; its termination is over the mentions of the whole cycle.
+Bodies split into blocks of their own would read the signatures only once
+these had left, so their constraints could not reach the table and the
+actions found in one could not be asked of another: the split would
+change which programs are accepted.
 
 **Where an error is placed.** A run's place is that of the innermost
 question or action it runs that the language places (`run_place`): a
@@ -1456,9 +1480,11 @@ a stuck group refused and of a read answered "not proved" are all read
 so; an error is placed where its root's least source stands, which is
 where the source is first wrong.
 
-The world says the error of each refused block:
+The world says each root of each refused block:
 `Runs::fault(conflict: Conflict<'_>) -> Refusal`, where `Conflict` holds
-what met and the places it comes from. This replaces `Runs::failed`,
+what met and the places it comes from. Of the roots that stand in one
+member, the world keeps the least by place, then by the order by
+structure: a function of the roots, not of the order they were met in. This replaces `Runs::failed`,
 `Met`, `Order::Source`, `attempt_in` and `Question::order`.
 
 **Cost.** Only a definition that fails pays: running keeps no source.

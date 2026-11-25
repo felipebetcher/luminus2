@@ -1,0 +1,5 @@
+; a cycle is one block: its members 60 and 61 run in its own work, and each goes wrong on its own, telling a fact of the block, told once, 1 and 2: refused, a root for each member
+;~ REFUSED
+(rule 10 _ (try (checks (60 61) (list) (ret 0))))
+(rule 60 _ (fact-tell 5 1 (fact-tell 5 2 (ret 0))))
+(rule 61 _ (fact-tell 6 1 (fact-tell 6 2 (ret 0))))

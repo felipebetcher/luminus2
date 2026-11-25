@@ -120,6 +120,11 @@ every other question at no place. The programs:
   `explanation/error_placed_by_its_questions`: each refused block has an
   error of its own, a block stuck on the fact of a refused block among
   them, and an error placed by the questions it is met in;
+- `explanation/cycle_members_each_wrong`,
+  `explanation/cycle_member_reads_what_another_got_wrong`: a cycle, one
+  block, whose members each go wrong on their own and each leave a root;
+  and a member that reads what another got wrong, which leaves none of
+  its own;
 - `explanation/frame_tells_what_block_holds`,
   `alike/frame_tells_what_action_tells`: a frame tells an equation its
   block holds already, before or after the block tells it, and is kept: a
