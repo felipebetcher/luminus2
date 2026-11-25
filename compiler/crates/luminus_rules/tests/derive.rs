@@ -1,11 +1,17 @@
 //! `#[derive(Datum)]`, `#[derive(Identity)]` and `#[derive(ContentOrder)]`
 //! on the shapes a language writes: a datum's parts give it back, through
 //! its word, and the order by structure reads the variant, then the
-//! fields, and a handle by what it points to.
+//! fields, a handle by what it points to, and a handle of a local store
+//! inside the store a field before it names.
 
 use std::cmp::Ordering;
 
-use luminus_rules::{Arena, ContentOrder, Contents, Datum, Erased, Identity, NoStores, contents};
+use std::any::TypeId;
+
+use luminus_rules::{
+    Arena, ContentOrder, Contents, Datum, Erased, Identity, LocalStore, NamesLocalStore, NoStores,
+    contents,
+};
 use luminus_structures::Handle;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
@@ -93,6 +99,86 @@ fn a_handle_orders_by_its_content() {
     assert_eq!(late.content_cmp(&early, &contents), Ordering::Greater);
     assert_eq!(early.content_cmp(&late, &contents), Ordering::Less);
     assert_eq!(late.content_cmp(&late, &contents), Ordering::Equal);
+}
+
+/// A block of numbers, one of many: an index is a number of its block
+/// alone.
+struct Block(Vec<u32>);
+
+impl ContentOrder for Block {
+    fn content_cmp(&self, other: &Self, _: &Contents<'_>) -> Ordering {
+        self.0.cmp(&other.0)
+    }
+}
+
+/// An index of a block, compared by the number it reads there.
+#[derive(Clone, Copy, Debug)]
+struct Index(u32);
+
+impl ContentOrder for Index {
+    fn content_cmp(&self, other: &Self, contents: &Contents<'_>) -> Ordering {
+        contents.in_local_store(TypeId::of::<Index>(), self.0.into(), other.0.into())
+    }
+}
+
+impl LocalStore for Block {
+    fn compare(&self, kind: TypeId, first: u64, second: u64, _: &Contents<'_>) -> Ordering {
+        assert_eq!(kind, TypeId::of::<Index>());
+        let read = |index: u64| self.0[usize::try_from(index).expect("an index")];
+        read(first).cmp(&read(second))
+    }
+}
+
+/// Which block an index is of.
+#[derive(Clone, Copy, Debug, Identity, ContentOrder)]
+struct Of(Handle<Block>);
+
+impl NamesLocalStore for Of {
+    fn store<'a>(&self, contents: &Contents<'a>) -> &'a dyn LocalStore {
+        let blocks = contents
+            .store(TypeId::of::<Handle<Block>>())
+            .and_then(|store| store.downcast_ref::<Arena<Block>>())
+            .expect("the world names its blocks");
+        blocks.get(self.0)
+    }
+}
+
+/// An index with the block it is of, which names the store it reads.
+#[derive(Clone, Copy, Debug, ContentOrder)]
+struct Read {
+    #[store]
+    block: Of,
+    index: Index,
+}
+
+struct Blocks {
+    blocks: Arena<Block>,
+}
+
+contents!(Blocks: blocks);
+
+/// The fields after one marked `#[store]` compare inside the store it
+/// names: an index by what it reads in its block, never by its number.
+#[test]
+fn a_local_handle_orders_inside_the_store_named_before_it() {
+    let world = Blocks {
+        blocks: Arena::new(),
+    };
+    let (first, second) = (
+        Of(world.blocks.push(Block(vec![5, 1]))),
+        Of(world.blocks.push(Block(vec![1, 5]))),
+    );
+    let contents = Contents::of(&world);
+    let read = |block, index| Read {
+        block,
+        index: Index(index),
+    };
+    let order = |one: Read, other: Read| one.content_cmp(&other, &contents);
+    assert_eq!(order(read(first, 0), read(first, 1)), Ordering::Greater);
+    assert_eq!(order(read(second, 0), read(second, 1)), Ordering::Less);
+    assert_eq!(order(read(first, 1), read(first, 1)), Ordering::Equal);
+    // Two blocks compare first, by what they hold.
+    assert_eq!(order(read(second, 1), read(first, 0)), Ordering::Less);
 }
 
 /// A unit structure is a datum of no parts.

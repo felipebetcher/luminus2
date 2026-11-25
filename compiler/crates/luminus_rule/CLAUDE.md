@@ -25,7 +25,10 @@ kept as a key. The expansion names `::luminus_structures`.
 by its position in the declaration, then the fields in the order
 written, each by its own order. A type parameter is bound by
 `ContentOrder` and a field type never is, which would send the trait
-solver in a circle. A type with a field that has no order derives
+solver in a circle. A field marked `#[store]` names the local store the
+fields after it hold handles of (a term or a site of the block a source
+names, `NamesLocalStore`): they compare inside it, and only where the
+two names were equal. A type with a field that has no order derives
 `Identity` alone. The expansion names `::luminus_structures`.
 
 `#[derive(Datum)]` (`datum.rs`) gives `luminus_rules::Datum` its

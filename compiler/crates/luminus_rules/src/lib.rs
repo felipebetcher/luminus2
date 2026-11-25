@@ -49,8 +49,8 @@ pub use listing::{
     by_question,
 };
 pub use luminus_structures::{
-    Arena, Array, Boxed, ContentOrder, Contents, Dictionary, Identity, InText, Kept, NoStores,
-    Shareable, Stores, contents,
+    Arena, Array, Boxed, ContentOrder, Contents, Dictionary, Identity, InText, Kept, LocalStore,
+    NamesLocalStore, NoStores, Shareable, Stores, contents,
 };
 pub use requests::{
     Attempt, BlockFact, Handed, Tells, ask, at_least, attempt, bound, decide, description,

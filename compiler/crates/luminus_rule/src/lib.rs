@@ -43,9 +43,10 @@ pub fn identity(item: TokenStream) -> TokenStream {
         .into()
 }
 
-/// `ContentOrder` by the variant and then each part in order
+/// `ContentOrder` by the variant and then each part in order, the parts
+/// after a field marked `#[store]` inside the store it names
 /// (`content_order.rs`).
-#[proc_macro_derive(ContentOrder)]
+#[proc_macro_derive(ContentOrder, attributes(store))]
 pub fn content_order(item: TokenStream) -> TokenStream {
     content_order::derive(item.into())
         .unwrap_or_else(syn::Error::into_compile_error)
