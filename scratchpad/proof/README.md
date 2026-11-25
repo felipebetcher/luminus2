@@ -294,13 +294,6 @@ and decisions with its tells, and waits where a verb would open a task
 or a group). The proofs that
 followed the old steps were removed, not admitted; each track re-proves
 those of its row of `TRACKS.md`:
-- tell: `sound_ret_holds` and `grows_ret_given_holds` (Ret.v). An
-  equation's acceptance now also writes the facts, posts and decisions
-  its run kept. A post adds an action's task or a choice, which
-  `alike_meeting` (equation tasks only) does not cover, so each kept
-  write needs a case of its own; `tell_fact_beside`, `decide_beside`
-  (fixpoint/lemmas/Heads.v) and `post_alike` (fixpoint/lemmas/Reads.v)
-  are those cases for a task's step.
 - classes: `equate_step`, `meets_all` and `equated_meets`
   (necessary/Classes.v), the case of `reached_met` for the tell. A tell
   whose two sides the view holds one, but not the group's own layer,

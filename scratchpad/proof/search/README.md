@@ -242,12 +242,12 @@ in common.
 
 Every named program, and every one of the 200 random ones, ends as
 expected and alike in every order, every state reaches one end and every
-state is well formed: 78,304 states, and 57,457 pairs of steps checked to
+state is well formed: 86,272 states, and 64,922 pairs of steps checked to
 meet again. Every statement of the set holds on everything it runs on.
 Each statement has a check (the gate). With `PAIRS` set,
 `alike_steps_alike` holds on every named program but TB1, where its
 barrier's case breaks 4 of 54
-(`../fixpoint/findings/alike_steps_alike-barrier-given-back.md`): 1,010,850
+(`../fixpoint/findings/alike_steps_alike-barrier-given-back.md`): 1,011,078
 pairs. Each case's
 count is a row of "What the set rests on" in `../NECESSARY.md`. `one_head_parts_one` holds with its three
 premises: the view has not failed, the class met no conflict, and its
