@@ -1294,9 +1294,9 @@ mod tests {
 
     use luminus_machine::{Ending, Machine};
     use luminus_rules::{
-        Acting, Action, Datum, Fact, Feature, Hole, PlacedNowhere, Question, Refusal, Rules,
-        Single, ask, final_value, head, hole, owned, posed, post, region, require, tell, tells,
-        waits,
+        Acting, Action, ContentOrder, Datum, Fact, Feature, Hole, PlacedNowhere, Question, Refusal,
+        Rules, Single, ask, final_value, head, hole, owned, posed, post, region, require, tell,
+        tells, waits,
     };
     use luminus_structures::Identity as _;
     use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Term, TermBuilder};
@@ -1422,6 +1422,18 @@ mod tests {
             _: &World<'_>,
             _: luminus_rules::Descriptions<'_>,
         ) -> Option<luminus_rules::Place> {
+            None
+        }
+    }
+
+    /// What a scenario's maker says of the one hole it makes: nothing
+    /// more, as no test reads where it stands.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
+    struct TestHole;
+
+    impl luminus_rules::Description<World<'_>> for TestHole {
+        type Made = Hole;
+        fn place(self, _: &World<'_>) -> Option<luminus_rules::Place> {
             None
         }
     }
@@ -1570,7 +1582,7 @@ mod tests {
         world: &'w World<'b>,
     ) -> Result<u32, Refusal> {
         let written = &world.store.written;
-        let cell: Hole = hole(acting, ()).await;
+        let cell: Hole = hole(acting, TestHole).await;
         let sort = written.sort_at(None, None);
         let told_sort = told_term(world, sort);
         let telling = question.told;
@@ -1709,6 +1721,7 @@ mod tests {
                 feature.block(scenario).answer(head_of).answer(converts)
             })
             .fact::<Said>()
+            .description::<TestHole>()
             .perform(played)
     }
 
