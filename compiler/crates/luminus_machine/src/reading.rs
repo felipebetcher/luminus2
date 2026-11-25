@@ -239,14 +239,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Reading<'w, W, R> {
             .into_iter()
             .map(|part| self.hole_value(part))
             .collect();
-        let imitation = self.with_parts(head, &values);
+        let imitation = self.with_parts(self.own_head(hole.0, head), &values);
         debug_assert!(
             {
                 let mut read = Vec::new();
-                matches!(self.shape(imitation, &mut read), Shape::Head(found) if found == head)
+                matches!(self.shape(imitation, &mut read), Shape::Head(found) if self.head_key(found) == head)
                     && read == values
             },
-            "a head rebuilt over holes is that head over them"
+            "a hole's own head rebuilt over holes is of its key, over them"
         );
         imitation
     }
@@ -441,6 +441,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Language for Reading<'w, W, R> {
 
     fn with_parts(&self, head: ValueId, parts: &[ValueId]) -> ValueId {
         self.rules.with_parts(head, parts, self.world)
+    }
+
+    fn head_key(&self, head: ValueId) -> ValueId {
+        self.rules.head_key(head, self.world)
+    }
+
+    fn own_head(&self, hole: Hole, key: ValueId) -> ValueId {
+        self.rules.own_head(hole, key, self.world)
     }
 
     fn depth(&self, value: ValueId) -> u32 {

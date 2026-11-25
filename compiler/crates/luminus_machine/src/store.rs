@@ -266,6 +266,11 @@ pub(crate) struct Store<L: Language> {
     pub(crate) tasks: Vec<EquationTask<L>>,
     /// What changed since the engine last read it.
     pub(crate) changes: Vec<Change<L>>,
+    /// Where debug assertions are on, the pairs of two keys the store met
+    /// as unequal without the language's equation, which the engine holds
+    /// to the law that the equation refuses them at once
+    /// (`checks.rs`, `check_refused_at_once`).
+    pub(crate) refused_at_once: Vec<(GroupIndex, L::Value, L::Value)>,
     pub(crate) work: Work,
     /// Whether the run explains: a conflict of the block's own work is
     /// kept, and what is told keeps where it comes from.
@@ -288,6 +293,7 @@ impl<L: Language> Clone for Store<L> {
             deciders: self.deciders.clone(),
             holders: self.holders.clone(),
             tasks: self.tasks.clone(),
+            refused_at_once: self.refused_at_once.clone(),
             changes: self.changes.clone(),
             work: self.work,
         }
@@ -324,6 +330,7 @@ impl<L: Language> Store<L> {
             holders: Map::new(),
             tasks: Vec::new(),
             changes: Vec::new(),
+            refused_at_once: Vec::new(),
             work: Work::default(),
         }
     }
@@ -410,6 +417,14 @@ impl<L: Language> Store<L> {
     pub(crate) fn fail(&mut self, group: GroupIndex) {
         let attempt = self.attempt_of(group);
         self.group_mut(attempt).failed = true;
+    }
+
+    /// The attempt around `group` as it was before a conflict failed it:
+    /// the check of a pair met as unequal (`checks.rs`) runs the
+    /// equation, on a copy of the state, where the pair was met.
+    pub(crate) fn unfail(&mut self, group: GroupIndex) {
+        let attempt = self.attempt_of(group);
+        self.group_mut(attempt).failed = false;
     }
 
     // ------------------------------------------------------------ views
@@ -1190,8 +1205,10 @@ impl<L: Language> Store<L> {
                 None => summary.least_hole.unwrap_or(next),
                 Some(canonical) => {
                     let mut parts = Vec::new();
+                    // rebuilt over the canonical member's own head, of the
+                    // class's key
                     match (summary.the_head(), language.shape(canonical, &mut parts)) {
-                        (Some((head, _)), Shape::Head(_))
+                        (Some(_), Shape::Head(head))
                             if !roots.contains(&root) && !parts.is_empty() =>
                         {
                             roots.insert(root);

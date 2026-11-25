@@ -254,7 +254,7 @@ pub(crate) struct Engine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     /// The classes made one with another in the step being taken, each by
     /// the group whose view joined them and a root it had: only through
     /// them can a cycle be new.
-    merged: Vec<(At, ValueId)>,
+    pub(crate) merged: Vec<(At, ValueId)>,
     pub(crate) steps: u64,
     /// When the state is next checked (`checks.rs`).
     pub(crate) checks: crate::checks::Schedule,
@@ -492,7 +492,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         }
     }
 
-    fn remove_run(&mut self, run: Option<Run>) {
+    pub(crate) fn remove_run(&mut self, run: Option<Run>) {
         if let Some(run) = run {
             self.reading.rules.remove(&mut self.frames, run.frame);
         }
@@ -614,6 +614,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     }
                 };
                 self.wake(key);
+            }
+            let refused =
+                std::mem::take(&mut self.state.blocks[block as usize].store.refused_at_once);
+            for (group, one, other) in refused {
+                self.check_refused_at_once(At { block, group }, one, other);
             }
             let posted = std::mem::take(&mut self.state.blocks[block as usize].store.tasks);
             for equation in posted {

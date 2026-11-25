@@ -49,6 +49,12 @@ pub(crate) trait Language {
     fn hole_value(&self, hole: Self::Hole) -> Self::Value;
     /// `head` over `parts`.
     fn with_parts(&self, head: Self::Head, parts: &[Self::Value]) -> Self::Value;
+    /// What two values of `head` share (`head_key`): two of one key are
+    /// taken apart and compared by the language's equation; of two keys,
+    /// never one.
+    fn head_key(&self, head: Self::Head) -> Self::Head;
+    /// The head of `hole`'s imitation at the key `key` (`own_head`).
+    fn own_head(&self, hole: Self::Hole, key: Self::Head) -> Self::Head;
     /// How deep `value` goes: each of its parts lies below it.
     fn depth(&self, value: Self::Value) -> u32;
     /// Two values by the order by structure.

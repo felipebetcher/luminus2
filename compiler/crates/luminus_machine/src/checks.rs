@@ -36,13 +36,19 @@
 use luminus_rules::Runs;
 use luminus_rules::engine::Rules;
 
-use crate::engine::{Engine, Suspects};
+use luminus_rules::engine::ValueId;
+
+use crate::engine::{At, Engine, Suspects};
 
 /// The entries a check may read for each step taken, on average over a
 /// run. A check reads an entry in about 500 instructions, and the rest of
 /// a step takes about 100,000 on `tests/elaboration/`, so the checks cost
 /// a few hundredths of a run.
 const ENTRIES_PER_STEP: u64 = 8;
+
+/// The steps the check of a pair met as unequal gives the language's
+/// equation: one that runs longer says nothing.
+const EQUATION_STEPS: u32 = 10_000;
 
 /// When the next check is due.
 #[derive(Clone, Copy, Default, Debug)]
@@ -60,6 +66,63 @@ fn every_step() -> bool {
 }
 
 impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+    /// Where debug assertions are on: two values of two keys, which the
+    /// store met in `at` as unequal without the language's equation, are
+    /// two the equation refuses (`value_laws`, the law of `unmatched`).
+    /// The equation runs on a copy of the state, its task alone, until it
+    /// ends or waits; where it accepts the pair, the language gave one
+    /// value two keys, a datum its equation reads beside the parts held in
+    /// a head, and the check panics there, at the pair, not at the refusal
+    /// it would make far from it. A run that waits says nothing. The state
+    /// is left as it was. Cost: one copy of the state and one run of the
+    /// equation for each pair, met only where a conflict is.
+    pub(crate) fn check_refused_at_once(&mut self, at: At, one: ValueId, other: ValueId) {
+        if !cfg!(debug_assertions) || self.explaining {
+            return;
+        }
+        let kept = (self.steps, self.checks, self.counts, self.drawn);
+        let merged = std::mem::take(&mut self.merged);
+        let copy = self.copy_state();
+        let own = std::mem::replace(&mut self.state, copy);
+        self.state.blocks[at.block as usize].store.unfail(at.group);
+        let before = self.task_ids();
+        self.equation_task(at, one, other, None);
+        let id = self
+            .task_ids()
+            .into_iter()
+            .find(|id| !before.contains(id))
+            .expect("the equation's task");
+        let mut accepted = false;
+        for _ in 0..EQUATION_STEPS {
+            if self.failed_at(at) {
+                break;
+            }
+            if self
+                .state
+                .tasks
+                .get(id as usize)
+                .is_none_or(Option::is_none)
+            {
+                accepted = true;
+                break;
+            }
+            let Some(plan) = self.plan(id) else { break };
+            self.apply(id, plan);
+            for held in &mut self.state.blocks {
+                held.store.refused_at_once.clear();
+            }
+            self.after_tells();
+        }
+        let done = std::mem::replace(&mut self.state, own);
+        self.drop_state(done);
+        self.merged = merged;
+        (self.steps, self.checks, self.counts, self.drawn) = kept;
+        assert!(
+            !accepted,
+            "the language gives two values its equation takes as one two keys: a head holds what the equation reads beside its parts"
+        );
+    }
+
     /// Whether a check is due: debug assertions are on, and the steps
     /// since the last check paid for it, or every step is checked.
     pub(crate) fn check_due(&self) -> bool {
