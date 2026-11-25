@@ -2846,11 +2846,19 @@ mod tests {
     }
 
     #[test]
-    fn two_answers_join_only_where_they_are_one() {
+    fn two_answers_join_only_where_they_are_one_or_one_is_assumed() {
         let language = language();
         let (one, other) = (word_of(4_u32), word_of(5_u32));
         assert_eq!(language.answer_join(posed_of(Size(0)), one, one), Some(one));
         assert_eq!(language.answer_join(posed_of(Size(0)), one, other), None);
+        assert_eq!(
+            language.answer_join(posed_of(Size(4)), one, other),
+            Some(one)
+        );
+        assert_eq!(
+            language.answer_join(posed_of(Size(4)), other, one),
+            Some(one)
+        );
     }
 
     #[test]

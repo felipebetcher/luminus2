@@ -202,9 +202,10 @@ pub trait Question: Datum {
     /// Two answers given to it, in no order: where it runs in rounds,
     /// the answer joined with what it assumed.
     fn join(self, one: Self::Answer, other: Self::Answer) -> Option<Self::Answer> {
-        /* the two must be one value */
+        /* the two are one value, or one is the assumption, which it gives */
     }
-    /// What it assumes of itself where answering it asks it again.
+    /// What it assumes of itself: it then runs in rounds, and an ask of
+    /// it while answering it reads the assumption.
     fn assumption(self) -> Option<Self::Answer> { None }
     const BLOCK: bool = false;
     const REQUIRED: bool = false;

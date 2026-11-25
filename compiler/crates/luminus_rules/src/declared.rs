@@ -42,11 +42,21 @@ pub trait Question: Datum {
     }
     /// Two answers given to it, in no order: where it runs in rounds, the
     /// answer joined with what it assumed. By default the two must be one
-    /// datum. The net joins every pair both ways.
+    /// datum, or one of them its assumption, which joined with any answer
+    /// is the assumption: a round then settles at once at what its body
+    /// found. A join that moves a round's answer up from what it assumed
+    /// is written by the question. The net joins every pair both ways.
     fn join(self, one: Self::Answer, other: Self::Answer) -> Option<Self::Answer> {
-        one.identical(&other).then_some(one)
+        if one.identical(&other) {
+            return Some(one);
+        }
+        let assumed = self.assumption()?;
+        (one.identical(&assumed) || other.identical(&assumed)).then_some(assumed)
     }
-    /// What it assumes of itself where answering it asks it again.
+    /// What it assumes of itself. A question that assumes something runs
+    /// its rule in a round from its first ask, and an ask of it while
+    /// answering it reads the assumption; the round's answer is its
+    /// body's, joined with the assumption (`join`).
     fn assumption(self) -> Option<Self::Answer> {
         None
     }

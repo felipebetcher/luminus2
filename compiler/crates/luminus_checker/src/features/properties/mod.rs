@@ -467,17 +467,8 @@ impl Question for Reaches {
     type Answer = Reached;
     type Owner = Properties;
     /// A `type` met again inside its own fields reaches nothing more than
-    /// the walk around it: a round assumes `NOTHING`, which joined with
-    /// any answer is `NOTHING`, so the round settles at once at what it
-    /// found, whichever of the two the engine names first. Two other
-    /// answers that differ refuse.
-    fn join(self, one: Reached, other: Reached) -> Option<Reached> {
-        match (one, other) {
-            _ if one == other => Some(one),
-            (Reached::NOTHING, _) | (_, Reached::NOTHING) => Some(Reached::NOTHING),
-            _ => None,
-        }
-    }
+    /// the walk around it: a round assumes `NOTHING`, and settles at once
+    /// at what it found (`Question::join`).
     fn assumption(self) -> Option<Reached> {
         self.1.then_some(Reached::NOTHING)
     }

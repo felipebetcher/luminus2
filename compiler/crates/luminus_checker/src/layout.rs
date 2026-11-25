@@ -159,7 +159,8 @@ impl Question for Laying {
     type Answer = LaidOut;
     type Owner = Layouts;
     /// A type met again inside its own layout holds itself by value: it
-    /// has no size.
+    /// has no size. A round settles at once at what it found
+    /// (`Question::join`).
     fn assumption(self) -> Option<LaidOut> {
         Some(LaidOut::STUCK)
     }
