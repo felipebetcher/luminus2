@@ -357,7 +357,7 @@ fn written_out<'w, 'b>(
     let mut left_out = Array::new();
     for place in indices(0..values.len()) {
         let value = reader.weak_head(values[place]).await.map_err(fault)?;
-        let kept = reader.store().variable_level(value.value()) == Some(place as u32)
+        let kept = reader.store().variable_level(value) == Some(place as u32)
             || reader.is_proposition(types[place]).await.map_err(fault)?;
         left_out = left_out.with(!kept, world);
     }

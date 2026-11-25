@@ -18,7 +18,7 @@
 use std::sync::Arc;
 
 use luminus_checker::{
-    Comparison, Elimination, Node, Reader, Scope, Value, Wrong, atoms_read, value_at,
+    Comparison, Elimination, Node, Reader, Scope, Value, WeakHead, Wrong, atoms_read, value_at,
 };
 use luminus_elaborator::{InstanceAt, Role};
 use luminus_rules::{Array, Hole, Refusal, indices, region, waits};
@@ -259,30 +259,29 @@ fn related<'w, 'b>(
     type_: Value,
 ) -> Result<Option<(Role, Value, Value, Value)>, Wrong> {
     let head = reader.weak_head(type_).await?;
-    if let Some([of, left, right]) = equal_of(reader, head.value()) {
+    if let Some([of, left, right]) = equal_of(reader, head) {
         return Ok(Some((Role::ViewEqual, of, left, right)));
     }
-    let Some(refuted) = refuted(reader, head.value()).await? else {
+    let Some(refuted) = refuted(reader, head).await? else {
         return Ok(None);
     };
     let refuted = reader.weak_head(refuted).await?;
-    if let Some([of, left, right]) = equal_of(reader, refuted.value()) {
+    if let Some([of, left, right]) = equal_of(reader, refuted) {
         return Ok(Some((Role::ViewDiffer, of, left, right)));
     }
     let Some(twice) = refuted_value(reader, refuted.value()).await? else {
         return Ok(None);
     };
     let twice = reader.weak_head(twice).await?;
-    Ok(equal_of(reader, twice.value())
-        .map(|[of, left, right]| (Role::ViewNotDiffer, of, left, right)))
+    Ok(equal_of(reader, twice).map(|[of, left, right]| (Role::ViewNotDiffer, of, left, right)))
 }
 
 /// What a function type of one binder to `Empty` refutes: the type of its
 /// binder. None for any other value.
 #[waits]
-fn refuted<'w, 'b>(reader: Reader<'w, 'b>, head: Value) -> Result<Option<Value>, Wrong> {
+fn refuted<'w, 'b>(reader: Reader<'w, 'b>, head: WeakHead) -> Result<Option<Value>, Wrong> {
     let store = reader.store();
-    let Node::FunctionType { closure, .. } = store.node_as_it_stands(head) else {
+    let Node::FunctionType { closure, .. } = store.node(head) else {
         return Ok(None);
     };
     if reader.binders(closure) != 1 {
@@ -308,14 +307,14 @@ fn refuted<'w, 'b>(reader: Reader<'w, 'b>, head: Value) -> Result<Option<Value>,
 #[waits]
 fn refuted_value<'w, 'b>(reader: Reader<'w, 'b>, value: Value) -> Result<Option<Value>, Wrong> {
     let head = reader.weak_head(value).await?;
-    refuted(reader, head.value()).await
+    refuted(reader, head).await
 }
 
 /// An `Equal` at its weak head, at its three arguments.
-fn equal_of(reader: Reader<'_, '_>, head: Value) -> Option<[Value; 3]> {
+fn equal_of(reader: Reader<'_, '_>, head: WeakHead) -> Option<[Value; 3]> {
     let Node::Rigid {
         global, arguments, ..
-    } = reader.store().node_as_it_stands(head)
+    } = reader.store().node(head)
     else {
         return None;
     };
