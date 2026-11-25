@@ -28,8 +28,9 @@
 //! takes any step enabled, a task's or a group's, each as likely.
 //!
 //! **The end of a step.** What the step changed is kept for the faults
-//! the next step reads first (`Suspects`, `faults.rs`), and a view that
-//! merged a class on a cycle meets it (`step_ends`).
+//! the next step reads first (`Suspects`, `faults.rs`), a view that
+//! merged a class on a cycle meets it (`step_ends`), and the state is
+//! checked where a check is due (`checks.rs`).
 //!
 //! Time: a task's step, the cost of its verb; a wake, one lookup of each
 //! target changed. A decision is found by a census of each block
@@ -189,6 +190,8 @@ pub(crate) struct Engine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     /// them can a cycle be new.
     merged: Vec<(At, ValueId)>,
     pub(crate) steps: u64,
+    /// When the state is next checked (`checks.rs`).
+    pub(crate) checks: crate::checks::Schedule,
     /// The order drawn, where one is: the state of its generator.
     pub(crate) drawn: Option<u64>,
     /// Whether the run explains (`Engine.v`, `mode`): it takes one
@@ -220,6 +223,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             counts: Counts::default(),
             merged: Vec::new(),
             steps: 0,
+            checks: crate::checks::Schedule::default(),
             drawn: None,
             explaining: false,
             asked: blocks.to_vec(),
@@ -890,13 +894,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         }
         self.after_tells();
         self.step_ends();
-        if cfg!(debug_assertions) {
-            for block in &self.state.blocks {
-                if let Err(broken) = block.store.well_formed() {
-                    panic!("a store the step left broken: {broken}");
-                }
-            }
-        }
+        self.check_when_due();
     }
 
     /// The run ended at `fault`: nothing steps any more (`with_fault`).

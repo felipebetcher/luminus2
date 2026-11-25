@@ -144,7 +144,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// Every order from the state, at most `cap` states, with what the
     /// model counts. The state is left as it was.
     pub(crate) fn every_order(&mut self, cap: u64) -> Reached {
-        let (steps, counts, drawn) = (self.steps, self.counts, self.drawn);
+        let (steps, checks, counts, drawn) = (self.steps, self.checks, self.counts, self.drawn);
         let start = self.copy_state();
         let own = std::mem::replace(&mut self.state, start);
         let mut waiting: Vec<State<crate::engine::Words<'w, W, R>>> = Vec::new();
@@ -179,7 +179,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         }
         let done = std::mem::replace(&mut self.state, own);
         self.drop_state(done);
-        (self.steps, self.counts, self.drawn) = (steps, counts, drawn);
+        (self.steps, self.checks, self.counts, self.drawn) = (steps, checks, counts, drawn);
         reached.states = seen.len() as u64;
         reached.meetings = meetings.len() as u64;
         reached.equations = equations.len() as u64;

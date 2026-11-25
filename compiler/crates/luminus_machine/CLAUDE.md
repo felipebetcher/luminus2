@@ -26,9 +26,10 @@ between it and the rules.
   `groups.rs`, keeping and ending groups, trials and their copies,
   rounds, blocks leaving and a barrier's decision; `stability.rs`, a
   census of a block that reads every group's stability, own step and
-  decision at once; `faults.rs`, the faults a step made; `explanation.rs`,
-  the sources kept while explaining, the conflicts a block's own work
-  keeps, and each refused block's roots. Each says its cost at its top.
+  decision at once; `faults.rs`, the faults a step made; `checks.rs`,
+  the checks of a state where debug assertions are on, and when they
+  run; `explanation.rs`, the sources kept while explaining, the
+  conflicts a block's own work keeps, and each refused block's roots. Each says its cost at its top.
 - It is checked against the extraction of `Engine.v`, program by
   program (`RUST.md`, the reference), and its store against the model's
   states (`src/model_states.rs`, `tests/reference/store.cases`).

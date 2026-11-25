@@ -12,8 +12,8 @@
 //! something (`Suspects`). A frozen value moves only where its block's
 //! store changed: the freezes of those blocks are read.
 //!
-//! The debug net reads every freeze, and checks that the suspects found
-//! the same fault.
+//! The checks of the state read every freeze, and check that the suspects
+//! found the same fault (`checks.rs`).
 //!
 //! Time: for each block whose store a step changed, its freezes, a
 //! settled value or a fact's view each.
@@ -29,27 +29,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// The fault of the rules the state holds, of several the least by
     /// structure (`fault_now`).
     pub(crate) fn fault_now(&self) -> Option<Fault> {
-        let found = self.faults_in(&self.state.suspects);
-        debug_assert_eq!(
-            found,
-            self.faults_in(&self.everything()),
-            "a fault a step made where it marked nothing (`Suspects`)"
-        );
-        found
+        self.faults_in(&self.state.suspects)
     }
 
     /// The fault of the rules among `suspects`, of several the least.
-    fn faults_in(&self, suspects: &Suspects) -> Option<Fault> {
+    pub(crate) fn faults_in(&self, suspects: &Suspects) -> Option<Fault> {
         self.fed_back(suspects)
-    }
-
-    /// Everything a fault may read, for the debug net: every block.
-    fn everything(&self) -> Suspects {
-        let mut all = Suspects::default();
-        for at in self.groups() {
-            all.block(at.block);
-        }
-        all
     }
 
     /// A value a group froze that moved, the least by the group's name

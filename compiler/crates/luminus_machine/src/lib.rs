@@ -10,6 +10,7 @@
 
 #![feature(coroutine_trait)]
 
+mod checks;
 mod classes;
 mod engine;
 mod explanation;
@@ -147,16 +148,21 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         Ending::Done
     }
 
+    /// Steps taken until none is left or the limit; the state it ends in
+    /// checked (`checks.rs`).
     fn steps_until(&mut self, limit: u64) -> Ending {
+        let mut ending = Ending::Stopped;
         while self.engine.steps < limit {
             if !self.engine.step() {
-                return match self.engine.state.faulted {
+                ending = match self.engine.state.faulted {
                     Some(_) => Ending::Faulted,
                     None => Ending::Done,
                 };
+                break;
             }
         }
-        Ending::Stopped
+        self.engine.check();
+        ending
     }
 
     /// The steps taken in an order drawn from `seed`: every order ends

@@ -1,0 +1,114 @@
+//! The checks of the engine's state, where debug assertions are on, as in
+//! the one profile the tests build: each block's store keeps what a store
+//! keeps (`Store::well_formed`), and the fault the state holds, read from
+//! every block, is the one read from the blocks the last step marked
+//! (`Suspects`, `faults.rs`).
+//!
+//! **When they run.** A check reads the whole state, so one after every
+//! step would cost the square of a block's size. A check runs at the end
+//! of a step once the steps since the last check have paid for it: a
+//! check that read `n` entries is next due `n / ENTRIES_PER_STEP` steps
+//! later, and at the next step where that is none. The state a run ends
+//! in is always checked (`Machine::run`).
+//!
+//! - **What is caught.** A break that lasts is found, at the latest at the
+//!   end of the run. A state of fewer than `ENTRIES_PER_STEP` entries is
+//!   checked after every step; a state of `n` entries, once in about
+//!   `n / ENTRIES_PER_STEP` steps. A break that a later step mends before
+//!   the next check goes unseen.
+//! - **Where it was made.** A failed check names the steps since the last
+//!   check that passed: one of them made the break. With
+//!   `LUMINUS_CHECK_EVERY_STEP` set, every step is checked, so the step
+//!   that fails is the one that made it. A check changes nothing a run
+//!   does, so with the switch the run takes the same steps, and the break
+//!   is found at the step that made it.
+//!
+//! Time: a check, O(n log n) in the entries of the stores' views and the
+//! values frozen. Over a run, at most `ENTRIES_PER_STEP` entries read per
+//! step taken, and one check of the largest state more.
+
+use luminus_rules::Runs;
+use luminus_rules::engine::Rules;
+
+use crate::engine::{Engine, Suspects};
+
+/// The entries a check may read for each step taken, on average over a
+/// run. A check reads an entry in about 500 instructions, and the rest of
+/// a step takes about 100,000 on `tests/elaboration/`, so the checks cost
+/// a few hundredths of a run.
+const ENTRIES_PER_STEP: u64 = 8;
+
+/// When the next check is due.
+#[derive(Clone, Copy, Default, Debug)]
+pub(crate) struct Schedule {
+    /// The steps taken when the last check passed.
+    passed: u64,
+    /// The steps taken by the step the next check follows.
+    due: u64,
+}
+
+/// Whether every step is checked: `LUMINUS_CHECK_EVERY_STEP` is set.
+fn every_step() -> bool {
+    static EVERY_STEP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *EVERY_STEP.get_or_init(|| std::env::var_os("LUMINUS_CHECK_EVERY_STEP").is_some())
+}
+
+impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+    /// The state checked at the end of a step, where a check is due.
+    pub(crate) fn check_when_due(&mut self) {
+        if cfg!(debug_assertions) && (self.steps >= self.checks.due || every_step()) {
+            self.check();
+        }
+    }
+
+    /// The state checked, where debug assertions are on. Panics naming the
+    /// steps that may have broken it.
+    pub(crate) fn check(&mut self) {
+        if !cfg!(debug_assertions) {
+            return;
+        }
+        let mut read = 0;
+        for block in &self.state.blocks {
+            match block.store.well_formed() {
+                Ok(entries) => read += entries,
+                Err(broken) => panic!("a store left broken by {}: {broken}", self.made_by()),
+            }
+        }
+        if self.state.faulted.is_none() {
+            let mut everything = Suspects::default();
+            for (block, held) in (0u32..).zip(&self.state.blocks) {
+                everything.block(block);
+                read += held
+                    .work
+                    .iter()
+                    .flatten()
+                    .map(|work| work.frozen.len() as u64)
+                    .sum::<u64>();
+            }
+            assert_eq!(
+                self.faults_in(&self.state.suspects),
+                self.faults_in(&everything),
+                "a fault made where no step marked (`Suspects`), by {}",
+                self.made_by()
+            );
+        }
+        self.checks = Schedule {
+            passed: self.steps,
+            due: self.steps + (read / ENTRIES_PER_STEP).max(1),
+        };
+    }
+
+    /// The steps since the last check passed, as a check that fails names
+    /// them.
+    fn made_by(&self) -> String {
+        let first = self.checks.passed + 1;
+        if first >= self.steps {
+            format!("step {}", self.steps)
+        } else {
+            format!(
+                "one of steps {first} to {} (`LUMINUS_CHECK_EVERY_STEP` names which)",
+                self.steps
+            )
+        }
+    }
+}

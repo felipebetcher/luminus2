@@ -1537,6 +1537,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         &["TRIED"],
         "of the pauses taken up on a thread, the one in this many a test build takes up twice          more to compare: what is checked, never what a run gives",
     ),
+    (
+        "luminus_machine/src/checks.rs",
+        &["ENTRIES_PER_STEP"],
+        "the entries the checks of a test build read for each step, which sets when the \
+         next check runs: what is checked, never what a run gives",
+    ),
 ];
 
 #[test]
