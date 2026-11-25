@@ -26,7 +26,7 @@ impl<'run> Reading<'run> {
     fn nests(self) -> u32 {
         let kept = Kept::new();
         let outer = self;
-        let _ = drive(&kept, (), luminus_rules::Fuel::calls(u64::MAX), |root| {
+        let _ = drive((), luminus_rules::Fuel::calls(u64::MAX), |root| {
             let _ = outer.region.freeze(&[1]);
             root.begin(
                 Reading {

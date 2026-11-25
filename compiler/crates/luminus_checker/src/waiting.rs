@@ -417,11 +417,9 @@ pub fn for_words<'w, T, Begin>(begin: Begin) -> Option<T>
 where
     Begin: for<'run> FnOnce(Root<'run, 'w>) -> Begun<Result<T, Wrong>> + HoldsNoRegion + 'w,
 {
-    let kept = Kept::new();
     let carried = Computing::starting();
     let floor = carried.reads;
     let gave = match drive(
-        &kept,
         carried,
         luminus_rules::Fuel {
             left: <World<'_> as luminus_rules::Runs>::FUEL,

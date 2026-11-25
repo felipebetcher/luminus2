@@ -38,7 +38,7 @@ fn main() {
         lists: Arena::new(),
     };
     let world = &world;
-    let _ = drive(&kept, (), luminus_rules::Fuel::calls(u64::MAX), |root| {
+    let _ = drive((), luminus_rules::Fuel::calls(u64::MAX), |root| {
         let region = root.region();
         root.begin(Reading { region }.stores(world))
     });

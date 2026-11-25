@@ -126,10 +126,11 @@ crate, `engine`, and a language never names it.
 
 - The runs (`runs.rs`): where a computation waits in place. A
   `#[waits]` function gives a `Call`, which runs where it is awaited, on
-  the frame stack of its thread; a request of the engine awaited in a run
-  pauses it, and `drive` gives its verb with the run saved as bytes in a
-  `Kept` (`Paused`), which `take_up` resumes with the reply, as often as
-  it is copied. `drive` hands its `begin` the run's `Root` for every
+  the frame stack of its run; a request of the engine awaited in a run
+  pauses it, and `drive` gives its verb with the run's frame stack and
+  region moved out whole, nothing copied (`Paused`), which `take_up`
+  resumes with the reply, as often as it is copied: a copy copies the
+  frames' bytes and shares what the run froze before it. `drive` hands its `begin` the run's `Root` for every
   lifetime `'run`, so a run's lifetime is fresh and no caller chooses
   it; the root gives the run's `Region` and begins its call. A call's
   type names no run, so a call made before its run is begun in one
@@ -146,8 +147,8 @@ crate, `engine`, and a language never names it.
   `luminus_structures::Trie` with its nodes in the region;
   `Chain`). A call whose result holds no borrow gives back what it froze
   where it ends (`runs/gives_back.rs`), decided by the types; the
-  region of a run is dropped where it ends, and moves into the `Kept`
-  where it pauses. A loop whose body waits
+  region of a run is dropped where it ends, and goes with the run where
+  it pauses. A loop whose body waits
   goes over `loop_over`, a `Copy` iterator (`indices.rs`). A run carries
   one `Copy` value of its driver's, its state (`Region::state`), saved with
   it where it waits, and its fuel, one for each waiting call it begins:

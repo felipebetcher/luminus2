@@ -26,9 +26,8 @@
 //!   the parts of runs, from where each is opened or taken up to where it
 //!   ends or pauses, those that froze something, the bytes they froze,
 //!   and the most one froze (`luminus_rules::RegionMeasure`);
-//!   `kept_region_bytes`, `kept_region_used`: the chunks paused runs moved
-//!   into the world's `Kept`, and what was frozen in them;
-//!   `most_region_held`: the most bytes of chunks held at once;
+//!   `most_region_held`: the most bytes of chunks held at once, by runs
+//!   in work, paused or copied;
 //!   `most_part_held`, `part_held`: the most bytes one part held at once,
 //!   given back as its calls ended, and how many parts held each most,
 //!   as `bytes:parts` by buckets of a quarter of a power of two, each
@@ -81,7 +80,7 @@ pub(crate) fn measure(
          microseconds={}\tinstructions={instructions}\tcycles={cycles}\tcrossings_so_far={}\t\
          trials={}\ttrial_instructions={}\t\
          parts={}\tparts_with_region={}\tregion_bytes={}\tmost_region_bytes={}\t\
-         kept_region_bytes={}\tkept_region_used={}\tmost_region_held={}\t\
+         most_region_held={}\t\
          most_part_held={}\tpart_held={}\t\
          most_fuel_spent={most_fuel_spent}\n",
         runs.begun,
@@ -95,8 +94,6 @@ pub(crate) fn measure(
         regions.parts_with_region,
         regions.bytes,
         regions.most_bytes,
-        regions.kept_bytes,
-        regions.kept_used,
         regions.most_held,
         regions.most_part_held,
         regions

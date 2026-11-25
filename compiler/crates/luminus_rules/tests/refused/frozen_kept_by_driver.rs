@@ -27,7 +27,7 @@ impl<'run> Reading<'run> {
 fn main() {
     let kept = Kept::new();
     let mut kept_past: Option<&[u32]> = None;
-    let _ = drive(&kept, (), luminus_rules::Fuel::calls(u64::MAX), |root| {
+    let _ = drive((), luminus_rules::Fuel::calls(u64::MAX), |root| {
         let region = root.region();
         kept_past = Some(region.freeze(&[1, 2]));
         root.begin(Reading { region }.asks())

@@ -20,14 +20,14 @@
 //! A run waits on a request of the engine (`requests.rs`): awaited in a
 //! run, a request that hands the engine a verb pushes a frame that holds
 //! it, and every frame under it yields, up to the driver. The driver
-//! gives the verb to whoever drives the run (`drive`), and the
-//! run is saved as the bytes of its frames (`Paused`). Taken up with the
-//! reply (`take_up`), the bytes are written back on the stacks
-//! and the frame on top reads the reply. A paused run owns the bytes of
-//! its frames, so copying it costs their size, and each copy is taken up
-//! on its own: that is what a trial needs.
+//! gives the verb to whoever drives the run (`drive`), and the run's
+//! frame stack and region are moved out into the run paused (`Paused`),
+//! nothing copied. Taken up with the reply (`take_up`), they are moved
+//! back, and the frame on top reads the reply. A copy of a paused run
+//! copies the bytes of its frames and shares what the run froze, and each
+//! copy is taken up on its own: that is what a trial needs.
 //!
-//! The frame stack is a growable array of bytes. A frame is the bytes of
+//! A run's frame stack is a growable array of bytes, its own. A frame is the bytes of
 //! a coroutine, then a header: how to resume it, its size, where the
 //! run's region stood when its call began, and its serial number. Its
 //! room is reserved where its call begins, and its bytes and header are
@@ -42,16 +42,18 @@
 //! the run's region (`runs/region.rs`, `runs/frozen.rs`). Where a call
 //! whose result holds no borrow ends, in place or as a frame, the region
 //! is given back to where it stood when the call began: what it froze is
-//! reachable through its result alone (`runs/gives_back.rs`). A run
-//! taken up freezes into a region of its own, so each frame it holds
-//! gives back to the start of that region (`give_back_to_start`).
+//! reachable through its result alone (`runs/gives_back.rs`). A paused
+//! run keeps its region, so a call gives back across a pause. A copy
+//! shares what the run froze before it, and then each frame of either,
+//! taken up, gives back to the start of a region of its own
+//! (`give_back_to_start`).
 //!
 //! Each thread has its stacks and its state (`THREAD`), and a run is
 //! driven on those of the thread that drives it. The driver reads their
 //! address once, and every call of the run is handed it in its `Run`, so
 //! no operation of a call looks the thread-local up. A frame holds no
-//! address of another frame, and offsets count from the floor of the
-//! run, so a paused run is taken up at any height of the stacks. rustc
+//! address of another frame, and offsets count from the start of its
+//! run's frame stack, so a paused run is taken up above any run in work. rustc
 //! keeps a borrowed local of a coroutine at every yield, so a frame holds
 //! a `Run`, with the address of the stacks it began on: a run is taken
 //! up on the thread that paused it, whose stacks have that one address
@@ -77,8 +79,9 @@
 //!   was written for: the header and the bytes are written together, by
 //!   the function monomorphized for that type (`seal`, `resume_frame`).
 //! - No reference into the stacks is held across a resume, which may
-//!   push frames and grow them; frames are found by offsets, read again
-//!   after each resume.
+//!   push frames and grow them, or set the frame stack aside for a run
+//!   nested in it; frames are found by offsets, read again after each
+//!   resume.
 //! - A result is read as its type only where the slot holds the result
 //!   of the frame the reader's `Waiting` names, by serial; serials are
 //!   never reused on a thread's stacks, and a run taken up moves the
@@ -98,22 +101,25 @@
 //!
 //! Time: per call, a reserve of its frame, its run in place, and a write
 //! of it where it yields. Per resume by the driver, a read and a write of the frame.
-//! Pausing and taking up copy the bytes of the run's frames, and taking
-//! up walks their headers. Space: the frames of the calls in progress,
-//! and what they froze, until the call that gives it back ends; a paused
-//! run, its bytes and the chunks of its region.
+//! Pausing and taking up move the run's frame stack and its region, O(1);
+//! a copy copies the bytes of its frames, and taking it up walks their
+//! headers once. Space: the frames of the calls in progress, and what
+//! they froze, until the call that gives it back ends, the run paused or
+//! not; and what a run froze before a copy was made of it, until the last
+//! copy ends.
 
 #![allow(unsafe_code)]
 
 use std::any::TypeId;
-use std::cell::UnsafeCell;
+use std::cell::{Cell, UnsafeCell};
 use std::marker::PhantomData;
 use std::mem::{MaybeUninit, align_of, size_of};
 use std::ops::{Coroutine, CoroutineState};
 use std::pin::Pin;
 use std::ptr::NonNull;
+use std::rc::Rc;
 
-use luminus_structures::{Kept, Shareable};
+use luminus_structures::Shareable;
 
 use crate::verbs::{Reply, Verb};
 
@@ -127,7 +133,7 @@ pub use region::{
     Chain, HELD_BUCKETS, HoldsNoRegion, InRun, Region, RegionMeasure, Spent, held_bucket,
     held_of_bucket, region_measure,
 };
-use region::{RegionMark, Regions};
+use region::{PausedRegion, RegionMark, Regions, SharedRegion};
 
 /// How many frames may run in place, nested on the native stack, before
 /// a call waits for the driver: where frames run, never what they give.
@@ -269,6 +275,8 @@ pub(crate) struct Thread {
     stacks: UnsafeCell<RunStacks>,
     state: UnsafeCell<State>,
     regions: UnsafeCell<Regions>,
+    /// The bytes the regions of its runs hold, for the measure.
+    held: region::HeldBytes,
 }
 
 std::thread_local! {
@@ -283,6 +291,7 @@ std::thread_local! {
                 bytes: MaybeUninit::uninit(),
             }),
             regions: UnsafeCell::new(Regions::new()),
+            held: region::HeldBytes::new(),
         }
     };
 }
@@ -785,15 +794,19 @@ struct Header {
     region: RegionMark,
 }
 
-/// The stacks the runs of a thread work on: the frame stack, and what a
-/// frame hands the driver and the driver hands back. A run owns their top
-/// from when it is driven to when it ends or waits, and leaves them as it
-/// found them: so nothing on them outlives a step of a rule, and no
+/// The stacks the runs of a thread work on: the frame stack of the run in
+/// work, and what a frame hands the driver and the driver hands back. A
+/// run's frame stack is its own: it is moved in where the run is driven or
+/// taken up, and out where it waits, so a pause copies no frame; the
+/// stack of the run under it is put back where it ends or waits
+/// (`Opened`). So nothing on them outlives a step of a rule, and no
 /// answer depends on what ran on the thread before.
 pub(crate) struct RunStacks {
+    /// The frames of the run in work, its root first.
     frames: Vec<MaybeUninit<u8>>,
-    /// Where the run in work starts on the frame stack.
-    floor: usize,
+    /// Frame stacks of runs that ended, emptied, for the runs that begin:
+    /// where frames are kept, never what they hold.
+    spare: Vec<Vec<MaybeUninit<u8>>>,
     /// Frames running in place, nested on the native stack.
     nested: u32,
     /// The lowest address a frame may begin at in place: below it, the
@@ -850,9 +863,9 @@ impl Fuel {
 /// or the verb it waits on and the run, saved with its state; or that it
 /// began a waiting call past its fuel, and was ended there.
 #[must_use]
-pub enum Driven<'kept, T, S = ()> {
+pub enum Driven<'outer, T, S = ()> {
     Done(T, S, u64),
-    Waits(Verb, Paused<'kept, T, S>),
+    Waits(Verb, Paused<'outer, T, S>),
     Spent(S),
 }
 
@@ -866,23 +879,32 @@ impl<T: Clone, S: Copy> Clone for Driven<'_, T, S> {
     }
 }
 
-/// A run that waits, saved: the bytes of its frames, its own, with its
-/// state and its fuel. A copy is taken up on its own. Its frames read what
-/// the run froze in the chunks it moved into the `Kept`, so it lives no
-/// longer than `'kept`. Its bytes are its own and not the `Kept`'s, so a
-/// run that pauses at every step, as a rule the engine drives does, holds
-/// one copy of its frames, written again at each pause.
-pub struct Paused<'kept, T, S = ()> {
+/// A run that waits, saved: its frame stack and its region, its own,
+/// moved out of the thread where it paused, with its state and its fuel.
+/// Its frames hold what outlives `'outer`, so it lives no longer. A
+/// copy (`clone`, a trial) copies the bytes of its frames, and shares
+/// with the run what the run froze until then (`PausedRegion::copy`); each
+/// is taken up on its own.
+pub struct Paused<'outer, T, S = ()> {
     frames: Vec<MaybeUninit<u8>>,
+    /// In a cell, as a copy made of the run shares its region from there.
+    region: Cell<PausedRegion>,
     serial: u64,
     root: Waiting<T>,
     state: S,
     fuel: Fuel,
-    kept: PhantomData<&'kept Kept>,
+    outer: PhantomData<&'outer ()>,
     /// Neither `Send` nor `Sync`: its frames hold the address of the
     /// stacks of the thread they ran on (`Run`), so it is taken up there.
     thread: PhantomData<*const ()>,
 }
+
+// SAFETY: the cell holds where the run's region is kept, never what a
+// frame reads: a copy moves the chunks of the run behind a count it shares
+// with the run (`PausedRegion::copy`), and every frame of either reads
+// the same bytes where they were frozen. The rest is the bytes of its
+// frames, `Shareable` as each frame is, and its state.
+unsafe impl<T, S: Shareable> Shareable for Paused<'_, T, S> {}
 
 impl<T, S: Copy> Paused<'_, T, S> {
     /// The state the run is taken up with.
@@ -897,14 +919,19 @@ impl<T, S: Copy> Paused<'_, T, S> {
 }
 
 impl<T, S: Copy> Clone for Paused<'_, T, S> {
+    /// A copy of the run: O(the bytes of its frames).
     fn clone(&self) -> Self {
+        let mut region = self.region.take();
+        let copied = region.copy();
+        self.region.set(region);
         Paused {
             frames: self.frames.clone(),
+            region: Cell::new(copied),
             serial: self.serial,
             root: self.root,
             state: self.state,
             fuel: self.fuel,
-            kept: PhantomData,
+            outer: PhantomData,
             thread: PhantomData,
         }
     }
@@ -944,89 +971,105 @@ impl<'run> Root<'run, '_> {
 }
 
 /// The run `begin` begins, with the state `state` and the waiting calls
-/// it may begin, `fuel`, on top of this thread's stacks, until it ends or
-/// waits: the plain entry of a waiting call.
+/// it may begin, `fuel`, on this thread's stacks, above the run in work
+/// if there is one, until it ends or waits: the plain entry of a waiting
+/// call.
 ///
 /// `begin` is given the run's root for every lifetime `'run`, so the
 /// run's lifetime is fresh, and what it froze cannot leave it. It holds
 /// no region of another run (`HoldsNoRegion`): a run freezes in its own
-/// region. What it
-/// holds outlives `'kept`, so a paused run's frames do.
-pub fn drive<'kept, 'outer, O, S, B>(
-    kept: &'kept Kept,
-    state: S,
-    fuel: Fuel,
-    begin: B,
-) -> Driven<'kept, O, S>
+/// region. What it holds outlives `'outer`, so a paused run's frames do.
+pub fn drive<'outer, O, S, B>(state: S, fuel: Fuel, begin: B) -> Driven<'outer, O, S>
 where
-    B: for<'run> FnOnce(Root<'run, 'outer>) -> Begun<O> + HoldsNoRegion + 'kept,
+    B: for<'run> FnOnce(Root<'run, 'outer>) -> Begun<O> + HoldsNoRegion + 'outer,
     S: Copy + 'static,
 {
-    let opened = Opened::new(State::of(state), fuel);
+    let thread = thread();
+    // SAFETY: no other borrow of the stacks is alive (`stacks`).
+    let frames = unsafe { &mut *stacks_of(thread).as_ptr() }
+        .spare
+        .pop()
+        .unwrap_or_default();
+    let mut opened = Opened::new(
+        thread,
+        State::of(state),
+        fuel,
+        frames,
+        PausedRegion::default(),
+    );
     let root = Root {
-        thread: opened.thread,
+        thread,
         run: PhantomData,
         within: PhantomData,
     };
     match begin(root).0 {
-        Start::Done(value) => done(opened.thread, value),
-        Start::Waits(root) => go_on(opened.thread, kept, root, Vec::new()),
+        Start::Done(value) => done(thread, value),
+        Start::Waits(root) => go_on(&mut opened, root),
     }
 }
 
-/// `paused` taken up on top of this thread's stacks with the reply to
-/// its verb, until it ends or waits again.
-pub fn take_up<'kept, T, S: Copy + 'static>(
-    kept: &'kept Kept,
-    paused: Paused<'kept, T, S>,
+/// `paused` taken up on this thread's stacks with the reply to its verb,
+/// until it ends or waits again. Its frames and its region are moved in,
+/// with nothing copied; where they were marked in a region a copy now
+/// shares, each frame gives back to the start of its own region,
+/// O(the frames).
+pub fn take_up<'outer, T, S: Copy + 'static>(
+    paused: Paused<'outer, T, S>,
     reply: Reply,
-) -> Driven<'kept, T, S> {
-    written_back(kept, paused, reply)
-}
-
-/// `paused` written back on top of this thread's stacks, and driven, the
-/// frame on top given `reply`.
-fn written_back<'kept, T, S: Copy + 'static>(
-    kept: &'kept Kept,
-    paused: Paused<'kept, T, S>,
-    reply: Reply,
-) -> Driven<'kept, T, S> {
+) -> Driven<'outer, T, S> {
     let Paused {
         mut frames,
+        region,
         serial,
         root,
         state,
         fuel,
         ..
     } = paused;
-    let opened = Opened::new(State::of(state), fuel);
+    let region = region.into_inner();
+    if region.marks_shared {
+        give_back_to_start(&mut frames);
+    }
+    let thread = thread();
+    let mut opened = Opened::new(thread, State::of(state), fuel, frames, region);
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
-    let stacks = unsafe { &mut *stacks_of(opened.thread).as_ptr() };
-    stacks.frames.extend_from_slice(&frames);
-    stacks.give_back_to_start();
+    let stacks = unsafe { &mut *stacks_of(thread).as_ptr() };
     stacks.serial = stacks.serial.max(serial);
     stacks.reply = Some(reply);
-    frames.clear();
-    go_on(opened.thread, kept, root, frames)
+    go_on(&mut opened, root)
 }
 
-/// A run opened on top of this thread's stacks, above the run in work if
-/// there is one. Dropped, even by a panic, it leaves the stacks as it
-/// found them.
+/// The most frame stacks of runs that ended a thread keeps for the runs
+/// that begin: as many as runs nest, in the common case.
+const SPARE_STACKS: usize = 4;
+
+/// A run opened on this thread's stacks, above the run in work if there
+/// is one, with its frames and its region moved in, and those of the run
+/// under it set aside. Dropped, even by a panic, it puts back what it set
+/// aside, and the stacks are as it found them.
 struct Opened {
     thread: NonNull<Thread>,
-    floor: usize,
     nested: u32,
     fuel: Fuel,
     /// The state of the run under it.
     state: State,
+    /// The frames of the run under it.
+    frames: Vec<MaybeUninit<u8>>,
     /// The region of the run under it.
     region: Option<region::OpenRegion>,
+    /// What the run in work froze before a copy was made of it, which its
+    /// frames read: held while it runs.
+    shared: Option<Rc<SharedRegion>>,
 }
 
 impl Opened {
-    fn new(state: State, fuel: Fuel) -> Self {
-        let thread = thread();
+    fn new(
+        thread: NonNull<Thread>,
+        state: State,
+        fuel: Fuel,
+        frames: Vec<MaybeUninit<u8>>,
+        region: PausedRegion,
+    ) -> Self {
         let state = swap_state(thread, state);
         // SAFETY: no other borrow of the stacks is alive (`stacks`).
         let stacks = unsafe { &mut *stacks_of(thread).as_ptr() };
@@ -1034,21 +1077,39 @@ impl Opened {
         if stacks.native_floor == 0 {
             stacks.native_floor = luminus_structures::native_floor();
         }
+        let PausedRegion { own, shared, .. } = region;
         // SAFETY: no other reference to the regions is alive: no freeze
         // runs.
-        let region = unsafe { &mut *region::region_of(thread) }.open();
+        let under = unsafe { &mut *region::region_of(thread) }.open(own);
         let opened = Opened {
             thread,
-            floor: stacks.floor,
             nested: stacks.nested,
             fuel: stacks.fuel,
             state,
-            region: Some(region),
+            frames: std::mem::replace(&mut stacks.frames, frames),
+            region: Some(under),
+            shared,
         };
-        stacks.floor = stacks.frames.len();
         stacks.nested = 0;
         stacks.fuel = fuel;
         opened
+    }
+
+    /// The frames and the region of the run in work, which waits, moved
+    /// out: O(1).
+    fn pause(&mut self) -> (Vec<MaybeUninit<u8>>, PausedRegion) {
+        // SAFETY: no other borrow of the stacks is alive (`stacks`).
+        let stacks = unsafe { &mut *stacks_of(self.thread).as_ptr() };
+        let frames = std::mem::take(&mut stacks.frames);
+        // SAFETY: no other reference to the regions is alive: no frame
+        // runs.
+        let own = unsafe { &mut *region::region_of(self.thread) }.set_aside();
+        let region = PausedRegion {
+            own,
+            shared: self.shared.take(),
+            marks_shared: false,
+        };
+        (frames, region)
     }
 }
 
@@ -1056,8 +1117,11 @@ impl Drop for Opened {
     fn drop(&mut self) {
         // SAFETY: no other borrow of the stacks is alive (`stacks`).
         let stacks = unsafe { &mut *stacks_of(self.thread).as_ptr() };
-        stacks.frames.truncate(stacks.floor);
-        stacks.floor = self.floor;
+        let mut ended = std::mem::replace(&mut stacks.frames, std::mem::take(&mut self.frames));
+        if ended.capacity() > 0 && stacks.spare.len() < SPARE_STACKS {
+            ended.clear();
+            stacks.spare.push(ended);
+        }
         stacks.nested = self.nested;
         stacks.fuel = self.fuel;
         stacks.spent = false;
@@ -1073,7 +1137,7 @@ impl Drop for Opened {
 
 /// What the run in work on `thread` gives where its root ended: spent,
 /// where it spent past its fuel on the way (`Region::spend`).
-fn done<'kept, T, S: Copy + 'static>(thread: NonNull<Thread>, value: T) -> Driven<'kept, T, S> {
+fn done<'outer, T, S: Copy + 'static>(thread: NonNull<Thread>, value: T) -> Driven<'outer, T, S> {
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
     let stacks = unsafe { &*stacks_of(thread).as_ptr() };
     if stacks.spent {
@@ -1082,11 +1146,45 @@ fn done<'kept, T, S: Copy + 'static>(thread: NonNull<Thread>, value: T) -> Drive
     Driven::Done(value, state_now(thread), stacks.fuel.left)
 }
 
+/// Each frame of `frames` made to give back to the start of its region:
+/// they were marked in a region now shared, and the region of the run
+/// taken up holds only what was frozen since, by each frame and the
+/// frames above it, the frames under it waiting on it. O(the frames).
+fn give_back_to_start(frames: &mut [MaybeUninit<u8>]) {
+    let mut end = frames.len();
+    while end > 0 {
+        let mut header = header_below(frames, end);
+        header.region = RegionMark::START;
+        // SAFETY: a header ends at `end`, written by `seal`.
+        unsafe {
+            frames
+                .as_mut_ptr()
+                .add(end - size_of::<Header>())
+                .cast::<Header>()
+                .write_unaligned(header);
+        }
+        end -= size_of::<Header>() + header.size;
+    }
+}
+
+/// The header that ends at `end` of `frames`.
+fn header_below(frames: &[MaybeUninit<u8>], end: usize) -> Header {
+    assert!(end >= size_of::<Header>() && end <= frames.len());
+    // SAFETY: a header ends at `end`, written by `seal`.
+    unsafe {
+        frames
+            .as_ptr()
+            .add(end - size_of::<Header>())
+            .cast::<Header>()
+            .read_unaligned()
+    }
+}
+
 impl RunStacks {
     const fn new() -> Self {
         RunStacks {
             frames: Vec::new(),
-            floor: 0,
+            spare: Vec::new(),
             nested: 0,
             native_floor: 0,
             waits: None,
@@ -1161,38 +1259,8 @@ impl RunStacks {
         }
     }
 
-    /// Each frame of the run in work, taken up, made to give back to the
-    /// start of its region: what its call froze before the pause is in the
-    /// `Kept`, and its region holds only what was frozen since it was
-    /// taken up, by itself and the frames above it, the frames under it
-    /// waiting on it. O(the frames).
-    fn give_back_to_start(&mut self) {
-        let mut end = self.frames.len();
-        while end > self.floor {
-            let mut header = self.header_below(end);
-            header.region = RegionMark::START;
-            // SAFETY: a header ends at `end`, written by `seal`.
-            unsafe {
-                self.frames
-                    .as_mut_ptr()
-                    .add(end - size_of::<Header>())
-                    .cast::<Header>()
-                    .write_unaligned(header);
-            }
-            end -= size_of::<Header>() + header.size;
-        }
-    }
-
     fn header_below(&self, end: usize) -> Header {
-        assert!(end >= self.floor + size_of::<Header>());
-        // SAFETY: a header ends at `end`, written by `reserve`.
-        unsafe {
-            self.frames
-                .as_ptr()
-                .add(end - size_of::<Header>())
-                .cast::<Header>()
-                .read_unaligned()
-        }
+        header_below(&self.frames, end)
     }
 
     fn put<T>(&mut self, serial: u64, value: T) {
@@ -1255,13 +1323,13 @@ where
 }
 
 /// Drives the run in work from its frame on top until its root ends, or
-/// a frame waits on a verb: then its frames are written into `buffer`.
-fn go_on<'kept, T, S: Copy + 'static>(
-    thread: NonNull<Thread>,
-    kept: &'kept Kept,
+/// a frame waits on a verb: then its frames and its region are moved out
+/// into the run paused.
+fn go_on<'outer, T, S: Copy + 'static>(
+    opened: &mut Opened,
     root: Waiting<T>,
-    mut buffer: Vec<MaybeUninit<u8>>,
-) -> Driven<'kept, T, S> {
+) -> Driven<'outer, T, S> {
+    let thread = opened.thread;
     let stacks = stacks_of(thread);
     loop {
         // SAFETY: no other borrow of the stacks is alive between resumes.
@@ -1270,22 +1338,21 @@ fn go_on<'kept, T, S: Copy + 'static>(
             return Driven::Spent(state_now(thread));
         }
         if let Some(verb) = state.waits.take() {
-            buffer.extend_from_slice(&state.frames[state.floor..]);
+            let (serial, fuel) = (state.serial, state.fuel);
+            let (frames, region) = opened.pause();
             let paused = Paused {
-                frames: buffer,
-                serial: state.serial,
+                frames,
+                region: Cell::new(region),
+                serial,
                 root,
                 state: state_now(thread),
-                fuel: state.fuel,
-                kept: PhantomData,
+                fuel,
+                outer: PhantomData,
                 thread: PhantomData,
             };
-            // SAFETY: no other reference to the regions is alive: no
-            // frame runs.
-            unsafe { &mut *region::region_of(thread) }.keep_in(kept);
             return Driven::Waits(verb, paused);
         }
-        if state.frames.len() == state.floor {
+        if state.frames.is_empty() {
             let value = taken(Run::new(thread), root);
             return done(thread, value);
         }

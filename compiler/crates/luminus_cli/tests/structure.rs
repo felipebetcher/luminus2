@@ -1512,6 +1512,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "the bytes a run's state may take: where it is kept, never what it is",
     ),
     (
+        "luminus_rules/src/runs.rs",
+        &["SPARE_STACKS"],
+        "the frame stacks of runs that ended a thread keeps for the runs that begin: where \
+         frames are kept, never what they hold",
+    ),
+    (
         "luminus_rules/src/driving.rs",
         &["FUEL"],
         "a bound: the fuel of the run of one rule, by default; past it the rule refuses",
@@ -3370,7 +3376,8 @@ const GLOBAL_STATE: &[(&str, &str)] = &[
     (
         "luminus_rules/src/runs.rs",
         "the stacks and the state of the runs of a thread: a run owns their top while it works \
-         and leaves them as it found them, so nothing on them outlives a step of a rule",
+         and leaves them as it found them, so nothing on them outlives a step of a rule; and \
+         the bytes their regions hold, read for the measure: no rule reads it",
     ),
     (
         "luminus_checker/src/measure.rs",

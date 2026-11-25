@@ -5,8 +5,9 @@
 //! A listed function is a `#[waits]` function of its question and the
 //! world. Its call is begun on a run of its own (`drive`), with the state
 //! the world starts a run with and the world's fuel. Where the run waits
-//! on a verb, it is paused, its frames its own bytes (`Paused`), and the
-//! engine performs the verb; the reply takes it up where it stood. A run
+//! on a verb, it is paused, its frames and its region moved out with it
+//! (`Paused`), and the engine performs the verb; the reply takes it up
+//! where it stood. A run
 //! past its fuel is refused, as the world says.
 //!
 //! The world sees each run of its own at its edges (`Runs`): as it starts,
@@ -20,8 +21,8 @@
 //! one pause in `TRIED` on each thread is tried, chosen by a count, the
 //! same in every run.
 //!
-//! Time: per step, a write of the run's frames back on the stacks and out
-//! again, O(their bytes); per trial of a test build, a run to the next
+//! Time: per step, the run's frames and region moved in and out, O(1);
+//! per trial of a test build, a copy of its frames and a run to the next
 //! wait.
 
 use std::cell::Cell as Counter;
@@ -32,9 +33,9 @@ use crate::datum::{Answer, Datum, Erased, Place, Refusal, word_of};
 use crate::runs::{Begins, Driven, HoldsNoRegion, Paused, Root, drive, take_up};
 use crate::verbs::{Owned, Posed, Reply, Verb};
 
-/// What the world of a language gives the runs of its rules: where a
-/// paused run keeps what it froze, the state each run starts with, its
-/// fuel, and what a run past it is refused with. It sees each run at its
+/// What the world of a language gives the runs of its rules: what they
+/// keep on purpose, the state each run starts with, its fuel, and what a
+/// run past it is refused with. It sees each run at its
 /// edges, to keep beside the run what follows it.
 pub trait Runs: Shareable {
     /// What a run carries (`Region::state`).
@@ -120,8 +121,7 @@ pub enum Waited {
     Hole(Erased),
 }
 
-/// A world that gives the runs nothing of its own: its `Kept` is where
-/// they keep what they freeze.
+/// A world that gives the runs nothing of its own but its `Kept`.
 impl Runs for Kept {
     type State = ();
     fn kept(&self) -> &Kept {
@@ -147,7 +147,6 @@ where
 {
     RUNS.with(|runs| runs.begun.set(runs.begun.get() + 1));
     let driven = drive(
-        world.kept(),
         world.starting(),
         crate::runs::Fuel {
             left: W::FUEL,
@@ -174,7 +173,7 @@ pub(crate) fn resumed<'w, W: Runs, A: Datum>(
         let ending = || {
             let mut copy = paused.clone();
             world.taken_up(copy.state_mut());
-            match take_up(world.kept(), copy, reply) {
+            match take_up(copy, reply) {
                 Driven::Done(answer, state, _) => {
                     world.ended(state, 0);
                     format!("{:?}", answer.map(word_of))
@@ -199,7 +198,7 @@ pub(crate) fn resumed<'w, W: Runs, A: Datum>(
         });
     }
     world.taken_up(paused.state_mut());
-    ran(world, take_up(world.kept(), paused, reply))
+    ran(world, take_up(paused, reply))
 }
 
 fn ran<'w, W: Runs, A: Datum>(

@@ -42,30 +42,41 @@
 //! chunks, each twice the one before, filled from the start; a chunk
 //! never moves, so a slice frozen in it stays where it is. Where the run
 //! ends, its chunks are kept for the runs that follow on the thread.
-//! Where it pauses, its chunks move into the `Kept` the run is saved in,
-//! which frees them when it is dropped, and the run taken up freezes into
-//! a region of its own: so the frames of a paused run, and of each copy
-//! taken up, read their frozen data where it was written. A nested run
-//! has a region of its own, and the one under it is put back where it
+//! Where it pauses, its region is set aside whole into the paused run
+//! (`PausedRegion`), with nothing copied, and put back where it is taken
+//! up: so a call that began before the pause gives back what it froze
+//! where it ends after it, and a run that pauses at every step holds what
+//! its calls in progress froze, not what each part of it froze. A nested
+//! run has a region of its own, and the one under it is put back where it
 //! ends.
+//!
+//! A copy of a paused run (a trial) reads what the run froze before the
+//! copy, and so does the run: the chunks of its region are then shared,
+//! never written again by either (`SharedRegion`), and each freezes into
+//! a region of its own from there. Their frames were marked in the
+//! shared chunks, so each frame taken up gives back to the start of the
+//! region it was taken up into, which holds only what it and the frames
+//! above it froze since (`PausedRegion::marks_shared`). The shared chunks
+//! are freed with the last run that reads them.
 //!
 //! The safety of the module stands on these facts:
 //!
 //! - A chunk is allocated once and freed either with the thread, or with
-//!   the `Kept` it moved into; no chunk a run froze into is freed or
-//!   reused while `'run` lasts: `'run` is within the run, which ends
-//!   before its chunks are reused (`Opened`), or within `'kept`, where
-//!   its chunks moved into the `Kept` (`drive`).
+//!   the paused run or the last copy that holds it; no chunk a run froze
+//!   into is freed or reused while a frame of it may read it: a run in
+//!   work holds its region and its shared chunks (`Opened`), and a paused
+//!   one in itself.
 //! - What is frozen is never written again: each freeze writes past the
-//!   top of the chunk in use, and a `FrozenArray` writes past the items
-//!   written in its room, which no array reads. What is owned is dropped
-//!   once: where its room is given back, where the region closes, or with
-//!   the `Kept` it moved into.
+//!   top of the chunk in use, which only the run that holds it freezes
+//!   into, and a `FrozenArray` writes past the items written in its room,
+//!   which no array reads. What is owned is dropped once: where its room
+//!   is given back, where the region closes, or with the last run that
+//!   holds it.
 //! - Room is given back only above a call's mark, once the call ended
 //!   with a result that holds no borrow, so nothing frozen there is read
-//!   again (`gives_back.rs`); a frame taken up gives back to the start of
-//!   the region it was taken up into, which holds only what it and the
-//!   frames above it froze since.
+//!   again (`gives_back.rs`); a frame marked in chunks now shared gives
+//!   back to the start of its own region, which holds only what it and
+//!   the frames above it froze since it was taken up.
 //! - A `Region<'run>` is used only on its thread while its run is the one
 //!   in work: it is neither `Send` nor `Sync`, a run's root cannot capture
 //!   another's (`HoldsNoRegion`), and a paused run's regions are only in
@@ -73,16 +84,19 @@
 //!
 //! Time: O(the items) to freeze, and O(1) amortized for a chunk; O(1) to
 //! give back, and O(the chunks and values) where a call froze past its
-//! chunk or owned values. Space: what the calls in progress froze, in
-//! chunks at most twice its size; a paused run's chunks, until its
-//! `Kept` is dropped.
+//! chunk or owned values; O(1) to set a region aside at a pause and put
+//! it back. Space: what the calls in progress froze, in chunks at most
+//! twice its size, the run paused or not; and what a run froze before a
+//! copy was made of it, until the last copy ends.
 
 use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
+use std::cell::Cell;
 use std::marker::PhantomData;
 use std::mem::{align_of, size_of, size_of_val};
 use std::ptr::NonNull;
+use std::rc::Rc;
 
-use luminus_structures::{Boxed, Kept, Shareable};
+use luminus_structures::{Kept, Shareable};
 
 use super::{Thread, thread};
 
@@ -117,7 +131,7 @@ impl std::fmt::Debug for Region<'_> {
 /// What holds no region of a run: what a run's root may capture, so a
 /// nested run freezes in its own region and in no other. A region frozen
 /// into from a run it is not the region of would be given back, or
-/// moved into a `Kept`, by a run that does not read it.
+/// set aside with a paused run, by a run that does not read it.
 #[diagnostic::on_unimplemented(
     message = "a region cannot be handed to a nested run: `{Self}` holds a `Region`",
     note = "a nested run freezes in its own region, which its root gives; copy the items into the call"
@@ -180,12 +194,12 @@ impl<'run> Region<'run> {
             place.as_ptr().write(value);
             if std::mem::needs_drop::<T>() {
                 let region = &mut *region_of(self.thread);
-                region.owned.push(OwnedValue {
+                region.chunks.owned.push(OwnedValue {
                     at,
                     value: place.cast(),
                     drop: drop_value::<T>,
                 });
-                region.owned_top = at.0 + 1;
+                region.chunks.owned_top = at.0 + 1;
             }
             &*place.as_ptr()
         }
@@ -429,25 +443,18 @@ impl<'run, T: Copy + Shareable> Chain<'run, T> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Spent;
 
-/// A run's region as the thread keeps it: its chunks, the last of them
-/// filled up to `top`, and the values it owns.
+/// The regions of a thread: the region of the run in work, the chunks of
+/// runs that ended, kept for the runs that follow, and the measure.
 pub(crate) struct Regions {
-    /// The chunks of the region of the run in work.
-    chunks: Vec<Chunk>,
-    /// The bytes of the chunks before the last.
+    /// The region of the run in work.
+    chunks: Chunks,
+    /// The bytes of its chunks before the last, and where the last ends:
+    /// read off its chunks where it is put in work (`put`).
     below: usize,
-    /// Where the last chunk is filled to, and where it ends.
-    top: usize,
     end: usize,
-    /// The values frozen with `own`, in the order frozen, each dropped
-    /// where its room is given back; and one past where the last of them
-    /// was frozen, 0 for none.
-    owned: Vec<OwnedValue>,
-    owned_top: u64,
     /// Chunks of runs that ended, and given back, for the runs that
     /// follow: one is taken where it is the size wanted, so a small run
-    /// never holds, nor moves into a `Kept` where it pauses, a chunk a
-    /// large one grew.
+    /// never holds a chunk a large one grew.
     spare: Vec<Chunk>,
     /// What the regions of this thread held, for the measure.
     pub(crate) measure: RegionMeasure,
@@ -455,9 +462,104 @@ pub(crate) struct Regions {
     /// and the most bytes of chunks it held at once.
     frozen: usize,
     peak: usize,
-    /// The bytes of chunks the regions of the runs in work hold, the
-    /// nested ones too.
-    held: u64,
+}
+
+/// A region: its chunks, the last of them filled up to `top`, and the
+/// values it owns. The region of the run in work, or one set aside, a
+/// paused run's or the run's under one opened, moved whole. Dropped, it
+/// drops the values it owns and frees its chunks.
+#[derive(Default)]
+pub(crate) struct Chunks {
+    list: Vec<Chunk>,
+    top: usize,
+    /// The values frozen with `own`, in the order frozen, each dropped
+    /// where its room is given back; and one past where the last of them
+    /// was frozen, 0 for none.
+    owned: Vec<OwnedValue>,
+    owned_top: u64,
+}
+
+impl Chunks {
+    const EMPTY: Chunks = Chunks {
+        list: Vec::new(),
+        top: 0,
+        owned: Vec::new(),
+        owned_top: 0,
+    };
+}
+
+impl Drop for Chunks {
+    fn drop(&mut self) {
+        if !self.owned.is_empty() {
+            drop_owned(self.owned.drain(..));
+        }
+        if !self.list.is_empty() {
+            for chunk in self.list.drain(..) {
+                held_less(chunk.bytes);
+                chunk.free();
+            }
+        }
+    }
+}
+
+/// The region of a paused run: its own, set aside whole where it paused,
+/// and the chunks it shares with its copies.
+#[derive(Default)]
+pub(crate) struct PausedRegion {
+    /// The region its frames freeze into.
+    pub(crate) own: Chunks,
+    /// What it froze before a copy was made of it.
+    pub(crate) shared: Option<Rc<SharedRegion>>,
+    /// Whether its frames were marked in chunks now shared: taken up,
+    /// each gives back to the start of its own region.
+    pub(crate) marks_shared: bool,
+}
+
+impl PausedRegion {
+    /// The region of a copy of the paused run that holds this one: what
+    /// the run froze is shared by both from here, and each freezes into a
+    /// region of its own. O(1).
+    pub(crate) fn copy(&mut self) -> PausedRegion {
+        if !self.own.list.is_empty() {
+            let own = std::mem::take(&mut self.own);
+            self.shared = Some(Rc::new(SharedRegion {
+                chunks: own,
+                under: self.shared.take(),
+            }));
+            self.marks_shared = true;
+        }
+        PausedRegion {
+            own: Chunks::EMPTY,
+            shared: self.shared.clone(),
+            marks_shared: self.marks_shared,
+        }
+    }
+}
+
+/// Chunks that a paused run and its copies read, which none writes
+/// again, and the chunks shared before them: freed with the last that
+/// holds them.
+pub(crate) struct SharedRegion {
+    #[expect(
+        dead_code,
+        reason = "held to be dropped with the last run that reads it"
+    )]
+    chunks: Chunks,
+    under: Option<Rc<SharedRegion>>,
+}
+
+impl Drop for SharedRegion {
+    /// The chunks shared before, freed one link at a time, so a long
+    /// chain takes no depth of the native stack.
+    fn drop(&mut self) {
+        let mut under = self.under.take();
+        while let Some(link) = under {
+            match Rc::try_unwrap(link) {
+                Ok(mut link) => under = link.under.take(),
+                Err(_) => break,
+            }
+        }
+    }
 }
 
 /// Where a region stood: its chunks, above 32 bits, and the top of the
@@ -531,6 +633,42 @@ impl Chunk {
     }
 }
 
+/// The bytes of chunks the regions of a thread hold, in work, set aside
+/// or shared, and the most since the measure last read it; a spare chunk
+/// is not held. Apart from the regions, so a region dropped anywhere
+/// counts what it frees.
+pub(crate) struct HeldBytes {
+    now: Cell<u64>,
+    most: Cell<u64>,
+}
+
+impl HeldBytes {
+    pub(crate) const fn new() -> HeldBytes {
+        HeldBytes {
+            now: Cell::new(0),
+            most: Cell::new(0),
+        }
+    }
+}
+
+/// A chunk of `bytes` taken into a region.
+fn held_more(bytes: usize) {
+    super::THREAD.with(|thread| {
+        let held = &thread.held;
+        let now = held.now.get() + bytes as u64;
+        held.now.set(now);
+        held.most.set(held.most.get().max(now));
+    });
+}
+
+/// A chunk of `bytes` given back to the spare ones, or freed. Where the
+/// thread's count is gone, as the thread ends, nothing is counted.
+fn held_less(bytes: usize) {
+    let _ = super::THREAD.try_with(|thread| {
+        thread.held.now.set(thread.held.now.get() - bytes as u64);
+    });
+}
+
 /// What the regions of a thread held: read and reset by the measure.
 #[derive(Clone, Copy, Debug)]
 pub struct RegionMeasure {
@@ -546,13 +684,9 @@ pub struct RegionMeasure {
     /// parts held each most, by `held_bucket`.
     pub most_part_held: u64,
     pub part_held: [u64; HELD_BUCKETS],
-    /// The bytes of chunks that moved into a `Kept` where a run paused,
-    /// and how many of them its frames froze.
-    pub kept_bytes: u64,
-    pub kept_used: u64,
-    /// The most bytes of chunks held at once by the regions of the runs
-    /// in work on the thread and by the `Kept`s their pauses moved chunks
-    /// into, since the measure was last read.
+    /// The most bytes of chunks held at once by the regions of the
+    /// thread, of runs in work, paused or copied, since the measure was
+    /// last read.
     pub most_held: u64,
 }
 
@@ -596,18 +730,18 @@ pub fn held_of_bucket(bucket: usize) -> u64 {
 #[must_use]
 pub fn region_measure() -> RegionMeasure {
     // SAFETY: no other reference to the regions is alive: no freeze runs.
-    std::mem::take(unsafe { &mut (*region_of(thread())).measure })
+    let mut measure = std::mem::take(unsafe { &mut (*region_of(thread())).measure });
+    measure.most_held =
+        super::THREAD.with(|thread| thread.held.most.replace(thread.held.now.get()));
+    measure
 }
 
 impl Regions {
     pub(crate) const fn new() -> Self {
         Regions {
-            chunks: Vec::new(),
+            chunks: Chunks::EMPTY,
             below: 0,
-            top: 0,
             end: 0,
-            owned: Vec::new(),
-            owned_top: 0,
             spare: Vec::new(),
             measure: RegionMeasure {
                 parts: 0,
@@ -616,27 +750,25 @@ impl Regions {
                 most_bytes: 0,
                 most_part_held: 0,
                 part_held: [0; HELD_BUCKETS],
-                kept_bytes: 0,
-                kept_used: 0,
                 most_held: 0,
             },
             frozen: 0,
             peak: 0,
-            held: 0,
         }
     }
 
     #[inline]
     fn room(&mut self, bytes: usize, align: usize) -> NonNull<u8> {
-        let at = self.top.next_multiple_of(align);
+        let chunks = &mut self.chunks;
+        let at = chunks.top.next_multiple_of(align);
         if at + bytes > self.end {
             return self.room_in_new_chunk(bytes);
         }
-        self.top = at + bytes;
+        chunks.top = at + bytes;
         self.frozen += bytes;
         // SAFETY: `at` is within the last chunk, whose start is aligned to
         // `ALIGNMENT`, and `top` and `end` count from it.
-        unsafe { self.chunks.last().expect("a chunk").start.add(at) }
+        unsafe { chunks.list.last().expect("a chunk").start.add(at) }
     }
 
     /// Where items of `bytes` bytes at `end - bytes` end at the top of
@@ -646,16 +778,17 @@ impl Regions {
     /// end at the top of a chunk with something below the top are in it.
     #[inline]
     fn after_top(&mut self, start: *const u8, bytes: usize, more: usize) -> Option<NonNull<u8>> {
-        let chunk = self.chunks.last()?;
-        if bytes == 0 || more == 0 || self.top + more > self.end {
+        let chunks = &mut self.chunks;
+        let chunk = chunks.list.last()?;
+        if bytes == 0 || more == 0 || chunks.top + more > self.end {
             return None;
         }
         let base = chunk.start.as_ptr() as usize;
-        if start as usize + bytes != base + self.top || (start as usize) < base {
+        if start as usize + bytes != base + chunks.top || (start as usize) < base {
             return None;
         }
         let offset = start as usize - base;
-        self.top += more;
+        chunks.top += more;
         self.frozen += more;
         // SAFETY: `offset` is within the chunk: the items are in it.
         Some(unsafe { chunk.start.add(offset) })
@@ -663,8 +796,9 @@ impl Regions {
 
     #[cold]
     fn room_in_new_chunk(&mut self, bytes: usize) -> NonNull<u8> {
-        let wanted = self
-            .chunks
+        let chunks = &mut self.chunks;
+        let wanted = chunks
+            .list
             .last()
             .map_or(FIRST_CHUNK, |chunk| chunk.bytes * 2)
             .max(bytes.next_power_of_two());
@@ -672,31 +806,27 @@ impl Regions {
             Some(index) => self.spare.swap_remove(index),
             None => Chunk::new(wanted),
         };
+        held_more(chunk.bytes);
         self.below += self.end;
         self.peak = self.peak.max(self.below + chunk.bytes);
-        self.held += chunk.bytes as u64;
-        self.measure.most_held = self
-            .measure
-            .most_held
-            .max(self.held + self.measure.kept_bytes);
         self.end = chunk.bytes;
-        self.top = bytes;
+        chunks.top = bytes;
         self.frozen += bytes;
         let start = chunk.start;
-        self.chunks.push(chunk);
+        chunks.list.push(chunk);
         start
     }
 
     /// The bytes the region of the run in work holds, and the values it
     /// owns.
     pub(crate) fn in_use(&self) -> (usize, usize) {
-        (self.below + self.top, self.owned.len())
+        (self.below + self.chunks.top, self.chunks.owned.len())
     }
 
     /// Where the region of the run in work stands.
     #[inline]
     pub(crate) fn mark(&self) -> RegionMark {
-        RegionMark(((self.chunks.len() as u64) << 32) | self.top as u64)
+        RegionMark(((self.chunks.list.len() as u64) << 32) | self.chunks.top as u64)
     }
 
     /// Gives back what the run in work froze since `mark`: its values
@@ -708,8 +838,9 @@ impl Regions {
     /// before what is given back, and nothing frozen since is read again.
     #[inline]
     pub(crate) unsafe fn give_back(&mut self, mark: RegionMark) {
-        if mark.chunks() == self.chunks.len() && self.owned_top <= mark.0 {
-            self.top = mark.top();
+        let chunks = &mut self.chunks;
+        if mark.chunks() == chunks.list.len() && chunks.owned_top <= mark.0 {
+            chunks.top = mark.top();
             return;
         }
         self.give_back_far(mark);
@@ -718,50 +849,68 @@ impl Regions {
     /// `give_back` past the last chunk or past a value owned.
     #[cold]
     fn give_back_far(&mut self, mark: RegionMark) {
-        let kept = self.owned.partition_point(|value| value.at.0 < mark.0);
-        drop_owned(self.owned.drain(kept..));
-        self.owned_top = self.owned.last().map_or(0, |value| value.at.0 + 1);
-        while self.chunks.len() > mark.chunks() {
-            let chunk = self.chunks.pop().expect("a chunk above the mark");
-            self.held -= chunk.bytes as u64;
-            self.spare.push(chunk);
-            if let Some(last) = self.chunks.last() {
-                self.below -= last.bytes;
+        let Regions {
+            chunks,
+            spare,
+            below,
+            end,
+            ..
+        } = self;
+        let kept = chunks.owned.partition_point(|value| value.at.0 < mark.0);
+        drop_owned(chunks.owned.drain(kept..));
+        chunks.owned_top = chunks.owned.last().map_or(0, |value| value.at.0 + 1);
+        while chunks.list.len() > mark.chunks() {
+            let chunk = chunks.list.pop().expect("a chunk above the mark");
+            held_less(chunk.bytes);
+            spare.push(chunk);
+            if let Some(last) = chunks.list.last() {
+                *below -= last.bytes;
             }
         }
-        match self.chunks.last() {
+        match chunks.list.last() {
             Some(last) => {
-                self.end = last.bytes;
-                self.top = mark.top();
+                *end = last.bytes;
+                chunks.top = mark.top();
             }
             None => {
-                self.below = 0;
-                self.end = 0;
-                self.top = 0;
+                *below = 0;
+                *end = 0;
+                chunks.top = 0;
             }
         }
     }
 
-    /// The region of a run opened above the run in work: what it was is
-    /// given back, to put back where the run ends (`close`).
-    pub(crate) fn open(&mut self) -> OpenRegion {
+    /// `region` made the region of a run opened or taken up above the run
+    /// in work: the region of that one, set aside, to put back where the
+    /// run ends or pauses (`close`).
+    pub(crate) fn open(&mut self, region: Chunks) -> OpenRegion {
         let under = OpenRegion {
-            chunks: std::mem::take(&mut self.chunks),
-            owned: std::mem::take(&mut self.owned),
-            owned_top: self.owned_top,
-            below: self.below,
-            top: self.top,
-            end: self.end,
+            chunks: self.set_aside(),
             frozen: self.frozen,
             peak: self.peak,
         };
-        self.owned_top = 0;
-        self.below = 0;
-        self.top = 0;
-        self.end = 0;
+        self.put(region);
         self.frozen = 0;
-        self.peak = 0;
+        self.peak = self.below + self.end;
         under
+    }
+
+    /// The region of the run in work, set aside whole where it pauses:
+    /// its frames read what they froze there until it is dropped. O(1).
+    pub(crate) fn set_aside(&mut self) -> Chunks {
+        self.below = 0;
+        self.end = 0;
+        std::mem::take(&mut self.chunks)
+    }
+
+    /// `region` made the region in work, where none is: O(its chunks).
+    fn put(&mut self, region: Chunks) {
+        debug_assert!(self.chunks.list.is_empty() && self.chunks.owned.is_empty());
+        if let Some(last) = region.list.last() {
+            self.end = last.bytes;
+            self.below = region.list.iter().map(|chunk| chunk.bytes).sum::<usize>() - last.bytes;
+        }
+        self.chunks = region;
     }
 
     /// Ends the region of the run in work, its values dropped and its
@@ -769,41 +918,17 @@ impl Regions {
     /// under it.
     pub(crate) fn close(&mut self, under: OpenRegion) {
         self.count_part();
-        drop_owned(std::mem::replace(&mut self.owned, under.owned).into_iter());
-        self.owned_top = under.owned_top;
-        let ended = std::mem::replace(&mut self.chunks, under.chunks);
-        self.held -= ended.iter().map(|chunk| chunk.bytes as u64).sum::<u64>();
-        self.spare.extend(ended);
-        self.below = under.below;
-        self.top = under.top;
-        self.end = under.end;
+        let mut ended = self.set_aside();
+        if !ended.owned.is_empty() {
+            drop_owned(ended.owned.drain(..));
+        }
+        for chunk in ended.list.drain(..) {
+            held_less(chunk.bytes);
+            self.spare.push(chunk);
+        }
+        self.put(under.chunks);
         self.frozen = under.frozen;
         self.peak = under.peak;
-    }
-
-    /// Moves the chunks and the values of the run in work into `kept`,
-    /// where it pauses: its frames read what they froze there until
-    /// `kept` is dropped.
-    pub(crate) fn keep_in(&mut self, kept: &Kept) {
-        if self.chunks.is_empty() {
-            return;
-        }
-        let chunks = std::mem::take(&mut self.chunks);
-        let bytes = chunks.iter().map(|chunk| chunk.bytes as u64).sum::<u64>();
-        self.held -= bytes;
-        self.measure.kept_bytes += bytes;
-        self.measure.kept_used += (self.below + self.top) as u64;
-        let _ = Boxed::new(
-            KeptChunks {
-                chunks,
-                owned: std::mem::take(&mut self.owned),
-            },
-            kept,
-        );
-        self.owned_top = 0;
-        self.below = 0;
-        self.top = 0;
-        self.end = 0;
     }
 
     fn count_part(&mut self) {
@@ -822,46 +947,18 @@ impl Regions {
 
 impl Drop for Regions {
     fn drop(&mut self) {
-        drop_owned(self.owned.drain(..));
-        for chunk in self.chunks.drain(..).chain(self.spare.drain(..)) {
+        for chunk in self.spare.drain(..) {
             chunk.free();
         }
     }
 }
 
-/// The region of the run under one opened, kept aside while it runs.
+/// The region of the run under one opened, kept aside while it runs,
+/// with what the measure counts of its part.
 pub(crate) struct OpenRegion {
-    chunks: Vec<Chunk>,
-    owned: Vec<OwnedValue>,
-    owned_top: u64,
-    below: usize,
-    top: usize,
-    end: usize,
+    chunks: Chunks,
     frozen: usize,
     peak: usize,
-}
-
-/// The chunks of a paused run and the values it owns, held by its
-/// `Kept`, freed when it is dropped.
-struct KeptChunks {
-    chunks: Vec<Chunk>,
-    owned: Vec<OwnedValue>,
-}
-
-// SAFETY: no item frozen in the chunks is written again once they move
-// here: the run that froze into them paused, runs taken up freeze into
-// regions of their own, and a push to a `FrozenArray` in them writes past
-// every item its room holds, on the one thread of the run. What they hold
-// is `Shareable` (`freeze`, `own`).
-unsafe impl Shareable for KeptChunks {}
-
-impl Drop for KeptChunks {
-    fn drop(&mut self) {
-        drop_owned(self.owned.drain(..));
-        for chunk in self.chunks.drain(..) {
-            chunk.free();
-        }
-    }
 }
 
 #[inline]
