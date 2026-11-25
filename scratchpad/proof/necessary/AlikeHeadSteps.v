@@ -32,7 +32,7 @@
 From Stdlib Require Import List Bool PeanoNat Permutation Relations.
 From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Foundations fixpoint.lemmas.General
   fixpoint.lemmas.AlikeEdits necessary.AlikeSteps fixpoint.HeadOf fixpoint.Decide fixpoint.TellFact fixpoint.Attempt.
-From Proof Require fixpoint.lemmas.Chains fixpoint.lemmas.Reads fixpoint.lemmas.Covering.
+From Proof Require fixpoint.lemmas.Chains fixpoint.lemmas.Reads fixpoint.lemmas.Covering necessary.AlikeAssembly.
 Import ListNotations.
 
 Section HeadSteps.
@@ -372,8 +372,8 @@ Ltac o2 lem := rewrite (lem L s2 x2 T Wt n g k p) by assumption.
 Lemma held_opened sa xa sb xb :
   wf L sa -> groups xa = groups sa -> ~ In n (map gid (groups sa)) -> In g (map gid (groups sa)) -> failed_at sa g = false ->
   incl (tasks xa) (tasks sa) -> wf L sb -> groups xb = groups sb -> ~ In n (map gid (groups sb)) ->
-  (forall w, In w (tasks xa) -> failed_at xa (group_of w) = false -> holds_task_here xb w) ->
-  forall w, In w (tasks (opened xa T G Wt)) -> failed_at (opened xa T G Wt) (group_of w) = false -> holds_task_here (opened xb T G Wt) w.
+  (forall w, In w (tasks xa) -> failed_at xa (group_of w) = false -> holds_task_here L xb w) ->
+  forall w, In w (tasks (opened xa T G Wt)) -> failed_at (opened xa T G Wt) (group_of w) = false -> holds_task_here L (opened xb T G Wt) w.
 Proof.
   intros Wa Ga Fa Ua Va Ia Wb Gb Fb H w [<-|Hw] Fw.
   - unfold holds_task_here. rewrite JT. exists T. split; [now left|apply task_alike_self].
@@ -382,7 +382,7 @@ Proof.
     pose proof (H w Hw Fw) as Hh. unfold holds_task_here in Hh |- *. destruct (joined_by w) as [[c d]|].
     + cbv zeta in Hh |- *. destruct Hh as (t' & a' & b' & Ht' & J & Eg & E). exists t', a', b'.
       split; [now right|]. split; [exact J|]. split; [exact Eg|].
-      rewrite !(same_class_o L sb xb T Wt n g k p Wb Gb Fb (group_of w) _ _ Nw). exact E.
+      unfold same_member in E |- *. rewrite !(same_class_o L sb xb T Wt n g k p Wb Gb Fb (group_of w) _ _ Nw). exact E.
     + destruct Hh as (u & Hu & Au). exists u. split; [now right|exact Au].
 Qed.
 
@@ -523,5 +523,23 @@ Proof.
       intros w Hw; exact (fixpoint.lemmas.Reads.in_of_without _ _ _ Hw).
   - exact (step_ends_o L s1 (replace s1 i []) _ _ _ _ _ _ W1 eq_refl Fr1 Up1 U).
   - exact (step_ends_o L s2 (replace s2 j []) _ _ _ _ _ _ W2 eq_refl Fr2 Up2 U2).
+Qed.
+
+(* Two alike states each reached, the first free of a fault: so is the
+   second. *)
+Definition alike_fault_free : Prop :=
+  forall s1 s2, laws L -> reached L s1 -> reached L s2 -> alike L s1 s2 -> fault_free L s1 -> fault_free L s2.
+
+(* The case in the form the assembly takes it (AlikeAssembly.v). *)
+Theorem alike_steps_alike_attempt_assembled : wf_reached L -> alike_fault_free -> running_sources_none ->
+  necessary.AlikeAssembly.alike_steps_alike_by_given L is_attempt.
+Proof.
+  intros Wr Ff Hd s1 s2 i t r Hl R1 R2 M A F1 Ht Hp Hs.
+  assert (Qt : in_equation (stack t) = false).
+  { destruct Hp as (body & k & Hp). unfold step_task in Hs. cbv zeta in Hs. unfold waits_for_ever, opens_outside in Hs.
+    rewrite Hp in Hs. destruct (in_equation (stack t)); [discriminate|reflexivity]. }
+  pose proof (eq_trans (eq_sym (alike_mode L s1 s2 A)) M) as M2.
+  exact (alike_steps_alike_attempt_given_holds Hd s1 s2 i t r Hl R1 M A F1 (Wr s1 Hl R1 M) (Wr s2 Hl R2 M2)
+           (Ff s1 s2 Hl R1 R2 A F1) Qt Ht Hp Hs).
 Qed.
 End AttemptCase.
