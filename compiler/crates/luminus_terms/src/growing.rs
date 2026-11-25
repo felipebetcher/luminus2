@@ -45,8 +45,12 @@
 //! store as a site of the builder, numbered as each is first met
 //! (`WrittenSites`), with what it states.
 //!
-//! Whether a term mentions an unknown is kept beside its node when it is
-//! written, from its parts (`mentions_unknown`).
+//! Whether a term mentions an unknown, and the height of its tree, are
+//! kept beside its node when it is written, from its parts
+//! (`mentions_unknown`, `height`).
+//!
+//! `with_parts` writes a node again over other parts, one level: what
+//! the parts of a form are is `Form::parts_as`'s one table.
 //!
 //! Time: O(the words of a node) expected to write one, O(1) to read one
 //! or whether it mentions an unknown.
@@ -122,6 +126,8 @@ const HEAD: usize = 2;
 struct Kept {
     words: Box<[u32]>,
     mentions_unknown: bool,
+    /// The height of its tree: one for a node of no part.
+    height: u32,
 }
 
 impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
@@ -209,20 +215,21 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
     }
 
     /// The node of `words` after its head, kept once.
-    fn keep(&self, node: Node, parts: &[u32], mentions_unknown: bool) -> Id<Node> {
+    fn keep(&self, node: Node, parts: &[u32], (mentions_unknown, height): (bool, u32)) -> Id<Node> {
         let mut words = Vec::with_capacity(HEAD + parts.len());
         words.extend([node.head, node.payload]);
         words.extend_from_slice(parts);
         let kept = Kept {
             words: words.into(),
             mentions_unknown,
+            height,
         };
         Id::from_word(word_of(self.nodes.intern(kept))).expect("a handle is no zero")
     }
 
     /// A node with no part that mentions no unknown.
     fn small(&self, tag: Tag, field: u32, payload: u32) -> Term {
-        Term(self.keep(new_node(tag, field, payload), &[], false), 0)
+        Term(self.keep(new_node(tag, field, payload), &[], (false, 1)), 0)
     }
 
     /// The node whose words `encode` writes.
@@ -232,10 +239,11 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
             ranges: self,
             out: &mut parts,
             mentions_unknown: false,
+            height: 0,
         };
         let (tag, range) = encode(&mut encoder);
-        let mentions_unknown = encoder.mentions_unknown;
-        self.keep(new_node(tag, range, 0), &parts, mentions_unknown)
+        let kept = (encoder.mentions_unknown, encoder.height + 1);
+        self.keep(new_node(tag, range, 0), &parts, kept)
     }
 
     fn term(&self, encode: impl FnOnce(&mut Encoder<'_, Self>) -> Encoded) -> Term {
@@ -288,6 +296,13 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
     #[must_use]
     pub fn tag(&self, term: Term) -> Tag {
         self.node(term.0).tag()
+    }
+
+    /// The height of a term's tree, one for a node of no part, a mention
+    /// of an unknown among them: kept with its node. O(1).
+    #[must_use]
+    pub fn height(&self, term: Term) -> u32 {
+        Ranges::height(self, term.0)
     }
 
     /// Whether a term mentions an unknown: kept with its node. O(1).
@@ -403,7 +418,7 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         }
         let handle = word_of(self.unknowns.intern(unknown));
         Ok(Term(
-            self.keep(new_node(Tag::Unknown, range, handle), renaming, true),
+            self.keep(new_node(Tag::Unknown, range, handle), renaming, (true, 1)),
             0,
         ))
     }
@@ -502,6 +517,75 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
 
     pub fn ap(&self, family: Term, left: Term, right: Term, proof: Term) -> Term {
         self.term(|encoder| encoder.four(Tag::Ap, [family, left, right, proof]))
+    }
+
+    /// `term` written again over `parts` in place of its own, one level,
+    /// each part where `Form::parts_as` lists it: the node of a form with
+    /// its parts left out, which a reader of heads keeps, written over the
+    /// parts it is given. None for a `match` and a sequence, whose parts
+    /// stand in branches and statements, and where `parts` is not as long
+    /// as the form's. O(the parts).
+    #[must_use]
+    pub fn with_parts(&self, term: Term, parts: &[Term]) -> Option<Term> {
+        let mut next = parts.iter().copied();
+        let part = &mut || next.next();
+        let written = match self.form(term) {
+            Form::Variable(_) | Form::Mention(..) | Form::Sort(..) | Form::Unknown { .. } => term,
+            Form::FunctionType { kind, binders, .. } => {
+                let binders = binders_over(binders, part)?;
+                self.function_type(kind, &binders, part()?)
+            }
+            Form::Function { kind, binders, .. } => {
+                let binders = binders_over(binders, part)?;
+                self.function(kind, &binders, part()?)
+            }
+            Form::TupleType { binders } => self.tuple_type(&binders_over(binders, part)?),
+            Form::Application { arguments, .. } => {
+                let function = part()?;
+                let arguments: Option<Vec<Term>> = arguments.iter().map(|_| part()).collect();
+                self.application(function, &arguments?)
+            }
+            Form::Tuple { fields } => {
+                let fields: Option<Vec<Term>> = fields.iter().map(|_| part()).collect();
+                self.tuple(&fields?)
+            }
+            Form::Projection { field, .. } => self.projection(part()?, field),
+            Form::Field { field, .. } => self.field(part()?, part()?, field),
+            Form::Cut { .. } => self.cut(part()?, part()?),
+            Form::Mend { pieces, .. } => {
+                let (type_, shell) = (part()?, part()?);
+                let pieces: Option<Vec<Term>> = pieces.iter().map(|_| part()).collect();
+                self.mend(type_, shell, &pieces?)
+            }
+            Form::Number {
+                negative,
+                magnitude,
+                ..
+            } => self.number(part()?, negative, magnitude),
+            Form::Offset { by, .. } => self.offset(part()?, by, part()?),
+            Form::List { items, .. } => {
+                let type_ = part()?;
+                let items: Option<Vec<Term>> = items.iter().map(|_| part()).collect();
+                self.list(type_, &items?)
+            }
+            Form::Array {
+                items, repeated, ..
+            } => {
+                let (type_, cells) = (part()?, part()?);
+                let items: Option<Vec<Term>> = items.iter().map(|_| part()).collect();
+                self.array(type_, cells, &items?, repeated)
+            }
+            Form::Sized { .. } => self.sized(part()?, part()?, part()?, part()?),
+            Form::Cast { .. } => self.cast(part()?, part()?, part()?, part()?),
+            Form::Ap { .. } => self.ap(part()?, part()?, part()?, part()?),
+            Form::Decided {
+                locals,
+                certificate,
+                ..
+            } => self.decided(part()?, locals, certificate),
+            Form::Match { .. } | Form::Sequence { .. } => return None,
+        };
+        part().is_none().then_some(written)
     }
 
     pub fn decided(&self, goal: Term, locals: u32, certificate: &[u32]) -> Term {
@@ -653,6 +737,9 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> Ranges for GrowingTerms<U> {
     fn mentions_unknown(&self, node: Id<Node>) -> bool {
         self.nodes.get(handle_of(node.word())).mentions_unknown
     }
+    fn height(&self, node: Id<Node>) -> u32 {
+        self.nodes.get(handle_of(node.word())).height
+    }
 }
 
 /// The word a node, an unknown or a name of the store is named by in a
@@ -674,6 +761,29 @@ fn word_of<T>(handle: Handle<T>) -> u32 {
 )]
 fn handle_of<T>(word: u32) -> Handle<T> {
     Handle::from_word(word).expect("a word of the store names a handle")
+}
+
+/// `binders` with the type of each, and the default each is given, taken
+/// from `part` in order (`GrowingTerms::with_parts`).
+fn binders_over(
+    binders: Binders<'_>,
+    part: &mut dyn FnMut() -> Option<Term>,
+) -> Option<Vec<Binder>> {
+    (0..binders.len())
+        .map(|index| {
+            let binder = binders.get(index);
+            let type_ = part()?;
+            let default = match binder.default {
+                Default::Given(_) => Default::Given(part()?),
+                other => other,
+            };
+            Some(Binder {
+                type_,
+                default,
+                ..binder
+            })
+        })
+        .collect()
 }
 
 fn new_node(tag: Tag, field: u32, payload: u32) -> Node {

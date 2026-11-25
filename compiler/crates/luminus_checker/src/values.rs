@@ -519,11 +519,13 @@ pub enum Node {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Magnitude(pub(crate) Option<Handle<Box<[u32]>>>);
 
-/// What the branches around a term learned of its variables: each
-/// variable a unification solved, with its value (`language/syntax.md`,
-/// `match`, Refinement). A variable is read through it wherever the head
-/// of a value is read, so a value holds nothing of the branch it is
-/// read in.
+/// What is known around a term of its variables: each variable a
+/// unification of a branch solved, with its value (`language/syntax.md`,
+/// `match`, Refinement), and each a binding defines, with its definition
+/// beside it (`Learned`). A variable is read through what a branch taught
+/// wherever the head of a value is read, so a value holds nothing of the
+/// branch it is read in; a definition is opened only where conversion
+/// needs what it stands for (`convert.rs`, `heads`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Refinements(pub(crate) Option<Handle<RefinementNode>>);
 
@@ -531,7 +533,20 @@ pub struct Refinements(pub(crate) Option<Handle<RefinementNode>>);
 pub struct RefinementNode {
     pub(crate) level: u32,
     pub(crate) value: Value,
+    pub(crate) learned: Learned,
     pub(crate) rest: Refinements,
+}
+
+/// How a variable came to stand for a value.
+#[derive(Clone, Copy, Debug, Identity)]
+pub enum Learned {
+    /// A branch taught it: the variable is its value there, read through
+    /// at every weak head.
+    Taught,
+    /// A binding defines it: the variable stays a variable, its
+    /// definition beside it, as Lean keeps a let-declaration in its local
+    /// context (`scratchpad/kernel-on-machine/engine.md`, form C).
+    Defined,
 }
 
 impl Refinements {
@@ -868,41 +883,81 @@ impl Store {
         all
     }
 
-    /// `refinements` with the variable at `level` solved as `value`.
+    /// `refinements` with the variable at `level` solved as `value`, as a
+    /// branch taught it.
     pub fn refine(&self, refinements: Refinements, level: u32, value: Value) -> Refinements {
+        self.learn(refinements, (level, value, Learned::Taught))
+    }
+
+    /// `refinements` with the variable at `level` defined as `value`.
+    pub fn define(&self, refinements: Refinements, level: u32, value: Value) -> Refinements {
+        self.learn(refinements, (level, value, Learned::Defined))
+    }
+
+    /// `refinements` with what `learned` says of the variable at `level`.
+    pub fn learn(
+        &self,
+        refinements: Refinements,
+        (level, value, learned): (u32, Value, Learned),
+    ) -> Refinements {
         Refinements(Some(self.refinements.intern(RefinementNode {
             level,
             value,
+            learned,
             rest: refinements,
         })))
     }
 
-    /// Each variable solved, by its level, with the value it is solved as,
-    /// outermost first. O(the variables solved).
-    pub fn refinement_values(&self, refinements: Refinements) -> Vec<(u32, Value)> {
+    /// Each variable solved or defined, by its level, with its value and
+    /// how it was learned, outermost first. O(the refinements).
+    pub fn refinement_values(&self, refinements: Refinements) -> Vec<(u32, Value, Learned)> {
         let mut known = Vec::new();
         let mut at = refinements;
         while let Some(id) = at.0 {
             let node = self.refinements.get(id);
-            known.push((node.level, node.value));
+            known.push((node.level, node.value, node.learned));
             at = node.rest;
         }
         known.reverse();
         known
     }
 
-    /// The value a variable is solved as, where it is. O(the variables
-    /// solved).
+    /// The value a branch solved a variable as, where one did: what a weak
+    /// head reads. O(the refinements).
     pub fn refined(&self, refinements: Refinements, level: u32) -> Option<Value> {
+        self.learned(refinements, level, Learned::Taught)
+    }
+
+    /// The definition a binding gives a variable, where one does.
+    /// O(the refinements).
+    pub fn defined(&self, refinements: Refinements, level: u32) -> Option<Value> {
+        self.learned(refinements, level, Learned::Defined)
+    }
+
+    /// The innermost value `refinements` gives the variable at `level` as
+    /// `learned` says.
+    fn learned(&self, refinements: Refinements, level: u32, learned: Learned) -> Option<Value> {
         let mut at = refinements;
         while let Some(id) = at.0 {
             let node = self.refinements.get(id);
-            if node.level == level {
+            if node.level == level && node.learned == learned {
                 return Some(node.value);
             }
             at = node.rest;
         }
         None
+    }
+
+    /// What the branches taught of `refinements`, the definitions left
+    /// out: the same handle wherever the same was taught. O(the
+    /// refinements).
+    pub fn taught(&self, refinements: Refinements) -> Refinements {
+        self.refinement_values(refinements)
+            .into_iter()
+            .filter(|&(_, _, learned)| learned == Learned::Taught)
+            .fold(Refinements::NONE, |taught, (level, value, _)| {
+                self.refine(taught, level, value)
+            })
     }
 
     pub fn family(&self, family: Family) -> Value {
