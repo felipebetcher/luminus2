@@ -12,7 +12,7 @@ use std::any::TypeId;
 
 use luminus_structures::{ContentOrder, Identity};
 
-use crate::datum::{Datum, Described, Hole, Made, Place, Stage};
+use crate::datum::{Datum, Descriptions, Hole, Made, Place, Stage};
 
 /// A feature: what owns questions, kinds of piece and facts. A feature
 /// gives rules only for its own questions, or for its own kinds of piece,
@@ -76,7 +76,7 @@ pub trait Action: Datum {
 /// which stands after every run that names one. A run about a hole reads
 /// what the hole's maker said (`described`), which never changes.
 pub trait Placed<W: ?Sized>: Datum {
-    fn place(self, world: &W, described: Described<'_>) -> Option<Place>;
+    fn place(self, world: &W, descriptions: Descriptions<'_>) -> Option<Place>;
 }
 
 /// An action of a later stage: taken at a barrier, the least first by
@@ -187,7 +187,7 @@ pub trait Solution<W: ?Sized>: Datum + ContentOrder {
         head: Self::Head,
         index: u32,
         world: &W,
-        described: Described<'_>,
+        descriptions: Descriptions<'_>,
     ) -> Self::Described;
 }
 

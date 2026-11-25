@@ -485,11 +485,11 @@ pub(crate) fn made<M: Made>(hole: Hole) -> M {
 /// (`Placed::place`, `Solution::part`): a description never changes, so
 /// the read is a function of the hole. The engine hands it.
 #[derive(Clone, Copy)]
-pub struct Described<'a> {
+pub struct Descriptions<'a> {
     pub(crate) said: &'a dyn Fn(Hole) -> Erased,
 }
 
-impl Described<'_> {
+impl Descriptions<'_> {
     /// What `hole`'s maker said, where it said a `D`.
     #[must_use]
     pub fn of<D: Datum>(self, hole: Hole) -> Option<D> {
@@ -497,9 +497,9 @@ impl Described<'_> {
     }
 }
 
-impl fmt::Debug for Described<'_> {
+impl fmt::Debug for Descriptions<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("Described")
+        formatter.write_str("Descriptions")
     }
 }
 

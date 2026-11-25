@@ -53,7 +53,7 @@ crosses as its `TypeId`.
 | `answer_join(question, one, other)` | `answer_join` | two answers in no order; `None` refuses |
 | `candidates`, `start`, `start_guard`, `resume`, `copy`, `remove` | `rule`, `perform` | a rule's run, its frames in the listing's tables; a choice's run is started as an action's |
 | `start_equation(frames, one, other) -> Option<FrameRef>` | `equation` | the language's equation of two values, a run that acts; `None` where the language declares no `Solution` |
-| `place(posed, world) -> Option<Place>` | `place_of_action` | where a run of an action or a choice stands |
+| `place(posed, world, descriptions) -> Option<Place>` | `place_of_action` | where a run of an action or a choice stands, read with what the makers of its holes said |
 | `compare(one, other, contents) -> Ordering` | `action_before` | two choices of one kind at one place, by structure |
 | `fact_join(fact, one, other, world)` | `join` | a `Lattice` join or a `Total` union, in no order; `None` refuses |
 | `is_final(fact, value, world)` | `is_final` | |
@@ -64,7 +64,7 @@ crosses as its `TypeId`.
 | `shape(value, world, parts) -> Shape<ValueId>` | `shape_of` | a hole, a head (its word) over parts, `Other`, `Waits` |
 | `with_parts(head, parts, world)` | `rebuild` | the imitation |
 | `depth(value, world)` | `depth` | the measure every walk down a value ends on |
-| `part(of, head, index, world) -> Erased` | the parts of `make_parts` | the description of a part hole |
+| `part(of, head, index, world, descriptions) -> Erased` | the parts of `make_parts` | the description of a part hole, read with what `of`'s maker said |
 | `compare_values(one, other, contents)`, `compare_heads` | `value_before` | two values, two heads, by structure |
 | `describes(description, world) -> Option<Place>` | the place of a hole | where a hole stands |
 | `compare_descriptions(one, other, contents)` | the order of holes | two holes, by what their makers said |
@@ -111,8 +111,13 @@ everywhere and the machine allows where it mints:
 - `erased(kind, word)` and `parts_of`: a datum handed back with its kind,
   which a rule reads only as that kind.
 - `taken_back()`: the engine's refusal, which no rule can make.
+- `descriptions(&|hole| ..)`: what the makers of holes said, read off
+  the engine's names, handed to `place` and `part` (`Descriptions`).
 - `Conflict` and `Met`, handed to `Runs::fault`; `Waited`, what a stuck
-  task waited on.
+  task waited on. `Met::Unmet` carries the required answer and what the
+  question gave, `Met::Unequal` the equation's refusal: what the world
+  needs to say the error, and nothing a root's order reads but what
+  `Engine.v`'s `met` holds.
 
 ## Rules the inside keeps
 

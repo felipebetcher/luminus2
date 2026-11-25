@@ -2518,10 +2518,18 @@ fn only_the_engine_names_its_crossing() {
     );
 }
 
-/// The order by structure is derived (`#[derive(Identity)]`), never
+/// The order by structure is derived (`#[derive(ContentOrder)]`), never
 /// written by hand: a hand order can leave a field out, or read a number
-/// of creation. `luminus_structures` writes it for numbers, handles and
-/// sets, and `luminus_rules` for places and holes.
+/// of creation. `luminus_structures` writes it for numbers, handles, sets
+/// and ids in the text, and `luminus_rules` for places and holes. A kind
+/// whose content is a walk of a store of its own writes it by hand, listed
+/// here by its file with what it walks.
+const HAND_ORDERS: &[(&str, &str)] = &[(
+    "luminus_terms/src/form.rs",
+    "a term compares the nodes of its store from its root, a hole by what its maker said \
+     (`Contents::holes`), and a site by where it was made, in the stores the world names",
+)];
+
 #[test]
 fn every_order_by_structure_is_derived() {
     let mut found = Vec::new();

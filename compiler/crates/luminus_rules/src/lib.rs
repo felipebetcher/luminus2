@@ -34,7 +34,7 @@ mod runs;
 mod verbs;
 
 pub use datum::{
-    Datum, DecidedHole, Described, Erased, Hole, Made, Place, Refusal, Stage, TakenBack, Word,
+    Datum, DecidedHole, Descriptions, Erased, Hole, Made, Place, Refusal, Stage, TakenBack, Word,
     refusal, refused,
 };
 pub use declared::{

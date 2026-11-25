@@ -87,11 +87,19 @@ pub enum Met<'a> {
     /// A fact's join refused.
     Clash(Owned),
     /// A class the language's equation refused, or two decisions of one
-    /// hole: the hole met there, by what its maker said, where one was.
-    Unequal(Option<Erased>),
-    /// A required question answered otherwise: the question, and the
-    /// answer it was required to have.
-    Unmet(Posed, Erased),
+    /// hole: the hole met there, by what its maker said, where one was,
+    /// and the equation's refusal, where it refused.
+    Unequal {
+        hole: Option<Erased>,
+        refused: Option<Refusal>,
+    },
+    /// A required question answered otherwise: the question, the answer
+    /// it was required to have, and what it gave.
+    Unmet {
+        question: Posed,
+        required: Erased,
+        given: Result<Erased, Refusal>,
+    },
     /// A class that holds a value that reaches it: what the hole's maker
     /// said.
     Cycle(Option<Erased>),

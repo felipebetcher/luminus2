@@ -154,7 +154,7 @@ into a fault that does not.
 | `Value` (`id`, `of`) | renamed `Datum`; its word derived by `#[derive(Datum)]`, `id` and `of` private | 60 hand impls forge words (`Handle::of(id)`); the checker's `Value` is the value of its store |
 | `ValueId`, `ValueId(word)` | private to the engine | a word read is a number of creation |
 | `Half` | private: the engine's impls for handles, `u32`, `bool`, `()` | its one language impl (`ElaborateBlock(Order)`) goes with `Order` |
-| `Identity`, `#[derive(Identity)]` | kept; the derive also gives the order by structure (section 4) | one walk of every field gives identity and order |
+| `Identity`, `#[derive(Identity)]` | kept; `#[derive(ContentOrder)]` beside it gives the order by structure (section 4) | the same walk of every field gives identity and order |
 | `Question` | kept; `join` gets a default, `admits` and `order` go, `LAW` goes | no override of `admits`; no `Contribution`; `order` goes with `Order` |
 | `Law` | gone | `Contribution` has no user |
 | `Action` | kept; `stage` and `holds_to_end` move to `Choice` | |
@@ -868,19 +868,23 @@ scope or callee (244). Today the language orders them by `runs.rs` and
 `order.rs`, walks written by hand; a walk that left a field out was one
 of the measured causes of order bugs.
 
-**Design.** `#[derive(Identity)]` already walks every field of a
-structure, to give its identity. It also writes its order
-(`ContentOrder<W>`): two data compare by their variant, in the order the
-type declares them, then field by field, in the order written. A handle
+**Design.** `#[derive(ContentOrder)]`, beside `#[derive(Identity)]`,
+walks every field of a structure, as the identity does, and writes its
+order (`ContentOrder`): two data compare by their variant, in the order
+the type declares them, then field by field, in the order written. It is
+derived only where an order is read: a choice, a value of a `Solution`,
+a head, a description, and what they reach. A handle
 compares what it points to, and two handles that are one handle are
 equal at once, with no walk. A hole compares by its description. A
-number compares as a number, and a place as the text. So the order reads
+number compares as a number, a place and an id of the syntax as the
+text. A term, whose content is a walk of its own store, writes its order
+by hand, listed by the structure test. So the order reads
 content, never a number of creation, leaves out no field, and is the
 same in every build and every version of the compiler: it is what the
 types say, and can be explained in a sentence.
 
 The derive needs one thing of the world: where the content of each kind
-of handle is (`Contents<T>`, one line for each store), so it can follow a
+of handle is (`contents!`, one line naming its stores), so it can follow a
 handle. What a handle points to never changes: a node of a store is
 interned once and never written again, a site keeps where it was made,
 and a hole is compared by its description, never by what it is told.
@@ -1471,7 +1475,7 @@ Counts are at `explore/one-store`, outside tests, in `luminus_checker`
 | `ReadsAbsence` | 1 | 1 | gone |
 | `Half` by hand | 1 | 0 | gone with `Order` |
 | `Runs::failed`, `faults.rs` | 0 | 1 | `Runs::fault` of a `Conflict` |
-| `#[derive(Identity)]` | 42 | 0 | kept; it gives the order by structure too, and each store a line of `Contents<T>` |
+| `#[derive(Identity)]` | 42 | 0 | kept; `#[derive(ContentOrder)]` beside it where an order is read, and each world a `contents!` line of its stores |
 
 ### Verbs
 
