@@ -60,7 +60,6 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -87,10 +86,6 @@ pub struct Options {
     /// The fingerprint of each block reached, by its address, with the
     /// block, so that no other block takes the address (`fingerprint`).
     prints: Mutex<Prints>,
-    /// Whether the blocks of the base the programs are checked over were
-    /// given to the oracle: with the first program, which reads them
-    /// beneath its own.
-    beneath: AtomicBool,
 }
 
 impl Options {
@@ -110,7 +105,6 @@ impl Options {
             tunings,
             seen: Mutex::new(Set::default()),
             prints: Mutex::new(Map::default()),
-            beneath: AtomicBool::new(false),
         }
     }
 
@@ -397,21 +391,20 @@ pub fn poison(kernel: &mut Kernel) -> Arc<Block> {
     shown.block
 }
 
-/// The blocks a program's check admitted that no program gave before,
-/// with their mutants. The kernel is the one the program was checked by,
-/// with `poison` admitted first. A program with errors is mutated too:
-/// the blocks it admitted are admitted blocks. The first program gives
-/// the blocks of the base too, which every program reads beneath its
-/// own and none admits.
+/// The blocks a program's check admitted, and those of the base they
+/// import, that no program gave before, with their mutants. The kernel
+/// is the one the program was checked by, with `poison` admitted first.
+/// A program with errors is mutated too: the blocks it admitted are
+/// admitted blocks. A block of the base is admitted once for every
+/// program and read beneath each, so it is given by the programs that
+/// read it: a run costs what its programs read.
 pub fn units(name: &str, kernel: Kernel, poison: &Arc<Block>, options: &Options) -> Vec<Unit> {
-    let mut blocks: Vec<Arc<Block>> = kernel
+    let admitted: Vec<Arc<Block>> = kernel
         .admitted()
         .into_iter()
         .filter(|block| !Arc::ptr_eq(block, poison))
         .collect();
-    if !options.beneath.swap(true, Ordering::Relaxed) {
-        blocks.extend(kernel.beneath().blocks());
-    }
+    let blocks = with_imports(admitted);
     let member = |index| {
         poison
             .members()
@@ -447,6 +440,27 @@ pub fn units(name: &str, kernel: Kernel, poison: &Arc<Block>, options: &Options)
         });
     }
     units
+}
+
+/// `blocks`, then each block they import, at any depth, each once, in
+/// the order a walk of the imports first meets them, with a stack of its
+/// own. O(the blocks reached and their imports).
+fn with_imports(blocks: Vec<Arc<Block>>) -> Vec<Arc<Block>> {
+    let mut seen: Set<usize> = blocks
+        .iter()
+        .map(|block| Arc::as_ptr(block) as usize)
+        .collect();
+    let mut reached = blocks;
+    let mut next = 0;
+    while let Some(block) = reached.get(next).map(Arc::clone) {
+        next += 1;
+        for import in block.imports() {
+            if seen.insert(Arc::as_ptr(import) as usize) {
+                reached.push(Arc::clone(import));
+            }
+        }
+    }
+    reached
 }
 
 /// The fingerprint of each block reached, by its address, with the block.
