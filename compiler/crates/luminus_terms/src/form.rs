@@ -1338,6 +1338,40 @@ impl Declaration {
             | Self::Constructor { type_, .. } => type_,
         }
     }
+
+    /// Whether a constructor holds a value of its own former in a field,
+    /// directly or through the fields of tuple types: a record that holds
+    /// itself so has no eta (`language/theory.md`, Eta). Its fields are
+    /// the binders of its type after the former's `parameters`, read by
+    /// `form` in the block that declares it. O(the field types, and the
+    /// types of the fields of the tuple types in them).
+    #[must_use]
+    pub fn holds_its_former<'t, U: 't>(
+        self,
+        parameters: u32,
+        form: impl Fn(Term) -> Form<'t, U>,
+    ) -> bool {
+        let Self::Constructor { type_, former, .. } = self else {
+            return false;
+        };
+        let Form::FunctionType { binders, .. } = form(type_) else {
+            return false;
+        };
+        let mut types: Vec<Term> = (parameters as usize..binders.len())
+            .map(|index| binders.get(index).type_)
+            .collect();
+        while let Some(type_) = types.pop() {
+            match form(type_) {
+                Form::Mention(Target::Own(member), _) if member == former => return true,
+                Form::Application { function, .. } => types.push(function),
+                Form::TupleType { binders } => {
+                    types.extend((0..binders.len()).map(|index| binders.get(index).type_));
+                }
+                _ => {}
+            }
+        }
+        false
+    }
 }
 
 /// A term, one level deep. `U` is what an unknown is to the reader.

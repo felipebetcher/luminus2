@@ -53,11 +53,11 @@ two_points = function (p: Point, q: Point) -> IsPoint(p) {
     IsPoint(q).Is //~ ERROR LUS2001
 };
 
-// A record that holds itself has eta against its constructor, and two
-// values of it are still two.
+// A record that holds itself in a field has no eta, and two values of it
+// are two.
 Chain = type { (next: Self) };
 IsChain = type (c: Chain) { Is };
-of_chain = function (c: Chain) -> IsChain(c) { IsChain(.(next = c.next)).Is };
+of_chain = function (c: Chain) -> IsChain(c) { IsChain(.(next = c.next)).Is }; //~ ERROR LUS2001
 two_chains = function (c: Chain, d: Chain) -> IsChain(c) {
     IsChain(d).Is //~ ERROR LUS2001
 };

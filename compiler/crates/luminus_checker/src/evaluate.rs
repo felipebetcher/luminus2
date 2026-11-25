@@ -1356,6 +1356,35 @@ impl<'w, 'b> Reader<'w, 'b> {
             .await?
             .and_then(|binders| binders.checked_sub(parameters as usize)))
     }
+
+    /// How many fields a constructor has, where a value of its `type`
+    /// converts with it applied to its projections: a record
+    /// (`record_fields`) that holds no value of itself in a field,
+    /// directly or through tuple types (`language/theory.md`, Eta).
+    #[waits]
+    pub fn eta_fields(self, constructor: Global) -> Result<Option<usize>, Wrong> {
+        let Some(fields) = self.record_fields(constructor).await? else {
+            return Ok(None);
+        };
+        let Some((declaration, source)) = self.declaration_whole(constructor).await? else {
+            return Ok(None);
+        };
+        let Declaration::Constructor { former, .. } = declaration else {
+            return Ok(None);
+        };
+        let former = Global {
+            source: constructor.source,
+            member: former,
+        };
+        let Some((Declaration::Former { parameters, .. }, _)) =
+            self.declaration_whole(former).await?
+        else {
+            return Ok(None);
+        };
+        let terms = self.world.source(source);
+        let holds = declaration.holds_its_former(parameters, |term| terms.form(term));
+        Ok((!holds).then_some(fields))
+    }
 }
 
 impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {

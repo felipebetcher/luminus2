@@ -606,7 +606,11 @@ library are such definitions.
 **Eta.** `f` converts with `function (x) { f(x) }`. A value of a tuple type,
 or of a `type` of one constructor and no index other than a quotient,
 converts with that constructor applied to its projections, where there is a
-field. A type of one constructor with no field, or a tuple type of none, has
+field and the `type` does not hold itself: no field of it is of the `type`,
+directly or through the fields of tuple types. `Chain = type { (next: Self)
+}` has no eta, and `Node` with a field `Option(Pointer(Self))` has. A value of
+a `type` that holds itself so is never built, so a proof loses nothing it
+could not get by taking the value apart. A type of one constructor with no field, or a tuple type of none, has
 one value, which every value of it is: `u: Unit` is `Unit.()`. So has a
 function type into a type of one value, by eta: `f` is `function (x) { f(x)
 }`, and `f(x)` is that one value. Having one value is one property of a type

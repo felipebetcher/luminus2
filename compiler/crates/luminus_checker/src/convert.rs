@@ -1210,8 +1210,9 @@ impl<'w, 'b> Comparing<'w, 'b> {
     }
 
     /// A value of a record compared with a value that waits: field by
-    /// field with its projections. A constructor of any other `type` is
-    /// no value that waits.
+    /// field with its projections. A constructor of any other `type`, or
+    /// of a record that holds itself (`eta_fields`), is no value that
+    /// waits.
     #[waits]
     fn record_eta(
         self,
@@ -1222,7 +1223,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
         arguments: &'w [Value],
         other: Value,
     ) -> Result<Option<Array<Need>>, Wrong> {
-        let Some(fields) = self.reader.record_fields(constructor).await? else {
+        let Some(fields) = self.reader.eta_fields(constructor).await? else {
             return Ok(None);
         };
         if fields == 0 || fields > arguments.len() {

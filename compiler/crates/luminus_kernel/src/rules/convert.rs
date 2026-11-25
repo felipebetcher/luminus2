@@ -2109,6 +2109,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let Some(record) = self.record_of(waiting)? else {
                     return Ok(Next::Answer(self.different()));
                 };
+                if self.holds_itself(&record) {
+                    return Ok(Next::Answer(self.different()));
+                }
                 let same = record.constructor.is_some_and(|constructor| {
                     self.state.same_global(constructor.global(), rigid.global())
                 });
@@ -2184,6 +2187,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(type_) => self.record(type_),
             None => Ok(None),
         }
+    }
+
+    /// Whether a record holds a value of itself in a field, directly or
+    /// through tuple types: such a record has no eta (`language/theory.md`,
+    /// Eta). A tuple type holds none. O(the types of its fields).
+    fn holds_itself(&self, record: &crate::rules::typing::Record) -> bool {
+        let Some(constructor) = record.constructor else {
+            return false;
+        };
+        let mention = constructor.mention;
+        let Some(declaration) = self
+            .state
+            .declaration(&self.run, mention.global(), Part::Kind)
+        else {
+            return false;
+        };
+        declaration.holds_its_former(record.parameters, |term| {
+            self.state.form(&self.run, mention.reading(), term)
+        })
     }
 
     /// What two values that wait and differ as written come to: equal

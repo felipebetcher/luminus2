@@ -630,7 +630,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   constructor (`record_by_constructor`): the record's, else the one the
   value is at its weak head, as a branch that refined it knows, else the
   one its type leaves by its indices (`alone`). A projection and the frame
-  of a cell read it; only a record has eta. In the count a path through a
+  of a cell read it; only a record has eta, and none that holds itself in
+  a field, directly or through tuple types (`holds_itself`). In the count a path through a
   local a branch refined is a path through the field it bound there
   (`through_refined`), and the driver says where each field of a branch
   stands (`field_stands_at`), as the rule binds them before it offers the
