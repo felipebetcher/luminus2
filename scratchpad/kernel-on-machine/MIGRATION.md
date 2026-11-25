@@ -1411,19 +1411,24 @@ pub enum Waiting {
     KindHole { hole: Hole, closure: Closure },
 }
 
-/// A node, its head `H`: `Waiting` as the store holds it, `Head` as a
-/// reader reads it.
-pub enum Node<H = Waiting> { /* as today, with */ Waits { head: H, spine: Spine }, /* … */ }
+/// A node, what it waits on `WaitsOn`: `Waiting` as the store holds it,
+/// `Head` as a reader reads it.
+pub enum Node<WaitsOn = Waiting> { /* as today, with */ Waits { head: WaitsOn, spine: Spine }, /* … */ }
 
-/// A value at its head, every hole there read through: a `WeakHead`, or
-/// what `Reader::holes_read` gives, which opens no definition.
-pub trait AtItsHead: Copy {
-    fn value(self) -> Value;
-}
+/// A value at its head, every hole there read through; `Read` says how
+/// far the reader opened it. Only the reader makes one. Its marker is a
+/// `fn() -> Read`, so a frame that holds one is `Copy` and shareable for
+/// any `Read`, and it has identity as its value has.
+pub struct AtItsHead<Read>(Value, PhantomData<fn() -> Read>);
+/// `Reader::weak_head`: what waits at the head opened.
+pub type WeakHead = AtItsHead<Opened>;
+/// `Reader::holes_read`: the holes at the head read through, no
+/// definition opened.
+pub type HolesThrough = AtItsHead<HolesRead>;
 
 impl Store {
     /// The node of a value read at its head. O(1).
-    pub fn node(&self, read: impl AtItsHead) -> Node<Head>;
+    pub fn node<Read>(&self, read: AtItsHead<Read>) -> Node<Head>;
     /// The node of `value` as it stands: for the reader, the store, the
     /// walk that writes a value again, conversion that requires, and the
     /// unifier, listed by the structure test.
@@ -1438,6 +1443,9 @@ impl Reader<'_, '_> {
 ```
 `Store::node` is the one place a `Waiting::Hole` read at a head is
 `unreachable!`; only the reader makes a `WeakHead` or a `HolesThrough`.
+One generic type in place of a trait: `.value()` is inherent, so no file
+imports a trait to read it, and a function generic over `Read` takes
+either.
 
 **An `identical` whose "no" changes the outcome becomes `converts`.**
 
@@ -1490,29 +1498,48 @@ one node costs what it cost.
 - a read of a value whose head cannot be a hole (a type the checker built, a value of a closed term): still `store.node` of a weak head. The census's "same branch, told or not" sites are of this kind.
 - the walk that writes a value again (`canonical.rs` `visit`, `describe.rs`, `evaluate.rs:527`, `number_values.rs:687`): reads as it stands, and keeps a hole with its scope renamed, in one arm over `Waiting::Hole` and `Waiting::KindHole`; a visitor has no case for a hole.
 - conversion that requires (`convert.rs` `at_hole`, `written_same`, `held_step`) and the store (`values.rs`: `mentions_hole`, making a value): read as they stand, as they do.
-- the reader (`evaluate.rs`, the `impl Reader` of `holes.rs`, `waiting.rs`): `Lead::of(reply)` becomes the reply read as `Solved`. Its `Waiting::Hole` and `Waiting::KindHole` arms are its own.
+- the reader (`evaluate.rs`, the `impl Reader` of `holes.rs`, `waiting.rs`): `Lead::of(reply)` becomes the reply read as `Solved`. Its `Waiting::Hole` and `Waiting::KindHole` arms are its own. `waiting.rs` reads the reply by `head` and no node.
+- a helper that reads the node of a value it is handed (`applied`, `rigid_parts`, `variable_level`, `number_type`, `literal_number`, `float_literal`, `as_equality`, `record_closure_at`, `held_definition`, `taken_by_its_type`, `constructor_number`, `integer_constructor`): takes the read, an `AtItsHead<Read>` or the one kind it needs, so its caller reads first. A value read only to compare it, or to hand it on, is `.value()`.
+- a loop that opens a value a step at a time and reads each step before a definition opens (`judgment_goal`, `applied_as`, the decided arithmetic, `field_held`, the closure's numbers): `holes_read` at each step, `open(read.value())`.
+- a value a type with no datum keeps from a weak head (`CalleeType`, `CalleeBinders`): it holds the `WeakHead`; `AtItsHead` has identity as its value has.
+- a read on `World`, which has no reader (`join_point`, `taken_from`, `copied`, `closed_variable`): a method of a reader, or a reader made in the run by `World::reader_in(region, clock, context)`.
+- a walk that names what a value mentions and reads each hole it meets through `head`, round by round (`World::named`): the reader's own, in `holes.rs` beside `holes_told`.
+- a function whose kind waits on a hole, read by the rule that tells the kind (`check_function`): its closure is the closure of its term (`Here::evaluate`'s), never a read of the value, which would wait on the hole the rule tells.
 - E `closure.rs` (8) and `views.rs` (2) read a value outside the unifier: by the rules above.
 
 **`identical`.** Conversion's own (C `convert.rs` 218, 276, 303, 477,
-491, 697, 1235) stays. The five whose "no" changes the outcome read
-`Reader::converts`: `equality.rs:1024` (the example),
-`features/properties/stated.rs:135`, `features/properties/mod.rs:1226`,
-`world.rs:1696-1699` (`wholes`, compared by its caller's reader), and
-`arithmetic.rs` 115, 329, 433, 434. `layout.rs:1897` and
-`equality.rs:921` are judged by the same test: where a "no" only goes on
-to compare, it stays; where it changes what is done, it reads
-`converts`.
+491, 697, 1235) stays. Each other is one of three:
+- its "no" changes what is done: it reads `Reader::converts`.
+  `equality.rs` `cast_opened` (the example), `features/properties/mod.rs`
+  `again`, and `taken_from` (a method of the reader, `world.rs`), which
+  compares each field of a refinement with the variable.
+- it asks whether a read moved, not whether two values are one: the read
+  says it, and nothing compares. `arithmetic.rs` `read_linear` reads
+  `open`'s answer in place of a weak head against the value it read;
+  `stated.rs` `ends_in` gives the result past the binders as an
+  `Option`, in place of a result against the head it ended from.
+- its "no" only goes on to compare: it stays, a shortcut. `equality.rs`
+  `fields_row`, `layout.rs:1897`, `linear_same`'s guard against
+  comparing the asked pair again, and `add_atom`: the atoms of a form are
+  paired by `atoms_cancel`, in `linear_same` in the comparison's own mode
+  and in `closed_number` in the mode that tells nothing. A `converts`
+  inside `read_linear` would compare in the mode that tells nothing
+  inside a comparison that requires, and wait on a hole the requirement
+  itself tells.
 
 **`Parts::answer`** (C `features/actions.rs:252`) reads no type: whether
-the answer's share is erased is read where the share is read (`place`
-and its two other readers), on the type at its weak head, as `count`
-replays a share once its type is known.
+the answer's share is erased is read where the share is read, by
+`share`, on the type at its weak head, as `count` replays a share once
+its type is known. `place` and `member_acts` read it; `binding_gives`
+reads `new_value` alone, which erasure keeps. `share` reads the type only
+where erasing changes the share.
 
 **The list.** A structure test, beside
 `the_engine_is_reached_where_it_is_listed`, names the files that call
 `node_as_it_stands` or match `Waiting::Hole` or `Waiting::KindHole`: C
-`values.rs`, `evaluate.rs`, `holes.rs`, `waiting.rs`, `convert.rs`,
-`canonical.rs`, `describe.rs`, `number_values.rs`, and E `rename.rs`. A
+`values.rs`, `evaluate.rs`, `holes.rs`, `convert.rs`, `canonical.rs`,
+`describe.rs`, `number_values.rs`, and E `rename.rs`
+(`a_value_is_read_as_it_stands_where_it_is_listed`, `luminus_cli`). A
 new file there is a change of the design, brought back.
 
 ### Do not
