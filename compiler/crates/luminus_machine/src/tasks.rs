@@ -63,7 +63,7 @@ pub(crate) struct Run {
 
 /// What an equation's run would write, kept until it accepts
 /// (`Engine.v`, `kept_write`).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Kept {
     Tell(ValueId, ValueId),
     Made(Hole),

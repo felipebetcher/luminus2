@@ -71,6 +71,9 @@ fn every_program_ends_as_the_model_says() {
         if language::writable(&case.program).is_err() {
             continue;
         }
+        if !chosen(&case) {
+            continue;
+        }
         let path = case.path.display().to_string();
         for seed in std::iter::once(None).chain(SEEDS.map(Some)) {
             let world = World::new(case.program.clone());
@@ -91,6 +94,60 @@ fn every_program_ends_as_the_model_says() {
     assert!(
         differing.is_empty(),
         "programs the engine ends otherwise than the model:\n{}",
+        differing.join("\n")
+    );
+}
+
+/// Whether the case is run: every case, or those whose path holds what
+/// `PROGRAM` says, to run one program while working on it.
+fn chosen(case: &Case) -> bool {
+    std::env::var("PROGRAM")
+        .ok()
+        .is_none_or(|only| case.path.display().to_string().contains(&only))
+}
+
+/// The states a run of every order may reach before it is cut: past the
+/// model's largest, so a run cut is a finding.
+const STATES: u64 = 1 << 16;
+
+/// Every program the Rust can write reaches, in every order, as many
+/// states as the model's search, alike states one, and counts the same
+/// meetings, equations, part holes and barriers over them
+/// (`reference/README.md`, what is counted).
+#[test]
+fn every_program_counts_as_the_model() {
+    let cases = read::cases().unwrap_or_else(|errors| panic!("{}", errors.join("\n")));
+    let mut differing = Vec::new();
+    for case in cases {
+        if language::writable(&case.program).is_err() {
+            continue;
+        }
+        if !chosen(&case) {
+            continue;
+        }
+        let world = World::new(case.program.clone());
+        let blocks = language::blocks(&world);
+        let mut machine = Machine::conduct(language::listing(), &world, &blocks);
+        let reached = machine.every_order(STATES);
+        let expected = case.model.counts;
+        let found = read::Counts {
+            states: u32::try_from(reached.states).expect("fewer than 2^32 states"),
+            meetings: u32::try_from(reached.meetings).expect("fewer than 2^32 meetings"),
+            equations: u32::try_from(reached.equations).expect("fewer than 2^32 equations"),
+            parts: u32::try_from(reached.parts).expect("fewer than 2^32 parts"),
+            barriers: u32::try_from(reached.barriers).expect("fewer than 2^32 barriers"),
+        };
+        if reached.cut || found != expected {
+            differing.push(format!(
+                "{}: {found:?}{}, the model {expected:?}",
+                case.path.display(),
+                if reached.cut { " (cut)" } else { "" }
+            ));
+        }
+    }
+    assert!(
+        differing.is_empty(),
+        "programs the engine counts otherwise than the model:\n{}",
         differing.join("\n")
     );
 }

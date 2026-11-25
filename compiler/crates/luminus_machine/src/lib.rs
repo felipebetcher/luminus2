@@ -16,6 +16,7 @@ mod groups;
 mod language;
 #[cfg(test)]
 mod model_states;
+mod orders;
 mod reading;
 mod store;
 mod tasks;
@@ -27,6 +28,7 @@ use luminus_rules::engine::{Owned, Posed, Rules};
 use luminus_rules::{Erased, Question, Refusal, Runs};
 
 use crate::engine::Engine;
+pub use crate::orders::Reached;
 use crate::reading::Reading;
 
 /// A run of a language over the world `W`.
@@ -48,7 +50,7 @@ pub enum Ending {
 /// A fault of the rules: it ends the run, in no order a rule can catch.
 /// Of several a state holds, the least by structure is named
 /// (`Engine.v`, `fault_now`). A hole is named by what its maker said.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Fault {
     /// A value frozen at a barrier moved: a fact read whole, or a hole by
     /// its description.
@@ -71,7 +73,7 @@ pub enum Fault {
 }
 
 /// What was frozen and moved.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Frozen {
     Fact(Owned),
     Hole(Erased),
@@ -179,5 +181,13 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The steps taken.
     pub fn steps_taken(&self) -> u64 {
         self.engine.steps
+    }
+
+    /// Every order from the state the run is in, as the model's search
+    /// takes them, at most `cap` states, alike states one: what the model
+    /// counts over them (`RUST.md`, the reference). The run is left as it
+    /// was.
+    pub fn every_order(&mut self, cap: u64) -> Reached {
+        self.engine.every_order(cap)
     }
 }

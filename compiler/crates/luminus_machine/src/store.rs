@@ -203,8 +203,9 @@ impl<L: Language> Copy for EquationTask<L> {}
 /// (`Engine.v`, `waits_on`): the engine wakes the tasks that wait on it
 /// and no others (`waits_on_is_enough`).
 pub(crate) enum Change<L: Language> {
-    /// Two classes made one in a view: each root before the merge.
-    Class(L::Value),
+    /// Two classes made one in a group's view: the group, and each root
+    /// before the merge.
+    Class(GroupIndex, L::Value),
     /// A hole made in a group.
     Made(L::Hole),
     /// A decided hole decided in a layer.
@@ -509,8 +510,8 @@ impl<L: Language> Store<L> {
             if one_root == other_root {
                 continue;
             }
-            self.changes.push(Change::Class(one_root));
-            self.changes.push(Change::Class(other_root));
+            self.changes.push(Change::Class(at, one_root));
+            self.changes.push(Change::Class(at, other_root));
             let view = &mut self.group_mut(at).view;
             let (one_kept, other_kept) =
                 (view.kept(one_root).clone(), view.kept(other_root).clone());
@@ -726,6 +727,85 @@ impl<L: Language> Store<L> {
         }
         self.rebuild(language, group);
         (equations, facts)
+    }
+
+    /// A cycle `group`'s view holds, a value no term is (`Engine.v`,
+    /// `cycle_in`): the least value of a head whose parts reach its own
+    /// class through classes and parts, a class that holds a hole; with
+    /// the least hole of that class. Cost: the members of the view's
+    /// classes gathered once, a find for each value the block's views
+    /// name, then for each side of the view's equations a walk of the
+    /// classes its parts reach, each class once.
+    pub(crate) fn cycle_in(&self, language: &L, group: GroupIndex) -> Option<(L::Hole, L::Value)> {
+        let block = self.group(group).chain[0];
+        let mut members: Map<L::Value, Vec<L::Value>> = Map::new();
+        for (key, _) in self.group(block).view.members() {
+            members
+                .entry(self.class_root(group, key))
+                .or_default()
+                .push(key);
+        }
+        let mut parts = Vec::new();
+        let mut cyclic: Option<L::Value> = None;
+        for level in self.group(group).chain.iter() {
+            for equality in &self.layer(*level).equations {
+                for side in [equality.one, equality.other] {
+                    parts.clear();
+                    if !matches!(language.shape(side, &mut parts), Shape::Head(_))
+                        || self.summary(language, group, side).least_hole.is_none()
+                        || cyclic.is_some_and(|least| {
+                            language.compare_values(least, side) != std::cmp::Ordering::Greater
+                        })
+                    {
+                        continue;
+                    }
+                    let root = self.class_root(group, side);
+                    if self.reaches(language, group, &members, &parts, root) {
+                        cyclic = Some(side);
+                    }
+                }
+            }
+        }
+        let value = cyclic?;
+        let hole = self.summary(language, group, value).least_hole?;
+        match language.shape(hole, &mut parts) {
+            Shape::Hole(hole) => Some((hole, value)),
+            _ => None,
+        }
+    }
+
+    /// Whether a walk from `start` through `group`'s classes, each class
+    /// and the parts of each of its members, meets the class whose root is
+    /// `root` (`reached_from`). Each class is walked once.
+    fn reaches(
+        &self,
+        language: &L,
+        group: GroupIndex,
+        members: &Map<L::Value, Vec<L::Value>>,
+        start: &[L::Value],
+        root: L::Value,
+    ) -> bool {
+        let mut todo: Vec<L::Value> = start.to_vec();
+        let mut walked: Set<L::Value> = Set::new();
+        let mut parts = Vec::new();
+        while let Some(value) = todo.pop() {
+            let at = self.class_root(group, value);
+            if at == root {
+                return true;
+            }
+            if !walked.insert(at) {
+                continue;
+            }
+            let alone = [value];
+            let class = members.get(&at).map_or(&alone[..], Vec::as_slice);
+            for member in class {
+                parts.clear();
+                if let Shape::Head(_) = language.shape(*member, &mut parts) {
+                    todo.extend_from_slice(&parts);
+                }
+            }
+        }
+        false
     }
 
     /// Every member of `value`'s class in `group`'s view: `value`, and each

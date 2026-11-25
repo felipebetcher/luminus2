@@ -100,22 +100,24 @@ pub(crate) enum Met {
     Unequal,
     Unmet(Posed, ValueId),
     Unanswered(Posed),
+    /// A class that holds a value that reaches it, by its least hole.
+    Cycle(luminus_rules::Hole),
 }
 
 /// What a trial took from its frame, to give back where it fails
 /// (`Engine.v`, `saved`).
 pub(crate) struct Saved<L: Language> {
-    tasks: Vec<Task>,
-    groups: Vec<(GroupIndex, Group<L>, Work)>,
-    waiters: Vec<Waiter>,
-    choices: Vec<(At, Posed)>,
-    asides: Vec<Aside<L>>,
+    pub(crate) tasks: Vec<Task>,
+    pub(crate) groups: Vec<(GroupIndex, Group<L>, Work)>,
+    pub(crate) waiters: Vec<Waiter>,
+    pub(crate) choices: Vec<(At, Posed)>,
+    pub(crate) asides: Vec<Aside<L>>,
 }
 
 /// A trial's copy set aside (`Engine.v`, `set_aside`).
 pub(crate) struct Aside<L: Language> {
     pub(crate) trial: At,
-    saved: Saved<L>,
+    pub(crate) saved: Saved<L>,
 }
 
 /// A group's own step (`own_step`).
@@ -241,7 +243,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         }
     }
 
-    fn copy_aside(&mut self, aside: &Aside<Words<'w, W, R>>) -> Aside<Words<'w, W, R>> {
+    pub(crate) fn copy_aside(&mut self, aside: &Aside<Words<'w, W, R>>) -> Aside<Words<'w, W, R>> {
         Aside {
             trial: aside.trial,
             saved: self.copy_saved(&aside.saved),

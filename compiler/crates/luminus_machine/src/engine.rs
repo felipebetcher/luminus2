@@ -114,6 +114,17 @@ pub(crate) struct Block<L: Language> {
     pub(crate) verdict: Option<Answer>,
 }
 
+impl<L: Language> Clone for Block<L> {
+    fn clone(&self) -> Self {
+        Block {
+            posed: self.posed,
+            store: self.store.clone(),
+            work: self.work.clone(),
+            verdict: self.verdict,
+        }
+    }
+}
+
 /// The state of a run (`Engine.v`, `state`).
 pub(crate) struct State<L: Language> {
     pub(crate) blocks: Vec<Block<L>>,
@@ -143,6 +154,9 @@ pub(crate) struct Engine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     /// the order they are tried: the listing's, read once.
     candidates: Map<(TypeId, Option<TypeId>), Vec<Candidate>>,
     pub(crate) counts: Counts,
+    /// The groups whose view made two classes one in the step being
+    /// taken: only there can a cycle be new.
+    merged: Vec<At>,
     pub(crate) steps: u64,
     /// The order drawn, where one is: the state of its generator.
     pub(crate) drawn: Option<u64>,
@@ -154,6 +168,8 @@ pub(crate) struct Engine<'w, W: Runs + 'w, R: Rules<'w, W>> {
 pub(crate) enum Move {
     Task(u32),
     Group(At),
+    /// The fault the state holds ends the run.
+    Fault,
 }
 
 impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
@@ -210,6 +226,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             state,
             candidates: Map::new(),
             counts: Counts::default(),
+            merged: Vec::new(),
             steps: 0,
             drawn: None,
         }
@@ -449,7 +466,13 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             let block = u32::try_from(block).expect("fewer than 2^32 blocks");
             for change in changes {
                 let key = match change {
-                    Change::Class(root) => Key::Class(block, root),
+                    Change::Class(group, root) => {
+                        let at = At { block, group };
+                        if !self.merged.contains(&at) {
+                            self.merged.push(at);
+                        }
+                        Key::Class(block, root)
+                    }
                     Change::Made(hole) | Change::Decided(hole) => Key::Hole(block, hole),
                     Change::Fact(fact) => Key::Fact(fact),
                 };
@@ -618,15 +641,40 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// The fault of the rules the state holds, of several the least by
     /// structure (`Engine.v`, `fault_now`): a frozen read moved, or a class
     /// read by head that holds two heads. Step 6 of RUST.md reads it here.
-    fn fault_now(&self) -> Option<Fault> {
+    pub(crate) fn fault_now(&self) -> Option<Fault> {
         None
     }
 
-    /// The end of every step (`Engine.v`, `step_ends`): every group whose
-    /// view holds a cycle its group around does not meets it, the earliest
-    /// first (`refuted`). Step 6 of RUST.md writes it here, over the
-    /// store's occurs check (`Store::cycle_in`).
-    fn step_ends(&mut self) {}
+    /// The end of every step (`Engine.v`, `step_ends`, `refuted`): every
+    /// group whose view holds a cycle its group around does not meets it,
+    /// the earliest first. A cycle is new only in a view that made two
+    /// classes one in the step: a view around that held one has failed, as
+    /// the end of every step leaves it, and so has every group inside it.
+    fn step_ends(&mut self) {
+        let mut found: Vec<(Name, At, Hole)> = Vec::new();
+        for at in std::mem::take(&mut self.merged) {
+            if !self.exists(at) || self.failed_at(at) {
+                continue;
+            }
+            let store = self.store(at.block);
+            let Some((hole, _)) = store.cycle_in(&self.reading, at.group) else {
+                continue;
+            };
+            let around = store
+                .group(at.group)
+                .up
+                .is_some_and(|up| store.cycle_in(&self.reading, up).is_some());
+            if !around {
+                found.push((self.work(at).gid.clone(), at, hole));
+            }
+        }
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        for (_, at, hole) in found {
+            if !self.failed_at(at) {
+                self.met_conflict(at, crate::groups::Met::Cycle(hole));
+            }
+        }
+    }
 
     /// The tasks that may step, each found so; each found otherwise kept
     /// in the index of what it waits on.
@@ -660,8 +708,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         if self.state.faulted.is_some() {
             return false;
         }
-        if let Some(fault) = self.fault_now() {
-            self.fault(fault);
+        if self.fault_now().is_some() {
+            self.take(Move::Fault);
             return true;
         }
         let tasks = self.ready_tasks();
@@ -716,6 +764,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             Move::Group(at) => {
                 let decision = self.group_decision(at).expect("a group that may decide");
                 self.decide_group(at, decision);
+            }
+            Move::Fault => {
+                let fault = self.fault_now().expect("a fault the state holds");
+                self.fault(fault);
             }
         }
         self.after_tells();
