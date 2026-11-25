@@ -1,0 +1,5 @@
+; ?a's head is read once ?a is told 1002(?b), and again after 1001(5) comes: each read is ?a's own imitation at the key 1000, whichever head came first, and its part is 5
+;~ ANSWER 1000
+(rule 10 _ (giving (a b) (20 21) (parts a ps (head a h (let (p) ps (settled p v (if (= v 5) (ret h) (ret 1)) (ret 2)))))))
+(rule 20 (a b) (tell a (node 1002 b) (ret 0)))
+(rule 21 (a b) (head a _ (tell a (node 1001 5) (ret 0))))

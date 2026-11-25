@@ -379,10 +379,18 @@ Proof.
                      destruct (alike_meeting_mode _ _ _ _ Hs); congruence).
   - intros s1 s2 g by_ a b H Hm; cbn [meet_one].
     destruct (oriented L a b) as [x y].
-    rewrite (posted_here_groups _ _ _ _ H).
+    rewrite (posted_here_groups _ _ _ _ H), (block_around_groups _ _ _ H).
     destruct (_ || _); [now apply alike_meeting_refl|].
     destruct (taken_apart L x y); [|now apply equation_task_alike].
-    apply fold_alike; [intros p b1 b2 Hb Hbm; now apply IHe|exact Hm|]. now apply edit_group_alike.
+    match goal with |- alike_meeting _ _ (if _ then _ else ?r1) (if _ then _ else ?r2) =>
+      assert (F : alike_meeting s1 s2 r1 r2) by
+        (apply fold_alike; [intros p b1 b2 Hb Hbm; now apply IHe|exact Hm|]; now apply edit_group_alike) end.
+    destruct (heads_apart L x y); [|exact F].
+    eapply alike_meeting_trans; [exact F|].
+    destruct F as [Hg _]. split; [exact Hg|].
+    exists [Task (equation L x y) [EquationOf x y (about by_) []] [] g (0 :: word_of_value y :: word_of_value x :: 3 :: g) (block_around s2 g) (Equating x y (about by_)) []].
+    split; [intros t [<-|[]]; discriminate|].
+    split; repeat split; reflexivity.
 Qed.
 
 (* The meeting at the depth `equated` gives it, which reads the groups. *)

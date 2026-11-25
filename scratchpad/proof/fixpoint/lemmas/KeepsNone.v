@@ -157,7 +157,9 @@ Proof.
       now apply calm_equation_task.
   - intros s g by_ a b C; cbn [meet_one]. destruct (oriented L a b) as [x y].
     destruct (_ || _); [exact C|]. destruct (taken_apart L x y); [|now apply calm_equation_task].
-    apply calm_fold; [intros s' p C'; now apply IHe|]. now apply calm_posting.
+    match goal with |- calm (if _ then _ else ?r) =>
+      assert (Cr : calm r) by (apply calm_fold; [intros s' p C'; now apply IHe|]; now apply calm_posting) end.
+    destruct (heads_apart L x y); [now apply calm_tasks|exact Cr].
 Qed.
 
 Lemma calm_equated s g by0 kept br a b : calm s -> calm (equated L s g by0 kept br a b).

@@ -100,8 +100,11 @@ Proof.
   - intros s g by_ a b H; cbn [meet_one]. destruct (oriented L a b) as [x y].
     destruct (_ || _); [exact H|]. destruct (taken_apart L x y) as [pairs|]; [|now apply Eq].
     assert (H0 : groups (posting s g (Equated x y)) = []) by now apply Ed.
-    revert H0; generalize (posting s g (Equated x y)); induction pairs as [|p pairs IH]; intros r H0; [exact H0|].
-    cbn; apply IH; now apply IHe.
+    match goal with |- groups (if _ then with_tasks ?r0 _ else ?r0) = [] =>
+      assert (Hr : groups r0 = []) by
+        (revert H0; generalize (posting s g (Equated x y)); induction pairs as [|p pairs IH]; intros r H0; [exact H0|];
+         cbn; apply IH; now apply IHe) end.
+    destruct (heads_apart L x y); exact Hr.
 Qed.
 
 Theorem meeting_joins_fails : laws L -> ~ meeting_joins_alone.

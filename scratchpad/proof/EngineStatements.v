@@ -322,12 +322,12 @@ Definition head_is_the_imitation : Prop :=
   forall s t x k p from, program t = HeadOf x k -> read L s t = Some (p, from) ->
     exists h n, class_head L s (group_of t) x = Some (h, n) /\ p = k (imitation L x h n).
 
-(* Every value of [v]'s class in [g]'s view with a head has head [h] over
-   [n] parts. *)
-Definition one_shape (s : state) (g : list nat) (v : value) (h : head) (n : nat) : Prop :=
-  forall u h' us, In u (class_of s g v) -> shape_of L u = HeadOver h' us -> h' = h /\ length us = n.
+(* Every value of [v]'s class in [g]'s view with a head has a head of the
+   key [k] over [n] parts. *)
+Definition one_shape (s : state) (g : list nat) (v : value) (k : head) (n : nat) : Prop :=
+  forall u h' us, In u (class_of s g v) -> shape_of L u = HeadOver h' us -> head_key L h' = k /\ length us = n.
 
-(* Two values of one head in one class have their parts in one class,
+(* Two values of one key in one class have their parts in one class,
    part by part, wherever no equation of the language runs: so a read may
    go through any value of the head, the canonical member among them. Of
    a view that has not failed, of a class that met no conflict and whose
@@ -336,10 +336,10 @@ Definition one_shape (s : state) (g : list nat) (v : value) (h : head) (n : nat)
    is told of them and meet it no more, and a read by head reads a class
    of one head (`one_head_parts_one`, necessary/Classes.v). *)
 Definition one_head_parts_one : Prop :=
-  forall s g v w h ps qs i p q, laws L -> reached s ->
+  forall s g v w h h' ps qs i p q, laws L -> reached s ->
     (forall t, In t (tasks s) -> in_equation (stack t) = false) ->
-    failed_at s g = false -> marked s g (OfValue v) = false -> one_shape s g v h (length ps) ->
-    same_class s g v w = true -> shape_of L v = HeadOver h ps -> shape_of L w = HeadOver h qs ->
+    failed_at s g = false -> marked s g (OfValue v) = false -> one_shape s g v (head_key L h) (length ps) ->
+    same_class s g v w = true -> shape_of L v = HeadOver h ps -> shape_of L w = HeadOver h' qs ->
     nth_error ps i = Some p -> nth_error qs i = Some q ->
     same_class s g p q = true.
 

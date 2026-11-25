@@ -151,7 +151,7 @@ Definition is_decided (x : hole) : bool := match x with Described _ (Decides _) 
 (* What the holes read of a value: a function of the value alone. *)
 Inductive shape :=
   | IsHole (x : hole)                     (* the value is this hole *)
-  | HeadOver (h : head) (parts : list value)  (* one with another of head h exactly where their parts are, never with another head *)
+  | HeadOver (h : head) (parts : list value)  (* one with another of h's key exactly where their parts are one and the language's equation holds of the two; never with another of another key *)
   | Other                                 (* compared only by the language's equation *)
   | Waits.                                (* its head waits on a hole; the language's equation tells it *)
 
@@ -189,6 +189,15 @@ Record language := Language {
      so a walk down a value ends on this measure *)
   depth : value -> nat;
   rebuild : head -> list value -> value;
+  (* what two values of one head share: the head with what the language's
+     equation reads beside the parts left out, a level, a binder's name.
+     Two values of one key are taken apart part by part and compared by
+     the equation; two of two keys are never one *)
+  head_key : head -> head;
+  (* the head of a hole's imitation at a key: of that key, what the key
+     leaves out the hole's own, so a read of a class's head reads only
+     its key, never which value of it came first *)
+  own_head : hole -> head -> head;
   of_hole : hole -> value;
   (* each fact's lattice: a join in no order, None refusing; its final
      values; for a fact read whole, its least value *)
@@ -226,10 +235,10 @@ Definition strict_total {A} (lt : A -> A -> bool) : Prop :=
   (forall a, lt a a = false) /\
   (forall a b c, lt a b = true -> lt b c = true -> lt a c = true) /\
   (forall a b, lt a b = false -> lt b a = false -> a = b).
-(* Two values of two heads, or of one head at two numbers of parts. *)
+(* Two values of two keys, or of one key at two numbers of parts. *)
 Definition unmatched (L : language) (a b : value) : bool :=
   match shape_of L a, shape_of L b with
-  | HeadOver h xs, HeadOver k ys => negb (head_eqb h k && Nat.eqb (length xs) (length ys))
+  | HeadOver h xs, HeadOver k ys => negb (head_eqb (head_key L h) (head_key L k) && Nat.eqb (length xs) (length ys))
   | _, _ => false
   end.
 Definition value_laws (L : language) : Prop :=
@@ -248,12 +257,15 @@ Definition value_laws (L : language) : Prop :=
   (forall f z, whole L f = Some z -> (forall a, join L f z a = Some a) /\ forall a b, join L f a b <> None) /\
   (forall q a b, answer_join L q a b = answer_join L q b a) /\
   strict_total (value_before L) /\ strict_total (action_before L) /\
-  (* two heads, or one head at two numbers of parts, are never one: their
+  (* two keys, or one key at two numbers of parts, are never one: their
      equation refuses at once, reading nothing, so the tell meets them as
      unequal without running it *)
   (forall a b, unmatched L a b = true -> exists d, equation L a b = Ret (Refused d)) /\
   (* a value's parts lie below it *)
-  (forall v h ps, shape_of L v = HeadOver h ps -> forall p, In p ps -> depth L p < depth L v).
+  (forall v h ps, shape_of L v = HeadOver h ps -> forall p, In p ps -> depth L p < depth L v) /\
+  (* a key is its own key, and a hole's own head at a key is of that key *)
+  (forall h, head_key L (head_key L h) = head_key L h) /\
+  (forall x h, head_key L (own_head L x h) = head_key L h).
 
 (* ------------------------------------------------------------ the parts of a state *)
 
@@ -658,28 +670,32 @@ Definition least_by {A} (lt : A -> A -> bool) (l : list A) : option A :=
    class is read for having been told first. *)
 Definition heads_in (vs : list value) : list (head * nat) :=
   fold_left (fun acc v => match shape_of L v with
-                          | HeadOver h ps => if existsb (fun e => head_eqb (fst e) h && Nat.eqb (snd e) (length ps)) acc
-                                             then acc else acc ++ [(h, length ps)]
+                          | HeadOver h ps => let k := head_key L h in
+                                             if existsb (fun e => head_eqb (fst e) k && Nat.eqb (snd e) (length ps)) acc
+                                             then acc else acc ++ [(k, length ps)]
                           | _ => acc end) vs [].
+(* The key of a class's values, with their number of parts, where they
+   have one: what a read of the class's head reads. *)
 Definition the_head (vs : list value) : option (head * nat) := match heads_in vs with [e] => Some e | _ => None end.
-Definition has_head (h : head) (v : value) : bool := match shape_of L v with HeadOver h' _ => head_eqb h h' | _ => false end.
+Definition has_head (k : head) (v : value) : bool := match shape_of L v with HeadOver h' _ => head_eqb k (head_key L h') | _ => false end.
 Definition heads_of (s : state) g (x : hole) := heads_in (class_values s g x).
 (* No class of [g]'s view holds two heads: so is every view at rest, the
    tell meeting two heads as unequal (`equation_task`). *)
 Definition one_head_in (s : state) g : Prop := forall v, length (heads_in (values_in (class_of s g v))) <= 1.
 Definition class_head (s : state) g (x : hole) := the_head (class_values s g x).
-(* The canonical member of a class's values: the least of those with its
-   head, where it has one, else the least. *)
+(* The canonical member of a class's values: the least of those of its
+   key, where it has one, else the least. *)
 Definition canonical (vs : list value) : option value :=
   match the_head vs with
   | Some (h, _) => least_by (value_before L) (filter (has_head h) vs)
   | None => least_by (value_before L) vs
   end.
 
-(* The imitation of [x] at head [h] with [n] parts: one value for each hole
-   and head, the same in every order. *)
+(* The imitation of [x] at the key [h] with [n] parts: [x]'s own head of
+   that key over its parts, one value for each hole and key, the same in
+   every order and whichever value of the key the class met first. *)
 Definition imitation (x : hole) (h : head) (n : nat) : value :=
-  rebuild L h (map (fun i => of_hole L (Part x h i)) (seq 0 n)).
+  rebuild L (own_head L x h) (map (fun i => of_hole L (Part x h i)) (seq 0 n)).
 
 (* A value and every value below it, down its parts: the language's
    measure (`depth`) bounds the walk, each part lying below its value. *)
@@ -708,7 +724,7 @@ Fixpoint settled_in (fuel : nat) (s : state) g (above : list value) (v : value) 
   match fuel, canonical (values_in cl) with
   | S m, Some c =>
       match the_head (values_in cl), shape_of L c with
-      | Some (h, _), HeadOver _ ps =>
+      | Some _, HeadOver h ps =>
           if existsb (fun u => existsb (value_eqb u) cl) above then c
           else rebuild L h (map (settled_in m s g (v :: above)) ps)
       | _, _ => c
@@ -1032,12 +1048,19 @@ Definition equation_task (s : state) g (by_ : teller) (a b : value) : state :=
        else with_tasks s1 (Task (equation L x y) [EquationOf x y (about by_) []] [] g (0 :: word_of_value y :: word_of_value x :: 3 :: g) (block_around s g)
                            (Equating x y (about by_)) [] :: tasks s1).
 
-(* Two values of one head over as many parts: the pairs of their parts. *)
+(* Two values of one key over as many parts: the pairs of their parts. *)
 Definition taken_apart (a b : value) : option (list (value * value)) :=
   match shape_of L a, shape_of L b with
   | HeadOver h xs, HeadOver k ys =>
-      if head_eqb h k && Nat.eqb (length xs) (length ys) then Some (combine xs ys) else None
+      if head_eqb (head_key L h) (head_key L k) && Nat.eqb (length xs) (length ys) then Some (combine xs ys) else None
   | _, _ => None
+  end.
+(* Two values of one key whose heads are two: what the key leaves out is
+   the language's equation's to compare. *)
+Definition heads_apart (a b : value) : bool :=
+  match shape_of L a, shape_of L b with
+  | HeadOver h _, HeadOver k _ => negb (head_eqb h k)
+  | _, _ => false
   end.
 
 (* The parts of [x]'s imitation at [h], made in [g] and in every group
@@ -1171,7 +1194,12 @@ with meet_one (n : nat) (s : state) g (by_ : teller) (a b : value) {struct n} : 
       let '(x, y) := oriented a b in
       if value_eqb x y || posted_here s g (Equated x y) then s
       else match taken_apart x y with
-           | Some pairs => fold_left (fun s' e => equate m s' g by_ None false (fst e) (snd e)) pairs (posting s g (Equated x y))
+           | Some pairs =>
+               let s1 := fold_left (fun s' e => equate m s' g by_ None false (fst e) (snd e)) pairs (posting s g (Equated x y)) in
+               if heads_apart x y
+               then with_tasks s1 (Task (equation L x y) [EquationOf x y (about by_) []] [] g (0 :: word_of_value y :: word_of_value x :: 3 :: g) (block_around s g)
+                                        (Equating x y (about by_)) [] :: tasks s1)
+               else s1
            | None => equation_task s g by_ x y
            end
   end.
