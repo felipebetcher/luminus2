@@ -1,6 +1,6 @@
 ; what Engine.v says of drawn/072.program, written by holes.sh (MODEL=1)
 (block 0 refused)
-(explanation (fault TwoHeads))
+(explanation (unequal (-)))
 (states 1011)
 (meetings 6)
 (equations 1)
