@@ -16,8 +16,16 @@ between it and the rules.
   the engine makes (holes, its refusal, data handed back with their
   kind). A datum is a `ValueId`, with equality and no order: every order
   it needs is the listing's order by structure, or a place.
+- The inside: `language.rs`, what the store reads of a language's
+  values and facts (the reference's terms give it in the store's test);
+  `classes.rs`, classes as a union-find whose roots keep a summary of
+  their members; `store.rs`, a block's store, its groups with
+  their layers and their views as chains of forests; `tell.rs`, the
+  tell, a decision, a fact told, a read of a head and an equation kept,
+  on one stack of what is left to do. Each says its cost at its top.
 - It is checked against the extraction of `Engine.v`, program by
-  program (`RUST.md`, the reference).
+  program (`RUST.md`, the reference), and its store against the model's
+  states (`src/model_states.rs`, `tests/reference/store.cases`).
 
 `tests/reference/` holds the programs the model's search runs
 (`scratchpad/proof/Engine.v`), one file each, and what the model says

@@ -8,6 +8,29 @@
 //! to run a language. The engine reads a language only through
 //! `luminus_rules::engine`.
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the steps 4 to 7 of RUST.md run the store")
+)]
+mod classes;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the steps 4 to 7 of RUST.md run the store")
+)]
+mod language;
+#[cfg(test)]
+mod model_states;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the steps 4 to 7 of RUST.md run the store")
+)]
+mod store;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the steps 4 to 7 of RUST.md run the store")
+)]
+mod tell;
+
 use std::marker::PhantomData;
 
 use luminus_rules::engine::{Owned, Posed, Rules};
