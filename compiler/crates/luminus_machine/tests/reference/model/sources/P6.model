@@ -1,6 +1,6 @@
 ; what Engine.v says of sources/P6.program, written by holes.sh (MODEL=1)
 (block 0 refused)
-(explanation (unequal 60 61))
+(explanation (unequal (60 61)))
 (states 32)
 (meetings 2)
 (equations 0)

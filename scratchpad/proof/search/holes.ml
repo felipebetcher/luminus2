@@ -1420,8 +1420,8 @@ let explain running_ends =
 
 (* The rest of the model's file: the explanation's roots and the counts. *)
 let rec met_sexp = function
-  | Clash f -> Printf.sprintf "clash %d" f | Unequal -> "unequal" | Unmet _ -> "unmet"
-  | Cycle -> "cycle" | Stuck _ -> "stuck" | Unanswered a -> "unanswered " ^ datum_sexp a | GivenUp -> "given-up"
+  | Clash f -> Printf.sprintf "(clash %d)" f | Unequal -> "unequal" | Unmet _ -> "unmet"
+  | Cycle -> "cycle" | Stuck _ -> "stuck" | Unanswered a -> "(unanswered " ^ datum_sexp a ^ ")" | GivenUp -> "given-up"
 (* The explanation: the run that takes one step at a time, by the
    engine's names, to its end, and the roots there, each what it met and
    the places it rests on; or the fault it ends at. *)
@@ -1433,8 +1433,8 @@ and explanation_sexp () =
   | Some e -> (match e.faulted with
       | Some f -> "(explanation (fault " ^ fault_text f ^ "))"
       | None -> "(explanation" ^ String.concat "" (List.sort compare (List.map (fun (Conflict (w, from)) ->
-          " (" ^ met_sexp w ^ String.concat "" (List.map (function Some p -> " " ^ string_of_int p.statement | None -> " -")
-                                                   (List.sort_uniq compare (places_of from))) ^ ")") (roots language e))) ^ ")")
+          " (" ^ met_sexp w ^ " (" ^ String.concat " " (List.map (function Some p -> string_of_int p.statement | None -> "-")
+                                                    (List.sort_uniq compare (places_of from))) ^ "))") (roots language e))) ^ ")")
 
 (* The counts, over the states a run reaches in every order: the states;
    the meetings asked (`meetings_of`), the runs of an equation, by group

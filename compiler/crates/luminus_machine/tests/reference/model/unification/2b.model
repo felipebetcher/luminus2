@@ -1,6 +1,6 @@
 ; what Engine.v says of unification/2b.program, written by holes.sh (MODEL=1)
 (block 0 refused)
-(explanation (unequal -))
+(explanation (unequal (-)))
 (states 103)
 (meetings 2)
 (equations 1)

@@ -104,9 +104,9 @@ What every order ends with:
 
 What the explanation comes to, the run that takes one step at a time by
 the engine's names: `(explanation ROOT ...)`, each root what it met and
-the places it rests on, the statement of each, `-` for a run of no place
-(`(clash 5 - 60)`, `(unequal)`, `(stuck)`, `(given-up)`); or
-`(explanation (fault NAME))`.
+the places it rests on, the statement of each, `-` for a run of no place:
+`((clash 5) (- 60))`, `(unequal (-))`, `((unanswered (51 HOLE)) (-))`,
+`cycle`, `unmet`, `stuck`, `given-up`; or `(explanation (fault NAME))`.
 
 What is counted over the states that every order reaches, states alike
 taken as one:

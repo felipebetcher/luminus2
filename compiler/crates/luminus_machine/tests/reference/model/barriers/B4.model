@@ -2,7 +2,7 @@
 (block 0 (answer 2))
 (block 1 refused)
 (left 0 (settled (hole 0 (100)) open))
-(explanation (cycle -))
+(explanation (cycle (-)))
 (states 72)
 (meetings 1)
 (equations 0)

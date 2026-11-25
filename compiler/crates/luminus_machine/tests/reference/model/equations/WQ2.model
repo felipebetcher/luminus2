@@ -1,6 +1,6 @@
 ; what Engine.v says of equations/WQ2.program, written by holes.sh (MODEL=1)
 (block 0 refused)
-(explanation (stuck))
+(explanation (stuck ()))
 (states 61)
 (meetings 2)
 (equations 1)

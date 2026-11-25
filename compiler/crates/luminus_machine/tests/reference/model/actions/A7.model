@@ -1,6 +1,6 @@
 ; what Engine.v says of actions/A7.program, written by holes.sh (MODEL=1)
 (block 0 refused)
-(explanation (stuck))
+(explanation (stuck ()))
 (states 373)
 (meetings 3)
 (equations 0)

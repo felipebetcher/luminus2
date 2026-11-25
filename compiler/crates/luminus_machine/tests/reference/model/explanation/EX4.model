@@ -1,6 +1,6 @@
 ; what Engine.v says of explanation/EX4.program, written by holes.sh (MODEL=1)
 (block 0 refused)
-(explanation (given-up -))
+(explanation (given-up (-)))
 (states 5)
 (meetings 0)
 (equations 0)

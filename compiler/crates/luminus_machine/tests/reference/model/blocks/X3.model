@@ -3,7 +3,7 @@
 (block 1 (answer 0))
 (fact 10 3)
 (left 1)
-(explanation (stuck))
+(explanation (stuck ()))
 (states 27)
 (meetings 0)
 (equations 0)
