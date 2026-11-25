@@ -645,7 +645,8 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
         other: ValueId,
     ) -> Option<FrameRef>;
     /// Where the run of a question, an action or a choice stands
-    /// (`Placed`); none for a question about no node.
+    /// (`Placed`); none for a question about no node, and for one no rule
+    /// is listed of, which is refused with `NoRule` and runs no rule.
     fn place(&self, posed: Posed, world: &W, descriptions: Descriptions<'_>) -> Option<Place>;
     /// Two choices, by the order by structure: of two kinds, by where the
     /// language first lists a rule of each, which it states once and on
@@ -1386,7 +1387,7 @@ macro_rules! lists_nothing {
             None
         }
         fn place(&self, _: Posed, _: &$world, _: Descriptions<'_>) -> Option<Place> {
-            unlisted_kind()
+            None
         }
         fn compare(&self, _: Posed, _: Posed, _: &Contents<'_>) -> Ordering {
             unlisted_kind()
@@ -2509,9 +2510,7 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
         })
     }
     fn place(&self, posed: Posed, world: &W, descriptions: Descriptions<'_>) -> Option<Place> {
-        self.entry(posed.kind())
-            .unwrap_or_else(|| unlisted_kind())
-            .place(posed, world, descriptions)
+        self.entry(posed.kind())?.place(posed, world, descriptions)
     }
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering {
         if one.kind() == other.kind() {
@@ -2843,6 +2842,14 @@ mod tests {
             })
         );
         assert_eq!(language.declared(posed_of(Seen(0))), None);
+    }
+
+    #[test]
+    fn a_question_no_rule_is_listed_of_stands_nowhere() {
+        let said = |_: Hole| -> Erased { unreachable!("nothing is described") };
+        let descriptions = Descriptions { said: &said };
+        let place = language().place(posed_of(Seen(0)), &Kept::new(), descriptions);
+        assert_eq!(place, None);
     }
 
     #[test]
