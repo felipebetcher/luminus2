@@ -1338,7 +1338,12 @@ reads only that state.
 ## 10. Faults and the explanation
 
 **Faults of the rules** end the run, in no order a rule can catch. Of
-several a state holds, the least by structure is named (`fault_now`):
+several a state holds, the least by structure is named (`fault_now`). A
+fault reads nothing in a failed group, and nothing that met a conflict:
+running, a conflict fails its group; explaining, it is kept on the class
+or fact it met, the top of it, which a read waits on for ever and which
+takes in what is told of it after, so two heads or a moved value there
+are the conflict, not a fault.
 - `FedBack`: a value frozen at a barrier moved;
 - `TwoHeads`: a class read by head holds two heads the language took as
   one, where none of the class's equations still runs, which may yet
@@ -1403,7 +1408,8 @@ The roots are the conflicts that rest on no other; the definition's
 error is the roots at the least place, then by the order by structure
 (`least_roots`). A refused run explains with a root, and a run that
 answers explains with none (`explains_every_refusal`,
-`explains_only_refusals`).
+`explains_only_refusals`). An explanation ends at a fault only where
+every run ends at it.
 
 The world says the error: `Runs::fault(conflict: Conflict<'_>) -> Refusal`,
 where `Conflict` holds what met and the places it comes from. This
