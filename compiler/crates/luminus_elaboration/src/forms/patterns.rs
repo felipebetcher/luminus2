@@ -634,10 +634,11 @@ fn written_tree<'w, 'b>(
             world.locals_with(at.locals, &bound)
         };
         let (_, body) = rows.read(world)[branch as usize];
-        // A branch of an end of a loop is an end.
-        let reading = match at.reading {
-            Reading::End(looping) => Reading::End(looping),
-            _ => Reading::Value,
+        // A branch of an end is an end, and so is a branch after `else`
+        // of a binding in the rest of a block that is one.
+        let reading = match at.reading.ends() {
+            Some(ends) => Reading::End(ends),
+            None => Reading::Value,
         };
         let (_, term) = part(
             (at, acting),

@@ -24,7 +24,12 @@
 //!   (`Reading::Rest`), written once the statements before it are
 //!   checked, since what the pattern takes apart may wait on them: the
 //!   binding is statements that take a value apart (`patterns.rs`,
-//!   `bound`), then the rest of the block.
+//!   `bound`), then the rest of the block. A statement whose value writes a
+//!   variable around it, holds a jump of a loop, or is a `loop`, is the
+//!   entry of a label, whose body is the rest of the block (`joins.rs`,
+//!   `labelled`). A block read as an end hands its value on as its ends
+//!   say, its last expression an end, and so is the rest of it from a
+//!   binding by a pattern.
 //!
 //! - **A lambda** is read against the type expected: its head, read with
 //!   `Final`, is a function type, of whose kind the lambda is, and its
@@ -70,7 +75,9 @@ use luminus_terms::{Bound, Class, Kind, Kinded, Name, SourcePlace, Term};
 
 use crate::Elaborating;
 use crate::forms::entries::{Callee, Leaving, Naming, One, arguments, constructor_applied};
-use crate::forms::joins::{Inner, Written, calls_itself, joined};
+use crate::forms::joins::{
+    Entry, Inner, Kept, Written, calls_itself, ended, joined, labelled, labels,
+};
 use crate::forms::names::{only_constructor, unit_written};
 use crate::forms::{
     At, BinderHoles, at, binders, binders_holed, function_type_kind_hole, kind_hole, left_out,
@@ -376,6 +383,11 @@ fn bounds(statements: Array<Sequenced>, world: &Elaborating<'_>) -> Vec<Bound> {
                 mark,
                 constant,
                 value,
+            },
+            Sequenced::Label(type_, value, count) => Bound::Join {
+                type_,
+                value,
+                ends: luminus_terms::JoinEnds::Rest(count),
             },
             Sequenced::Take(taking) => Bound::Take {
                 value: taking.value,
@@ -749,7 +761,13 @@ pub(crate) type Binding = (Term, Option<Class>, bool, Term);
 pub(crate) enum Sequenced {
     Bind(Binding),
     Take(Taking),
-    Open { value: Term, count: u32 },
+    Open {
+        value: Term,
+        count: u32,
+    },
+    /// A label: its type, its entry and how many parameters it has
+    /// (`joins.rs`, `labelled`).
+    Label(Term, Term, u32),
 }
 
 /// A statement that takes `value` apart, of the constructor `constructor`
@@ -835,16 +853,13 @@ fn block_written<'w, 'b>(
     let Expression::Block { items, has_value } = at.statement.expression(at.node) else {
         return Err(at.fault(world, Wrong::Malformed));
     };
-    if !has_value && matches!(at.reading, Reading::End(_)) {
-        let wrong = Wrong::Unwritten("a block with no value at an end of a loop");
-        return Err(at.fault(world, wrong));
-    }
+    let ends = at.reading.ends();
     let items = Array::of(items, world);
     // Every item of a block with no value is a statement.
     let count = items.len() - usize::from(has_value);
     // Read as the rest of a block, from the binding by a pattern there.
     let from = match at.reading {
-        Reading::Rest(from) => from as usize,
+        Reading::Rest(from, _) => from as usize,
         _ => 0,
     };
     let mut bindings: Array<Sequenced> = Array::new();
@@ -857,12 +872,8 @@ fn block_written<'w, 'b>(
             // The statements from a binding by a pattern on are a part of
             // their own, written once those before are checked: what the
             // pattern takes apart may wait on them.
-            if matches!(at.reading, Reading::End(_)) {
-                let wrong = Wrong::Unwritten("a binding by a pattern at an end of a loop");
-                return Err(at.fault(world, wrong));
-            }
-            if index != from || at.reading != Reading::Rest(from as u32) {
-                let reading = Reading::Rest(index as u32);
+            if index != from || at.reading != Reading::Rest(from as u32, ends) {
+                let reading = Reading::Rest(index as u32, ends);
                 let (_, part) = part(
                     (at, acting),
                     (at.node, reading),
@@ -886,6 +897,24 @@ fn block_written<'w, 'b>(
             names = names.extended(texts, world);
             continue;
         }
+        if let Some(entry) = label_entry(at, item, locals, world) {
+            // The rest of the block is the body of a label, which the
+            // statement's value calls at its ends (`joins.rs`).
+            let entry = entry_typed((at, acting), (item, entry), (scope, locals), world).await?;
+            let rest = Array::of(items.read(world)[index + 1..].iter().copied(), world);
+            let (type_, value, count, tokens, after, after_locals) =
+                labelled((at, acting), (entry, rest), (scope, locals), world).await?;
+            bindings = bindings.with(Sequenced::Label(type_, value, count), world);
+            names = names.with(None, world);
+            let texts: Vec<Option<Name>> = tokens
+                .read(world)
+                .iter()
+                .map(|&name| text(at, name, world))
+                .collect();
+            names = names.extended(texts, world);
+            (scope, locals) = (after, after_locals);
+            continue;
+        }
         let (binding, local, after) = statement((at, acting), item, (scope, locals), world).await?;
         scope = after;
         locals = world.locals_then(locals, &[local]);
@@ -901,21 +930,41 @@ fn block_written<'w, 'b>(
             if matches!(at.reading, Reading::Inferred | Reading::Subject) {
                 unit_required(at, world).await?;
             }
-            let (_, result) = part(
-                (at, acting),
-                (at.node, Reading::NoValue),
-                (scope, locals, TypeOfHole::Made),
-                world,
-            )
-            .await?;
-            result
+            // At an end, it is handed on as any value there, where a value
+            // is taken.
+            let to = ends.map(|ends| world.ends.get(ends).to);
+            let value = match to.is_none_or(|to| to.takes_value()) {
+                true => Some(
+                    part(
+                        (at, acting),
+                        (at.node, Reading::NoValue),
+                        (scope, locals, TypeOfHole::Made),
+                        world,
+                    )
+                    .await?
+                    .1,
+                ),
+                false => None,
+            };
+            match (to, value) {
+                (Some(to), value) => {
+                    let end = At {
+                        scope,
+                        locals,
+                        ..at
+                    };
+                    ended(end, to, value, world)?
+                }
+                (None, Some(value)) => value,
+                (None, None) => return Err(at.fault(world, Wrong::Malformed)),
+            }
         }
         None => {
             let last = items.read(world)[count];
-            // The last expression of an end of a loop is an end.
-            let reading = match at.reading {
-                Reading::End(looping) => Reading::End(looping),
-                _ => Reading::Value,
+            // The last expression of an end is an end.
+            let reading = match ends {
+                Some(ends) => Reading::End(ends),
+                None => Reading::Value,
             };
             let (_, result) = part(
                 (at, acting),
@@ -987,33 +1036,121 @@ fn statement<'w, 'b>(
         )
         .await;
     }
-    let (name, declared, value) = match source.statement(item) {
+    let (name, declared, value) =
+        bound_parts(source, item).map_err(|wrong| at.fault(world, wrong))?;
+    let (reading, mark, constant, type_cell) = binding_type(
+        (at, acting),
+        (item, declared, value),
+        (scope, locals),
+        world,
+    )
+    .await?;
+    let local = Local::Value {
+        name,
+        type_: Some(type_cell),
+        key: constant,
+    };
+    bound_as(
+        (at, acting),
+        (item, value, reading),
+        (mark, constant, type_cell),
+        (scope, locals),
+        local,
+        world,
+    )
+    .await
+}
+
+/// What the statement `item`, which binds a value or drops it, writes: the
+/// name it binds, its declared type and its value.
+fn bound_parts(
+    source: luminus_syntax::Statement<'_>,
+    item: Node,
+) -> Result<(Option<luminus_syntax::Token>, Option<Node>, Node), Wrong> {
+    match source.statement(item) {
         StatementForm::Definition {
             name,
             declared_type,
             value,
             attributes: None,
             public: false,
-        } => (Some(name), declared_type, value),
+        } => Ok((Some(name), declared_type, value)),
         StatementForm::Binding {
             pattern,
             value,
             exits: None,
         } => match source.pattern(pattern) {
-            Pattern::Name(name) => (Some(name), None, value),
-            Pattern::Hole => (None, None, value),
-            _ => return Err(at.fault(world, Wrong::Unwritten("a binding by a pattern"))),
+            Pattern::Name(name) => Ok((Some(name), None, value)),
+            Pattern::Hole => Ok((None, None, value)),
+            _ => Err(Wrong::Unwritten("a binding by a pattern")),
         },
-        StatementForm::Binding { .. } => {
-            return Err(at.fault(world, Wrong::Unwritten("a binding by a pattern")));
-        }
-        StatementForm::Expression(value) => (None, None, value),
-        _ => return Err(at.fault(world, Wrong::Malformed)),
+        StatementForm::Binding { .. } => Err(Wrong::Unwritten("a binding by a pattern")),
+        StatementForm::Expression(value) => Ok((None, None, value)),
+        _ => Err(Wrong::Malformed),
+    }
+}
+
+/// The parts of the statement `item` of the block of `at` where it is the
+/// entry of a label (`joins.rs`, `labels`), at the names `locals`: the
+/// name it binds, its declared type and its value.
+fn label_entry(
+    at: At<'_>,
+    item: Node,
+    locals: Locals,
+    world: &Elaborating<'_>,
+) -> Option<(Option<luminus_syntax::Token>, Option<Node>, Node)> {
+    let parts = bound_parts(at.statement, item).ok()?;
+    labels(at.statement, parts.2, world.locals(locals)).then_some(parts)
+}
+
+/// The entry of a label the statement `item` of the block of `at` is,
+/// `parts` what it writes, at `scope` with the names `locals`: its value,
+/// and where it binds the value, by a name or a type, the type hole of the
+/// value, as a binding has. A statement that drops its value binds none.
+#[waits]
+fn entry_typed<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (item, (name, declared, value)): (Node, (Option<luminus_syntax::Token>, Option<Node>, Node)),
+    (scope, locals): (Scope, Locals),
+    world: &'w Elaborating<'b>,
+) -> Result<Entry, Refusal> {
+    if name.is_none() && declared.is_none() {
+        return Ok(Entry { value, kept: None });
+    }
+    let (_, mark, constant, type_) = binding_type(
+        (at, acting),
+        (item, declared, value),
+        (scope, locals),
+        world,
+    )
+    .await?;
+    let kept = Kept {
+        name,
+        type_,
+        mark,
+        constant,
     };
-    // A binding with a written type is of a hole for that type; one with
-    // none, or a statement whose value is dropped, of a type hole its
-    // value decides, of a sort written at the statement's own place.
-    let (reading, mark, constant, type_cell) = match declared {
+    Ok(Entry {
+        value,
+        kept: Some(kept),
+    })
+}
+
+/// The type hole of the binding `item`, of the value `value` and the
+/// declared type `declared`, at `scope` with the names `locals`, how its
+/// value is read, and its mark and whether it is a key. A binding with a
+/// written type is of a hole for that type; one with none, or a statement
+/// whose value is dropped, of a type hole its value decides, of a sort
+/// written at the statement's own place.
+#[waits]
+fn binding_type<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (item, declared, value): (Node, Option<Node>, Node),
+    (scope, locals): (Scope, Locals),
+    world: &'w Elaborating<'b>,
+) -> Result<(Reading, Option<Class>, bool, Hole), Refusal> {
+    let source = at.statement;
+    Ok(match declared {
         Some(declared) => {
             let (mark, constant, declared) = marking(source, declared).of_binder(declared);
             let (type_cell, _) = part(
@@ -1041,20 +1178,7 @@ fn statement<'w, 'b>(
             let type_cell = made(acting, unwritten, (scope, TypeOfHole::None), world).await?;
             (Reading::Inferred, None, false, type_cell)
         }
-    };
-    let local = Local::Value {
-        name,
-        type_: Some(type_cell),
-    };
-    bound_as(
-        (at, acting),
-        (item, value, reading),
-        (mark, constant, type_cell),
-        (scope, locals),
-        local,
-        world,
-    )
-    .await
+    })
 }
 
 /// A write `mutable name = value`, the statement `item` (`language/syntax.md`,
@@ -1090,6 +1214,7 @@ fn write<'w, 'b>(
     let Local::Value {
         type_: Some(hidden),
         name: Some(bound),
+        key,
     } = names[level]
     else {
         return Err(at.fault(
@@ -1106,6 +1231,8 @@ fn write<'w, 'b>(
     // The type reads the current value of each other variable written
     // (`language/syntax.md`, Writes): a variable of its scope that a write
     // of the statement hides since is read as the innermost of its name.
+    // One of the name written is the variable's own earlier binding, which
+    // its type does not read.
     let hidden = crate::holes::renamable(acting, hidden, world).await?;
     let checker = &world.world;
     let depth = names.len() as u32;
@@ -1114,6 +1241,9 @@ fn write<'w, 'b>(
             .map(|before| {
                 let current = names[before].name().and_then(|before_name| {
                     let text = source.token_text(before_name);
+                    if text == source.token_text(bound) {
+                        return None;
+                    }
                     let innermost = names.iter().rposition(|later| {
                         later
                             .name()
@@ -1137,14 +1267,16 @@ fn write<'w, 'b>(
     let of = value_stands(at, (value, Reading::Value), locals);
     let type_cell = crate::holes::told(acting, (of, place), (scope, type_term), world).await?;
     let mark = checker.scope_mark(scope, level as u32);
+    // A write of a key is a key.
     let local = Local::Value {
         name: Some(name),
         type_: Some(type_cell),
+        key,
     };
     bound_as(
         (at, acting),
         (item, value, Reading::Value),
-        (mark, false, type_cell),
+        (mark, key, type_cell),
         (scope, locals),
         local,
         world,
@@ -1164,7 +1296,7 @@ fn reaches_past(at: At<'_>, bound: luminus_syntax::Token) -> bool {
         let first = statement.first_token(node).index();
         (first..first + statement.token_count(node)).contains(&bound.index())
     };
-    if within(at.node) || matches!(at.reading, Reading::End(_)) {
+    if within(at.node) || at.reading.ends().is_some() {
         return false;
     }
     let mut work = vec![statement.root()];

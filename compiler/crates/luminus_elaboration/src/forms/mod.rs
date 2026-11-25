@@ -88,7 +88,7 @@ impl Read {
                 Read::Value
             }
             Reading::Signature => Read::Signature,
-            Reading::Rest(_) => Read::Rest,
+            Reading::Rest(..) => Read::Rest,
             Reading::End(_) => Read::End,
             Reading::Patterned(_) => Read::Patterned,
             Reading::NoValue => Read::NoValue,
@@ -125,9 +125,9 @@ impl NodeForm {
             (K::Block, Read::Value) => TypeId::of::<functions::BlockForm>(),
             (K::Block, Read::Rest) => TypeId::of::<functions::BlockRestForm>(),
             (K::Block, Read::End) => TypeId::of::<functions::BlockEndForm>(),
-            (K::Block, Read::NoValue) => TypeId::of::<functions::NoValueForm>(),
+            (_, Read::NoValue) => TypeId::of::<functions::NoValueForm>(),
             (K::Match, Read::End) => TypeId::of::<matches::MatchEndForm>(),
-            (K::Loop, Read::Value) => TypeId::of::<loops::LoopForm>(),
+            (K::Loop, Read::Value | Read::End) => TypeId::of::<loops::LoopForm>(),
             (_, Read::End) => TypeId::of::<loops::EndForm>(),
             (K::Lambda, Read::Value) => TypeId::of::<functions::LambdaForm>(),
             (K::Lambda, Read::Patterned) => TypeId::of::<functions::LambdaBodyForm>(),
@@ -337,7 +337,7 @@ pub(crate) fn expected<'w, 'b>(
         | Reading::Result(_)
         | Reading::NoValue
         | Reading::Signature
-        | Reading::Rest(_)
+        | Reading::Rest(..)
         | Reading::Patterned(_)
         | Reading::End(_),
     ) = (at.type_, at.reading)
@@ -402,7 +402,11 @@ impl<'b> Elaborating<'b> {
     pub(crate) fn locals_with(&self, locals: Locals, more: &[Option<Token>]) -> Locals {
         let more: Vec<Local> = more
             .iter()
-            .map(|&name| Local::Value { name, type_: None })
+            .map(|&name| Local::Value {
+                name,
+                type_: None,
+                key: false,
+            })
             .collect();
         self.locals_then(locals, &more)
     }
@@ -573,6 +577,7 @@ pub(crate) fn binders_holed<'w, 'b>(
         let local = Local::Value {
             name: Some(name),
             type_: Some(type_hole),
+            key: constant,
         };
         locals = world.locals_then(locals, &[local]);
     }

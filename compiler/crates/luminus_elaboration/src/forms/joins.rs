@@ -5,8 +5,9 @@
 //! function typed in its scope, under its own name, which stands only as
 //! the function of a call. It is the one mechanism the forms that bind one
 //! share: a function inside a body that calls itself (`functions.rs`), a
-//! body two rows of a `match` take (`patterns.rs`) and a `loop`
-//! (`loops.rs`).
+//! body two rows of a `match` take (`patterns.rs`), a `loop` (`loops.rs`)
+//! and the rest of a block after a statement whose value goes on through
+//! it, a label (`functions.rs`).
 //!
 //! - **Its binders** are written again from holes made once: each binder
 //!   the source writes is a type hole over the scope of the binders before
@@ -24,10 +25,27 @@
 //! - **The list a join point goes down by** is found by the search of the
 //!   recursion's lists (`Ending`), which the core does not run: the measure
 //!   hands it today's.
+//! - **A label** (`language/values.md`, `loop`, The translation;
+//!   `language/syntax.md`, Blocks) is a join point whose body is the rest
+//!   of its sequence (`JoinEnds::Rest`), and whose value, the entry, is the
+//!   statement's: a `loop`, or a block or a `match` that writes a variable
+//!   around it or holds a jump of a loop (`labels`). Its parameters are the
+//!   variables the entry writes and the values used once the rest names,
+//!   each at its type read over the others before it, as a loop's written
+//!   variables are, then the value where the statement binds it. The entry
+//!   is read with its ends as ends (`Reading::End`): each calls the label
+//!   with the current values, the innermost variable of each name, and its
+//!   value (`ended`). Where paths meet, the checker reads a key passed
+//!   there inside a branch it does not decide (LUS2034), so each parameter
+//!   is a key where its variable is one. This is Kennedy's `letcont`
+//!   ("Compiling with continuations, continued", ICFP 2007), as the
+//!   checker's label is.
 //!
 //! Time: for a function that calls itself O(the binders × the scope) for
 //! the renamings, beside a walk of its body's nodes to find whether it
-//! calls itself.
+//! calls itself. For a label, O(the nodes of its entry and of the rest)
+//! to find what it hands on, and O(what it hands on × the scope) for the
+//! renamings; O(what it hands on) at each end.
 
 use luminus_checker::{Scope, Wrong, value_at};
 use luminus_rules::{Acting, Array, Hole, Refusal, indices, waits};
@@ -413,7 +431,8 @@ pub(crate) fn rows_joined<'w, 'b>(
     for index in indices(0..shared.len()) {
         let one = shared.read(world)[index];
         let level = outer + index as u32;
-        let carried = carried_by(at, (one.body, one.names), world).await?;
+        let bodies = Array::of([one.body], world);
+        let carried = carried_by(at, (bodies, one.names), world).await?;
         // The type of each binder, a hole its calls decide, under the
         // binders before it.
         let count = one.names.len() + carried.len();
@@ -545,7 +564,7 @@ pub(crate) fn rows_joined<'w, 'b>(
     Ok((statements, joins, scope, locals))
 }
 
-/// The values used once around `at` that `body` names, but `names`, which
+/// The values used once around `at` that `bodies` name, but `names`, which
 /// its row binds: the levels of the variables of its scope whose name a
 /// name of the body writes, the innermost of each name, of a type held
 /// once where code runs. A join point is code of the function around it,
@@ -555,14 +574,14 @@ pub(crate) fn rows_joined<'w, 'b>(
 #[waits]
 pub(crate) fn carried_by<'w, 'b>(
     at: At<'b>,
-    (body, names): (Node, Array<Token>),
+    (bodies, names): (Array<Node>, Array<Token>),
     world: &'w Elaborating<'b>,
 ) -> Result<Array<u32>, Refusal> {
     let statement = at.statement;
     let locals = world.locals(at.locals);
     let found = {
         let mut texts: Vec<&str> = Vec::new();
-        let mut work = vec![body];
+        let mut work = bodies.read(world).to_vec();
         while let Some(node) = work.pop() {
             if statement.kind(node) == NodeKind::Name {
                 texts.push(statement.node_text(node));
@@ -611,4 +630,386 @@ pub(crate) fn carried_by<'w, 'b>(
         }
     }
     Ok(carried)
+}
+
+/// The variables of the scope of `at` that `part`, a node of its
+/// statement, writes, by their names: each written by a write in it, the
+/// innermost of its name, in the order of the scope, with its level and
+/// its type hole. A variable whose type is no hole is counted apart.
+/// O(the nodes of the part and the variables of the scope).
+pub(crate) fn written_in(
+    at: At<'_>,
+    part: Node,
+    world: &Elaborating<'_>,
+) -> Result<Array<(Token, u32, Hole)>, Refusal> {
+    let statement = at.statement;
+    let texts = written_texts(statement, part);
+    let locals = world.locals(at.locals);
+    let mut found: Vec<(Token, u32, Hole)> = Vec::new();
+    let mut seen: Vec<&str> = Vec::new();
+    for level in (0..locals.len()).rev() {
+        let Some(name) = locals[level].name() else {
+            continue;
+        };
+        let text = statement.token_text(name);
+        if seen.contains(&text) {
+            continue;
+        }
+        seen.push(text);
+        if !texts.contains(&text) {
+            continue;
+        }
+        match locals[level] {
+            Local::Value {
+                type_: Some(hole), ..
+            } => found.push((name, level as u32, hole)),
+            _ => {
+                let wrong = Wrong::Unwritten("a written variable of no type hole");
+                return Err(at.fault(world, wrong));
+            }
+        }
+    }
+    found.reverse();
+    Ok(Array::of(found, world))
+}
+
+/// Whether the variable of `level` among `locals` is a key.
+pub(crate) fn key_at(locals: &[Local], level: u32) -> bool {
+    matches!(locals[level as usize], Local::Value { key: true, .. })
+}
+
+/// The names a write in `part` writes. O(the nodes of the part).
+fn written_texts<'b>(statement: Statement<'b>, part: Node) -> Vec<&'b str> {
+    let mut texts = Vec::new();
+    let mut work = vec![part];
+    while let Some(node) = work.pop() {
+        if let luminus_syntax::StatementForm::Write { name, .. } = statement.statement(node) {
+            texts.push(statement.token_text(name));
+        }
+        work.extend(statement.children(node));
+    }
+    texts
+}
+
+/// The current value of each of the names `written` where `depth`
+/// variables stand, in the scope of `at`: the innermost variable of its
+/// name.
+pub(crate) fn current_values(
+    at: At<'_>,
+    depth: u32,
+    written: &[Token],
+    world: &Elaborating<'_>,
+) -> Result<Vec<Term>, Refusal> {
+    let growing = world.world.growing();
+    let locals = world.locals(at.locals);
+    let mut values = Vec::with_capacity(written.len());
+    for &name in written {
+        let text = at.statement.token_text(name);
+        let level = locals
+            .iter()
+            .rposition(|local| {
+                local
+                    .name()
+                    .is_some_and(|name| at.statement.token_text(name) == text)
+            })
+            .ok_or_else(|| at.fault(world, Wrong::Malformed))?;
+        values.push(
+            growing
+                .variable(depth, depth - 1 - level as u32)
+                .map_err(|_| at.fault(world, Wrong::Malformed))?,
+        );
+    }
+    Ok(values)
+}
+
+/// What an end `at` of a part whose value goes on as `to` says writes,
+/// `value` its value where `to` takes one: the value, or the call of its
+/// label with the current values of the names it hands on and the value.
+pub(crate) fn ended(
+    at: At<'_>,
+    to: crate::holes::To,
+    value: Option<Term>,
+    world: &Elaborating<'_>,
+) -> Result<Term, Refusal> {
+    let growing = world.world.growing();
+    let depth = world.locals(at.locals).len() as u32;
+    let malformed = || at.fault(world, Wrong::Malformed);
+    match to {
+        crate::holes::To::Value => value.ok_or_else(malformed),
+        crate::holes::To::Label { level, written, .. } => {
+            let callee = growing
+                .variable(depth, depth - 1 - level)
+                .map_err(|_| malformed())?;
+            let mut arguments = current_values(at, depth, world.written.get(written), world)?;
+            arguments.extend(value);
+            Ok(growing.application(callee, &arguments))
+        }
+    }
+}
+
+/// Whether the statement `item` of a block is the entry of a label
+/// (`labelled`), its value `value`, at the names `locals`: a `loop`, or a
+/// block or a `match` that writes a variable of `locals` or holds a jump
+/// of a loop of them. O(the nodes of the value).
+pub(crate) fn labels(statement: Statement<'_>, value: Node, locals: &[Local]) -> bool {
+    match statement.kind(value) {
+        NodeKind::Loop => true,
+        NodeKind::Match | NodeKind::Block => {
+            let named = |text: &str| {
+                locals
+                    .iter()
+                    .rev()
+                    .find(|local| {
+                        local
+                            .name()
+                            .is_some_and(|name| statement.token_text(name) == text)
+                    })
+                    .copied()
+            };
+            let texts = written_texts(statement, value);
+            if texts
+                .iter()
+                .any(|&text| matches!(named(text), Some(Local::Value { .. })))
+            {
+                return true;
+            }
+            let mut work = vec![value];
+            while let Some(node) = work.pop() {
+                if let luminus_syntax::Expression::Operand { primary, .. } =
+                    statement.expression(node)
+                    && statement.kind(primary) == NodeKind::Name
+                    && matches!(named(statement.node_text(primary)),
+                        Some(Local::Join { node, .. }) if statement.kind(node) == NodeKind::Loop)
+                {
+                    return true;
+                }
+                work.extend(statement.children(node));
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+/// A statement that is the entry of a label: the node of its value, and
+/// how it binds the value where it binds it.
+#[derive(Clone, Copy)]
+pub(crate) struct Entry {
+    pub value: Node,
+    pub kept: Option<Kept>,
+}
+
+/// How a statement binds its value: the name it gives it where it gives
+/// one, the type hole of the value over the scope before the statement,
+/// and its mark and whether it is a key.
+#[derive(Clone, Copy)]
+pub(crate) struct Kept {
+    pub name: Option<Token>,
+    pub type_: Hole,
+    pub mark: Option<luminus_terms::Class>,
+    pub constant: bool,
+}
+
+/// The label of a statement of the block of `at` (`language/values.md`,
+/// `loop`, The translation; `language/syntax.md`, Blocks): a join point
+/// bound in front of the statement whose body is the rest of the block,
+/// a function of the variables the statement's value writes and of the
+/// values used once the rest names, each at the type of the variable it
+/// stands for read over the others before it, and of the value where the
+/// statement binds it, at `scope` with the names `locals`. The value is the entry, read with its
+/// ends as ends (`Reading::End`), each a call of the label with the
+/// current values of those variables and its value, beside the jumps of
+/// the loop around it. `rest` are the nodes after the statement. The
+/// label's type and its entry, how many parameters it has, their names,
+/// and the scope and the names of the rest, under them.
+#[waits]
+pub(crate) fn labelled<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (entry, rest): (Entry, Array<Node>),
+    (scope, locals): (Scope, Locals),
+    world: &'w Elaborating<'b>,
+) -> Result<(Term, Term, u32, Array<Option<Token>>, Scope, Locals), Refusal> {
+    let checker = &world.world;
+    let growing = checker.growing();
+    let here = At {
+        scope,
+        locals,
+        ..at
+    };
+    let outer = world.locals(locals).len() as u32;
+    // What it hands on: the variables the value writes and the values
+    // used once the rest names, in the order of the scope.
+    let written = written_in(here, entry.value, world)?;
+    let names = Array::of(written.read(world).iter().map(|&(name, _, _)| name), world);
+    let carried = carried_by(here, (rest, names), world).await?;
+    let handed = {
+        let mut handed: Vec<(Token, u32, Hole)> = written.read(world).to_vec();
+        for &level in carried.read(world) {
+            let local = world.locals(locals)[level as usize];
+            let (
+                Some(name),
+                Local::Value {
+                    type_: Some(hole), ..
+                },
+            ) = (local.name(), local)
+            else {
+                let wrong = Wrong::Unwritten("a written variable of no type hole");
+                return Err(here.fault(world, wrong));
+            };
+            handed.push((name, level, hole));
+        }
+        handed.sort_by_key(|&(_, level, _)| level);
+        Array::of(handed, world)
+    };
+    // Each type is mentioned again under a renaming, by a hole made where
+    // the entry stands: a write inside the entry renames it too.
+    let at_entry = Some(crate::holes::place_of(at.index, entry.value));
+    let mut renamed = Array::new();
+    for index in indices(0..handed.len()) {
+        let (name, level, hole) = handed.read(world)[index];
+        let hole = crate::holes::renamable_at(acting, (hole, at_entry), world).await?;
+        renamed = renamed.with((name, level, hole), world);
+    }
+    let handed = renamed;
+    let count = handed.len() as u32;
+    let kept = match entry.kept {
+        Some(kept) => {
+            let type_ = crate::holes::renamable_at(acting, (kept.type_, at_entry), world).await?;
+            Some(Kept { type_, ..kept })
+        }
+        None => None,
+    };
+    let parameters_count = count + u32::from(kept.is_some());
+    // A variable handed on stands, among binders from `first`, at its
+    // place; any other at its own level.
+    let standing = move |first: u32, world: &Elaborating<'_>| {
+        let levels: Vec<u32> = handed.read(world).iter().map(|&(_, l, _)| l).collect();
+        move |level: u32| {
+            levels
+                .iter()
+                .position(|&handed| handed == level)
+                .map_or(level, |place| first + place as u32)
+        }
+    };
+    // The binders, from `first`: each variable handed on, then the value
+    // where the statement binds it.
+    let telescope = move |first: u32, world: &Elaborating<'b>| -> Result<Vec<Binder>, Refusal> {
+        let mut binders = Vec::with_capacity(count as usize + 1);
+        for (place, &(token, level, hole)) in handed.read(world).iter().enumerate() {
+            let depth = first + place as u32;
+            let type_ = rebound(here, hole, (depth, level, standing(first, world)), world)?;
+            binders.push(Binder {
+                type_,
+                name: Some(growing.name(at.statement.token_text(token))),
+                mark: checker.scope_mark(scope, level),
+                constant: key_at(world.locals(locals), level),
+                default: Default::Written,
+            });
+        }
+        if let Some(kept) = kept {
+            let type_ = rebound(
+                here,
+                kept.type_,
+                (first + count, outer, standing(first, world)),
+                world,
+            )?;
+            binders.push(Binder {
+                type_,
+                name: kept
+                    .name
+                    .map(|name| growing.name(at.statement.token_text(name))),
+                mark: kept.mark,
+                constant: kept.constant,
+                default: Default::Written,
+            });
+        }
+        Ok(binders)
+    };
+    // Its type: the binders to the type of the block, which the rest has.
+    let Some(block_type) = at.type_ else {
+        return Err(at.fault(world, Wrong::Malformed));
+    };
+    let result = {
+        let depth = outer + parameters_count;
+        let written_at = world.locals(at.locals).len() as u32;
+        rebound(here, block_type, (depth, written_at, |level| level), world)?
+    };
+    let label_type = growing.function_type(Kind::Runs, &telescope(outer, world)?, result);
+    let label_value = value_at(checker.asked_at(scope, label_type), label_type, checker).await?;
+    let named = checker.scope_bound(scope, label_value, None);
+    let named_locals = world.locals_then(
+        locals,
+        &[Local::Join {
+            node: entry.value,
+            name: None,
+        }],
+    );
+    // The entry, its ends calls of the label.
+    let to = crate::holes::To::Label {
+        level: outer,
+        written: world.written.intern(
+            handed
+                .read(world)
+                .iter()
+                .map(|&(name, _, _)| name)
+                .collect(),
+        ),
+        value: kept.is_some(),
+    };
+    let looping = at
+        .reading
+        .ends()
+        .and_then(|ends| world.ends.get(ends).looping);
+    let ends = world.ends.intern(crate::holes::Ends { to, looping });
+    let (_, entry_term) = part(
+        (at, acting),
+        (entry.value, Reading::End(ends)),
+        (named, named_locals, TypeOfHole::Made),
+        world,
+    )
+    .await?;
+    // The rest, under the parameters: each a variable of its name again,
+    // with a type hole of its own a write after reads.
+    let (mut inside, mut inside_locals) = (named, named_locals);
+    let mut tokens = Array::new();
+    let parameters = Array::of(telescope(outer + 1, world)?, world);
+    let of = crate::holes::Stands::Node {
+        statement: at.index,
+        node: entry.value,
+        reading: Reading::End(ends),
+        locals,
+    };
+    let place = crate::holes::place_of(at.index, entry.value);
+    for place_of in indices(0..parameters.len()) {
+        let binder = parameters.read(world)[place_of];
+        let own = crate::holes::told(acting, (of, place), (inside, binder.type_), world).await?;
+        let type_value = value_at(
+            checker.asked_at(inside, binder.type_),
+            binder.type_,
+            checker,
+        )
+        .await?;
+        inside = checker.scope_bound(inside, type_value, binder.mark);
+        let token = match handed.read(world).get(place_of) {
+            Some(&(token, _, _)) => Some(token),
+            None => kept.and_then(|kept| kept.name),
+        };
+        inside_locals = world.locals_then(
+            inside_locals,
+            &[Local::Value {
+                name: token,
+                type_: Some(own),
+                key: binder.constant,
+            }],
+        );
+        tokens = tokens.with(token, world);
+    }
+    Ok((
+        label_type,
+        entry_term,
+        parameters_count,
+        tokens,
+        inside,
+        inside_locals,
+    ))
 }

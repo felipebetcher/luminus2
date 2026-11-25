@@ -76,9 +76,10 @@ pub struct Elaborating<'b> {
     /// The parameters of lambdas that are patterns, each with the level of
     /// its binder (`Reading::Patterned`).
     patterned: Interned<Box<[(u32, luminus_syntax::Node)]>>,
-    /// The loops whose bodies are read, and the names each writes
-    /// (`Reading::End`, `forms/loops.rs`).
+    /// The loops whose bodies are read, the ends of the parts read as
+    /// ends, and the names each writes (`Reading::End`, `forms/joins.rs`).
     loopings: Interned<holes::Looping>,
+    ends: Interned<holes::Ends>,
     written: Interned<Box<[luminus_syntax::Token]>>,
     /// The names of the variables of the scopes of holes (`forms`).
     locals: Interned<Box<[holes::Local]>>,
@@ -140,6 +141,7 @@ impl<'b> Elaborating<'b> {
             stands: Interned::new(),
             patterned: Interned::new(),
             loopings: Interned::new(),
+            ends: Interned::new(),
             written: Interned::new(),
             locals: Interned::new(),
             prunings: Interned::new(),
@@ -196,7 +198,7 @@ impl AsRef<Kept> for Elaborating<'_> {
 // structure: the elaboration's own stores, and the checker's world for
 // the rest.
 luminus_rules::contents!(Elaborating<'_>:
-    described, stands, patterned, loopings, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, table_items, term_defaults;
+    described, stands, patterned, loopings, ends, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, table_items, term_defaults;
     within: world
 );
 

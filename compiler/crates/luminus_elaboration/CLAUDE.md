@@ -130,8 +130,17 @@ nothing.
   of its written variables (`forms/loops.rs`),
   its body read with its ends as ends (`Reading::End`); a write binds its
   name again at the type of the variable it hides, which a scope's value
-  keeps. The list a join point goes down by is the search of the
-  recursion's lists, which the core does not run: the frame gives it.
+  keeps, a key where that variable is one. A `loop`, and a block or a
+  `match` that writes a variable around it or holds a jump of a loop, that
+  is a statement of a block is the entry of a label: a join point bound in
+  front of the statement whose body is the rest of the block, a function
+  of the variables the entry writes, the values used once the rest names,
+  and the value where the statement binds it, which each end of the entry
+  calls (`labelled`). So a written variable leaves a nested form through
+  the label after it, and every call of a loop in it is a jump. A loop
+  read as a value exits with its value. The list a join point goes down
+  by is the search of the recursion's lists, which the core does not run:
+  the frame gives it.
 - **A `match`, a binding by a pattern and a lambda's parameter that is a
   pattern** are written by one decision tree of rows (`forms/patterns.rs`),
   walked whole as one decision before a term is written; a binding is

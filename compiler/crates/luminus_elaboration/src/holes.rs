@@ -211,23 +211,72 @@ pub enum Reading {
     Signature,
     Inferred,
     Subject,
-    Rest(u32),
+    Rest(u32, Option<Handle<Ends>>),
     Patterned(Handle<Box<[(u32, luminus_syntax::Node)]>>),
-    /// An end of the body of a loop (`forms/loops.rs`): a call of the loop
-    /// is the call of its join point, and `name.break(e)` and any other
-    /// value the tuple of the current written variables and the value.
-    End(Handle<Looping>),
+    /// An end of a part whose value goes on elsewhere (`forms/joins.rs`,
+    /// `ended`): the body of a loop, or a part a label follows, and each
+    /// end inside it. A call of the innermost loop is the call of its join
+    /// point, `name.break(e)` its exit with `e`, and any other value is
+    /// handed on as `Ends` says.
+    End(Handle<Ends>),
+}
+
+impl Reading {
+    /// The ends of a node read as an end, or as the rest of a block that
+    /// is one.
+    pub(crate) fn ends(self) -> Option<Handle<Ends>> {
+        match self {
+            Reading::End(ends) | Reading::Rest(_, Some(ends)) => Some(ends),
+            _ => None,
+        }
+    }
+}
+
+/// What the ends of a part hand their value on to (`Reading::End`), and
+/// the innermost loop whose call or `break` is a jump there.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
+pub struct Ends {
+    pub to: To,
+    pub looping: Option<Handle<Looping>>,
+}
+
+/// Where the value at an end goes: it is the value of the loop read as a
+/// value whose body it ends, since nothing after such a loop reads what it
+/// writes; or it goes to the label of the level `level`, called with the
+/// current values of the names `written`, interned in the world, in the
+/// order of the scope, and the value where the statement it follows binds
+/// it (`forms/joins.rs`, `labelled`): a statement that drops its value
+/// hands on none.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
+pub enum To {
+    Value,
+    Label {
+        level: u32,
+        written: Handle<Box<[luminus_syntax::Token]>>,
+        value: bool,
+    },
+}
+
+impl To {
+    /// Whether an end hands a value on: one with none hands on the value
+    /// of its type with every entry left out.
+    pub(crate) fn takes_value(self) -> bool {
+        match self {
+            To::Value => true,
+            To::Label { value, .. } => value,
+        }
+    }
 }
 
 /// A loop whose body is read: its node, the level of its join point's
 /// name, the names of its written variables in the order of the scope,
-/// interned in the world, and the hole of the type of its value.
+/// interned in the world, and where it exits to.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub struct Looping {
     pub node: luminus_syntax::Node,
     pub level: u32,
     pub written: Handle<Box<[luminus_syntax::Token]>>,
-    pub value: Hole,
+    pub exit: To,
 }
 
 /// What the source names each variable of a scope, by level. Interned in
@@ -238,11 +287,14 @@ pub struct Locals(pub(crate) luminus_structures::Handle<Box<[Local]>>);
 /// A variable of a scope, as the source names it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum Local {
-    /// A value, by the name the source gives it, or none, and the hole of
-    /// its type where the elaborator made one, over the scope before it.
+    /// A value, by the name the source gives it, or none, the hole of its
+    /// type where the elaborator made one, over the scope before it, and
+    /// whether it is a key, a binder written `constant`
+    /// (`language/values.md`, Constants and keys), or a write of one.
     Value {
         name: Option<luminus_syntax::Token>,
         type_: Option<Hole>,
+        key: bool,
     },
     /// A join point (`forms/joins.rs`): the node of the function or the
     /// `loop` whose join point it is, and the name it goes by there, a
@@ -517,13 +569,29 @@ pub(crate) fn told<'w, 'b>(
     Ok(cell.hole())
 }
 
-/// `hole`, or where it stands for a node, a hole of its own scope told its
-/// mention there: a node's hole stands only where it is mentioned in place,
-/// and a join point mentions a variable's type again under a renaming.
+/// `hole`, or where it stands for a node, a hole of its own scope told the
+/// term its form wrote there, once written: a node's hole stands only where
+/// it is mentioned in place, and a join point mentions a variable's type
+/// again under a renaming. A hole told a mention in place is one with the
+/// hole mentioned (`luminus_checker`, `holes.rs`), so it is told what that
+/// hole holds, read through each such mention.
 #[waits]
 pub(crate) fn renamable<'w, 'b>(
     acting: Acting,
     hole: Hole,
+    world: &'w Elaborating<'b>,
+) -> Result<Hole, Refusal> {
+    renamable_at(acting, (hole, None), world).await
+}
+
+/// `renamable`, the hole told made at `place` where one is given, else at
+/// the node: two makers that say the same make one hole, which only one of
+/// them may decide, so a maker that renames a hole another may rename too,
+/// a label and a write inside its entry, says where it stands.
+#[waits]
+pub(crate) fn renamable_at<'w, 'b>(
+    acting: Acting,
+    (hole, place): (Hole, Option<SourcePlace>),
     world: &'w Elaborating<'b>,
 ) -> Result<Hole, Refusal> {
     let described = entry(hole, world).await;
@@ -535,19 +603,30 @@ pub(crate) fn renamable<'w, 'b>(
     };
     let checker = &world.world;
     let depth = checker.scope_depth(described.scope);
-    let mention = {
-        let renaming: Vec<u32> = (0..depth).map(|level| depth - 1 - level).collect();
-        checker
-            .growing()
-            .unknown(depth, hole, &renaming)
-            .map_err(|_| {
-                checker.member_fault(checker.scope_member(described.scope), Wrong::Malformed)
-            })?
+    let mut held = hole;
+    let term = loop {
+        let Some(SolutionNode::Scoped(term, _)) = decided_solution(held, world).await else {
+            let member = checker.scope_member(described.scope);
+            return Err(checker.member_fault(member, Wrong::Malformed));
+        };
+        match checker.growing().form(term) {
+            Form::Unknown { unknown, renaming }
+                if unknown.decided().is_some()
+                    && renaming.len() == depth
+                    && renaming
+                        .iter()
+                        .enumerate()
+                        .all(|(level, index)| index == depth - 1 - level as u32) =>
+            {
+                held = unknown;
+            }
+            _ => break term,
+        }
     };
     told(
         acting,
-        (described.stands, place_of(statement, node)),
-        (described.scope, mention),
+        (described.stands, place.unwrap_or(place_of(statement, node))),
+        (described.scope, term),
         world,
     )
     .await
