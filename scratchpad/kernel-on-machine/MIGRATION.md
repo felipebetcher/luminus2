@@ -2419,7 +2419,8 @@ After:
 ```rust
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Arena, Datum, Kept, NothingIn, Refusal, Rules as _, Runs, posed, refusal, waits,
+    Arena, Datum, Descriptions, Kept, NothingIn, Place, Placed, Refusal, Rules as _, Runs, posed,
+    refusal, waits,
 };
 ...
 /// The block in work, as the conductor asks it.
@@ -2428,6 +2429,13 @@ struct AdmitBlock;
 
 impl luminus_rules::Question for AdmitBlock {
     type Answer = ();
+}
+
+/// The block is about no one node: its rule stands at no place.
+impl<M: MakeReading> Placed<Admitting<'_, M>> for AdmitBlock {
+    fn place(self, _: &Admitting<'_, M>, _: Descriptions<'_>) -> Option<Place> {
+        None
+    }
 }
 
 /// Why the rule of the block was refused.
@@ -2681,7 +2689,7 @@ of one site, the first is kept.
 ### The rules
 - `conductor.rs` changes as the example, and nothing else of K's `src` changes for the engine.
 - `Site` and the four levels lose `PartialOrd, Ord`; `Levels` keeps its public functions and their types, so K's `rules/level.rs`, `oracle/facts.rs` and the tests that call it do not change.
-- What follows the order of `edges()`, `ranks()` and `links()` (K `check_table`, `level.rs:904-950`) meets the entries in the order `Levels::new` was given them. Run `cargo test -p luminus_kernel -p luminus_terms`.
+- What follows the order of `edges()`, `ranks()` and `links()` (K `check_table`, `level.rs:904-950`) meets the entries in the order `Levels::new` was given them. The ranks a walk raised (K `oracle/facts.rs`, `Recorded`) are no longer sorted by their paths of sites: they come in the order of the walk's nodes. Run `cargo test -p luminus_kernel -p luminus_terms`.
 - No type of K that derives `Ord` holds a site: `Level` and `Found` (K `rules/level.rs:64`, `:75`) order by `Id`, and keep it.
 
 ### Do not

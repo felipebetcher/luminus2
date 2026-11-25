@@ -106,7 +106,7 @@ pub struct SiteMark;
 
 /// The site of a mention or of a sort, a number of its block. Reading a
 /// block at a site of another block makes the path of the two.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Site(pub(crate) Id<SiteMark>);
 
 impl Site {
