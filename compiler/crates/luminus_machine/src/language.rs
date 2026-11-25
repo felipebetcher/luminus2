@@ -83,3 +83,14 @@ pub(crate) fn least_of<L: Language>(language: &L, one: L::Value, other: L::Value
         one
     }
 }
+
+/// The imitation of `hole` at `key` over `parts` (`imitation`): the
+/// hole's own head of that key, rebuilt over them.
+pub(crate) fn imitation<L: Language>(
+    language: &L,
+    hole: L::Hole,
+    key: L::Head,
+    parts: &[L::Value],
+) -> L::Value {
+    language.with_parts(language.own_head(hole, key), parts)
+}
