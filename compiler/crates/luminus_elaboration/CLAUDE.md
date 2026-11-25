@@ -88,7 +88,10 @@ nothing.
   with no entry, read off a hole of its own once the head of the type is
   known, `Unit` where nothing tells it; a function with no `->` gives
   `Unit`; a bare name in a result is the parameter of that name given
-  back; `_` for a binder is the `_` written there. A former of a `type`
+  back; `_` for a binder is the `_` written there. A value given for a
+  binder written `Content(T)` is its `.Initialized` where it is a `T`
+  (`content_argument`): its form says so, or for a name or an operand
+  its type read with none expected. A former of a `type`
   whose entries leave out a value parameter with no default, where a type
   is written, is a some-type, counted apart.
 - **A form chosen by the role of the head of a type** (`forms/roles.rs`)

@@ -482,6 +482,38 @@ impl CalleeBinders {
     }
 }
 
+impl CalleeBinders {
+    /// Whether each binder, in their order, is written `Content` of a type
+    /// (`language/memory.md`, Cells): a value of that type given there is
+    /// its `.Initialized`, which the elaborator writes. Read off the type
+    /// as written, by the name of the language its head is stated to be,
+    /// so nothing waits.
+    pub fn contents<'w>(self, world: &'w World<'_>) -> impl Iterator<Item = bool> + 'w {
+        let source = self.closure(world).source;
+        let block = world.source(source);
+        self.each(world).map(move |(binder, _)| {
+            let luminus_terms::Form::Application {
+                function,
+                arguments,
+            } = block.form(binder.type_)
+            else {
+                return false;
+            };
+            let luminus_terms::Form::Mention(target, _) = block.form(function) else {
+                return false;
+            };
+            let known = match target {
+                luminus_terms::Target::Own(member) => world.source(source.members()).known(member),
+                luminus_terms::Target::Imported(import) => {
+                    let (imported, member) = block.imported(import);
+                    world.source(world.store.source(imported)).known(member)
+                }
+            };
+            arguments.len() == 1 && known == Some(luminus_terms::Known::Content)
+        })
+    }
+}
+
 impl World<'_> {
     /// The number of the constructor `member` among the constructors of
     /// its `type`, `former`, in the order a `match` numbers its branches.

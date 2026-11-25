@@ -53,10 +53,10 @@ use luminus_structures::Handle;
 use luminus_syntax::{Expression, Node, Statement, Token};
 use luminus_terms::{Default, Kind, Term};
 
-use crate::Elaborating;
 use crate::forms::names::{is_former, missing_role, role_written};
 use crate::forms::{At, left_out, part};
 use crate::holes::{Reading, TypeOfHole};
+use crate::{Elaborating, Syntax};
 
 /// The stage of a default: the last of the language's ways of finding
 /// a binder a call leaves out (`language/syntax.md`, What is left out):
@@ -454,6 +454,9 @@ fn arguments_written<'w, 'b>(
             }),
         world,
     );
+    // A binder written `Content` of a type takes a value of that type as
+    // its `.Initialized` (`content_argument`).
+    let contents = Array::of(binders.contents(&world.world), world);
     // A key left out is one: the checker computes it.
     let lefts = Array::of(
         binders
@@ -489,6 +492,9 @@ fn arguments_written<'w, 'b>(
                 let arguments = arguments.with(hole, world);
                 post(world.table_item(at, binders, arguments.read(world))).await;
                 hole
+            }
+            Some(Given::Node(node)) if contents.read(world)[index] => {
+                content_argument((at, acting), node, world).await?
             }
             Some(Given::Node(node)) => {
                 part(
@@ -668,6 +674,118 @@ pub(crate) fn former_applied<'w, 'b>(
     )
     .await?;
     Ok(Some(applied))
+}
+
+/// How a value given where a `Content` of a type is expected is written
+/// (`content_argument`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AsContent {
+    /// As written, checked against the `Content`.
+    Written,
+    /// Its `.Initialized`, the value read at the type.
+    Initialized,
+    /// By its type, read with no type expected.
+    ByItsType,
+}
+
+/// The argument for a binder written `Content(T)` of the value the node
+/// `node` writes (`language/memory.md`, Cells): a `T` there is its
+/// `.Initialized`, and so is a constructor of `T`, a literal or a call
+/// whose type only that place fixes, each taken at `T`. A constructor of
+/// `Content` stands as written; a name or an operand is read with no type
+/// expected, and stands as written where it is of a `Content`, its type
+/// read at its head; any other form is checked against the `Content`.
+#[waits]
+fn content_argument<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    node: Node,
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let statement = at.statement;
+    let Syntax { names, program, .. } = world.syntax;
+    let Some((block, content)) = names.role_played(program, Role::Content) else {
+        return Err(at.fault(world, Wrong::Unwritten(missing_role(Role::Content))));
+    };
+    let of_content = |name: Token| {
+        names
+            .constructors_of(program, block, content)
+            .iter()
+            .any(|constructor| constructor.name.as_deref() == Some(statement.token_text(name)))
+    };
+    let named = match statement.expression(node) {
+        Expression::Operand { primary, .. } => match statement.expression(primary) {
+            Expression::Constructor { name } => Some(name),
+            _ => None,
+        },
+        Expression::Constructor { name } => Some(name),
+        _ => None,
+    };
+    let how = match (named, statement.expression(node)) {
+        (Some(name), _) if of_content(name) => AsContent::Written,
+        (Some(_), _) => AsContent::Initialized,
+        (
+            None,
+            Expression::UnnamedConstructor { .. }
+            | Expression::Number(_)
+            | Expression::Float(_)
+            | Expression::List { .. }
+            | Expression::Array { .. }
+            | Expression::Tuple { .. },
+        ) => AsContent::Initialized,
+        (None, Expression::Name(_) | Expression::Operand { .. }) => AsContent::ByItsType,
+        _ => AsContent::Written,
+    };
+    let reading = match how {
+        AsContent::ByItsType => Reading::Subject,
+        _ => Reading::Value,
+    };
+    let (cell, value) = part(
+        (at, acting),
+        (node, reading),
+        (at.scope, at.locals, TypeOfHole::Made),
+        world,
+    )
+    .await?;
+    let initialized = match how {
+        AsContent::Written => false,
+        AsContent::Initialized => true,
+        AsContent::ByItsType => {
+            let checker = &world.world;
+            let found = ask(checker.infer(checker.asked_at(at.scope, value))).await?;
+            let type_ = checker.type_found(found);
+            let (under, _) = checker.scope_parts(at.scope);
+            let reader =
+                luminus_checker::Reader::of(checker, under).in_run(luminus_rules::region().await);
+            // A type that stands as a hole is one only this place fixes.
+            match reader.store().hole_as_it_stands(type_) {
+                Some(_) => true,
+                None => {
+                    let head = reader
+                        .weak_head(type_)
+                        .await
+                        .map_err(|wrong| at.fault(world, wrong))?;
+                    let known = reader
+                        .applied(head)
+                        .and_then(|(global, ..)| reader.known(global));
+                    known != Some(luminus_terms::Known::Content)
+                }
+            }
+        }
+    };
+    if !initialized {
+        return Ok(value);
+    }
+    let checker = &world.world;
+    let former = checker.imported_global(block, content);
+    // `.Initialized` is the constructor of `Content` that holds a value.
+    let Some(constructor) = crate::forms::names::constructor_written(at, former, 1, world) else {
+        return Err(at.fault(world, Wrong::Unwritten("a content of the block in work")));
+    };
+    let Some(type_hole) = crate::holes::entry(cell, world).await.type_ else {
+        return Err(at.fault(world, Wrong::Malformed));
+    };
+    let type_ = at.mention(world, type_hole)?;
+    Ok(checker.growing().application(constructor, &[type_, value]))
 }
 
 /// The constructor named `name`, or with no name, of the `type` at the

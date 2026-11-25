@@ -17,7 +17,8 @@
 //! - **Its head** is what its type reads at its weak head: a `type` or a
 //!   constructor applied, or a variable or a member that does not open,
 //!   applied; its arguments are those of that application. An argument
-//!   that stands as a hole is open, wholly, whether or not it is told:
+//!   that mentions a hole as it stands is open, wholly or in part, as
+//!   `.Initialized(v)` with `v` left out, whether or not it is told:
 //!   the search reads no absence, which two runs of it at one barrier
 //!   would read in an order. Any other is fixed, and so is a hole that
 //!   stands for a node the program writes, which its form decides.
@@ -278,15 +279,16 @@ fn searched<'w, 'b>(
     let mut open: Array<bool> = Array::new();
     for index in indices(0..arguments.len()) {
         let argument = arguments.read(world)[index];
-        // An argument that stands as a hole is open, what it reads, told or
-        // not, required the same as the token's; but a node the call
-        // writes, which its form decides, is fixed.
+        // An argument that mentions a hole as it stands is open, wholly or
+        // in part, what it reads, told or not, required the same as the
+        // token's; but a node the call writes, which its form decides, is
+        // fixed.
         let at_hole = match reader.store().hole_as_it_stands(argument) {
             Some(argument) => {
                 let stands = entry(argument, world).await.stands;
                 !matches!(stands, Stands::Node { .. })
             }
-            None => false,
+            None => reader.store().mentions_hole(argument),
         };
         open = open.with(at_hole, world);
     }
