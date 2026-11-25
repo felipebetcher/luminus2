@@ -115,6 +115,10 @@ every other question at no place. The programs:
   each block meets `GivenUp`. `explanation/fact_told_again_after_conflict`
   tells a fact that met a conflict again, after a read that rests on that
   conflict;
+- `facts/clash_walked_outside_in`: a fact told in a try meets a round
+  inside it, a frame inside the round and a trial inside the frame, each
+  of whose views now clashes: the walk outside-in meets the round, which
+  fails the try, and nothing inside it after;
 - `explanation/each_refused_block_has_its_error`,
   `explanation/stuck_on_a_refused_block`,
   `explanation/error_placed_by_its_questions`: each refused block has an
@@ -260,7 +264,8 @@ rests on: no task in Root, no group of another block inside a group's
 frame, and no group of a block that has left. On every barrier's
 decision of a running state with no fault, it checks the barrier's case
 of `alike_steps_alike`: the state with every list reversed decides the
-same. `explains_only_refusals`
+same; and on every explaining state, its one step with every list
+reversed. `explains_only_refusals`
 is checked where every block answers, block 0 and each other. A program that gives the rule 11
 runs a second block, and one that gives 12 a third. Each statement prints
 how often its premises held and how often it failed, and the first

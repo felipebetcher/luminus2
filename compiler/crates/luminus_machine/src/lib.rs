@@ -74,8 +74,6 @@ pub enum Fault {
     /// A conflict at a hole that two makers side by side each made and
     /// told.
     OneHoleTwoUnknowns(Erased),
-    /// Two decisions of one decided hole that Root's view holds.
-    Twice(Erased),
     /// A value whose parts do not lie below it by the language's measure.
     Unmeasured(Erased),
     /// Two distinct choices the order by structure finds equal.

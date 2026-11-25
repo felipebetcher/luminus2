@@ -469,8 +469,9 @@ maker in the block that says the same makes that hole.
    the rule made the hole. A hole found inside a value (`Shape::Hole`) is
    a `Hole`, which carries whether its maker decides it, and
    `decided(hole) -> Option<DecidedHole>` turns it into one. The engine's
-   tell stops at a decided hole, and a second decision stays a fault
-   (`Twice`), as today. `Equation::decided` goes.
+   tell stops at a decided hole, and a second decision is a conflict of
+   the innermost group whose view holds both (section 8).
+   `Equation::decided` goes.
 1. **A description gives its place** (`Description::place`), which the
    engine reads for a stuck space and a fault. Today the language reads
    it back from `Met::Stuck`.
@@ -1227,8 +1228,9 @@ fault `OneHoleTwoUnknowns`, in whichever order the makers met.
 read only by its decision (`bound`); its class is any class. A decision
 reaches its group's view and the view of every group inside. Two
 decisions of one hole are a conflict of the innermost group whose view
-holds both, which fails the attempt around it; at Root, which no attempt
-is around, they are the fault `Twice`. A decision of a kept layer is told
+holds both, which fails the attempt around it. No decision is taken at
+Root, which runs no task and is kept no group into: a block leaves Root
+its facts alone. A decision of a kept layer is told
 into the group around by the same rule, whichever side of its equality
 the hole is on.
 
@@ -1237,7 +1239,9 @@ the hole is on.
 group. Where it fits, the layer holds the join, with where every tell of
 it comes from, whether or not it raised the value; and every group
 inside whose view now clashes meets the conflict, the innermost whose
-view holds both. A block's fact is told where it is taken: in the
+view holds both. The groups inside are walked outside-in, as a meeting
+walks them, so a group inside one that failed or met the clash already
+meets it no more, whatever order the groups are listed in. A block's fact is told where it is taken: in the
 block's try, or, for a fact read whole, in a try inside the frame
 (`takes_tell`). Another block's fact told is a conflict; the block's own
 fact told in an attempt inside its try is asked, and waits until the
@@ -1363,7 +1367,6 @@ are the conflict, not a fault.
   least heads are named;
 - `OneHoleTwoUnknowns`: a conflict at a hole that two makers side by side
   each made and told;
-- `Twice`: two decisions of one decided hole that Root's view holds;
 - `Unmeasured`: a value whose parts do not lie below it by the language's
   measure.
 
