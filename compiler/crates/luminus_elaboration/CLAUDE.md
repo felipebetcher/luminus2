@@ -125,8 +125,9 @@ nothing.
   the scope. A function inside a body is a function of its signature,
   checked and never inferred; one that calls itself is a function over a
   join point of its body (`forms/functions.rs`). A row two leaves that
-  are code take is a join point bound around its `match`, which is
-  walked again under it (`forms/patterns.rs`). A `loop` is a join point
+  are code take is a join point bound around its `match`, or in front of
+  the statements of its binding, of the type of the form's hole, and the
+  tree is walked again under it (`forms/patterns.rs`). A `loop` is a join point
   of its written variables (`forms/loops.rs`),
   its body read with its ends as ends (`Reading::End`); a write binds its
   name again at the type of the variable it hides, which a scope's value

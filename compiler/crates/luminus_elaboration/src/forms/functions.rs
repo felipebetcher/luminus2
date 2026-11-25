@@ -399,6 +399,11 @@ fn bounds(statements: Array<Sequenced>, world: &Elaborating<'_>) -> Vec<Bound> {
                 default: taking.default,
             },
             Sequenced::Open { value, count } => Bound::Open { value, count },
+            Sequenced::Join { type_, value } => Bound::Join {
+                type_,
+                value,
+                ends: luminus_terms::JoinEnds::Order(Vec::new()),
+            },
         })
         .collect()
 }
@@ -754,9 +759,10 @@ pub(crate) fn inner<'w, 'b>(
 /// key, and its value.
 pub(crate) type Binding = (Term, Option<Class>, bool, Term);
 
-/// A statement of a block as written: a binding, or a statement that takes
-/// a value apart or opens a tuple into its fields, which a binding by a
-/// pattern writes (`patterns.rs`, `bound`).
+/// A statement of a block as written: a binding, or what a binding by a
+/// pattern writes (`patterns.rs`, `bound`): a statement that takes a value
+/// apart, one that opens a tuple into its fields, and the join point of a
+/// body two of its leaves take, of its type and its function.
 #[derive(Clone, Copy)]
 pub(crate) enum Sequenced {
     Bind(Binding),
@@ -768,6 +774,10 @@ pub(crate) enum Sequenced {
     /// A label: its type, its entry and how many parameters it has
     /// (`joins.rs`, `labelled`).
     Label(Term, Term, u32),
+    Join {
+        type_: Term,
+        value: Term,
+    },
 }
 
 /// A statement that takes `value` apart, of the constructor `constructor`
