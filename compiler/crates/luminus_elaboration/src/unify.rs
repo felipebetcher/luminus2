@@ -109,6 +109,14 @@ impl<'b> Solution<Elaborating<'b>> for Solved {
         world.world.with_parts(head, parts)
     }
 
+    fn key(head: SolvedHead, world: &Elaborating<'b>) -> SolvedHead {
+        world.world.head_key(head)
+    }
+
+    fn own(hole: Hole, key: SolvedHead, world: &Elaborating<'b>) -> SolvedHead {
+        world.world.own_head(hole, key)
+    }
+
     fn depth(self, world: &Elaborating<'b>) -> u32 {
         world.world.solution_depth(self)
     }
