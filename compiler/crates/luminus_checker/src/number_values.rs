@@ -36,7 +36,10 @@ use luminus_rules::{FrozenArray, InRun, Region, Spent, waits};
 
 use crate::evaluate::Reader;
 use crate::member_facts::Now;
-use crate::values::{Closure, Elimination, Global, Head, Instance, Magnitude, Node, Spine, Value};
+use crate::values::{
+    AtItsHead, Closure, Elimination, Global, Head, Instance, Magnitude, Node, Spine, Value,
+    WeakHead,
+};
 use crate::world::Wrong;
 
 /// What a type is to a number written at it (`language/values.md`,
@@ -147,7 +150,7 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// What a type, at its weak head, is to a number written at it.
     #[waits]
-    pub fn number_type(self, type_: Value) -> Result<NumberType, Wrong> {
+    pub fn number_type(self, type_: WeakHead) -> Result<NumberType, Wrong> {
         let Some((global, instance, arguments)) = self
             .applied(type_)
             .map(|(global, instance, arguments)| (global, instance, self.freeze(&arguments)))
@@ -179,7 +182,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     let (of, _) = self.global(global.source, instance, of, None);
                     let argument = self.weak_head(arguments[position]).await?;
                     let constructor = self
-                        .rigid_parts(argument.value())
+                        .rigid_parts(argument)
                         .map(|(constructor, ..)| constructor);
                     let declared = match constructor {
                         Some(constructor) => self.declaration_whole(constructor).await?,
@@ -221,7 +224,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             } => {
                 let type_ = self.evaluate(source, instance, environment, type_).await?;
                 let type_ = self.weak_head(type_).await?;
-                Ok(match self.number_type(type_.value()).await? {
+                Ok(match self.number_type(type_).await? {
                     NumberType::Natural(natural) if !negative => {
                         self.natural_number(natural, magnitude)
                     }
@@ -236,7 +239,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             Form::Offset { type_, by, rest } => {
                 let type_ = self.evaluate(source, instance, environment, type_).await?;
                 let type_ = self.weak_head(type_).await?;
-                let NumberType::Natural(natural) = self.number_type(type_.value()).await? else {
+                let NumberType::Natural(natural) = self.number_type(type_).await? else {
                     return Err(Wrong::Malformed);
                 };
                 let rest = self.evaluate(source, instance, environment, rest).await?;
@@ -245,11 +248,11 @@ impl<'w, 'b> Reader<'w, 'b> {
             Form::List { type_, items } => {
                 let type_ = self.evaluate(source, instance, environment, type_).await?;
                 let type_ = self.weak_head(type_).await?;
-                let Some((former, list_instance, parameters)) = self
-                    .rigid_parts(type_.value())
-                    .map(|(former, instance, parameters)| {
-                        (former, instance, self.freeze(&parameters))
-                    })
+                let Some((former, list_instance, parameters)) =
+                    self.rigid_parts(type_)
+                        .map(|(former, instance, parameters)| {
+                            (former, instance, self.freeze(&parameters))
+                        })
                 else {
                     return Err(Wrong::Malformed);
                 };
@@ -366,7 +369,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     fn unpacked(self, packs: bool, item: Value) -> Result<Option<Value>, Wrong> {
         let item = self.weak_head(item).await?;
-        let Some((inner, _, arguments)) = self.applied(item.value()) else {
+        let Some((inner, _, arguments)) = self.applied(item) else {
             return Ok(None);
         };
         Ok(match (self.known(inner), &arguments[..]) {
@@ -419,7 +422,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let mut word = self.weak_head(word).await?;
                 // The bits of a float literal are the word it is made of.
                 if number == NumberOf::Bits {
-                    match self.float_literal(word.value()) {
+                    match self.float_literal(word) {
                         Some(bits) => word = self.weak_head(bits).await?,
                         None => return Ok(None),
                     }
@@ -457,8 +460,8 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The sign and the magnitude of a number or a word written closed,
     /// `value` at its weak head: two of one type are one value where these
     /// are.
-    pub(crate) fn literal_number(self, value: Value) -> Option<(bool, Magnitude)> {
-        match self.store().node_as_it_stands(value) {
+    pub(crate) fn literal_number(self, value: WeakHead) -> Option<(bool, Magnitude)> {
+        match self.store().node(value) {
             Node::Natural { magnitude, .. } => Some((false, magnitude)),
             Node::Word {
                 negative,
@@ -469,12 +472,12 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
     }
 
-    pub fn float_literal(self, value: Value) -> Option<Value> {
+    pub fn float_literal(self, value: WeakHead) -> Option<Value> {
         let store = self.store();
         let Node::Waits {
             head: Head::Global(global, _),
             spine,
-        } = store.node_as_it_stands(value)
+        } = store.node(value)
         else {
             return None;
         };
@@ -745,13 +748,16 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
         })
     }
 
-    /// A value of its own head, read at its weak head, as the member
-    /// applied it is: a number of the `Natural` as the constructor it
-    /// stands for, `.Zero`, or `.Successor` of the number before it.
-    /// None for a value of another head.
-    pub fn rigid_parts(self, value: Value) -> Option<(Global, Instance, Vec<Value>)> {
+    /// A value of its own head, read at its head, as the member applied
+    /// it is: a number of the `Natural` as the constructor it stands for,
+    /// `.Zero`, or `.Successor` of the number before it. None for a value
+    /// of another head.
+    pub fn rigid_parts<Read>(
+        self,
+        read: AtItsHead<Read>,
+    ) -> Option<(Global, Instance, Vec<Value>)> {
         let store = self.store();
-        match store.node_as_it_stands(value) {
+        match store.node(read) {
             Node::Rigid {
                 global,
                 instance,
@@ -781,11 +787,11 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
         }
     }
 
-    /// A member applied to arguments, whatever its kind: a `type` or a
-    /// constructor, or a declared member called once.
-    pub fn applied(self, value: Value) -> Option<(Global, Instance, Vec<Value>)> {
+    /// A member applied to arguments, read at its head, whatever its
+    /// kind: a `type` or a constructor, or a declared member called once.
+    pub fn applied<Read>(self, read: AtItsHead<Read>) -> Option<(Global, Instance, Vec<Value>)> {
         let store = self.store();
-        match store.node_as_it_stands(value) {
+        match store.node(read) {
             Node::Waits {
                 head: Head::Global(global, instance),
                 spine,
@@ -796,7 +802,7 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
                 }
                 _ => None,
             },
-            _ => self.rigid_parts(value),
+            _ => self.rigid_parts(read),
         }
     }
 }
@@ -814,7 +820,7 @@ impl Call {
     fn again<R: Copy>(self, reader: Reader<'_, '_, R>, arguments: &[Value]) -> Value {
         let store = reader.store();
         store.value(Node::Waits {
-            head: Head::Global(self.global, self.instance),
+            head: Head::Global(self.global, self.instance).into(),
             spine: store.extend(Spine::NONE, Elimination::Apply(store.values(arguments))),
         })
     }

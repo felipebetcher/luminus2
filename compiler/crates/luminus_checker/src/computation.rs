@@ -460,7 +460,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn list_parts(self, list: Value) -> Result<Option<[Value; 2]>, Wrong> {
         let list = self.weak_head(list).await?;
         let Some((constructor, _, arguments)) =
-            self.rigid_parts(list.value())
+            self.rigid_parts(list)
                 .map(|(constructor, instance, arguments)| {
                     (constructor, instance, self.freeze(&arguments))
                 })
@@ -478,7 +478,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     fn is_nil(self, list: Value) -> Result<bool, Wrong> {
         let list = self.weak_head(list).await?;
-        let Some((constructor, _, _)) = self.rigid_parts(list.value()) else {
+        let Some((constructor, _, _)) = self.rigid_parts(list) else {
             return Ok(false);
         };
         Ok(self.list_constructor(constructor).await? == Some(0))

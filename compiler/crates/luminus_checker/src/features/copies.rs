@@ -109,7 +109,7 @@ fn copy_of(
 ) -> Value {
     let store = &world.store;
     store.value(Node::Waits {
-        head: Head::Global(global, instance),
+        head: Head::Global(global, instance).into(),
         spine: store.extend(Spine::NONE, Elimination::Apply(store.values(arguments))),
     })
 }

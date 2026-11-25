@@ -401,9 +401,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(self.world.source(source).form(term));
         };
         let SolutionNode::Scoped(told, _) = self
-            .reply::<Lead>(Wanted::Hole(unknown))
-            .await?
-            .solution(self.world)
+            .world
+            .solution(self.reply::<Solved>(Wanted::Hole(unknown)).await?)
         else {
             return Err(Wrong::Malformed);
         };
@@ -416,9 +415,8 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     pub fn hole_opened(self, cell: Hole, scope: Environment, spine: Spine) -> Result<Value, Wrong> {
         let SolutionNode::Scoped(term, _) = self
-            .reply::<Lead>(Wanted::Hole(cell))
-            .await?
-            .solution(self.world)
+            .world
+            .solution(self.reply::<Solved>(Wanted::Hole(cell)).await?)
         else {
             return Err(Wrong::Malformed);
         };
@@ -464,8 +462,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                 continue;
             }
             seen = seen.insert(cell, (), world);
-            let lead = self.reply::<Lead>(Wanted::Hole(cell)).await?;
-            if let SolutionNode::Scoped(inner, _) = lead.solution(world) {
+            let imitation = self.reply::<Solved>(Wanted::Hole(cell)).await?;
+            if let SolutionNode::Scoped(inner, _) = world.solution(imitation) {
                 pending = pending.extended(written.unknowns(inner), world);
             }
         }
@@ -478,9 +476,8 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     pub fn kind_opened(self, cell: Hole, closure: Closure, spine: Spine) -> Result<Value, Wrong> {
         let SolutionNode::Kind(kind) = self
-            .reply::<Lead>(Wanted::Hole(cell))
-            .await?
-            .solution(self.world)
+            .world
+            .solution(self.reply::<Solved>(Wanted::Hole(cell)).await?)
         else {
             return Err(Wrong::Malformed);
         };

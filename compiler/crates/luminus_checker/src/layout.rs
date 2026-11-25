@@ -436,11 +436,9 @@ fn level<'w, 'b>(asked: LayoutAsked, world: &'w World<'b>) -> Result<Found, Refu
             record(reader, words, closure, (Array::new(), None), world).await?
         }
         _ => {
-            let applied = reader
-                .applied(type_.value())
-                .map(|(global, instance, arguments)| {
-                    (global, instance, Array::of(arguments, world))
-                });
+            let applied = reader.applied(type_).map(|(global, instance, arguments)| {
+                (global, instance, Array::of(arguments, world))
+            });
             match applied {
                 Some((global, instance, arguments)) => {
                     former(reader, words, (global, instance), arguments, world).await?
@@ -803,7 +801,7 @@ fn field_types<'w, 'b>(
 #[waits]
 fn number_of<'w, 'b>(inner: Reader<'w, 'b>, type_: Value) -> Result<NumberType, Wrong> {
     let head = inner.weak_head(type_).await?;
-    inner.number_type(head.value()).await
+    inner.number_type(head).await
 }
 
 /// The record of `fields` laid out, with the values the `facts` leave
@@ -888,7 +886,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             let at = |of: Value| {
                 store.value(Node::Waits {
-                    head: Head::Global(call.0, call.1),
+                    head: Head::Global(call.0, call.1).into(),
                     spine: store.extend(Spine::NONE, Elimination::Apply(store.values(&[of]))),
                 })
             };
@@ -1055,7 +1053,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(number) = self.constructor_number(value.value()).await? else {
             return Ok(None);
         };
-        let Some((_, _, fields)) = self.rigid_parts(value.value()) else {
+        let Some((_, _, fields)) = self.rigid_parts(value) else {
             return Ok(None);
         };
         let link = match number {
@@ -1227,7 +1225,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
                 continue;
             }
-            let Some((global, _, arguments)) = self.applied(at.value()) else {
+            let Some((global, _, arguments)) = self.applied(at) else {
                 continue;
             };
             if formers.contains(&global) {
@@ -1460,10 +1458,9 @@ impl<'w, 'b> Reader<'w, 'b> {
             Node::TupleType(closure) => self.held_by_fields(closure, &[], in_work).await,
             Node::Rigid { .. } | Node::Waits { .. } if self.held_by_former(type_.value()) => {
                 let Some((global, instance, arguments)) =
-                    self.applied(type_.value())
-                        .map(|(global, instance, arguments)| {
-                            (global, instance, self.freeze(&arguments))
-                        })
+                    self.applied(type_).map(|(global, instance, arguments)| {
+                        (global, instance, self.freeze(&arguments))
+                    })
                 else {
                     return Ok(None);
                 };

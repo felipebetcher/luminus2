@@ -482,7 +482,7 @@ impl<'w> Walk<'w, '_> {
                 } if declared
                     && let Some(arguments) = self
                         .reader
-                        .applied(head.value())
+                        .applied(head)
                         .map(|(_, _, arguments)| self.store().values(&arguments)) =>
                 {
                     return Ok(self.stated_class(global, instance, arguments).await?

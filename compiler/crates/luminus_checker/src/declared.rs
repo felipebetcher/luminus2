@@ -127,7 +127,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         let word_type = self.binder_type(fields, &[]).await?;
         let word_type = self.weak_head(word_type).await?;
-        let NumberType::Fixed { signed, bits } = self.number_type(word_type.value()).await? else {
+        let NumberType::Fixed { signed, bits } = self.number_type(word_type).await? else {
             return self.float_by_equation(fields, word_type.value()).await;
         };
         // A variable no context holds: the value the equation is read at.
@@ -199,7 +199,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         for (one, other) in [(left, right), (right, left)] {
             let one = self.weak_head(one).await?;
             let Some((constructor, arguments)) = self
-                .rigid_parts(one.value())
+                .rigid_parts(one)
                 .map(|(constructor, _, arguments)| (constructor, self.freeze(&arguments)))
             else {
                 continue;
@@ -212,7 +212,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 continue;
             };
             let other = self.weak_head(other).await?;
-            if let Some((given, _, arguments)) = self.rigid_parts(other.value())
+            if let Some((given, _, arguments)) = self.rigid_parts(other)
                 && given == constructor
                 && let [field] = arguments[parameters as usize..]
             {
@@ -243,7 +243,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     ) -> Result<Option<Value>, Wrong> {
         let store = self.store();
         let call = store.value(Node::Waits {
-            head: Head::Global(global, instance),
+            head: Head::Global(global, instance).into(),
             spine: store.extend(Spine::NONE, Elimination::Apply(store.values(arguments))),
         });
         if !self.world.named(call).await?.is_empty() {
@@ -441,7 +441,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     fn equality(self, value: Value) -> Result<Option<[Value; 3]>, Wrong> {
         let value = self.weak_head(value).await?;
-        let Some((global, _, arguments)) = self.rigid_parts(value.value()) else {
+        let Some((global, _, arguments)) = self.rigid_parts(value) else {
             return Ok(None);
         };
         if !matches!(self.known(global), Some(Known::Equal { .. })) {
@@ -620,16 +620,14 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn holds_closed(self, proposition: Value, wanted: bool) -> Result<bool, Wrong> {
         let store = self.store();
         let head = self.weak_head(proposition).await?;
-        let rigid = self
-            .rigid_parts(head.value())
-            .map(
-                |(global, _, arguments)| match (self.known(global), &arguments[..]) {
-                    (Some(Known::Unit), []) => Ok(wanted),
-                    (Some(Known::Empty), []) => Ok(!wanted),
-                    (Some(Known::Equal { .. }), [_, left, right]) => Err((*left, *right)),
-                    _ => Ok(false),
-                },
-            );
+        let rigid = self.rigid_parts(head).map(|(global, _, arguments)| {
+            match (self.known(global), &arguments[..]) {
+                (Some(Known::Unit), []) => Ok(wanted),
+                (Some(Known::Empty), []) => Ok(!wanted),
+                (Some(Known::Equal { .. }), [_, left, right]) => Err((*left, *right)),
+                _ => Ok(false),
+            }
+        });
         if let Some(rigid) = rigid {
             match rigid {
                 Ok(holds) => return Ok(holds),
@@ -647,7 +645,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     }
                     // Any other equality by what it stands for: two
                     // constructors that differ stand for the `Empty`.
-                    let row = match self.as_equality(head.value()) {
+                    let row = match self.as_equality(head) {
                         Some(equality) => {
                             let reader = self;
                             reader.row(equality).await?

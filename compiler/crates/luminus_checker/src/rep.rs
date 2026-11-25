@@ -189,7 +189,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn rep_at(self, (rep, instance): (Global, Instance), type_: Value, value: Value) -> Value {
         let store = self.store();
         store.value(Node::Waits {
-            head: Head::Global(rep, instance),
+            head: Head::Global(rep, instance).into(),
             spine: store.extend(
                 Spine::NONE,
                 Elimination::Apply(store.values(&[type_, value])),
@@ -331,7 +331,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 Choice::Pair(record, rest) => {
                     let result_head = self.weak_head(result).await?;
                     let Some((sides, instance, [this, other])) = self
-                        .rigid_parts(result_head.value())
+                        .rigid_parts(result_head)
                         .and_then(|(sides, instance, sided)| {
                             Some((sides, instance, <[Value; 2]>::try_from(sided).ok()?))
                         })

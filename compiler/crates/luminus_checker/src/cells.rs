@@ -62,7 +62,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     pub(crate) fn table_former(self, type_: Value) -> Result<Option<KnownFormer>, Wrong> {
         let type_ = self.weak_head(type_).await?;
-        let Some((global, instance, arguments)) = self.applied(type_.value()) else {
+        let Some((global, instance, arguments)) = self.applied(type_) else {
             return Ok(None);
         };
         Ok(match self.known(global) {
@@ -160,7 +160,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let cells = self.evaluate(source, instance, environment, cells).await?;
         let cells = self.weak_head(cells).await?;
         let Some((list, list_instance, list_arguments)) = self
-            .rigid_parts(cells.value())
+            .rigid_parts(cells)
             .map(|(list, instance, arguments)| (list, instance, self.freeze(&arguments)))
         else {
             return Err(Wrong::Malformed);
@@ -170,7 +170,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             _ => return Err(Wrong::Malformed),
         };
         let Some((content_former, content_instance, held)) = self
-            .rigid_parts(content.value())
+            .rigid_parts(content)
             .map(|(former, instance, held)| (former, instance, self.freeze(&held)))
         else {
             return Err(Wrong::Malformed);
@@ -220,7 +220,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             let count = self.weak_head(count).await?;
             let Node::Natural { magnitude, .. } = self.store().node(count) else {
                 return Ok(self.store().value(Node::Waits {
-                    head: Head::Repeated(closure),
+                    head: Head::Repeated(closure).into(),
                     spine: crate::values::Spine::NONE,
                 }));
             };
@@ -523,7 +523,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     },
                     (_, Some(value)) => {
                         let value = self.weak_head(value).await?;
-                        let Some((constructor, ..)) = self.rigid_parts(value.value()) else {
+                        let Some((constructor, ..)) = self.rigid_parts(value) else {
                             return Ok(None);
                         };
                         match self.declaration(constructor).await? {

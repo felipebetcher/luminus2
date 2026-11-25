@@ -50,7 +50,7 @@ use luminus_terms::Term;
 use crate::World;
 use crate::evaluate::Reader;
 use crate::features::properties::Property;
-use crate::values::{Instance, Level, Node, Value};
+use crate::values::{Instance, Level, Node, Value, WeakHead};
 use crate::waiting::Computing;
 use crate::world::{Asked, Context, Wrong};
 
@@ -209,7 +209,7 @@ pub(crate) fn read_type<'w, 'b>(
     asked: Asked,
     type_: Value,
     world: &'w World<'b>,
-) -> Result<Value, Refusal> {
+) -> Result<WeakHead, Refusal> {
     let here = Here::new(world, asked).in_run(region().await);
     let read = here.reader().read_type(type_).await;
     read.map_err(|wrong| here.refuse(wrong))
@@ -244,7 +244,7 @@ pub(crate) fn head_of<'w, 'b>(
     asked: Asked,
     (value, head): (Value, Head),
     world: &'w World<'b>,
-) -> Result<Value, Refusal> {
+) -> Result<WeakHead, Refusal> {
     let here = Here::new(world, asked).in_run(region().await);
     let read = read_head(here.reader(), (value, head)).await;
     read.map_err(|wrong| here.refuse(wrong))
@@ -253,12 +253,12 @@ pub(crate) fn head_of<'w, 'b>(
 /// The weak head of `value`, or the type a value of it is read as, as
 /// `head` says.
 #[waits]
-fn read_head<'w, 'b>(reader: Reader<'w, 'b>, (value, head): (Value, Head)) -> Result<Value, Wrong> {
+fn read_head<'w, 'b>(
+    reader: Reader<'w, 'b>,
+    (value, head): (Value, Head),
+) -> Result<WeakHead, Wrong> {
     match head {
-        Head::Weak => reader
-            .weak_head(value)
-            .await
-            .map(crate::values::WeakHead::value),
+        Head::Weak => reader.weak_head(value).await,
         Head::Type => reader.read_type(value).await,
     }
 }

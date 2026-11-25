@@ -669,8 +669,7 @@ fn piece_stands<'w, 'b>(
         } => {
             let own = reader.weak_head(type_).await.map_err(refuse)?;
             let given = reader.weak_head(stated).await.map_err(refuse)?;
-            let (mine, theirs) = match (reader.applied(own.value()), reader.applied(given.value()))
-            {
+            let (mine, theirs) = match (reader.applied(own), reader.applied(given)) {
                 (Some((own, _, mine)), Some((given, _, theirs)))
                     if own == given && mine.len() == theirs.len() =>
                 {
@@ -782,7 +781,7 @@ fn constructed<'w, 'b>(
 ) -> Result<Option<(u32, Vec<Value>)>, Wrong> {
     let value = reader.weak_head(value).await?;
     let Some((global, _, arguments)) = reader
-        .rigid_parts(value.value())
+        .rigid_parts(value)
         .map(|(global, instance, arguments)| (global, instance, reader.freeze(&arguments)))
     else {
         return Ok(None);
@@ -846,7 +845,7 @@ fn is_whole<'w, 'b>(reader: Reader<'w, 'b>, access: Value, part: Value) -> Resul
     let access = reader.weak_head(access).await?;
     let (source, environment, instance, default) = {
         let Some((former, instance, arguments)) = reader
-            .applied(access.value())
+            .applied(access)
             .map(|(former, instance, arguments)| (former, instance, reader.freeze(&arguments)))
         else {
             return Ok(false);

@@ -32,9 +32,10 @@ use luminus_terms::{Declaration, Known, Operation};
 
 use luminus_rules::{Array, Chain, FrozenArray, InRun, waits};
 
-use crate::convert::{Comparing, Comparison, Need};
+use crate::convert::{Comparing, Comparison, Levels, Need};
 use crate::evaluate::Reader;
-use crate::values::{Global, Head, Node, Value};
+use crate::holes::Holes;
+use crate::values::{Global, Head, HolesThrough, Node, Value};
 use crate::world::Wrong;
 
 /// A rational number a frame keeps: its numerator and its denominator
@@ -87,7 +88,8 @@ impl<'w> Coefficient<'w> {
 #[derive(Clone, Copy)]
 struct Linear<'w> {
     constant: Coefficient<'w>,
-    /// Each atom once, by its handle.
+    /// Each atom once, by its handle: two that convert are summed where
+    /// the form is read (`Comparing::atoms_cancel`).
     atoms: &'w [(Value, Coefficient<'w>)],
 }
 
@@ -184,11 +186,11 @@ impl<'w, 'b> Reader<'w, 'b> {
         self,
         value: Value,
     ) -> Result<Option<(Operation, Global, Vec<Value>)>, Wrong> {
-        let value = self.holes_read(value).await?;
+        let read = self.holes_read(value).await?;
         let Node::Waits {
             head: Head::Global(global, instance),
             ..
-        } = self.store().node_as_it_stands(value)
+        } = self.store().node(read)
         else {
             return Ok(None);
         };
@@ -196,7 +198,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let binders = self.declared_binders(global).await?;
-        let Some((_, _, arguments)) = self.applied(value) else {
+        let Some((_, _, arguments)) = self.applied(read) else {
             return Ok(None);
         };
         if binders != Some(arguments.len()) {
@@ -212,13 +214,17 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// number.
     #[waits]
     pub fn is_number(self, value: Value) -> Result<bool, Wrong> {
-        let value = self.holes_read(value).await?;
-        Ok(match self.store().node_as_it_stands(value) {
+        let read = self.holes_read(value).await?;
+        Ok(match self.store().node(read) {
             Node::Natural { .. } | Node::Offset { .. } => true,
-            Node::Rigid { .. } => self.integer_constructor(value).await?.is_some(),
-            Node::Waits { .. } => self.operation(value).await?.is_some_and(|(operation, ..)| {
-                !matches!(operation, Operation::Less | Operation::LessOrEqual { .. })
-            }),
+            Node::Rigid { .. } => self.integer_constructor(read).await?.is_some(),
+            Node::Waits { .. } => {
+                self.operation(read.value())
+                    .await?
+                    .is_some_and(|(operation, ..)| {
+                        !matches!(operation, Operation::Less | Operation::LessOrEqual { .. })
+                    })
+            }
             _ => false,
         })
     }
@@ -226,10 +232,13 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The constructor of the `Integer` a value is, by its number, with
     /// its field.
     #[waits]
-    pub(crate) fn integer_constructor(self, value: Value) -> Result<Option<(u32, Value)>, Wrong> {
+    pub(crate) fn integer_constructor(
+        self,
+        read: HolesThrough,
+    ) -> Result<Option<(u32, Value)>, Wrong> {
         let Node::Rigid {
             global, arguments, ..
-        } = self.store().node_as_it_stands(value)
+        } = self.store().node(read)
         else {
             return Ok(None);
         };
@@ -248,12 +257,14 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
-    /// What the head of a value, as it stands, is to a linear form.
+    /// What the head of a value, each hole there read through, is to a
+    /// linear form.
     #[waits]
     fn linear_head(self, value: Value) -> Result<Read, Wrong> {
         let store = self.store();
         let one = || Rational::whole(Integer::ONE);
-        Ok(match store.node_as_it_stands(value) {
+        let read = self.holes_read(value).await?;
+        Ok(match store.node(read) {
             Node::Natural { magnitude, .. } => Read::Parts(
                 Rational::whole(Integer::from_natural(store.words(magnitude))),
                 Vec::new(),
@@ -262,13 +273,14 @@ impl<'w, 'b> Reader<'w, 'b> {
                 Rational::whole(Integer::from_natural(store.words(by))),
                 vec![(rest, one())],
             ),
-            Node::Rigid { .. } => match self.integer_constructor(value).await? {
+            Node::Rigid { .. } => match self.integer_constructor(read).await? {
                 Some((0, field)) => Read::Parts(Rational::ZERO, vec![(field, one())]),
                 Some((_, field)) => Read::Parts(one().negated(), vec![(field, one().negated())]),
                 None => Read::Atom,
             },
             Node::Waits { .. } => {
-                let Some((operation, system, operands)) = self.operation(value).await? else {
+                let Some((operation, system, operands)) = self.operation(read.value()).await?
+                else {
                     return Ok(Read::Atom);
                 };
                 match (operation, system, &operands[..]) {
@@ -323,15 +335,14 @@ impl<'w, 'b> Reader<'w, 'b> {
             };
             let Some((a, b)) = product else {
                 // An operation not read linearly is an atom as written,
-                // unless it computes to a number.
-                let next = if self.operation(value).await?.is_some() {
-                    let head = self.weak_head(value).await?.value();
-                    (!head.identical(&value)
-                        && !matches!(self.linear_head(head).await?, Read::Atom))
-                    .then_some(head)
-                } else {
-                    self.open(value).await?
-                };
+                // unless it opens to what is read linearly.
+                let operation = self.operation(value).await?.is_some();
+                let mut next = self.open(value).await?;
+                if operation && let Some(opened) = next {
+                    let head = self.weak_head(opened).await?.value();
+                    let linear = !matches!(self.linear_head(head).await?, Read::Atom);
+                    next = linear.then_some(head);
+                }
                 match next {
                     Some(next) => pending = pending.with(self, (next, scale)),
                     None => form = form.add_atom(self, value, scale),
@@ -369,9 +380,16 @@ impl Reader<'_, '_> {
         let form = self
             .read_linear(value, Coefficient::ONE, Linear::zero())
             .await?;
-        Ok(form
-            .closed()
-            .map(|constant| constant.rational().into_owned()))
+        if form.closed().is_none() {
+            let comparing = Comparing::new(self, Levels::Aside, Holes::Wait);
+            let cancel = comparing
+                .atoms_cancel(Array::new(), &[], self.depth, (form, None))
+                .await?;
+            if cancel.is_none() {
+                return Ok(None);
+            }
+        }
+        Ok(Some(form.constant.rational().into_owned()))
     }
 }
 
@@ -409,6 +427,23 @@ impl<'w> Comparing<'w, '_> {
         if !form.constant.is_zero() {
             return Ok(None);
         }
+        self.atoms_cancel(needs, rows, depth, (form, Some((left, right))))
+            .await
+    }
+
+    /// Whether the atoms of `form` cancel: each, with those after it that
+    /// compare to it and no atom before took, sums to zero. `asked`, the
+    /// two values compared, found not one as they stand, is the pair
+    /// no atom is compared as again. Where they cancel, `needs` extended
+    /// with what that needs. O(atoms²) comparisons.
+    #[waits]
+    fn atoms_cancel(
+        self,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
+        depth: u32,
+        (form, asked): (Linear<'w>, Option<(Value, Value)>),
+    ) -> Result<Option<Array<Need>>, Wrong> {
         let atoms = self.freeze_each(
             form.atoms
                 .iter()
@@ -427,12 +462,13 @@ impl<'w> Comparing<'w, '_> {
                     continue;
                 }
                 let pair = (atoms[at].0, atoms[other].0);
-                // The two values themselves, each its one atom, are what
-                // is being compared: they were found not one as they
-                // stand.
-                let asked = (pair.0.identical(&left) && pair.1.identical(&right))
-                    || (pair.0.identical(&right) && pair.1.identical(&left));
-                if asked {
+                // The two values compared, each its one atom: comparing
+                // them again is the comparison that asked.
+                let again = asked.is_some_and(|(left, right)| {
+                    (pair.0.identical(&left) && pair.1.identical(&right))
+                        || (pair.0.identical(&right) && pair.1.identical(&left))
+                });
+                if again {
                     continue;
                 }
                 let same = self

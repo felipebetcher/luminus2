@@ -403,7 +403,7 @@ fn depth_binder<'w, 'b>(reader: Reader<'w, 'b>, binder: Value) -> Result<bool, W
     if natural(binder.value()) {
         return Ok(true);
     }
-    let (former, instance, arguments) = match reader.applied(binder.value()) {
+    let (former, instance, arguments) = match reader.applied(binder) {
         Some((former, instance, arguments)) => (former, instance, reader.freeze(&arguments)),
         None => return Ok(false),
     };

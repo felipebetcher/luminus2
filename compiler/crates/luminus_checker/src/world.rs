@@ -1510,12 +1510,12 @@ impl World<'_> {
                 break;
             };
             next += 1;
-            let lead: crate::holes::Lead = crate::waiting::read_as(
+            let imitation: crate::holes::Solved = crate::waiting::read_as(
                 world
                     .reply(region, crate::waiting::Wanted::Hole(cell))
                     .await?,
             );
-            let crate::holes::SolutionNode::Scoped(term, _) = lead.solution(world) else {
+            let crate::holes::SolutionNode::Scoped(term, _) = world.solution(imitation) else {
                 return Err(Wrong::Malformed);
             };
             // What the solution mentions of the scope, and each hole it

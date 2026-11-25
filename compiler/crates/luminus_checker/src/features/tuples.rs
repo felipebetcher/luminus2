@@ -358,7 +358,7 @@ pub fn tuple_expected<'w, 'b>(
         .weak_head(expected)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
-    Ok(match here.reader().as_equality(weak.value()) {
+    Ok(match here.reader().as_equality(weak) {
         Some(_) => TupleExpected::Row,
         None => TupleExpected::Neither,
     })

@@ -211,7 +211,7 @@ fn proves<'w, 'b>(
     let reader = here.reader_in(context);
     let refuse = move |wrong| here.refuse(wrong);
     let proved = reader.weak_head(proved).await.map_err(refuse)?;
-    let Some(equality) = reader.as_equality(proved.value()) else {
+    let Some(equality) = reader.as_equality(proved) else {
         return Err(refuse(Wrong::Mismatch {
             found: None,
             expected: proved.value(),

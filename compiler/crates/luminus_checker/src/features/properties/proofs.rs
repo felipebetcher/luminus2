@@ -261,7 +261,7 @@ impl<'w> Walk<'w, '_> {
         let value = self.reader.weak_head(value).await?;
         let Some((global, arguments)) = self
             .reader
-            .rigid_parts(value.value())
+            .rigid_parts(value)
             .map(|(global, _, arguments)| (global, self.freeze(&arguments)))
         else {
             return Ok(false);

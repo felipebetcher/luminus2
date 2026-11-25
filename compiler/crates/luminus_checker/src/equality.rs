@@ -58,8 +58,8 @@ use luminus_terms::{
 use crate::evaluate::Reader;
 use crate::features::properties::class::TypeClass;
 use crate::values::{
-    Cast, Closure, Elimination, Environment, Family, FunctionKind, Global, Head, Instance, Node,
-    Spine, Value, Values as ValueList,
+    AtItsHead, Cast, Closure, Elimination, Environment, Family, FunctionKind, Global, Head,
+    Instance, Node, Spine, Value, Values as ValueList, WeakHead,
 };
 use crate::world::Wrong;
 use luminus_rules::{FrozenArray, InRun, waits};
@@ -103,12 +103,12 @@ enum TypeHead {
 
 impl<'w, 'b> Reader<'w, 'b> {
     /// A value at its weak head as an `Equal` at all its arguments.
-    pub(crate) fn as_equality(self, value: Value) -> Option<Equality> {
+    pub(crate) fn as_equality(self, value: WeakHead) -> Option<Equality> {
         let Node::Rigid {
             global,
             instance,
             arguments,
-        } = self.store().node_as_it_stands(value)
+        } = self.store().node(value)
         else {
             return None;
         };
@@ -129,15 +129,15 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The type a value of `type_` is read as: its weak head, an `Equal`
     /// read as its row as far as rows open.
     #[waits]
-    pub(crate) fn read_type(self, type_: Value) -> Result<Value, Wrong> {
+    pub(crate) fn read_type(self, type_: Value) -> Result<WeakHead, Wrong> {
         let mut type_ = self.weak_head(type_).await?;
-        while let Some(equality) = self.as_equality(type_.value()) {
+        while let Some(equality) = self.as_equality(type_) {
             match self.row(equality).await? {
                 Some(row) => type_ = self.weak_head(row).await?,
                 None => break,
             }
         }
-        Ok(type_.value())
+        Ok(type_)
     }
 
     /// A member `Equal` names (its `Unit` or its `Empty`), mentioned
@@ -281,7 +281,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 head: Head::Global(global, _),
                 ..
             } if matches!(self.known(global), Some(Known::FixedInteger { .. })) => {
-                let word = move |side: Value| match store.node_as_it_stands(side) {
+                let word = move |side: WeakHead| match store.node(side) {
                     Node::Word {
                         negative,
                         magnitude,
@@ -291,13 +291,13 @@ impl<'w, 'b> Reader<'w, 'b> {
                 };
                 let left = self.weak_head(equality.left).await?;
                 let right = self.weak_head(equality.right).await?;
-                let (left, right) = (word(left.value()), word(right.value()));
+                let (left, right) = (word(left), word(right));
                 match (left, right) {
                     (Some(left), Some(right)) => self
                         .known_of(equality, if left == right { unit } else { empty })
                         .await
                         .map(Some),
-                    _ => self.of_numbers(equality, of.value()).await,
+                    _ => self.of_numbers(equality, of).await,
                 }
             }
             Node::Waits {
@@ -315,17 +315,11 @@ impl<'w, 'b> Reader<'w, 'b> {
                 ) {
                     let left = self.weak_head(equality.left).await?;
                     let right = self.weak_head(equality.right).await?;
-                    return match (
-                        self.float_literal(left.value()),
-                        self.float_literal(right.value()),
-                    ) {
+                    return match (self.float_literal(left), self.float_literal(right)) {
                         (Some(left), Some(right)) => {
                             let left = self.weak_head(left).await?;
                             let right = self.weak_head(right).await?;
-                            match (
-                                self.literal_number(left.value()),
-                                self.literal_number(right.value()),
-                            ) {
+                            match (self.literal_number(left), self.literal_number(right)) {
                                 (Some(one), Some(other)) => self
                                     .known_of(equality, if one == other { unit } else { empty })
                                     .await
@@ -336,7 +330,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                         _ => Ok(None),
                     };
                 }
-                self.of_view(equality, of.value()).await
+                self.of_view(equality, of).await
             }
             _ => Ok(None),
         }
@@ -405,7 +399,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// that reads the number is the one the block states it reads of the
     /// former; none where it states none.
     #[waits]
-    fn of_numbers(self, equality: Equality, of: Value) -> Result<Option<Value>, Wrong> {
+    fn of_numbers(self, equality: Equality, of: WeakHead) -> Result<Option<Value>, Wrong> {
         let Some((former, _, arguments)) = self
             .applied(of)
             .map(|(former, instance, arguments)| (former, instance, self.freeze(&arguments)))
@@ -448,7 +442,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// arguments of the former; none where it states none, or where the
     /// system is no `Natural` or `Integer`.
     #[waits]
-    fn of_view(self, equality: Equality, of: Value) -> Result<Option<Value>, Wrong> {
+    fn of_view(self, equality: Equality, of: WeakHead) -> Result<Option<Value>, Wrong> {
         let store = self.store();
         let Some((former, _, arguments)) = self
             .applied(of)
@@ -466,22 +460,21 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut view = self.mention(view, instance).await?;
         let mut type_ = declared;
         if !arguments.is_empty() {
-            let Node::FunctionType { closure, .. } =
-                store.node_as_it_stands(self.weak_head(declared).await?.value())
+            let Node::FunctionType { closure, .. } = store.node(self.weak_head(declared).await?)
             else {
                 return Ok(None);
             };
             type_ = self.result(closure, arguments).await?;
             view = self.apply(view, arguments).await?;
         }
-        let type_ = self.weak_head(type_).await?.value();
+        let type_ = self.weak_head(type_).await?;
         let Some(system) = self
             .rigid_parts(type_)
             .and_then(|(_, _, given)| given.get(1).copied())
         else {
             return Ok(None);
         };
-        let system_head = self.weak_head(system).await?.value();
+        let system_head = self.weak_head(system).await?;
         if !self.rigid_parts(system_head).is_some_and(|(global, _, _)| {
             matches!(
                 self.known(global),
@@ -532,7 +525,8 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     fn over(self, kind: FunctionKind, count: u32, parts: &'w [Value]) -> Result<Value, Wrong> {
         let value = self.shaped(Shape::Over(count), parts).await?;
-        let Node::FunctionType { closure, .. } = self.store().node_as_it_stands(value) else {
+        let value = self.weak_head(value).await?;
+        let Node::FunctionType { closure, .. } = self.store().node(value) else {
             return Err(Wrong::Malformed);
         };
         Ok(self.store().value(Node::FunctionType { kind, closure }))
@@ -728,11 +722,13 @@ impl<'w, 'b> Reader<'w, 'b> {
                         member: *member,
                     };
                     let one = self.declared_type(constructor, one_instance).await?;
+                    let one = self.weak_head(one).await?;
                     let other = self.declared_type(constructor, other_instance).await?;
+                    let other = self.weak_head(other).await?;
                     let (
                         Node::FunctionType { closure: one, .. },
                         Node::FunctionType { closure: other, .. },
-                    ) = (store.node_as_it_stands(one), store.node_as_it_stands(other))
+                    ) = (store.node(one), store.node(other))
                     else {
                         continue;
                     };
@@ -846,7 +842,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             member: constructors[number as usize],
         };
         let declared = self.declared_type(constructor, instance).await?;
-        let closure = match store.node_as_it_stands(declared) {
+        let declared = self.weak_head(declared).await?;
+        let closure = match store.node(declared) {
             Node::FunctionType { closure, .. } if self.binders(closure) > parameters => closure,
             // A constructor with no field: the two sides are one.
             _ => {
@@ -879,7 +876,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let side = self.weak_head(side).await?;
         let store = self.store();
         let Some((constructor, arguments)) = self
-            .rigid_parts(side.value())
+            .rigid_parts(side)
             .map(|(constructor, _, arguments)| (constructor, store.values(&arguments)))
         else {
             return Ok(None);
@@ -918,6 +915,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             let other = self.project(right, field).await?;
             let before = self.binder_type(closure, ones.read()).await?;
             let after = self.binder_type(closure, others.read()).await?;
+            // A cast that is not needed: a "no" makes a cast, which opens
+            // where the two types convert.
             let seen = if before.identical(&after) {
                 one
             } else {
@@ -990,7 +989,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// head of the value is read.
     pub(crate) fn cast(self, from: Value, to: Value, value: Value) -> Value {
         self.store().value(Node::Waits {
-            head: Head::Cast(Cast { from, to, value }),
+            head: Head::Cast(Cast { from, to, value }).into(),
             spine: Spine::NONE,
         })
     }
@@ -1021,7 +1020,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let mut used = 0;
         let mut opened = None;
-        if from.value().identical(&to.value()) {
+        if self.converts(from.value(), to.value()).await? {
             opened = Some(cast.value);
         } else {
             match (store.node(from), store.node(to)) {
@@ -1041,17 +1040,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                     }
                 }
                 (Node::Rigid { .. }, Node::Rigid { .. }) => {
-                    opened = self
-                        .cast_constructor((from.value(), to.value()), cast.value)
-                        .await?;
+                    opened = self.cast_constructor((from, to), cast.value).await?;
                 }
                 _ => {}
             }
         }
-        if opened.is_none()
-            && (self.is_proposition(to.value()).await?
-                || self.converts(from.value(), to.value()).await?)
-        {
+        if opened.is_none() && self.is_proposition(to.value()).await? {
             opened = Some(cast.value);
         }
         match opened {
@@ -1113,7 +1107,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     fn cast_constructor(
         self,
-        (from, to): (Value, Value),
+        (from, to): (WeakHead, WeakHead),
         value: Value,
     ) -> Result<Option<Value>, Wrong> {
         let store = self.store();
@@ -1128,7 +1122,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 instance: to_instance,
                 arguments: to_arguments,
             },
-        ) = (store.node_as_it_stands(from), store.node_as_it_stands(to))
+        ) = (store.node(from), store.node(to))
         else {
             return Ok(None);
         };
@@ -1144,7 +1138,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let (from_arguments, to_arguments) = (store.list(from_arguments), store.list(to_arguments));
         let value = self.weak_head(value).await?;
         let parts = self
-            .rigid_parts(value.value())
+            .rigid_parts(value)
             .map(|(constructor, _, arguments)| (constructor, self.freeze(&arguments)));
         let written = match parts {
             Some((constructor, arguments)) => {
@@ -1178,7 +1172,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 };
                 if from_arguments.len() != parameters
                     || matches!(self.known(former), Some(Known::Quotient { .. }))
-                    || self.converts(from, to).await?
+                    || self.converts(from.value(), to.value()).await?
                 {
                     return Ok(None);
                 }
@@ -1200,10 +1194,9 @@ impl<'w, 'b> Reader<'w, 'b> {
         let to_declared = self.declared_type(constructor, to_instance).await?;
         let mut ones = FrozenArray::of(self, from_parameters);
         let mut others = FrozenArray::of(self, to_parameters);
-        let gives = match (
-            store.node_as_it_stands(declared),
-            store.node_as_it_stands(to_declared),
-        ) {
+        let declared = self.weak_head(declared).await?;
+        let to_declared = self.weak_head(to_declared).await?;
+        let gives = match (store.node(declared), store.node(to_declared)) {
             (
                 Node::FunctionType { closure: one, .. },
                 Node::FunctionType { closure: other, .. },
@@ -1219,12 +1212,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
                 self.result(other, others.read()).await?
             }
-            _ => to_declared,
+            _ => to_declared.value(),
         };
         // An index is what the constructor says it is: the constructor
         // stands at the second type only where the type it gives there
         // is that type.
-        if to_arguments.len() > parameters && !self.converts(gives, to).await? {
+        if to_arguments.len() > parameters && !self.converts(gives, to.value()).await? {
             return Ok(None);
         }
         Ok(Some(
@@ -1239,14 +1232,18 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// is a proposition, once the indices convert, whatever the value
     /// is. Its fields are then proofs of what they state.
     #[waits]
-    pub(crate) fn taken_by_its_type(self, scrutinee: Value) -> Result<Option<Vec<Value>>, Wrong> {
+    pub(crate) fn taken_by_its_type<Read>(
+        self,
+        scrutinee: AtItsHead<Read>,
+    ) -> Result<Option<Vec<Value>>, Wrong> {
         let store = self.store();
         if !matches!(
-            store.node_as_it_stands(scrutinee),
+            store.node(scrutinee),
             Node::Waits { .. } | Node::Proof { .. }
         ) {
             return Ok(None);
         }
+        let scrutinee = scrutinee.value();
         let Some(type_) = self.type_of(scrutinee).await? else {
             return Ok(None);
         };
@@ -1278,7 +1275,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         let arguments = store.list(arguments);
         let mut given: &[Value] = arguments.get(..parameters).ok_or(Wrong::Malformed)?;
         let declared = self.declared_type(constructor, instance).await?;
-        let gives = match store.node_as_it_stands(declared) {
+        let declared = self.weak_head(declared).await?;
+        let gives = match store.node(declared) {
             Node::FunctionType { closure, .. } => {
                 let count = self.binders(closure);
                 if count > parameters && !self.is_proposition(type_.value()).await? {
@@ -1290,7 +1288,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
                 self.result(closure, given).await?
             }
-            _ => declared,
+            _ => declared.value(),
         };
         if arguments.len() > parameters {
             let gives = self.weak_head(gives).await?;

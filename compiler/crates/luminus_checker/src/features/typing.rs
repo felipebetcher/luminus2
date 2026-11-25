@@ -185,7 +185,7 @@ pub fn binder_slot<'w, 'b>(
     };
     let head = crate::features::weak_head(at, type_, world).await?;
     let Some(argument) = reader
-        .applied(head.value())
+        .applied(head)
         .and_then(|(_, _, arguments)| arguments.first().copied())
     else {
         return Ok(None);
@@ -228,14 +228,14 @@ pub fn played_at<'w, 'b>(
     }
     let reader = here.reader();
     let number = reader
-        .number_type(head.value())
+        .number_type(head)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
     if number != NumberType::Other {
         return Ok(Played::Number(number));
     }
     let known = reader
-        .applied(head.value())
+        .applied(head)
         .and_then(|(global, ..)| reader.known(global));
     Ok(match known {
         Some(Known::List) => Played::List,

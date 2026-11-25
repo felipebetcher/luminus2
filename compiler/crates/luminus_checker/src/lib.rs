@@ -116,8 +116,8 @@ pub use crate::questions::{Check, Count, CountAsked, Infer, Typing, TypingQuesti
 pub use crate::sources::SourceTerms;
 pub use crate::table::Table;
 pub use crate::values::{
-    Closure, Elimination, Environment, FunctionKind, Global, Head, Instance, Node, ReadUnder,
-    Refinements, Source, Spine, Store, Value, Values, WeakHead,
+    AtItsHead, Closure, Elimination, Environment, FunctionKind, Global, Head, HolesThrough,
+    Instance, Node, ReadUnder, Refinements, Source, Spine, Store, Value, Values, Waiting, WeakHead,
 };
 pub use crate::waiting::{Renaming, for_words, passed};
 pub use crate::world::{

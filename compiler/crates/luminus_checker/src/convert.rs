@@ -84,7 +84,7 @@ use crate::holes::Holes;
 use crate::universes::Pairing;
 use crate::values::{
     Closure, Elimination, FunctionKind, Global, Head, Instance, Level, Node, ReadUnder, Sides,
-    Spine, Statement, StatementClosure, Value, WeakHead,
+    Spine, Statement, StatementClosure, Value, Waiting, WeakHead,
 };
 use crate::waiting::{Wanted, caught};
 use crate::world::Wrong;
@@ -465,10 +465,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
         let reader = self.reader;
         let left = reader.weak_head(left).await?;
         let right = reader.weak_head(right).await?;
-        let (one, other) = (
-            reader.as_equality(left.value()),
-            reader.as_equality(right.value()),
-        );
+        let (one, other) = (reader.as_equality(left), reader.as_equality(right));
         if one.is_none() && other.is_none() {
             return Ok(None);
         }
@@ -556,19 +553,19 @@ impl<'w, 'b> Comparing<'w, 'b> {
         // written with holes are compared as the calls they were told.
         let (left, right) = match self.holes {
             Holes::Wait => (
-                self.reader.holes_read(left).await?,
-                self.reader.holes_read(right).await?,
+                self.reader.holes_read(left).await?.value(),
+                self.reader.holes_read(right).await?.value(),
             ),
             Holes::Require => (left, right),
         };
         let store = self.reader.store();
         let (
             Node::Waits {
-                head: Head::Global(left_global, left_instance),
+                head: Waiting::Head(Head::Global(left_global, left_instance)),
                 spine: left_spine,
             },
             Node::Waits {
-                head: Head::Global(right_global, right_instance),
+                head: Waiting::Head(Head::Global(right_global, right_instance)),
                 spine: right_spine,
             },
         ) = (
@@ -928,7 +925,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
                     (store.list(left_arguments), store.list(right_arguments));
                 // An equality is at every level (`language/theory.md`,
                 // Universes): two are one at any levels.
-                if reader.as_equality(left.value()).is_some() {
+                if reader.as_equality(left).is_some() {
                     let aside = Comparing {
                         levels: Levels::Aside,
                         ..self
@@ -1080,7 +1077,8 @@ impl<'w, 'b> Comparing<'w, 'b> {
         let reader = self.reader;
         let same_head = matches!(
             reader.store().node_as_it_stands(other),
-            Node::Waits { head: Head::Global(other_global, _), .. } if other_global == global
+            Node::Waits { head: Waiting::Head(Head::Global(other_global, _)), .. }
+                if other_global == global
         );
         // A held call at a weak head is held shut: one on closed arguments
         // was unfolded there.
@@ -1660,7 +1658,12 @@ impl<'w, 'b> Comparing<'w, 'b> {
         else {
             return Ok(None);
         };
-        let scrutinee = |head, spine| store.value(Node::Waits { head, spine });
+        let scrutinee = |head: Head, spine| {
+            store.value(Node::Waits {
+                head: head.into(),
+                spine,
+            })
+        };
         if !self.known_proof(scrutinee(left_head, left_before)).await?
             || !self
                 .known_proof(scrutinee(right_head, right_before))
@@ -1726,7 +1729,10 @@ impl<'w, 'b> Comparing<'w, 'b> {
                     spine = store.extend(spine, *elimination);
                 }
                 built = at;
-                store.value(Node::Waits { head, spine })
+                store.value(Node::Waits {
+                    head: head.into(),
+                    spine,
+                })
             };
             for (at, (&left, &right)) in eliminations.iter().zip(right).enumerate() {
                 one = match (left, right) {
@@ -1829,7 +1835,7 @@ fn at_hole(reader: Reader<'_, '_>, value: Value) -> bool {
     matches!(
         reader.store().node_as_it_stands(value),
         Node::Waits {
-            head: Head::Hole { .. } | Head::KindHole { .. },
+            head: Waiting::Hole { .. } | Waiting::KindHole { .. },
             ..
         }
     )
