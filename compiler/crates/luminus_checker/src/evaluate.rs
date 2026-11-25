@@ -284,7 +284,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             | Form::Function {
                 kind: Kinded::Waits(cell),
                 ..
-            } if cell.is_hole() => store.value(Node::Waits {
+            } if cell.named().is_none() => store.value(Node::Waits {
                 head: Head::KindHole { cell, closure },
                 spine: Spine::NONE,
             }),
@@ -1346,7 +1346,9 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
                 let source = self.store().source(block);
                 let instance = match site {
                     Some(site) => self.under_mention(source_of_site, instance, site),
-                    None => self.store().instance(instance, None),
+                    None => self
+                        .store()
+                        .instance(instance, source_of_site.members(), None),
                 };
                 (Global { source, member }, instance)
             }

@@ -80,10 +80,10 @@
 //! type. Space: one value for each answer.
 
 use luminus_rules::{
-    Array, Chain, Datum, Fact, Handed, Refusal, Single, Total, ask, indices, owned, region, tells,
-    waits, whole_value,
+    Array, Chain, ContentOrder, Datum, Fact, Handed, Refusal, Single, Total, ask, indices, owned,
+    region, tells, waits, whole_value,
 };
-use luminus_structures::{Handle, InternedSet};
+use luminus_structures::{Contents, Handle, InternedSet};
 use luminus_terms::{Class, Declaration, Form, Kind, Member, Term};
 
 use crate::World;
@@ -100,7 +100,7 @@ use crate::world::{Asked, Bound, Context, Typed, Wrong};
 
 /// A reason for the member around to be an action: one of its own, below
 /// every rank, or a mention of an action of the block in work at a rank.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, ContentOrder)]
 pub enum Reason {
     Own,
     Rank(std::num::NonZeroU32),
@@ -1006,7 +1006,7 @@ fn read_as_none<'w, 'b>(asked: Asked, member: Member, world: &'w World<'b>) -> (
 
 /// What a member's attempt in the elaborator's try told of actions, where
 /// it did not see the block's statement of them (`Clock::before_actions`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum ActionTold {
     /// `member` has a reason of its own to be an action.
     Own { member: Member },
@@ -1014,19 +1014,6 @@ pub enum ActionTold {
     Mentions { member: Member, of: Member },
     /// `member` read `of` as no action.
     ReadAsNone { member: Member, of: Member },
-}
-
-impl ActionTold {
-    /// The order what was told is read in: by what it is, then by its
-    /// members, which the frame numbers.
-    fn order(&self, other: &ActionTold) -> std::cmp::Ordering {
-        let key = |told: &ActionTold| match *told {
-            ActionTold::Own { member } => (0, member, member),
-            ActionTold::Mentions { member, of } => (1, member, of),
-            ActionTold::ReadAsNone { member, of } => (2, member, of),
-        };
-        key(self).cmp(&key(other))
-    }
 }
 
 /// What the members' attempts told of actions: one fact of the block in
@@ -1091,11 +1078,12 @@ impl World<'_> {
         owned(ElaborateBlock, ActionsStated)
     }
 
-    /// What the members' attempts told of actions, in the order of what
-    /// each is (`ActionTold::order`).
+    /// What the members' attempts told of actions, in the order by
+    /// structure.
     pub fn actions_told_items(&self, told: ActionsToldSet) -> Vec<ActionTold> {
+        let contents = Contents::of(luminus_rules::Runs::stores(self));
         self.action_sets
-            .items_by(told.0, ActionTold::order)
+            .items_by(told.0, |one, other| one.content_cmp(other, &contents))
             .into_iter()
             .copied()
             .collect()
@@ -1112,6 +1100,6 @@ impl World<'_> {
 /// What the members' attempts told of actions, read whole by the
 /// elaborator's try, with what acts there, once every attempt has ended.
 #[waits]
-pub fn actions_told<'w, 'b>(acting: luminus_rules::Acting, world: &'w World<'b>) -> ActionsToldSet {
+pub fn actions_told<'w, 'b>(acting: luminus_rules::Acting, _: &'w World<'b>) -> ActionsToldSet {
     whole_value(acting, owned(ElaborateBlock, ActionsTold)).await
 }

@@ -28,7 +28,8 @@
 //! each pair it met at a hole.
 
 use luminus_rules::{
-    Array, Datum, Feature, PlacedNowhere, Question, Refusal, indices, post, region, waits,
+    Array, ContentOrder, Datum, Feature, PlacedNowhere, Question, Refusal, indices, post, region,
+    waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::Member;
@@ -63,12 +64,12 @@ impl Feature for Conversion {}
 /// left fits where the right is asked. Its performer reads a hole of the
 /// pair by its head, and waits in place where the hole has none
 /// (`luminus_elaboration`, `unify.rs`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub struct Unify(Handle<Unifying>);
 
 /// What a `Unify` asks: the pair with all it was read under, the member
 /// whose question compared it, the mode and what it does with levels.
-#[derive(Clone, Debug, luminus_rules::Identity)]
+#[derive(Clone, Debug, luminus_rules::Identity, ContentOrder)]
 pub struct Unifying {
     pair: ReadUnder<Sides>,
     member: Member,

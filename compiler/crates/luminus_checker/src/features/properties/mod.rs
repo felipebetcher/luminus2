@@ -362,13 +362,13 @@ pub struct Fitting {
 
 /// The tables of the questions of properties.
 pub(crate) struct Tables {
-    asked: Interned<PropertyAsked>,
-    standing: Interned<Box<[Stand]>>,
-    fitting: Interned<Fitting>,
-    inside: Interned<(Handle<Asked>, Class)>,
-    matching: Interned<Box<[Opened]>>,
-    proofs: Interned<proofs::ProofRead>,
-    bounds: Interned<Box<[depth::Bound]>>,
+    pub(crate) asked: Interned<PropertyAsked>,
+    pub(crate) standing: Interned<Box<[Stand]>>,
+    pub(crate) fitting: Interned<Fitting>,
+    pub(crate) inside: Interned<(Handle<Asked>, Class)>,
+    pub(crate) matching: Interned<Box<[Opened]>>,
+    pub(crate) proofs: Interned<proofs::ProofRead>,
+    pub(crate) bounds: Interned<Box<[depth::Bound]>>,
 }
 
 impl Tables {

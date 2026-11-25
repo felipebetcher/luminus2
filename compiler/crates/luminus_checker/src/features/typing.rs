@@ -3,7 +3,7 @@
 //! by inferring its type and fitting it where the type asked is. A type
 //! given for a marked sort belongs to it by its class (`properties`).
 
-use luminus_rules::{Refusal, ask, require, waits};
+use luminus_rules::{ContentOrder, Refusal, ask, require, waits};
 
 use crate::World;
 use crate::convert::Comparison;
@@ -356,7 +356,7 @@ impl CalleeType {
 /// (`language/syntax.md`, Application): of the function type of a function
 /// or a constructor, or of a tuple type, whose tuples take their entries
 /// as a call does. A function type or a tuple type, read.
-#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity, ContentOrder)]
 pub struct CalleeBinders {
     value: crate::values::Value,
 }

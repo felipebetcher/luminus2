@@ -35,6 +35,7 @@
 //! lookup is O(log) of the entries of its kind; the space is the entries.
 
 use crate::form::{Member, Site};
+use luminus_rules::ContentOrder;
 
 /// A fact `lower + steps <= upper`. An end that is none is the lowest
 /// level.
@@ -46,7 +47,7 @@ pub struct Edge {
 }
 
 /// How two mentions of one member are one.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, ContentOrder)]
 pub enum OneKind {
     /// Two calls that give every argument: binder levels are not compared.
     Calls,

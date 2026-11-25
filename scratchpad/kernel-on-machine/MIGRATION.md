@@ -960,8 +960,12 @@ luminus_rules::contents!(World<'_>:
 );
 ```
 `Contents::get` (the content of a handle, as the order by structure reads
-it) is `luminus_structures`'; `Held` derives `ContentOrder` by its
-block's `shape`, so two imported blocks compare by what they hold.
+it) is `luminus_structures`'. `Held` compares by its block's content
+(`Block::content_order`), so two imported blocks compare by what they
+hold. It writes that order by hand: no derive reaches into an
+`Arc<Block>`, and no crate but `std` may give `Arc<Block>` a trait of
+another crate. The structure test lists it beside `form.rs`'s
+(`HAND_ORDERS`).
 
 In `luminus_terms`, the two stores say how a term and a site of theirs
 compare, and the two handles ask the store in force; these are the hand
@@ -1144,7 +1148,9 @@ T3. `Question::order`, `Order`, `Half`, `attempt_in`: T5. `Site`'s own
 
 ### To bring back
 - A hand order of `ContentOrder` other than `luminus_terms/src/form.rs`'s.
-- **The sites of an `Instance`** (C `values.rs`, `InstanceNode { parent, site }`). Each site is "in the block of the parent": the first in the store of the terms that mentioned it, each further one in the block the site before it names (`OfSite::mentioned`). An `Instance` holds no source, so which store its first site is of (the store that grows, or the block in work) is read from where the instance is made, and its order walks the chain with `Contents::within` at each level. Bring back the first store before writing `Instance`'s order.
+- **The sites of an `Instance`** (C `values.rs`, `InstanceNode { parent, site }`), settled: a node holds, before its site and marked `#[store]`, the block whose store holds the site (`sites`): `Source::Work` for a mention read from the block in work, else the imported block the mention is in, as `source.members()` gives it where the node is made (`Store::instance(parent, sites, site)`). So `Instance` derives its order, and no walk asks a store which block a site's mention names.
+- **Where the block in work's sites are.** A term of `Source::Work` is a node of the frozen block, one of `Source::Written` of the store that grows; but the sites of the block in work, whichever source writes them, are where `World::work` reads them: the store that grows where the world elaborates, the frozen block otherwise. One `World` type does both, and sorts levels itself in the elaboration, so no `contents!` line can say it once for the type. The two local stores a source names (`InWork`, `Grown`) are values of the world that hold its role, and send a term to their own store and a site to the block in work's, each found through the world's `contents!` by a name of its own (`TheBlock`, `TheGrowing`); none refers back into the world.
+- **Two stores of one kind.** `contents!` finds a store by the kind of its handle, so two stores of a world that hold one type would read each other's handles. Each holds a type of its own, a structure of one field (C `orders`, `import_ways` beside `store.magnitudes`, three of `Box<[u32]>`).
 
 ## T3. The unifier on `head`
 

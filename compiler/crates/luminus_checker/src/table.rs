@@ -50,10 +50,9 @@
 //! Space: the levels named and the edges; each item told once, and the
 //! nodes each union makes.
 
-use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-use luminus_rules::{Datum, Fact, Total};
+use luminus_rules::{ContentOrder, Datum, Fact, Total};
 use luminus_structures::{InternedSet, Map, Set};
 use luminus_terms::{
     Atom, Block, Declaration, Default, Edge, Form, Levels, Member, One, OneKind, Place, Read, Role,
@@ -65,7 +64,7 @@ use crate::convert::{AtMost, Need};
 use crate::universes::{
     Relation, block_at, leaving_below, raised_under, rank_at, relation, sites_of, variance,
 };
-use crate::values::{Global, Instance, Level, LevelAtom, Source};
+use crate::values::{At, Global, Instance, Level, LevelAtom, Source};
 use crate::world::{Asked, Wrong};
 
 /// The steps the relaxation of the ranks may take: a bound, past which
@@ -75,7 +74,7 @@ const STEPS: u64 = 1 << 22;
 /// The member whose question needed a fact, which a fault names. A
 /// written term has no order, so a fact two questions of one member
 /// told is one fact of the member.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, ContentOrder)]
 pub(crate) struct Blame {
     pub(crate) member: Member,
 }
@@ -89,9 +88,9 @@ impl Blame {
 }
 
 /// What a rule tells of the block's levels, and where the question that
-/// needed it stands, for the fault. What was told is read in the order of
-/// what it is (`World::told_order`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+/// needed it stands, for the fault. What was told is read in the order by
+/// structure (`told_items`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum Told {
     /// `lower` is at most `upper`.
     AtMost {
@@ -116,14 +115,14 @@ pub enum Told {
     },
     /// The kind at a site of the block is `kind` (`Need::KindIs`).
     KindIs {
-        site: luminus_rules::Hole,
+        site: luminus_rules::Name,
         kind: luminus_terms::Kind,
         at: Blame,
     },
     /// The kinds at two sites of the block are one (`Need::KindsOne`).
     KindsOne {
-        one: luminus_rules::Hole,
-        other: luminus_rules::Hole,
+        one: luminus_rules::Name,
+        other: luminus_rules::Name,
         at: Blame,
     },
 }
@@ -157,126 +156,16 @@ impl ToldSet {
     pub(crate) fn of(told: impl IntoIterator<Item = Told>, world: &World<'_>) -> ToldSet {
         ToldSet(world.told_sets.of(told))
     }
+}
 
-    /// What the set holds, in the order of what each is.
-    pub(crate) fn items(self, world: &World<'_>) -> Vec<Told> {
-        world
-            .told_sets
-            .items_by(self.0, |first, second| world.told_order(first, second))
-            .into_iter()
-            .copied()
-            .collect()
-    }
+/// What the rules told of the block's levels, in the order by structure,
+/// which the engine reads: a site in it may be a hole's (`in_order`).
+#[luminus_rules::waits]
+pub(crate) fn told_items<'w, 'b>(told: ToldSet, _: &'w World<'b>) -> luminus_rules::Array<Told> {
+    luminus_rules::in_order(told.0).await
 }
 
 impl World<'_> {
-    /// What was told, by what it is: its kind, then its parts, then where
-    /// its question stands.
-    pub(crate) fn told_order(&self, first: &Told, second: &Told) -> Ordering {
-        let kind = |told: &Told| match told {
-            Told::AtMost { .. } => 0,
-            Told::One { .. } => 1,
-            Told::Field { .. } => 2,
-            Told::KindIs { .. } => 3,
-            Told::KindsOne { .. } => 4,
-        };
-        // Of a kind's site, the member whose question needed it, then the
-        // kind, then the site by what it is (`kind_sites`): the node it was
-        // written at, then the scope it was written in. Two that differ only
-        // by their sites are of one member and one kind, the only things
-        // their fault names, so which is read first changes no fault.
-        let kind_rank = |kind: luminus_terms::Kind| kind as u8;
-        let written = |site: luminus_rules::Hole| {
-            self.kind_sites
-                .get(&site)
-                .map(|(scope, _, place)| ((place.statement, place.node), scope))
-        };
-        let sites = |one: luminus_rules::Hole, other: luminus_rules::Hole| match (
-            written(one),
-            written(other),
-        ) {
-            (Some((place, scope)), Some((other_place, other_scope))) => place
-                .cmp(&other_place)
-                .then_with(|| self.scope_order(scope, other_scope)),
-            (one, other) => one.is_some().cmp(&other.is_some()),
-        };
-        let site = |first: &Told, second: &Told| match (*first, *second) {
-            (Told::KindIs { site, .. }, Told::KindIs { site: other, .. }) => sites(site, other),
-            (
-                Told::KindsOne { one, other, .. },
-                Told::KindsOne {
-                    one: one_other,
-                    other: other_other,
-                    ..
-                },
-            ) => sites(one, one_other).then_with(|| sites(other, other_other)),
-            _ => Ordering::Equal,
-        };
-        let levels = |pairs: [(Level, Level); 2]| {
-            pairs
-                .into_iter()
-                .map(|(one, other)| self.level_order(one, other))
-                .fold(Ordering::Equal, Ordering::then)
-        };
-        kind(first)
-            .cmp(&kind(second))
-            .then_with(|| match (*first, *second) {
-                (
-                    Told::AtMost { lower, upper, at },
-                    Told::AtMost {
-                        lower: other_lower,
-                        upper: other_upper,
-                        at: other_at,
-                    },
-                ) => levels([(lower, other_lower), (upper, other_upper)]).then(at.cmp(&other_at)),
-                (
-                    Told::Field { sort, lower, at },
-                    Told::Field {
-                        sort: other_sort,
-                        lower: other_lower,
-                        at: other_at,
-                    },
-                ) => levels([(sort, other_sort), (lower, other_lower)]).then(at.cmp(&other_at)),
-                (
-                    Told::One {
-                        global,
-                        left,
-                        right,
-                        kind,
-                        at,
-                    },
-                    Told::One {
-                        global: other_global,
-                        left: other_left,
-                        right: other_right,
-                        kind: other_kind,
-                        at: other_at,
-                    },
-                ) => self
-                    .source_order(global.source, other_global.source)
-                    .then(global.member.cmp(&other_global.member))
-                    .then_with(|| self.instance_order(left, other_left))
-                    .then_with(|| self.instance_order(right, other_right))
-                    .then(kind.cmp(&other_kind))
-                    .then(at.cmp(&other_at)),
-                (
-                    Told::KindIs { kind, at, .. },
-                    Told::KindIs {
-                        kind: other_kind,
-                        at: other_at,
-                        ..
-                    },
-                ) => at
-                    .cmp(&other_at)
-                    .then(kind_rank(kind).cmp(&kind_rank(other_kind)))
-                    .then_with(|| site(first, second)),
-                (Told::KindsOne { at, .. }, Told::KindsOne { at: other_at, .. }) => {
-                    at.cmp(&other_at).then_with(|| site(first, second))
-                }
-                _ => Ordering::Equal,
-            })
-    }
-
     /// What the needs of the comparison `asked` asks tell, where they tell
     /// anything: nothing of a fact whose lower level's atoms are each
     /// named as high by the upper one.
@@ -497,11 +386,11 @@ pub(crate) fn formers_definable<'w, 'b>(
 /// the checker of a block handed in reads the table it states (`check`).
 pub(crate) fn settle(
     world: &World<'_>,
-    told: ToldSet,
+    told: &[Told],
     definable: &[Site],
 ) -> Result<Table, Refused> {
     let mut settling = Settling::new(world, definable);
-    let mut table = settling.read(&told.items(world))?;
+    let mut table = settling.read(told)?;
     settling.relax()?;
     for (index, path) in settling.paths.iter().enumerate() {
         if settling.rank[index] > settling.base[index] {
@@ -521,11 +410,11 @@ pub(crate) fn settle(
 /// ranks the block states.
 pub(crate) fn check(
     world: &World<'_>,
-    told: ToldSet,
+    told: &[Told],
     definable: &[Site],
 ) -> Result<Table, Refused> {
     let mut settling = Settling::new(world, definable);
-    let mut table = settling.read(&told.items(world))?;
+    let mut table = settling.read(told)?;
     let ranks = settling.holds()?;
     for (index, path) in settling.paths.iter().enumerate() {
         if ranks[index] > settling.base[index] {
@@ -550,7 +439,8 @@ struct Settling<'w, 'b> {
     block: crate::sources::Frozen<'w>,
     /// The sorts of the block's `type`s: each the `max` of its parts.
     definable: Vec<Site>,
-    parts: BTreeMap<Site, Vec<(Level, Blame)>>,
+    /// Read by lookup, each in the order of `definable`.
+    parts: Map<Site, Vec<(Level, Blame)>>,
     paths: Vec<Path>,
     named: Map<Path, u32>,
     base: Vec<u32>,
@@ -580,7 +470,7 @@ impl<'w, 'b> Settling<'w, 'b> {
             world,
             block,
             definable,
-            parts: BTreeMap::new(),
+            parts: Map::default(),
             paths: Vec::new(),
             named: Map::default(),
             base: Vec::new(),
@@ -729,7 +619,12 @@ impl<'w, 'b> Settling<'w, 'b> {
         match self.world.store.atoms(level) {
             [
                 LevelAtom {
-                    at: Some((Source::Work, instance, site)),
+                    at:
+                        Some(At {
+                            source: Source::Work,
+                            instance,
+                            site,
+                        }),
                     steps: 0,
                 },
             ] if *instance == Instance::OWN && self.definable.contains(site) => Some(*site),
@@ -765,7 +660,12 @@ impl<'w, 'b> Settling<'w, 'b> {
     fn parts_of(&mut self, level: Level, at: Blame) -> Result<Vec<Part>, Refused> {
         let mut parts = Vec::new();
         for atom in self.world.store.atoms(level).to_vec() {
-            let Some((source, instance, site)) = atom.at else {
+            let Some(At {
+                source,
+                instance,
+                site,
+            }) = atom.at
+            else {
                 parts.push((None, atom.steps));
                 continue;
             };
@@ -778,7 +678,11 @@ impl<'w, 'b> Settling<'w, 'b> {
             }
             let path = self
                 .world
-                .path((source, instance, site))
+                .path(At {
+                    source,
+                    instance,
+                    site,
+                })
                 .ok_or((Some(at), Wrong::Level(None)))?;
             let node = self.node(path).map_err(|wrong| (Some(at), wrong))?;
             parts.push((Some(node), atom.steps));
@@ -802,9 +706,11 @@ impl<'w, 'b> Settling<'w, 'b> {
             *next += 1;
             let up = *steps + atom.steps;
             match atom.at {
-                Some((Source::Work, instance, inner))
-                    if instance == Instance::OWN && self.definable.contains(&inner) =>
-                {
+                Some(At {
+                    source: Source::Work,
+                    instance,
+                    site: inner,
+                }) if instance == Instance::OWN && self.definable.contains(&inner) => {
                     match way.iter().find(|(met, ..)| *met == inner) {
                         Some((_, before, ..)) if up > *before => {
                             return Err((Some(told), Wrong::Level(Some(inner))));

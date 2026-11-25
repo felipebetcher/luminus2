@@ -58,7 +58,7 @@ pub(crate) enum Wanted {
     /// What a hole stands for, once it is told (`holes.rs`).
     Hole(luminus_rules::Hole),
     /// The kind at a site of the block (`KindAt`).
-    Kind(luminus_rules::Hole),
+    Kind(luminus_rules::Name),
     /// A fact of a member of the block in work (`member_facts.rs`).
     Member(crate::member_facts::MemberFact),
     /// Which members of the elaborator's block are actions, as its try
@@ -137,6 +137,15 @@ impl World<'_> {
     }
 }
 
+// Where the content of each kind of handle is, for the order by
+// structure: every store of the world, and the local stores a source
+// names (`sources.rs`).
+luminus_rules::contents!(World<'_>:
+    told_members, store.nodes, store.environments, store.lists, store.spines, store.levels, store.instances, store.held, store.refinements, store.statements, store.magnitudes, store.families, store.reads, contexts, asked, compared, unifies, solutions, heads, scopes, typed, logs, counts, events, placements, binders, orders, mentions, stood, declarings, elaborations, members_said, reached, held, uses, paths, faults, import_ways, told_sets, member_sets, action_sets, statements, tables, layouts.asked, layouts.laid, layouts.inside, properties.asked, properties.standing, properties.fitting, properties.inside, properties.matching, properties.proofs, properties.bounds, kind_sites_made;
+    local: crate::sources::InWork = in_work, crate::sources::Grown = grown,
+    crate::sources::TheBlock = block, crate::sources::TheGrowing = store.written
+);
+
 /// The runs of the checker's rules: each carries what it read, kept
 /// beside the run in `READS` while it works and in its state while it
 /// waits, so another run on the thread works on the top of `READS`.
@@ -152,6 +161,10 @@ impl luminus_rules::Runs for World<'_> {
 
     fn kept(&self) -> &Kept {
         &self.kept
+    }
+
+    fn stores(&self) -> &dyn luminus_rules::Stores {
+        self
     }
 
     fn starting(&self) -> Computing {

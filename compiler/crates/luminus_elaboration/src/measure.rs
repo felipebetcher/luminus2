@@ -228,17 +228,18 @@ fn conducted(
             node: syntax.statements[first as usize].root().word(),
         },
     };
-    let world = Elaborating::new(World::in_work_stating(&frame.block, &statings), syntax);
+    let mut world = Elaborating::new(World::in_work_stating(&frame.block, &statings), syntax);
     let question = block_question();
     let mut machine = Machine::conduct(language(), &world, &[posed(question)]);
     if let Some(seed) = seed {
         machine.draw_order(seed);
     }
     let ending = machine.run(STEPS);
+    let steps = machine.steps_taken();
     let line = |statement, core| Measured {
         statement,
         seed,
-        steps: machine.steps_taken(),
+        steps,
         core,
         admitted: None,
         parts: None,
@@ -266,11 +267,9 @@ fn conducted(
     let said = world.world().members_said(elaborated).to_vec();
     let named = named_in(syntax.names, syntax.program);
     let kinds = kinds_found(&machine);
-    let frozen = freeze(
-        &world,
-        (frame, &bodies(&machine, &world), &kinds, elaborated),
-        order,
-    );
+    let bodies = bodies(&machine, &world);
+    drop(machine);
+    let frozen = freeze(&mut world, (frame, &bodies, &kinds, elaborated), order);
     let admitted = frozen
         .as_ref()
         .map(|frozen| match luminus_checker::admit_described(frozen) {
@@ -515,7 +514,7 @@ fn wrong_name(wrong: Wrong) -> String {
 /// table of its levels the block's end settled and the actions its try
 /// stated; none where a member has none, or the levels did not settle.
 fn freeze(
-    world: &Elaborating<'_>,
+    world: &mut Elaborating<'_>,
     (frame, bodies, kinds, elaborated): (
         &Frame,
         &[Option<Declaration>],
@@ -575,7 +574,7 @@ fn freeze(
     }
     // Each member the block read in a role its names said, as the block
     // in work read it.
-    for mention in world.world().stated_mentions() {
+    for mention in world.world_mut().stated_mentions() {
         let mention = write((&mut builder, &mut sites), mention)?;
         builder.state_rule(mention);
     }

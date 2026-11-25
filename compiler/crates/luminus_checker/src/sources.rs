@@ -45,6 +45,83 @@ pub(crate) struct Frozen<'w> {
     growing: Option<&'w GrowingTerms<Hole>>,
 }
 
+/// The frozen block in work as a local store (`TheBlock`).
+impl luminus_structures::LocalStore for Frozen<'_> {
+    fn compare(
+        &self,
+        kind: std::any::TypeId,
+        first: u64,
+        second: u64,
+        contents: &luminus_structures::Contents<'_>,
+    ) -> std::cmp::Ordering {
+        luminus_structures::LocalStore::compare(self.block, kind, first, second, contents)
+    }
+}
+
+/// The name of the frozen block in work among a world's local stores.
+pub struct TheBlock;
+
+/// The name of the store of terms that grows among a world's local stores.
+pub struct TheGrowing;
+
+/// The block in work as a source names it (`Source::Work`): its terms in
+/// the frozen block, its sites where `World::work` reads them, in the
+/// store that grows where the world elaborates.
+#[derive(Clone, Copy)]
+pub struct InWork {
+    pub(crate) elaborating: bool,
+}
+
+/// The store of terms that grows as a source names it (`Source::Written`):
+/// its terms there, the sites they write where the block in work's are.
+#[derive(Clone, Copy)]
+pub struct Grown {
+    pub(crate) elaborating: bool,
+}
+
+/// Where the block in work's sites are, by the world's role.
+fn work_sites<'a>(
+    elaborating: bool,
+    contents: &luminus_structures::Contents<'a>,
+) -> &'a dyn luminus_structures::LocalStore {
+    match elaborating {
+        true => contents.local::<TheGrowing>(),
+        false => contents.local::<TheBlock>(),
+    }
+}
+
+impl luminus_structures::LocalStore for InWork {
+    fn compare(
+        &self,
+        kind: std::any::TypeId,
+        first: u64,
+        second: u64,
+        contents: &luminus_structures::Contents<'_>,
+    ) -> std::cmp::Ordering {
+        let store = match kind == std::any::TypeId::of::<Site>() {
+            true => work_sites(self.elaborating, contents),
+            false => contents.local::<TheBlock>(),
+        };
+        store.compare(kind, first, second, contents)
+    }
+}
+
+impl luminus_structures::LocalStore for Grown {
+    fn compare(
+        &self,
+        kind: std::any::TypeId,
+        first: u64,
+        second: u64,
+        contents: &luminus_structures::Contents<'_>,
+    ) -> std::cmp::Ordering {
+        let store = match kind == std::any::TypeId::of::<Site>() {
+            true => work_sites(self.elaborating, contents),
+            false => contents.local::<TheGrowing>(),
+        };
+        store.compare(kind, first, second, contents)
+    }
+}
+
 impl<'w> Frozen<'w> {
     pub(crate) fn of(block: &'w Block) -> Frozen<'w> {
         Frozen {

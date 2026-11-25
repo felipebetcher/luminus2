@@ -2272,7 +2272,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
 /// mentioned with no site from the block in work.
 fn unsited(reader: Reader<'_, '_>, global: Global) -> Instance {
     match global.source {
-        Source::Imported(_) => reader.store().instance(Instance::OWN, None),
+        Source::Imported(_) => reader.store().instance(Instance::OWN, Source::Work, None),
         Source::Work | Source::Written => Instance::OWN,
     }
 }

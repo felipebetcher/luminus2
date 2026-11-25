@@ -281,9 +281,9 @@ impl LeftValues {
 
 /// The tables of the layouts asked and found.
 pub(crate) struct Tables {
-    asked: Interned<LayoutAsked>,
-    laid: Interned<Laid>,
-    inside: Interned<Box<[Global]>>,
+    pub(crate) asked: Interned<LayoutAsked>,
+    pub(crate) laid: Interned<Laid>,
+    pub(crate) inside: Interned<Box<[Global]>>,
 }
 
 impl Tables {

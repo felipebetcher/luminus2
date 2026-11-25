@@ -2618,8 +2618,14 @@ const HAND_ORDERS: &[(&str, &str)] = &[
     ),
     (
         "luminus_terms/src/form.rs",
-        "a term compares the nodes of its store from its root, a hole by what its maker said \
-     (`Contents::holes`), and a site by where it was made, in the stores the world names",
+        "a term and a site compare in the store the field before them names (`#[store]`): \
+         a term form by form from its root, a hole by what its maker said \
+         (`Contents::holes`), and a site by where it was made (`compared.rs`)",
+    ),
+    (
+        "luminus_checker/src/values.rs",
+        "an imported block compares by what it is written of (`Block::content_order`), since \
+         no derive reaches into an `Arc<Block>`",
     ),
 ];
 

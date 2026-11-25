@@ -45,6 +45,7 @@ impl World<'_> {
                     let slots: Vec<String> = self
                         .import_ways
                         .get(way)
+                        .0
                         .iter()
                         .map(u32::to_string)
                         .collect();
@@ -64,7 +65,11 @@ impl World<'_> {
             .iter()
             .map(|atom| match atom.at {
                 None => format!("+{}", atom.steps),
-                Some((source, instance, site)) => format!(
+                Some(crate::values::At {
+                    source,
+                    instance,
+                    site,
+                }) => format!(
                     "{}{}:{site:?}+{}",
                     self.written_source(source),
                     self.instance_sites(instance)

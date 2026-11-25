@@ -6,7 +6,8 @@
 //!
 //! Time: O(1) expected for each handle made or read.
 
-use luminus_rules::{Datum, Refusal};
+use luminus_rules::{ContentOrder, Datum, Refusal};
+use luminus_structures::Contents;
 use luminus_structures::Identity as _;
 use luminus_structures::{
     Filled, Handle, Identified, Interned, InternedSets, Kept, Set, Shareable,
@@ -23,12 +24,27 @@ use crate::values::{
     Value,
 };
 
-/// A site of a kind nobody wrote: the function type it is the kind of, at
-/// its scope, and where the type is written.
+/// Where a kind nobody wrote is: the function type written at `place`,
+/// read in `scope`. One node read under one scope is one function type,
+/// so these two make one site. Interned in the world.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, luminus_rules::ContentOrder)]
+pub struct KindSiteMade {
+    pub place: luminus_terms::SourcePlace,
+    pub scope: crate::holes::Scope,
+}
+
+/// What the maker of a kind site says: its hole is a name, which no rule
+/// tells and `KindAt` answers.
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, Debug, luminus_rules::Datum, luminus_rules::ContentOrder,
+)]
+pub struct KindSiteDescribed(pub luminus_structures::Handle<KindSiteMade>);
+
+/// A kind site: where it was made, and the function type it is the kind
+/// of.
 pub type KindSite = (
-    crate::holes::Scope,
+    luminus_structures::Handle<KindSiteMade>,
     luminus_terms::Term,
-    luminus_terms::SourcePlace,
 );
 
 /// What the try of a block is for.
@@ -48,6 +64,10 @@ enum Role {
 pub struct World<'b> {
     /// The members of the block in work, their names, sites and imports.
     pub(crate) block: crate::sources::Frozen<'b>,
+    /// The block in work and the store that grows as a source names them
+    /// for the order by structure (`sources.rs`).
+    pub(crate) in_work: crate::sources::InWork,
+    pub(crate) grown: crate::sources::Grown,
     /// The declaration of each member of the block in work, with the
     /// source its terms are in, filled from a block whose terms are all
     /// written; the elaborator's facts of its members give its own
@@ -85,7 +105,7 @@ pub struct World<'b> {
     pub(crate) events: Interned<crate::features::answers::Event>,
     pub(crate) placements: Interned<crate::features::answers::Stands>,
     pub(crate) binders: Interned<Box<[crate::features::answers::Binder]>>,
-    pub(crate) orders: Interned<Box<[u32]>>,
+    pub(crate) orders: Interned<crate::features::answers::Positions>,
     /// The variables an answer of typing mentions (`features/uses.rs`,
     /// `Mentions`).
     pub(crate) mentions: Interned<Box<[crate::features::uses::Mention]>>,
@@ -109,7 +129,7 @@ pub struct World<'b> {
     pub(crate) faults: Interned<Fault>,
     /// The least way to each imported block through the imports, by
     /// which sources are ordered (`values.rs`, `World::source_order`).
-    pub(crate) import_ways: Interned<Box<[u32]>>,
+    pub(crate) import_ways: Interned<crate::values::ImportSlots>,
     pub(crate) import_way_of: Filled<Handle<crate::values::Held>, Option<crate::values::ImportWay>>,
     /// The sets of what rules tell of the block's levels, the values of
     /// the block's fact (`table.rs`).
@@ -137,11 +157,12 @@ pub struct World<'b> {
     pub(crate) rows: crate::equality::Rows,
     /// The rows of the table of known names (`features/known.rs`).
     pub(crate) known_rows: crate::features::known::Rows,
-    /// Of each site of a kind nobody wrote (`KindAt`), the function type
-    /// it is the kind of, at its scope, and where the type is written:
-    /// filled where the elaborator writes the type, before the site is in
-    /// any term.
-    pub kind_sites: Filled<luminus_rules::Hole, KindSite>,
+    /// Where each site of a kind nobody wrote was made.
+    pub kind_sites_made: Interned<KindSiteMade>,
+    /// Of each site of a kind nobody wrote (`KindAt`), where it was made
+    /// and the function type it is the kind of: filled where the
+    /// elaborator makes the name, before any term holds it.
+    pub kind_sites: Filled<luminus_rules::Name, KindSite>,
     /// Who says what the block in work reads in a role where its block
     /// states none: the elaborator, from its names (`Statings`); none for
     /// a block whose terms are all written, which states all it reads.
@@ -284,17 +305,15 @@ impl<'b> World<'b> {
     /// states it reads. Read once every rule has ended, when the set is
     /// whole: each role read is read by a question of the try, the same in
     /// every order.
-    pub fn stated_mentions(&self) -> Vec<Term> {
-        let mut read: Vec<(String, Term)> = self
+    pub fn stated_mentions(&mut self) -> Vec<Term> {
+        let mut read: Vec<(RoleRead, Term)> = self
             .stated_reads
             .entries_once_ended()
             .into_iter()
-            .filter_map(|((stating, named), found)| {
-                let (_, _, mention) = found?;
-                Some((format!("{stating:?} {named:?}"), mention))
-            })
+            .filter_map(|(role, found)| Some((role, found?.2)))
             .collect();
-        read.sort_by(|left, right| left.0.cmp(&right.0));
+        let contents = Contents::of(luminus_rules::Runs::stores(self));
+        read.sort_by(|left, right| left.0.content_cmp(&right.0, &contents));
         read.into_iter().map(|(_, mention)| mention).collect()
     }
 
@@ -307,8 +326,11 @@ impl<'b> World<'b> {
             .filter_map(|former| frozen.constructors(former).last().copied())
             .max_by_key(|constructor| constructor.index())
             .and_then(|constructor| Some((constructor, frozen.written(constructor)?)));
+        let elaborating = role == Role::Elaborates;
         let mut world = World {
             block: frozen,
+            in_work: crate::sources::InWork { elaborating },
+            grown: crate::sources::Grown { elaborating },
             last_constructor,
             role,
             declarations: Filled::new(),
@@ -351,6 +373,7 @@ impl<'b> World<'b> {
             kept: Kept::new(),
             rows: crate::equality::Rows::default(),
             known_rows: crate::features::known::Rows::new(),
+            kind_sites_made: Interned::new(),
             kind_sites: Filled::new(),
             statings: None,
             stated_reads: Filled::new(),
@@ -720,7 +743,7 @@ impl Site {
 /// The variables in scope: the type of each, by level, the environment
 /// that gives each its value, and what the branches around learned of
 /// them.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub struct Context(pub(crate) Option<Handle<ContextNode>>);
 
 impl Context {
@@ -731,7 +754,7 @@ impl Context {
 /// may not end (`features/termination/held.rs`), the least reason its value holds to
 /// be an action (`features/actions.rs`), and how it is bound (`Bound`).
 /// It is said once, where the variable is bound.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub struct Variable {
     pub(crate) held: Held,
     pub(crate) acts: Option<Reason>,
@@ -742,7 +765,7 @@ pub struct Variable {
 /// Constants and keys): rule 6 reads which are variables of the program
 /// (`features/actions.rs`), and what the checker computes reads which are
 /// constants (`features/constants.rs`).
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default, ContentOrder)]
 pub enum Bound {
     /// A variable of the program: a parameter, or a name a binding or a
     /// pattern binds whose value mentions one or is a new value.
@@ -787,7 +810,7 @@ impl Variable {
     }
 }
 
-#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity, ContentOrder)]
 pub struct ContextNode {
     pub(crate) type_: Value,
     pub(crate) parent: Context,
@@ -825,7 +848,7 @@ pub struct ContextNode {
 /// attempts told (`features/actions.rs`): an attempt reads at a clock
 /// before them (`Clock::before_actions`), where each member of the block
 /// reads as no action.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, ContentOrder)]
 pub struct Clock {
     declared: u32,
     position: u32,

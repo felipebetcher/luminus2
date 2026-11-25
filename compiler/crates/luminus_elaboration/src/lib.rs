@@ -164,6 +164,12 @@ impl<'b> Elaborating<'b> {
         &self.world
     }
 
+    /// The checker's world, once no machine reads it: what reads a
+    /// memo of it whole (`World::stated_mentions`).
+    pub fn world_mut(&mut self) -> &mut World<'b> {
+        &mut self.world
+    }
+
     /// The syntax of the block in work.
     pub fn syntax(&self) -> Syntax<'b> {
         self.syntax

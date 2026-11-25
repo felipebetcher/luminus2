@@ -825,7 +825,7 @@ pub enum Instruction {
 }
 
 /// The words `rep` gives by a definition of the library (`Known::RepWord`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum RepWord {
     /// `rep_cells(T, cells)`: the cells of an array, each value seen
     /// through the layout of the element.
@@ -979,7 +979,7 @@ impl Known {
 }
 
 /// A judgment the checker reads off a type.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum Judgment {
     /// `Objective(P)`: a `P` does not depend on what a thread has seen.
     Objective,
@@ -1068,7 +1068,7 @@ pub enum AtDeclared {
 /// (`Known::stating`) is the one key the kernel looks a mention up by. A
 /// rule of computation names its own lemma; `layout` names none, since a
 /// run has one.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum Stating {
     /// The lemma of a rule of computation, which names itself.
     Rule,
@@ -1100,7 +1100,7 @@ pub enum Stating {
 
 /// What kind of law of a fraction type a law is: `KeepsRatio` says
 /// besides whether it asks the top above zero.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum FractionLawKind {
     BottomPositive,
     TopPositive,

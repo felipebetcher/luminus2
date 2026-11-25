@@ -191,7 +191,7 @@ pub enum KindRead {
 /// the least kind that agrees with the classes, as the kernel's
 /// `kinds_owed` does (`../proof/search/`, the holes' programs K1, K2).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
-pub struct KindAt(pub luminus_rules::Hole);
+pub struct KindAt(pub luminus_rules::Name);
 
 /// A kind, as an answer.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
@@ -372,7 +372,7 @@ pub(crate) fn check_function<'w, 'b>(
         Kinded::Is(_) => {}
         // A function whose kind is at a site of the block has the kind
         // the block gives the site.
-        Kinded::Waits(site) if !site.is_hole() => {
+        Kinded::Waits(site) if let Some(site) = site.named() => {
             let found = reader.kind(FunctionKind::Site(site)).await;
             if found.map_err(|wrong| here.refuse(wrong))? != expected_kind {
                 return Err(here.refuse(Wrong::Mismatch {

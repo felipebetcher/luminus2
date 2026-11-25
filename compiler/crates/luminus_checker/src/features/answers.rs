@@ -223,15 +223,20 @@ pub(crate) enum Stands {
 
 /// The positions of the binders a join point goes down by, in order.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct Order(Handle<Box<[u32]>>);
+pub(crate) struct Order(Handle<Positions>);
+
+/// What an `Order` holds: a store of its own kind, as a world names each
+/// (`contents!`).
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Positions(Box<[u32]>);
 
 impl Order {
     pub(crate) fn of(world: &World<'_>, positions: &[u32]) -> Order {
-        Order(world.orders.intern(positions.into()))
+        Order(world.orders.intern(Positions(positions.into())))
     }
 
     pub(crate) fn read<'w>(self, world: &'w World<'_>) -> &'w [u32] {
-        world.orders.get(self.0)
+        &world.orders.get(self.0).0
     }
 }
 

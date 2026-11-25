@@ -442,7 +442,7 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
 /// inside a member needed of them.
 #[waits]
 fn settle<'w, 'b>(world: &'w World<'b>, told: ToldSet) -> Result<Settled, Refusal> {
-    let items = luminus_rules::Array::of(told.items(world), world);
+    let items = table::told_items(told, world).await;
     for index in luminus_rules::indices(0..items.len()) {
         let item = items.read(world)[index];
         let (holds, at) = match item {
@@ -461,7 +461,7 @@ fn settle<'w, 'b>(world: &'w World<'b>, told: ToldSet) -> Result<Settled, Refusa
         }
     }
     let definable = table::formers_definable(world, Ends(())).await?;
-    table::settle(world, told, definable.read(world))
+    table::settle(world, items.read(world), definable.read(world))
         .map(|table| Settled(world.tables.intern(table)))
         .map_err(|refused| world.levels_refused(refused))
 }
@@ -471,8 +471,9 @@ fn settle<'w, 'b>(world: &'w World<'b>, told: ToldSet) -> Result<Settled, Refusa
 /// refuses the block.
 #[waits]
 fn checked<'w, 'b>(world: &'w World<'b>, told: ToldSet) -> Result<Settled, Refusal> {
+    let items = table::told_items(told, world).await;
     let definable = table::formers_definable(world, Ends(())).await?;
-    table::check(world, told, definable.read(world))
+    table::check(world, items.read(world), definable.read(world))
         .map(|table| Settled(world.tables.intern(table)))
         .map_err(|refused| world.levels_refused(refused))
 }

@@ -11,8 +11,10 @@
 //! the store are equal at once, with no walk. The walk keeps the pairs
 //! still to compare on a stack of its own.
 //!
-//! A site of a frozen block compares by its index, which freezing numbers
-//! as its walk meets it. A site of the store that grows compares by where
+//! A site in a term compares in the local store in force, which says where
+//! the sites of the term's block are (a block's sites may be numbered in
+//! another store than its terms). A site of a frozen block compares by its
+//! index, which freezing numbers as its walk meets it. A site of the store that grows compares by where
 //! it was made (`SiteMade`): a place, then an unknown told, then a path,
 //! whose second site is of the block the first one's mention names.
 //!
@@ -229,10 +231,9 @@ fn data<S: Walked>(
         one.map(|name| store.text(name))
             .cmp(&other.map(|name| store.text(name)))
     };
-    let sites = |one: Option<Site>, other: Option<Site>| match (one, other) {
-        (Some(one), Some(other)) => store.sites(one, other, contents),
-        (one, other) => one.is_some().cmp(&other.is_some()),
-    };
+    // A site in a term compares in the local store in force, which says
+    // where the sites of the term's block are.
+    let sites = |one: Option<Site>, other: Option<Site>| one.content_cmp(&other, contents);
     let kinds = |one: Kinded<S::Unknown>, other: Kinded<S::Unknown>| match (one, other) {
         (Kinded::Is(one), Kinded::Is(other)) => one.content_cmp(&other, contents),
         (Kinded::Waits(one), Kinded::Waits(other)) => store.unknowns(one, other, contents),

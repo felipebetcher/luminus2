@@ -345,6 +345,8 @@ as_numbers!(
     i64,
     i128,
     isize,
+    std::num::NonZeroU32,
+    std::num::NonZeroU64,
     bool,
     char,
     ()

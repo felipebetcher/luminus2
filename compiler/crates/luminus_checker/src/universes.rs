@@ -81,7 +81,11 @@ impl Reader<'_, '_> {
                     }
                 }
                 None => atoms.push(LevelAtom {
-                    at: Some((source, instance, last)),
+                    at: Some(At {
+                        source,
+                        instance,
+                        site: last,
+                    }),
                     steps,
                 }),
             }
@@ -103,7 +107,7 @@ impl<R: Copy> Reader<'_, '_, R> {
         source = source.members();
         for mention in sites {
             let (read, _) = import_at(self.world.source(source).members(), *mention)?;
-            instance = store.instance(instance, Some(*mention));
+            instance = store.instance(instance, source, Some(*mention));
             source = store.source(read);
         }
         Ok((source, instance))
@@ -119,12 +123,12 @@ impl<R: Copy> Reader<'_, '_, R> {
         let store = self.store();
         let source = source.members();
         let Ok(mut sites) = sites_of(self.world.source(source).members(), site) else {
-            return store.instance(instance, Some(site));
+            return store.instance(instance, source, Some(site));
         };
         let last = sites.pop().unwrap_or(site);
         match self.read_under(source, instance, &sites) {
-            Ok((_, instance)) => store.instance(instance, Some(last)),
-            Err(_) => store.instance(instance, Some(site)),
+            Ok((read, instance)) => store.instance(instance, read, Some(last)),
+            Err(_) => store.instance(instance, source, Some(site)),
         }
     }
 }
@@ -133,7 +137,14 @@ impl World<'_> {
     /// The path of a level from the block in work: none where a mention
     /// on the way writes no site, or the path reads another block than
     /// the level's.
-    pub(crate) fn path(&self, (source, instance, site): At) -> Option<Vec<Site>> {
+    pub(crate) fn path(
+        &self,
+        At {
+            source,
+            instance,
+            site,
+        }: At,
+    ) -> Option<Vec<Site>> {
         let mut sites = self.instance_sites(instance)?;
         sites.push(site);
         let mut block = self.work();
