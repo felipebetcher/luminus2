@@ -182,7 +182,7 @@ Definition covered (s : state) (i : item) : Prop :=
   | IMade g x => made_around s g x = true
   | IPosted g (Performed a) => posted_here s g (Performed a) = true
   | IStepped _ => True
-  | ITask t => holds_task s t
+  | ITask t => holds_task L s t
   | _ => In i (items_of s)
   end.
 
@@ -352,7 +352,7 @@ Definition left_by_its_step : Prop :=
    as `holds_task` reads it. *)
 Definition names_are_points : Prop :=
   forall H s t u, laws L -> mode_of s0 = Running -> wf s0 -> reached L s0 -> path s0 H s -> at_rest s -> fault_free L s ->
-    derivable (ITask t) -> In u (tasks s) -> name u = name t -> failed_at s (group_of u) = false -> holds_task s t.
+    derivable (ITask t) -> In u (tasks s) -> name u = name t -> failed_at s (group_of u) = false -> holds_task L s t.
 
 (* The end of a step: a state a run rests in, well formed (so every group
    whose view holds a cycle has failed), that covers some items of a

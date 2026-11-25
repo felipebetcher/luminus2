@@ -1024,10 +1024,24 @@ Fixpoint equate (n : nat) (s : state) g (by0 : teller) (kept_from : option (list
   (* what a class that met a conflict of the equation takes in, it meets
      no more (`absorbed`) *)
   let absorbed h := marked_as s h is_unequal (OfValue a) || marked_as s h is_unequal (OfValue b) in
-  (* explaining, a tell the view holds already is kept for where it comes
-     from *)
+  (* a tell the view holds already: where [g]'s own layer joins the two
+     already, nothing, but that explaining keeps it for where it comes
+     from; else it is kept in [g]'s layer and meets the classes as that
+     layer joins them. So which groups run an equation follows what each
+     told, never which told first: a group runs what its own layer
+     joins, as it runs what its own layer posts *)
   if one_already && negb by_rule then
-    match mode_of s with Running => s | Explaining => add_equation s g (Equality a b (told_from by_) false) end else
+    let own := layer_equations s g in
+    if existsb (value_eqb b) (class_in own a) then
+      match mode_of s with Running => s | Explaining => add_equation s g (Equality a b (told_from by_) false) end
+    else
+      let s1 := add_equation s g (Equality a b (told_from by_) false) in
+      match n with
+      (* a meeting cut short goes to the language's equation, as below *)
+      | 0 => equation_task s1 g by_ a b
+      | S m => if absorbed g then s1 else meet m s1 g by_ (class_in own a) (class_in own b)
+      end
+  else
   match n with
   | 0 => equation_task s g by_ a b
   | S m =>
@@ -1719,10 +1733,18 @@ Definition as_equalities (l : list (value * value)) : list equality := map (fun 
    classes it joins, that agrees with taking apart and only rises as the
    view grows. So an equation task is read by the two classes it joins:
    which members a meeting handed it no read sees. *)
+(* A value that is no hole. *)
+Definition is_value (v : value) : bool := match shape_of L v with IsHole _ => false | _ => true end.
 Definition equation_law : Prop :=
   forall s g a b,
-    (* the same end for any members of the two classes, either way round *)
+    (* the same end for any members of the two classes that are values,
+       either way round. A hole is a member only where the engine hands
+       one (`meet`: a class with a value that waits and no head meets its
+       least hole), and an equation with a hole member is that hole told
+       the other side: it reads nothing of the hole, so whether the
+       hole's class holds a value, an absence, is nowhere in it *)
     (forall a' b' e, same_class s g a a' = true -> same_class s g b b' = true ->
+       forallb is_value [a; b; a'; b'] = true ->
        ends_at s g a b e <-> ends_at s g b' a' e) /\
     (* what an accepted equation tells joins what the two classes alone
        decide: the closure it leaves is the same, but the holes it made *)
@@ -2144,9 +2166,11 @@ Definition fault_now (s : state) : option fault :=
                        (flat_map (fun h => map (fun x => (gid h, x)) (heads_read h)) (groups s) ++
                         flat_map (fun t => match program t with HeadOf x _ => [(group_of t, x)] | _ => [] end) (tasks s)) in
       (* two heads the language took as one: none of the class's equations
-         still runs, which may yet refuse *)
+         still runs, which may yet refuse; one in a failed group runs no
+         more *)
       let settling g x := let members := class_of s g (of_hole L x) in
-                          existsb (fun t => match stack t with
+                          existsb (fun t => negb (failed_at s (group_of t)) &&
+                                            match stack t with
                                             | EquationOf a b _ _ :: _ => existsb (value_eqb a) members || existsb (value_eqb b) members
                                             | _ => false end) (tasks s) in
       match least (fun a b => value_before L (of_hole L (snd a)) (of_hole L (snd b))

@@ -252,3 +252,11 @@ A revision removes the entries it resolves.
     no record, is not given to an equation's run, which waits there
     (`reads_open`). A freeze goes into the innermost group on the run's
     line, the one a rejection fails, so it goes with a rejected run.
+31. **A fault read a failed group** (TH4). `TwoHeads` waits while an
+    equation of the class runs, and read every task for one, a task of a
+    failed group too, which runs no more and which `alike` does not
+    compare: two alike states, one with an equation left in a failed
+    attempt, faulted in one and not the other. An equation in a failed
+    group holds no fault back (`fault_now`), as a read in one reads
+    nothing. The search's pair check now asks of every two alike states
+    that they hold the same fault.

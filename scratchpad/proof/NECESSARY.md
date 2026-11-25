@@ -125,19 +125,19 @@ a step of the first.
 | the same, of `Tell` | the same | lemma | `... Tell`, 101,958 |
 | the same, of `MakeHole` | the same | lemma | `... MakeHole`, 20,080 |
 | the same, of `HeadOf` | the same | lemma | `... HeadOf`, 9,509 |
-| the same, of `Ask` | the same | lemma; false of a state no run reaches (`alike_steps_alike_ask-waits.md`) | `... Ask`, 5,890 |
+| the same, of `Ask` | the same | proved of a task in no equation's run (`alike_steps_alike_ask_given_holds`, `necessary/AlikeTaskSteps.v`) but where its question assumes something of itself and opens a round (`alike_steps_alike_round`), a lemma: it needs `alike_after` for a group opened fresh, and the round's kind holds its start task's `depends`, which `alike` reads as a set; false of a state no run reaches (`alike_steps_alike_ask-waits.md`) | `... Ask`, 5,890 |
 | the same, of `Post` | the same | lemma | `... Post`, 2,616 |
 | the same, of `TellFact` | the same | lemma | `... TellFact`, 1,722 |
 | the same, of `Require` | the same | lemma | `... Require`, 1,602 |
 | the same, of `MakeDecided` | the same | lemma | `... MakeDecided`, 1,440 |
-| the same, of `AtLeast` | the same | lemma | `... AtLeast`, 1,350 |
+| the same, of `AtLeast` | the same | proved of a task in no equation's run (`alike_steps_alike_read`, `necessary/AlikeTaskSteps.v`); in an equation's run, a lemma | `... AtLeast`, 1,350 |
 | the same, of `Attempt` | the same | lemma | `... Attempt`, 448 |
 | the same, of `Decide` | the same | lemma | `... Decide`, 360 |
-| the same, of `Bound` | the same | lemma | `... Bound`, 270 |
-| the same, of `FinalValue` | the same | lemma | `... FinalValue`, 270 |
+| the same, of `Bound` | the same | proved of a task in no equation's run (`alike_steps_alike_read`, `necessary/AlikeTaskSteps.v`); in an equation's run, a lemma | `... Bound`, 270 |
+| the same, of `FinalValue` | the same | proved of a task in no equation's run (`alike_steps_alike_read`, `necessary/AlikeTaskSteps.v`); in an equation's run, a lemma | `... FinalValue`, 270 |
 | `alike_steps_alike_own_step` (`necessary/AlikeAssembly.v`): a group's own step | the same | lemma; false on E2: an attempt keeps in one state and must first run an equation of its own in the other (`alike_steps_alike-kept-marks.md`) | `... a group's own step`, 946,126, 48 broken (E2) |
 | `alike_steps_alike_barrier_step` (`necessary/AlikeAssembly.v`): a state alike to one whose barrier decides runs to a state alike to the decision's end | `alike_steps_alike_from_cases` | lemma, of the size of the old machine's diamond proofs: `alike` through every branch of `barrier_step` and through the end of the step, after the equation tasks the other state has still to run | `alike_steps_alike (every list reversed) the barrier's step`, 549; with `PAIRS=1`, `alike_steps_alike (pairs of states reached) the barrier's step`, 106; both break 4 on TB1, a copy a trial set aside compared in order (`alike_steps_alike-aside-classes.md`) |
-| `alike_steps_alike_fault` (`necessary/AlikeAssembly.v`): the fault | the same | lemma | `... the fault`, 4,050 |
+| `alike_faults_alike` (`necessary/AlikeAssembly.v`): two alike reached states hold the same fault, or none | `alike_steps_alike_fault_holds`, the fault's case of `alike_steps_alike_from_cases`; `fault_free_alike`, the `fault_free s2` the tell track's cases take | lemma: `fault_now` reads what `alike` does not compare, the freezes of a failed group, an equation's run partway at a `HeadOf`, and a settled value at a fuel of every layer's equations (`necessary/AlikeAssembly.v`) | `alike states fault alike (pairs of states reached)`, 1,073,342; the fault's case, `... the fault`, 10,962 |
 | `frame_untouched` (`necessary/Trials.v`), a statement of the set with no proof: a trial's own step moves nothing of its frame outside it | itself | reached: its proof needs a run invariant (an open trial's frame directly holds nothing but the trial) and a footprint lemma for every step, at the scale of the diamond | `frame_untouched`, 3,358 |
 
 A statement with no proof yet adds the premises of its proof when it

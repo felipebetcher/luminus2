@@ -554,6 +554,12 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "TH1. ?a told the atoms 20 and 21, one number, two heads, read by head: the fault TwoHeads",
   [ (10, fixed (giving 1 [ 20; 21 ] (fun hs -> head (List.hd hs) ret)));
     (20, eq (fun a _ _ -> tell a (atom 20))); (21, eq (fun a _ _ -> tell a (atom 21)))], Faults;
+  "TH4. ?x told 20 and 21 and read by head; beside it an attempt tells ?z = 20 and ?z = 21, whose equation is left in the attempt where a conflict of Nat and Bool fails it: the fault TwoHeads in every order",
+  [ (10, fixed (giving 1 [ 20; 27 ] (fun _ -> or_99 (holes 802 [] 2 (fun zs ->
+       checks [ 23 ] zs (tell (List.nth zs 1) nat (tell (List.nth zs 1) bool (retn 0))))))));
+    (20, on (fun a _ _ -> tell a (atom 20) (tell a (atom 21) (retn 0))));
+    (27, on (fun a _ _ -> head a (fun _ -> retn 0)));
+    (23, on (fun z _ _ -> tell z (atom 20) (tell z (atom 21) (retn 0))))], Faults;
   "TH2. the same, read by no rule: no fault, the block answers",
   [ (10, fixed (giving 1 [ 20; 21 ] (fun _ -> retn 1)));
     (20, eq (fun a _ _ -> tell a (atom 20))); (21, eq (fun a _ _ -> tell a (atom 21)))], Answers 1;
@@ -1792,6 +1798,10 @@ let () = checks_of_a_state_hook := checks_of_a_state
    loses its first task, which no run of the other state loses. *)
 let alike_pairs = tally "alike_steps_alike (pairs of states reached)"
 let alike_case kind = "alike_steps_alike (pairs of states reached) " ^ kind
+(* Two alike states a run reaches hold the same fault, or none
+   (`alike_faults_alike`, `../necessary/AlikeAssembly.v`): what the tell
+   track's cases take as `fault_free s2`, and the fault's case. *)
+let alike_faults = tally "alike states fault alike (pairs of states reached)"
 let check_alike_pairs () =
   let both a b = alike_b language same a b && alike_b language same b a in
   (* what `alike` compares exactly: of each group outside a failed one,
@@ -1867,9 +1877,16 @@ let check_alike_pairs () =
         | [] | [ _ ] -> ()
         | ks ->
             let stepped = List.map (fun k -> let (s, _, _) = Hashtbl.find graph k in (k, s, steps_of s)) ks in
+            let faults = List.map (fun (k, s, _) -> (k, fault_now language s)) stepped in
             List.iter (fun (k2, s2, _) ->
                 let later = reach k2 in
                 List.iter (fun (k1, s1, ends) ->
+                    if k1 <> k2 then
+                      note alike_faults (List.assoc k1 faults = List.assoc k2 faults) (fun () ->
+                          Printf.printf "  reached, %s:\n" (match List.assoc k1 faults with Some f -> fault_text f | None -> "no fault");
+                          show_state s1;
+                          Printf.printf "  reached, alike, %s:\n" (match List.assoc k2 faults with Some f -> fault_text f | None -> "no fault");
+                          show_state s2);
                     if k1 <> k2 then begin
                       let missed = List.filter (fun (_, c', _) -> not (Hashtbl.mem later c')) ends in
                       (* a pair said to break is compared itself first *)

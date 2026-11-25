@@ -634,6 +634,9 @@ Qed.
 Lemma same_class_views s s' g a b : views_kept s s' -> same_class s' g a b = same_class s g a b.
 Proof. intros K; unfold same_class, class_of; now rewrite (store_views _ _ _ K). Qed.
 
+Lemma same_member_views s s' g a b : views_kept s s' -> same_member L s' g a b = same_member L s g a b.
+Proof. intros K; unfold same_member; now rewrite (same_class_views s s' _ _ _ K). Qed.
+
 Lemma decision_views s s' g x : views_kept s s' -> decision_of L s' g x = decision_of L s g x.
 Proof.
   intros K; unfold decision_of; rewrite (chain_views _ _ _ K).
@@ -650,12 +653,12 @@ Proof.
   exact (proj2 (proj2 (proj2 (proj2 (H x)))) E).
 Qed.
 
-Lemma holds_task_views s s' t : views_kept s s' -> holds_task s t -> holds_task s' t.
+Lemma holds_task_views s s' t : views_kept s s' -> holds_task L s t -> holds_task L s' t.
 Proof.
   intros K H. unfold holds_task, holds_task_here in *. pose proof K as (_ & T & _). rewrite T.
   destruct (joined_by t) as [[a b]|].
   - destruct H as [H|(t' & a' & b' & Ht & J & Eg & E)]; [left; now rewrite (same_class_views s s' _ _ _ K)|right].
-    exists t', a', b'. repeat rewrite (same_class_views s s' _ _ _ K). auto.
+    exists t', a', b'. repeat rewrite (same_member_views s s' _ _ _ K). auto.
   - exact H.
 Qed.
 

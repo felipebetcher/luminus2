@@ -45,3 +45,15 @@ waits (`luminus_checker/src/convert.rs`). The law reads no absence.
 a task of its group with the same hole member. The waits track's fix
 keeps the law's `runs_to` running what the engine runs; this pass only
 narrows the clause and adds the case of a hole member.
+
+## EQ2 and EQ3, in the same pass: an asking run read by its top frame
+
+The pair check breaks at `Ask` on EQ2 and EQ3. A run that asks a
+question has the question's frames above its `EquationOf`, and every
+reader but `keeping` finds the run by the top frame alone: `alike`
+(`joined_by`), the settling of `TwoHeads`, the premise of
+`one_head_parts_one`, the search's key of a state. So a run partway
+through a question is read as a plain task, which a state with the same
+run further on does not hold. The fix: one reading of the equation a
+task's frames run, under the frames of the questions it asks, which
+every reader uses.
