@@ -105,8 +105,9 @@ pub enum Met<'a> {
     Cycle(Option<Erased>),
     /// A group refused as stuck, with what its tasks waited on.
     Stuck(&'a [Waited]),
-    /// A choice whose run found no answer.
-    Unanswered(Posed),
+    /// An action whose run found no answer, a choice's or one of the
+    /// first stage, and its refusal.
+    Unanswered { action: Posed, refused: Refusal },
     /// A block that answered the engine's refusal.
     GivenUp,
 }

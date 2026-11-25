@@ -44,13 +44,17 @@ fn left_open(left: Left) -> &'static str {
     }
 }
 
+/// The statement a fault stands at, where a rule placed it.
+fn statement_of(fault: luminus_checker::Fault) -> Option<u32> {
+    fault
+        .node()
+        .map(|place| place.statement)
+        .or_else(|| fault.token().map(|place| place.statement))
+}
+
 /// The refusal a root conflict of a refused block is.
 pub(crate) fn refusal_of(world: &Elaborating<'_>, conflict: Conflict<'_>) -> Refusal {
     let checker = world.world();
-    let node = conflict.places.first().map(|place| SourcePlace {
-        statement: place.statement,
-        node: place.node,
-    });
     let refused = match conflict.met {
         Met::Unmet {
             given: Err(refusal),
@@ -59,15 +63,34 @@ pub(crate) fn refusal_of(world: &Elaborating<'_>, conflict: Conflict<'_>) -> Ref
         | Met::Unequal {
             refused: Some(refusal),
             ..
+        }
+        | Met::Unanswered {
+            refused: refusal, ..
         } => Some(refusal),
         _ => None,
     };
-    let member = node
-        .and_then(|place| world.member_stated_at(place.statement))
-        .or_else(|| checker.fault_of(refused?)?.member);
+    // A rule's refusal says more than the places its run read, which hold
+    // what other members told: its member is the one written where the
+    // rule placed it, else the one it names, else the one at the least
+    // place.
+    let ruled = refused.and_then(|refused| checker.fault_of(refused));
+    let member = ruled
+        .and_then(statement_of)
+        .and_then(|statement| world.member_stated_at(statement))
+        .or_else(|| ruled?.member)
+        .or_else(|| world.member_stated_at(conflict.places.first()?.statement));
     let Some(member) = member else {
         return checker.block_fault(None, Wrong::Malformed);
     };
+    // the least of the conflict's places in that member
+    let node = conflict
+        .places
+        .iter()
+        .find(|place| world.member_stated_at(place.statement) == Some(member))
+        .map(|place| SourcePlace {
+            statement: place.statement,
+            node: place.node,
+        });
     let at = |place: Option<SourcePlace>, wrong| match place {
         Some(place) => checker.node_fault(member, place, wrong),
         None => checker.member_fault(member, wrong),
@@ -114,15 +137,22 @@ pub(crate) fn refusal_of(world: &Elaborating<'_>, conflict: Conflict<'_>) -> Ref
         Met::Unmet {
             given: Err(refusal),
             ..
+        }
+        | Met::Unanswered {
+            refused: refusal, ..
         } => match node {
             Some(place) => checker.placed_at_node(refusal, place),
             None => refusal,
         },
         Met::Cycle(described) => at(made(described).or(node), Wrong::Undecided),
-        Met::Unmet { .. } | Met::Clash(_) | Met::Unanswered(_) | Met::GivenUp => {
-            at(node, Wrong::Malformed)
-        }
+        Met::Unmet { .. } | Met::Clash(_) | Met::GivenUp => at(node, Wrong::Malformed),
     };
+    // the member is the one written where the error stands
+    let member = checker
+        .fault_of(refusal)
+        .and_then(statement_of)
+        .and_then(|statement| world.member_stated_at(statement))
+        .unwrap_or(member);
     checker.of_member(refusal, member)
 }
 

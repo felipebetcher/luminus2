@@ -400,7 +400,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 Err(_) if self.state.awaiting.iter().any(|w| w.group == at) => {
                     Some(OwnStep::End(answer))
                 }
-                Err(_) => Some(OwnStep::Unanswered(answer, *action)),
+                Err(refused) => Some(OwnStep::Unanswered(refused, *action)),
             },
             GroupKind::Round {
                 question, assumed, ..

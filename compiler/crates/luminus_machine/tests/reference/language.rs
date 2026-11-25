@@ -327,13 +327,14 @@ impl Runs for World {
             }
             Met::Cycle(_) => Kind::Cycle,
             Met::Stuck(_) => Kind::Stuck,
-            Met::Unanswered(choice) => Kind::Unanswered(
-                choice
-                    .action::<Chosen>()
+            Met::Unanswered { action, .. } => Kind::Unanswered(
+                action
+                    .action::<Posted>()
                     .map(|c| c.code)
-                    .or_else(|| choice.action::<Held>().map(|c| c.code))
-                    .or_else(|| choice.action::<Later>().map(|c| c.code))
-                    .expect("a choice of the language"),
+                    .or_else(|| action.action::<Chosen>().map(|c| c.code))
+                    .or_else(|| action.action::<Held>().map(|c| c.code))
+                    .or_else(|| action.action::<Later>().map(|c| c.code))
+                    .expect("an action of the language"),
             ),
             Met::GivenUp => Kind::GivenUp,
         };

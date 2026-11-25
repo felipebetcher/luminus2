@@ -44,7 +44,7 @@ use luminus_rules::{Hole, NoRule, Place, Refusal, Runs, refusal};
 use luminus_structures::Map;
 
 use crate::Counts;
-use crate::explanation::{Met, RootSources, Source, Sources, Subject};
+use crate::explanation::{Met, Source, Sources, Subject};
 use crate::groups::{Aside, Work};
 use crate::language::Language;
 use crate::reading::Reading;
@@ -139,8 +139,6 @@ pub(crate) struct State<L: Language> {
     pub(crate) blocks: Vec<Block<L>>,
     /// Root's layer: the facts blocks gave.
     pub(crate) root: Facts<L>,
-    /// Explaining, where each of Root's facts comes from.
-    pub(crate) root_sources: RootSources<L>,
     /// The tasks, by their place; none where a task ended.
     pub(crate) tasks: Vec<Option<Task>>,
     /// Places a task left, some taken again since: a place is taken from
@@ -241,7 +239,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         let mut state = State {
             blocks: Vec::new(),
             root: Map::new(),
-            root_sources: Map::new(),
             tasks: Vec::new(),
             free: Vec::new(),
             ready: Vec::new(),

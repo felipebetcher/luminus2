@@ -1023,6 +1023,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                         required,
                         given: answer,
                     };
+                    let from = self.state.blocks[at.block as usize]
+                        .store
+                        .passed_on(at.group, from, answer);
                     self.met_conflict(at, met, from, None);
                 }
             }
@@ -1058,7 +1061,21 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     }
                 }
             }
-            Frame::Action => self.drop_task(task),
+            // an action's run is the work of the group it runs in: its
+            // refusal is that group's conflict, as a required answer's is
+            Frame::Action => {
+                let from = self.sources_of_task(&task);
+                let Origin::Performing(action) = task.origin else {
+                    unreachable!("an action's run performs it")
+                };
+                self.drop_task(task);
+                if let Err(refused) = answer {
+                    let from = self.state.blocks[at.block as usize]
+                        .store
+                        .passed_on(at.group, from, answer);
+                    self.met_conflict(at, Met::Unanswered { action, refused }, from, None);
+                }
+            }
             Frame::Block(block) => {
                 let from = self.sources_of_task(&task);
                 self.drop_task(task);

@@ -24,10 +24,10 @@
 //! the choices and the tasks inside it.
 
 use luminus_rules::engine::{Answer, Owned, Posed, Posing, Reply, Rules, ValueId, Verb};
-use luminus_rules::{Place, Runs};
+use luminus_rules::{Place, Refusal, Runs};
 
 use crate::engine::{At, Engine, Name, Target, Words};
-use crate::explanation::{Met, Source, Sources, Subject, Waited};
+use crate::explanation::{Met, Sources, Subject, Waited};
 use crate::language::Language;
 use crate::reading::taken_back;
 use crate::store::{Group, GroupIndex, Kind};
@@ -110,8 +110,9 @@ pub(crate) enum OwnStep {
     /// A block whose question answered leaves.
     Leave(u32, Answer),
     Keep(ValueId),
-    /// A choice's run that found no answer, with no attempt waiting.
-    Unanswered(Answer, Posed),
+    /// A choice's run that found no answer, with no attempt waiting: its
+    /// refusal.
+    Unanswered(Refusal, Posed),
     Again(Posed, ValueId),
 }
 
@@ -508,21 +509,22 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         self.resume(at, Ok(value), resumes_at);
     }
 
-    /// A block leaves with its answer: its facts, each read through its
-    /// own store, joined into Root, and its work discarded (`leave`). Where
-    /// Root refuses a fact, the block meets the conflict and leaves no
-    /// verdict.
+    /// A block leaves with its answer (`leave`). One that answers joins
+    /// its facts into Root, each read through its own store and given as
+    /// a value alone, and its work is discarded; where Root refuses a fact,
+    /// the block meets the conflict and leaves no verdict. One refused
+    /// gives nothing: it ends as any group refused.
     pub(crate) fn leave(&mut self, at: At, block: u32, answer: Answer) {
+        let Ok(value) = answer else {
+            return self.ended(at, answer);
+        };
         let store = self.store(at.block);
         let settle = |value: ValueId| store.value_settled(&self.reading, at.group, value);
         let answers_values = match self.posing(self.state.blocks[block as usize].posed) {
             Some(Posing::Question { answer, .. }) => self.reading.solution == Some(answer),
             _ => false,
         };
-        let answer = match answer {
-            Ok(value) if answers_values => Ok(settle(value)),
-            other => other,
-        };
+        let answer = Ok(if answers_values { settle(value) } else { value });
         let layer = store.layer(at.group);
         let given: Vec<(Owned, ValueId, Sources)> = layer
             .facts
@@ -550,29 +552,19 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 }
             }
         }
-        let given: Vec<(Owned, Vec<Source<ValueId, Owned>>)> = given
-            .into_iter()
-            .map(|(fact, _, from)| (fact, self.store(at.block).sources.list(from)))
-            .collect();
         self.cleared(at);
         self.state.root = root;
         self.state.blocks[block as usize].verdict = Some(answer);
-        for (fact, from) in given {
-            if self.explaining {
-                self.state
-                    .root_sources
-                    .entry(fact)
-                    .or_default()
-                    .extend(from.iter().copied());
-            }
+        for (fact, _, _) in given {
             self.root_changed(fact);
-            self.clash_inside_root(fact, &from);
+            self.clash_inside_root(fact);
         }
     }
 
-    /// Root's `fact` changed, told `from`: each group of a block whose
-    /// view now clashes meets the conflict (`told_in` at Root).
-    fn clash_inside_root(&mut self, fact: Owned, from: &[Source<ValueId, Owned>]) {
+    /// Root's `fact` changed: each group of a block whose view now clashes
+    /// meets the conflict (`told_in` at Root). Root holds values alone, so
+    /// the conflict comes from nothing it was told.
+    fn clash_inside_root(&mut self, fact: Owned) {
         for block in 0..self.state.blocks.len() {
             let block = u32::try_from(block).expect("fewer than 2^32 blocks");
             let holders: Vec<GroupIndex> = self.store(block).holders(fact).to_vec();
@@ -587,12 +579,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                         == crate::store::Held::Clashed;
                 if clashed {
                     let store = &mut self.state.blocks[block as usize].store;
-                    let from = if store.explaining {
-                        store.sources.listed(from)
-                    } else {
-                        Sources::NONE
-                    };
-                    store.clashed(group, fact, from);
+                    store.clashed(group, fact, Sources::NONE);
                 }
             }
         }
@@ -1068,10 +1055,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 OwnStep::End(answer) => self.ended(at, answer),
                 OwnStep::Leave(id, answer) => self.back_to(id, answer),
                 OwnStep::Keep(value) => self.keep(at, value),
-                OwnStep::Unanswered(answer, action) => {
+                OwnStep::Unanswered(refused, action) => {
                     let up = self.up(at).expect("a trial is inside a group");
-                    self.ended(at, answer);
-                    self.met_conflict(up, Met::Unanswered(action), Sources::NONE, None);
+                    self.ended(at, Err(refused));
+                    self.met_conflict(up, Met::Unanswered { action, refused }, Sources::NONE, None);
                 }
                 OwnStep::Again(question, joined) => self.again(at, question, joined),
             },

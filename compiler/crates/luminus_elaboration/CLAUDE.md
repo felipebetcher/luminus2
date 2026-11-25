@@ -195,13 +195,18 @@ nothing.
   checker's `MarkInside` judges since the term keeps no trace of it.
 - **A member's fault is read off a root of its block's explanation**
   (`faults.rs`): the engine hands the world each root conflict of a
-  refused block, and the world says it (`Runs::fault`). Its member is the
-  one written at the conflict's least place, else the one its refusal
-  names; its place the node a rule placed it at (the form's node, the
-  node of a refused term, for a conflict of `Unify` the node of the hole
-  at the head of the pair as its comparison met it, and the hole's node
-  for a conflict of the equation), else the conflict's least place, the
-  innermost `Elaborate` it was met under. A group stuck on a hole is
+  refused block, and the world says it (`Runs::fault`). A conflict's
+  places hold those of what its run read, which other members told, so a
+  rule's refusal says more: its member is the one written where the rule
+  placed the refusal, else the one the refusal names, else the one
+  written at the conflict's least place. Its place is the node a rule
+  placed it at (the form's node, the node of a refused term, for a
+  conflict of `Unify` the node of the hole at the head of the pair as its
+  comparison met it, and the hole's node for a conflict of the equation),
+  else the least of the conflict's places in that member, the innermost
+  `Elaborate` it was met under; and the member said is the one written
+  at that place. An action that refuses (`Unify` among them) is a
+  conflict that hands its refusal on (`Unanswered`). A group stuck on a hole is
   LUS2002 at the hole's node, passing over a hole one rule alone decides
   where another is stuck with it. Of a member's roots, the least by place
   is its error.

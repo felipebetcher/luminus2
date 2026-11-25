@@ -36,7 +36,6 @@
 
 use luminus_rules::engine::{Answer, Posed, Posing, Rules, ValueId};
 use luminus_rules::{Place, Refusal, Runs};
-use luminus_structures::Map;
 
 use crate::engine::{At, Engine, Move, Target};
 use crate::language::{Language, Shape};
@@ -171,8 +170,9 @@ pub(crate) enum Met<V, F, H> {
     Cycle(H),
     /// A group refused as stuck, with what its tasks waited on.
     Stuck(Vec<Waited<F, H>>),
-    /// A choice whose run found no answer.
-    Unanswered(Posed),
+    /// An action whose run found no answer, a choice's or one of the
+    /// first stage, and its refusal.
+    Unanswered { action: Posed, refused: Refusal },
     /// A block that answered the engine's refusal.
     GivenUp,
 }
@@ -196,7 +196,7 @@ impl<V, F: PartialEq, H> Met<V, F, H> {
             Met::Unmet { .. } => 2,
             Met::Cycle(_) => 3,
             Met::Stuck(_) => 4,
-            Met::Unanswered(_) => 5,
+            Met::Unanswered { .. } => 5,
             Met::GivenUp => 6,
         }
     }
@@ -217,10 +217,6 @@ pub(crate) type MetOf<L> =
     Met<<L as Language>::Value, <L as Language>::Fact, <L as Language>::Hole>;
 pub(crate) type ConflictOf<L> =
     Conflict<<L as Language>::Value, <L as Language>::Fact, <L as Language>::Hole>;
-
-/// The sources Root holds of each fact: what the blocks that left gave
-/// it, each list copied from its block's table.
-pub(crate) type RootSources<L> = Map<<L as Language>::Fact, Vec<SourceOf<L>>>;
 
 impl<L: Language> Store<L> {
     /// Whether a conflict met in `group` is kept: explaining, where the
@@ -324,6 +320,25 @@ impl<L: Language> Store<L> {
         }
     }
 
+    /// Where a conflict met in `group` because a run returned `answer`
+    /// comes from (`passed_on`): `from`, and, where `answer` is the
+    /// engine's refusal passed on, a mark of what the block met before,
+    /// which made it.
+    pub(crate) fn passed_on(
+        &mut self,
+        group: GroupIndex,
+        from: Sources,
+        answer: Answer,
+    ) -> Sources {
+        match answer {
+            Err(Refusal::TakenBack(_)) => {
+                let after = self.after_conflicts(group);
+                self.sources.both(from, after)
+            }
+            _ => from,
+        }
+    }
+
     /// `source` before `rest`, explaining; running, none.
     pub(crate) fn kept(&mut self, source: SourceOf<L>, rest: Sources) -> Sources {
         if self.explaining {
@@ -365,15 +380,15 @@ impl<L: Language> Store<L> {
         &self,
         language: &L,
         root: &Facts<L>,
-        root_sources: &RootSources<L>,
         group: GroupIndex,
         subject: SubjectOf<L>,
     ) -> Vec<SourceOf<L>> {
         match subject {
             Subject::Fact(fact) => {
                 let mut held = root.get(&fact).copied();
-                let mut found: Vec<SourceOf<L>> =
-                    root_sources.get(&fact).cloned().unwrap_or_default();
+                // Root holds values alone: where a block's work told them
+                // ended with the block
+                let mut found: Vec<SourceOf<L>> = Vec::new();
                 for level in self.group(group).chain.iter() {
                     let layer = self.layer(*level);
                     let Some(value) = layer.facts.get(&fact) else {
@@ -421,7 +436,6 @@ impl<L: Language> Store<L> {
         &self,
         language: &L,
         root: &Facts<L>,
-        root_sources: &RootSources<L>,
         group: GroupIndex,
         start: Option<SubjectOf<L>>,
         from: &[SourceOf<L>],
@@ -448,7 +462,7 @@ impl<L: Language> Store<L> {
                 continue;
             }
             seen.push(subject);
-            for source in self.subject_sources(language, root, root_sources, group, subject) {
+            for source in self.subject_sources(language, root, group, subject) {
                 match source {
                     Source::Run(_) => found.push(source),
                     Source::Read(read) => todo.push(read),
@@ -468,7 +482,6 @@ impl<L: Language> Store<L> {
         &mut self,
         language: &L,
         root: &Facts<L>,
-        root_sources: &RootSources<L>,
         group: GroupIndex,
     ) -> Vec<ConflictOf<L>> {
         struct Merged<C> {
@@ -509,8 +522,7 @@ impl<L: Language> Store<L> {
                 .flat_map(|from| self.sources.list(*from))
                 .filter(|source| kept.rests || *source != Source::AfterConflict)
                 .collect();
-            let read =
-                self.read_sources(language, root, root_sources, group, kept.conflict.on, &from);
+            let read = self.read_sources(language, root, group, kept.conflict.on, &from);
             let from = self.sources.listed(&read);
             resolved.push(Conflict {
                 from,
@@ -598,8 +610,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         if !matches!(answer, Err(Refusal::TakenBack(_))) || !store.explained(at.group) {
             return;
         }
-        let after = store.after_conflicts(at.group);
-        let from = store.sources.both(from, after);
+        let from = store.passed_on(at.group, from, answer);
         store.met_conflict(at.group, Met::GivenUp, from, None);
     }
 
@@ -653,12 +664,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 continue;
             }
             let block = &mut self.state.blocks[at.block as usize];
-            read.extend(block.store.resolved_here(
-                &self.reading,
-                &self.state.root,
-                &self.state.root_sources,
-                group,
-            ));
+            read.extend(
+                block
+                    .store
+                    .resolved_here(&self.reading, &self.state.root, group),
+            );
         }
         read
     }
@@ -735,12 +745,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         let groups: Vec<GroupIndex> = self.store(block).groups().collect();
         for group in groups {
             let held = &mut self.state.blocks[block as usize];
-            conflicts.extend(held.store.resolved_here(
-                &self.reading,
-                &self.state.root,
-                &self.state.root_sources,
-                group,
-            ));
+            conflicts.extend(
+                held.store
+                    .resolved_here(&self.reading, &self.state.root, group),
+            );
         }
         let store = &self.state.blocks[block as usize].store;
         conflicts
@@ -822,7 +830,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             }
             Met::Cycle(hole) => luminus_rules::Met::Cycle(Some(described(*hole))),
             Met::Stuck(_) => luminus_rules::Met::Stuck(&waited),
-            Met::Unanswered(choice) => luminus_rules::Met::Unanswered(*choice),
+            Met::Unanswered { action, refused } => luminus_rules::Met::Unanswered {
+                action: *action,
+                refused: *refused,
+            },
             Met::GivenUp => luminus_rules::Met::GivenUp,
         };
         self.reading.world.fault(luminus_rules::Conflict {
