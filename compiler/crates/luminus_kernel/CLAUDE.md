@@ -879,11 +879,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`Stated::only_when_closed`) is opened by the machine where they are
   closed as they stand (`State::closed_as_they_stand`, nothing
   computed); else by a rule that compares, where they are closed once
-  computed (`Check::is_closed`), keeping its weak head, or against a
-  value of another head whatever they are, keeping nothing
-  (`convert.rs`, `held_step`); and where a value is asked for its
-  constructor (`constructor_written`). Against a number it is an atom
-  of the linear forms.
+  computed (`Check::is_closed`), keeping its weak head, or, where the
+  call is of no number system's type, as any definition is whatever
+  they are, keeping nothing (`convert.rs`, `held_step`); and where a
+  value is asked for its constructor (`constructor_written`). A call of
+  a number system's type is an atom of the linear forms.
 - Two `match`es that wait are compared by the value each waits on and by
   what the term reads of its environment (`reads.rs`): a variable read
   only through fields at those fields; two of two terms by their motives

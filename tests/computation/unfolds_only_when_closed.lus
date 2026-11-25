@@ -1,18 +1,30 @@
 // theory.md, Conversion and equality: a definition written
-// `#[unfolds_only_when_closed]` unfolds only on closed arguments, or against
-// a value written with a constructor.
+// `#[unfolds_only_when_closed]` unfolds only on closed arguments, or where
+// conversion compares a call of it of no number system's type.
 #[unfolds_only_when_closed]
 double = function (n: Natural) -> Natural { n + n };
 closed: Equal(double(2), 4) = .Reflexivity;
 open = function (n: Natural) -> Equal(double(n), n + n) { .Reflexivity }; //~ ERROR LUS2001
 same = function (n: Natural) -> Equal(double(n), double(n)) { .Reflexivity };
 
-// Against a value of another head it opens whatever its arguments: a list
-// written out. A number is no such value: there a held call is an atom.
+// A call is read by its own type. Of any type but a number system's it
+// converts as any call does, whatever its arguments: against a list written
+// out, and against a call of itself on other arguments, once both are opened.
 #[unfolds_only_when_closed]
 pair = function (n: Natural) -> List(Natural) { [n, n] };
 against_a_list = function (n: Natural) -> Equal(pair(n), [n, n]) { .Reflexivity };
+#[unfolds_only_when_closed]
+first = function (a: Natural, b: Natural) -> List(Natural) { [a] };
+against_itself = function (a: Natural, b: Natural, c: Natural) -> Equal(first(a, b), first(a, c)) {
+    .Reflexivity
+};
+
+// Of a number system's type a call on open arguments is an atom, which no
+// comparison opens: not against a number, nor against a call that computes to
+// what it would.
 against_a_number = function (n: Natural) -> Equal(double(n), 2 * n) { .Reflexivity }; //~ ERROR LUS2001
+sum = function (n: Natural) -> Natural { n + n };
+against_a_call = function (n: Natural) -> Equal(double(n), sum(n)) { .Reflexivity }; //~ ERROR LUS2001
 
 // Where an argument is an unknown not solved yet, the comparison waits on it:
 // once `n` is 2 the call is closed and computes.

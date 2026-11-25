@@ -217,7 +217,8 @@ says:
   an instance; the attribute says that it is the one the table gives, since
   two values of one trait at one type are two instances a program may write.
 - `unfolds_only_when_closed`: a call of the function is unfolded only where
-  its arguments are closed, or where conversion compares it with another head
+  its arguments are closed, or where conversion compares it and the call is
+  of no number system's type
   ([Conversion and equality](theory.md#conversion-and-equality)). It stands
   before a definition of a `function`.
 - `polarity(T = p, ...)`, each `p` one of `contained`, `positive`,

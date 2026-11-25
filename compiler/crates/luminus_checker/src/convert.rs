@@ -688,7 +688,6 @@ impl<'w, 'b> Comparing<'w, 'b> {
         comparison: Comparison,
     ) -> Result<Option<Array<Need>>, Wrong> {
         let reader = self.reader;
-        let written = (left, right);
         let left = reader.weak_head(left).await?;
         let right = reader.weak_head(right).await?;
         if left.value().identical(&right.value()) {
@@ -707,17 +706,17 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 .same(needs, rows, depth, (left.value(), opened), comparison)
                 .await;
         }
-        // A call held shut is opened one step against a value of another
-        // head that is no number (`computation.rs`, `held_shut`).
+        // A call held shut that is no number is opened one step
+        // (`computation.rs`, `held_shut`).
         if let Some(held) = reader.held_definition(left)
-            && let Some(opened) = self.held_step(held, (right.value(), written.1)).await?
+            && let Some(opened) = self.held_step(held, right.value()).await?
         {
             return self
                 .same(needs, rows, depth, (opened, right.value()), comparison)
                 .await;
         }
         if let Some(held) = reader.held_definition(right)
-            && let Some(opened) = self.held_step(held, (left.value(), written.0)).await?
+            && let Some(opened) = self.held_step(held, left.value()).await?
         {
             return self
                 .same(needs, rows, depth, (left.value(), opened), comparison)
@@ -1074,28 +1073,35 @@ impl<'w, 'b> Comparing<'w, 'b> {
         Some(Some((less(left_by, left_rest), less(right_by, right_rest))))
     }
 
-    /// The call `held` of a held definition at a weak head, opened one
-    /// step where `other`, at its weak head, is a value of another
-    /// head, and no number as it is written (`written`): two calls of one
-    /// held definition are compared by their arguments, and a number
-    /// reads a held call on open arguments as an atom
-    /// (`language/theory.md`, Conversion and equality). None where it is
-    /// not opened.
+    /// The call of a held definition at the bottom of `held`, a value at
+    /// its weak head, opened one step against `other`: a call of a number
+    /// system's type is an atom of Arithmetic on open arguments, which
+    /// conversion never opens, so two are one where their arguments are
+    /// (`written_same`); a call of any other type converts as any call
+    /// does, its arguments compared as written first, then opened
+    /// (`language/theory.md`, Conversion and equality). The call is read by
+    /// its own type, never by what eliminates it nor by the other side, so
+    /// conversion stays transitive. None where it is not opened, or
+    /// `other` stands at a hole.
     #[waits]
     fn held_step(
         self,
         (global, instance, spine): (Global, Instance, Spine),
-        (other, written): (Value, Value),
+        other: Value,
     ) -> Result<Option<Value>, Wrong> {
         let reader = self.reader;
-        let same_head = matches!(
-            reader.store().node_as_it_stands(other),
-            Node::Waits { head: Waiting::Head(Head::Global(other_global, _)), .. }
-                if other_global == global
-        );
-        // A held call at a weak head is held shut: one on closed arguments
-        // was unfolded there.
-        if same_head || at_hole(reader, other) || reader.is_number(written).await? {
+        if at_hole(reader, other) {
+            return Ok(None);
+        }
+        let store = reader.store();
+        let Some(&called @ Elimination::Apply(_)) = store.eliminations(spine).first() else {
+            return Ok(None);
+        };
+        let call = store.value(Node::Waits {
+            head: Waiting::Head(Head::Global(global, instance)),
+            spine: store.extend(Spine::NONE, called),
+        });
+        if reader.of_number_system(call).await? {
             return Ok(None);
         }
         reader.call_opened(global, instance, spine, true).await

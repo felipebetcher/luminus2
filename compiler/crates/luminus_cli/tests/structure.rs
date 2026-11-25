@@ -289,6 +289,10 @@ const DECIDERS: &[Decider] = &[
                 "whether the type of a value that waits has one value",
             ),
             (
+                "luminus_kernel/src/rules/convert.rs method held_of_number_system",
+                "whether a held call is of a number system's type, which no comparison opens",
+            ),
+            (
                 "luminus_kernel/src/rules/class.rs method selected_class",
                 "the sort of a type that waits",
             ),

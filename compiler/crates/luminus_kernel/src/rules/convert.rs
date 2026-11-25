@@ -107,19 +107,21 @@
 //! its arguments are closed as they stand (`State::closed_as_they_stand`).
 //! A rule that compares opens it where they are closed once computed
 //! (`Check::is_closed`), keeping its weak head, since it reads nothing
-//! but what is closed; and against a value of another head whatever its
-//! arguments, a step it does not keep (`held_step`), as Lean's lazy delta
-//! opens a definition against another; but not against a value the
-//! reading of numbers reads (`is_arithmetic`): there a held call on open
-//! arguments is an atom, compared as the linear forms are
-//! (`language/theory.md`, Arithmetic), and one whose arguments hold an
-//! unknown not solved yet waits on it (`held_against_number`), since it
-//! may be closed once the unknown is. Two calls of one held definition on
-//! open arguments are compared by their arguments, as two calls of a
-//! declared function are. Lean's `Nat.reduceBin` takes a step on literals
-//! only, guarded by a bit that says a term has no free variable; here the
-//! guard is the walk of the arguments, O(their size), since a value holds
-//! no such bit.
+//! but what is closed. Past that a call is read by its own type, never
+//! by the other side, so conversion stays transitive
+//! (`held_of_number_system`): of a number system's type it is an atom on
+//! open arguments, compared as the linear forms are
+//! (`language/theory.md`, Arithmetic), two calls of it by their
+//! arguments, and one whose arguments hold an unknown not solved yet,
+//! against a number, waits on it (`held_against_number`), since it may be
+//! closed once the unknown is; of any other type it opens as any
+//! definition does, whatever its arguments: against a value of another
+//! head, and against a call of itself that is not one with it as
+//! written, a step it does not keep (`held_step`), as Lean's lazy delta
+//! opens a definition against another. Lean's `Nat.reduceBin` takes a
+//! step on literals only, guarded by a bit that says a term has no free
+//! variable; here the guard is the walk of the arguments, O(their size),
+//! since a value holds no such bit.
 //!
 //! **Bindings.** A binding, a local that has a value, is compared as a
 //! definition is: as written first, and opened where that does not show
@@ -1497,6 +1499,39 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(None)
     }
 
+    /// Whether the call of a definition at the bottom of the spine of
+    /// `neutral` is of the type of a number system, the `Natural`, the
+    /// `Integer`, a `Part` or a `Rational`: held, it is then an atom of the
+    /// linear forms on open arguments, which no comparison opens
+    /// (`language/theory.md`, Conversion and equality). The call is read
+    /// by its own type, never by what eliminates it. A call whose type is
+    /// not found is taken as one; the unknown its type waits on, where it
+    /// waits on one.
+    fn held_of_number_system(
+        &mut self,
+        neutral: Neutral<R::Unknown>,
+    ) -> Answer<Result<bool, R::Unknown>> {
+        let spine = self.spine(neutral);
+        let Some(called) = self.definition_called(&spine) else {
+            return Ok(Ok(true));
+        };
+        let call = spine.nodes()[called.at];
+        let Some(type_) = self.type_of_waiting(Value::Neutral(call))? else {
+            return Ok(Ok(true));
+        };
+        let type_ = self.weak_head(type_)?;
+        if let Some(unknown) = self.state.flexible(type_) {
+            return Ok(Err(unknown));
+        }
+        Ok(Ok(match type_ {
+            Value::Rigid(rigid) => matches!(
+                self.known_name(self.state.region.rigids[rigid.0].global()),
+                Some(Known::Natural | Known::Integer { .. } | Known::Part | Known::Rational)
+            ),
+            _ => false,
+        }))
+    }
+
     /// A call of a definition stated to unfold only on closed arguments,
     /// at the bottom of the spine of `neutral`, opened one step and
     /// eliminated again by what waits on it: where its arguments are
@@ -1767,11 +1802,29 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             _ => false,
         };
-        if !spine && mode != Mode::Opened {
-            return self.opened_value(value);
+        let opened = if !spine && mode != Mode::Opened {
+            self.opened_value(value)?
+        } else {
+            let weak = self.weak_head(value)?;
+            (weak != value).then_some(weak)
+        };
+        if opened.is_some() {
+            return Ok(opened);
         }
-        let weak = self.weak_head(value)?;
-        Ok((weak != value).then_some(weak))
+        // A held definition of no number system's type opens as any
+        // definition does, whatever its arguments: a step not kept.
+        let held = matches!(
+            self.head(value),
+            Some(Head::Definition(held)) if self.state.only_when_closed(&self.run, held.global())
+        );
+        match value {
+            Value::Neutral(neutral)
+                if held && self.held_of_number_system(neutral)? == Ok(false) =>
+            {
+                self.held_step(neutral, true)
+            }
+            _ => Ok(None),
+        }
     }
 
     /// When the head of a value that waits is opened, among heads that
@@ -1849,42 +1902,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             } else {
                 self.matches_alike(left, right, mode)?
             }));
-        }
-        // A held definition opens against a value of another head,
-        // whatever its arguments.
-        if !same {
-            for (one, one_head, other, left_side) in [
-                (left, left_head, right, true),
-                (right, right_head, left, false),
-            ] {
-                if let (Value::Neutral(neutral), Head::Definition(held)) = (one, one_head)
-                    && self.state.only_when_closed(&self.run, held.global())
-                {
-                    // Against a number the call is an atom, and the
-                    // linear forms, read before, have answered.
-                    if self.is_arithmetic(other) {
-                        if self.held_step(neutral, false)?.is_none() {
-                            return Ok(Next::Answer(self.different()));
-                        }
-                        break;
-                    }
-                    let Some(step) = self.held_step(neutral, true)? else {
-                        continue;
-                    };
-                    let (left, right) = if left_side {
-                        (step, right)
-                    } else {
-                        (left, step)
-                    };
-                    return Ok(Next::Pair {
-                        before: Conversion::Equal,
-                        left,
-                        right,
-                        mode,
-                        keeps: true,
-                    });
-                }
-            }
         }
         if left_order.is_none() && right_order.is_none() {
             // Neither head opens, but a `match` on a proof may be its
@@ -2029,11 +2046,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // again at every step of the head (`evaluate.rs`,
         // `towards_weak_head`).
         let mut opened = self.weak_head(waiting)?;
-        // A held definition opens against a value that does not wait,
-        // whatever its arguments, but a number, where it is an atom.
+        // A held definition of no number system's type opens against a
+        // value that does not wait, whatever its arguments.
         if opened == waiting
             && let Value::Neutral(neutral) = waiting
-            && !self.is_arithmetic(other)
+            && self.held_of_number_system(neutral)? == Ok(false)
             && let Some(step) = self.held_step(neutral, true)?
         {
             opened = step;

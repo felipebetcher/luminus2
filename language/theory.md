@@ -594,10 +594,14 @@ within the budgets of [Limits](errors.md#limits).
 
 A definition written `#[unfolds_only_when_closed]` unfolds only where its
 arguments are closed, mentioning no variable and no unknown, or where
-conversion compares it with a value of another head. A number is no such
-value: two numbers are one linear form or not (**Arithmetic**), and a call
-on open arguments is an atom there, so `double(n)` does not convert with
-`n + n`. `bitwise` and `to_bytes` of the library are such definitions.
+conversion compares it, and conversion reads a call of it by the call's own
+type. A call of the type of a number system on open arguments is an atom
+(**Arithmetic**): two such calls are one where their arguments are, and
+conversion opens neither, so `double(n)` converts neither with `n + n` nor
+with a call that computes to `n + n`. A call of any other type converts as
+any call does: two calls of it are compared by their arguments first, and it
+is opened where that does not show them one. `bitwise` and `to_bytes` of the
+library are such definitions.
 
 **Eta.** `f` converts with `function (x) { f(x) }`. A value of a tuple type,
 or of a `type` of one constructor and no index other than a quotient,

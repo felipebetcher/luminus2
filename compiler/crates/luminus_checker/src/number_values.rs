@@ -148,6 +148,26 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
     }
 
+    /// Whether `value` is of the type of a number system, the `Natural`,
+    /// the `Integer`, a `Part` or a `Rational`, which conversion reads as
+    /// linear forms (`arithmetic.rs`). A value whose type is not found is
+    /// taken as one: what is read as a number is opened by no comparison.
+    #[waits]
+    pub(crate) fn of_number_system(self, value: Value) -> Result<bool, Wrong> {
+        let found = self.type_of(value).await;
+        let Ok(Some(type_)) = crate::waiting::caught(found)? else {
+            return Ok(true);
+        };
+        let type_ = self.weak_head(type_).await?;
+        Ok(matches!(
+            self.number_type(type_).await?,
+            NumberType::Natural(_)
+                | NumberType::Integer { .. }
+                | NumberType::Part
+                | NumberType::Rational
+        ))
+    }
+
     /// What a type, at its weak head, is to a number written at it.
     #[waits]
     pub fn number_type(self, type_: WeakHead) -> Result<NumberType, Wrong> {

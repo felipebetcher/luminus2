@@ -203,8 +203,8 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// where it unfolds; where it then waits, or does not unfold, the
     /// call read by a rule of computation that matches it. None where
     /// neither opens it. A call held shut is unfolded only as the step
-    /// conversion takes against a value of another head (`held_step`,
-    /// `convert.rs`).
+    /// conversion takes where it is of no number system's type
+    /// (`held_step`, `convert.rs`).
     #[waits]
     pub(crate) fn call_opened(
         self,
