@@ -261,7 +261,7 @@ fn kinds_found<'w, 'b>(
 
 /// The kind found at a site of the block (`KindAt`), by the place of the
 /// function type it is the kind of, told once.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, luminus_rules::ContentOrder)]
 pub struct KindFound {
     pub statement: u32,
     pub node: u32,

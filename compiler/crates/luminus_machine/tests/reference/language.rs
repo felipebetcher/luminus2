@@ -694,13 +694,13 @@ fn is_action(code: u32) -> bool {
 // ------------------------------------------------------------ facts
 
 /// A fact rising over the atoms 0 to 9, final at 9: 0 to 4.
-#[derive(Clone, Copy, Debug, Datum, Identity)]
+#[derive(Clone, Copy, Debug, Datum, Identity, ContentOrder)]
 pub struct Rising(pub u32);
 /// A fact told once: 5 to 7.
-#[derive(Clone, Copy, Debug, Datum, Identity)]
+#[derive(Clone, Copy, Debug, Datum, Identity, ContentOrder)]
 pub struct Once(pub u32);
 /// A fact read whole, the greatest from 0: 8 and 9.
-#[derive(Clone, Copy, Debug, Datum, Identity)]
+#[derive(Clone, Copy, Debug, Datum, Identity, ContentOrder)]
 pub struct Gathered(pub u32);
 
 /// What a rising fact holds.
@@ -749,6 +749,15 @@ impl Total<World> for Most {
     fn with_values(self, _: &World, each: &mut dyn FnMut(Erased) -> Erased) -> Self {
         Most(each(Erased::of(self.0)).read().expect("a value given back"))
     }
+}
+
+/// The number of the fact `owned`, of whichever kind.
+pub fn fact_number(owned: luminus_rules::Owned) -> Option<u32> {
+    owned
+        .form::<Rising>()
+        .map(|Rising(f)| f)
+        .or_else(|| owned.form::<Once>().map(|Once(f)| f))
+        .or_else(|| owned.form::<Gathered>().map(|Gathered(f)| f))
 }
 
 /// The value fact `fact` holds, of its kind.

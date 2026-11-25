@@ -1439,7 +1439,7 @@ mod tests {
     }
 
     /// What the scenario played found: a block's fact, told once.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, luminus_rules::ContentOrder)]
     struct Said;
 
     /// Told once.

@@ -111,9 +111,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         })
     }
 
-    /// Targets in an order by structure: holes first, by their values;
-    /// then facts, which no order by structure the listing gives orders,
-    /// so of two the first stays (`target_before`).
+    /// Targets in an order by structure (`target_before`): holes first, by
+    /// their values; then facts, by the blocks that own them, in the order
+    /// they were asked, then by the listing's order of facts.
     pub(crate) fn target_before(&self, one: Target, other: Target) -> bool {
         match (one, other) {
             (Target::Hole(x), Target::Hole(y)) => {
@@ -122,7 +122,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     == std::cmp::Ordering::Less
             }
             (Target::Hole(_), Target::Fact(_)) => true,
-            (Target::Fact(_), _) => false,
+            (Target::Fact(one), Target::Fact(other)) => self
+                .owner(one)
+                .cmp(&self.owner(other))
+                .then_with(|| self.reading.compare_facts(one, other))
+                .is_lt(),
+            (Target::Fact(_), Target::Hole(_)) => false,
         }
     }
 

@@ -1,0 +1,3 @@
+; block 0's try reads its facts 9 and 8 whole, 9 frozen first, then an attempt tells each and is kept, so both move in one step: the fault FedBack names fact 8, the least
+;~ FAULT
+(rule 10 _ (try (fact-whole 9 a (fact-whole 8 b (attempt (fact-tell 9 3 (fact-tell 8 3 (ret 0))) v (ret v) _ (ret 1))))))

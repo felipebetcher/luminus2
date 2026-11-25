@@ -748,10 +748,47 @@ pub enum Verdict {
 /// A hole and the value it is settled at, `None` where it leads to none.
 pub type Settled = (HoleName, Option<Term>);
 
+/// A fault of the rules, by its name, and for a value frozen that moved
+/// (`FedBack`), what moved.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Faulted {
+    pub name: String,
+    pub moved: Option<Moved>,
+}
+
+/// What a fault `FedBack` says moved: a fact, by its number, or a hole.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Moved {
+    Fact(u32),
+    Hole(HoleName),
+}
+
+impl Faulted {
+    /// `(fault NAME)`, or `(fault FedBack WHAT)`.
+    fn read(e: &Expression) -> Result<Faulted, String> {
+        let (_, parts) = e.tagged()?;
+        let (name, moved) = match parts {
+            [name] => (name, None),
+            [name, moved] => (
+                name,
+                Some(match moved.tagged()? {
+                    ("fact", [fact]) => Moved::Fact(fact.number()?),
+                    _ => Moved::Hole(HoleName::read(moved)?),
+                }),
+            ),
+            _ => return Err(format!("a fault where `{e}` is")),
+        };
+        Ok(Faulted {
+            name: name.word()?.to_string(),
+            moved,
+        })
+    }
+}
+
 /// What every order ends with.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Ending {
-    Fault(String),
+    Fault(Faulted),
     Ends {
         verdicts: Vec<(u32, Verdict)>,
         /// Each hole Root made.
@@ -833,7 +870,7 @@ pub struct Explained {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Explanation {
     Blocks(Vec<(u32, Explained)>),
-    Fault(String),
+    Fault(Faulted),
 }
 
 /// The counts over the states every order reaches (`README.md`).
@@ -893,7 +930,7 @@ impl Model {
         let mut counts = Counts::default();
         for e in expressions(text)? {
             match e.tagged()? {
-                ("fault", [name]) => fault = Some(name.word()?.to_string()),
+                ("fault", _) => fault = Some(Faulted::read(&e)?),
                 ("block", [b, verdict]) => verdicts.push((
                     b.number()?,
                     match verdict {
@@ -913,13 +950,7 @@ impl Model {
                     holes.iter().map(settled).collect::<Result<_, _>>()?,
                 )),
                 ("explanation", [only]) if only.tagged().is_ok_and(|(tag, _)| tag == "fault") => {
-                    let (_, name) = only.tagged()?;
-                    fault_explained = Some(
-                        name.first()
-                            .ok_or("a fault with no name")?
-                            .word()?
-                            .to_string(),
-                    );
+                    fault_explained = Some(Faulted::read(only)?);
                 }
                 ("explanation", [block, roots @ ..]) => {
                     explained_block(&mut explained, block.number()?).roots =
@@ -939,7 +970,7 @@ impl Model {
         }
         Ok(Model {
             ending: match fault {
-                Some(name) => Ending::Fault(name),
+                Some(faulted) => Ending::Fault(faulted),
                 None => Ending::Ends {
                     verdicts,
                     settled: settled_holes,
@@ -948,7 +979,7 @@ impl Model {
             },
             left,
             explanation: match fault_explained {
-                Some(name) => Explanation::Fault(name),
+                Some(faulted) => Explanation::Fault(faulted),
                 None if explained.is_empty() => {
                     return Err("a model with no explanation".to_string());
                 }

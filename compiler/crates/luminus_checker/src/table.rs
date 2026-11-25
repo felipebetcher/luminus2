@@ -129,7 +129,7 @@ pub enum Told {
 
 /// What the rules told of the block's levels: one fact of the block, read
 /// whole.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, luminus_rules::ContentOrder)]
 pub(crate) struct LevelsTold;
 
 impl Fact for LevelsTold {

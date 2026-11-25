@@ -170,7 +170,7 @@ pub fn post<A: Action>(action: A) -> Handed<()> {
 /// struct Size;
 /// impl Datum for Size { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Size { Size } }
 /// impl Question for Size { type Answer = u32; }
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// #[derive(Clone, Copy, PartialEq, Eq, Hash, ContentOrder)]
 /// struct Seen;
 /// impl Datum for Seen { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Seen { Seen } }
 /// impl Fact for Seen { type Holds = Single<bool>; }
@@ -234,7 +234,7 @@ pub fn at_least<F: Fact>(fact: BlockFact<F>, value: F::Holds) -> Handed<()> {
 ///
 /// ```compile_fail,E0271
 /// # use luminus_rules::*;
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// #[derive(Clone, Copy, PartialEq, Eq, Hash, ContentOrder)]
 /// struct Seen;
 /// impl Datum for Seen { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Seen { Seen } }
 /// impl Fact for Seen { type Holds = bool; type Read = ReadWhole; }

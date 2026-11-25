@@ -51,7 +51,7 @@ use crate::declared::{
 use crate::driving::{Ran, Runs, begun, resumed};
 use crate::requests::{Attempt, Tells, attempt, owned};
 use crate::runs::{Begins, Frame, HoldsNoRegion, Paused};
-use crate::verbs::{Acting, DescriptionOrder, Posed, Reply, Request, Verb, posed_of};
+use crate::verbs::{Acting, DescriptionOrder, Owned, Posed, Reply, Request, Verb, posed_of};
 
 /// What a rule did when resumed.
 pub type Step = CoroutineState<Verb, Answer>;
@@ -660,6 +660,10 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     fn least(&self, fact: TypeId) -> Option<ValueId>;
     /// The kind of what the fact `fact` holds.
     fn fact_holds(&self, fact: TypeId) -> TypeId;
+    /// Two facts of one block, by the order by structure: of two kinds, by
+    /// where the language lists them (`fact`, `whole_fact`), never by a
+    /// name; of one kind, by their forms (`Fact: ContentOrder`).
+    fn compare_facts(&self, one: Owned, other: Owned, contents: &Contents<'_>) -> Ordering;
     /// A value of the fact `fact` with each value of the solution it
     /// holds given to `each` and replaced by what it gives
     /// (`Lattice::with_values`, `Total::with_values`).
@@ -1096,7 +1100,7 @@ fn a_block<Q: Question>() {
 /// # impl Feature for Mine {}
 /// # struct Theirs;
 /// # impl Feature for Theirs {}
-/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash, ContentOrder)]
 /// # struct Seen;
 /// # impl Datum for Seen { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Seen { Seen } }
 /// # impl Fact for Seen {
@@ -1397,6 +1401,9 @@ macro_rules! lists_nothing {
             unlisted_fact()
         }
         fn fact_holds(&self, _: TypeId) -> TypeId {
+            unlisted_fact()
+        }
+        fn compare_facts(&self, _: Owned, _: Owned, _: &Contents<'_>) -> Ordering {
             unlisted_fact()
         }
         fn fact_values(
@@ -1791,6 +1798,8 @@ trait FactEntry<W> {
         world: &W,
         each: &mut dyn FnMut(Erased) -> Erased,
     ) -> ValueId;
+    /// Two forms of its kind, by the order by structure.
+    fn compare(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering;
 }
 
 /// The language's solution and its equation as the engine asks of them,
@@ -2013,6 +2022,9 @@ impl<W, F: Fact, R: Joining<W, F>> FactEntry<W> for FactOf<F, R> {
     ) -> ValueId {
         word_of(R::with_values(datum_of(value), world, each))
     }
+    fn compare(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering {
+        datum_of::<F>(one).content_cmp(&datum_of::<F>(other), contents)
+    }
 }
 
 /// The solution `S`, with its equation `F`, which gives the call `C`.
@@ -2188,6 +2200,9 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> FactEntry<Whole>
         each: &mut dyn FnMut(Erased) -> Erased,
     ) -> ValueId {
         self.entry.with_values(value, world.as_ref(), each)
+    }
+    fn compare(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering {
+        self.entry.compare(one, other, contents)
     }
 }
 
@@ -2520,6 +2535,15 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
     fn fact_holds(&self, fact: TypeId) -> TypeId {
         self.fact_entry(fact).holds()
     }
+    fn compare_facts(&self, one: Owned, other: Owned, contents: &Contents<'_>) -> Ordering {
+        if one.kind == other.kind {
+            self.fact_entry(one.kind)
+                .compare(one.form, other.form, contents)
+        } else {
+            let listed = |kind: TypeId| *self.of_fact.get(&kind).unwrap_or_else(|| unlisted_fact());
+            listed(one.kind).cmp(&listed(other.kind))
+        }
+    }
     fn fact_values(
         &self,
         fact: TypeId,
@@ -2681,7 +2705,7 @@ mod tests {
         Ok(())
     }
 
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, crate::Datum)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, crate::Datum, crate::ContentOrder)]
     struct Seen(u32);
     impl Fact for Seen {
         type Holds = Single<u32>;
@@ -2698,7 +2722,7 @@ mod tests {
             Bits(self.0 | other.0)
         }
     }
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, crate::Datum)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, crate::Datum, crate::ContentOrder)]
     struct Gathered(u32);
     impl Fact for Gathered {
         type Holds = Bits;
@@ -2925,6 +2949,30 @@ mod tests {
         );
         assert!(!language.is_final(gathered, low, &kept));
         assert_eq!(language.least(gathered), Some(word_of(Bits(0))));
+        let fact = |kind: TypeId, form: ValueId| Owned {
+            kind,
+            block: posed_of(Size(0)),
+            form,
+        };
+        let contents = Contents::of(&NoStores);
+        assert_eq!(
+            language.compare_facts(
+                fact(seen, word_of(Seen(2))),
+                fact(seen, word_of(Seen(1))),
+                &contents
+            ),
+            Ordering::Greater,
+            "two facts of one kind by their forms"
+        );
+        assert_eq!(
+            language.compare_facts(
+                fact(gathered, word_of(Gathered(0))),
+                fact(seen, word_of(Seen(9))),
+                &contents
+            ),
+            Ordering::Greater,
+            "two kinds of fact as the language lists them"
+        );
         let mut twice = |held: Erased| Erased::of(held.read::<u32>().expect("a number") * 2);
         assert_eq!(
             language.fact_values(seen, word_of(Single(3_u32)), &kept, &mut twice),

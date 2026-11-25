@@ -1,6 +1,6 @@
 ; what Engine.v says of alike/fed_back_beside_equation.program, written by holes.sh (MODEL=1)
-(fault FedBack)
-(explanation (fault FedBack))
+(fault FedBack (fact 8))
+(explanation (fault FedBack (fact 8)))
 (states 162)
 (meetings 4)
 (equations 1)

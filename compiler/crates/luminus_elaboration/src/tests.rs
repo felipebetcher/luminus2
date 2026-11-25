@@ -128,7 +128,7 @@ impl<'b> luminus_rules::Placed<Elaborating<'b>> for Played {
 }
 
 /// That the scenario played ended: a block's fact, told once.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, luminus_rules::ContentOrder)]
 struct Ended;
 
 /// Told once.

@@ -94,8 +94,10 @@ pub trait Choice<W: ?Sized>: Action + Placed<W> + ContentOrder {
 /// A fact a block owns, by its form. How it is read is in its type
 /// (`Read`): as it is told (`ReadAsTold`, its value a `Lattice`), or whole
 /// (`ReadWhole`, its value a `Total`), which reads that nothing more is
-/// told, so only what acts reads it (`whole_value`).
-pub trait Fact: Datum {
+/// told, so only what acts reads it (`whole_value`). Two facts of one
+/// kind compare by structure, as two choices do: of two frozen that moved,
+/// the fault names the least.
+pub trait Fact: Datum + ContentOrder {
     type Holds: Datum;
     type Owner: Feature = Unowned;
     type Read: FactLaw = ReadAsTold;

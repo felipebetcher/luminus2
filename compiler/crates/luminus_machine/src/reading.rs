@@ -281,6 +281,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Reading<'w, W, R> {
         compare(&Contents::with_holes(self.world.stores(), &order))
     }
 
+    /// Two facts, by the order by structure, of one block or two.
+    pub(crate) fn compare_facts(&self, one: Owned, other: Owned) -> Ordering {
+        if one == other {
+            return Ordering::Equal;
+        }
+        self.ordered(|contents| self.rules.compare_facts(one, other, contents))
+    }
+
     /// Two choices, by the order by structure.
     pub(crate) fn compare_choices(&self, one: Posed, other: Posed) -> Ordering {
         if one == other {

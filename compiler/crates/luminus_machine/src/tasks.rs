@@ -327,7 +327,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     }
 
     /// Where a tell of a block's fact is taken: in the block's try, or,
-    /// for a fact read whole, in a try inside the frame (`takes_tell`).
+    /// for a fact read whole, where a try of the block stands around the
+    /// frame (`takes_tell`).
     pub(crate) fn takes_tell(&self, at: At, fact: Owned) -> bool {
         if self.owner(fact) != Some(at.block) {
             return false;
@@ -339,9 +340,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         }
         self.reading.rules.least(fact.kind()).is_some()
             && store
-                .subtree(frame.group)
-                .into_iter()
-                .any(|g| store.group(g).kind == Kind::Try && !store.failed_at(g))
+                .group(frame.group)
+                .chain
+                .iter()
+                .any(|&g| store.group(g).kind == Kind::Try && !store.failed_at(g))
     }
 
     /// What a fact told in `at` comes to (`fact_told`); none where the

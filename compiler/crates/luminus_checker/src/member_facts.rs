@@ -34,14 +34,14 @@ use crate::values::Source;
 use crate::world::{Clock, Wrong};
 
 /// A fact of the block in work about one of its members.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, luminus_rules::ContentOrder)]
 pub struct MemberFact {
     pub member: Member,
     pub part: DeclarationPart,
 }
 
 /// The part of a member's declaration a fact of it holds.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, luminus_rules::ContentOrder)]
 pub enum DeclarationPart {
     /// Its declared type.
     Signature,

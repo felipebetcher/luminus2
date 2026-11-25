@@ -789,6 +789,12 @@ and hole_sexp = function
   | Described (b, Decides w) -> Printf.sprintf "(decided %d %s)" b (datum_sexp w)
   | Part (x, h, i) -> Printf.sprintf "(part %s %d %d)" (hole_sexp x) h i
 
+(* A fault, and for a value frozen that moved, what moved: the fact, by
+   its number, or the hole. *)
+let fault_sexp = function
+  | FedBack (OnFact f, _) -> Printf.sprintf "(fault FedBack (fact %d))" f
+  | FedBack (OnHole x, _) -> Printf.sprintf "(fault FedBack %s)" (hole_sexp x)
+  | f -> "(fault " ^ fault_text f ^ ")"
 let verdict_sexp s b = match List.assoc_opt b s.verdicts with
   | Some (Ok v) -> "(answer " ^ value_sexp v ^ ")" | Some TakenBack -> "refused"
   | Some (Refused d) -> "(refused-by " ^ value_sexp d ^ ")" | None -> "undecided"
@@ -799,7 +805,7 @@ let settled_sexp s g = function
 (* The ending, as `ending` reads it, one line a part. *)
 let ending_sexp s =
   match s.faulted with
-  | Some f -> [ "(fault " ^ fault_text f ^ ")" ]
+  | Some f -> [ fault_sexp f ]
   | None ->
       let root = find_group s [] in
       (List.map (fun (b, _) -> Printf.sprintf "(block %d %s)" b (verdict_sexp s b)) (List.sort compare s.verdicts)
@@ -1477,7 +1483,7 @@ and explanation_sexp () =
   match go (start language Explaining !blocks []) 0 with
   | None -> [ "(explanation cut-short)" ]
   | Some e -> (match e.faulted with
-      | Some f -> [ "(explanation (fault " ^ fault_text f ^ "))" ]
+      | Some f -> [ "(explanation " ^ fault_sexp f ^ ")" ]
       | None ->
           (* a place before none, and places in the order of the text *)
           let least (Conflict (_, from)) =

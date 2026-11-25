@@ -22,7 +22,7 @@ mod moved;
 mod read;
 
 use language::{Block, Error, Kind, Tried, Value, World};
-use luminus_machine::{Ending as Ended, Fault, Machine};
+use luminus_machine::{Ending as Ended, Fault, Frozen, Machine};
 use luminus_rules::Refusal;
 use read::{Case, Ending, Explanation, Mark, Met, Root, Verdict};
 
@@ -237,16 +237,29 @@ fn ends_as_modelled<'w, R: luminus_rules::Rules<'w, World>>(
 ) -> Result<(), String> {
     match (&case.model.ending, ended) {
         (_, Ended::Stopped) => Err("stopped at the limit of steps".to_string()),
-        (Ending::Fault(name), Ended::Faulted) => {
-            let found = machine.fault().map(fault_name);
-            if found == Some(name.as_str()) {
-                Ok(())
-            } else {
-                Err(format!("the fault {found:?}, not {name}"))
+        (Ending::Fault(faulted), Ended::Faulted) => {
+            let fault = machine.fault();
+            let found = fault.map(fault_name);
+            if found != Some(faulted.name.as_str()) {
+                return Err(format!("the fault {found:?}, not {}", faulted.name));
+            }
+            match (&faulted.moved, fault) {
+                (Some(read::Moved::Fact(expected)), Some(Fault::FedBack(Frozen::Fact(owned)))) => {
+                    let named = language::fact_number(owned);
+                    if named == Some(*expected) {
+                        Ok(())
+                    } else {
+                        Err(format!("FedBack names the fact {named:?}, not {expected}"))
+                    }
+                }
+                (Some(read::Moved::Fact(expected)), other) => {
+                    Err(format!("the fault {other:?}, where fact {expected} moved"))
+                }
+                _ => Ok(()),
             }
         }
-        (Ending::Fault(name), Ended::Done) => {
-            Err(format!("no fault, where the model faults {name}"))
+        (Ending::Fault(faulted), Ended::Done) => {
+            Err(format!("no fault, where the model faults {}", faulted.name))
         }
         (Ending::Ends { .. }, Ended::Faulted) => {
             Err(format!("the fault {:?}", machine.fault().map(fault_name)))
