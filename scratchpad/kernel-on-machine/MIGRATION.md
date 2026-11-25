@@ -772,6 +772,8 @@ T3. `Question::order`, `Order`, `Half`, `attempt_in`: T5. `Site`'s own
 
 ### To bring back
 - A hand order of `ContentOrder` other than `luminus_terms/src/form.rs`'s.
+- **A term compares in the store of its source.** Every choice reaches the checker's values: `Defaulted` and `FromTable` hold a `CalleeBinders`, whose `Value` is a node of the checker's store, and `Taught` a `Unify`, whose pair is read under a context. A value's closure (C `values.rs`, `Closure { source, term, .. }`) holds a `Term` of the store its `source` names: the store that grows, the block in work or an imported block (`Source::Imported(Handle<Held>)`). A `Term`'s hand order walks one store, and `contents!` names a store by the kind of its handle, so the walk cannot find a frozen block's nodes from the `Term` alone. Either `Closure` writes its order by hand (a second hand order, beside `form.rs`'s), or a `Term` of a frozen block becomes a datum that names its block. Until this is settled, `Term`'s and `Site`'s hand orders in `form.rs` and the derive over the checker's values are not written.
+- **A kind site in what is told of levels** (C `table.rs`, `Told::KindIs`, `Told::KindsOne`). `told_order` compared two sites by the place and scope `kind_sites` gives them. By structure a `Hole` compares by `Contents::holes`, which only the engine hands, and `ToldSet::items` is read by the block's try with `Contents::of(self.stores())`, which has none: two sites would panic there. This is the kind site of T1's `symbol()`, and is settled with it.
 
 ## T3. The unifier on `head`
 

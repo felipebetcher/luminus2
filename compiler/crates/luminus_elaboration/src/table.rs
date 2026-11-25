@@ -40,7 +40,9 @@ use luminus_checker::{
     value_at,
 };
 use luminus_elaborator::{InstanceAt, Key, Role};
-use luminus_rules::{Acting, Action, Array, Datum, Refusal, Stage, ask, require, waits};
+use luminus_rules::{
+    Acting, Action, Array, Choice, ContentOrder, Datum, Refusal, Stage, ask, require, waits,
+};
 use luminus_structures::Handle;
 use luminus_terms::{Form, Target, Term};
 
@@ -170,7 +172,7 @@ pub(crate) fn mention_written(at: At<'_>, global: Global, world: &Elaborating<'_
 /// stage. It carries the call's node and the names in scope there, the
 /// callee's type, and the arguments of the call up to the hole of the
 /// binder, its last, interned in the world.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub struct FromTable(pub(crate) Handle<TableItem>);
 
 /// What a `FromTable` carries.
@@ -181,9 +183,10 @@ pub(crate) type Called = (Scope, CalleeBinders);
 
 impl Action for FromTable {
     type Owner = crate::forms::Forms;
-    fn stage(self) -> Stage {
-        TABLE
-    }
+}
+
+impl<'b> Choice<Elaborating<'b>> for FromTable {
+    const STAGE: Stage = TABLE;
 }
 
 impl Elaborating<'_> {

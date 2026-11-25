@@ -45,7 +45,7 @@ struct Testing;
 impl Feature for Testing {}
 
 /// What each test of unification does, as the try of a block.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 enum Scenario {
     /// `?f(x) = x`: `?f` told `function (x: Type) => x`.
     Pattern,
@@ -97,28 +97,18 @@ struct Played(Scenario);
 
 impl Action for Played {}
 
-/// Two scenarios played by the scenario.
-impl<'b> luminus_rules::OrderOfRuns<Elaborating<'b>> for Played {
+impl<'b> luminus_rules::Placed<Elaborating<'b>> for Played {
     fn place(
         self,
-        _: &[luminus_rules::ViewBinding],
         _: &Elaborating<'b>,
-        _: &dyn Fn(Hole) -> ValueId,
-    ) -> Option<u64> {
+        _: luminus_rules::Descriptions<'_>,
+    ) -> Option<luminus_rules::Place> {
         None
-    }
-    fn order(
-        (first, _): (Self, &[luminus_rules::ViewBinding]),
-        (second, _): (Self, &[luminus_rules::ViewBinding]),
-        _: &Elaborating<'b>,
-        _: &dyn Fn(Hole) -> ValueId,
-    ) -> std::cmp::Ordering {
-        first.0.cmp(&second.0)
     }
 }
 
 /// That the scenario played ended: a block's fact, told once.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 struct Ended;
 
 /// Told once.

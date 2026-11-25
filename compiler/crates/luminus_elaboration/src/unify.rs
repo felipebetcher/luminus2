@@ -74,12 +74,11 @@ use luminus_checker::{
     Comparison, Lead, SolutionNode, Solved, Unify, Wrong, same_solutions, unify_rigid,
 };
 use luminus_rules::{
-    Absence, Acting, Action, Array, Datum, Equation, Hole, ReadsAbsence, Refusal, Shape,
-    any_filled, as_they_are, attempt, indices, lead, post, region, tell, waits,
+    Absence, Acting, Action, Array, Choice, ContentOrder, Datum, Equation, Hole, ReadsAbsence,
+    Refusal, Shape, Stage, any_filled, as_they_are, indices, lead, post, region, tell, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Binder, Form, Term};
-use std::cmp::Ordering;
 
 use crate::Elaborating;
 use crate::holes::{HoleDescription, Stands, TypeOfHole, entry as entry_of, made_under};
@@ -113,19 +112,6 @@ impl<'b> Equation<Elaborating<'b>> for Equate {
     fn shape(value: ValueId, world: &Elaborating<'b>, parts: &mut Vec<ValueId>) -> Shape {
         world.world.solution_shape(Solved::of(value), parts)
     }
-    /// The order of solutions by what they hold (`order.rs`).
-    fn order(
-        first: ValueId,
-        second: ValueId,
-        world: &Elaborating<'b>,
-        described: &dyn Fn(Hole) -> ValueId,
-    ) -> Ordering {
-        crate::order::solutions(
-            Solved::of(first),
-            Solved::of(second),
-            crate::order::Ordered { world, described },
-        )
-    }
 }
 
 #[waits]
@@ -151,13 +137,13 @@ pub(crate) fn unify<'w, 'b>(
 /// hole's scope lacks, decides the hole where nothing else did: an action
 /// of the last stage, which solves it so in a trial, given up where the
 /// hole was decided otherwise (`Unification::Taught`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub struct Taught(pub(crate) Unify);
 
-impl Action for Taught {
-    fn stage(self) -> luminus_rules::Stage {
-        crate::forms::entries::DEFAULT
-    }
+impl Action for Taught {}
+
+impl<'b> Choice<Elaborating<'b>> for Taught {
+    const STAGE: Stage = crate::forms::entries::DEFAULT;
 }
 
 /// The rule for `Unify`, in a trial: it reads holes as they are as
@@ -167,11 +153,10 @@ impl ReadsAbsence for Taught {}
 #[waits]
 pub(crate) fn taught<'w, 'b>(
     action: Taught,
-    absence: Absence,
+    acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
-    let _ = attempt(absence.acting(), unified((action.0, true), absence, world)).await;
-    Ok(())
+    unified((action.0, true), acting, world).await
 }
 
 /// The rule for `Unify`, `taught` where a pair read under a refinement the

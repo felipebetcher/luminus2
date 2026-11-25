@@ -276,7 +276,7 @@ fn kinds_found<'w, 'b>(
 
 /// The kind found at a site of the block (`KindAt`), by the place of the
 /// function type it is the kind of, told once.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct KindFound {
     pub statement: u32,
     pub node: u32,
@@ -356,7 +356,7 @@ fn ends_stand<'w, 'b>(ends: BlockEnds, _: &'w Elaborating<'b>) -> Result<(), Ref
 }
 
 /// What the ends of a round said: none where they stand, or the refusal.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Ended(pub u32);
 
 /// Told once.
@@ -366,7 +366,7 @@ impl Fact for Ended {
 
 /// Whether a member stands, or its refusal: told by its task once its
 /// body's attempt has ended, and read by the try.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Verdict(pub Member);
 
 /// Told once.

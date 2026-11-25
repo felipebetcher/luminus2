@@ -32,7 +32,8 @@ use luminus_checker::{
     value_at,
 };
 use luminus_rules::{
-    Acting, Action, Array, Datum, Hole, Refusal, Stage, ask, attempt, indices, region, tell, waits,
+    Acting, Action, Array, Choice, ContentOrder, Datum, Hole, Refusal, Stage, ask, attempt,
+    indices, region, tell, waits,
 };
 use luminus_terms::{Declaration, Term};
 
@@ -47,19 +48,18 @@ pub(crate) const HYPOTHESIS: Stage = Stage(6);
 /// That a hole the source leaves out takes a hypothesis in scope where its
 /// type is a proposition: an action of the sixth stage, posted by the
 /// question that asks for it at a type.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub struct FromHypothesis(pub(crate) Hole);
 
 impl Action for FromHypothesis {
     type Owner = crate::forms::Forms;
-    fn stage(self) -> Stage {
-        HYPOTHESIS
-    }
+}
+
+impl<'b> Choice<Elaborating<'b>> for FromHypothesis {
+    const STAGE: Stage = HYPOTHESIS;
     /// A candidate is given up where a later proposition of the
     /// definition is then left with no answer.
-    fn holds_to_end(self) -> bool {
-        true
-    }
+    const HOLDS_TO_END: bool = true;
 }
 
 /// The hole of `action` told the innermost hypothesis in scope that fits

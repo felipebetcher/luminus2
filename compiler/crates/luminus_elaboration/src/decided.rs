@@ -48,8 +48,8 @@ use luminus_checker::certificate::refutes;
 use luminus_checker::{GoalRead, Reader, SolutionNode, Wrong, goal_read, reads_a_goal, value_at};
 use luminus_decide::{Answer, decide};
 use luminus_rules::{
-    Acting, Action, Array, Datum, Hole, Refusal, Stage, ask, attempt, indices, region,
-    settled_value, tell, waits,
+    Acting, Action, Array, Choice, ContentOrder, Datum, Hole, Refusal, Stage, ask, attempt,
+    indices, region, settled_value, tell, waits,
 };
 use luminus_terms::{Binder, Default, Form, Kind, Term};
 
@@ -76,14 +76,15 @@ const UNPROVED: &str = "a goal not decided where the other decisions are not wri
 /// That a hole the source leaves out is decided where its type is a goal:
 /// an action of the third stage, posted by the question that asks for it
 /// at a type.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub struct Decide(pub(crate) Hole);
 
 impl Action for Decide {
     type Owner = crate::forms::Forms;
-    fn stage(self) -> Stage {
-        DECIDED
-    }
+}
+
+impl<'b> Choice<Elaborating<'b>> for Decide {
+    const STAGE: Stage = DECIDED;
 }
 
 /// The hole of `action` decided, where its type is a goal of decided

@@ -160,10 +160,10 @@ pub(crate) fn listed<'w, 'b: 'w>(
         .feature::<Forms, _>(|forms| {
             forms
                 .perform(unwritten)
-                .perform(entries::defaulted)
-                .perform(crate::table::from_table)
-                .perform(crate::decided::decided)
-                .perform(crate::hypothesis::from_hypothesis)
+                .choose(entries::default_required)
+                .choose(crate::table::from_table)
+                .choose(crate::decided::decided)
+                .choose(crate::hypothesis::from_hypothesis)
         })
         .feature::<types::Types, _>(types::listed)
         .feature::<functions::Functions, _>(functions::listed)

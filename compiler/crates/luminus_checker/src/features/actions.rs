@@ -1033,7 +1033,7 @@ impl ActionTold {
 /// work, read whole by its try once every member's attempts have ended, a
 /// set whose join is the union, so what an attempt that failed told goes
 /// with it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub(crate) struct ActionsTold;
 
 /// A set of what was told of actions, one handle for equal items
@@ -1061,7 +1061,7 @@ impl<'b> Total<World<'b>> for ActionsToldSet {
 
 /// Which members of the block in work are actions, and at what rank: one
 /// fact of the elaborator's block, told once by its try.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub(crate) struct ActionsStated;
 
 /// What `ActionsStated` holds: each member's statement, in the order of

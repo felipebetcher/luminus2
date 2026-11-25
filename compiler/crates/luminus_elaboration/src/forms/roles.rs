@@ -37,8 +37,8 @@
 use luminus_checker::{NumberType, Played, Scope, Wrong, fits_word, played_at, value_at};
 use luminus_elaborator::Role;
 use luminus_rules::{
-    Acting, Action, Array, Datum, Feature, Refusal, Rules, Within, attempt, indices, post, require,
-    waits,
+    Acting, Action, Array, Choice, ContentOrder, Datum, Feature, Refusal, Rules, Stage, Within,
+    indices, post, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_syntax::Expression;
@@ -63,7 +63,7 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
         .perform_for::<FloatForm, _, _, _>(float)
         .perform_for::<ListForm, _, _, _>(list)
         .perform_for::<RepeatedForm, _, _, _>(repeated)
-        .perform(defaulted_term)
+        .choose(term_required)
 }
 
 /// A number, at the role of the head of the type expected of it.
@@ -548,14 +548,15 @@ pub(crate) fn constructor_written(
 /// That `term`, at a scope, is `default` where nothing else decides it: an
 /// action of the last stage, which requires it in a trial. Interned in the
 /// world.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub struct DefaultTerm(pub(crate) Handle<(Scope, Term, Term)>);
 
 impl Action for DefaultTerm {
     type Owner = Roles;
-    fn stage(self) -> luminus_rules::Stage {
-        DEFAULT
-    }
+}
+
+impl<'b> Choice<Elaborating<'b>> for DefaultTerm {
+    const STAGE: Stage = DEFAULT;
 }
 
 impl Elaborating<'_> {
@@ -566,21 +567,14 @@ impl Elaborating<'_> {
     }
 }
 
-/// The default, required in a trial: given up where the term was decided
-/// otherwise.
+/// That the term of `action` is its default: in the trial the engine
+/// opens, given up where the term was decided otherwise.
 #[waits]
-pub(crate) fn defaulted_term<'w, 'b>(
+pub(crate) fn term_required<'w, 'b>(
     action: DefaultTerm,
-    acting: Acting,
+    _: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
-    let _ = attempt(acting, term_required(action, world)).await;
-    Ok(())
-}
-
-/// That the term of `action` is its default.
-#[waits]
-fn term_required<'w, 'b>(action: DefaultTerm, world: &'w Elaborating<'b>) -> Result<(), Refusal> {
     let checker = &world.world;
     let (scope, term, default) = *world.term_defaults.get(action.0);
     let asked = checker.asked_at(scope, term);

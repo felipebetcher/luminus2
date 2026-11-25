@@ -40,7 +40,6 @@ mod holes;
 mod hypothesis;
 mod marks;
 mod measure;
-mod order;
 mod paths;
 mod rename;
 mod runs;
@@ -263,7 +262,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
         .fact::<block::KindFound>()
         .equation::<Equate>()
         .perform(unify::equate)
-        .perform_reading_absence(unify::taught)
+        .choose(unify::taught)
         .perform(holes::give)
         .perform(block::elaborate_member)
         .perform(block::end_block)
