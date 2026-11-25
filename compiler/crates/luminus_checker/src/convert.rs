@@ -515,17 +515,10 @@ impl<'w, 'b> Comparing<'w, 'b> {
             let right = self.reader.kind(right).await?;
             return Ok((left == right).then_some(needs));
         }
-        Ok(match (left, right) {
-            (FunctionKind::Is(left), FunctionKind::Is(right)) => (left == right).then_some(needs),
-            (FunctionKind::Site(site), FunctionKind::Is(kind))
-            | (FunctionKind::Is(kind), FunctionKind::Site(site)) => {
-                Some(needs.with(Need::KindIs(site, kind), kept))
-            }
-            (FunctionKind::Site(one), FunctionKind::Site(other)) => Some(match one == other {
-                true => needs,
-                false => needs.with(Need::KindsOne(one, other), kept),
-            }),
-        })
+        Ok(kinds_one(left, right).map(|need| match need {
+            Some(need) => needs.with(need, kept),
+            None => needs,
+        }))
     }
 
     /// Whether a value is known to be a proof; a value whose type is not
@@ -1859,4 +1852,21 @@ fn at_hole(reader: Reader<'_, '_>, value: Value) -> bool {
             ..
         }
     )
+}
+
+/// Whether two kinds of function are one where the facts of the block
+/// are told, and what that needs: two kinds, the same; a kind at a site
+/// of the block, that the block finds it the other, or the two sites one.
+/// None where they are two kinds.
+pub(crate) fn kinds_one(left: FunctionKind, right: FunctionKind) -> Option<Option<Need>> {
+    match (left, right) {
+        (FunctionKind::Is(left), FunctionKind::Is(right)) => (left == right).then_some(None),
+        (FunctionKind::Site(site), FunctionKind::Is(kind))
+        | (FunctionKind::Is(kind), FunctionKind::Site(site)) => {
+            Some(Some(Need::KindIs(site, kind)))
+        }
+        (FunctionKind::Site(one), FunctionKind::Site(other)) => {
+            Some((one != other).then_some(Need::KindsOne(one, other)))
+        }
+    }
 }

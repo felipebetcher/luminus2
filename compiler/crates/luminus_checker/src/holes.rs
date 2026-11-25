@@ -28,7 +28,9 @@
 //!   (`Reader::kind`, `KindAt`) once each hole of the site's function type
 //!   is told, so an attempt that never tells one is stuck on it; a
 //!   comparison needs it of the block's end (`convert.rs`,
-//!   `Need::KindIs`).
+//!   `Need::KindIs`). As a part of a function type's head it is a value
+//!   of no head (`SolutionNode::KindAt`), which the language's equation
+//!   compares by the same need.
 //! - **Its head is read** through `head`, which waits in place until the
 //!   hole's class holds a head, and gives the hole's imitation: the head
 //!   over a hole for each part, the same in every order (`Wanted::Hole`,
@@ -75,7 +77,7 @@
 
 use luminus_rules::{ContentOrder, Datum, Hole, Shape, waits};
 use luminus_structures::{Handle, Identified, Set};
-use luminus_terms::{Declaration, Form, Kind, Known, Renaming, Target, Term};
+use luminus_terms::{Binder, Declaration, Form, Kind, Kinded, Known, Renaming, Target, Term};
 
 use crate::World;
 use crate::evaluate::Reader;
@@ -110,6 +112,11 @@ pub enum SolutionNode {
     Proof(Term, Scope),
     /// A kind, told to a hole a function type's kind waits on.
     Kind(Kind),
+    /// The kind at a site of the block, which the block whole decides
+    /// (`KindAt`): a part of a function type that names one. No rule
+    /// reads it by a head: the language's equation compares it, and what
+    /// that needs the block's end checks (`convert.rs`, `Need::KindIs`).
+    KindAt(luminus_rules::Name),
 }
 
 /// Where a part of a value stands under binders of the value's node: the
@@ -167,7 +174,10 @@ impl World<'_> {
     /// What two values of `head` share (`Solution::key`): the head with
     /// its level site left out, of a sort, of a mention of a member, and
     /// of the member a chain is down to. Two values that differ there
-    /// alone are one where their levels are, which conversion tells.
+    /// alone are one where their levels are, which conversion tells. The
+    /// names and the marks of a function type's and a tuple type's
+    /// binders stay in the key: a rule reads them off the head
+    /// (`binders_apart`).
     pub fn head_key(&self, head: SolvedHead) -> SolvedHead {
         let keyed = match *self.heads.get(head.1) {
             HeadOfSolution::Node { node, depth } => HeadOfSolution::Node {
@@ -187,6 +197,37 @@ impl World<'_> {
             _ => return head,
         };
         self.solved_head(keyed)
+    }
+
+    /// Whether `one` and `other` are function types or tuple types alike
+    /// but for what their binders hold beside their types: names, marks,
+    /// `constant` and defaults. The language compares two types up to the
+    /// names, a default being no part of a type, and two marks as one
+    /// where they hold the value alike at the binder's type
+    /// (`language/syntax.md`, Tuple types; `tests/equality/marks.lus`).
+    /// But a rule reads them off a type's head: the entries of a tuple and
+    /// the arguments of a call are taken under the names, and a binder is
+    /// held as its mark says. The core takes two such types as two, since
+    /// what a head read gives is of the key alone; to take them as one,
+    /// what the binders hold would stand beside the type.
+    pub(crate) fn binders_apart(&self, one: SolvedHead, other: SolvedHead) -> bool {
+        let (HeadOfSolution::Node { node: one, .. }, HeadOfSolution::Node { node: other, .. }) =
+            (*self.heads.get(one.1), *self.heads.get(other.1))
+        else {
+            return false;
+        };
+        let bare = |node: Term| {
+            let node = self.without_site(node).unwrap_or(node);
+            self.bare_binders(node)
+        };
+        match (bare(one), bare(other)) {
+            (Some(one_unnamed), Some(other_unnamed)) => {
+                one_unnamed == other_unnamed
+                    && self.without_site(one).unwrap_or(one)
+                        != self.without_site(other).unwrap_or(other)
+            }
+            _ => false,
+        }
     }
 
     /// The term `head` is written as, each part the lowest sort: a node
@@ -234,6 +275,70 @@ impl World<'_> {
             Form::Sort(class, Some(_)) => Some(written.sort_at(class, None)),
             Form::Mention(target, Some(_)) => Some(written.mention_at(target, None)),
             _ => None,
+        }
+    }
+
+    /// `node`, a function type or a tuple type, its binders holding their
+    /// types alone: no name, no mark, not `constant`, no default; none
+    /// for any other node.
+    fn bare_binders(&self, node: Term) -> Option<Term> {
+        let written = self.growing();
+        let unnamed = |binders: luminus_terms::Binders<'_>| -> Vec<Binder> {
+            (0..binders.len())
+                .map(|index| Binder {
+                    name: None,
+                    mark: None,
+                    constant: false,
+                    default: luminus_terms::Default::Written,
+                    ..binders.get(index)
+                })
+                .collect()
+        };
+        match written.form(node) {
+            Form::FunctionType {
+                kind,
+                binders,
+                result,
+            } => Some(written.function_type(kind, &unnamed(binders), result)),
+            Form::TupleType { binders } => Some(written.tuple_type(&unnamed(binders))),
+            _ => None,
+        }
+    }
+
+    /// The kind of `node`, a function type, which is a part of its head:
+    /// a kind, a hole that stands for one, or a site of the block. In a
+    /// head the kind is the last part, and the node holds `Kind::Runs` in
+    /// its place.
+    fn kind_part(&self, node: Term) -> Option<Kinded<Hole>> {
+        match self.growing().form(node) {
+            Form::FunctionType { kind, .. } => Some(kind),
+            _ => None,
+        }
+    }
+
+    /// The value of a function type's kind as a part (`kind_part`).
+    fn kind_value(&self, kind: Kinded<Hole>) -> Solved {
+        self.solved(match kind {
+            Kinded::Is(kind) => SolutionNode::Kind(kind),
+            Kinded::Waits(hole) => match hole.named() {
+                Some(site) => SolutionNode::KindAt(site),
+                None => SolutionNode::Hole(hole),
+            },
+        })
+    }
+
+    /// `node`, a function type, of the kind `kind`.
+    fn with_kind(&self, node: Term, kind: Kinded<Hole>) -> Term {
+        let written = self.growing();
+        match written.form(node) {
+            Form::FunctionType {
+                binders, result, ..
+            } => {
+                let binders: Vec<Binder> =
+                    (0..binders.len()).map(|index| binders.get(index)).collect();
+                written.function_type(kind, &binders, result)
+            }
+            _ => node,
         }
     }
 
@@ -484,7 +589,10 @@ impl World<'_> {
     ///   a list are each a head
     ///   over the parts `Form::parts_as` lists, pushed in order, a part
     ///   that mentions a hole with each variable in place written as the
-    ///   hole, and a part under binders of the node a `Bound` value;
+    ///   hole, and a part under binders of the node a `Bound` value; a
+    ///   function type's kind is its last part (`kind_part`), a kind, the
+    ///   hole that stands for one, or a site of the block, which is
+    ///   `Shape::Other`;
     /// - every other term is `Shape::Other`, compared by the language's
     ///   equation alone: an `Equal`, which conversion compares by its row
     ///   (`equality.rs`); a function, which it compares by eta; a proof
@@ -500,7 +608,7 @@ impl World<'_> {
             SolutionNode::Kind(kind) => {
                 return Shape::Head(self.solved_head(HeadOfSolution::Kind(kind)));
             }
-            SolutionNode::Proof(..) => return Shape::Other,
+            SolutionNode::Proof(..) | SolutionNode::KindAt(_) => return Shape::Other,
             SolutionNode::Scoped(term, scope) => (term, Standing::Scope(scope)),
             SolutionNode::Rebuilt(term, depth) => (term, Standing::Depth(depth)),
             SolutionNode::Bound(term, binding) => (term, Standing::Binding(binding)),
@@ -542,9 +650,13 @@ impl World<'_> {
                     },
                 );
                 let lowest = written.sort_at(None, None);
-                let node = written
+                let mut node = written
                     .with_parts(term, &vec![lowest; index as usize])
                     .expect("a head is a form `with_parts` writes");
+                if let Some(kind) = self.kind_part(term) {
+                    parts.push(self.kind_value(kind));
+                    node = self.with_kind(node, Kinded::Is(Kind::Runs));
+                }
                 HeadOfSolution::Node { node, depth }
             }
         };
@@ -741,6 +853,21 @@ impl World<'_> {
                 self.solved(SolutionNode::Rebuilt(self.chain_with(chain, &terms), depth))
             }
             HeadOfSolution::Node { node, depth } => {
+                let (parts, kind) = match self.kind_part(node) {
+                    Some(_) => {
+                        let (kind, parts) = parts
+                            .split_last()
+                            .expect("a function type's kind is a part");
+                        let kind = match self.solution(*kind) {
+                            SolutionNode::Kind(kind) => Kinded::Is(kind),
+                            SolutionNode::KindAt(site) => Kinded::Waits(site.hole()),
+                            SolutionNode::Hole(hole) => Kinded::Waits(hole),
+                            _ => panic!("a kind part is a kind, a site or a hole"),
+                        };
+                        (parts, Some(kind))
+                    }
+                    None => (parts, None),
+                };
                 let mut unders = Vec::with_capacity(parts.len());
                 written
                     .form(node)
@@ -752,9 +879,12 @@ impl World<'_> {
                     .zip(unders)
                     .map(|(&part, under)| term_of(part, depth + under))
                     .collect();
-                let term = written
+                let mut term = written
                     .with_parts(node, &terms)
                     .expect("a head is written over as many parts as it has");
+                if let Some(kind) = kind {
+                    term = self.with_kind(term, kind);
+                }
                 self.solved(SolutionNode::Rebuilt(term, depth))
             }
         }
@@ -767,7 +897,7 @@ impl World<'_> {
             | SolutionNode::Rebuilt(term, _)
             | SolutionNode::Bound(term, _)
             | SolutionNode::Proof(term, _) => Some(term),
-            SolutionNode::Hole(_) | SolutionNode::Kind(_) => None,
+            SolutionNode::Hole(_) | SolutionNode::Kind(_) | SolutionNode::KindAt(_) => None,
         }
     }
 
@@ -779,7 +909,7 @@ impl World<'_> {
         match self.solution_term(solved) {
             Some(term) => self.growing().depth(term),
             None => match self.solution(solved) {
-                SolutionNode::Kind(_) => 1,
+                SolutionNode::Kind(_) | SolutionNode::KindAt(_) => 1,
                 _ => 0,
             },
         }
@@ -1339,13 +1469,14 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// kind the hole stands for, once it is told.
     #[waits]
     pub fn kind_opened(self, cell: Hole, closure: Closure, spine: Spine) -> Result<Value, Wrong> {
-        let SolutionNode::Kind(kind) = self
+        let kind = match self
             .world
             .solution(self.reply::<Solved>(Wanted::Hole(cell)).await?)
-        else {
-            return Err(Wrong::Malformed);
+        {
+            SolutionNode::Kind(kind) => FunctionKind::Is(kind),
+            SolutionNode::KindAt(site) => FunctionKind::Site(site),
+            _ => return Err(Wrong::Malformed),
         };
-        let kind = FunctionKind::Is(kind);
         let node = match self.world.source(closure.source).form(closure.term) {
             Form::FunctionType { .. } => Node::FunctionType { kind, closure },
             Form::Function { .. } => Node::Function { kind, closure },
