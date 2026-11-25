@@ -86,6 +86,78 @@ through the frames of the questions it asks (`equation_run`). Measured
 by: the equation tasks of each program, and the copies of one equation
 run on one chain, equal to the extraction's.
 
+## How the work is done
+
+The work is on `explore/engine-rust`. Each session works on a branch of
+its own made from it, and lands on it. `main` moves only with the user's
+yes.
+
+**One cut, no bridge.** The interface of `engine.md` (sections 1 to 6)
+replaces today's in one change: no adapter, no flag, no second path
+kept working beside the new one. Code written to keep two versions
+running at once is written to be thrown away, and is where a transition
+breaks. Until the migration lands, the crates over the engine
+(`luminus_checker`, `luminus_elaboration`, `luminus_kernel`,
+`luminus_cli`) do not build, and that is expected. Meanwhile the engine
+is guided by its own tests of the reference (`cargo test -p
+luminus_machine`), and the migration by `cargo check -p <crate>`.
+
+**Who does what.**
+
+| Session | Its work, in order |
+|---|---|
+| interface | the interface of `luminus_rules`, the derives, and `MIGRATION.md` |
+| reference | the programs of the search as one file both read; the Rust tests of the reference; the lock of the long checks; then T6 |
+| engine A | steps 2 and 3 |
+| engine B | steps 4 to 7, after engine A |
+| mechanical | T1, then T2, then T5 |
+| unifier | T3 |
+| checker reads | T4 |
+
+The transformations of the migration, each named in `MIGRATION.md`:
+T1, `#[derive(Datum)]` and the renames; T2, `OrderOfRuns` to `Placed`
+and `Choice`, with `order.rs` and the orders of `runs.rs` gone; T3, the
+unifier on `head`, bindings as variables with their definitions beside
+them, opened only where needed, and `left_out`; T4, the checker's reads
+of a value; T5, faults through `Runs::fault`; T6, the old kernel's one
+file.
+
+**One hand for each transformation.** A transformation is applied by one
+session, in every crate it reaches, after its worked example in
+`MIGRATION.md`, so the same idea is written the same way everywhere. A
+case no example covers is added to `MIGRATION.md` before it is written a
+second time.
+
+**What the compiler refuses.** Each door of `engine.md` is closed by a
+type, a visibility or a lint, so that code that would follow the order
+does not build. What no type can hold (a law of a function the language
+gives, such as a join's symmetry) is listed in `MIGRATION.md` with the
+check of the net that covers it at run time.
+
+**A defect is fixed by whoever finds it**, after claiming its cause, as
+the proof tracks did (`../proof/TRACKS.md`). Where the Rust and the model
+differ and the model is right, the Rust is fixed. Where the Rust shows
+the model wrong, on a case the search never reached, the model is fixed
+and the case becomes a program of the search.
+
+**Nobody waits, and nothing is written twice.** Code that needs a part
+another session owns and has not landed is written against that part's
+signature, and runs once it lands. A second version of it, to run
+sooner, is a second mechanism.
+
+**Checks.** While working, only what takes seconds: `cargo check -p`,
+one crate's tests, one program of the reference. The long checks (the
+whole `compiler/check.sh`, the measure with `--permute`) run at the close
+of a phase, in a worktree of their own, on a fixed commit, one at a time
+behind a lock of the machine. What fails there comes back to its owner
+as a finding; no session waits for them.
+
+**Models.** Opus at high effort for what needs judgment, Opus at medium
+for the mechanical, and Sonnet only for what is trivial.
+
+**The report** of a session gives what it landed, each finding with its
+owner, and what kept going wrong while it worked.
+
 ## How it reaches the switch
 
 The engine is part 1 of step 8.3 of `design.md`, and it is all of it:
