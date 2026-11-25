@@ -43,17 +43,18 @@ Definition pending := list (list nat * value * value).
 Definition joined (s : state) (k : list nat) (Q : pending) : value -> value -> Prop :=
   clos_refl_sym_trans value (fun x y => same_class s k x y = true \/ exists j, In j (chain s k) /\ In (j, x, y) Q).
 
-(* Two values of one head over as many parts have their parts joined,
+(* Two values of one key over as many parts have their parts joined,
    part by part. *)
 Definition parts_joined (s : state) k (Q : pending) (v w : value) : Prop :=
-  forall h ps qs, shape_of L v = HeadOver h ps -> shape_of L w = HeadOver h qs -> length ps = length qs ->
+  forall h h' ps qs, shape_of L v = HeadOver h ps -> shape_of L w = HeadOver h' qs -> head_key L h = head_key L h' ->
+    length ps = length qs ->
     forall i p q, nth_error ps i = Some p -> nth_error qs i = Some q -> joined s k Q p q.
 
-(* [k]'s view is met: two values of one head in a class of it that the
+(* [k]'s view is met: two values of one key in a class of it that the
    statement reads have their parts joined. *)
 Definition view_met (s : state) k (Q : pending) : Prop :=
   forall v w h ps, failed_at s k = false -> marked s k (OfValue v) = false -> shape_of L v = HeadOver h ps ->
-    one_shape s k v h (length ps) -> same_class s k v w = true -> parts_joined s k Q v w.
+    one_shape s k v (head_key L h) (length ps) -> same_class s k v w = true -> parts_joined s k Q v w.
 
 (* Every pair a meeting posted on [k]'s chain has its parts joined. *)
 Definition posts_met (s : state) k (Q : pending) : Prop :=
@@ -150,7 +151,7 @@ Qed.
 
 Lemma parts_joined_by s k Q Q' v w : (forall x y, joined s k Q x y -> joined s k Q' x y) ->
   parts_joined s k Q v w -> parts_joined s k Q' v w.
-Proof. intros I H h ps qs Hv Hw Hl i p q Hp Hq. apply I. exact (H h ps qs Hv Hw Hl i p q Hp Hq). Qed.
+Proof. intros I H h h' ps qs Hv Hw Hk Hl i p q Hp Hq. apply I. exact (H h h' ps qs Hv Hw Hk Hl i p q Hp Hq). Qed.
 
 Lemma met2_by s Qv Qp Qv' Qp' :
   (forall k x y, joined s k Qv x y -> joined s k Qv' x y) -> (forall k x y, joined s k Qp x y -> joined s k Qp' x y) ->
@@ -282,23 +283,24 @@ Proof.
   apply G; [now left|apply incl_refl].
 Qed.
 
-(* Every value with a head in [vs] has head [h] over [n] parts: the heads
-   [vs] has are [h] alone, or none. *)
-Lemma heads_one vs h n : (forall u h' us, In u vs -> shape_of L u = HeadOver h' us -> h' = h /\ length us = n) ->
-  (exists v ps, In v vs /\ shape_of L v = HeadOver h ps) -> heads_in L vs = [(h, n)].
+(* Every value with a head in [vs] has a head of the key [k] over [n]
+   parts: the keys [vs] has are [k] alone, or none. *)
+Lemma heads_one vs k n : (forall u h' us, In u vs -> shape_of L u = HeadOver h' us -> head_key L h' = k /\ length us = n) ->
+  (exists v h ps, In v vs /\ shape_of L v = HeadOver h ps) -> heads_in L vs = [(k, n)].
 Proof.
   intros All Ex. unfold heads_in.
   set (F := fun acc v => match shape_of L v with
-                         | HeadOver h0 ps => if existsb (fun e => head_eqb (fst e) h0 && Nat.eqb (snd e) (length ps)) acc
-                                             then acc else acc ++ [(h0, length ps)]
+                         | HeadOver h0 ps => let k0 := head_key L h0 in
+                                             if existsb (fun e => head_eqb (fst e) k0 && Nat.eqb (snd e) (length ps)) acc
+                                             then acc else acc ++ [(k0, length ps)]
                          | _ => acc end).
-  assert (G : forall l acc, incl l vs -> (acc = [] \/ acc = [(h, n)]) ->
-            (fold_left F l acc = [(h, n)] \/ (fold_left F l acc = [] /\ acc = [] /\ forall u, In u l -> forall h' ps, shape_of L u <> HeadOver h' ps))).
+  assert (G : forall l acc, incl l vs -> (acc = [] \/ acc = [(k, n)]) ->
+            (fold_left F l acc = [(k, n)] \/ (fold_left F l acc = [] /\ acc = [] /\ forall u, In u l -> forall h' ps, shape_of L u <> HeadOver h' ps))).
   { induction l as [|u l IH]; intros acc I Hacc; cbn.
     - destruct Hacc as [-> | ->]; [right; repeat split; intros u0 Hu0; destruct Hu0|now left].
-    - assert (Step : F acc u = [] /\ acc = [] /\ (forall h' ps, shape_of L u <> HeadOver h' ps) \/ F acc u = [(h, n)]).
+    - assert (Step : F acc u = [] /\ acc = [] /\ (forall h' ps, shape_of L u <> HeadOver h' ps) \/ F acc u = [(k, n)]).
       { unfold F. destruct (shape_of L u) as [x|h0 ps| |] eqn:Su; try (destruct Hacc as [-> | ->]; [left; repeat split; discriminate|now right]).
-        destruct (All u h0 ps (I u (or_introl eq_refl)) Su) as [-> Hn].
+        destruct (All u h0 ps (I u (or_introl eq_refl)) Su) as [Hk Hn]. cbv zeta. rewrite Hk.
         destruct Hacc as [-> | ->]; cbn; right; [now rewrite Hn|now rewrite head_eqb_refl, Hn, Nat.eqb_refl]. }
       assert (I' : incl l vs) by (intros z Hz; apply I; now right).
       destruct Step as [(E & -> & Nu)|E].
@@ -306,22 +308,23 @@ Proof.
         repeat split; [exact H|]. intros z [<- | Hz]; [exact Nu|now apply H2].
       + destruct (IH (F acc u) I' (or_intror E)) as [H|(_ & H1 & _)]; [now left|rewrite E in H1; discriminate]. }
   destruct (G vs [] (incl_refl _) (or_introl eq_refl)) as [H|(_ & _ & H)]; [exact H|].
-  destruct Ex as (v & ps & Hv & Sv). exfalso. exact (H v Hv h ps Sv).
+  destruct Ex as (v & h & ps & Hv & Sv). exfalso. exact (H v Hv h ps Sv).
 Qed.
 
-(* So the canonical member is a value of that head. *)
-Lemma canonical_head vs h n v ps : (forall u h' us, In u vs -> shape_of L u = HeadOver h' us -> h' = h /\ length us = n) ->
+(* So the canonical member is a value of that key. *)
+Lemma canonical_head vs k n v h ps : (forall u h' us, In u vs -> shape_of L u = HeadOver h' us -> head_key L h' = k /\ length us = n) ->
   In v vs -> shape_of L v = HeadOver h ps ->
-  exists x xs, canonical L vs = Some x /\ In x vs /\ shape_of L x = HeadOver h xs /\ length xs = n.
+  exists x hx xs, canonical L vs = Some x /\ In x vs /\ shape_of L x = HeadOver hx xs /\ head_key L hx = k /\ length xs = n.
 Proof.
-  intros All Hv Sv. unfold canonical, the_head. rewrite (heads_one vs h n All (ex_intro _ v (ex_intro _ ps (conj Hv Sv)))).
-  destruct (least_by (value_before L) (filter (has_head L h) vs)) as [x|] eqn:E.
+  intros All Hv Sv. unfold canonical, the_head.
+  rewrite (heads_one vs k n All (ex_intro _ v (ex_intro _ h (ex_intro _ ps (conj Hv Sv))))).
+  destruct (least_by (value_before L) (filter (has_head L k) vs)) as [x|] eqn:E.
   - pose proof (least_by_in _ _ _ E) as Hx. apply filter_In in Hx as [Hx Hh]. unfold has_head in Hh.
-    destruct (shape_of L x) as [|h0 xs| |] eqn:Sx; try discriminate. apply head_eqb_true in Hh as <-.
-    exists x, xs. destruct (All x h xs Hx Sx) as [_ Hn]. repeat split; assumption.
-  - exfalso. assert (In v (filter (has_head L h) vs)) as Hf
-      by (apply filter_In; split; [exact Hv|unfold has_head; rewrite Sv; apply head_eqb_refl]).
-    destruct (filter (has_head L h) vs); [contradiction|discriminate].
+    destruct (shape_of L x) as [|h0 xs| |] eqn:Sx; try discriminate. apply head_eqb_true in Hh.
+    exists x, h0, xs. destruct (All x h0 xs Hx Sx) as [Hk Hn]. repeat split; assumption.
+  - exfalso. assert (In v (filter (has_head L k) vs)) as Hf
+      by (apply filter_In; split; [exact Hv|unfold has_head; rewrite Sv; destruct (All v h ps Hv Sv) as [<- _]; apply head_eqb_refl]).
+    destruct (filter (has_head L k) vs); [contradiction|discriminate].
 Qed.
 
 (* ------------------------------------------------------------ the classes left *)
@@ -532,12 +535,12 @@ Qed.
 
 Lemma parts_joined_sym s k Q v w : parts_joined s k Q w v -> parts_joined s k Q v w.
 Proof.
-  intros H h ps qs Sv Sw Hl i p q Hp Hq. apply joined_sym. exact (H h qs ps Sw Sv (eq_sym Hl) i q p Hq Hp).
+  intros H h h' ps qs Sv Sw Hk Hl i p q Hp Hq. apply joined_sym. exact (H h' h qs ps Sw Sv (eq_sym Hk) (eq_sym Hl) i q p Hq Hp).
 Qed.
 
 Lemma parts_joined_map s r k Q Q' v w : (forall x y, joined s k Q x y -> joined r k Q' x y) ->
   parts_joined s k Q v w -> parts_joined r k Q' v w.
-Proof. intros I H h ps qs Sv Sw Hl i p q Hp Hq. apply I. exact (H h ps qs Sv Sw Hl i p q Hp Hq). Qed.
+Proof. intros I H h h' ps qs Sv Sw Hk Hl i p q Hp Hq. apply I. exact (H h h' ps qs Sv Sw Hk Hl i p q Hp Hq). Qed.
 
 Lemma holds_more_false s k c v u : holds_more L s k c v = false -> In u (values_in L (class_of s k v)) -> In u c.
 Proof.
@@ -572,33 +575,34 @@ Proof. intros I. exact (lift _ s s1 k g a b Q0 Q1 x y G N1 tell_joins I). Qed.
 Lemma lifted k x y : joined s k ((g, a, b) :: Q) x y -> joined s1 k Q' x y.
 Proof. apply lifted_to. apply incl_appl, incl_refl. Qed.
 
-(* Two values of one head over [n] parts, one in [a]'s class and one in
+(* Two values of one key over [n] parts, one in [a]'s class and one in
    [b]'s in [k]'s view, where the view [j] on [k]'s chain owes the meeting
-   of its two classes, each of which holds a value of that head. *)
-Lemma via_owed k j v w h n vs ws :
+   of its two classes, each of which holds a value of that key. *)
+Lemma via_owed k j v w hv hw kk n vs ws :
   In k (map gid (groups s)) -> In g (chain s k) -> In j (chain s k) ->
   incl (owed_meeting j (class_of s j a) (class_of s j b)) Q' ->
-  failed_at s k = false -> marked s1 k (OfValue v) = false -> one_shape s1 k v h n ->
+  failed_at s k = false -> marked s1 k (OfValue v) = false -> one_shape s1 k v kk n ->
   same_class s k a v = true -> same_class s k b w = true ->
-  shape_of L v = HeadOver h vs -> shape_of L w = HeadOver h ws -> length vs = n ->
-  (exists v' vs', In v' (values_in L (class_of s j a)) /\ shape_of L v' = HeadOver h vs') ->
-  (exists w' ws', In w' (values_in L (class_of s j b)) /\ shape_of L w' = HeadOver h ws') ->
+  shape_of L v = HeadOver hv vs -> shape_of L w = HeadOver hw ws -> length vs = n ->
+  (exists v' h' vs', In v' (values_in L (class_of s j a)) /\ shape_of L v' = HeadOver h' vs') ->
+  (exists w' h' ws', In w' (values_in L (class_of s j b)) /\ shape_of L w' = HeadOver h' ws') ->
   forall i p q, nth_error vs i = Some p -> nth_error ws i = Some q -> joined s1 k Q' p q.
 Proof.
-  intros Hk Hgk Hj Io F Mk O Av Bw Sv Sw Lv (v' & vs' & Hv' & Sv') (w' & ws' & Hw' & Sw') i p q Hp Hq.
+  intros Hk Hgk Hj Io F Mk O Av Bw Sv Sw Lv (v' & hv' & vs' & Hv' & Sv') (w' & hw' & ws' & Hw' & Sw') i p q Hp Hq.
   assert (Ab : same_class s1 k a b = true)
     by (apply (same_class_nested s1 k g); [exact N1|rewrite (chain_grown _ _ _ G); exact Hgk|exact tell_joins]).
   assert (Va : same_class s1 k v a = true) by (apply same_class_sym, (same_class_grown _ _ _ G), Av).
   assert (Vb : same_class s1 k v b = true) by (eapply same_class_trans; [exact Va|exact Ab]).
   assert (Vw : same_class s1 k v w = true) by (eapply same_class_trans; [exact Vb|apply (same_class_grown _ _ _ G), Bw]).
-  assert (Lw : length ws = n) by (apply (O w h ws); [apply in_class_same, Vw|exact Sw]).
+  destruct (O v hv vs (proj1 (in_class_same _ _ _ _) (same_class_same _ _ _)) Sv) as [Kv _].
+  destruct (O w hw ws (proj1 (in_class_same _ _ _ _) Vw) Sw) as [Kw Lw].
   assert (Shape : forall c u h' us, same_class s1 k v c = true -> In u (values_in L (class_of s j c)) ->
-                    shape_of L u = HeadOver h' us -> h' = h /\ length us = n).
+                    shape_of L u = HeadOver h' us -> head_key L h' = kk /\ length us = n).
   { intros c u h' us Hc Hu Su. apply values_in_iff in Hu as [Hu _]. apply (O u h' us); [|exact Su].
     apply in_class_same. apply (same_class_trans _ _ _ c); [exact Hc|].
     apply (same_class_grown _ _ _ G). apply in_class_same. exact (class_nested s k j c u N Hj Hu). }
-  destruct (canonical_head _ h n v' vs' (fun u h' us => Shape a u h' us Va) Hv' Sv') as (x & xs & Cx & Hx & Sx & Lx).
-  destruct (canonical_head _ h n w' ws' (fun u h' us => Shape b u h' us Vb) Hw' Sw') as (y & ys & Cy & Hy & Sy & Ly).
+  destruct (canonical_head _ kk n v' hv' vs' (fun u h' us => Shape a u h' us Va) Hv' Sv') as (x & hx & xs & Cx & Hx & Sx & Kx & Lx).
+  destruct (canonical_head _ kk n w' hw' ws' (fun u h' us => Shape b u h' us Vb) Hw' Sw') as (y & hy & ys & Cy & Hy & Sy & Ky & Ly).
   assert (Ax : same_class s k a x = true)
     by (apply in_class_same; apply values_in_iff in Hx as [Hx _]; exact (class_nested s k j a x N Hj Hx)).
   assert (By : same_class s k b y = true)
@@ -609,17 +613,18 @@ Proof.
   assert (Mk0 : forall u, same_class s1 k v u = true -> marked s k (OfValue u) = false).
   { intros u Cu. unfold marked. apply (marked_down _ s s1 k _ _ G). unfold marked in Mk.
     now rewrite <- (marked_as_class _ _ _ _ _ Cu). }
-  assert (Ox : forall u (us : list value), same_class s1 k v u = true -> length us = n -> one_shape s k u h (length us)).
-  { intros u us Cu Lu. rewrite Lu. exact (one_shape_down _ s s1 k v u h n G Cu O). }
+  assert (Ox : forall u h' (us : list value), same_class s1 k v u = true -> head_key L h' = kk -> length us = n ->
+                 one_shape s k u (head_key L h') (length us)).
+  { intros u h' us Cu Ku Lu. rewrite Lu, Ku. exact (one_shape_down _ s s1 k v u kk n G Cu O). }
   apply (joined_trans _ _ _ _ px); [|apply (joined_trans _ _ _ _ qy)].
-  - apply lifted. refine (V v x h vs F (Mk0 v (same_class_same _ _ _)) Sv (Ox v vs (same_class_same _ _ _) Lv) _ h vs xs Sv Sx _ i p px Hp Hpx);
-      [exact (same_class_trans _ _ _ _ _ (same_class_sym _ _ _ _ Av) Ax)|congruence].
+  - apply lifted. refine (V v x hv vs F (Mk0 v (same_class_same _ _ _)) Sv (Ox v hv vs (same_class_same _ _ _) Kv Lv) _ hv hx vs xs Sv Sx _ _ i p px Hp Hpx);
+      [exact (same_class_trans _ _ _ _ _ (same_class_sym _ _ _ _ Av) Ax)|congruence|congruence].
   - apply (joined_owed _ _ _ j); [rewrite (chain_grown _ _ _ G); exact Hj|]. apply Io.
-    unfold owed_meeting. rewrite Cx, Cy. unfold taken_apart. rewrite Sx, Sy, head_eqb_refl, Lx, Ly, Nat.eqb_refl. cbn.
+    unfold owed_meeting. rewrite Cx, Cy. unfold taken_apart. rewrite Sx, Sy, Kx, Ky, head_eqb_refl, Lx, Ly, Nat.eqb_refl. cbn.
     apply in_map_iff. exists (px, qy). split; [reflexivity|exact (nth_combine _ _ _ _ _ Hpx Hqy)].
   - assert (Vy : same_class s1 k v y = true) by (eapply same_class_trans; [exact Vb|apply (same_class_grown _ _ _ G), By]).
-    apply lifted. refine (V y w h ys F (Mk0 y Vy) Sy (Ox y ys Vy Ly) _ h ys ws Sy Sw _ i qy q Hqy Hq);
-      [exact (same_class_trans _ _ _ _ _ (same_class_sym _ _ _ _ By) Bw)|congruence].
+    apply lifted. refine (V y w hy ys F (Mk0 y Vy) Sy (Ox y hy ys Vy Ky Ly) _ hy hw ys ws Sy Sw _ _ i qy q Hqy Hq);
+      [exact (same_class_trans _ _ _ _ _ (same_class_sym _ _ _ _ By) Bw)|congruence|congruence].
 Qed.
 
 (* Which view owes the meeting: [g]'s, or the view [k] itself where it
@@ -629,8 +634,8 @@ Lemma cross_case k v w :
   failed_at s k = false -> marked s1 k (OfValue v) = false -> forall h n, one_shape s1 k v h n ->
   same_class s k a v = true -> same_class s k b w = true -> parts_joined s1 k Q' v w.
 Proof.
-  intros Hk Hgk Nab F Mk h n O Av Bw h0 vs ws Sv Sw _.
-  destruct (O v h0 vs (proj1 (in_class_same _ _ _ _) (same_class_same _ _ _)) Sv) as [-> Lv].
+  intros Hk Hgk Nab F Mk h n O Av Bw h0 h1 vs ws Sv Sw _ _.
+  destruct (O v h0 vs (proj1 (in_class_same _ _ _ _) (same_class_same _ _ _)) Sv) as [_ Lv].
   assert (Va : same_class s1 k v a = true) by (apply same_class_sym, (same_class_grown _ _ _ G), Av).
   assert (Ab : same_class s1 k a b = true)
     by (apply (same_class_nested s1 k g); [exact N1|rewrite (chain_grown _ _ _ G); exact Hgk|exact tell_joins]).
@@ -654,8 +659,8 @@ Proof.
     by (rewrite <- Tell; unfold Q'; intros e He; apply in_or_app; right; apply in_or_app; now left).
   destruct (same_path k g) eqn:Kg.
   - apply same_path_eq in Kg; subst k.
-    exact (via_owed g g v w h n vs ws Hk Hgk Hgk OwedG F Mk O Av Bw Sv Sw Lv
-                    (ex_intro _ v (ex_intro _ vs (conj Hv Sv))) (ex_intro _ w (ex_intro _ ws (conj Hw Sw)))).
+    exact (via_owed g g v w h0 h1 h n vs ws Hk Hgk Hgk OwedG F Mk O Av Bw Sv Sw Lv
+                    (ex_intro _ v (ex_intro _ h0 (ex_intro _ vs (conj Hv Sv)))) (ex_intro _ w (ex_intro _ h1 (ex_intro _ ws (conj Hw Sw))))).
   - destruct (holds_more L s k (class_of s g a) a || holds_more L s k (class_of s g b) b) eqn:Hm.
     + (* [k] holds more: it owes the meeting itself *)
       assert (Hk1 : In k (map gid (groups s1))) by (rewrite (gids_grown _ _ _ G); exact Hk).
@@ -667,16 +672,16 @@ Proof.
           by (unfold within; apply existsb_exists; exists g; split; [rewrite (chain_grown _ _ _ G); exact Hgk|apply same_path_refl]).
         assert (St : strictly s1 k g = true) by (unfold strictly; rewrite W, Kg; reflexivity).
         rewrite St, Nab, Ak, Hm. exact He. }
-      exact (via_owed k k v w h n vs ws Hk Hgk (chain_has s k) Ins F Mk O Av Bw Sv Sw Lv
-                      (ex_intro _ v (ex_intro _ vs (conj Hv Sv))) (ex_intro _ w (ex_intro _ ws (conj Hw Sw)))).
+      exact (via_owed k k v w h0 h1 h n vs ws Hk Hgk (chain_has s k) Ins F Mk O Av Bw Sv Sw Lv
+                      (ex_intro _ v (ex_intro _ h0 (ex_intro _ vs (conj Hv Sv)))) (ex_intro _ w (ex_intro _ h1 (ex_intro _ ws (conj Hw Sw))))).
     + (* [k] holds no value of either class that [g]'s lacks *)
       apply orb_false_iff in Hm as [Ha' Hb'].
       assert (Hv' : In v (values_in L (class_of s g a)))
         by (apply values_in_iff; split; [exact (holds_more_false _ _ _ _ _ Ha' Hv)|exact (head_not_hole _ _ _ Sv)]).
       assert (Hw' : In w (values_in L (class_of s g b)))
         by (apply values_in_iff; split; [exact (holds_more_false _ _ _ _ _ Hb' Hw)|exact (head_not_hole _ _ _ Sw)]).
-      exact (via_owed k g v w h n vs ws Hk Hgk Hgk OwedG F Mk O Av Bw Sv Sw Lv
-                      (ex_intro _ v (ex_intro _ vs (conj Hv' Sv))) (ex_intro _ w (ex_intro _ ws (conj Hw' Sw)))).
+      exact (via_owed k g v w h0 h1 h n vs ws Hk Hgk Hgk OwedG F Mk O Av Bw Sv Sw Lv
+                      (ex_intro _ v (ex_intro _ h0 (ex_intro _ vs (conj Hv' Sv)))) (ex_intro _ w (ex_intro _ h1 (ex_intro _ ws (conj Hw' Sw))))).
 Qed.
 
 (* Once the tell has added [a = b], each view is met up to the meetings
@@ -687,16 +692,16 @@ Proof.
   - intros v w h ps F Mk Sv O C. apply (failed_down _ _ _ _ G) in F.
     assert (Was : same_class s k v w = true -> parts_joined s1 k Q' v w).
     { intros Cs. apply (parts_joined_map s s1 k ((g, a, b) :: Q)); [intros; now apply lifted|].
-      apply (V v w h ps F); [|exact Sv|exact (one_shape_down _ s s1 k v v h _ G (same_class_same _ _ _) O)|exact Cs].
+      apply (V v w h ps F); [|exact Sv|exact (one_shape_down _ s s1 k v v _ _ G (same_class_same _ _ _) O)|exact Cs].
       unfold marked in *. exact (marked_down _ _ _ _ _ _ G Mk). }
     destruct (class_added s g a b f br k v w D C) as [Cs|(Hgk & [[Va Bw]|[Vb Aw]])]; [exact (Was Cs)| |].
     + destruct (same_class s k a b) eqn:Nab; [apply Was; eapply same_class_trans; [exact Va|]; eapply same_class_trans; eassumption|].
-      exact (cross_case k v w Hk Hgk Nab F Mk h (length ps) O (same_class_sym _ _ _ _ Va) Bw).
+      exact (cross_case k v w Hk Hgk Nab F Mk (head_key L h) (length ps) O (same_class_sym _ _ _ _ Va) Bw).
     + destruct (same_class s k a b) eqn:Nab.
       { apply Was. eapply same_class_trans; [exact Vb|]. eapply same_class_trans; [apply same_class_sym, Nab|exact Aw]. }
       apply parts_joined_sym.
       assert (Mw : marked s1 k (OfValue w) = false) by (unfold marked in *; now rewrite <- (marked_as_class _ _ _ _ _ C)).
-      exact (cross_case k w v Hk Hgk Nab F Mw h (length ps) (one_shape_class _ _ _ _ _ _ C O) Aw (same_class_sym _ _ _ _ Vb)).
+      exact (cross_case k w v Hk Hgk Nab F Mw (head_key L h) (length ps) (one_shape_class _ _ _ _ _ _ C O) Aw (same_class_sym _ _ _ _ Vb)).
   - intros j x y Hj Hp. unfold s1 in Hp. rewrite posted_add in Hp. rewrite (chain_grown _ _ _ G) in Hj.
     apply (parts_joined_map s s1 k ((g, a, b) :: Qp)); [intros; now apply (lifted_to Qp)|]. exact (P j x y Hj Hp).
 Qed.
@@ -818,17 +823,18 @@ Qed.
 
 (* ------------------------------------------------------------ taking apart *)
 
-Lemma taken_apart_heads x y h xs ys : shape_of L x = HeadOver h xs -> shape_of L y = HeadOver h ys ->
-  length xs = length ys -> taken_apart L x y = Some (combine xs ys).
-Proof. intros Sx Sy E. unfold taken_apart. now rewrite Sx, Sy, head_eqb_refl, E, Nat.eqb_refl. Qed.
+Lemma taken_apart_heads x y hx hy xs ys : shape_of L x = HeadOver hx xs -> shape_of L y = HeadOver hy ys ->
+  head_key L hx = head_key L hy -> length xs = length ys -> taken_apart L x y = Some (combine xs ys).
+Proof. intros Sx Sy K E. unfold taken_apart. now rewrite Sx, Sy, K, head_eqb_refl, E, Nat.eqb_refl. Qed.
 
 Lemma taken_apart_some x y pairs : taken_apart L x y = Some pairs ->
-  exists h xs ys, shape_of L x = HeadOver h xs /\ shape_of L y = HeadOver h ys /\ length xs = length ys /\ pairs = combine xs ys.
+  exists hx hy xs ys, shape_of L x = HeadOver hx xs /\ shape_of L y = HeadOver hy ys /\ head_key L hx = head_key L hy /\
+    length xs = length ys /\ pairs = combine xs ys.
 Proof.
   unfold taken_apart. destruct (shape_of L x) as [|h xs| |], (shape_of L y) as [|k ys| |]; try discriminate.
-  destruct (head_eqb h k && Nat.eqb (length xs) (length ys)) eqn:E; [|discriminate].
-  apply andb_prop in E as [E1 E2]. apply head_eqb_true in E1 as <-. apply Nat.eqb_eq in E2.
-  intros H. injection H as <-. now exists h, xs, ys.
+  destruct (head_eqb (head_key L h) (head_key L k) && Nat.eqb (length xs) (length ys)) eqn:E; [|discriminate].
+  apply andb_prop in E as [E1 E2]. apply head_eqb_true in E1. apply Nat.eqb_eq in E2.
+  intros H. injection H as <-. now exists h, k, xs, ys.
 Qed.
 
 Lemma oriented_cases x y : oriented L x y = (x, y) \/ oriented L x y = (y, x).
@@ -852,14 +858,14 @@ Proof. reflexivity. Qed.
 (* A pair posted whose parts the meetings owe. *)
 Lemma posted_pair_joined s k Q x y j : In j (chain s k) -> incl (owed_pair j x y) Q -> parts_joined s k Q x y.
 Proof.
-  intros Hj I h ps qs Sx Sy Hl i p q Hp Hq. apply (joined_owed _ _ _ j); [exact Hj|]. apply I.
-  unfold owed_pair. rewrite (taken_apart_heads x y h ps qs Sx Sy Hl). apply in_map_iff.
+  intros Hj I h h' ps qs Sx Sy Hk Hl i p q Hp Hq. apply (joined_owed _ _ _ j); [exact Hj|]. apply I.
+  unfold owed_pair. rewrite (taken_apart_heads x y h h' ps qs Sx Sy Hk Hl). apply in_map_iff.
   exists (p, q). split; [reflexivity|exact (nth_combine _ _ _ _ _ Hp Hq)].
 Qed.
 
-(* No pair two values of one head over as many parts make. *)
+(* No pair two values of one key over as many parts make. *)
 Lemma posted_unapart s k Q x y : taken_apart L x y = None -> parts_joined s k Q x y.
-Proof. intros T h ps qs Sx Sy Hl. rewrite (taken_apart_heads x y h ps qs Sx Sy Hl) in T. discriminate. Qed.
+Proof. intros T h h' ps qs Sx Sy Hk Hl. rewrite (taken_apart_heads x y h h' ps qs Sx Sy Hk Hl) in T. discriminate. Qed.
 
 Lemma canonical_in vs x : canonical L vs = Some x -> In x vs.
 Proof.
@@ -1012,6 +1018,25 @@ Definition after (s r : state) (Qv Qp : pending) : Prop :=
 Lemma after_refl s Qv Qp : fit s -> met2 s Qv Qp -> after s s Qv Qp.
 Proof. intros F M. split; [apply grown_refl|split; [exact F|split; [lia|exact M]]]. Qed.
 
+(* The equation's run added as a task: the classes are as they were. *)
+Lemma alike_with_task r t : alike_layers r (with_tasks r (t :: tasks r)).
+Proof.
+  repeat split.
+  - intros k. now apply chain_groups.
+  - intros k H. unfold failed_at in *. rewrite (chain_groups (with_tasks r (t :: tasks r)) r k eq_refl). exact H.
+  - intros k. unfold entries_around. rewrite (chain_groups (with_tasks r (t :: tasks r)) r k eq_refl). apply incl_refl.
+Qed.
+
+Lemma after_with_task s r Qv Qp t : after s r Qv Qp -> after s (with_tasks r (t :: tasks r)) Qv Qp.
+Proof.
+  intros (G & F & C & M). pose proof (alike_with_task r t) as A.
+  split; [|split; [|split]].
+  - eapply grown_trans; [exact G|]. split; [apply Forall2_grown_refl|]. repeat split; try reflexivity. apply incl_tl, incl_refl.
+  - apply (fit_alike r _ A); [exact (proj2 (proj2 F))|exact F].
+  - rewrite (classes_left_alike _ _ A). exact C.
+  - apply (met2_alike r _ _ _ A); [intros j act H; now left|exact M].
+Qed.
+
 Lemma after_trans s r t Q1 Q2 Qv Qp : after s r Q1 Q2 -> after r t Qv Qp -> after s t Qv Qp.
 Proof.
   intros (G1 & _ & C1 & _) (G2 & F2 & C2 & M2). split; [eapply grown_trans; eassumption|split; [exact F2|split; [lia|exact M2]]].
@@ -1023,8 +1048,8 @@ Proof. intros (G & _). exact (gids_grown _ _ _ (proj1 G)). Qed.
 Lemma taken_apart_swap x y : taken_apart L x y = None -> taken_apart L y x = None.
 Proof.
   intros T. destruct (taken_apart L y x) as [ps|] eqn:E; [|reflexivity].
-  apply taken_apart_some in E as (h & ys & xs & Sy & Sx & Hl & _).
-  rewrite (taken_apart_heads x y h xs ys Sx Sy (eq_sym Hl)) in T. discriminate.
+  apply taken_apart_some in E as (hy & hx & ys & xs & Sy & Sx & Hk & Hl & _).
+  rewrite (taken_apart_heads x y hx hy xs ys Sx Sy (eq_sym Hk) (eq_sym Hl)) in T. discriminate.
 Qed.
 
 (* A conflict met edits one group, keeping its layer and what it posted. *)
@@ -1135,8 +1160,8 @@ Proof. intros H. destruct (in_combine_nth _ _ _ _ H) as (i & H1 & H2). congruenc
 Lemma owed_pair_swap g x y j p q : In (j, p, q) (owed_pair g x y) -> In (j, q, p) (owed_pair g y x).
 Proof.
   unfold owed_pair. destruct (taken_apart L x y) as [pairs|] eqn:T; [|intros []].
-  apply taken_apart_some in T as (h & xs & ys & Sx & Sy & Hl & ->).
-  rewrite (taken_apart_heads y x h ys xs Sy Sx (eq_sym Hl)). intros H. apply in_map_iff in H as ([p0 q0] & E & H).
+  apply taken_apart_some in T as (hx & hy & xs & ys & Sx & Sy & Hk & Hl & ->).
+  rewrite (taken_apart_heads y x hy hx ys xs Sy Sx (eq_sym Hk) (eq_sym Hl)). intros H. apply in_map_iff in H as ([p0 q0] & E & H).
   cbn in E. injection E as <- <- <-. apply in_map_iff. exists (q0, p0). split; [reflexivity|].
   destruct (in_combine_nth _ _ _ _ H) as (i & H1 & H2). exact (nth_combine _ _ _ _ _ H2 H1).
 Qed.
@@ -1165,18 +1190,18 @@ Proof.
                                                      apply in_map_iff in Hq as (? & Eq & _); now injection Eq).
     subst j. unfold owed_pair in Hq. destruct (taken_apart L x y) as [pairs|] eqn:T; [|destruct Hq].
     apply in_map_iff in Hq as ([p0 q0] & Eq & Hq). injection Eq as -> ->. cbn in Hq.
-    apply taken_apart_some in T as (h & xs & ys & Sx & Sy & Hl & ->).
+    apply taken_apart_some in T as (hx & hy & xs & ys & Sx & Sy & Hkey & Hl & ->).
     apply orb_true_iff in E as [E|E].
     + apply value_eqb_true in E. subst y'. assert (x = y) by (destruct Or as [[-> ->]|[-> ->]]; reflexivity). subst y.
-      rewrite Sx in Sy. injection Sy as <-. rewrite (in_combine_same _ _ _ Hq). apply rst_refl.
+      rewrite Sx in Sy. injection Sy as <- <-. rewrite (in_combine_same _ _ _ Hq). apply rst_refl.
     + unfold posted_here in E. apply existsb_exists in E as (act & Ha & E).
       destruct act as [?|c d]; [discriminate|]. apply act_eqb_equated in E as [-> ->].
       destruct (M k Hk) as [_ P]. set (j' := g). assert (Hj'k : In j' (chain s k)) by exact Hj.
       destruct (in_combine_nth _ _ _ _ Hq) as (i & Hp & Hq').
       apply (joined_incl _ _ Qp); [exact I|].
       destruct Or as [[-> ->]|[-> ->]].
-      * exact (P j' x y Hj'k Ha h xs ys Sx Sy Hl i p q Hp Hq').
-      * apply joined_sym. exact (P j' y x Hj'k Ha h ys xs Sy Sx (eq_sym Hl) i q p Hq' Hp).
+      * exact (P j' x y Hj'k Ha hx hy xs ys Sx Sy Hkey Hl i p q Hp Hq').
+      * apply joined_sym. exact (P j' y x Hj'k Ha hy hx ys xs Sy Sx (eq_sym Hkey) (eq_sym Hl) i q p Hq' Hp).
   - destruct (taken_apart L x' y') as [pairs|] eqn:T.
     + set (pp := map (fun e => (g, fst e, snd e)) pairs).
       set (s0 := posting s g (Equated x' y')).
@@ -1193,12 +1218,15 @@ Proof.
         - apply (met2_alike s s0 _ _ A0); [|exact M0]. intros j act Hp. destruct (posted_posting s g _ j act Hp) as [H|[-> ->]]; [now left|].
           right. intros x0 y0 Ea k _ Hgk. injection Ea as <- <-. apply (posted_pair_joined _ _ _ _ _ g Hgk).
           rewrite Own. apply incl_appr, incl_refl. }
-      apply (after_trans _ _ _ _ _ _ _ A1). destruct A1 as (G1 & F1 & C1 & M1).
+      apply (after_trans _ _ _ _ _ _ _ A1).
+      match goal with |- after _ (if _ then _ else ?r) _ _ =>
+        assert (Hr : after s0 r Qv Qp); [|destruct (heads_apart L x' y'); [now apply after_with_task|exact Hr]] end.
+      destruct A1 as (G1 & F1 & C1 & M1).
       apply parts_fold; [exact HE|exact F1|rewrite (gids_grown _ _ _ (proj1 G1)); exact Hg| |exact I|lia|exact M1].
-      apply taken_apart_some in T as (h & xs & ys & Sx & Sy & Hl & ->).
+      apply taken_apart_some in T as (hx & hy & xs & ys & Sx & Sy & _ & Hl & ->).
       assert (Ux : In x' U) by (destruct Or as [[-> ->]|[-> ->]]; assumption).
       assert (Uy : In y' U) by (destruct Or as [[-> ->]|[-> ->]]; assumption).
-      intros [p q] He. cbn. split; [exact (Uparts x' h xs Ux Sx p (in_combine_l _ _ _ _ He))|exact (Uparts y' h ys Uy Sy q (in_combine_r _ _ _ _ He))].
+      intros [p q] He. cbn. split; [exact (Uparts x' hx xs Ux Sx p (in_combine_l _ _ _ _ He))|exact (Uparts y' hy ys Uy Sy q (in_combine_r _ _ _ _ He))].
     + apply equation_task_after; [exact F|exact T|].
       assert (Txy : taken_apart L x y = None) by (destruct Or as [[-> ->]|[-> ->]]; [exact T|exact (taken_apart_swap _ _ T)]).
       assert (Ep : owed_pair g x y = []) by (unfold owed_pair; now rewrite Txy).
@@ -1513,13 +1541,13 @@ Definition reached_met : Prop :=
 
 Theorem one_head_parts_one_holds : reached_met -> one_head_parts_one L.
 Proof.
-  intros R s g v w h ps qs i p q Hl Hr _ F Mk O C Sv Sw Hp Hq.
+  intros R s g v w h h' ps qs i p q Hl Hr _ F Mk O C Sv Sw Hp Hq.
   destruct (R s Hl Hr) as [M Root].
-  assert (Lq : length qs = length ps) by (apply (O w h qs); [now apply in_class_same|exact Sw]).
+  destruct (O w h' qs (proj1 (in_class_same _ _ _ _) C) Sw) as [Kq Lq].
   assert (View : forall k, In k (map gid (groups s)) -> failed_at s k = false -> marked s k (OfValue v) = false ->
-                   one_shape s k v h (length ps) -> same_class s k v w = true -> same_class s k p q = true).
+                   one_shape s k v (head_key L h) (length ps) -> same_class s k v w = true -> same_class s k p q = true).
   { intros k Hk Fk Mk' Ok Ck. destruct (M k Hk) as [V _]. apply joined_nil_same.
-    exact (V v w h ps Fk Mk' Sv Ok Ck h ps qs Sv Sw (eq_sym Lq) i p q Hp Hq). }
+    exact (V v w h ps Fk Mk' Sv Ok Ck h h' ps qs Sv Sw (eq_sym Kq) (eq_sym Lq) i p q Hp Hq). }
   destruct (find_group s g) as [hg|] eqn:Fg.
   - apply find_group_some in Fg as [Hh <-]. apply View; [now apply in_map|assumption..].
   - destruct Root as (r & Fr & Ur). destruct (outside_reads_root s g r Fr Ur Fg) as [Cg| ->]; [|congruence].
@@ -1537,6 +1565,6 @@ Proof.
       { unfold marked, marked_as. rewrite En. apply existsb_ext. intros e. f_equal. destruct (snd e) as [y|]; [|reflexivity].
         destruct y; unfold same_subject; [now rewrite Sc|reflexivity]. }
       now rewrite <- Mr.
-    + intros u h' us Hu Su. apply (O u h' us); [now rewrite Cl|exact Su].
+    + intros u h'' us Hu Su. apply (O u h'' us); [now rewrite Cl|exact Su].
 Qed.
 End Classes.

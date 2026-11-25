@@ -1,0 +1,5 @@
+; ?a told 1001(?b) and 1002(7), two heads of one key: taken apart, ?b is told 7
+;~ ANSWER 7
+(rule 10 _ (giving (a b) (20 21) (settled b v (ret v) (ret 0))))
+(rule 20 (a b) (tell a (node 1001 b) (ret 0)))
+(rule 21 (a b) (tell a (node 1002 7) (ret 0)))

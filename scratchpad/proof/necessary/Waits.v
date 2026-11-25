@@ -22,8 +22,9 @@ Variable L : language.
 
 Definition head_step (acc : list (head * nat)) (v : value) : list (head * nat) :=
   match shape_of L v with
-  | HeadOver h ps => if existsb (fun e => head_eqb (fst e) h && Nat.eqb (snd e) (length ps)) acc
-                     then acc else acc ++ [(h, length ps)]
+  | HeadOver h ps => let k := head_key L h in
+                     if existsb (fun e => head_eqb (fst e) k && Nat.eqb (snd e) (length ps)) acc
+                     then acc else acc ++ [(k, length ps)]
   | _ => acc
   end.
 
@@ -36,49 +37,49 @@ Proof. destruct a, b; cbn; intros H; apply Nat.eqb_eq in H; now subst. Qed.
 Lemma head_eqb_refl a : head_eqb a a = true.
 Proof. destruct a; apply Nat.eqb_refl. Qed.
 
-(* A head with its number of parts, as the values of a list have them. *)
+(* A key with its number of parts, as the values of a list have them. *)
 Definition heads_of_values (vs : list value) (e : head * nat) : Prop :=
-  exists v ps, In v vs /\ shape_of L v = HeadOver (fst e) ps /\ snd e = length ps.
+  exists v h ps, In v vs /\ shape_of L v = HeadOver h ps /\ fst e = head_key L h /\ snd e = length ps.
 
 (* What the fold holds came from the start or from a value of the list. *)
 Lemma heads_fold_from vs acc e :
   In e (fold_left head_step vs acc) -> In e acc \/ heads_of_values vs e.
 Proof.
   revert acc. induction vs as [|v vs IH]; intros acc H; [now left|].
-  cbn in H. destruct (IH _ H) as [K|(w & ps & Hw & Hs & Hn)].
+  cbn in H. destruct (IH _ H) as [K|(w & h & ps & Hw & Hs & Hk & Hn)].
   - unfold head_step in K. destruct (shape_of L v) as [x|k ps| |] eqn:Hs; try now left.
     destruct (existsb _ acc); [now left|].
     apply in_app_or in K as [K|[K|[]]]; [now left|]. subst e.
-    right. exists v, ps. repeat split; [now left|exact Hs].
-  - right. exists w, ps. repeat split; [now right|exact Hs|exact Hn].
+    right. exists v, k, ps. repeat split; [now left|exact Hs].
+  - right. exists w, h, ps. repeat split; [now right|exact Hs|exact Hk|exact Hn].
 Qed.
 
-(* Every head of the list, or of the start, is in the fold. *)
+(* Every key of the list, or of the start, is in the fold. *)
 Lemma heads_fold_has vs acc e : In e acc \/ heads_of_values vs e -> In e (fold_left head_step vs acc).
 Proof.
   revert acc. induction vs as [|v vs IH]; intros acc H.
-  - destruct H as [H|(v & ps & [] & _)]. exact H.
-  - cbn. apply IH. destruct H as [Hn|(w & ps & [<-|Hw] & Hs & Hn)].
+  - destruct H as [H|(v & h & ps & [] & _)]. exact H.
+  - cbn. apply IH. destruct H as [Hn|(w & h & ps & [<-|Hw] & Hs & Hk & Hn)].
     + left. unfold head_step. destruct (shape_of L v); try exact Hn.
       destruct (existsb _ acc); [exact Hn|apply in_or_app; now left].
-    + left. unfold head_step. destruct e as [h n]. cbn [fst snd] in Hs, Hn. subst n. rewrite Hs.
-      destruct (existsb (fun e => head_eqb (fst e) h && Nat.eqb (snd e) (length ps)) acc) eqn:E.
+    + left. unfold head_step. destruct e as [k n]. cbn [fst snd] in Hs, Hk, Hn. subst n k. rewrite Hs.
+      destruct (existsb (fun e => head_eqb (fst e) (head_key L h) && Nat.eqb (snd e) (length ps)) acc) eqn:E.
       * apply existsb_exists in E as ([k m] & Hk & E). apply andb_prop in E as [E1 E2]. cbn in E1, E2.
         apply head_eqb_true in E1 as ->. apply Nat.eqb_eq in E2 as ->. exact Hk.
       * apply in_or_app. right. now left.
-    + right. now exists w, ps.
+    + right. now exists w, h, ps.
 Qed.
 
 (* Each pair once. *)
 Lemma heads_fold_apart vs acc : NoDup acc -> NoDup (fold_left head_step vs acc).
 Proof.
   revert acc. induction vs as [|v vs IH]; intros acc H; [exact H|]. cbn. apply IH.
-  unfold head_step. destruct (shape_of L v) as [|h ps| |]; try exact H.
-  destruct (existsb (fun e => head_eqb (fst e) h && Nat.eqb (snd e) (length ps)) acc) eqn:E; [exact H|].
+  unfold head_step. destruct (shape_of L v) as [|h ps| |]; try exact H. cbv zeta.
+  destruct (existsb (fun e => head_eqb (fst e) (head_key L h) && Nat.eqb (snd e) (length ps)) acc) eqn:E; [exact H|].
   apply NoDup_app; [exact H|constructor; [intros []|constructor]|].
   intros e He [<-|[]].
-  assert (existsb (fun e => head_eqb (fst e) h && Nat.eqb (snd e) (length ps)) acc = true)
-    by (apply existsb_exists; exists (h, length ps); split; [exact He|cbn; now rewrite head_eqb_refl, Nat.eqb_refl]).
+  assert (existsb (fun e => head_eqb (fst e) (head_key L h) && Nat.eqb (snd e) (length ps)) acc = true)
+    by (apply existsb_exists; exists (head_key L h, length ps); split; [exact He|cbn; now rewrite head_eqb_refl, Nat.eqb_refl]).
   congruence.
 Qed.
 
@@ -97,7 +98,7 @@ Lemma heads_in_same vs ws :
   (forall v, In v vs <-> In v ws) -> forall e, In e (heads_in L vs) <-> In e (heads_in L ws).
 Proof.
   intros H e. rewrite !heads_in_iff. unfold heads_of_values.
-  split; intros (v & ps & Hv & Hs); exists v, ps; split; try exact Hs; apply H; exact Hv.
+  split; intros (v & h & ps & Hv & Hs); exists v, h, ps; split; try exact Hs; apply H; exact Hv.
 Qed.
 
 Lemma heads_in_same_length vs ws :

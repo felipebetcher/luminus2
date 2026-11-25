@@ -1,0 +1,5 @@
+; ?a told 1001(5) and 1011(5), two keys: never one, refused at once
+;~ REFUSED
+(rule 10 _ (giving (a) (20 21) (head a h (ret h))))
+(rule 20 (a) (tell a (node 1001 5) (ret 0)))
+(rule 21 (a) (tell a (node 1011 5) (ret 0)))

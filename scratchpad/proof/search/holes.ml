@@ -111,6 +111,11 @@ let shape_of v = match term v with
   | Atom n -> HeadOver (n, []) | Node (h, ps) -> HeadOver (h, ps) | HoleT x -> IsHole x
   | Next _ | Thr _ | Loop _ | Wrap _ | Checked _ | Asking _ | Whole _ | Settled _ | Rounding _ -> Other | Sel _ -> Waits
 let rebuild h ps = node h ps
+(* A head from 1000 holds, in its last digit, what the equation reads
+   beside its parts and ignores: its key leaves it out, and a hole's own
+   head at a key holds none. *)
+let head_key h = if h >= 1000 then h - h mod 10 else h
+let own_head (_ : hole) h = head_key h
 (* How deep a value goes: one more than its deepest part. *)
 let rec depth v = match term v with
   | Node (_, ps) -> 1 + List.fold_left (fun m p -> max m (depth p)) 0 ps
@@ -147,7 +152,7 @@ let equation a b =
     | (a, b) :: rest -> (match term a, term b with
         | Thr xs, Thr ys when List.length xs = List.length ys ->
             MakeHole (datum 900 [ a; b ], fun n -> go (List.map (fun x -> (x, hv n)) (xs @ ys) @ rest))
-        | Node (h, xs), Node (k, ys) when h = k && List.length xs = List.length ys -> go (List.combine xs ys @ rest)
+        | Node (h, xs), Node (k, ys) when head_key h = head_key k && List.length xs = List.length ys -> go (List.combine xs ys @ rest)
         | Checked _, Checked _ -> Require (datum 71 [], atom 0, go rest)
         | Whole (_, h), Whole (_, _) -> HeadOf (as_hole h, fun _ -> go rest)
         | Settled h, Settled _ -> SettledValue (as_hole h, fun _ -> go rest)
@@ -188,7 +193,7 @@ let fact_join f a b =
 let fact_final f v = let k = f mod 10 in if k < 5 then v = atom 9 else k < 8
 
 let language : language = {
-  shape_of; depth; rebuild; of_hole = hv;
+  shape_of; depth; rebuild; head_key; own_head; of_hole = hv;
   join = fact_join;
   is_final = fact_final; whole = (fun f -> if f mod 10 >= 8 then Some (atom 0) else None); owner = (fun f -> f / 10);
   rule = rule_of;
@@ -1026,7 +1031,7 @@ let view_broken s g =
           let cl = class_of s g v in
           not (marked s g (OfValue v))
           && List.for_all (fun u -> match language.shape_of u with
-                                    | HeadOver (k', us) -> k' = k && List.length us = List.length ps
+                                    | HeadOver (k', us) -> head_key k' = head_key k && List.length us = List.length ps
                                     | _ -> true) cl
           && List.exists (fun w -> match language.shape_of w with
                                    | HeadOver (_, qs) -> List.exists2 (fun p q -> not (same_class s g p q)) ps qs
@@ -1039,7 +1044,7 @@ let posts_broken s g =
       List.exists (function
           | Equated (x, y) ->
               (match language.shape_of x, language.shape_of y with
-               | HeadOver (k, xs), HeadOver (k', ys) when k = k' && List.length xs = List.length ys ->
+               | HeadOver (k, xs), HeadOver (k', ys) when head_key k = head_key k' && List.length xs = List.length ys ->
                    List.exists2 (fun p q -> not (same_class s g p q)) xs ys
                | _ -> false)
           | _ -> false) (posted_of s j)) (chain s g)

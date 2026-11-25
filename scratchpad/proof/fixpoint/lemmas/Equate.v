@@ -454,9 +454,14 @@ Proof.
       (eapply grown_trans; [exact H1|]; now apply equation_task_grown).
   - intros s g by_ a b D; cbn [meet_one]. destruct (oriented L a b) as [x y].
     destruct (_ || _); [apply grown_refl|]. destruct (taken_apart L x y) as [pairs|]; [|now apply equation_task_grown].
-    eapply grown_trans; [now apply posting_grown|].
-    apply fold_grown; [|apply names_apart_edit; [reflexivity|exact D]].
-    intros s' p D'. destruct (IHe s' g by_ None false (fst p) (snd p) D') as [H|[H _]]; [exact H|discriminate H].
+    match goal with |- grown _ _ (if _ then _ else ?r) =>
+      assert (Hr : grown not_rule s r) by
+        (eapply grown_trans; [now apply posting_grown|];
+         apply fold_grown; [|apply names_apart_edit; [reflexivity|exact D]];
+         intros s' p D'; destruct (IHe s' g by_ None false (fst p) (snd p) D') as [H|[H _]]; [exact H|discriminate H]) end.
+    destruct (heads_apart L x y); [|exact Hr].
+    eapply grown_trans; [exact Hr|].
+    split; [apply Forall2_grown_refl|]. repeat split; try reflexivity. apply incl_tl, incl_refl.
 Qed.
 End Meeting.
 
