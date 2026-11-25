@@ -20,9 +20,9 @@
    classes in its view and in each view inside that holds more of them,
    and each meeting takes apart the two canonical members, owing the
    tells of their parts. The meetings end before `meeting_depth` runs
-   out: each level of them joins two classes of some view, and the
-   classes of the views over the values the tell can reach number fewer
-   than it allows (`classes_left`).
+   out: each level of them joins two classes of some group's own layer,
+   and the classes of the layers over the values the tell can reach
+   number fewer than it allows (`classes_left`).
 
    `one_head_parts_one_given_holds` proves the statement from
    `reached_met`: every state a run reaches is met with nothing owed.
@@ -935,9 +935,40 @@ Qed.
 
 (* ------------------------------------------------------------ the classes left *)
 
-(* For each view, how many classes the values of [U] fall into. *)
+(* Two values one class of [k]'s own layer holds. *)
+Definition own_class (s : state) k (x y : value) : bool := existsb (value_eqb y) (class_in (layer_equations s k) x).
+
+Lemma own_class_iff s k x y : own_class s k x y = true <-> In y (class_in (layer_equations s k) x).
+Proof. apply (has_in (class_in (layer_equations s k) x) y). Qed.
+
+Lemma own_class_same s k x : own_class s k x x = true.
+Proof. apply own_class_iff, class_has. Qed.
+
+Lemma own_class_sym s k x y : own_class s k x y = true -> own_class s k y x = true.
+Proof. rewrite !own_class_iff, !class_iff. apply connected_sym. Qed.
+
+Lemma own_class_trans s k x y z : own_class s k x y = true -> own_class s k y z = true -> own_class s k x z = true.
+Proof. rewrite !own_class_iff, !class_iff. apply rt_trans. Qed.
+
+Lemma own_class_grown ok s r k x y : Forall2 (group_grown ok) (groups s) (groups r) ->
+  own_class s k x y = true -> own_class r k x y = true.
+Proof.
+  intros G. rewrite !own_class_iff. destruct (layer_equations_grown _ _ _ G k) as (nw & E & _). rewrite E.
+  apply classes_grow. intros e He. apply fixpoint.lemmas.Covering.in_class_in, in_or_app. now right.
+Qed.
+
+(* A class of [k]'s own layer is one of its view. *)
+Lemma own_in_view s k x u : In u (class_in (layer_equations s k) x) -> In u (class_of s k x).
+Proof.
+  unfold class_of. apply classes_grow. intros e He. apply fixpoint.lemmas.Covering.in_class_in.
+  unfold store_at. apply in_flat_map. exists k. split; [apply chain_has|exact He].
+Qed.
+
+(* For each group's own layer, how many classes the values of [U] fall
+   into: a tell either joins two classes of its group's own layer or
+   meets nothing, so each level of meetings lowers it. *)
 Definition classes_left (s : state) : nat :=
-  list_sum (map (fun k => apart_count (same_class s k) U) (map gid (groups s))).
+  list_sum (map (fun k => apart_count (own_class s k) U) (map gid (groups s))).
 
 Lemma lsum_cons (x : nat) l : list_sum (x :: l) = x + list_sum l.
 Proof. reflexivity. Qed.
@@ -960,29 +991,29 @@ Qed.
 Lemma classes_left_grown ok s r : Forall2 (group_grown ok) (groups s) (groups r) -> classes_left r <= classes_left s.
 Proof.
   intros G. unfold classes_left. rewrite (gids_grown _ _ _ G). apply sum_le. intros k _.
-  apply apart_count_mono. intros u v _ _. apply (same_class_grown _ _ _ G).
+  apply apart_count_mono. intros u v _ _. apply (own_class_grown _ _ _ _ _ _ G).
 Qed.
 
 Lemma classes_left_drop ok s r k a b : Forall2 (group_grown ok) (groups s) (groups r) ->
-  In k (map gid (groups s)) -> In a U -> In b U -> same_class s k a b = false -> same_class r k a b = true ->
+  In k (map gid (groups s)) -> In a U -> In b U -> own_class s k a b = false -> own_class r k a b = true ->
   classes_left r < classes_left s.
 Proof.
-  intros G Hk Ha Hb N J. unfold classes_left. rewrite (gids_grown _ _ _ G). apply (sum_lt _ _ _ k).
-  - intros k' _. apply apart_count_mono. intros u v _ _. apply (same_class_grown _ _ _ G).
+  intros G Hk Ha Hb Nb J. unfold classes_left. rewrite (gids_grown _ _ _ G). apply (sum_lt _ _ _ k).
+  - intros k' _. apply apart_count_mono. intros u v _ _. apply (own_class_grown _ _ _ _ _ _ G).
   - exact Hk.
   - apply (apart_count_drop _ _ U a b); try assumption.
-    + apply same_class_same.
-    + apply same_class_sym.
-    + apply same_class_trans.
-    + apply same_class_sym.
-    + apply same_class_trans.
-    + intros u v _ _. apply (same_class_grown _ _ _ G).
+    + apply own_class_same.
+    + apply own_class_sym.
+    + apply own_class_trans.
+    + apply own_class_sym.
+    + apply own_class_trans.
+    + intros u v _ _. apply (own_class_grown _ _ _ _ _ _ G).
 Qed.
 
 Lemma classes_left_alike s r : alike_layers s r -> classes_left r = classes_left s.
 Proof.
-  intros A. unfold classes_left. rewrite (proj1 A). apply Nat.le_antisymm; apply sum_le; intros k _; apply apart_count_mono;
-    intros u v _ _ H; [rewrite (same_class_alike _ _ _ _ _ A)|rewrite (same_class_alike _ _ _ _ _ A) in H]; exact H.
+  intros A. unfold classes_left, own_class. rewrite (proj1 A). apply Nat.le_antisymm; apply sum_le; intros k _; apply apart_count_mono;
+    intros u v _ _ H; [rewrite (proj1 (proj2 (proj2 A)))|rewrite (proj1 (proj2 (proj2 A))) in H]; exact H.
 Qed.
 
 (* ------------------------------------------------------------ a meeting's step *)
@@ -1245,6 +1276,109 @@ Proof.
   intros F. unfold find_group in F. apply (find_none _ _ F) in Hh. rewrite E, same_path_refl in Hh. discriminate.
 Qed.
 
+Lemma own_joins_after_add s g a b f br : In g (map gid (groups s)) -> own_class (add_equation s g (Equality a b f br)) g a b = true.
+Proof.
+  intros Hg. apply own_class_iff. apply in_map_iff in Hg as (h & E & Hh).
+  destruct (find_group s g) as [hh|] eqn:Fg.
+  - unfold layer_equations. rewrite find_add, Fg, same_path_refl. cbn.
+    exact (fixpoint.lemmas.Covering.in_class_in (Equality a b f br :: equations hh) (Equality a b f br) (or_introl eq_refl)).
+  - exfalso. unfold find_group in Fg. apply (find_none _ _ Fg) in Hh. rewrite E, same_path_refl in Hh. discriminate.
+Qed.
+
+Lemma own_not_view s g a b : same_class s g a b = false -> own_class s g a b = false.
+Proof.
+  intros N. destruct (own_class s g a b) eqn:E; [|reflexivity]. apply own_class_iff, own_in_view in E.
+  apply in_class_same in E. congruence.
+Qed.
+
+Lemma equate_step m : meet_ok m -> equate_ok (S m).
+Proof.
+  intros HM s g by0 kept br a b Qv Qp F Hg Ha Hb I Fu M. cbn [equate].
+  destruct (same_class s g a b && negb br) eqn:E1.
+  - apply andb_prop in E1 as [Sab _].
+    destruct (existsb (value_eqb b) (class_in (layer_equations s g) a)) eqn:Own.
+    + destruct (mode_of s).
+      * apply after_refl; [exact F|]. apply (met2_discharge s [(g, a, b)]); [exact (proj1 (proj2 F))| |exact M].
+        intros j a' b' [E|[]]. injection E as <- <- <-. exact Sab.
+      * now apply added_idle.
+    + (* the view holds the two one and the group's own layer does not:
+         added there, and the layer's two classes meet *)
+      assert (A1 : after s (add_equation s g (Equality a b (told_from (meeting L s g by0 a b)) false)) Qv Qp)
+        by (now apply added_idle).
+      set (s1 := add_equation s g (Equality a b (told_from (meeting L s g by0 a b)) false)) in *.
+      assert (Drop : classes_left s1 < classes_left s)
+        by (apply (classes_left_drop _ s s1 g a b (proj1 (proj1 A1)) Hg Ha Hb Own); apply own_joins_after_add, Hg).
+      change (marked_as s g is_unequal (OfValue a) || marked_as s g is_unequal (OfValue b)) with (absorbed_by s a b g).
+      destruct (absorbed_by s a b g); [exact A1|].
+      apply (after_trans _ _ _ _ _ _ _ A1). destruct A1 as (G1 & F1 & C1 & M1).
+      apply HM; try assumption.
+      * rewrite (gids_grown _ _ _ (proj1 G1)); exact Hg.
+      * intros u Hu. exact (class_in_U s _ a u (proj2 (proj2 F)) Ha (own_in_view _ _ _ _ Hu)).
+      * intros u Hu. exact (class_in_U s _ b u (proj2 (proj2 F)) Hb (own_in_view _ _ _ _ Hu)).
+      * lia.
+      * exact (met2_incl _ _ _ _ _ (incl_appl _ (incl_refl _)) (incl_refl _) M1).
+  - pose proof (tell_owes s g a b (told_from (meeting L s g by0 a b)) br Qv Qp (proj1 F) (proj1 (proj2 F)) Hg M) as T.
+    set (s1 := add_equation s g (Equality a b (told_from (meeting L s g by0 a b)) br)) in *.
+    assert (Ch : forall k, chain s1 k = chain s k) by exact (chain_grown _ _ _ (proj1 (add_grown s g _ (proj1 F)))).
+    assert (A1 : after s s1 (Qv ++ owed_at_tell s g a b ++ flat_map (owed_inside s s1 g a b) (groups s1)) Qp)
+      by (apply added_after; assumption).
+    assert (Gs1 : map gid (groups s1) = map gid (groups s)) by exact (after_gids _ _ _ _ A1).
+    apply (after_trans _ _ _ _ _ _ _ A1). destruct A1 as (G1 & F1 & C1 & M1).
+    set (Mf := flat_map (owed_inside s s1 g a b) (groups s1)) in *.
+    assert (Inner : forall s2, after s1 s2 (Qv ++ Mf) Qp ->
+              (forall h, In h (groups s1) -> inner_cond s s1 g a b h = true -> 3 * classes_left s1 + 3 <= m) ->
+              after s1 (fold_left (fun s' h =>
+                   if strictly s1 (gid h) g && negb (same_class s (gid h) a b) && negb (absorbed_by s a b (gid h))
+                      && (holds_more L s (gid h) (class_of s g a) a || holds_more L s (gid h) (class_of s g b) b) then
+                     meet L m s' (gid h)
+                       (match match kept with
+                              | Some c => find (fun x => is_opened x && made_inside L s1 c (OnHole x) && made_inside L s1 (gid h) (OnHole x)
+                                                         && negb (within s1 (gid h) c)) (holes_of L [a; b])
+                              | None => None end with
+                        | Some x => Teller (told_from (meeting L s g by0 a b)) (Some x)
+                        | None => meeting L s g by0 a b end)
+                       (class_of s (gid h) a) (class_of s (gid h) b)
+                   else s') (outside_in s1 (groups s1)) s2) Qv Qp).
+    { intros s2 A2 Fh. apply (after_trans _ _ _ _ _ _ _ A2). destruct A2 as (G2 & F2 & C2 & M2).
+      assert (M2' : met2 s2 (Qv ++ flat_map (owed_inside s s1 g a b) (outside_in s1 (groups s1))) Qp).
+      { refine (met2_incl _ _ _ _ _ _ (incl_refl _) M2). apply incl_app; [apply incl_appl, incl_refl|apply incl_appr].
+        intros z Hz. apply in_flat_map in Hz as (h & Hh & Hz). apply in_flat_map. exists h.
+        split; [now apply outside_in_iff|exact Hz]. }
+      assert (Fh' : forall h, In h (outside_in s1 (groups s1)) -> inner_cond s s1 g a b h = true -> 3 * classes_left s1 + 3 <= m)
+        by (intros h Hh; apply Fh; now apply outside_in_iff in Hh).
+      apply (inner_fold m HM s s1 g a b); try assumption.
+      - exact (proj2 (proj2 F)).
+      - intros s' h _ C. unfold inner_cond in C. now rewrite C.
+      - intros s' h _ C. unfold inner_cond in C. rewrite C. eexists; reflexivity.
+      - intros h Hh. apply in_map. now apply outside_in_iff in Hh.
+      - exact (gids_grown _ _ _ (proj1 G2)). }
+    destruct (same_class s g a b) eqn:Sab.
+    + apply Inner; [|intros h _ C; rewrite no_inner in C; [discriminate|exact (proj1 (proj2 F))|exact Ch|exact Sab]].
+      apply after_refl; [exact F1|]. refine (met2_incl _ _ _ _ _ _ (incl_refl _) M1). intros z Hz.
+      unfold owed_at_tell in Hz. rewrite Sab in Hz. exact Hz.
+    + assert (Drop : classes_left s1 < classes_left s)
+        by (apply (classes_left_drop _ s s1 g a b (proj1 G1) Hg Ha Hb (own_not_view _ _ _ _ Sab)); apply own_joins_after_add, Hg).
+      apply Inner; [|intros; lia]. cbn [orb].
+      change (marked_as s g is_unequal (OfValue a) || marked_as s g is_unequal (OfValue b)) with (absorbed_by s a b g).
+      destruct (absorbed_by s a b g) eqn:Ab.
+      * apply after_refl; [exact F1|]. unfold owed_at_tell in M1. rewrite Sab, Ab in M1. exact M1.
+      * apply HM; try assumption.
+        -- rewrite Gs1; exact Hg.
+        -- intros u Hu. exact (class_in_U s _ a u (proj2 (proj2 F)) Ha Hu).
+        -- intros u Hu. exact (class_in_U s _ b u (proj2 (proj2 F)) Hb Hu).
+        -- intros z Hz. apply in_or_app. left. now apply I.
+        -- lia.
+        -- unfold owed_at_tell in M1. rewrite Sab, Ab in M1. cbn [orb] in M1.
+           refine (met2_incl _ _ _ _ _ _ (incl_refl _) M1). intros z Hz.
+           rewrite !in_app_iff in *. tauto.
+Qed.
+
+Lemma meets_all n : equate_ok n /\ meet_ok n /\ meet_one_ok n.
+Proof.
+  induction n as [|m (HE & HM & HO)].
+  - unfold equate_ok, meet_ok, meet_one_ok. split; [|split]; intros; lia.
+  - split; [exact (equate_step m HM)|split; [exact (meet_step m HO)|exact (meet_one_step m HE)]].
+Qed.
 End Reach.
 
 (* ------------------------------------------------------------ the tell *)
@@ -1291,6 +1425,27 @@ Proof. intros H. induction l as [|k l IH]; cbn [map length]; [cbn; lia|]. rewrit
 Lemma classes_left_bound U s : classes_left U s <= length (groups s) * length U.
 Proof. unfold classes_left. rewrite <- (length_map gid (groups s)). apply sum_bound. intros k. apply apart_count_le. Qed.
 
+Theorem equated_meets s g by0 kept br a b Qv Qp : names_apart s -> nested s -> In g (map gid (groups s)) -> incl Qp Qv ->
+  met2 s ((g, a, b) :: Qv) ((g, a, b) :: Qp) -> met2 (equated L s g by0 kept br a b) Qv Qp /\
+  names_apart (equated L s g by0 kept br a b) /\ nested (equated L s g by0 kept br a b) /\
+  grown (fun _ => True) s (equated L s g by0 kept br a b).
+Proof.
+  intros D N Hg I M. set (U := universe L s [a; b]).
+  destruct (meets_all U (universe_parts s [a; b]) (meeting_depth L s a b)) as [HE _].
+  unfold equated. destruct (HE s g by0 kept br a b Qv Qp) as (G & (D' & N' & _) & _ & R).
+  - split; [exact D|split; [exact N|apply store_in_universe]].
+  - exact Hg.
+  - apply universe_has. now left.
+  - apply universe_has. right. now left.
+  - exact I.
+  - unfold meeting_depth. fold U. pose proof (classes_left_bound U s) as B.
+    assert (B2 : length (groups s) * length U <= S (length U) * S (length (groups s)))
+      by (rewrite (Nat.mul_comm (length (groups s))); apply Nat.mul_le_mono; lia).
+    rewrite <- Nat.mul_assoc. set (P := S (length U) * S (length (groups s))) in *.
+    set (P' := length (groups s) * length U) in *. lia.
+  - exact M.
+  - split; [exact R|split; [exact D'|split; [exact N'|exact G]]].
+Qed.
 End Told.
 
 (* ------------------------------------------------------------ the statement *)

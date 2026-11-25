@@ -294,12 +294,6 @@ and decisions with its tells, and waits where a verb would open a task
 or a group). The proofs that
 followed the old steps were removed, not admitted; each track re-proves
 those of its row of `TRACKS.md`:
-- classes: `equate_step`, `meets_all` and `equated_meets`
-  (necessary/Classes.v), the case of `reached_met` for the tell. A tell
-  whose two sides the view holds one, but not the group's own layer,
-  now meets the classes of that layer (`class_in (layer_equations s g)`),
-  so the bound on the meeting's fuel counts the layer's classes, not the
-  view's.
 - after the set: `soundness_from_local_holds` (Assembly.v) and the
   `mode_*` lemmas of fixpoint/lemmas/Assembly.v it stood on, and
   `propagation_is_step` (Assembly.v), which needs `mode_of s = Running`.
