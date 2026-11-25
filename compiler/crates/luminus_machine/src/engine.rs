@@ -132,6 +132,9 @@ pub(crate) struct State<L: Language> {
     pub(crate) root: Facts<L>,
     /// The tasks, by their place; none where a task ended.
     pub(crate) tasks: Vec<Option<Task>>,
+    /// Places a task left, some taken again since: a place is taken from
+    /// here where it is still free.
+    pub(crate) free: Vec<u32>,
     /// The places of the tasks that may step.
     pub(crate) ready: Vec<u32>,
     /// The tasks waiting on each target.
@@ -181,6 +184,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             blocks: Vec::new(),
             root: Map::new(),
             tasks: Vec::new(),
+            free: Vec::new(),
             ready: Vec::new(),
             waits: Map::new(),
             awaiting: Vec::new(),
@@ -404,10 +408,17 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
 
     /// `task` added, as one that may step.
     pub(crate) fn add_task(&mut self, task: Task) -> u32 {
-        let id = match self.state.tasks.iter().position(Option::is_none) {
+        let mut free = None;
+        while let Some(id) = self.state.free.pop() {
+            if self.state.tasks[id as usize].is_none() {
+                free = Some(id);
+                break;
+            }
+        }
+        let id = match free {
             Some(free) => {
-                self.state.tasks[free] = Some(task);
-                u32::try_from(free).expect("fewer than 2^32 tasks")
+                self.state.tasks[free as usize] = Some(task);
+                free
             }
             None => {
                 self.state.tasks.push(Some(task));
@@ -432,6 +443,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
 
     /// The task at `id` taken out of the state, its frames still held.
     pub(crate) fn take_task(&mut self, id: u32) -> Task {
+        self.state.free.push(id);
         self.state.tasks[id as usize]
             .take()
             .expect("a task of the state")
@@ -717,37 +729,52 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             self.take(Move::Fault);
             return true;
         }
-        let tasks = self.ready_tasks();
         let chosen = match self.drawn {
-            None => match tasks.last() {
-                Some(id) => Some(Move::Task(*id)),
-                None => self.decisions().first().map(|at| Move::Group(*at)),
-            },
+            None => self.engine_move(),
             Some(seed) => {
+                let tasks = self.ready_tasks();
                 let decisions = self.decisions();
                 let all = tasks.len() + decisions.len();
-                if all == 0 {
-                    None
-                } else {
+                let chosen = (all > 0).then(|| {
                     let next = splitmix(seed);
                     self.drawn = Some(next);
-                    let pick = (next % all as u64) as usize;
-                    Some(if pick < tasks.len() {
+                    let pick = usize::try_from(next % all as u64).expect("a pick below the steps");
+                    if pick < tasks.len() {
                         Move::Task(tasks[pick])
                     } else {
                         Move::Group(decisions[pick - tasks.len()])
-                    })
-                }
+                    }
+                });
+                self.state
+                    .ready
+                    .extend(tasks.iter().filter(|id| chosen != Some(Move::Task(**id))));
+                chosen
             }
         };
         let Some(chosen) = chosen else {
             return false;
         };
-        self.state
-            .ready
-            .extend(tasks.iter().filter(|id| Move::Task(**id) != chosen));
         self.take(chosen);
         true
+    }
+
+    /// The engine's own step: the task last made ready that can step, each
+    /// found unable kept in the index of what it waits on; else the first
+    /// group found with a decision.
+    fn engine_move(&mut self) -> Option<Move> {
+        while let Some(id) = self.state.ready.pop() {
+            if self.state.tasks[id as usize].is_none() {
+                continue;
+            }
+            if self.plan(id).is_some() {
+                return Some(Move::Task(id));
+            }
+            self.wait(id);
+        }
+        self.groups()
+            .into_iter()
+            .find(|at| self.group_decision(*at).is_some())
+            .map(Move::Group)
     }
 
     /// `chosen` taken.
