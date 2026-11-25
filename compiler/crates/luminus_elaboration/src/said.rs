@@ -81,7 +81,9 @@ pub fn elaborate(
         false => proposed(syntax, block, &mut said),
     };
     // The names each statement that makes a member gives: its member where
-    // the block was admitted, or its failure.
+    // the block was admitted, or its failure, seen from its first statement.
+    // A name is `public` where its forward declaration or its definition
+    // says so.
     for &index in block {
         let statement = statements[index as usize];
         if frame.bound(index).is_some() || frame.gives_again(index) {
@@ -90,8 +92,13 @@ pub fn elaborate(
         let (Some(name), Some(public)) = (name_token(statement), public(statement)) else {
             continue;
         };
+        let name = statement.token_text(name);
+        if let Some(given) = said.exports.iter_mut().find(|given| given.name == name) {
+            given.public |= public;
+            continue;
+        }
         said.exports.push(Export {
-            name: statement.token_text(name).to_owned(),
+            name: name.to_owned(),
             statement: index,
             public,
             gives: Gives::Own(admitted.as_ref().and(frame.named(index))),
@@ -105,6 +112,13 @@ pub fn elaborate(
                 && said.not_checked.is_empty()),
         "a block not admitted says why"
     );
+    // A fault two members meet at one place is one error there.
+    let mut seen = luminus_structures::Set::default();
+    said.diagnostics
+        .retain(|diagnostic| seen.insert((diagnostic.code, diagnostic.place)));
+    let mut seen = luminus_structures::Set::default();
+    said.unsaid
+        .retain(|unsaid| seen.insert((unsaid.why.clone(), unsaid.place)));
     let whole =
         said.diagnostics.is_empty() && said.unsaid.is_empty() && said.not_checked.is_empty();
     let (types, roles) = match &admitted {
@@ -230,6 +244,9 @@ fn proposed(syntax: Syntax<'_>, block: &[u32], said: &mut Said) -> Option<Arc<Bl
     };
     match answer.admitted {
         Some(Ok(())) => {}
+        // A block a member erred in is refused for that error; the checker
+        // refusing it says nothing more.
+        Some(Err(_)) if answer.erred.iter().any(Option::is_some) => return None,
         Some(Err(described)) => {
             said.diagnostics.push(Diagnostic::new(
                 Code::KernelRefuses,
