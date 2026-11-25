@@ -169,7 +169,6 @@ impl World<'_> {
     /// of the member a chain is down to. Two values that differ there
     /// alone are one where their levels are, which conversion tells.
     pub fn head_key(&self, head: SolvedHead) -> SolvedHead {
-        let written = self.growing();
         let keyed = match *self.heads.get(head.1) {
             HeadOfSolution::Node { node, depth } => HeadOfSolution::Node {
                 node: self.without_site(node).unwrap_or(node),
@@ -187,8 +186,18 @@ impl World<'_> {
             }
             _ => return head,
         };
-        let _ = written;
         self.solved_head(keyed)
+    }
+
+    /// The term `head` is written as, each part the lowest sort: a node
+    /// or a chain, which reads no variable but a chain's own. None for a
+    /// number and a kind, which have no site.
+    pub(crate) fn head_term(&self, head: SolvedHead) -> Option<Term> {
+        match *self.heads.get(head.1) {
+            HeadOfSolution::Node { node, .. } => Some(node),
+            HeadOfSolution::Chain { chain, .. } => Some(chain),
+            _ => None,
+        }
     }
 
     /// The head of `hole`'s imitation at the key `key` (`Solution::own`):
