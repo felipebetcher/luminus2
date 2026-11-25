@@ -68,7 +68,7 @@ crosses as its `TypeId`.
 | `depth(value, world)` | `depth` | the measure every walk down a value ends on |
 | `part(of, head, index, before, world, descriptions) -> Erased` | the parts of `make_parts` | the description of a part hole, read with what `of`'s maker said; `before` the part holes of the same imitation made before it, in order, so the engine makes a head's parts from the first |
 | `compare_values(one, other, contents)`, `compare_heads` | `value_before` | two values, two heads, by structure |
-| `describes(description, world) -> Option<Place>` | the place of a hole | where a hole stands |
+| `describes(description, world) -> Option<Place>` | the place of a hole | where a hole stands, read as the description's kind: the solution's own, or one listed with `description` |
 | `described()` | the order of holes | the order by structure of the solution's descriptions, which a part of an imitation is described by; a hole a rule makes carries its description's order in `MakeHole` |
 
 The world gives the rest: `Runs::stores`, the stores the order by

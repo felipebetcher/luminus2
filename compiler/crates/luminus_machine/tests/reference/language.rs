@@ -1572,6 +1572,7 @@ pub fn listing<'w>() -> Listing<'w> {
         .fact::<Rising>()
         .fact::<Once>()
         .whole_fact::<Gathered>()
+        .description::<DecidedBy>()
         .equation(equation)
 }
 

@@ -37,7 +37,8 @@ crate, `engine`, and a language never names it.
   once for its holes, a `Solution` (what the holes read of a value: a
   hole, a head over parts, a value no head takes apart, one that waits;
   the imitation; the depth every walk ends on) with its `Description`,
-  what a maker says a hole is. Each names the `Feature` that owns it. A
+  what a maker says a hole is, and each other kind of description its
+  rules make holes with, such as a decided hole's. Each names the `Feature` that owns it. A
   language writes no order, no word and no lead: the order by structure
   is `ContentOrder`, which `#[derive(ContentOrder)]` writes, a handle
   compared by what it points to in the stores the world names
@@ -93,7 +94,8 @@ crate, `engine`, and a language never names it.
   answers (`answer`, `answer_for`, `guarded`, `block`), performs
   (`perform`, `perform_for`) or chooses (`choose`); a fact is listed with
   `fact` or `whole_fact`; the one solution and its equation, a function
-  of two values that acts, with `equation`. A rule is found by its place,
+  of two values that acts, with `equation`; each other kind of
+  description with `description`. A rule is found by its place,
   a question's rules by the question's type, a fact by its kind; each
   rule keeps its frames in a table of its own (`Tables`), made where it
   first starts. The type of a language carries only its keys (`KeySet`),

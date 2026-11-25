@@ -855,6 +855,17 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
         self.listed().with_fact::<F, ReadWhole>()
     }
 
+    /// The language with one more kind of description of a hole, besides
+    /// its solution's own (`Solution::Described`), which `equation`
+    /// lists: a description its rules make holes with (`hole`), read for
+    /// the place where the hole stands.
+    fn description<D: Description<W>>(self) -> Language<'w, W, Self::Keys>
+    where
+        Self: Sized,
+    {
+        self.listed().with_description::<D>()
+    }
+
     /// The language with its one solution, `S`, and its equation of two
     /// values, `function`, which acts. A language has one: a second is
     /// refused when the language is listed.
@@ -1668,6 +1679,8 @@ pub struct Language<'w, W, K> {
     /// The place of each kind of fact.
     of_fact: Map<TypeId, u32>,
     solution: Option<Box<dyn SolutionEntry<'w, W> + 'w>>,
+    /// Each kind of description listed besides the solution's own.
+    descriptions: Map<TypeId, Box<dyn DescriptionEntry<W> + 'w>>,
     keys: PhantomData<fn() -> K>,
 }
 
@@ -1791,6 +1804,31 @@ trait SolutionEntry<'w, W>: 'w {
     fn compare_heads(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering;
     fn describes(&self, description: Erased, world: &W) -> Option<Place>;
     fn described(&self) -> DescriptionOrder;
+}
+
+/// A kind of description as the engine asks of it, its type erased.
+trait DescriptionEntry<W> {
+    fn place(&self, description: Erased, world: &W) -> Option<Place>;
+}
+
+/// The kind of description `D`.
+struct DescriptionOf<D>(PhantomData<fn() -> D>);
+
+impl<W, D: Description<W>> DescriptionEntry<W> for DescriptionOf<D> {
+    fn place(&self, description: Erased, world: &W) -> Option<Place> {
+        description
+            .read::<D>()
+            .expect("a description of the kind it is listed as")
+            .place(world)
+    }
+}
+
+impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> DescriptionEntry<Whole>
+    for Lifted<Box<dyn DescriptionEntry<Part> + 'w>, Part, Whole>
+{
+    fn place(&self, description: Erased, world: &Whole) -> Option<Place> {
+        self.entry.place(description, world.as_ref())
+    }
 }
 
 /// A rule of the question `Q` for the pattern `P`, with the guard `Gd`,
@@ -2044,8 +2082,7 @@ where
 fn described<W: ?Sized, S: Solution<W>>(description: Erased) -> S::Described {
     description.read().unwrap_or_else(|| {
         panic!(
-            "a description of a hole of `{}` is a `{}`",
-            std::any::type_name::<S>(),
+            "a description of a hole is a `{}`, the solution's own, or a kind listed with `description`",
             std::any::type_name::<S::Described>()
         )
     })
@@ -2198,6 +2235,7 @@ impl<'w, W: Runs + 'w> Language<'w, W, Nil> {
             facts: Vec::new(),
             of_fact: Map::default(),
             solution: None,
+            descriptions: Map::default(),
             keys: PhantomData,
         }
     }
@@ -2212,8 +2250,16 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
             facts: self.facts,
             of_fact: self.of_fact,
             solution: self.solution,
+            descriptions: self.descriptions,
             keys: PhantomData,
         }
+    }
+
+    /// The language with one more kind of description, `D`.
+    fn with_description<D: Description<W>>(mut self) -> Self {
+        self.descriptions
+            .insert(TypeId::of::<D>(), Box::new(DescriptionOf::<D>(PhantomData)));
+        self
     }
 
     /// The language with a rule of `Q` for the pattern `P`, guarded by
@@ -2290,6 +2336,11 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
         }
         if let Some(entry) = self.solution {
             lifted.solution = Some(Box::new(Lifted::<_, W, Whole>::of(entry)));
+        }
+        for (kind, entry) in self.descriptions {
+            lifted
+                .descriptions
+                .insert(kind, Box::new(Lifted::<_, W, Whole>::of(entry)));
         }
         lifted
     }
@@ -2477,7 +2528,10 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
         self.solved().compare_heads(one, other, contents)
     }
     fn describes(&self, description: Erased, world: &W) -> Option<Place> {
-        self.solved().describes(description, world)
+        match self.descriptions.get(&description.kind) {
+            Some(entry) => entry.place(description, world),
+            None => self.solved().describes(description, world),
+        }
     }
     fn described(&self) -> DescriptionOrder {
         self.solved().described()
@@ -2643,6 +2697,21 @@ mod tests {
         }
     }
 
+    /// A description of a hole its rule decides, besides the solution's
+    /// own.
+    #[derive(Clone, Copy, Debug, crate::Datum, crate::Identity, crate::ContentOrder)]
+    struct Chosen(u32);
+    impl<W: ?Sized> Description<W> for Chosen {
+        type Made = crate::DecidedHole;
+        fn place(self, _: &W) -> Option<Place> {
+            Some(Place {
+                statement: self.0,
+                node: 2,
+                within: 0,
+            })
+        }
+    }
+
     fn language<'w>() -> Language<'w, Kept, impl KeySet> {
         Nothing
             .answer(size)
@@ -2651,6 +2720,7 @@ mod tests {
             .choose(pick)
             .fact::<Seen>()
             .whole_fact::<Gathered>()
+            .description::<Chosen>()
             .equation(equate)
     }
 
@@ -2823,6 +2893,15 @@ mod tests {
         assert_eq!(
             language.describes(said, &kept).map(|place| place.statement),
             Some(12)
+        );
+        assert_eq!(
+            language.describes(Erased::of(Chosen(4)), &kept),
+            Some(Place {
+                statement: 4,
+                node: 2,
+                within: 0
+            }),
+            "a description of a kind listed besides the solution's is read as its kind"
         );
         let contents = Contents::of(&NoStores);
         let (zero, one) = (word_of(Term::Zero), word_of(Term::One));
