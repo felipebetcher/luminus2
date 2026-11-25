@@ -2340,8 +2340,8 @@ mod tests {
     //! inversion of some of them.
 
     use luminus_checker::{
-        Clock, Closure, Context, Environment, Global, Head, Instance, Node, Reader, Refinements,
-        Source, Spine, Store, Value, Values, World, Wrong, for_words,
+        Clock, Closure, Context, Environment, Global, Instance, Node, Reader, Refinements, Source,
+        Spine, Store, Value, Values, Waiting, World, Wrong, for_words,
     };
     use luminus_rules::{Hole, waits};
     use luminus_structures::Interned;
@@ -2552,7 +2552,7 @@ mod tests {
                 .iter()
                 .fold(Environment::EMPTY, |scope, &value| store.push(scope, value));
             store.value(Node::Waits {
-                head: Head::Hole { cell: hole, scope },
+                head: Waiting::Hole { hole, scope },
                 spine: Spine::NONE,
             })
         };
@@ -2599,7 +2599,7 @@ mod tests {
                 luminus_checker::Elimination::Apply(store.values(arguments)),
             );
             store.value(Node::Waits {
-                head: Head::Hole { cell: hole, scope },
+                head: Waiting::Hole { hole, scope },
                 spine,
             })
         };
