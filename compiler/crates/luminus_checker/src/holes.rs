@@ -155,6 +155,12 @@ pub enum HeadOfSolution {
     Successor { natural: Target, depth: u32 },
     /// A kind, of no part.
     Kind(Kind),
+    /// A chain of applications and projections down to a variable or a
+    /// member, each argument written as the lowest sort: the same chain
+    /// for two terms of one head, its parts its arguments, the innermost
+    /// first (`World::chain_arguments`); read where `depth` variables
+    /// stand.
+    Chain { chain: Term, depth: u32 },
 }
 
 impl World<'_> {
@@ -340,14 +346,18 @@ impl World<'_> {
     ///   eliminations down to one, and a call that may open to one;
     /// - a number of the `Natural`, an offset of it, and its constructors
     ///   are `Zero`, or the `Successor` of one part, the number one less;
-    /// - a variable, a chain of applications and projections down to one,
-    ///   a mention of a member, a call conversion does not open (of a
-    ///   `type`, a constructor, an external, a definition held shut), a
-    ///   sort, a function type, a tuple type, a tuple, any other number
-    ///   and a list are each a head over the parts `Form::parts_as` lists,
-    ///   pushed in order, a part that mentions a hole with each variable
-    ///   in place written as the hole, and a part under binders of the
-    ///   node a `Bound` value;
+    /// - a chain of applications and projections down to a variable, or
+    ///   to a member whose call conversion does not open (of a `type`, a
+    ///   constructor, an external, a definition held shut), is a head
+    ///   that keeps the chain, over its arguments, the innermost first
+    ///   (`HeadOfSolution::Chain`): a function position is never a part,
+    ///   so the head rebuilt over holes is that head again, never a call
+    ///   of a hole, which waits;
+    /// - a variable, a mention of a member, a sort, a function type, a
+    ///   tuple type, a tuple, any other number and a list are each a head
+    ///   over the parts `Form::parts_as` lists, pushed in order, a part
+    ///   that mentions a hole with each variable in place written as the
+    ///   hole, and a part under binders of the node a `Bound` value;
     /// - every other term is `Shape::Other`, compared by the language's
     ///   equation alone: an `Equal`, which conversion compares by its row
     ///   (`equality.rs`); a function, which it compares by eta; a proof
@@ -375,6 +385,16 @@ impl World<'_> {
             TermShape::Successor(natural, predecessor) => {
                 parts.push(self.part_value(solved, (place, depth), (predecessor, 0, 0)));
                 HeadOfSolution::Successor { natural, depth }
+            }
+            TermShape::Chain => {
+                let arguments = self.chain_arguments(term);
+                for (index, argument) in arguments.iter().enumerate() {
+                    let index = u32::try_from(index).expect("fewer than 2^32 parts");
+                    parts.push(self.part_value(solved, (place, depth), (*argument, index, 0)));
+                }
+                let lowest = written.sort_at(None, None);
+                let chain = self.chain_with(term, &vec![lowest; arguments.len()]);
+                HeadOfSolution::Chain { chain, depth }
             }
             TermShape::Node => {
                 let mut index = 0;
@@ -580,6 +600,10 @@ impl World<'_> {
                 let term = written.offset(natural, &[1], predecessor);
                 self.solved(SolutionNode::Rebuilt(term, depth))
             }
+            HeadOfSolution::Chain { chain, depth } => {
+                let terms: Vec<Term> = parts.iter().map(|&part| term_of(part, depth)).collect();
+                self.solved(SolutionNode::Rebuilt(self.chain_with(chain, &terms), depth))
+            }
             HeadOfSolution::Node { node, depth } => {
                 let mut unders = Vec::with_capacity(parts.len());
                 written
@@ -751,6 +775,69 @@ impl World<'_> {
         in_place.then_some(unknown)
     }
 
+    /// The arguments of the chain of applications and projections `term`
+    /// is, the innermost first. O(the chain and its arguments).
+    fn chain_arguments(&self, term: Term) -> Vec<Term> {
+        let written = self.growing();
+        let mut applied = Vec::new();
+        let mut at = term;
+        loop {
+            match written.form(at) {
+                Form::Application {
+                    function,
+                    arguments,
+                } => {
+                    applied.push(arguments);
+                    at = function;
+                }
+                Form::Projection { value, .. } => at = value,
+                _ => break,
+            }
+        }
+        applied
+            .into_iter()
+            .rev()
+            .flat_map(|arguments| arguments.iter())
+            .collect()
+    }
+
+    /// The chain `term` is with its arguments, the innermost first,
+    /// `arguments` (`chain_arguments`): its eliminations read down, then
+    /// written again from its head up. O(the chain and its arguments).
+    fn chain_with(&self, term: Term, arguments: &[Term]) -> Term {
+        let written = self.growing();
+        let mut eliminations = Vec::new();
+        let mut at = term;
+        loop {
+            match written.form(at) {
+                Form::Application {
+                    function,
+                    arguments,
+                } => {
+                    eliminations.push(Ok(arguments.len()));
+                    at = function;
+                }
+                Form::Projection { value, field } => {
+                    eliminations.push(Err(field));
+                    at = value;
+                }
+                _ => break,
+            }
+        }
+        let mut next = 0;
+        for elimination in eliminations.into_iter().rev() {
+            at = match elimination {
+                Ok(count) => {
+                    let applied = written.application(at, &arguments[next..next + count]);
+                    next += count;
+                    applied
+                }
+                Err(field) => written.projection(at, field),
+            };
+        }
+        at
+    }
+
     /// What a term of the store that grows is to the holes, by its node as
     /// written: down a chain of applications and projections to what
     /// stands at its head (`solution_shape`). O(the chain).
@@ -794,7 +881,12 @@ impl World<'_> {
         loop {
             match written.form(at) {
                 Form::Unknown { .. } => return TermShape::Waits,
-                Form::Variable(index) => return self.variable_shape(index, (depth, root)),
+                Form::Variable(index) => {
+                    return match self.variable_shape(index, (depth, root)) {
+                        TermShape::Node if eliminations > 0 => TermShape::Chain,
+                        shape => shape,
+                    };
+                }
                 Form::Mention(target, _) => {
                     if self.gives_proof_at_once(target) {
                         return TermShape::Other;
@@ -818,7 +910,7 @@ impl World<'_> {
                     return match eliminations {
                         0 => TermShape::Node,
                         _ if self.known_at(target) == Some(KnownAt::Equal) => TermShape::Other,
-                        _ if !self.call_opens(target) => TermShape::Node,
+                        _ if !self.call_opens(target) => TermShape::Chain,
                         _ if written.mentions_unknown(term) => TermShape::Waits,
                         _ => TermShape::Other,
                     };
@@ -935,8 +1027,11 @@ impl World<'_> {
 /// What a term is to the holes (`World::term_shape`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum TermShape {
-    /// A head over the parts of its node.
+    /// A head over the parts of its node, which no elimination is.
     Node,
+    /// A chain of eliminations down to a rigid head: a head over its
+    /// arguments.
+    Chain,
     /// The `Natural`'s zero.
     Zero(Target),
     /// The successor of the term, of the `Natural`.
