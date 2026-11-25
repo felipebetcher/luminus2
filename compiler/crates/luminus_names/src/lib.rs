@@ -31,11 +31,10 @@
 //! of the blocks before, in the order of the blocks of the file; the rules
 //! on a head of another module are that module's (`luminus_elaborator`,
 //! `Elaboration::rules`). A lemma whose type states `Computes` is asked
-//! `rule_stands` once its block is frozen (`luminus_elaborator`,
-//! `definition.rs`), LUS2051 where it is none or where the head of its
-//! left side is of another module, and a rule a comparison reads is stated
-//! in the block as a mention of its lemma (`luminus_elaborator`,
-//! `elaboration.rs`, `stated`).
+//! whether it is a rule once its block is frozen and admitted, by
+//! whoever elaborates the block (`rules.rs`), LUS2051 where it is none,
+//! and a rule a comparison reads is stated in the block as a mention of
+//! its lemma (`luminus_elaborator`, `elaboration.rs`, `stated`).
 //!
 //! Visibility is checked here and nowhere else: a name of another module
 //! is found through `Module::field`, which answers LUS1005 for one that
@@ -56,7 +55,9 @@ use luminus_terms::{Block, Known, Member, Read as _, Stating, Target};
 use luminus_structures::{Map, Set};
 
 mod roles;
+mod rules;
 pub use roles::{Expected, Role, Roles, declared};
+pub use rules::NoRule;
 
 /// A token or a node of a statement.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

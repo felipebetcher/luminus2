@@ -11,4 +11,6 @@ lookups. Visibility is checked here and nowhere else.
 What `luminus_elaborator` gives a block (`Elaborated`) is added to the
 names of its file (`Names::add`), so the rules of computation in force,
 the symbols of declared functions and the roles a block states are
-held here too.
+held here too. Whether a lemma of a frozen block states a rule of
+computation (LUS2051) is one loop, which whoever elaborates a block
+runs (`rules.rs`).

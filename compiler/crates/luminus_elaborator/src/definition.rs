@@ -52,8 +52,7 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_kernel::{
-    Check, Fresh, Kernel, LeastRanks, Limits, Refused, Region, Rule, RuleRefused, Typed, Value,
-    Wrong, rule_stands,
+    Check, Fresh, Kernel, LeastRanks, Limits, Refused, Region, RuleRefused, Typed, Value, Wrong,
 };
 use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
 use luminus_terms::{
@@ -69,8 +68,8 @@ use crate::expression::{check_against, infer, not_built, own};
 use crate::functions::function;
 use crate::marks::{Marking, marking};
 use crate::names::{
-    At, Constructor, Elaborated, Export, Failure, Found, Gives, Names, NotChecked, Place, Program,
-    ReadOf, Stands,
+    At, Constructor, Elaborated, Export, Failure, Found, Gives, Names, NoRule, NotChecked, Place,
+    Program, ReadOf, Stands,
 };
 use crate::resolve::{no_field, stands_for};
 use crate::roles::Role;
@@ -315,75 +314,17 @@ pub fn elaborate<'s>(
             };
             // A lemma that states a rule of computation is asked what
             // keeps conversion a decision, with the rules in force
-            // where it is declared.
+            // where it is declared (`luminus_names`, `rules.rs`).
             if whole {
-                // The rules of the lemmas of the block before each, beside
-                // those of the file.
-                let mut in_block = names.rules.clone();
-                for member in block.members() {
-                    if !Rule::is_stated(&block, member) {
-                        continue;
-                    }
-                    let own = names.order.len() as u32;
-                    // A definition stands above those of the modules
-                    // before its own in the order of the modules, then
-                    // above those of the blocks before its own.
-                    let header = &names.header;
-                    let own_module = (header.height, Arc::<str>::from(header.name.as_str()));
-                    let precedence = |of: &Arc<Block>, member: Member| {
-                        let address = Arc::as_ptr(of) as usize;
-                        let (module, place) = if Arc::ptr_eq(of, &block) {
-                            (own_module.clone(), own)
-                        } else if let Some(place) = names.order.get(&address) {
-                            (own_module.clone(), *place)
-                        } else {
-                            let home = program.home(address);
-                            let module = home.map_or((0, Arc::from("")), |module| {
-                                let (height, name) = module.order();
-                                (height, Arc::from(name))
-                            });
-                            (
-                                module,
-                                home.and_then(|module| module.names.order.get(&address))
-                                    .copied()
-                                    .unwrap_or(0),
-                            )
-                        };
-                        (
-                            module,
-                            place,
-                            of.written(member).map_or(0, |written| written.defined),
-                        )
-                    };
-                    let beyond = |head| program.rules(head);
-                    let own = |symbol: luminus_kernel::Symbol| {
-                        let at = symbol.block();
-                        at == 0 || at == Arc::as_ptr(&block) as usize || names.holds(at)
-                    };
-                    let stood = rule_stands(
-                        &block,
-                        member,
-                        &in_block,
-                        &beyond,
-                        &own,
-                        &precedence,
-                        limits,
-                    );
-                    // A rule is stated in the file of the head of its
-                    // left side.
+                for (member, stood) in names.rules_stated(program, &block, limits) {
+                    let place = run.places[member.index()];
                     match stood {
-                        Ok(stood) if own(stood.rule.head()) => {
-                            in_block = in_block.with(Arc::clone(&stood.rule));
-                            if let Some(order) = &stood.order {
-                                in_block = in_block.ordered(Arc::clone(order));
-                            }
-                            rules.push(stood);
-                        }
-                        Ok(_) => {
+                        Ok(stood) => rules.push(stood),
+                        Err(NoRule::HeadElsewhere) => {
                             whole = false;
                             diagnostics.push(Diagnostic::new(
                                 Code::LemmaIsNoRuleOfComputation,
-                                run.places[member.index()],
+                                place,
                                 Message::new(
                                     "its left side is a call of a definition of another \
                                          module: a rule is stated in the file of that \
@@ -391,9 +332,8 @@ pub fn elaborate<'s>(
                                 ),
                             ));
                         }
-                        Err(refused) => {
+                        Err(NoRule::Refused(refused)) => {
                             whole = false;
-                            let place = run.places[member.index()];
                             diagnostics.push(no_rule(names, &refused, place));
                         }
                     }
