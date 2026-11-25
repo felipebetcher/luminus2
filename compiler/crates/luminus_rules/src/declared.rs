@@ -72,8 +72,9 @@ pub trait Question: Datum {
 
 /// An action: an effect, posted (`post`) and run once in the group it is
 /// posted in and in each group inside that posts it itself. It keeps no
-/// answer; its refusal is a conflict.
-pub trait Action: Datum {
+/// answer; its refusal is a conflict. Its order by structure orders its
+/// run among the others of its group.
+pub trait Action: Datum + ContentOrder {
     type Owner: Feature = Unowned;
     /// What it is about: the kind a function's pattern names.
     fn subject(self) -> Option<TypeId> {

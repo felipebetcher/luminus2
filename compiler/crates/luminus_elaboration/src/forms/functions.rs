@@ -61,8 +61,8 @@ use luminus_checker::{
     TupleExpected, Wrong, kind_read, tuple_expected, type_former, value_at,
 };
 use luminus_rules::{
-    Acting, Action, Array, Datum, DecidedHole, Feature, Hole, Refusal, Rules, Within, ask, decide,
-    hole, indices, post, require, waits,
+    Acting, Action, Array, ContentOrder, Datum, DecidedHole, Feature, Hole, Refusal, Rules, Within,
+    ask, decide, hole, indices, post, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_syntax::{Expression, Node, Pattern, StatementForm};
@@ -119,7 +119,7 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
 /// hole (`language/theory.md`, Three kinds of function): an action, since
 /// it fills the hole; the checker only reads the classes the rule reads
 /// (`luminus_checker::kind_read`). Interned in the world.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub struct FindKind(pub(crate) Handle<(Scope, Term, DecidedHole)>);
 
 impl Action for FindKind {

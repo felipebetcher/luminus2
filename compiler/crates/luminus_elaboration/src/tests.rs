@@ -47,7 +47,9 @@ impl Feature for Testing {}
 
 /// What each test of unification does, as the try of a block: its case,
 /// and the flag the case reads, where it reads one.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere, luminus_rules::ContentOrder,
+)]
 struct Scenario {
     case: Case,
     flag: bool,
@@ -66,7 +68,7 @@ impl Scenario {
 }
 
 /// The cases of the tests of unification.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, luminus_rules::ContentOrder)]
 enum Case {
     /// `?f(x) = x`: `?f` told `function (x: Type) => x`.
     Pattern,
@@ -113,7 +115,7 @@ impl Question for Scenario {
 }
 
 /// A scenario played: it makes and fills holes, so it is an action.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, luminus_rules::ContentOrder)]
 struct Played(Scenario);
 
 impl Action for Played {}

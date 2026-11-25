@@ -61,12 +61,6 @@ pub fn parts_of(datum: Erased) -> (TypeId, ValueId) {
     (datum.kind, datum.word)
 }
 
-/// The word, for the engine's own debugging output. No decision reads it.
-#[must_use]
-pub fn word(id: ValueId) -> u64 {
-    id.word
-}
-
 /// What the makers of holes said, as the engine reads it off its names:
 /// what `Placed::place` and `Solution::part` are handed.
 #[must_use]

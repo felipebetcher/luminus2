@@ -49,8 +49,8 @@ use luminus_checker::{
     MemberPart, SolutionNode, Solved, Source, Wrong, levels_settled, value_at,
 };
 use luminus_rules::{
-    Acting, Action, Array, Datum, Fact, Hole, PlacedNowhere, Refusal, Single, ask, attempt,
-    final_value, head, indices, owned, post, require, settled_value, waits,
+    Acting, Action, Array, ContentOrder, Datum, Fact, Hole, PlacedNowhere, Refusal, Single, ask,
+    attempt, final_value, head, indices, owned, post, require, settled_value, waits,
 };
 use luminus_structures::{Dictionary, Handle};
 use luminus_terms::{Class, Declaration, Member, Polarities, SourcePlace, Term};
@@ -312,7 +312,7 @@ fn refused_where(
 /// on past, and the member's error is a root of it (`faults.rs`). It is
 /// about no node: what goes wrong in it stands at the node of the
 /// innermost `Elaborate` it was met under, or where its rule placed it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere, ContentOrder)]
 pub struct ElaborateMember {
     pub member: Member,
 }

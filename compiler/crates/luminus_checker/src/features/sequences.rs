@@ -122,7 +122,7 @@ fn at(asked: Asked, context: Context) -> Asked {
 /// otherwise. The rule of the binding, read off the answer of its value,
 /// `value`: the elaborator reads it there too, to write what a hole's
 /// scope binds the name to.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, luminus_rules::ContentOrder)]
 pub enum Gives {
     Value,
     NewValue,

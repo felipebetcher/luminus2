@@ -63,9 +63,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                         continue;
                     }
                     let earlier = least.is_none_or(|(name, other)| {
-                        work.gid < *name
-                            || (work.gid == *name
-                                && self.target_before(*target, Target::Fact(other)))
+                        let order = self.name_order(&work.gid, name);
+                        order.is_lt()
+                            || (order.is_eq() && self.target_before(*target, Target::Fact(other)))
                     });
                     if earlier {
                         least = Some((&work.gid, fact));

@@ -164,7 +164,7 @@ impl<W: ?Sized, Q: Question + Placed<W>> Stands<W, Q> for Asked {
     }
     fn compare(_: Q, _: Q, _: &Contents<'_>) -> Ordering {
         panic!(
-            "`{}` is a question: only choices are compared",
+            "`{}` is a question: only actions and choices are compared",
             std::any::type_name::<Q>()
         )
     }
@@ -180,11 +180,8 @@ impl<W: ?Sized, A: Action + Placed<W>> Stands<W, Performed<A>> for Performing {
     fn place(action: Performed<A>, world: &W, descriptions: Descriptions<'_>) -> Option<Place> {
         action.0.place(world, descriptions)
     }
-    fn compare(_: Performed<A>, _: Performed<A>, _: &Contents<'_>) -> Ordering {
-        panic!(
-            "`{}` is an action of the first stage: only choices are compared",
-            std::any::type_name::<A>()
-        )
+    fn compare(one: Performed<A>, other: Performed<A>, contents: &Contents<'_>) -> Ordering {
+        one.0.content_cmp(&other.0, contents)
     }
 }
 
@@ -648,9 +645,12 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// (`Placed`); none for a question about no node, and for one no rule
     /// is listed of, which is refused with `NoRule` and runs no rule.
     fn place(&self, posed: Posed, world: &W, descriptions: Descriptions<'_>) -> Option<Place>;
-    /// Two choices, by the order by structure: of two kinds, by where the
-    /// language first lists a rule of each, which it states once and on
-    /// purpose, never by a name; of one kind, by their content.
+    /// Two actions or two choices, by the order by structure: of two
+    /// kinds, by where the language first lists a rule of each, which it
+    /// states once and on purpose, never by a name; of one kind, by their
+    /// content. The engine orders the runs of actions by it (a name holds
+    /// the action it runs), so a language lists a rule of each kind of
+    /// action it posts, as it lists each kind of description and fact.
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering;
     /// Two values of the fact `fact`, in no order: a `Lattice` join or a
     /// `Total` union. `None` refuses.
@@ -1469,9 +1469,9 @@ impl<'w, W: Runs + 'w> Rules<'w, W> for NothingIn<W> {
 }
 
 /// A read of a kind the language lists no rule of: the engine holds only
-/// what a rule posed.
+/// what a rule posed, and orders each action posted by its kind's rule.
 fn unlisted_kind() -> ! {
-    panic!("a kind the language lists no rule of")
+    panic!("a kind the language lists no rule of: list a rule of each action posted")
 }
 
 /// A read of a fact the language does not list.
@@ -1601,7 +1601,7 @@ where
 /// ```
 /// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
 /// # use luminus_rules::*;
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// #[derive(Clone, Copy, PartialEq, Eq, Hash, ContentOrder)]
 /// struct Tick;
 /// impl Datum for Tick { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Tick { Tick } }
 /// impl Action for Tick {}
@@ -1614,7 +1614,7 @@ where
 /// ```compile_fail,E0277
 /// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
 /// # use luminus_rules::*;
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// #[derive(Clone, Copy, PartialEq, Eq, Hash, ContentOrder)]
 /// struct Tick;
 /// impl Datum for Tick { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Tick { Tick } }
 /// impl Action for Tick {}
@@ -2655,7 +2655,7 @@ mod tests {
         Ok(question.0)
     }
 
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, crate::Datum)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, crate::Datum, crate::ContentOrder)]
     struct Tick(u32);
     impl Action for Tick {}
     impl Placed<Kept> for Tick {

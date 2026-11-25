@@ -86,7 +86,7 @@ impl Work {
             opened_at,
             posted: Vec::new(),
             main: None,
-            ends: Name(Vec::new()),
+            ends: Name::none(),
             frozen: Vec::new(),
         }
     }

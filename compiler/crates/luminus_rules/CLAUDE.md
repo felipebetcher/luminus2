@@ -29,7 +29,8 @@ crate, `engine`, and a language never names it.
   asked), a function of thresholds of what it reads, with its place
   (`Placed`), none where it is about no node of the source; an
   `Action` with its place (`Placed`), an effect, posted and run once in
-  each group, which keeps no answer; a `Choice`, an action of a later
+  each group, which keeps no answer, ordered by structure since the name
+  of its run holds it; a `Choice`, an action of a later
   stage, taken at a barrier, the least first by stage, place and the
   order by structure, in a trial the engine opens; a `Fact` (what it
   holds and how it is read, in its type: as it is told, its value a

@@ -39,6 +39,7 @@
 //! and a view's every equation where one lies on a cycle.
 
 use std::any::TypeId;
+use std::cmp::Ordering;
 
 use luminus_rules::engine::{Answer, Candidate, Owned, Posed, Reply, Rules, Step, ValueId, Verb};
 use luminus_rules::{Hole, NoRule, Place, Refusal, Runs, refusal};
@@ -66,32 +67,97 @@ pub(crate) struct At {
 /// (`Engine.v`, `name`, `gid`), written from the run's name to the
 /// position in it, the model's list read from its end. A step that names
 /// advances the position by two; an action's run is named under the mark
-/// 1, an equation's under 3, a trial under 5. Only the engine's own
-/// choices read its order (`earlier`): the order of the vector.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub(crate) struct Name(pub(crate) Vec<u64>);
+/// 1 and the action, an equation's under 3 and its two sides, a trial
+/// under 5. Only the engine's own choices read its order (`earlier`,
+/// `Engine::name_order`).
+///
+/// An action or a value in a name is held as itself, never as the number
+/// its store gave it: that number says when it was made, which a run
+/// before this one decided (a drawn order, or the run an explanation
+/// follows). So no order of names can read it.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Name(Vec<Word>);
+
+/// A position of a name: a number the engine counts, or the datum a run
+/// is named by.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Word {
+    At(u64),
+    Action(Posed),
+    Value(ValueId),
+}
 
 impl Name {
+    /// The name of a block's run, the first group of block `block`.
+    pub(crate) fn of_block(block: u32) -> Name {
+        Name(vec![Word::At(u64::from(block) + 1)])
+    }
+
+    /// The name of no group, around every block's.
+    pub(crate) fn none() -> Name {
+        Name(Vec::new())
+    }
+
     /// The next position (`advance`).
     pub(crate) fn advance(&self) -> Name {
         let mut next = self.0.clone();
         match next.last_mut() {
-            Some(last) => *last += 2,
-            None => next.push(2),
+            Some(Word::At(last)) => *last += 2,
+            Some(_) => unreachable!("a name ends at a position"),
+            None => next.push(Word::At(2)),
         }
         Name(next)
     }
 
     /// The position `mark` under this name (`mark :: name`).
     pub(crate) fn under(&self, mark: u64) -> Name {
+        self.with(Word::At(mark))
+    }
+
+    /// The run of `action` under this name (`word_of_action a :: name`).
+    pub(crate) fn under_action(&self, action: Posed) -> Name {
+        self.with(Word::Action(action))
+    }
+
+    /// The run of a value under this name (`word_of_value v :: name`).
+    pub(crate) fn under_value(&self, value: ValueId) -> Name {
+        self.with(Word::Value(value))
+    }
+
+    fn with(&self, word: Word) -> Name {
         let mut next = self.0.clone();
-        next.push(mark);
+        next.push(word);
         Name(next)
     }
 
     /// Whether the position is the first of its run.
     pub(crate) fn first(&self) -> bool {
-        self.0.last() == Some(&0)
+        self.0.last() == Some(&Word::At(0))
+    }
+}
+
+impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
+    /// Two names, position by position from the run's name (`earlier`): a
+    /// number by its value, an action or a value by the order by
+    /// structure; a name before each name it begins. Two names that agree
+    /// up to a datum were named by one step, so the data are of one sort:
+    /// an action after the mark 1, a value after 3.
+    ///
+    /// Time: the positions the two share, each datum compared by its
+    /// common prefix with the other (`ContentOrder`).
+    pub(crate) fn name_order(&self, one: &Name, other: &Name) -> Ordering {
+        for (a, b) in one.0.iter().zip(&other.0) {
+            let order = match (a, b) {
+                (Word::At(a), Word::At(b)) => a.cmp(b),
+                (Word::Action(a), Word::Action(b)) => self.reading.compare_choices(*a, *b),
+                (Word::Value(a), Word::Value(b)) => self.reading.compare_values(*a, *b),
+                _ => unreachable!("names that agree up to a datum hold data of one sort"),
+            };
+            if order != Ordering::Equal {
+                return order;
+            }
+        }
+        one.0.len().cmp(&other.0.len())
     }
 }
 
@@ -252,7 +318,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 block,
                 group: store.block(),
             };
-            let gid = Name(vec![u64::from(block) + 1]);
+            let gid = Name::of_block(block);
             state.blocks.push(Block {
                 posed: *posed,
                 store,
@@ -763,7 +829,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 found.push((self.work(at).gid.clone(), at, hole));
             }
         }
-        found.sort_by(|a, b| a.0.cmp(&b.0));
+        found.sort_by(|a, b| self.name_order(&a.0, &b.0));
         for (_, at, hole) in found {
             if !self.failed_at(at) {
                 let cyclic = Subject::Value(self.reading.hole_value(hole));

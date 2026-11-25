@@ -62,7 +62,7 @@ macro_rules! node_kinds {
 node_kinds! {
 /// What a node is. The children of each kind are listed in order; a part in
 /// brackets is there when the flag named after it is set.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, luminus_rules::Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, luminus_rules::Datum, luminus_rules::ContentOrder)]
 #[repr(u8)]
 pub enum NodeKind {
     /// What holds a syntax error. Its children are what was read.

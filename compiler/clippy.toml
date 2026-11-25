@@ -10,5 +10,4 @@ disallowed-methods = [
     { path = "luminus_rules::engine::hole", reason = "a hole is made by the engine alone: only luminus_machine names luminus_rules::engine (scratchpad/kernel-on-machine/boundary.md)" },
     { path = "luminus_rules::engine::taken_back", reason = "the engine's refusal is made by the engine alone: only luminus_machine names luminus_rules::engine (scratchpad/kernel-on-machine/boundary.md)" },
     { path = "luminus_rules::engine::erased", reason = "a datum with its kind is handed back by the engine alone: only luminus_machine names luminus_rules::engine (scratchpad/kernel-on-machine/boundary.md)" },
-    { path = "luminus_rules::engine::word", reason = "a datum's word has no reader outside the engine: only luminus_machine names luminus_rules::engine (scratchpad/kernel-on-machine/boundary.md)" },
 ]

@@ -141,9 +141,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             if self.opener(task) {
                 let attempt = store.attempt_of(task.group.group);
                 let read = groups[attempt.0 as usize].as_mut().expect("a group");
-                let earlier = read
-                    .opener
-                    .is_none_or(|other| task.name < self.task(other).name);
+                let earlier = read.opener.is_none_or(|other| {
+                    self.name_order(&task.name, &self.task(other).name).is_lt()
+                });
                 if earlier {
                     read.opener = Some(id);
                 }

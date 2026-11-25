@@ -1449,14 +1449,14 @@ mod tests {
 
     /// What each test does, as the try of a block: what it plays, and,
     /// where the play says so, whether the hole is told.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere, ContentOrder)]
     struct Scenario {
         play: Play,
         told: bool,
     }
 
     /// What a scenario plays.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
     enum Play {
         /// A value read under a binder waits on a hole, and opens to its
         /// term read under the values of its scope once it is told; or
@@ -1500,7 +1500,7 @@ mod tests {
     }
 
     /// A scenario played: it makes and fills holes, so it is an action.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
     struct Played(Scenario);
 
     impl Action for Played {}
@@ -1595,6 +1595,14 @@ mod tests {
         let Converts(Valued(left), Valued(right)) = question;
         let same = reader.compare(0, left, right, Comparison::Same).await;
         Ok(passed(same)?.expect("a test comparison answers"))
+    }
+
+    /// A rule for `Unify` that tells nothing: the language lists each
+    /// kind of action it posts, which orders it among the others of its
+    /// group.
+    #[waits]
+    fn unify_by_nothing(_: Unify, _: Acting, _: &World<'_>) -> Result<(), Refusal> {
+        Ok(())
     }
 
     /// The test's rule for `Unify`: a hole on either side is told the
@@ -1891,6 +1899,12 @@ mod tests {
         run(language, world, scenario)
     }
 
+    fn told_by_nothing(world: &World<'_>, scenario: Scenario) -> Option<Result<u32, Refusal>> {
+        let language =
+            tested().feature::<Conversion, _>(|feature| feature.perform(unify_by_nothing));
+        run(language, world, scenario)
+    }
+
     #[test]
     fn a_value_waits_on_a_hole_until_it_is_told() {
         let block = block();
@@ -1914,10 +1928,10 @@ mod tests {
             told_with_unify(&world, Scenario::of(Play::Unifies)),
             Some(Ok(0))
         );
-        // The checker gives `Unify` no rule.
+        // A rule of `Unify` that tells nothing.
         let world = World::new(&block);
         assert!(!matches!(
-            told(&world, Scenario::of(Play::Unifies)),
+            told_by_nothing(&world, Scenario::of(Play::Unifies)),
             Some(Ok(_))
         ));
     }

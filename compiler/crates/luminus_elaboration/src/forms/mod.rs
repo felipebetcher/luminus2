@@ -32,7 +32,9 @@
 use std::any::TypeId;
 
 use luminus_checker::{Scope, SolutionNode, Value, Wrong, value_at};
-use luminus_rules::{Acting, Datum, DecidedHole, Feature, Hole, Refusal, Rules, decide, waits};
+use luminus_rules::{
+    Acting, ContentOrder, Datum, DecidedHole, Feature, Hole, Refusal, Rules, decide, waits,
+};
 use luminus_syntax::{Node, NodeKind, Statement, StatementForm, Token};
 use luminus_terms::{SourcePlace, Term};
 
@@ -59,7 +61,7 @@ pub(crate) mod tuples;
 pub(crate) mod types;
 
 /// The form of a node: its kind, and how it is read.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub struct NodeForm {
     pub kind: NodeKind,
     pub read: Read,
@@ -67,7 +69,7 @@ pub struct NodeForm {
 
 /// How a form reads its node, which chooses its function: a reading
 /// (`Reading`) with what it carries left out.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub enum Read {
     Value,
     Signature,

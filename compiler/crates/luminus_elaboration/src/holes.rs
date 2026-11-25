@@ -315,7 +315,7 @@ impl<'b> Description<Elaborating<'b>> for DescribedDecided {
 /// the hole, the node's place and the member whose work it is, interned in
 /// the world, so a conflict met under it is placed at the node by the log
 /// alone, whether or not the hole's space still stands.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub struct Elaborate {
     pub(crate) written: Handle<(DecidedHole, SourcePlace, luminus_terms::Member)>,
     /// The form of the node, its subject: the function of the form
@@ -353,7 +353,7 @@ impl Action for Elaborate {
 /// hole (`Stands::Binding`) with the value's hole, or with the variable
 /// itself where it is a new value. Interned in the world: the binding's
 /// hole, the value's, what is given and the member whose work it is.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub struct Give(pub(crate) Handle<Giving>);
 
 /// What a `Give` carries.

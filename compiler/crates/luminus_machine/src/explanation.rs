@@ -715,7 +715,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         let earliest = able
             .iter()
             .copied()
-            .min_by(|a, b| self.task(*a).name.cmp(&self.task(*b).name));
+            .min_by(|a, b| self.name_order(&self.task(*a).name, &self.task(*b).name));
         if let Some(id) = earliest {
             self.state
                 .ready
@@ -724,7 +724,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         }
         self.decisions()
             .into_iter()
-            .min_by(|a, b| self.work(*a).gid.cmp(&self.work(*b).gid))
+            .min_by(|a, b| self.name_order(&self.work(*a).gid, &self.work(*b).gid))
             .map(Move::Group)
     }
 

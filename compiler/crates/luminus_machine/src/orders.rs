@@ -298,7 +298,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         if self.exists(at) {
             self.work(at).gid.clone()
         } else {
-            Name(Vec::new())
+            Name::none()
         }
     }
 

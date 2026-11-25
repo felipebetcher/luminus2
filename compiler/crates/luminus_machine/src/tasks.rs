@@ -728,12 +728,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         match self.posing(action) {
             Some(Posing::Choice { .. }) => self.state.choices.push((at, action)),
             _ => {
-                let name = self
-                    .work(at)
-                    .gid
-                    .under(1)
-                    .under(word(action.word()))
-                    .under(0);
+                let name = self.work(at).gid.under(1).under_action(action).under(0);
                 let (program, run) = self.start_rule(action);
                 self.add_task(Task {
                     program,
@@ -764,8 +759,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             .work(at)
             .gid
             .under(3)
-            .under(word(one))
-            .under(word(other))
+            .under_value(one)
+            .under_value(other)
             .under(0);
         let (program, run) = self.start_equation(one, other);
         self.add_task(Task {
@@ -1170,14 +1165,4 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             Err(refusal) => RoundEnd::Settles(Err::<ValueId, Refusal>(refusal)),
         }
     }
-}
-
-/// The word of a datum, for a name: only its equality is read, by the
-/// names being distinct (`Engine.v`, `word_of_value`).
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a name is the engine's; no decision reads a word's order"
-)]
-fn word(id: ValueId) -> u64 {
-    luminus_rules::engine::word(id)
 }
