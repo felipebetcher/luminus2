@@ -1,54 +1,42 @@
-# The engine's interface: one design
+# The engine: one design
 
-This is the design of the rule engine as the languages that use it see
-it: the traits a language implements, the verbs a rule awaits, and the
-semantics behind them. It is to be built at once, so that no piece is
-built and then rewritten. It changes no code.
+This is the design of the rule engine the checker and the elaborator run
+on: the traits a language implements, the verbs a rule awaits, what the
+engine keeps, and how it steps. It is built at once, from its model,
+`../proof/Engine.v`, which the Rust follows definition by definition.
+`RUST.md` is the plan of building it.
 
 The engine must give every program the same verdict and the same frozen
-terms in every order it runs its rules. `../proof/Machine.v` proves that
-holds when each rule only tells, reads by threshold, and decides at a
-barrier. The design makes those three the only things a rule can write.
+terms in every order it runs its rules. That holds where each rule only
+tells, reads by threshold, and decides at a barrier
+(`../proof/NECESSARY.md`). The design makes those three the only things
+a rule can write.
 
 ## What this rests on
 
-Read in full for this document:
-- the root `CLAUDE.md` and `README.md`;
-- `luminus_rules/CLAUDE.md`, `luminus_rule/CLAUDE.md`,
-  `luminus_machine/CLAUDE.md`;
-- `luminus_rules/src/declared.rs`, `values.rs`, the declarations of
-  `verbs.rs` and `requests.rs`, `Runs` in `driving.rs`;
-- in `luminus_elaboration`: `runs.rs`, the head of `unify.rs` and its
-  `Equation`, `Defaulted` in `forms/entries.rs`, the head of `faults.rs`,
-  `end_block` in `block.rs`; in `luminus_checker`: the head of
-  `holes.rs`, the joins of the facts, `Infer` and the tuple rules;
-- `scratchpad/order-census/README.md` on `origin/explore/order-census`;
-- in `design.md` on `origin/explore/type-holes` (a95b1a8f): Holes,
-  Questions and actions, Nothing reads what is not known yet, Instants,
-  What the engine lacks (entries 5, 9, 10, 11, 13, 16, D, E, F), Order,
-  Faults, The names; the imitation in `../proof/search/lang.ml` there;
-- the head of `Machine.v` and its comment on the holes;
-- in `language/values.md`, how a literal is typed;
+- `../proof/Engine.v`, the model: the relation the statements are about,
+  the evaluator the search runs by extraction, and the reference the Rust
+  follows. Its notes on what the Rust keeps are this design's;
+- `../proof/EngineStatements.v` and `../proof/NECESSARY.md`: what is
+  proved of the model, and what rests on the search;
+- `../proof/fixpoint/FINDINGS.md`: the causes the design closes;
+- `../proof/search/README.md`: the search, its programs, and what it
+  covers;
 - `scratchpad/engine-prototype/README.md` on
-  `origin/explore/engine-prototype` (acce90bf), and its `unify::Waiting`
-  and `luminus_checker::LETS`.
-
-Two counts were made for this document by reading the code at
-`explore/one-store`: every use of the engine's interface in the checker
-and the core (section 9), and the 40 read sites of the census, each
-classed by the read that serves it (section 3).
+  `origin/explore/engine-prototype` (acce90bf), which measured the reads,
+  the heads of a class and the order by structure on the library;
+- in `design.md` on `origin/explore/one-store`: Holes, Questions and
+  actions, Instants, Order, Faults, The names, and the order of the work,
+  whose step 8.3 builds this engine;
+- the code at `explore/one-store`, counted for sections 3 and 12.
 
 Recalled, not read again: LVars and LVish (Kuper, Newton et al., FHPC
 2013, POPL 2014), Hydro's `NoOrder` collections and `NonDet` token,
 Salsa's tracked structs and Nominal Adapton (Hammer et al., OOPSLA
 2015), egg and egglog (Willsey et al., POPL 2021; Zhang et al., PLDI
-2023), colored e-graphs (Singher, Itzhaky), Statix's "Knowing When to
-Ask" (Rouvoet et al., OOPSLA 2020), de Kleer's ATMS (1986), provenance
+2023), Statix's "Knowing When to Ask" (Rouvoet et al., OOPSLA 2020), Oz's
+computation spaces (Schulte), de Kleer's ATMS (1986), provenance
 semirings (Green, Karvounarakis, Tannen, PODS 2007), Huet's imitation.
-
-The imitation is going into `Machine.v` on `origin/explore/type-holes`,
-in progress. What this design asks of `Machine.v` is listed per piece and
-gathered at the end.
 
 ## What depends on the order, and what does not
 
@@ -123,16 +111,16 @@ propagation reaches one state in every order (LVars). At a barrier the
 decision is a function of that state: the least choice by a rule that
 reads only the state. So the state after the decision is one. Propagation
 from one state again reaches one state, and so on, barrier by barrier, to
-the end. That is the induction `design.md` (Instants) and `Machine.v`
-rest on; the search checks it on programs whose choices wait on each
+the end. That is the induction `design.md` (Instants) and the model's layer 2
+rest on (`every_order_ends_alike`); the search checks it on programs whose choices wait on each
 other. One decision per barrier is what keeps two decisions that each
 read the other's absence from both firing: the second sees what the
 first caused.
 
 ## The doors: how a rule can break it today
 
-`../proof/Machine.v` proves the induction for rules that only tell, read
-by threshold, and decide at a barrier. Today a rule can do more, through
+The induction holds for rules that only tell, read by threshold, and
+decide at a barrier. Today a rule can do more, through
 six doors:
 1. a hole read through the value told first (`lead`, `Lead::told_first`);
 2. a hole read as it is, now (`as_they_are`, `any_filled`, `Absence`);
@@ -180,17 +168,22 @@ into a fault that does not.
 | `Union` | renamed `Total`: `union(self, other)` in no order; `holds_a_hole` goes | section 5 |
 | `Shape` | kept, with four cases: a hole, a head over parts, a value no head takes apart, a value that waits | section 2 |
 | `Feature`, `Kind` | kept as they are | |
-| `Runs` | kept; `failed` becomes `fault`, of a conflict and its sources | section 7 |
+| `Runs` | kept; `failed` becomes `fault`, of a conflict and its sources | section 10 |
 | `Declares`, `Declared`, `Performed` | private to the engine | the listing's own |
 | the verbs of scope (`under`, `depth`, `variable_type`, `variable_value`, `in_force`, `ask_on`, `post_on`), `Uses`, `ScopeChange`, `ActionOnView`, `ViewBinding` | gone | no language uses them, the old kernel included, which has its own |
 | `Rule<A>` | renamed `Request<A>` | "a rule" names a listed function |
-| `Order`, `attempt_in`, `Met` | gone | faults come from the explanation run (section 7) |
+| `Order`, `attempt_in`, `Met` | gone | faults come from the explanation run (section 10) |
 
 A language now implements, per kind of thing it declares:
 `Datum` (derived), `Question`, `Action` with `Placed`, `Choice`,
 `Fact` with a `Lattice` or a `Total`, `Feature`, `Kind`, and once for
 its holes `Solution` and `Description`. It writes no order, no word and
 no lead.
+
+A run comes to an answer, a rule's refusal, or the engine's refusal
+(`Refusal::TakenBack`): an attempt that failed or was stuck, or a
+question asked inside itself with nothing assumed. A rule passes the
+engine's refusal on as it passes any result.
 
 ### The signatures
 
@@ -266,6 +259,10 @@ pub trait Solution<W: ?Sized>: Datum {
     fn shape(self, world: &W, parts: &mut Vec<Self>) -> Shape<Self::Head>;
     /// `head` over `parts`: the imitation of a hole.
     fn with_parts(head: Self::Head, parts: &[Self], world: &W) -> Self;
+    /// How deep a value goes: each of its parts lies below it. Every walk
+    /// of the engine down a value ends on it; a value whose parts do not
+    /// lie below it is the fault `Unmeasured`.
+    fn depth(self, world: &W) -> u32;
     /// What the part `index` of the imitation of `of` at `head` is: its
     /// scope, its type and its place, as the language keeps them.
     fn part(of: Hole, head: Self::Head, index: u32, world: &W) -> Self::Described;
@@ -450,7 +447,7 @@ datum from a word.
 **Cost.** None at run time: the derived word is the word written today.
 
 **The old kernel** takes the derive too: its conductor's `AdmitBlock`
-writes its word by hand as `ValueId(0)` today (section 9).
+writes its word by hand as `ValueId(0)` today (section 12).
 
 ### How a hole is named
 
@@ -522,7 +519,8 @@ one taking apart or one equation for each value, not one for each pair.
 The imitation is made where a rule reads a hole by its head (`head`):
 `head(h)` answers `H` over parts, the part `i` the hole named `(h, H, i)`,
 the same value in every order, and makes the parts in every space that
-made `h`, so a part is outer wherever `h` is. What the language keeps of
+made `h`, so a part is outer wherever `h` is, but no further out than
+the innermost trial around the reader (section 11). What the language keeps of
 a part, its scope, type and place, is its description
 (`Solution::part`). The imitation then meets the class as any value
 does: its parts are taken apart against the canonical member's. A hole no
@@ -555,7 +553,7 @@ the line drawn as above, only the last, 1.8% of the reads, meets a class
 with no head and waits for a barrier.
 
 **One head to a class.** `head(hole)` answers once the class holds at
-least one head. That is a threshold read only where every value of the
+least one head. A head at another number of parts is another head. That is a threshold read only where every value of the
 class has one head: then "the class has head `H`" for each `H` are
 thresholds no two of which hold at once, which is what makes an LVar's
 read deterministic. The language's conversion breaks that where it takes
@@ -600,19 +598,19 @@ Today the core orders every class by `order.rs`, 398 lines.
 
 **Weighed.**
 - *The engine unifies, with the language's conversion folded into
-  `shape`.* `design.md` and `Machine.v` give four reasons the engine
+  `shape`.* `design.md` gives four reasons the engine
   never unifies; the design keeps each. Conversion with computation
   stays the language's: the tell takes apart only what the language
   declared a head, and every other pair, a value that waits among them,
   goes to the language's equation, which may wait. The proof stays
-  independent of the language: `Machine.v` reads `shape` as `Refers` or
-  `Rigid head args`. Waiting stays the language's: a value that waits is
+  independent of the language: `Engine.v` reads `shape` as its four
+  cases. Waiting stays the language's: a value that waits is
   the equation's. And every pair is still equated, through the
   canonical member: two values of one class have their parts in one
   class, part by part (`one_head_parts_one`), and the search finds every
   program alike in every order (`../proof/search/holes.sh`).
 - *The imitation made in the tell*, every hole told a value of a head
-  bound to its imitation, as `Machine.v` did: what a read sees is the
+  bound to its imitation: what a read sees is the
   same, a function of the classes alone, but every hole told a head gets
   part holes, read by a rule or not (14,377 in the library), where the
   imitation made by `head` gives them only to the holes a rule reads.
@@ -837,7 +835,7 @@ hole is in the model.
 |---|---|---|
 | the least choice at a barrier | which first | stage, then place, then the order by structure |
 | the stuck spaces refused | which first | the least place; every stuck space at it, at once |
-| a fault | which conflict is the error | the least place among its sources, then the order by structure (section 7) |
+| a fault | which conflict is the error | the least place among its sources, then the order by structure (section 10) |
 | the value a class settles at | which value | its imitation; a class of `Other` values, its least by structure |
 | which of two holes is bound to the other | nothing reads it | the engine's own; reads see the class |
 | the side of a pair the equation gets first | which is which | the imitation, then the value; in a class with no imitation, by structure |
@@ -846,7 +844,7 @@ hole is in the model.
 Today every run of every action stands at a place and an order of its
 kind (`OrderOfRuns`), so that an attempt in the order of the source can
 take the earliest task and a barrier the least choice. The attempt in
-the order of the source goes (section 7), so a run of propagation needs
+the order of the source goes (section 10), so a run of propagation needs
 no order: only choices are ordered. Every run keeps a place, which a
 stuck space and a fault are reported at. A choice with no place stands
 after every choice that has one.
@@ -954,11 +952,11 @@ from content (`entries_by`): its walk by handle order goes. This is
 Hydro's `NoOrder`: an unordered collection is read only by what does not
 depend on its order.
 
-**Machine.v.** `run_at` places choices and spaces only. The order of
-values (`before`, the order of texts in the search) stands for the order
-by structure, and is read only where two choices of one stage stand at
-one place, where a class of `Other` values settles, and where two of its
-values meet.
+**Engine.v.** `place_of_action` and `opened_at` place choices and
+groups only. `value_before` and `action_before` stand for the order by
+structure, read only where two choices of one stage stand at one place,
+where a class of `Other` values settles, where two of its values meet,
+and where a fault or a root is named.
 
 ## 5. Facts
 
@@ -974,7 +972,7 @@ impls says `false`, and the engine derives it for a `Solution`.
 
 **What a custom lattice must satisfy:** the join commutative,
 associative and idempotent, and the least value its identity. The
-engine checks each on the values met: in the net (section 8) it joins
+engine checks each on the values met: in the net (section 11) it joins
 every pair both ways and compares, and the audit checks the least value
 on each layer, as today.
 
@@ -986,7 +984,9 @@ frozen term is a type of its own.
 
 **Cost.** None. In the net, twice the joins.
 
-**Machine.v.** No change: a fact's join is a function of two values.
+**Engine.v.** `join`, `is_final` and `whole` of the language, read by
+`told_in`, `view_join` and `held`; where a block's fact is taken and
+read, section 11.
 
 ## 6. Choices
 
@@ -1014,67 +1014,363 @@ is its opener's run's.
 
 **Cost.** As today: one barrier for each choice and one for each freeze.
 
-**Machine.v.** Items already open their trials. The stuck spaces at the
-least place are refused at once, where `Machine.v` refuses the earliest
-one.
+**Engine.v.** `barrier_step`, `open_trial`, `open_candidate` and
+`refuse_stuck`; the steps of a trial, section 12.
 
-## 7. Faults
+## 7. The engine's state
 
-**Design** (`design.md`, Faults, made precise here). A definition that
-fails runs again in an explanation. The same rules run; what changes is
-the engine:
-- every binding of a hole and every value of a fact carries its
-  sources: the places of the runs that told it, joined with the sources
-  of all its run read (the record the memory keeps already names them);
-- a conflict in a member's attempt does not end it: it is kept, with
-  the sources of both sides, and the class or fact it met is marked
-  conflicting. A read of a conflicting class or fact waits for ever, so
-  nothing more is derived from a value that does not hold. A conflict in
-  a trial ends the trial as in the run it explains, so a choice tries its
-  next candidate as it did there;
-- a decision at a barrier taken after the first conflict carries every
-  conflict so far among its sources: an absence read then ("not
-  proved", a stuck space, a settled value) may be one only because a
-  read waited on a conflicting class;
-- at the end, a conflict whose sources hold no other conflict is a root;
-  the definition's error is the root whose least source stands first in
-  the source, then by structure. What rests on a root is that root's, not
-  an error of its own.
+**Blocks.** Each block's question runs in a group of its own under Root,
+and Root's layer holds the facts given and the facts blocks give. A
+block reads another block's fact once that block has left (`seen`), and
+nothing else of it. A block leaves with its facts alone, each value read
+through its own store (`value_settled`); its holes, its equations and
+what it posted end with it (`leave`). So the store is one per block: no
+view reads another block's store, and a barrier inside a block reads
+nothing another block writes but the facts it waits for. Where Root
+refuses a fact a block gives, the block meets the conflict and leaves no
+verdict.
+
+**Groups.** A group is a unit of work with a layer of its own:
+
+| Kind | What it is | Opened by |
+|---|---|---|
+| `Root` | the facts given and given back | the start |
+| `OfBlock` | a block's work | the start, one per block |
+| `Try` | a block's try: its facts are told here | an attempt that is the first step of the block's question |
+| `Frame` | an attempt | any other attempt |
+| `Trial` | the trial of a choice, a clone of its frame | a barrier, for the least choice; an attempt of a choice's run, for a candidate |
+| `Round` | a question that assumes something of itself, run until its answer stops moving | asking it where it is not open above |
+
+A trial and a round are seen through: their work is their frame's
+(`through`, `frame_of`). An attempt is the innermost group that is not a
+round (`attempt_of`): a conflict fails it. A group keeps its place in the
+source (its opener's run's), its outcome (`Answered r` or `Failed`, the
+top of its lattice), where its body ended, what it froze at a barrier,
+the holes a rule read by head in it, and the holes a maker described that
+a group kept into it made (`kept_makers`).
+
+**Layers and views.** A layer holds, of a group, the facts told in it
+(one entry per fact, its join), the equations told in it as a set, the
+holes made in it, and what it posted. A group's view is the layers of its
+chain, from Root in. Every read reads a view, never a layer: two orders
+that tell the same equations read alike, whichever was told first.
+
+**What the Rust keeps for the holes.** Per view, a union-find over the
+values told. Each root keeps the class's canonical member: the least of
+its values with a head where it has one, else the least of its values
+(which member is canonical no read sees, so the Rust may keep any value
+of the class's head). Each root keeps too whether the class holds a
+second head (a head at another number of parts is another head), whether
+it holds a value that waits and no head, and the groups inside the view
+that hold equations of their own on it. A merge costs the union and one
+comparison of two members, a comparison the prefix two values share. A
+read of a hole's head is one find and the class's head. A read of a
+settled value is one find per part read through, with the roots of the
+classes it is inside on the way down; a class met again is not read
+through, and settles at its canonical member.
+
+**Names.** A task, a group and a waiter are named by where they stand in
+the run (`name`, `gid`): a position read from the right, the run's own
+name and then the position in it. Each step that names advances the
+position by two, so a position is even; an action's run is named under
+the odd mark 1, an equation's under 3, a trial under 5. No two runs share
+a name, and every group a step opens has a name no group holds
+(`names_owned`). A name is the engine's: only the engine's own choices
+read its order (`earlier`): the earliest candidate a group opens, and the
+one order the explanation takes. A rule reads no name.
+
+**Tasks.** A task is a paused run: its program (a verb and the rest),
+its frames, the questions open above it with what each assumes, its
+group, its name, the block it works for, what started it (a block's
+question, an action, an equation), and, while explaining, what its run
+read. Its frames: a continuation of a question it asked (`Back`), a
+round run inside an equation's run (`RoundOf`), the body of a group
+(`MainOf`), a check of a required answer (`RequireOf`), an equation's run
+with what it keeps (`EquationOf`), an action's run (`ActionOf`), a
+block's question (`BlockOf`). In the Rust a run is a `#[waits]` function
+on the engine's flat stack, its frames `Copy`, so a trial copies it as
+bytes.
+
+**Waiters, choices and copies.** A waiter is an attempt waiting for the
+group it opened, keyed by that group. A choice is an action of a later
+stage posted in a group and not yet taken. A trial sets aside a copy of
+what it took from its frame (`Aside`), to give back where it fails.
+
+**Measures.** Every walk ends on its own measure, never on a count of
+the state: a walk down a value on the language's `depth`, whose law puts
+a value's parts below it; a walk through classes on the values the
+store names, with every value below them (`universe`). A value whose
+parts do not lie below it is the fault `Unmeasured`. Where the model
+writes a fuel, it is that measure; a meeting it would cut short goes to
+the language's equation (`meeting_depth`), so none is dropped.
+
+## 8. The tell
+
+**`equate`: `a = b` told in a group.** Where the group's own layer joins
+the two already, nothing more (where it is explaining, the tell is kept
+for where it comes from). Else the equation is added to the group's
+layer, and the two classes meet: in the group, through their canonical
+members, and in each group inside it that holds more of either class
+than the group does (`holds_more`, which reads a class by what it holds,
+never by its length). The groups inside are walked outside-in, by the
+length of their chain (`outside_in`): a group inside sees what the groups
+around it took, so which layer holds a copy follows the nesting, not the
+order the groups are listed in. A class that met a conflict of the
+equation (`Unequal`, explaining) takes in what is told of it and meets no
+more (`absorbed`). A decision is added whatever the view holds.
+
+**`meet` and `meet_one`.** Two classes meet through their canonical
+members alone. Two values of one head over as many parts are taken apart
+in the same step, part by part, down through every head, with no task;
+the pair is posted (`Equated`) so it is met once in the group. Any other
+pair, two heads or a value of shape `Other` or `Waits`, is the language's
+equation, run as a task. A class left with a value that waits and no
+head meets its least hole by the equation, which waits on what the value
+waits on and tells the hole the value's head. So a class meets each value
+told it once, one taking apart or one equation for each value, never one
+for each pair, and no consequence walks a class.
+
+**The equation's run.** The language's equation of `a` and `b`, oriented
+by the order by structure, posted in the group where its own layer has
+not posted it (`posted_here`), runs as a task named under the mark 3. Its
+run writes nothing until it accepts: what it tells, makes, reads by head,
+tells of a fact, posts and decides is kept in its frame (`kept_write`),
+found through the frames of the questions it asks (`keeping`), and a
+round inside it (`RoundOf`) drops what it kept since it began when it
+goes again. Accepted, the run tells `a = b` and everything it kept at
+once. Refused, it is a conflict `Unequal` of the class of `a`, or, where
+the tell met two makers, the fault `OneHoleTwoUnknowns`. A verb that
+would open a task or a group (`Require`, `Attempt`) waits for ever inside
+it, and its group is refused as stuck. The law the language promises of
+it (`equation_law`): an equivalence, read by the two classes it joins,
+that agrees with taking apart and only rises as the view grows; an
+equation of two values of one class does not refuse. This part waits for
+the work in progress on an equation's run
+(`../proof/fixpoint/findings/fixing-layer-share-read.md`): which layer a
+run writes into, when a group runs its own copy, and one reading of the
+equation a task's frames run, under the frames of the questions it asks,
+which every reader uses.
+
+**The imitation's parts.** A read of a hole's head answers the hole's
+own imitation at its class's head, `H` over the parts `(x, H, i)`, and
+tells the hole that value where the class does not hold it yet. The
+parts are made in the reader's group and in every group that made `x`,
+but not outside the innermost trial around the reader: a trial writes
+nothing of its frame while it is open, and kept, it gives the frame
+what it made.
+
+**Two makers.** A hole a maker described may be made by two groups side
+by side, neither inside the other. Where an equation kept into a group
+names such a hole and the group inside made it too, the tell carries the
+hole to every equation it posts; where one refuses, the run ends at the
+fault `OneHoleTwoUnknowns`, in whichever order the makers met.
+
+**Decisions.** A decided hole is bound only by its rule (`decide`) and
+read only by its decision (`bound`); its class is any class. A decision
+reaches its group's view and the view of every group inside. Two
+decisions of one hole are a conflict of the innermost group whose view
+holds both, which fails the attempt around it; at Root, which no attempt
+is around, they are the fault `Twice`. A decision of a kept layer is told
+into the group around by the same rule, whichever side of its equality
+the hole is on.
+
+**Facts.** A fact told in a group is joined with the whole view
+(`view_join`). Where the view refuses, it is a conflict `Clash` of the
+group. Where it fits, the layer holds the join, with where every tell of
+it comes from, whether or not it raised the value; and every group
+inside whose view now clashes meets the conflict, the innermost whose
+view holds both. A block's fact is told where it is taken: in the
+block's try, or, for a fact read whole, in a try inside the frame
+(`takes_tell`). Another block's fact told is a conflict; the block's own
+fact told in an attempt inside its try is asked, and waits until the
+view holds at least the value.
+
+## 9. Steps, barriers, trials and rounds
+
+**A step.** The engine steps one task, or takes one group's decision.
+After each step, every group whose view holds a cycle its group around
+does not meets it as a conflict `Cycle`, the earliest first
+(`refuted`). Before each step, a fault the state holds ends the run
+(section 10). Running takes the steps in any order; explaining takes one
+(section 10).
+
+**A task's step.** A read by threshold answers or waits in place
+(section 3). A tell waits until its hole and every hole in its value is
+made around its group. A decision waits until its hole is. A question
+open above answers at once: what it assumes, or the engine's refusal
+where it assumes nothing; else its rule runs under the asker, or, where
+it assumes something of itself, in a round. A required answer is a check
+run under the requiring point. An attempt opens a group, a try where it
+is the first step of the block's question, else a frame, with the rest
+of the run waiting for it; an attempt in a choice's run is a trial,
+opened by its group's own step once the group is settled. A post runs an
+action once where it is posted and in each group inside that posts it
+itself (`posted_here`); a later stage is a choice. Nothing in a failed
+group steps but its group's own end.
+
+**The index of readers.** A task that cannot step waits on targets
+(`waits_on`): a fact, the holes of a class, a decided hole, the holes of
+a tell not made yet. A read of a class goes on once any hole of it is
+told; any other wait needs all it names. A task that cannot step stays so
+until a target it waits on changes (`waits_on_is_enough`), so the Rust
+keeps, per target, the tasks waiting on it, and wakes those alone.
+
+**Stability.** A group is stable where nothing inside it can step and
+nothing outside its home can still wake a task inside it
+(`stable_in`): each task waits on what is made inside the home, or of a
+block that has left, or on what met a conflict; or it answers a group,
+or opens a candidate, or waits for ever in an equation's run. The home of
+a group is its frame (`frame_of`): itself, or, for a trial or a round,
+the first group around it that is seen through by neither. A group's
+script must hold too: every equation of its own layer on holes made
+outside it, which the store around does not entail and holds no value
+for, names only holes made inside the home (`script_of`). A group is
+settled where it is stable and no group inside it has a step to take.
+
+**A group's own step**, taken where it is settled, the first that
+applies (`own_step`):
+1. the earliest candidate an attempt of a choice's run opens: a trial in
+   the attempt's group, which the attempt waits for;
+2. a failed group ends, refused (`TakenBack`);
+3. a block whose question has answered leaves, once nothing else of the
+   block runs and no choice is left in it;
+4. a trial whose run answered is kept, at once, or, where it holds to the
+   end, once no choice is left inside it; one whose run refused ends with
+   that result where an attempt waits for it, else the group around meets
+   `Unanswered`;
+5. a round settles: its answer joined with what it assumed is what it
+   assumed, so it is kept; or the join moved, so it starts again from the
+   join (`again`); or the answers do not join, so it ends refused. One rule
+   serves a round group and a round inside an equation's run
+   (`round_end_of`); a round that cannot take its step yet is deferred
+   until it is stable alone;
+6. any other group whose body answered is kept, once nothing inside it
+   runs and no choice is left; one that refused ends with that result.
+
+To keep a group joins its layer into the group around: its facts, fact by
+fact, then each of its equations told there, a decision as its rule's;
+what it made, posted and marked; and what is still inside it moves there.
+A join the group around refuses is that group's conflict. To end a group
+clears it and everything inside it, writes a block's verdict, gives the
+frame back what a trial took, and resumes what waits for it. A copy given
+back tells its layer again, facts then equations, so it meets what was
+told around its frame while the trial was open (`given_back`).
+
+**A barrier's decision.** A block's group, its try and a trial are
+barriers. A settled barrier with no own step takes one decision, the
+first that applies (`barrier_step`):
+1. the least choice inside it, by stage, then place, then the order by
+   structure, opens its trial;
+2. else every read at a barrier is answered: a fact read whole, a hole's
+   settled value, and the head of a class whose values no head takes
+   apart, each frozen at the innermost group on the reader's line where
+   it was told or made (`freeze`); a frozen value that moves after is the
+   fault `FedBack`;
+3. else the least settled read of an open hole, by place, answers "not
+   proved"; an equation's run is never given it;
+4. else the stuck groups inside it are refused, every one at the least
+   place at once: those with nothing open inside, a trial counted whole
+   (`refuse_stuck`).
+
+**Trials.** A trial takes everything inside its frame, sets a copy aside,
+and runs the choice in it; nothing of the frame runs beside it (Oz's
+search runs a clone). Its own steps write nothing of its frame outside it
+(`frame_untouched`). What is told around the frame reaches the frame as
+it reaches any group, and the frame keeps it whether or not the trial is
+kept: it holds in either case. A barrier further out may open a trial
+around the whole frame, which takes the frame in as it is. Failed, the
+trial is cleared and the copy given back; kept, its layer is joined into
+the frame.
+
+**The start and the end.** The start asks each block's question once, in
+a group of its own; Root holds the facts given, a fact given twice at
+its first value. A run ends where no step is left. Every order the
+engine may take reaches one end (`every_order_ends_alike`): between two
+barriers propagation reaches one state in every order, and each decision
+reads only that state.
+
+## 10. Faults and the explanation
+
+**Faults of the rules** end the run, in no order a rule can catch. Of
+several a state holds, the least by structure is named (`fault_now`):
+- `FedBack`: a value frozen at a barrier moved;
+- `TwoHeads`: a class read by head holds two heads the language took as
+  one, where none of the class's equations still runs, which may yet
+  refuse (a head at another number of parts is another head); the two
+  least heads are named;
+- `OneHoleTwoUnknowns`: a conflict at a hole that two makers side by side
+  each made and told;
+- `Twice`: two decisions of one decided hole that Root's view holds;
+- `Unmeasured`: a value whose parts do not lie below it by the language's
+  measure.
+
+**What a run comes to.** An answer, a rule's refusal, or the engine's
+(`TakenBack`): an attempt that failed or was stuck, a question asked
+inside itself with nothing assumed. A rule passes the engine's refusal on
+as it passes any result.
+
+**Conflicts.** A conflict names what it met, never a value: a fact's join
+refused (`Clash`), a class the equation refused or two decisions
+(`Unequal`), a required answer answered otherwise (`Unmet`), a class that
+holds a value that reaches it (`Cycle`), a group refused as stuck
+(`Stuck`, with what it waited on), a choice whose run found no answer
+(`Unanswered`), and a block that answered the engine's refusal
+(`GivenUp`). Running, a conflict fails the attempt it is met in.
+
+**The explanation.** A definition that fails runs again, explaining. The
+same steps run; what changes:
+- **One order.** The explanation takes one of the steps the run may
+  take: the task of the earliest name that can step, else the decision of
+  the earliest group that has one (`explaining_step`). Past a conflict,
+  which conflicts a run meets depends on whether a read came before it or
+  after, so no explanation of a run that may take any order is the same
+  in every order.
+- **Sources, only while explaining.** Each tell keeps where it comes
+  from: the place of its run, a name of each thing its run read
+  (`ReadOf`), and the kind of each conflict a decision it rests on was
+  taken after (`AfterConflict`). Nothing copies another thing's sources:
+  what was read is named, and read through the store at the end. A run
+  that is not explaining keeps none (`kept_sources`), so which of two
+  tellers told first is nowhere in its state.
+- **A conflict of a block's own work is kept.** A conflict in an attempt
+  or a trial fails it as running does, since the run gives it up and goes
+  on. A conflict of a block's group or its try is kept there instead,
+  with what it met (`met_here`): a read of that class or fact waits for
+  ever, and what is told of it after is taken in. It rests on the
+  conflicts met before it of what its run read, read from what it carried
+  when met, so nothing told after it makes it rest on another. A block's
+  conflicts stay on its own groups' chain until the block ends: every
+  read of the explanation goes through the reader's chain, and no block
+  reads another's.
+- **A refused block meets a conflict.** A block that answers the
+  engine's refusal meets `GivenUp`, from what its run read and resting on
+  what the block met before (`given_up`), whoever made the refusal and
+  whoever passed it on.
+- **Read through the store.** Where a work's store is discarded, its
+  conflicts are read through it (`resolved_here`): each name, a class or
+  a fact, read through to the places of everything told of it, each once;
+  this adds places alone. The entries of one kind on one class or fact are
+  one conflict, which rests on another only where each of its entries
+  does.
+
+The roots are the conflicts that rest on no other; the definition's
+error is the roots at the least place, then by the order by structure
+(`least_roots`). A refused run explains with a root, and a run that
+answers explains with none (`explains_every_refusal`,
+`explains_only_refusals`).
 
 The world says the error: `Runs::fault(conflict: Conflict<'_>) -> Refusal`,
-where `Conflict` holds what met (the two values and the hole, a required
-question answered otherwise, a fact's join refused, a stuck space and
-the holes it waited on, a cycle) and the sources of each side, each a
-place and the chain of runs it was told under. This replaces
-`Runs::failed`, `Met`, `Order::Source`, `attempt_in` and `Question::order`.
+where `Conflict` holds what met and the places it comes from. This
+replaces `Runs::failed`, `Met`, `Order::Source`, `attempt_in` and
+`Question::order`.
 
-Why the root is the same in every order: a root's two tells read only
-classes that never conflict, and rest on no decision taken after a
-conflict, so both are made in every order, and the conflict with them.
-A conflict that rests on another may or may not be reached, but it is
-never a root. That argument is the part of the design least checked;
-the search must prove it first (section 10).
+**Cost.** Only a definition that fails pays: running keeps no source.
+Explaining, a binding and a fact value keep a handle to their sources, a
+tell adds its own, and the read through the store at a discard walks the
+names a conflict reaches, each class or fact once: at most the sources of
+the view.
 
-**Weighed.**
-- *Run again in the order of the source, as today:* it needs a total
-  order of every run (`OrderOfRuns`), and the error is the first conflict
-  that order meets, which is the order's and not the program's.
-- *Annotate every run:* an error with no second run, but every
-  definition pays the sources.
-- *An ATMS's labels, a set of assumptions per value:* the nogoods are
-  what is wanted, but only the least root is reported, and labels cost a
-  set per value per environment.
-
-**Cost.** Only a definition that fails pays: a handle to an interned
-set of places per binding and per fact value, 4 bytes, and a union per
-tell, interned and memoized. Today such a definition runs again too.
-
-**Machine.v.** The largest change: a mode that keeps sources and does
-not end at a conflict, and the theorem that its least root is the same
-in every order. Until it is proved, the Rust keeps what it reports in
-the search's corpus.
-
-## 8. The net
+## 11. The net
 
 **Design.** The census's four knobs (`LUMINUS_ORDER`, `LUMINUS_HASH`,
 `LUMINUS_MAP_ORDER`, `LUMINUS_NUMBERING`) become one option of the
@@ -1099,7 +1395,7 @@ orders by a formatted handle.
 50% more instructions; the knobs and the checks of the net were not
 counted apart.
 
-## 9. The migration
+## 12. The migration
 
 Counts are at `explore/one-store`, outside tests, in `luminus_checker`
 (C) and `luminus_elaboration` (E).
@@ -1199,61 +1495,56 @@ private types in `equality.rs`, `known.rs`, `properties/mod.rs`),
 `Told` (the engine's verb, `table.rs`, `member_facts.rs`), and
 `reading::Hole`.
 
-## 10. What is left to prove
-
-The prototype (`origin/explore/engine-prototype`, acce90bf,
-`scratchpad/engine-prototype/README.md`) settled the three measures this
-section asked for: one head to a class (section 2), the unifier with no
-read of absence (section 3), and the cost of the order by structure
-(section 4). What is left:
-
-1. **The explanation's least root**, in the search, once the
-   type-holes session's work on `Machine.v` lands: programs with two
-   conflicts in two spaces beside each other, a conflict that rests on
-   another, and a conflict in a trial; the least root the same in every
-   order. `OrderOfRuns` and `order.rs` go only once the explanation
-   replaces the order of the source, so it comes before them.
-2. **Form C's readers made lazy.** The deciders read a binding's
-   definition, so the 35 definitions back to "a goal not decided" stand
-   again; a weak head opens a definition only where conversion needs it,
-   so the library comes back from 795.3 MB and 605 G toward 109.5 MB and
-   471 G, and the two definitions at a bound end within it; and the 5
-   `Mismatch` of `fixed_integers.lus` are explained. Each is measured
-   against the base, with no difference between orders.
-
-The rest is certain and needs no prototype.
-
 ## The model
 
-`../proof/Engine.v` is the one model of this design: the relation the
-theorems are about, the evaluator the search runs, and the reference the
-Rust follows. It replaces `Design.v` and `Machine.v`.
+`../proof/Engine.v` is the one model of this design.
 
-| What | Piece | In Engine.v |
+| What | Section | In Engine.v |
 |---|---|---|
-| a layer's equations as a set, every read of a hole a read of their closure | 2 | `class_of`, `store_at` |
-| the imitation, parts named by `(hole, head, index)`, made where `head` reads it | 2 | `HeadOf`, `imitation`, `Part` |
-| two classes met through their canonical members in the tell, two values of one head taken apart in the same step, down through heads; only a pair it cannot take apart an equation, as a task | 2 | `equate`, `meet`, `meet_one`, `equation_task` |
-| the parts made in every group that made the hole | 2 | `make_parts` |
-| `TwoHeads`, `OneHoleTwoUnknowns` | 2 | `fault_now`, `met_conflict` |
-| `shape` with `Other` and `Waits`; a value that waits equated with its hole | 2 | `shape`, `told_value` |
-| `head` waits in place; no `AsItIs`, `AnyFilled` or `Each` | 3 | `HeadOf`, `read` |
-| no puts, views or `Contribution` | 1 | `prog` |
-| places for choices and groups only | 4 | `place_of_action`, `opened_at` |
-| the stuck groups at the least place refused at once | 6 | `refuse_stuck` |
-| the explanation mode | 7 | `Explaining`, `met_conflict`; its theorems are stated in `EngineStatements.v` |
+| the verbs a rule can write | 1, 3 | `prog` |
+| what a language gives and promises | 1 | `language`, `laws` (`value_laws`, `equation_law`) |
+| a store per block | 7 | `seen`, `leave` |
+| groups, layers and views | 7 | `group`, `chain`, `store_at`, `class_of` |
+| names as points | 7 | `advance`, `names_owned`, `earlier` |
+| the tell, walked outside-in | 8 | `equate`, `meet`, `meet_one`, `outside_in`, `holds_more` |
+| the equation's run | 8 | `equation_task`, `kept_write`, `keeping`, `RoundOf` |
+| the imitation and its parts | 2, 8 | `HeadOf`, `imitation`, `make_parts` |
+| decisions | 8 | `decided_in`, `two_decisions`, `kept_equation` |
+| facts | 5, 8 | `told_in`, `view_join`, `takes_tell`, `clashed` |
+| reads by threshold, waiting in place | 3, 9 | `read`, `waits_on` |
+| stability | 9 | `stable_in`, `script_of`, `settled` |
+| a group's own step | 9 | `own_step`, `keep`, `ended`, `given_back`, `round_end_of` |
+| a barrier's decision | 6, 9 | `barrier_step`, `freeze`, `refuse_stuck` |
+| trials | 9 | `opened_trial`, `open_trial`, `open_candidate` |
+| faults | 10 | `fault_now`, `refuted` |
+| the explanation | 10 | `explaining_step`, `kept_sources`, `met_conflict`, `given_up`, `resolved_here`, `explanation` |
 
-## Open questions
+## What the design leaves open
 
-1. **What has no user.** `Law::Contribution`, `Question::admits`,
-   `every_value` and the verbs of scope (Design.v's puts and views) have
-   none in any crate. The design removes them from the Rust. (a) Remove
-   them from `Machine.v` too. (b) Keep them in `Machine.v`, which then
-   proves more than is built. **Pick (a)**: what is not asked for does
-   not exist, and the model stays one definition for one function.
-2. **The error a definition reports.** The least root conflict by its
-   sources' first place, written with every place that took part, where
-   today it is the first conflict a run in the order of the source meets
-   (`language/errors.md`, What a run reports). It is a rule of the
-   language. **Pick: change `errors.md` with the explanation**, as
-   `design.md` already plans.
+1. **The equation's run** (section 8). Which layer a run writes into,
+   when a group runs its own copy, and one reading of the equation a
+   task's frames run, which every reader uses, `fault_now`'s settling
+   among them. The work in progress is
+   `../proof/fixpoint/findings/fixing-layer-share-read.md`. This part is
+   written from its landing.
+2. **Whether a rule can make the engine's refusal.** The model lets a
+   rule write `Ret TakenBack`, and `GivenUp` explains it as any other.
+   The Rust can make `TakenBack` a token only the engine builds, which a
+   rule receives and returns but cannot make. Pick the token: the type
+   then says what only the explanation catches now.
+3. **The meeting's walk, in the Rust's form.** The model orders every
+   group of the state by the length of its chain. The Rust walks only the
+   groups inside the telling group that hold more of the class, which each
+   root keeps, outside-in by their depth. That is the model's walk with
+   the groups that do nothing left out. Its cost per tell, the groups that
+   hold more, is not measured.
+4. **What a trial's failure costs.** A copy given back tells its layer
+   again (`given_back`), and a trial copies its frame's paused runs as
+   bytes. Neither is measured on the library.
+5. **The explanation's sources in memory.** The model keeps lists; the
+   Rust keeps, per binding and fact value, a handle to an interned set of
+   sources, and a tell adds its own. Its bytes on a failing definition are
+   not measured.
+6. **What the search cannot reach.** Values deeper than its programs and
+   more than three blocks. The Rust's measure (`RUST.md`, step 8) is
+   where they are met.

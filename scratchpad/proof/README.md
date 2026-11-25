@@ -3,9 +3,9 @@
 The engine is one model, `Engine.v`. Its `steps : state -> list state`
 gives every state the engine may step to; "s steps to s'" is
 `In s' (steps s)`. The theorems are stated over it, the search runs it
-by extraction, and the Rust follows it. It is written to the design of
-`../kernel-on-machine/engine-interface.md`, from `Machine.v`'s
-machine.
+by extraction, and the Rust follows it. Its design is
+`../kernel-on-machine/engine.md`, and the plan of the Rust
+`../kernel-on-machine/RUST.md`.
 
 - `Engine.v`: the model. The rule's verbs (`prog`), what a language
   gives (`language`) and promises (`laws`), the state, and `steps`.
@@ -85,12 +85,12 @@ the engine too.
 | a layer's equations as a set; a read reads the closure alone; a tell that joins two classes meets their canonical members | determinism by the interface; runtime performance | over every design: a store that keeps the value told first is a lead (`told_first_follows_the_order`, Necessity), and the search found 39 programs in which two orders end in two such stores and five in which they end apart; relative for the meeting through one member | `reads_see_the_closure`, `one_head_parts_one` (EngineStatements); `through_the_imitation_closes_like_pairs` (Necessity) | `one_equation_per_value_is_least` (Necessity): one meeting per merge, where every pair takes n(n-1)/2; the Rust keeps a union-find with one canonical member per class, O(1) per merge (Engine.v, "the holes") |
 | a hole named by its block and its description; a part by (hole, head, index) | the same names in every order; makers meet at one hole | over every design for the first; cost only for the description against naming by run | `identity_is_what_made_it` (conduct); the description: 1,861 solutions to 387 (`design.md`, entry 5) | |
 | a decided hole is a type (`decided`), decided only by `Decide`, read only by `Bound`; two decisions are a conflict | determinism by the interface | relative | `Bound` reads the decision, which only its rule tells, so it reads the same in every order however its class grows; a tell into the class is an equation as any, and one that disagrees is a conflict, the same in every order. A decision reaches its group's view and every view inside it, and two decisions meet in the innermost group whose view holds both, as any conflict: an attempt there fails, and at Root, which no attempt is around, `Twice` ends the run. The search's D1 to D9d | |
-| four shapes; only `HeadOver` is taken apart | every case can be written: conversion with computation stays the language's | relative | argued (`engine-interface.md` §2): taking apart a call stuck on a variable chooses an equality no conversion chose; a value that waits, read as it stands, follows the order | 1.8% of the reads by head wait for a barrier, where a wider `Other` makes it 9% |
+| four shapes; only `HeadOver` is taken apart | every case can be written: conversion with computation stays the language's | relative | argued (`../kernel-on-machine/engine.md` §2): taking apart a call stuck on a variable chooses an equality no conversion chose; a value that waits, read as it stands, follows the order | 1.8% of the reads by head wait for a barrier, where a wider `Other` makes it 9% |
 | a hole two makers side by side each made and told meets a conflict: `OneHoleTwoUnknowns` ends the run | determinism by the interface | over every design (abstract) | without it, which maker's group fails follows the order (the search's M6): `told_first_follows_the_order` (Necessity) | a binding records the group it was kept from (`kept_from_maker`) |
 | one head to a class; `TwoHeads` ends the run | determinism by the interface | over every design (abstract) | `told_first_follows_the_order` (Necessity): with two heads, which one a read sees follows the order | |
 | a fact's lattice: a join in no order | the order of telling changes nothing | over every design (abstract) | `order_free_iff`, `told_twice_iff` (Joins) | |
 | a fact read whole, frozen at a barrier; `FedBack` | a set many rules add to is read once complete | relative | `frozen_stays` (EngineStatements); `freeze_before_a_choice_moves_it` (Necessity) | |
-| an order only among choices: stage, place, then structure | determinism by the interface | over every design (abstract) | `ties_need_an_order`, `least_is_order_free`, `creation_follows_the_schedule` (Necessity) | about one node walked per tie (`engine-interface.md` §4) |
+| an order only among choices: stage, place, then structure | determinism by the interface | over every design (abstract) | `ties_need_an_order`, `least_is_order_free`, `creation_follows_the_schedule` (Necessity) | about one node walked per tie (`../kernel-on-machine/engine.md` §4) |
 | one decision per barrier | every program the theory allows; determinism | over every design (abstract) | `two_at_once_conflict` (Necessity): two defaults of one hole taken at once refuse a program every order of one at a time answers | one barrier per choice and per freeze |
 | the barrier's order: choice, then freeze, then "not proved", then stuck | determinism | relative | `freeze_before_a_choice_moves_it` (Necessity); "not proved" after the freeze: argued (the readers a freeze lets go on may fill the hole) | |
 | the stuck groups at the least place refused at once | determinism | not forced against one at a time in a total order of groups; kept because it needs no such order | argued | |
@@ -116,7 +116,7 @@ the engine too.
 
 ### The parts the redesign takes out
 
-| Part | Door (`engine-interface.md`) | What breaks with it, or why it is not forced (file) |
+| Part | Door (`../kernel-on-machine/engine.md`) | What breaks with it, or why it is not forced (file) |
 |---|---|---|
 | `Leads`, `lead`: a hole read through the value told first | 1 | `told_first_follows_the_order` (Necessity) |
 | reading absence in the unifier: `ReadsAbsence`, `Absence`, `as_they_are` | 2 | `seeing_absence_breaks_it` (Monotone) |
@@ -127,7 +127,7 @@ the engine too.
 | `stable`, `peek`, `any_filled`, and the fault `AnsweredBlocked` | 2 | not forced: a body that answers only from what it peeked told answers nothing while the first hole it found open is open (`no_answer_while_the_first_is_open`), so a read that waits in place on that hole answers alike at every store (`waiting_on_the_first_is_enough`, Necessity). `HeadOf` is that read: no bracket, no re-run, and an answer after an open peek cannot be written |
 | `Each`, every value of a class | | not forced: no user (`every_value` has none); it reads each value as told |
 | the roles of a question's code (`role_of`: `AnyFilled`, `Settled`, `AsItIs`, `Makes`, `Decides`) | | not forced: a verb for each, typed, where the code was read by a role |
-| the puts, the views, `Depth`, `TypeAt`, `ValueAt`, `KnownAt`, `InForce`, `Ruled q uses` | | not forced: no user in any crate (`engine-interface.md`, open question 1) |
+| the puts, the views, `Depth`, `TypeAt`, `ValueAt`, `KnownAt`, `InForce`, `Ruled q uses` | | not forced: no user in any crate (`../kernel-on-machine/engine.md`, section 1) |
 | `NewCell`: holes named by place, and names | | not forced: holes are named by description; a name is the world's handle |
 | law `Every`: contributions and vetoes | | not forced: `Contribution` has no user |
 | `passes` (`Question::admits`) | | not forced: no question overrides it |
