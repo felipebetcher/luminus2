@@ -39,6 +39,7 @@
 use luminus_structures::{Map, Set};
 
 use crate::classes::{Forest, Summary};
+use crate::explanation::{ConflictOf, SourceTable, Sources};
 use crate::language::{Language, Shape};
 
 /// A group of the block's store, by its place in the store.
@@ -69,12 +70,13 @@ pub(crate) enum Kind {
 }
 
 /// Two values one, a hole being a value, in no order; `by_rule` where it
-/// is a decided hole's decision.
+/// is a decided hole's decision; and where it comes from, explaining.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Equality<V> {
     pub(crate) one: V,
     pub(crate) other: V,
     pub(crate) by_rule: bool,
+    pub(crate) because: Sources,
 }
 
 /// What a layer decided of a hole: one value, or two that disagree.
@@ -84,8 +86,8 @@ pub(crate) enum Decision<V> {
     Disagree,
 }
 
-/// Each fact a layer held, with its value.
-pub(crate) type FactsTold<L> = Vec<(<L as Language>::Fact, <L as Language>::Value)>;
+/// Each fact a layer held, with its value and where it came from.
+pub(crate) type FactsTold<L> = Vec<(<L as Language>::Fact, <L as Language>::Value, Sources)>;
 
 /// The facts a view reads beside its layers: Root's.
 pub(crate) type Facts<L> = Map<<L as Language>::Fact, <L as Language>::Value>;
@@ -103,6 +105,11 @@ pub(crate) struct Layer<L: Language> {
     /// The pairs met here, each in the order by structure.
     pub(crate) equated: Set<(L::Value, L::Value)>,
     pub(crate) heads_read: Set<L::Hole>,
+    /// Explaining: where each fact's join comes from.
+    pub(crate) told_by: Map<L::Fact, Sources>,
+    /// Explaining: the conflicts of the block's own work met here, each
+    /// with what it met (`Engine.v`, `met_here`).
+    pub(crate) met_here: Vec<ConflictOf<L>>,
 }
 
 impl<L: Language> Clone for Layer<L> {
@@ -116,6 +123,8 @@ impl<L: Language> Clone for Layer<L> {
             kept_makers: self.kept_makers.clone(),
             equated: self.equated.clone(),
             heads_read: self.heads_read.clone(),
+            told_by: self.told_by.clone(),
+            met_here: self.met_here.clone(),
         }
     }
 }
@@ -131,6 +140,8 @@ impl<L: Language> Layer<L> {
             kept_makers: Set::new(),
             equated: Set::new(),
             heads_read: Set::new(),
+            told_by: Map::new(),
+            met_here: Vec::new(),
         }
     }
 }
@@ -257,11 +268,22 @@ pub(crate) struct Store<L: Language> {
     /// What changed since the engine last read it.
     pub(crate) changes: Vec<Change<L>>,
     pub(crate) work: Work,
+    /// Whether the run explains: a conflict of the block's own work is
+    /// kept, and what is told keeps where it comes from.
+    pub(crate) explaining: bool,
+    /// Explaining, the lists of sources of what the block tells.
+    pub(crate) sources: SourceTable<L::Value, L::Fact>,
+    /// Explaining, the conflicts the block's discarded work met, read
+    /// through its store (`Engine.v`, `InWork`).
+    pub(crate) explained: Vec<ConflictOf<L>>,
 }
 
 impl<L: Language> Clone for Store<L> {
     fn clone(&self) -> Self {
         Store {
+            explaining: self.explaining,
+            sources: self.sources.clone(),
+            explained: self.explained.clone(),
             groups: self.groups.clone(),
             makers: self.makers.clone(),
             deciders: self.deciders.clone(),
@@ -282,9 +304,13 @@ pub(crate) enum Held<V> {
 }
 
 impl<L: Language> Store<L> {
-    /// The store of a block whose group is the only one.
-    pub(crate) fn new() -> Self {
+    /// The store of a block whose group is the only one, of a run that
+    /// explains or not.
+    pub(crate) fn new(explaining: bool) -> Self {
         Store {
+            explaining,
+            sources: SourceTable::new(),
+            explained: Vec::new(),
             groups: vec![Some(Group {
                 up: None,
                 kind: Kind::Block,
@@ -706,7 +732,12 @@ impl<L: Language> Store<L> {
     ) -> (Vec<Equality<L::Value>>, FactsTold<L>) {
         let layer = self.layer_mut(group);
         let equations = std::mem::take(&mut layer.equations);
-        let facts: Vec<(L::Fact, L::Value)> = layer.facts.iter().map(|(f, v)| (*f, *v)).collect();
+        let told_by = std::mem::take(&mut layer.told_by);
+        let facts: FactsTold<L> = layer
+            .facts
+            .iter()
+            .map(|(f, v)| (*f, *v, told_by.get(f).copied().unwrap_or(Sources::NONE)))
+            .collect();
         let decided: Vec<L::Hole> = layer.decisions.keys().copied().collect();
         layer.facts = Map::new();
         layer.decisions = Map::new();
@@ -716,7 +747,7 @@ impl<L: Language> Store<L> {
                 deciders.retain(|g| *g != group);
             }
         }
-        for (fact, _) in &facts {
+        for (fact, _, _) in &facts {
             if let Some(holders) = self.holders.get_mut(fact) {
                 holders.retain(|g| *g != group);
             }
@@ -990,6 +1021,18 @@ impl<L: Language> Store<L> {
     /// The groups whose own layer holds `fact`.
     pub(crate) fn holders(&self, fact: L::Fact) -> &[GroupIndex] {
         self.holders.get(&fact).map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn holders_mut(&mut self, fact: L::Fact) -> Option<&mut Vec<GroupIndex>> {
+        self.holders.get_mut(&fact)
+    }
+
+    /// Every group of the store.
+    pub(crate) fn groups(&self) -> impl Iterator<Item = GroupIndex> + '_ {
+        self.groups.iter().enumerate().filter_map(|(index, slot)| {
+            slot.as_ref()
+                .map(|_| GroupIndex(u32::try_from(index).expect("fewer than 2^32 groups")))
+        })
     }
 
     /// `fact` held at `value` in `group`'s own layer.

@@ -32,7 +32,8 @@ use luminus_rules::engine::{Answer, Owned, Posed, Posing, Reply, Rules, ValueId,
 use luminus_rules::{DecidedHole, Hole, Place, Refusal, Runs};
 
 use crate::engine::{At, Engine, Name, Target};
-use crate::groups::{GroupKind, Met, RoundStart, Work};
+use crate::explanation::{Met, Source, Sources, Subject};
+use crate::groups::{GroupKind, RoundStart, Work};
 use crate::language::Language;
 use crate::reading::taken_back;
 use crate::store::{Equality, Held, Kind, holes_in};
@@ -137,6 +138,8 @@ pub(crate) struct Task {
     pub(crate) name: Name,
     pub(crate) works_for: u32,
     pub(crate) origin: Origin,
+    /// Explaining, what its run read (`Engine.v`, `depends`).
+    pub(crate) depends: Sources,
 }
 
 /// How a run waiting for a group takes up its answer: an attempt's, as
@@ -360,18 +363,33 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     }
 
     /// What a fact told comes to, done in `at`.
-    pub(crate) fn tell_fact(&mut self, at: At, fact: Owned, value: ValueId, told: FactTold) {
+    /// What a fact told from `from` comes to, done in `at`.
+    pub(crate) fn tell_fact(
+        &mut self,
+        at: At,
+        fact: Owned,
+        value: ValueId,
+        told: FactTold,
+        from: Sources,
+    ) {
         match told {
             FactTold::Takes => {
                 let root = std::mem::take(&mut self.state.root);
                 let (reading, store) = self.split(at.block);
-                let fits = store.told_in(reading, &root, at.group, fact, value);
+                let fits = store.told_in(reading, &root, at.group, fact, value, from);
                 self.state.root = root;
                 if !fits {
-                    self.met_conflict(at, Met::Clash(fact));
+                    self.state.blocks[at.block as usize]
+                        .store
+                        .clashed(at.group, fact, from);
                 }
             }
-            FactTold::Conflict => self.met_conflict(at, Met::Clash(fact)),
+            FactTold::Conflict => {
+                let store = &mut self.state.blocks[at.block as usize].store;
+                let read = store.kept(Source::Read(Subject::Fact(fact)), Sources::NONE);
+                let from = store.sources.both(from, read);
+                self.met_conflict(at, Met::Clash(fact), from, Some(Subject::Fact(fact)));
+            }
             FactTold::Holds => {}
         }
     }
@@ -448,11 +466,17 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             Verb::Ask(question) => Some(Plan::Ask(question)),
             Verb::Require(question, answer) => Some(Plan::Require(question, answer)),
             Verb::AtLeast(fact, value) => {
+                if self.conflicting_in(at, Target::Fact(fact)) {
+                    return None;
+                }
                 let held = self.seen(task, fact)?;
                 (self.reading.fact_join(fact, value, held) == Some(held))
                     .then_some(Plan::Read(Reply::Done))
             }
             Verb::FinalValue(fact) => {
+                if self.conflicting_in(at, Target::Fact(fact)) {
+                    return None;
+                }
                 let held = self.seen(task, fact)?;
                 self.reading
                     .rules
@@ -460,10 +484,16 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     .then_some(Plan::Read(Reply::Value(held)))
             }
             Verb::Head(hole) => {
+                if self.conflicting_in(at, Target::Hole(hole)) {
+                    return None;
+                }
                 let (head, parts) = store.class_head(&self.reading, at.group, hole)?;
                 Some(Plan::Head(hole, head, parts))
             }
             Verb::Bound(decided) => {
+                if self.conflicting_in(at, Target::Hole(decided.hole())) {
+                    return None;
+                }
                 let value = store.decision_of(at.group, decided.hole())?;
                 Some(Plan::Read(Reply::Datum(self.reading.value(value))))
             }
@@ -532,15 +562,35 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     name: task.name.under(0),
                     works_for: task.works_for,
                     origin: task.origin,
+                    depends: task.depends,
                 });
             }
-            Plan::Read(reply) => self.goes_on(id, reply),
+            Plan::Read(reply) => {
+                let read = match self.task(id).program {
+                    Program::Verb(Verb::AtLeast(fact, _) | Verb::FinalValue(fact)) => {
+                        Subject::Fact(fact)
+                    }
+                    Program::Verb(Verb::Bound(decided)) => {
+                        Subject::Value(self.reading.hole_value(decided.hole()))
+                    }
+                    _ => unreachable!("a read by threshold"),
+                };
+                self.read_by(id, read);
+                self.goes_on(id, reply);
+            }
             Plan::Head(hole, head, parts) => {
                 let imitation = self.reading.imitation(hole, head, parts);
                 let reply = Reply::Datum(self.reading.value(imitation));
+                let read = Subject::Value(self.reading.hole_value(hole));
+                self.read_by(id, read);
                 match keeping(&mut self.task_mut(id).stack) {
                     Some(kept) => kept.push(Kept::Read(hole, head, parts)),
-                    None => self.read_head(at, hole, head, parts),
+                    None => {
+                        let from = self.state.blocks[at.block as usize]
+                            .store
+                            .kept(Source::Read(read), Sources::NONE);
+                        self.read_head(at, from, hole, head, parts);
+                    }
                 }
                 self.goes_on(id, reply);
             }
@@ -563,8 +613,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 match keeping(&mut self.task_mut(id).stack) {
                     Some(kept) => kept.push(Kept::Tell(one, value)),
                     None => {
+                        let from = self.sources_of(id);
                         let (reading, store) = self.split(at.block);
-                        store.tell(reading, at.group, Teller { about }, one, value);
+                        store.tell(reading, at.group, Teller { from, about }, one, value);
                     }
                 }
                 self.goes_on(id, Reply::Done);
@@ -576,7 +627,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             Plan::TellFact(fact, value, told) => {
                 match keeping(&mut self.task_mut(id).stack) {
                     Some(kept) => kept.push(Kept::Fact(fact, value)),
-                    None => self.tell_fact(at, fact, value, told),
+                    None => {
+                        let from = self.sources_of(id);
+                        self.tell_fact(at, fact, value, told, from);
+                    }
                 }
                 self.goes_on(id, Reply::Done);
             }
@@ -584,11 +638,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 match keeping(&mut self.task_mut(id).stack) {
                     Some(kept) => kept.push(Kept::Decide(decided, value)),
                     None => {
+                        let from = self.sources_of(id);
                         let (reading, store) = self.split(at.block);
                         store.decide(
                             reading,
                             at.group,
-                            Teller::plain(),
+                            Teller::from(from),
                             None,
                             decided.hole(),
                             value,
@@ -598,10 +653,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 self.goes_on(id, Reply::Done);
             }
             Plan::Post(action) => {
-                let works_for = self.task(id).works_for;
+                let (works_for, depends) = (self.task(id).works_for, self.task(id).depends);
                 match keeping(&mut self.task_mut(id).stack) {
                     Some(kept) => kept.push(Kept::Post(action)),
-                    None => self.post_in(at, action, works_for),
+                    None => self.post_in(at, action, works_for, depends),
                 }
                 self.goes_on(id, Reply::Done);
             }
@@ -636,18 +691,25 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         task.name = task.name.advance();
     }
 
-    /// A read of `hole`'s head at `head` with `parts` parts written in `at`
-    /// (`read_head`).
-    pub(crate) fn read_head(&mut self, at: At, hole: Hole, head: ValueId, parts: u32) {
+    /// A read of `hole`'s head at `head` with `parts` parts, from `from`,
+    /// written in `at` (`read_head`).
+    pub(crate) fn read_head(
+        &mut self,
+        at: At,
+        from: Sources,
+        hole: Hole,
+        head: ValueId,
+        parts: u32,
+    ) {
         let holes = self.reading.parts(hole, head, parts);
         let (reading, store) = self.split(at.block);
-        store.read_head(reading, at.group, hole, head, &holes);
+        store.read_head(reading, at.group, from, hole, head, &holes);
     }
 
-    /// An action posted in `at` by a run of `block`: run once in each
-    /// group, at the first stage by a task of its own, at a later stage
-    /// left as a choice (`post_in`).
-    pub(crate) fn post_in(&mut self, at: At, action: Posed, block: u32) {
+    /// An action posted in `at` by a run of `block` that read `depends`:
+    /// run once in each group, at the first stage by a task of its own, at
+    /// a later stage left as a choice (`post_in`).
+    pub(crate) fn post_in(&mut self, at: At, action: Posed, block: u32, depends: Sources) {
         if self.work(at).posted.contains(&action) {
             return;
         }
@@ -671,6 +733,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     name,
                     works_for: block,
                     origin: Origin::Performing(action),
+                    depends,
                 });
             }
         }
@@ -708,6 +771,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             name,
             works_for: at.block,
             origin: Origin::Equating(about),
+            depends: Sources::NONE,
         });
     }
 
@@ -789,6 +853,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                                         works_for: task.works_for,
                                         origin: task.origin,
                                         name: gid.under(0),
+                                        depends: task.depends,
                                     },
                                 },
                                 place,
@@ -829,6 +894,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             name: start.name,
             works_for: start.works_for,
             origin: start.origin,
+            depends: start.depends,
         });
     }
 
@@ -868,6 +934,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             name: gid.under(0),
             works_for: task.works_for,
             origin: task.origin,
+            depends: task.depends,
         });
         self.state.awaiting.push(Waiter {
             group,
@@ -943,9 +1010,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 self.drop_task(task);
             }
             Frame::Require(question, required) => {
+                let from = self.sources_of_task(&task);
                 self.drop_task(task);
                 if !self.agrees(question, required, answer) {
-                    self.met_conflict(at, Met::Unmet(question, required));
+                    let met = Met::Unmet {
+                        question,
+                        required,
+                        given: answer,
+                    };
+                    self.met_conflict(at, met, from, None);
                 }
             }
             Frame::Equation {
@@ -954,44 +1027,62 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 about,
                 kept,
             } => {
+                let from = self.sources_of_task(&task);
+                let depends = task.depends;
                 self.drop_task(task);
                 match (answer, about) {
                     (Ok(_), _) => {
                         let (reading, store) = self.split(at.block);
-                        store.tell(reading, at.group, Teller { about }, one, other);
+                        store.tell(reading, at.group, Teller { from, about }, one, other);
                         for write in kept {
-                            self.write_kept(at, about, write);
+                            self.write_kept(at, Teller { from, about }, depends, write);
                         }
                     }
                     (Err(_), Some(hole)) => {
                         let hole = self.reading.holes.description(hole);
                         self.fault(crate::Fault::OneHoleTwoUnknowns(hole));
                     }
-                    (Err(_), None) => self.met_conflict(at, Met::Unequal),
+                    (Err(refused), None) => {
+                        let met = Met::Unequal {
+                            hole: self.hole_of(one).or_else(|| self.hole_of(other)),
+                            refused: Some(refused),
+                        };
+                        self.met_conflict(at, met, from, Some(Subject::Value(one)));
+                    }
                 }
             }
             Frame::Action => self.drop_task(task),
             Frame::Block(block) => {
+                let from = self.sources_of_task(&task);
                 self.drop_task(task);
+                self.given_up(at, from, answer);
                 self.leave(at, block, answer);
             }
         }
     }
 
-    /// A write an accepted equation's run kept, written in `at`.
-    fn write_kept(&mut self, at: At, about: Option<Hole>, write: Kept) {
+    /// A write an accepted equation's run kept, written in `at` by
+    /// `teller`, its run having read `depends`.
+    fn write_kept(
+        &mut self,
+        at: At,
+        teller: Teller<crate::engine::Words<'w, W, R>>,
+        depends: Sources,
+        write: Kept,
+    ) {
         match write {
             Kept::Tell(one, other) => {
                 let (reading, store) = self.split(at.block);
                 store.equated(
                     reading,
                     at.group,
-                    Teller { about },
+                    teller,
                     None,
                     Equality {
                         one,
                         other,
                         by_rule: false,
+                        because: teller.from,
                     },
                 );
             }
@@ -999,20 +1090,20 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 let (reading, store) = self.split(at.block);
                 store.made_in(reading, at.group, hole);
             }
-            Kept::Read(hole, head, parts) => self.read_head(at, hole, head, parts),
+            Kept::Read(hole, head, parts) => self.read_head(at, teller.from, hole, head, parts),
             Kept::Fact(fact, value) => {
                 let mine = self.owner(fact) == Some(at.block);
                 if let Some(told) = self.fact_told(at, mine, fact, value) {
-                    self.tell_fact(at, fact, value, told);
+                    self.tell_fact(at, fact, value, told, teller.from);
                 }
             }
-            Kept::Post(action) => self.post_in(at, action, at.block),
+            Kept::Post(action) => self.post_in(at, action, at.block, depends),
             Kept::Decide(decided, value) => {
                 let (reading, store) = self.split(at.block);
                 store.decide(
                     reading,
                     at.group,
-                    Teller::plain(),
+                    Teller::from(teller.from),
                     None,
                     decided.hole(),
                     value,

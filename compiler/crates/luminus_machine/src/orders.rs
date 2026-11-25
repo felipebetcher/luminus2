@@ -121,6 +121,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         State {
             blocks: self.state.blocks.clone(),
             root: self.state.root.clone(),
+            root_sources: self.state.root_sources.clone(),
             tasks,
             free: self.state.free.clone(),
             ready: self.state.ready.clone(),

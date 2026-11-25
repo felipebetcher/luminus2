@@ -29,13 +29,15 @@
 use std::cmp::Ordering;
 
 use crate::classes::Summary;
+use crate::explanation::{Met, Sources, Subject};
 use crate::language::{Language, Shape};
 use crate::store::{Decision, Equality, EquationTask, Facts, GroupIndex, Held, Kind, Store};
 
-/// Who tells: the hole two makers beside each other met at, where the
-/// tell is that meeting (`Engine.v`, `teller`). Where it comes from is
-/// kept only while explaining, which is not written yet.
+/// Who tells: where the tell comes from, kept only while explaining, and
+/// the hole two makers beside each other met at, where the tell is that
+/// meeting (`Engine.v`, `teller`).
 pub(crate) struct Teller<L: Language> {
+    pub(crate) from: Sources,
     pub(crate) about: Option<L::Hole>,
 }
 
@@ -48,8 +50,9 @@ impl<L: Language> Clone for Teller<L> {
 impl<L: Language> Copy for Teller<L> {}
 
 impl<L: Language> Teller<L> {
-    pub(crate) fn plain() -> Self {
-        Teller { about: None }
+    /// A tell from `from`, at no meeting of two makers.
+    pub(crate) fn from(from: Sources) -> Self {
+        Teller { from, about: None }
     }
 }
 
@@ -104,6 +107,7 @@ impl<L: Language> Store<L> {
             one,
             other,
             by_rule: false,
+            because: teller.from,
         };
         self.equated(language, group, teller, None, equality);
     }
@@ -190,6 +194,7 @@ impl<L: Language> Store<L> {
             one,
             other,
             by_rule,
+            ..
         } = equality;
         self.work.equates += 1;
         let teller = self.meeting(language, group, teller, one, other);
@@ -208,15 +213,21 @@ impl<L: Language> Store<L> {
             let ((one_own, one_class), (other_own, other_class)) =
                 (own_summary(one), own_summary(other));
             if one == other || (one_own.is_some() && one_own == other_own) {
+                // explaining, kept for where it comes from
+                if self.explaining {
+                    self.add_equation(language, group, equality);
+                }
                 return;
             }
             self.add_equation(language, group, equality);
-            todo.push(Step::Meet {
-                group,
-                teller,
-                one: one_class,
-                other: other_class,
-            });
+            if !self.absorbed(group, one) && !self.absorbed(group, other) {
+                todo.push(Step::Meet {
+                    group,
+                    teller,
+                    one: one_class,
+                    other: other_class,
+                });
+            }
             return;
         }
         let mut meetings_inside = Vec::new();
@@ -230,7 +241,10 @@ impl<L: Language> Store<L> {
             self.holding_inside(group, other_root, &mut inside);
             inside.sort_by_key(|g| self.depth(*g));
             for at in inside {
-                if self.same_class(at, one, other) {
+                if self.same_class(at, one, other)
+                    || self.absorbed(at, one)
+                    || self.absorbed(at, other)
+                {
                     continue;
                 }
                 let (one_here, other_here) = (
@@ -251,6 +265,7 @@ impl<L: Language> Store<L> {
                 meetings_inside.push(Step::Meet {
                     group: at,
                     teller: Teller {
+                        from: teller.from,
                         about: two.or(teller.about),
                     },
                     one: one_here,
@@ -258,12 +273,13 @@ impl<L: Language> Store<L> {
                 });
             }
         }
+        let absorbed = self.absorbed(group, one) || self.absorbed(group, other);
         self.add_equation(language, group, equality);
         if !one_already {
             self.union(language, group, one_root, other_root);
         }
         todo.extend(meetings_inside.into_iter().rev());
-        if !one_already {
+        if !one_already && !absorbed {
             todo.push(Step::Meet {
                 group,
                 teller,
@@ -307,6 +323,7 @@ impl<L: Language> Store<L> {
                             one,
                             other,
                             by_rule: false,
+                            because: teller.from,
                         },
                     });
                 }
@@ -367,6 +384,7 @@ impl<L: Language> Store<L> {
             return teller;
         }
         Teller {
+            from: teller.from,
             about: self
                 .holes_of(language, [one, other])
                 .find(|hole| self.two_makers(language, group, *hole)),
@@ -397,7 +415,9 @@ impl<L: Language> Store<L> {
 
     /// `hole`, a decided hole, decided `value` in `group` (`decided_in`):
     /// it reaches `group`'s view and every view inside. Two decisions of
-    /// it meet in the innermost group whose view holds both.
+    /// it meet in the innermost group whose view holds both. Explaining,
+    /// a decision is kept for where it comes from, the same or another,
+    /// and one of a class the equation refused meets nothing.
     pub(crate) fn decide(
         &mut self,
         language: &L,
@@ -407,11 +427,21 @@ impl<L: Language> Store<L> {
         hole: L::Hole,
         value: L::Value,
     ) {
+        let decision = Equality {
+            one: language.hole_value(hole),
+            other: value,
+            by_rule: true,
+            because: teller.from,
+        };
+        if self.absorbed(group, decision.one) {
+            return self.kept_too(language, group, decision);
+        }
         match self.decision_of(group, hole) {
             Some(decided) => {
                 if decided != value {
-                    self.fail(group);
+                    self.two_decisions(language, group, hole);
                 }
+                self.kept_too(language, group, decision);
             }
             None => {
                 let others: Vec<GroupIndex> = self
@@ -428,15 +458,40 @@ impl<L: Language> Store<L> {
                     })
                     .collect();
                 for at in others {
-                    self.fail(at);
+                    self.two_decisions(language, at, hole);
                 }
-                let decision = Equality {
-                    one: language.hole_value(hole),
-                    other: value,
-                    by_rule: true,
-                };
                 self.equated(language, group, teller, kept_from, decision);
             }
+        }
+    }
+
+    /// Two decisions of `hole` that `group`'s view holds: a conflict of
+    /// `group` (`two_decisions`).
+    fn two_decisions(&mut self, language: &L, group: GroupIndex, hole: L::Hole) {
+        let subject = Subject::Value(language.hole_value(hole));
+        let from = self.kept(crate::explanation::Source::Read(subject), Sources::NONE);
+        self.met_conflict(
+            group,
+            Met::Unequal {
+                hole: Some(hole),
+                refused: None,
+            },
+            from,
+            Some(subject),
+        );
+    }
+
+    /// Explaining, a decision kept in `group`'s layer and view for where
+    /// it comes from, with no meeting; running, nothing.
+    fn kept_too(&mut self, language: &L, group: GroupIndex, decision: Equality<L::Value>) {
+        if !self.explaining {
+            return;
+        }
+        self.add_equation(language, group, decision);
+        let one = self.find(group, decision.one);
+        let other = self.find(group, decision.other);
+        if one != other {
+            self.union(language, group, one, other);
         }
     }
 
@@ -450,7 +505,7 @@ impl<L: Language> Store<L> {
         from: GroupIndex,
         equality: Equality<L::Value>,
     ) {
-        let teller = Teller::plain();
+        let teller = Teller::from(equality.because);
         if !equality.by_rule {
             self.equated(language, into, teller, Some(from), equality);
             return;
@@ -470,12 +525,13 @@ impl<L: Language> Store<L> {
 
     // ------------------------------------------------------------ facts
 
-    /// `value` told of `fact` in `group` (`told_in`): false where
-    /// `group`'s view refuses it. Else the layer holds the join, and each
-    /// group inside whose view now clashes meets the conflict, the
+    /// `value` told of `fact` in `group` from `from` (`told_in`): false
+    /// where `group`'s view refuses it. Else the layer holds the join, and
+    /// each group inside whose view now clashes meets the conflict, the
     /// innermost whose view holds both: the groups holding the fact inside
     /// `group`, from the outside in, a group inside one that clashed being
-    /// failed already.
+    /// failed already or marking the fact. Explaining, a fact that met a
+    /// conflict takes in what is told of it.
     pub(crate) fn told_in(
         &mut self,
         language: &L,
@@ -483,17 +539,34 @@ impl<L: Language> Store<L> {
         group: GroupIndex,
         fact: L::Fact,
         value: L::Value,
+        from: Sources,
     ) -> bool {
+        if self.marked(group, Subject::Fact(fact), |_| true) {
+            if self.explained(group) {
+                self.met_conflict(group, Met::Clash(fact), from, Some(Subject::Fact(fact)));
+            }
+            return true;
+        }
         match self.view_join(language, root, group, fact) {
             Held::Clashed => return false,
             Held::At(held) if language.fact_join(fact, held, value).is_none() => return false,
             Held::At(_) | Held::Unheld => {}
         }
         match self.layer(group).facts.get(&fact).copied() {
-            None => self.hold_fact(group, fact, value),
+            None => {
+                self.hold_fact(group, fact, value);
+                if self.explaining {
+                    self.layer_mut(group).told_by.insert(fact, from);
+                }
+            }
             Some(own) => {
                 if let Some(joined) = language.fact_join(fact, own, value) {
                     self.hold_fact(group, fact, joined);
+                    if self.explaining {
+                        let earlier = self.layer(group).told_by.get(&fact).copied();
+                        let both = self.sources.both(earlier.unwrap_or(Sources::NONE), from);
+                        self.layer_mut(group).told_by.insert(fact, both);
+                    }
                 }
             }
         }
@@ -505,8 +578,11 @@ impl<L: Language> Store<L> {
             .collect();
         inside.sort_by_key(|at| self.depth(*at));
         for at in inside {
-            if !self.failed_at(at) && self.view_join(language, root, at, fact) == Held::Clashed {
-                self.fail(at);
+            if !self.failed_at(at)
+                && !self.marked(at, Subject::Fact(fact), |_| true)
+                && self.view_join(language, root, at, fact) == Held::Clashed
+            {
+                self.clashed(at, fact, from);
             }
         }
         true
@@ -523,6 +599,7 @@ impl<L: Language> Store<L> {
         &mut self,
         language: &L,
         group: GroupIndex,
+        from: Sources,
         hole: L::Hole,
         head: L::Head,
         parts: &[L::Hole],
@@ -556,6 +633,6 @@ impl<L: Language> Store<L> {
                 self.made_in(language, maker, *part);
             }
         }
-        self.tell(language, group, Teller::plain(), value, imitation);
+        self.tell(language, group, Teller::from(from), value, imitation);
     }
 }

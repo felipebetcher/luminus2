@@ -12,6 +12,8 @@
 
 mod classes;
 mod engine;
+mod explanation;
+mod faults;
 mod groups;
 mod language;
 #[cfg(test)]
@@ -24,7 +26,7 @@ mod tell;
 
 use std::any::TypeId;
 
-use luminus_rules::engine::{Owned, Posed, Rules};
+use luminus_rules::engine::{Answer, Owned, Posed, Rules};
 use luminus_rules::{Erased, Question, Refusal, Runs};
 
 use crate::engine::Engine;
@@ -34,6 +36,8 @@ use crate::reading::Reading;
 /// A run of a language over the world `W`.
 pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     engine: Engine<'w, W, R>,
+    /// What the run did before it was explained, where it was.
+    ran: Option<Counts>,
 }
 
 /// How a run ended.
@@ -107,12 +111,48 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub fn conduct(rules: R, world: &'w W, blocks: &[Posed]) -> Self {
         Machine {
             engine: Engine::start(rules, world, blocks),
+            ran: None,
         }
     }
 
     /// Takes steps until none is left, or `limit` steps were taken. A
     /// limit only refuses: nothing is answered for a run it stops.
+    ///
+    /// Where the engine refused a block, the run is asked again,
+    /// explaining (`engine.md`, section 10): in one order, keeping the
+    /// conflicts of each block's own work. Each refused block's roots are
+    /// said by the world (`Runs::fault`), and the block is refused with
+    /// the least. The verdicts and Root's facts are the run's: a block
+    /// refused running is refused explaining.
     pub fn run(&mut self, limit: u64) -> Ending {
+        let ended = self.steps_until(limit);
+        if ended != Ending::Done || self.engine.explaining || !self.engine.any_taken_back() {
+            return ended;
+        }
+        self.ran = Some(self.counts());
+        let verdicts: Vec<Option<Answer>> = self
+            .engine
+            .state
+            .blocks
+            .iter()
+            .map(|block| block.verdict)
+            .collect();
+        self.engine.explain();
+        let explained = self.steps_until(limit);
+        if explained != Ending::Done {
+            return explained;
+        }
+        self.engine.report_roots();
+        for (block, verdict) in self.engine.state.blocks.iter_mut().zip(verdicts) {
+            block.verdict = match (verdict, block.errors.first()) {
+                (Some(Err(_)), Some(error)) => Some(Err(*error)),
+                _ => verdict,
+            };
+        }
+        Ending::Done
+    }
+
+    fn steps_until(&mut self, limit: u64) -> Ending {
         while self.engine.steps < limit {
             if !self.engine.step() {
                 return match self.engine.state.faulted {
@@ -155,8 +195,13 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// the order by structure, so the list is a function of the roots.
     /// Empty for a block that answered, or one its own rule refused.
     pub fn errors<Q: Question>(&self, block: Q) -> Vec<Refusal> {
-        let _ = block;
-        unimplemented!("the explanation (RUST.md, step 7)")
+        let posed = luminus_rules::posed(block);
+        self.engine
+            .state
+            .blocks
+            .iter()
+            .find(|held| held.posed == posed)
+            .map_or_else(Vec::new, |held| held.errors.clone())
     }
 
     /// The fault of the rules the run ended at.
@@ -174,8 +219,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .collect()
     }
 
-    /// What the run did, counted.
+    /// What the run did, counted; of a run explained, what it did before.
     pub fn counts(&self) -> Counts {
+        if let Some(ran) = self.ran {
+            return ran;
+        }
         let mut counts = self.engine.counts;
         for block in &self.engine.state.blocks {
             let work = block.store.work;

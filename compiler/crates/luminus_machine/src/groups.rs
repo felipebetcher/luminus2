@@ -31,6 +31,7 @@ use luminus_rules::engine::{Answer, Owned, Posed, Posing, Reply, Rules, ValueId,
 use luminus_rules::{Place, Runs};
 
 use crate::engine::{At, Engine, Name, Target, Words};
+use crate::explanation::{Met, Source, Sources, Subject, Waited};
 use crate::language::{Language, Shape};
 use crate::reading::taken_back;
 use crate::store::{Group, GroupIndex, Kind};
@@ -58,6 +59,7 @@ pub(crate) struct RoundStart {
     pub(crate) works_for: u32,
     pub(crate) origin: Origin,
     pub(crate) name: Name,
+    pub(crate) depends: Sources,
 }
 
 /// What the engine keeps of a group beside its layer.
@@ -85,23 +87,6 @@ impl Work {
             frozen: Vec::new(),
         }
     }
-}
-
-/// What a conflict met (`Engine.v`, `met`): running, it fails the attempt
-/// it is met in; explaining (step 7 of RUST.md), it is kept on what it
-/// met.
-#[derive(Clone, Copy, Debug)]
-#[expect(
-    dead_code,
-    reason = "the explanation, step 7 of RUST.md, reads what a conflict met"
-)]
-pub(crate) enum Met {
-    Clash(Owned),
-    Unequal,
-    Unmet(Posed, ValueId),
-    Unanswered(Posed),
-    /// A class that holds a value that reaches it, by its least hole.
-    Cycle(luminus_rules::Hole),
 }
 
 /// What a trial took from its frame, to give back where it fails
@@ -179,18 +164,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         }
     }
 
-    /// A conflict met in `at` (`met_conflict`): running, it fails the
-    /// attempt `at` is in. Explaining, step 7 of RUST.md keeps it on what
-    /// it met.
-    pub(crate) fn met_conflict(&mut self, at: At, met: Met) {
-        let _ = met;
-        self.state.blocks[at.block as usize].store.fail(at.group);
-    }
-
     // ------------------------------------------------------------ a group ends
 
-    /// `at` and everything inside it gone (`cleared`).
+    /// `at` and everything inside it gone (`cleared`). Explaining, the
+    /// conflicts kept in them are read through the store first, and kept
+    /// in the group around, or given to the block.
     fn cleared(&mut self, at: At) {
+        let read = self.read_before_clearing(at);
+        let up = self.store(at.block).group(at.group).up;
         for id in self.task_ids() {
             if self.within(self.task(id).group, at) {
                 self.end_task(id);
@@ -222,6 +203,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             self.state.blocks[at.block as usize].work[group.0 as usize] = None;
         }
         self.state.blocks[at.block as usize].store.clear(at.group);
+        self.keep_read(at, up, read);
     }
 
     /// The frames a copy set aside holds given back.
@@ -348,21 +330,21 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             let (reading, store) = self.split(block);
             let (equations, facts) = store.empty_layer(reading, index);
             let mut clash = None;
-            for (fact, value) in facts {
-                if !store.told_in(reading, &root, index, fact, value) {
-                    clash = Some(fact);
+            for (fact, value, from) in facts {
+                if !store.told_in(reading, &root, index, fact, value, from) {
+                    clash = Some((fact, from));
                     break;
                 }
             }
-            if clash.is_none() {
-                for equality in equations {
-                    store.keep_equation(reading, index, index, equality);
+            match clash {
+                None => {
+                    for equality in equations {
+                        store.keep_equation(reading, index, index, equality);
+                    }
                 }
+                Some((fact, from)) => store.clashed(at.group, fact, from),
             }
             self.state.root = root;
-            if let Some(fact) = clash {
-                self.met_conflict(at, Met::Clash(fact));
-            }
         }
         self.wake_block(block);
     }
@@ -417,26 +399,33 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         let up = self.up(at).expect("a group kept is inside another");
         let block = at.block;
         let root = std::mem::take(&mut self.state.root);
-        let facts: Vec<(Owned, ValueId)> = self
-            .store(block)
-            .layer(at.group)
+        let layer = self.store(block).layer(at.group);
+        let facts: Vec<(Owned, ValueId, Sources)> = layer
             .facts
             .iter()
-            .map(|(f, v)| (*f, *v))
+            .map(|(f, v)| {
+                (
+                    *f,
+                    *v,
+                    layer.told_by.get(f).copied().unwrap_or(Sources::NONE),
+                )
+            })
             .collect();
         let mut clash = None;
         {
             let (reading, store) = self.split(block);
-            for (fact, told) in facts {
-                if !store.told_in(reading, &root, up.group, fact, told) {
-                    clash = Some(fact);
+            for (fact, told, from) in facts {
+                if !store.told_in(reading, &root, up.group, fact, told, from) {
+                    clash = Some((fact, from));
                     break;
                 }
             }
         }
         self.state.root = root;
-        if let Some(fact) = clash {
-            return self.met_conflict(up, Met::Clash(fact));
+        if let Some((fact, from)) = clash {
+            return self.state.blocks[block as usize]
+                .store
+                .clashed(up.group, fact, from);
         }
         {
             let (reading, store) = self.split(block);
@@ -452,6 +441,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             let made: Vec<_> = layer.made.iter().copied().collect();
             let equated: Vec<_> = layer.equated.iter().copied().collect();
             store.layer_mut(up.group).kept_makers.extend(marks);
+            let met_here = std::mem::take(&mut store.layer_mut(at.group).met_here);
+            store.layer_mut(up.group).met_here.extend(met_here);
             for equality in equations {
                 store.keep_equation(reading, up.group, at.group, equality);
             }
@@ -495,8 +486,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             Ok(value) if answers_values => Ok(settle(value)),
             other => other,
         };
-        let given: Vec<(Owned, ValueId)> = store
-            .layer(at.group)
+        let layer = store.layer(at.group);
+        let given: Vec<(Owned, ValueId, Sources)> = layer
             .facts
             .iter()
             .map(|(fact, value)| {
@@ -505,11 +496,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 } else {
                     *value
                 };
-                (*fact, value)
+                let from = layer.told_by.get(fact).copied().unwrap_or(Sources::NONE);
+                (*fact, value, from)
             })
             .collect();
         let mut root = self.state.root.clone();
-        for (fact, value) in &given {
+        for (fact, value, from) in &given {
             let joined = match root.get(fact) {
                 None => Some(*value),
                 Some(held) => self.reading.fact_join(*fact, *held, *value),
@@ -518,21 +510,36 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 Some(joined) => {
                     root.insert(*fact, joined);
                 }
-                None => return self.met_conflict(at, Met::Clash(*fact)),
+                None => {
+                    return self.state.blocks[at.block as usize]
+                        .store
+                        .clashed(at.group, *fact, *from);
+                }
             }
         }
+        let given: Vec<(Owned, Vec<Source<ValueId, Owned>>)> = given
+            .into_iter()
+            .map(|(fact, _, from)| (fact, self.store(at.block).sources.list(from)))
+            .collect();
         self.cleared(at);
         self.state.root = root;
         self.state.blocks[block as usize].verdict = Some(answer);
-        for (fact, _) in given {
+        for (fact, from) in given {
+            if self.explaining {
+                self.state
+                    .root_sources
+                    .entry(fact)
+                    .or_default()
+                    .extend(from.iter().copied());
+            }
             self.root_changed(fact);
-            self.clash_inside_root(fact);
+            self.clash_inside_root(fact, &from);
         }
     }
 
-    /// Root's `fact` changed: each group of a block whose view now clashes
-    /// meets the conflict (`told_in` at Root).
-    fn clash_inside_root(&mut self, fact: Owned) {
+    /// Root's `fact` changed, told `from`: each group of a block whose
+    /// view now clashes meets the conflict (`told_in` at Root).
+    fn clash_inside_root(&mut self, fact: Owned, from: &[Source<ValueId, Owned>]) {
         for block in 0..self.state.blocks.len() {
             let block = u32::try_from(block).expect("fewer than 2^32 blocks");
             let holders: Vec<GroupIndex> = self.store(block).holders(fact).to_vec();
@@ -541,12 +548,18 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 if !self.exists(at) || self.failed_at(at) {
                     continue;
                 }
-                let clashed =
-                    self.store(block)
-                        .view_join(&self.reading, &self.state.root, group, fact)
+                let store = self.store(block);
+                let clashed = !store.marked(group, Subject::Fact(fact), |_| true)
+                    && store.view_join(&self.reading, &self.state.root, group, fact)
                         == crate::store::Held::Clashed;
                 if clashed {
-                    self.met_conflict(at, Met::Clash(fact));
+                    let store = &mut self.state.blocks[block as usize].store;
+                    let from = if store.explaining {
+                        store.sources.listed(from)
+                    } else {
+                        Sources::NONE
+                    };
+                    store.clashed(group, fact, from);
                 }
             }
         }
@@ -676,6 +689,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             self.state.choices.remove(found);
         }
         let gid = self.work(at).gid.under(5);
+        let depends = self.state.blocks[at.block as usize]
+            .store
+            .after_conflicts(at.group);
         let trial = self.opened_trial(at, gid.clone(), action);
         let (program, run) = self.start_rule(action);
         self.add_task(Task {
@@ -687,6 +703,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             name: gid.under(0),
             works_for: at.block,
             origin: Origin::Performing(action),
+            depends,
         });
     }
 
@@ -714,6 +731,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             name: gid.under(0),
             works_for: task.works_for,
             origin: task.origin,
+            depends: task.depends,
         });
         self.state.awaiting.push(Waiter {
             group: trial,
@@ -800,8 +818,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 continue;
             }
             let targets = self.waits_on(task);
-            let unwritten =
-                |target: &Target| self.made_inside(home, *target) || self.has_left(*target);
+            let unwritten = |target: &Target| {
+                self.made_inside(home, *target)
+                    || self.has_left(*target)
+                    || self.conflicting_in(task.group, *target)
+            };
             let stays = if targets.is_empty() {
                 false
             } else if self.wakes_on_any(id) {
@@ -894,6 +915,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         if store.group(at.group).failed {
             return Some(OwnStep::End(Err(taken_back())));
         }
+        // explaining, a group that kept a conflict ends refused once its
+        // work settles, as running fails it at the conflict
+        let kept_one = !store.layer(at.group).met_here.is_empty();
         let work = self.work(at);
         if matches!(work.kind, GroupKind::Block) {
             let answered = tasks.iter().copied().find(|id| {
@@ -913,7 +937,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 let Program::Ret(answer) = self.task(id).program else {
                     unreachable!("an answer")
                 };
-                return Some(OwnStep::Leave(id, answer));
+                return Some(OwnStep::Leave(
+                    id,
+                    if kept_one { Err(taken_back()) } else { answer },
+                ));
             }
         }
         let answer = work.main?;
@@ -940,6 +967,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 RoundEnd::Again(joined) => OwnStep::Again(*question, joined),
             }),
             _ => match answer {
+                Ok(_) if kept_one => {
+                    (!(busy || choices_left)).then_some(OwnStep::End(Err(taken_back())))
+                }
                 Ok(value) => (!(busy || choices_left)).then_some(OwnStep::Keep(value)),
                 Err(_) => Some(OwnStep::End(answer)),
             },
@@ -1018,7 +1048,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     }
 
     /// What `at` holds of `target` to freeze it at (`frozen_now`).
-    fn frozen_now(&self, at: At, target: Target) -> Option<ValueId> {
+    pub(crate) fn frozen_now(&self, at: At, target: Target) -> Option<ValueId> {
         match target {
             Target::Hole(hole) => self
                 .store(at.block)
@@ -1059,6 +1089,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 }
                 _ => continue,
             };
+            self.read_after_conflicts(id, at);
             self.goes_on(id, reply);
             self.wake_task(id);
         }
@@ -1141,10 +1172,48 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             .filter(|at| placed_eq(opened(*at), place))
             .collect();
         for at in at_least {
-            if self.exists(at) {
-                self.ended(at, Err(taken_back()));
+            if !self.exists(at) {
+                continue;
+            }
+            if self.store(at.block).explained(at.group) {
+                let waited = self.waited(at);
+                let store = &mut self.state.blocks[at.block as usize].store;
+                let after = store.after_conflicts(at.group);
+                store.met_conflict(at.group, Met::Stuck(waited), after, None);
+            }
+            self.ended(at, Err(taken_back()));
+        }
+    }
+
+    /// What the tasks inside `at` wait on, each once, in the order of
+    /// targets (`waited`).
+    fn waited(&self, at: At) -> Vec<Waited<Owned, luminus_rules::Hole>> {
+        let mut targets: Vec<Target> = Vec::new();
+        for task in self.state.tasks.iter().flatten() {
+            if self.within(task.group, at) {
+                for target in self.waits_on(task) {
+                    if !targets.contains(&target) {
+                        targets.push(target);
+                    }
+                }
             }
         }
+        targets.sort_by(|one, other| {
+            if self.target_before(*one, *other) {
+                std::cmp::Ordering::Less
+            } else if self.target_before(*other, *one) {
+                std::cmp::Ordering::Greater
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        });
+        targets
+            .into_iter()
+            .map(|target| match target {
+                Target::Fact(fact) => Waited::Fact(fact),
+                Target::Hole(hole) => Waited::Hole(hole),
+            })
+            .collect()
     }
 
     /// The decision of a settled barrier, the first that applies
@@ -1238,7 +1307,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 OwnStep::Unanswered(answer, action) => {
                     let up = self.up(at).expect("a trial is inside a group");
                     self.ended(at, answer);
-                    self.met_conflict(up, Met::Unanswered(action));
+                    self.met_conflict(up, Met::Unanswered(action), Sources::NONE, None);
                 }
                 OwnStep::Again(question, joined) => self.again(at, question, joined),
             },
@@ -1254,6 +1323,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                         }
                     }
                     BarrierStep::NotProved(id) => {
+                        let group = self.task(id).group;
+                        self.read_after_conflicts(id, group);
                         self.goes_on(id, Reply::Settled(None));
                         self.wake_task(id);
                     }

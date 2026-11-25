@@ -35,15 +35,16 @@
 use std::any::TypeId;
 
 use luminus_rules::engine::{Answer, Candidate, Owned, Posed, Reply, Rules, Step, ValueId, Verb};
-use luminus_rules::{Hole, Place, Runs};
+use luminus_rules::{Hole, Place, Refusal, Runs};
 use luminus_structures::Map;
 
+use crate::Counts;
+use crate::explanation::{Met, RootSources, Source, Sources, Subject};
 use crate::groups::{Aside, Work};
 use crate::language::Language;
 use crate::reading::{Reading, taken_back};
 use crate::store::{Change, Facts, GroupIndex, Store};
 use crate::tasks::{Frame, Program, Run, Task, Waiter};
-use crate::{Counts, Fault};
 
 pub(crate) type Words<'w, W, R> = Reading<'w, W, R>;
 
@@ -105,13 +106,15 @@ pub(crate) enum Key {
 }
 
 /// A block: the question it was asked as, its store, the work of each of
-/// its groups (by the group's place in the store), and its verdict once
-/// it has left.
+/// its groups (by the group's place in the store), its verdict once it
+/// has left, and, where the explanation refused it, what the world said
+/// of each of its roots, the least first.
 pub(crate) struct Block<L: Language> {
     pub(crate) posed: Posed,
     pub(crate) store: Store<L>,
     pub(crate) work: Vec<Option<Work>>,
     pub(crate) verdict: Option<Answer>,
+    pub(crate) errors: Vec<Refusal>,
 }
 
 impl<L: Language> Clone for Block<L> {
@@ -121,6 +124,7 @@ impl<L: Language> Clone for Block<L> {
             store: self.store.clone(),
             work: self.work.clone(),
             verdict: self.verdict,
+            errors: self.errors.clone(),
         }
     }
 }
@@ -130,6 +134,8 @@ pub(crate) struct State<L: Language> {
     pub(crate) blocks: Vec<Block<L>>,
     /// Root's layer: the facts blocks gave.
     pub(crate) root: Facts<L>,
+    /// Explaining, where each of Root's facts comes from.
+    pub(crate) root_sources: RootSources<L>,
     /// The tasks, by their place; none where a task ended.
     pub(crate) tasks: Vec<Option<Task>>,
     /// Places a task left, some taken again since: a place is taken from
@@ -144,7 +150,7 @@ pub(crate) struct State<L: Language> {
     /// in.
     pub(crate) choices: Vec<(At, Posed)>,
     pub(crate) aside: Vec<Aside<L>>,
-    pub(crate) faulted: Option<Fault>,
+    pub(crate) faulted: Option<crate::Fault>,
 }
 
 /// The engine: the language as it reads it, the listing's tables of
@@ -163,6 +169,11 @@ pub(crate) struct Engine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     pub(crate) steps: u64,
     /// The order drawn, where one is: the state of its generator.
     pub(crate) drawn: Option<u64>,
+    /// Whether the run explains (`Engine.v`, `mode`): it takes one
+    /// order, and keeps the conflicts of each block's own work.
+    pub(crate) explaining: bool,
+    /// The blocks asked, to ask them again explaining.
+    asked: Vec<Posed>,
 }
 
 /// A step the engine may take (`Engine.v`, `steps`): a task's, or a
@@ -179,10 +190,26 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// Each block's question asked once, by a task in a group of the
     /// block's own (`Engine.v`, `start`).
     pub(crate) fn start(rules: R, world: &'w W, blocks: &[Posed]) -> Self {
-        let reading = Reading::new(rules, world);
+        Engine {
+            reading: Reading::new(rules, world),
+            frames: R::Frames::default(),
+            state: Self::started(blocks, false),
+            candidates: Map::new(),
+            counts: Counts::default(),
+            merged: Vec::new(),
+            steps: 0,
+            drawn: None,
+            explaining: false,
+            asked: blocks.to_vec(),
+        }
+    }
+
+    /// The state each block's question is asked in, explaining or not.
+    fn started(blocks: &[Posed], explaining: bool) -> State<Words<'w, W, R>> {
         let mut state = State {
             blocks: Vec::new(),
             root: Map::new(),
+            root_sources: Map::new(),
             tasks: Vec::new(),
             free: Vec::new(),
             ready: Vec::new(),
@@ -194,7 +221,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         };
         for (index, posed) in blocks.iter().enumerate() {
             let block = u32::try_from(index).expect("fewer than 2^32 blocks");
-            let store = Store::new();
+            let store = Store::new(explaining);
             let at = At {
                 block,
                 group: store.block(),
@@ -209,6 +236,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     None,
                 ))],
                 verdict: None,
+                errors: Vec::new(),
             });
             let task = Task {
                 program: Program::Verb(Verb::Ask(*posed)),
@@ -219,21 +247,23 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 name: gid.under(0),
                 works_for: block,
                 origin: crate::tasks::Origin::Own,
+                depends: Sources::NONE,
             };
             let id = u32::try_from(state.tasks.len()).expect("fewer than 2^32 tasks");
             state.tasks.push(Some(task));
             state.ready.push(id);
         }
-        Engine {
-            reading,
-            frames: R::Frames::default(),
-            state,
-            candidates: Map::new(),
-            counts: Counts::default(),
-            merged: Vec::new(),
-            steps: 0,
-            drawn: None,
-        }
+        state
+    }
+
+    /// The run asked again, explaining: the state of the run left given
+    /// back, and each block's question asked once more. The table of holes
+    /// stays, as it names each hole by what was said of it.
+    pub(crate) fn explain(&mut self) {
+        let left = std::mem::replace(&mut self.state, Self::started(&self.asked, true));
+        self.drop_state(left);
+        self.explaining = true;
+        self.merged.clear();
     }
 
     // ------------------------------------------------------------ runs
@@ -517,7 +547,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
 
     /// The task at `id` cannot step: kept in the index of each target it
     /// waits on.
-    fn wait(&mut self, id: u32) {
+    pub(crate) fn wait(&mut self, id: u32) {
         let task = self.task(id);
         let group = task.group;
         let targets = self.waits_on(task);
@@ -655,18 +685,13 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
 
     // ------------------------------------------------------------ the step
 
-    /// The fault of the rules the state holds, of several the least by
-    /// structure (`Engine.v`, `fault_now`): a frozen read moved, or a class
-    /// read by head that holds two heads. Step 6 of RUST.md reads it here.
-    pub(crate) fn fault_now(&self) -> Option<Fault> {
-        None
-    }
-
     /// The end of every step (`Engine.v`, `step_ends`, `refuted`): every
     /// group whose view holds a cycle its group around does not meets it,
-    /// the earliest first. A cycle is new only in a view that made two
-    /// classes one in the step: a view around that held one has failed, as
-    /// the end of every step leaves it, and so has every group inside it.
+    /// the earliest first; one whose view marks the cycle's class already
+    /// is not taken again. A cycle is new only in a view that made two
+    /// classes one in the step: a view around that held one has failed, or
+    /// marks it, as the end of every step leaves it, and so has every
+    /// group inside it.
     fn step_ends(&mut self) {
         let mut found: Vec<(Name, At, Hole)> = Vec::new();
         for at in std::mem::take(&mut self.merged) {
@@ -677,6 +702,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             let Some((hole, _)) = store.cycle_in(&self.reading, at.group) else {
                 continue;
             };
+            let cyclic = Subject::Value(self.reading.hole_value(hole));
+            if store.marked(at.group, cyclic, |met| matches!(met, Met::Cycle(_))) {
+                continue;
+            }
             let around = store
                 .group(at.group)
                 .up
@@ -688,7 +717,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         found.sort_by(|a, b| a.0.cmp(&b.0));
         for (_, at, hole) in found {
             if !self.failed_at(at) {
-                self.met_conflict(at, crate::groups::Met::Cycle(hole));
+                let cyclic = Subject::Value(self.reading.hole_value(hole));
+                let from = self.state.blocks[at.block as usize]
+                    .store
+                    .kept(Source::Read(cyclic), Sources::NONE);
+                self.met_conflict(at, Met::Cycle(hole), from, Some(cyclic));
             }
         }
     }
@@ -730,6 +763,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             return true;
         }
         let chosen = match self.drawn {
+            _ if self.explaining => self.explaining_move(),
             None => self.engine_move(),
             Some(seed) => {
                 let tasks = self.ready_tasks();
@@ -818,7 +852,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     }
 
     /// The run ended at `fault`: nothing steps any more (`with_fault`).
-    pub(crate) fn fault(&mut self, fault: Fault) {
+    pub(crate) fn fault(&mut self, fault: crate::Fault) {
         for id in self.task_ids() {
             self.end_task(id);
         }

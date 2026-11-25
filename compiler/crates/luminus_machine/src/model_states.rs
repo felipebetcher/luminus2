@@ -19,6 +19,7 @@ use std::path::Path;
 
 use luminus_structures::{Map, Set};
 
+use crate::explanation::Sources;
 use crate::language::{Language, Shape};
 use crate::store::{Decision, Equality, Facts, GroupIndex, Kind, Store, Work};
 use crate::tell::Teller;
@@ -374,7 +375,7 @@ fn build(terms: &Terms, groups: &[Written], inside_out: bool) -> Built {
         }
         if g.up.is_empty() {
             assert_eq!(g.kind, "block");
-            built.stores.insert(g.gid.clone(), Store::new());
+            built.stores.insert(g.gid.clone(), Store::new(false));
             let block = built.stores[&g.gid].block();
             built.at.insert(g.gid.clone(), (g.gid.clone(), block));
         } else {
@@ -403,6 +404,7 @@ fn build(terms: &Terms, groups: &[Written], inside_out: bool) -> Built {
                     one: *one,
                     other: *other,
                     by_rule: *by_rule,
+                    because: Sources::NONE,
                 },
             );
         }
@@ -626,6 +628,7 @@ fn written_layer(terms: &Terms, g: &Written) -> String {
                     one: *one,
                     other: *other,
                     by_rule: true,
+                    because: Sources::NONE,
                 },
             )
         {
@@ -717,7 +720,10 @@ fn check_case(
             store.tell(
                 terms,
                 index,
-                Teller { about },
+                Teller {
+                    from: Sources::NONE,
+                    about,
+                },
                 terms.read_value(&rest[1]),
                 terms.read_value(&rest[2]),
             );
@@ -741,7 +747,7 @@ fn check_case(
             store.decide(
                 terms,
                 index,
-                Teller::plain(),
+                Teller::from(Sources::NONE),
                 None,
                 hole,
                 terms.read_value(&rest[2]),
@@ -761,7 +767,14 @@ fn check_case(
                     })
                 })
                 .collect();
-            store.read_head(terms, index, terms.hole(&whole), head, &parts);
+            store.read_head(
+                terms,
+                index,
+                Sources::NONE,
+                terms.hole(&whole),
+                head,
+                &parts,
+            );
             true
         }
         "fact" => store.told_in(
@@ -770,6 +783,7 @@ fn check_case(
             index,
             rest[1].number().expect("a fact"),
             terms.read_value(&rest[2]),
+            Sources::NONE,
         ),
         "kept" => {
             let from = gid(&rest[1]);
@@ -782,6 +796,7 @@ fn check_case(
                     one: terms.read_value(&rest[2]),
                     other: terms.read_value(&rest[3]),
                     by_rule: rest[4].word().expect("a flag") == "true",
+                    because: Sources::NONE,
                 },
             );
             true
