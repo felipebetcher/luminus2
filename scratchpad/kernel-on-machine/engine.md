@@ -529,7 +529,10 @@ the same value in every order, and makes the parts in every space that
 made `h`, so a part is outer wherever `h` is, but no further out than
 the innermost trial around the reader (section 11). What the language keeps of
 a part, its scope, type and place, is its description
-(`Solution::part`). The imitation then meets the class as any value
+(`Solution::part`), made from the first part to the last, each handed
+the parts before it: a part under a binder of the head stands where
+the binder is of the type an earlier part is, the mention of that
+part's hole, so its scope is written with no evaluation. The imitation then meets the class as any value
 does: its parts are taken apart against the canonical member's. A hole no
 rule reads by its head gets no part holes.
 

@@ -671,12 +671,13 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// How deep `value` goes (`Solution::depth`).
     fn depth(&self, value: ValueId, world: &W) -> u32;
     /// What the maker of the part `index` of the imitation of `of` at
-    /// `head` says (`Solution::part`).
+    /// `head` says, the parts made before it `before` (`Solution::part`).
     fn part(
         &self,
         of: Hole,
         head: ValueId,
         index: u32,
+        before: &[Hole],
         world: &W,
         descriptions: Descriptions<'_>,
     ) -> Erased;
@@ -1385,7 +1386,15 @@ macro_rules! lists_nothing {
         fn depth(&self, _: ValueId, _: &$world) -> u32 {
             no_solution()
         }
-        fn part(&self, _: Hole, _: ValueId, _: u32, _: &$world, _: Descriptions<'_>) -> Erased {
+        fn part(
+            &self,
+            _: Hole,
+            _: ValueId,
+            _: u32,
+            _: &[Hole],
+            _: &$world,
+            _: Descriptions<'_>,
+        ) -> Erased {
             no_solution()
         }
         fn compare_values(&self, _: ValueId, _: ValueId, _: &Contents<'_>) -> Ordering {
@@ -1609,7 +1618,7 @@ where
 ///     fn shape(self, _: &W, _: &mut Vec<Term>) -> Shape<u32> { Shape::Head(self.0) }
 ///     fn with_parts(head: u32, _: &[Term], _: &W) -> Term { Term(head) }
 ///     fn depth(self, _: &W) -> u32 { 0 }
-///     fn part(_: Hole, _: u32, _: u32, _: &W, _: Descriptions<'_>) -> Said { Said(0) }
+///     fn part(_: Hole, _: u32, _: u32, _: &[Hole], _: &W, _: Descriptions<'_>) -> Said { Said(0) }
 /// }
 /// #[waits]
 /// fn equate(_: Term, _: Term, _: Acting, _: &Kept) -> Result<(), Refusal> { Ok(()) }
@@ -1742,6 +1751,7 @@ trait SolutionEntry<'w, W>: 'w {
         of: Hole,
         head: ValueId,
         index: u32,
+        before: &[Hole],
         world: &W,
         descriptions: Descriptions<'_>,
     ) -> Erased;
@@ -1963,10 +1973,18 @@ where
         of: Hole,
         head: ValueId,
         index: u32,
+        before: &[Hole],
         world: &W,
         descriptions: Descriptions<'_>,
     ) -> Erased {
-        Erased::of(S::part(of, datum_of(head), index, world, descriptions))
+        Erased::of(S::part(
+            of,
+            datum_of(head),
+            index,
+            before,
+            world,
+            descriptions,
+        ))
     }
     fn compare_values(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering {
         datum_of::<S>(one).content_cmp(&datum_of(other), contents)
@@ -2101,11 +2119,12 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> SolutionEntry<'w, Whole>
         of: Hole,
         head: ValueId,
         index: u32,
+        before: &[Hole],
         world: &Whole,
         descriptions: Descriptions<'_>,
     ) -> Erased {
         self.entry
-            .part(of, head, index, world.as_ref(), descriptions)
+            .part(of, head, index, before, world.as_ref(), descriptions)
     }
     fn compare_values(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering {
         self.entry.compare_values(one, other, contents)
@@ -2387,10 +2406,12 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
         of: Hole,
         head: ValueId,
         index: u32,
+        before: &[Hole],
         world: &W,
         descriptions: Descriptions<'_>,
     ) -> Erased {
-        self.solved().part(of, head, index, world, descriptions)
+        self.solved()
+            .part(of, head, index, before, world, descriptions)
     }
     fn compare_values(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering {
         self.solved().compare_values(one, other, contents)
@@ -2553,7 +2574,7 @@ mod tests {
                 Term::One => 1,
             }
         }
-        fn part(_: Hole, head: u32, index: u32, _: &W, _: Descriptions<'_>) -> Said {
+        fn part(_: Hole, head: u32, index: u32, _: &[Hole], _: &W, _: Descriptions<'_>) -> Said {
             Said(head * 10 + index)
         }
     }
@@ -2726,6 +2747,7 @@ mod tests {
             hole,
             word_of(1_u32),
             2,
+            &[],
             &kept,
             crate::engine::descriptions(&|_| unreachable!("no hole is read")),
         );
