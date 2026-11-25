@@ -138,6 +138,12 @@ everywhere and the machine allows where it mints:
   set that may hold a hole hands it over (`in_order`): the inside answers
   at once with `engine::in_order` and those same contents, the array
   kept in `Runs::kept`.
+- **Every question and action has a rule.** `Engine.v`'s `rule` and
+  `perform` are total, and `rules/DRules.v`'s `rule_of` refuses where no
+  rule of the listing is left. So what no rule applies to, every guard
+  having said no or none naming it, is refused with the listing's
+  refusal `NoRule`, a refusal of data its asker reads as any other, and
+  never with the engine's, which an attempt failed or stuck gives.
 - **A place is the language's.** The inside reads a run's place from
   `place` and a hole's from `describes`, and orders places as the text.
 - **One solution, one equation.** A listing declares at most one

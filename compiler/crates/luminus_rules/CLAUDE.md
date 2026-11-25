@@ -20,7 +20,9 @@ crate, `engine`, and a language never names it.
   none. A hole (`Hole`, `DecidedHole`, and `Name`, a hole no rule
   tells, which a term holds where the language names something by its
   description) and the engine's refusal
-  (`Refusal::TakenBack`) are made by the engine alone.
+  (`Refusal::TakenBack`) are made by the engine alone. What no rule of
+  the listing applies to is refused with the listing's own refusal,
+  `NoRule`, as `rules/DRules.v`'s `rule_of` refuses.
 - What a language declares (`declared.rs`), per kind of thing: a
   `Question` (its answer, how two answers join, what it assumes of
   itself, whether it is a block's, whether it restricts: `REQUIRED`, never

@@ -629,6 +629,22 @@ impl Refusal {
     }
 }
 
+/// The refusal of what is posed where no rule of the listing applies to
+/// it: every guard said no, or none names it. It is the listing's, as
+/// `Engine.v`'s `rule` is total and `rules/DRules.v`'s `rule_of` refuses
+/// where no rule is left; it is no engine's refusal, which an attempt
+/// failed or stuck gives.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct NoRule;
+
+impl Datum for NoRule {
+    type Parts = ();
+    fn parts(self) {}
+    fn from_parts((): ()) -> NoRule {
+        NoRule
+    }
+}
+
 /// The engine's refusal, which only the engine makes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct TakenBack(pub(crate) ());
