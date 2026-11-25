@@ -265,6 +265,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
         .fact::<block::KindFound>()
         .equation::<Solved, _, _>(unify::equate)
         .description::<holes::DescribedDecided>()
+        .description::<luminus_checker::KindSiteDescribed>()
         .choose(unify::taught)
         .perform(holes::give)
         .perform(block::elaborate_member)
