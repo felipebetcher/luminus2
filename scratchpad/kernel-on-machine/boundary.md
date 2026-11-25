@@ -181,8 +181,9 @@ The model says more, and the face lacks what reads it:
   place (`tests/reference/README.md`). The face gives each refused
   block's error to the world (`Runs::fault`), which the tests keep and
   read back from the block's verdict, and compare with the candidates.
-  The other roots of a block it does not give: the face needs them read,
-  by block.
+  `Machine::errors` gives what the world said of every root of a refused
+  block, which the core reads for each member's error; its body is the
+  inside's.
 - **Which root a verdict carries.** The engine tells the world each root
   of each refused block (`Runs::fault`, engine.md section 10), and
   `Machine::verdict` gives a refused block "what the world says of its

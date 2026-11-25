@@ -2234,13 +2234,62 @@ and `kinds_found`:
         .collect()
 ```
 
+**A question about no node: one derive** (C `questions.rs:22-28`; E
+`runs.rs`, after T2). Every question is listed with its place. One about
+no node of the source says so on its type, and the derive writes
+`Placed` for every world with no place; one about a node writes its
+`Placed` by hand. A type that writes neither is not listed.
+
+Today (C `questions.rs`, and E `runs.rs` after T2):
+```rust
+/// What type a term has.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct Infer(pub(crate) Handle<Asked>, pub(crate) Tag);
+...
+impl<'b> Placed<Elaborating<'b>> for ElaborateMember {
+    fn place(self, _: &Elaborating<'b>, _: Descriptions<'_>) -> Option<Place> {
+        None
+    }
+}
+```
+After:
+```rust
+/// What type a term has.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
+pub struct Infer(pub(crate) Handle<Asked>, pub(crate) Tag);
+...
+// E block.rs, on the type; the impl in runs.rs goes
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
+pub struct ElaborateMember {
+    pub member: Member,
+}
+```
+`Asked` holds no place and gains none: a term holds no place of the
+source, and a place inside the question would make two asks of one term
+two questions. A question's rule runs in its asker's task, so a run of
+`Infer` stands at the innermost placed question or action above it: in
+the core, the `Elaborate` of the node that asked, the node today's
+`faults.rs` read from `under`.
+
+**A block's members in its own work** (E `block.rs`, landed with this
+section: `elaborate_block`, `elaborate_member`, `read_member`,
+`settled_through`). Read it as the example; what it changed, and what
+follows elsewhere:
+- `elaborate_member` runs the signature, tells `Signature`, runs the body, tells `Body`, each with `?`: a refusal is the action's, a conflict of the block's work. `stands` and its `attempt_in` go (`read_member` reads the run), and so do `Verdict`, `Ended`, `EndBlock`, `end_block`, `world.verdicts`, `world.ends` and their listing.
+- the try reads no member's verdict. It asks the ends itself, in rounds (`ask(ends)`, a refusal naming a member the one error of its statement), over every member: once the try is past `actions_found`, every member's work has told what it found.
+- a hole settled at no value waits on its head (`head::<Solved>`), which never comes, so the block's work is stuck at the hole and the engine refuses it there; the `lead` goes.
+- `ElaborateMember` holds its member alone: the block's question is the unit `ElaborateBlock`.
+
 ### The rules
 - `Order` goes where it is the engine's: the `order` field of the checker's `World` and the parameter of `World::new`, `proposing`, `of_written`, `in_work`, `in_work_stating`, `made`; `AdmitBlock` keeps `proposes`; `ElaborateBlock(Order)` becomes the unit `ElaborateBlock`; `block_question()` takes nothing; its `Half` and both `Question::order` go. A test that writes `World::new(&block, luminus_rules::Order::Any)` writes `World::new(&block)`. `luminus_cli`'s own `Order` is not this one.
 - A second run to find a fault goes: the checker's `Order::Source` run, and its "refused in one order" `Stopped`.
-- `attempt_in(acting, order, body)` goes from the members (E `block.rs:367`, `:650`): a member runs in its block's own work, not in an attempt (below). An `attempt` elsewhere stays `attempt(acting, body)`.
-- A block's members run in its own work, not each in an attempt (E `block.rs`, `stands`, `end_block`). The explanation goes on past every conflict of a block's own work, so each member that goes wrong on its own leaves a root, and the engine calls `Runs::fault` for each root of each refused block (`engine.md` section 10, "What reports on its own"). `faults.rs` keeps, of the roots that stand in one member, the least by place. A member in an attempt that fails would leave no root: an attempt's conflict is never explained.
+- `attempt_in(acting, order, body)` goes from the members (E `block.rs`, done): a member runs in its block's own work, not in an attempt (below). An `attempt` elsewhere stays `attempt(acting, body)`.
+- A block's members run in its own work, not each in an attempt (E `block.rs`, the example). The explanation goes on past every conflict of a block's own work, so each member that goes wrong on its own leaves a root, and the engine calls `Runs::fault` for each root of each refused block (`engine.md` section 10, "What reports on its own"). `faults.rs` keeps, of the roots that stand in one member, the least by place. A member in an attempt that fails would leave no root: an attempt's conflict is never explained.
 - A cycle stays one block (`language/theory.md`, Blocks): its levels, its actions and its termination are the cycle's as one. Inside it, a member whose work reads what another member got wrong waits on it for ever in the explanation, and reports nothing of its own; the other's error stands for both. That is the documented cost, against running each member in an attempt (`engine.md` section 10, "What reports on its own").
-- A question is `Placed`, as an action is: the listing takes no question without it. The checker's and the core's questions of a node (`Infer`, `Elaborate`, `ElaborateMember`) give the node's place; every other question gives `None`. A conflict's places are those of the innermost placed question or action each of its sources was told under, so an error stands where the source is first wrong. `faults.rs` reads the node from the conflict's places, not from the questions a failure was met `under`.
+- A question is `Placed`, as an action is: the listing takes no question without it. Every question of the checker, and the core's `ElaborateMember`, is about no node: `#[derive(PlacedNowhere)]` beside `Datum` (the example), never a hand impl that gives `None`. The core's actions about a node (`Elaborate`, `Give`, `FindKind`, the six choices) keep their hand `Placed` (T2). A conflict's places are those of the innermost placed question or action each of its sources was told under, so an error stands where the source is first wrong.
+- `faults.rs` reads the node from the conflict's places, not from the questions a failure was met `under`. Its member is the one written at the least place's statement (`member_stated_at`); with no place (a refusal of a member's work outside every `Elaborate`, which its rule placed itself), the member its refusal names (`checker.fault_of(refusal)?.member`, the refusal of `Met::Unmet` or `Met::Unequal`); else `block_fault(None, Wrong::Malformed)`.
+- A member's facts are told once its part is read, never told as failed: `Told` holds a declaration and its source, no `Option` (C `member_facts.rs`); `tell_member(fact, (declaration, source))`, and `told_declaration(told)` gives the `Declaration`.
+- Each member's error is read off the refused block's roots: `machine.errors(block)` gives what the world said of each (`luminus_machine`); E `measure.rs` keeps, for each member, the least by place of those that name it (`faults::member_errors`, which reads each refusal's fault and its node or token), and a member none names stands. Where the block answered, `members_said(elaborated)` gives what its ends and its levels refused, as today.
 - A verdict is read typed: `Machine::conduct(rules, world, &[posed(block)])`, `machine.verdict(block)`; no `Settled::of`, no `asked`.
 - The machine's log of failures is read nowhere: `failures()`, `failed_under`, `Failure` and `Reason::Conflicted` go. What a refusal needs is in the `Conflict`.
 - A conflict is read by its parts: `posed.read::<Q>()`, `owned.form::<F>()`, `erased.read::<D>()`; never by `TypeId`.
