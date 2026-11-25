@@ -137,6 +137,7 @@ Lemma wf_decisions_agree s : wf s -> decisions_agree L s = true. Proof. wf_part.
 Lemma wf_views_bounded s : wf s -> views_bounded L s = true. Proof. wf_part. Qed.
 Lemma wf_names_owned s : wf s -> names_owned s = true. Proof. wf_part. Qed.
 Lemma wf_running_keeps_none s : wf s -> running_keeps_none s = true. Proof. wf_part. Qed.
+Lemma wf_asides_held s : wf s -> asides_held s = true. Proof. wf_part. Qed.
 Lemma wf_names_apart s : wf s -> names_apart s.
 Proof. exact (wf_groups_apart s). Qed.
 

@@ -33,6 +33,7 @@ From Stdlib Require Import List Bool PeanoNat Permutation Relations.
 From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Foundations fixpoint.lemmas.General
   fixpoint.lemmas.AlikeEdits necessary.AlikeSteps fixpoint.HeadOf fixpoint.Decide fixpoint.TellFact fixpoint.Attempt.
 From Proof Require fixpoint.lemmas.Chains fixpoint.lemmas.Reads fixpoint.lemmas.Covering necessary.AlikeAssembly.
+From Proof Require Import fixpoint.lemmas.Asides.
 Import ListNotations.
 
 Section HeadSteps.
@@ -364,6 +365,7 @@ Hypotheses (U1 : In g (map gid (groups s1))) (U2 : In g (map gid (groups s2))).
 Hypotheses (V1 : failed_at s1 g = false) (V2 : failed_at s2 g = false).
 Hypotheses (I1 : incl (tasks x1) (tasks s1)) (I2 : incl (tasks x2) (tasks s2)).
 Hypotheses (JT : joined_by T = None) (WG : fst (fst Wt) = n).
+Hypotheses (A1 : aside x1 = aside s1) (A2 : aside x2 = aside s2).
 
 Ltac o1 lem := rewrite (lem L s1 x1 T Wt n g k p) by assumption.
 Ltac o2 lem := rewrite (lem L s2 x2 T Wt n g k p) by assumption.
@@ -422,7 +424,19 @@ Proof.
   - cbn [choices opened].
     rewrite (filter_ext' _ _ (choices x1) (fun e => f_equal negb (Fo1 _))), (filter_ext' _ _ (choices x2) (fun e => f_equal negb (Fo2 _))).
     exact Ch.
-  - exact X.
+  - apply (asides_alike_same x1 x2 (opened x1 T G Wt) (opened x2 T G Wt) eq_refl eq_refl); [intros; apply Fo1|intros; apply Fo2| |exact X].
+    intros e He. rewrite A1 in He.
+    pose proof (wf_asides_held L s1 W1) as Ah. unfold asides_held in Ah. rewrite forallb_forall in Ah.
+    specialize (Ah e He). destruct (find_group s1 (trial_of e)) as [h|] eqn:Fe; [|discriminate].
+    assert (Tg : In (trial_of e) (map gid (groups s1))) by (rewrite <- (proj2 (find_group_some s1 _ h Fe)); apply in_map, (find_group_some s1 _ h Fe)).
+    assert (Cg : In (up_of s1 (trial_of e)) (map gid (groups s1))) by exact (up_in L s1 _ W1 Tg).
+    assert (Sn : same_path n (trial_of e) = false)
+      by (destruct (same_path n (trial_of e)) eqn:E; [apply same_path_eq in E; rewrite E in F1; contradiction (F1 Tg)|reflexivity]).
+    assert (Ux : up_of x1 (trial_of e) = up_of s1 (trial_of e)) by (unfold up_of, find_group; now rewrite G1).
+    assert (Cn : up_of s1 (trial_of e) <> n) by (intros E; apply F1; rewrite <- E; exact Cg).
+    split.
+    + unfold up_of, find_group, opened. cbn [groups find gid]. rewrite Sn. reflexivity.
+    + rewrite Ux. o1 store_o. reflexivity.
   - exact Ve.
   - exact C1.
   - exact C2.

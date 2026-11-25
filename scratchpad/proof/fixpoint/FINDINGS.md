@@ -282,3 +282,13 @@ A revision removes the entries it resolves.
     plain task, which the same run further on did not hold. Every reader
     finds the run by `equation_run`, through the frames of the questions
     it asks.
+34. **A copy compared by its layer** (TB1, the barrier's step). Cause
+    28 read a copy set aside group by group, its equations as a set. Two
+    orders meet a class through different canonical members, so a
+    group's own layer differs where every view agrees, and `alike` reads
+    the state's own groups by their views. A copy is read by what it
+    gives back: its classes, its layer and those set aside around it
+    over the view of the trial's frame (`kept_aside_alike`,
+    `asides_alike`), of a trial that has not failed. Every trial set
+    aside is a group (`asides_held`, `well_formed`).
+

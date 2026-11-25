@@ -117,25 +117,47 @@ Definition group_alike_top (h k : group) : Prop :=
   | Some Failed => gid h = gid k /\ up h = up k /\ kind_of_group h = kind_of_group k /\ main h = main k
   | _ => group_alike h k
   end.
+(* The equations a group [k] a trial set aside reads once given back
+   (`given_back`): its own layer and those of the groups set aside around
+   it ([gs]), then the view of the trial's frame [c] in [s]. *)
+Fixpoint aside_store (fuel : nat) (s : state) (c : list nat) (gs : list group) (k : list nat) : list equality :=
+  match fuel with
+  | 0 => store_at s c
+  | S n => match find (fun h => same_path (gid h) k) gs with
+           | Some h => equations h ++ aside_store n s c gs (up h)
+           | None => store_at s c
+           end
+  end.
 (* A group set aside, as a trial gives it back: what `group_alike` reads,
-   with its layer's equations, holes made, posts and conflicts kept, each
-   as a set. *)
-Definition kept_aside_alike (h k : group) : Prop :=
-  group_alike h k /\ same_set (equations h) (equations k) /\ same_set (made h) (made k) /\
-  same_set (posted h) (posted k) /\ same_set (met_here h) (met_here k).
+   its holes made and conflicts kept as sets, and its classes as its layer
+   and those set aside around it make them over the view of the trial's
+   frame in [s]. Which layer holds an equation follows the order, as it
+   does in a view; the classes do not. *)
+Definition kept_aside_alike (s : state) (c : list nat) (gs1 gs2 : list group) (h k : group) : Prop :=
+  group_alike h k /\ same_set (made h) (made k) /\ same_set (met_here h) (met_here k) /\
+  forall v w, In w (class_in (aside_store (S (length gs1)) s c gs1 (gid h)) v) <->
+              In w (class_in (aside_store (S (length gs2)) s c gs2 (gid k)) v).
 (* A waiter set aside: its group and continuation, and its task alike. *)
 Definition waiter_alike (e f : waiter) : Prop := fst e = fst f /\ task_alike (snd e) (snd f).
 (* What a trial set aside, read as the state's own is: its lists as
-   multisets, each task, waiter and group alike, so the order a layer was
-   told in is nowhere in it. *)
-Inductive saved_alike : saved -> saved -> Prop :=
-  | saved_alike_lists ts gs ws cs xs ts' gs' ws' cs' xs' :
-      alike_lists task_alike ts ts' -> alike_lists kept_aside_alike gs gs' -> alike_lists waiter_alike ws ws' ->
-      Permutation cs cs' ->
-      (exists ys, Permutation xs' ys /\ Forall2 aside_alike xs ys) ->
-      saved_alike (Saved ts gs ws cs xs) (Saved ts' gs' ws' cs' xs')
-with aside_alike : set_aside -> set_aside -> Prop :=
-  | aside_alike_same n w w' : saved_alike w w' -> aside_alike (Aside n w) (Aside n w').
+   multisets, each task, waiter and group alike, its groups by what they
+   give back over the view of the trial's frame [c] in [s], [o1] and [o2]
+   the groups set aside around them. *)
+Inductive saved_alike (s : state) (c : list nat) : list group -> list group -> saved -> saved -> Prop :=
+  | saved_alike_lists o1 o2 ts gs ws cs xs ts' gs' ws' cs' xs' :
+      alike_lists task_alike ts ts' -> alike_lists (kept_aside_alike s c (gs ++ o1) (gs' ++ o2)) gs gs' ->
+      alike_lists waiter_alike ws ws' -> Permutation cs cs' ->
+      (exists ys, Permutation xs' ys /\ Forall2 (aside_alike s c (gs ++ o1) (gs' ++ o2)) xs ys) ->
+      saved_alike s c o1 o2 (Saved ts gs ws cs xs) (Saved ts' gs' ws' cs' xs')
+with aside_alike (s : state) (c : list nat) : list group -> list group -> set_aside -> set_aside -> Prop :=
+  | aside_alike_same o1 o2 n w w' : saved_alike s c o1 o2 w w' -> aside_alike s c o1 o2 (Aside n w) (Aside n w').
+(* Two copies set aside alike, of a trial that has not failed, read over
+   the first state's view of the trial's frame, which `alike` holds alike
+   in the second. *)
+Definition asides_alike (s1 s2 : state) : Prop :=
+  alike_lists (fun e1 e2 => aside_alike s1 (up_of s1 (trial_of e1)) [] [] e1 e2)
+              (filter (fun e => negb (failed_at s1 (trial_of e))) (aside s1))
+              (filter (fun e => negb (failed_at s2 (trial_of e))) (aside s2)).
 (* Two states alike: the same parts outside a failed group; tasks each held
    by the other; the groups as a multiset, and the view of each by what it
    holds, not by which layer holds it; waiters and choices as sets, no two
@@ -150,7 +172,7 @@ Definition alike (s1 s2 : state) : Prop :=
   same_set (filter (fun e => negb (failed_at s1 (fst (fst e)))) (awaiting s1))
            (filter (fun e => negb (failed_at s2 (fst (fst e)))) (awaiting s2)) /\
   same_set (filter (fun e => negb (failed_at s1 (fst e))) (choices s1)) (filter (fun e => negb (failed_at s2 (fst e))) (choices s2)) /\
-  alike_lists aside_alike (aside s1) (aside s2) /\ Permutation (verdicts s1) (verdicts s2) /\
+  asides_alike s1 s2 /\ Permutation (verdicts s1) (verdicts s2) /\
   (forall c, In c (conflicts s1) -> exists d, In d (conflicts s2) /\ what_of c = what_of d /\ same_set (from_of c) (from_of d)) /\
   (forall d, In d (conflicts s2) -> exists c, In c (conflicts s1) /\ what_of c = what_of d /\ same_set (from_of c) (from_of d)) /\
   faulted s1 = faulted s2 /\ mode_of s1 = mode_of s2.

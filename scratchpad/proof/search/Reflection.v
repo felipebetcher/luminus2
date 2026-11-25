@@ -472,25 +472,45 @@ Proof.
   rewrite !andb_true_iff, !same_path_eq, !same_spec. tauto.
 Qed.
 
-Lemma kept_aside_alike_b_iff h k : kept_aside_alike_b (@same) h k = true <-> kept_aside_alike h k.
-Proof. unfold kept_aside_alike_b, kept_aside_alike. rewrite !andb_true_iff, group_alike_b_iff, !same_list_iff. tauto. Qed.
+(* The classes of two lists, compared over the values they name. *)
+Lemma closures_alike_b_iff l1 l2 : closures_alike_b l1 l2 = true <-> forall v w, In w (class_in l1 v) <-> In w (class_in l2 v).
+Proof.
+  unfold closures_alike_b. rewrite forallb_forall. split.
+  - intros H v. destruct (in_dec value_dec v (flat_map (fun e => [one e; other e]) (l1 ++ l2))) as [Hv|N];
+      [now apply same_values_iff, H|].
+    assert (N1 : ~ In v (flat_map (fun e => [one e; other e]) l1))
+      by (intros Hv; apply N; rewrite flat_map_app; apply in_or_app; now left).
+    assert (N2 : ~ In v (flat_map (fun e => [one e; other e]) l2))
+      by (intros Hv; apply N; rewrite flat_map_app; apply in_or_app; now right).
+    rewrite (class_in_unnamed l1 v (unnamed_of_values l1 v N1)), (class_in_unnamed l2 v (unnamed_of_values l2 v N2)).
+    reflexivity.
+  - intros H v _. now apply same_values_iff.
+Qed.
+
+Lemma kept_aside_alike_b_iff s c gs1 gs2 h k :
+  kept_aside_alike_b (@same) s c gs1 gs2 h k = true <-> kept_aside_alike s c gs1 gs2 h k.
+Proof.
+  unfold kept_aside_alike_b, kept_aside_alike. rewrite !andb_true_iff, group_alike_b_iff, !same_list_iff, closures_alike_b_iff.
+  tauto.
+Qed.
 
 Lemma waiter_alike_b_iff e f : waiter_alike_b (@same) e f = true <-> waiter_alike e f.
 Proof. unfold waiter_alike_b, waiter_alike. rewrite andb_true_iff, same_spec, task_alike_b_iff. tauto. Qed.
 
-Lemma aside_alike_b_iff : forall a b, aside_alike_b (@same) a b = true <-> aside_alike a b.
+Lemma aside_alike_b_iff s c : forall a o1 o2 b, aside_alike_b (@same) s c o1 o2 a b = true <-> aside_alike s c o1 o2 a b.
 Proof.
-  fix IH 1. intros [x [ts gs ws cs xs]] [y [ts' gs' ws' cs' xs']]. cbn [aside_alike_b].
+  fix IH 1. intros [x [ts gs ws cs xs]] o1 o2 [y [ts' gs' ws' cs' xs']]. cbn [aside_alike_b].
   rewrite !andb_true_iff, same_path_eq, !matched_same_iff.
   rewrite (matched_iff _ task_alike) by (apply forall_all; intros; apply task_alike_b_iff).
-  rewrite (matched_iff _ kept_aside_alike) by (apply forall_all; intros; apply kept_aside_alike_b_iff).
+  rewrite (matched_iff _ (kept_aside_alike s c (gs ++ o1) (gs' ++ o2))) by (apply forall_all; intros; apply kept_aside_alike_b_iff).
   rewrite (matched_iff _ waiter_alike) by (apply forall_all; intros; apply waiter_alike_b_iff).
-  rewrite (matched_iff _ aside_alike).
-  2: exact ((fix go (l : list set_aside) : Forall (fun u => forall v, aside_alike_b (@same) u v = true <-> aside_alike u v) l :=
-               match l with [] => Forall_nil _ | u :: l' => Forall_cons _ (IH u) (go l') end) xs).
+  rewrite (matched_iff _ (aside_alike s c (gs ++ o1) (gs' ++ o2))).
+  2: exact ((fix go (l : list set_aside) : Forall (fun u => forall v, aside_alike_b (@same) s c (gs ++ o1) (gs' ++ o2) u v = true <->
+                                                                      aside_alike s c (gs ++ o1) (gs' ++ o2) u v) l :=
+               match l with [] => Forall_nil _ | u :: l' => Forall_cons _ (IH u (gs ++ o1) (gs' ++ o2)) (go l') end) xs).
   split.
   - intros (((((-> & P1) & P2) & P3) & P4) & H). constructor. now constructor.
-  - intros H. inversion H as [n w w' Hs]; subst. inversion Hs; subst. tauto.
+  - intros H. inversion H; subst. match goal with Hs : saved_alike _ _ _ _ _ _ |- _ => inversion Hs; subst end. tauto.
 Qed.
 
 Lemma conflicts_alike_b_iff a b : conflicts_alike_b (@same) a b = true <->
@@ -636,7 +656,7 @@ Qed.
 (* Two states are alike as `alike` reads them. *)
 Theorem alike_b_iff s1 s2 : alike_b L (@same) s1 s2 = true <-> alike L s1 s2.
 Proof.
-  unfold alike_b, alike. rewrite !andb_true_iff.
+  unfold alike_b, alike, asides_alike. rewrite !andb_true_iff.
   rewrite (forallb_unless (fun h => failed_at s1 (gid h)) (fun h => views_alike_b L (@same) s1 s2 (gid h))
              (fun h => views_alike L s1 s2 (gid h))) by (intros; apply views_alike_b_iff).
   rewrite (forallb_unless (fun t => failed_at s1 (group_of t)) (holds_task_here_b L (@same) s2) (holds_task_here L s2))
@@ -644,7 +664,8 @@ Proof.
   rewrite (forallb_unless (fun t => failed_at s2 (group_of t)) (holds_task_here_b L (@same) s1) (holds_task_here L s1))
     by (intros; apply holds_task_here_b_iff).
   rewrite (matched_iff _ group_alike_top) by (apply forall_all; intros; apply group_alike_top_b_iff).
-  rewrite (matched_iff _ aside_alike) by (apply forall_all; intros; apply aside_alike_b_iff).
+  rewrite (matched_iff _ (fun e1 e2 => aside_alike s1 (up_of s1 (trial_of e1)) [] [] e1 e2))
+    by (apply forall_all; intros; apply aside_alike_b_iff).
   rewrite !same_list_iff, matched_same_iff, !conflicts_alike_b_iff, !same_spec.
   assert (Back : (forall d, In d (conflicts s2) -> exists c, In c (conflicts s1) /\ what_of d = what_of c /\
                                                              same_set (from_of d) (from_of c)) <->

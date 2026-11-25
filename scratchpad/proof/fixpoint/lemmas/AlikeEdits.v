@@ -17,6 +17,7 @@
 From Stdlib Require Import List Bool Permutation.
 From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Foundations fixpoint.lemmas.General.
 From Proof Require fixpoint.lemmas.Equate fixpoint.lemmas.Covering fixpoint.lemmas.Chains fixpoint.lemmas.Reads.
+From Proof Require Import fixpoint.lemmas.Asides.
 Import ListNotations.
 
 (* ------------------------------------------------------------ an edit of what groups made and posted *)
@@ -407,7 +408,8 @@ Proof.
       (filter_ext' _ _ (awaiting s2) (fun e => f_equal negb (Fr2 _))). exact Aw.
   - rewrite (filter_ext' _ _ (choices r1) (fun e => f_equal negb (Fr1 _))),
       (filter_ext' _ _ (choices r2) (fun e => f_equal negb (Fr2 _))). exact Ch.
-  - now rewrite X1, X2.
+  - apply (asides_alike_same s1 s2 r1 r2 X1 X2); [intros; apply Fr1|intros; apply Fr2| |exact X].
+    intros e _. split; [apply (up_of_edit add s1 r1 E1)|apply (store_at_edit add s1 r1 E1)].
   - now rewrite V1, V2.
   - now rewrite K1, K2.
   - now rewrite K1, K2.

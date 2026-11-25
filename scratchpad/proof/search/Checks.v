@@ -88,7 +88,7 @@ Definition names_apart_b (s : state) : bool := distinct_paths (map gid (groups s
 Definition wf_apart_from_tasks (s : state) : bool :=
   groups_apart s && ends_after_main s && root_without_cycle L s && refuted_failed L s && parents_held s &&
   chains_reach_root s && waiters_apart s && choices_apart s && root_held s && rounds_standing s && facts_apart s &&
-  decisions_name_holes L s && decisions_agree L s && views_bounded L s && running_keeps_none s.
+  decisions_name_holes L s && decisions_agree L s && views_bounded L s && running_keeps_none s && asides_held s.
 Definition wf_of_tasks (s : state) : bool := opened_fresh s && tasks_in_groups s && tasks_apart s && names_owned s.
 Lemma well_formed_split s : well_formed L s = wf_apart_from_tasks s && wf_of_tasks s.
 Proof.
@@ -96,7 +96,7 @@ Proof.
   generalize (groups_apart s), (ends_after_main s), (opened_fresh s), (root_without_cycle L s), (refuted_failed L s),
     (parents_held s), (chains_reach_root s), (tasks_in_groups s), (tasks_apart s), (waiters_apart s), (choices_apart s),
     (root_held s), (rounds_standing s), (facts_apart s), (decisions_name_holes L s), (decisions_agree L s),
-    (views_bounded L s), (names_owned s), (running_keeps_none s); intros; btauto.
+    (views_bounded L s), (names_owned s), (running_keeps_none s), (asides_held s); intros; btauto.
 Qed.
 (* The parts that read no task are the same with any tasks. *)
 Lemma climb_with_tasks n s ts g : climb n (with_tasks s ts) g = climb n s g.
@@ -318,19 +318,23 @@ Definition views_alike_b (s1 s2 : state) (g : list nat) : bool :=
   forallb (fun x => option_same value_eqb (decision_of L s1 g x) (decision_of L s2 g x)) decided &&
   forallb (fun x => Bool.eqb (made_around s1 g x) (made_around s2 g x)) made_holes.
 
+(* The classes two lists of equations make alike: over the values they
+   name, a value neither names being its own class in both. *)
+Definition closures_alike_b (l1 l2 : list equality) : bool :=
+  forallb (fun v => same_values (class_in l1 v) (class_in l2 v)) (flat_map (fun e => [one e; other e]) (l1 ++ l2)).
 (* `kept_aside_alike` and `waiter_alike`. *)
-Definition kept_aside_alike_b (h k : group) : bool :=
-  group_alike_b h k && same_list (equations h) (equations k) && same_list (made h) (made k) &&
-  same_list (posted h) (posted k) && same_list (met_here h) (met_here k).
+Definition kept_aside_alike_b (s : state) c (gs1 gs2 : list group) (h k : group) : bool :=
+  group_alike_b h k && same_list (made h) (made k) && same_list (met_here h) (met_here k) &&
+  closures_alike_b (aside_store (S (length gs1)) s c gs1 (gid h)) (aside_store (S (length gs2)) s c gs2 (gid k)).
 Definition waiter_alike_b (e f : waiter) : bool := same (fst e) (fst f) && task_alike_b (snd e) (snd f).
 (* `aside_alike`, by the trials set aside one in another, every one of
    them. *)
-Fixpoint aside_alike_b (a b : set_aside) {struct a} : bool :=
+Fixpoint aside_alike_b (s : state) c (o1 o2 : list group) (a b : set_aside) {struct a} : bool :=
   match a, b with
   | Aside x (Saved ts gs ws cs xs), Aside y (Saved ts' gs' ws' cs' xs') =>
-      same_path x y && matched task_alike_b ts ts' && matched kept_aside_alike_b gs gs' && matched waiter_alike_b ws ws' &&
-      matched same cs cs' &&
-      matched aside_alike_b xs xs'
+      same_path x y && matched task_alike_b ts ts' && matched (kept_aside_alike_b s c (gs ++ o1) (gs' ++ o2)) gs gs' &&
+      matched waiter_alike_b ws ws' && matched same cs cs' &&
+      matched (aside_alike_b s c (gs ++ o1) (gs' ++ o2)) xs xs'
   end.
 (* Each conflict of [a] alike one of [b]: what met, and its sources as a
    set. *)
@@ -346,7 +350,9 @@ Definition alike_b (s1 s2 : state) : bool :=
   same_list (filter (fun e => negb (failed_at s1 (fst (fst e)))) (awaiting s1))
             (filter (fun e => negb (failed_at s2 (fst (fst e)))) (awaiting s2)) &&
   same_list (filter (fun e => negb (failed_at s1 (fst e))) (choices s1)) (filter (fun e => negb (failed_at s2 (fst e))) (choices s2)) &&
-  matched aside_alike_b (aside s1) (aside s2) && matched same (verdicts s1) (verdicts s2) &&
+  matched (fun e1 e2 => aside_alike_b s1 (up_of s1 (trial_of e1)) [] [] e1 e2)
+          (filter (fun e => negb (failed_at s1 (trial_of e))) (aside s1))
+          (filter (fun e => negb (failed_at s2 (trial_of e))) (aside s2)) && matched same (verdicts s1) (verdicts s2) &&
   conflicts_alike_b (conflicts s1) (conflicts s2) && conflicts_alike_b (conflicts s2) (conflicts s1) &&
   same (faulted s1) (faulted s2) && same (mode_of s1) (mode_of s2).
 

@@ -245,16 +245,14 @@ expected and alike in every order, every state reaches one end and every
 state is well formed: 86,272 states, and 64,922 pairs of steps checked to
 meet again. Every statement of the set holds on everything it runs on.
 Each statement has a check (the gate). With `PAIRS` set,
-`alike_steps_alike` holds on every named program but TB1, where its
-barrier's case breaks 4 of 54
-(`../fixpoint/findings/alike_steps_alike-barrier-given-back.md`): 1,011,078
-pairs. Each case's
+`alike_steps_alike` holds on every named program it was run on, the
+programs with trials (T, C, H, FB, FU) among them. Each case's
 count is a row of "What the set rests on" in `../NECESSARY.md`. `one_head_parts_one` holds with its three
 premises: the view has not failed, the class met no conflict, and its
 values with a head have one head over one number of parts; without them,
 D2L and D2La break it explaining
 (`../fixpoint/findings/one_head_parts_one-classes.md`). `reached_met`,
-its premise in `../necessary/Classes.v`, holds on every state: 117,520
+its premise in `../necessary/Classes.v`, holds on every state: 131,561
 checks. The one outside
 the set that does not hold, a group's own step coming undone beside
 another step, ends alike. 600 more random programs (`SEED=11

@@ -77,7 +77,8 @@ Proof.
   rewrite (root_without_cycle_groups _ _ Hg), (refuted_failed_groups _ _ Hg), (chains_reach_root_groups _ _ Hg),
     (decisions_agree_groups _ _ Hg), (views_bounded_groups _ _ Hg).
   unfold groups_apart, ends_after_main, opened_fresh, parents_held, tasks_in_groups, tasks_apart, waiters_apart,
-    choices_apart, root_held, rounds_standing, facts_apart, decisions_name_holes, names_owned, holders, running_keeps_none.
+    choices_apart, root_held, rounds_standing, facts_apart, decisions_name_holes, names_owned, holders, running_keeps_none,
+    asides_held, find_group.
   now rewrite Hg, Ht, Ha, Hc, Hx, Hm.
 Qed.
 
@@ -270,7 +271,7 @@ Proof.
     [ exact (wf_groups_apart L s Hwf) | exact (wf_ends_after_main L s Hwf) | exact (wf_parents_held L s Hwf)
     | exact (wf_waiters_apart L s Hwf) | exact (wf_choices_apart L s Hwf) | reflexivity
     | exact (wf_root_held L s Hwf) | exact (wf_rounds_standing L s Hwf) | exact (wf_facts_apart L s Hwf)
-    | exact (wf_decisions_name_holes L s Hwf) | exact (wf_running_keeps_none L s Hwf)
+    | exact (wf_decisions_name_holes L s Hwf) | exact (wf_running_keeps_none L s Hwf) | exact (wf_asides_held L s Hwf)
     | rewrite (decisions_agree_groups (with_tasks s [t]) s eq_refl); exact (wf_decisions_agree L s Hwf)
     | rewrite (views_bounded_groups (with_tasks s [t]) s eq_refl); exact (wf_views_bounded L s Hwf)
     | pose proof (wf_names_owned L s Hwf) as H; unfold names_owned, holders in *; cbn [tasks awaiting with_tasks map app];
