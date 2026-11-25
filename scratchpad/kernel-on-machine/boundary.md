@@ -90,7 +90,7 @@ one constructor of `Engine.v`'s `prog`:
 | `Bound(decided)` | `Bound` | `Datum`, of the `solution()` kind |
 | `Description(hole)` | the description `MakeHole` named | `Datum`, of the description's kind |
 | `SettledValue(acting, hole)` | `SettledValue` | `Settled` |
-| `MakeHole { description, decides, .. }` | `MakeHole`, `MakeDecided` | `Made` |
+| `MakeHole { description, making, .. }` | `MakeHole`, `MakeDecided`; a name is a `MakeHole` no rule tells | `Made` |
 | `Tell(acting, hole, value)` | `Tell` | `Done` |
 | `TellFact(fact, value)` | `TellFact` | `Done` |
 | `Decide(acting, decided, value)` | `Decide` | `Done` |
