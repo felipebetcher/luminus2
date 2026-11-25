@@ -1454,16 +1454,21 @@ one.
   another member's conflict met) waits there for ever in the
   explanation, so a mistake of its own past that read is not found: it
   reports nothing, and the other member's error stands for both. This is
-  what is lost against running each member in an attempt, which went on
-  past the other's failure with the other's work given back.
-- *A cycle whose signatures are given before its bodies* (written, or
-  inferred without them) is split by the language: a block of the
-  signatures, and a block for each body that reads them as facts once
-  given. A body then reads no other body's work, and reports its own
-  error whatever the others got wrong; a body that would change a
-  signature tells another block's fact, which is a conflict of its own.
-  Only a cycle whose signatures need its bodies stays one block, and only
-  there is the case above possible.
+  the cost of the design, against running each member in an attempt,
+  which went on past the other's failure with the other's work given
+  back, at the price of an error that was the first in one order.
+
+A cycle stays one block, whatever its signatures. A block is more than a
+unit of report (`language/theory.md`, Blocks; `design.md`, The block):
+it is polymorphic in its levels as one, every mention inside it at the
+block's levels, and its levels' table is found from what every member's
+rules tell, bodies with signatures; its actions are the least set over
+the cycle, a member's questions asked again where another member is
+found to act; its termination is over the mentions of the whole cycle.
+Bodies split into blocks of their own would read the signatures only once
+these had left, so their constraints could not reach the table and the
+actions found in one could not be asked of another: the split would
+change which programs are accepted.
 
 **Where an error is placed.** A run's place is that of the innermost
 question or action it runs that the language places (`run_place`): a

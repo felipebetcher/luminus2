@@ -1,5 +1,0 @@
-; the cycle's signatures are block 2, which gives fact 25 = 2; each member's body is a block that reads it: block 0 tells fact 25, block 2's, again, and block 1 tells its fact 15, told once, 1 and 2: blocks 0 and 1 refused, each with an error of its own, and block 2 answers
-;~ REFUSED
-(rule 10 _ (try (fact-at-least 25 2 (fact-tell 25 3 (ret 0)))))
-(rule 11 _ (try (fact-at-least 25 2 (fact-tell 15 1 (fact-tell 15 2 (ret 0))))))
-(rule 12 _ (try (fact-tell 25 2 (ret 0))))
