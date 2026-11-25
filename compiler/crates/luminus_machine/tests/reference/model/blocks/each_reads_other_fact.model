@@ -1,6 +1,7 @@
 ; what Engine.v says of blocks/each_reads_other_fact.program, written by holes.sh (MODEL=1)
 (block 0 undecided)
-(explanation)
+(explanation 0)
+(explanation 1)
 (states 9)
 (meetings 0)
 (equations 0)

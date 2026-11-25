@@ -1,7 +1,7 @@
 ; what Engine.v says of makers/candidate_makes_hole_again.program, written by holes.sh (MODEL=1)
 (block 0 (answer 3))
 (left 0 (settled (hole 0 (0 0)) open) (settled (hole 0 (100 (hole 0 (0 0)))) 3))
-(explanation)
+(explanation 0)
 (states 70)
 (meetings 2)
 (equations 0)

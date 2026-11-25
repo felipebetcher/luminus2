@@ -53,7 +53,7 @@ crosses as its `TypeId`.
 | `answer_join(question, one, other)` | `answer_join` | two answers in no order; `None` refuses |
 | `candidates`, `start`, `start_guard`, `resume`, `copy`, `remove` | `rule`, `perform` | a rule's run, its frames in the listing's tables; a choice's run is started as an action's |
 | `start_equation(frames, one, other) -> Option<FrameRef>` | `equation` | the language's equation of two values, a run that acts; `None` where the language declares no `Solution` |
-| `place(posed, world, descriptions) -> Option<Place>` | `place_of_action` | where a run of an action or a choice stands, read with what the makers of its holes said |
+| `place(posed, world, descriptions) -> Option<Place>` | `place_of_action`, `place_of_question` | where a run of a question, an action or a choice stands, read with what the makers of its holes said; none for a question about no node, so a run stands at the innermost question or action it runs that is placed |
 | `compare(one, other, contents) -> Ordering` | `action_before` | two choices of one kind at one place, by structure |
 | `fact_join(fact, one, other, world)` | `join` | a `Lattice` join or a `Total` union, in no order; `None` refuses |
 | `is_final(fact, value, world)` | `is_final` | |
@@ -113,7 +113,8 @@ everywhere and the machine allows where it mints:
 - `taken_back()`: the engine's refusal, which no rule can make.
 - `descriptions(&|hole| ..)`: what the makers of holes said, read off
   the engine's names, handed to `place` and `part` (`Descriptions`).
-- `Conflict` and `Met`, handed to `Runs::fault`; `Waited`, what a stuck
+- `Conflict` and `Met`, handed to `Runs::fault`, a choice named there
+  read by `Posed::action`; `Waited`, what a stuck
   task waited on. `Met::Unmet` carries the required answer and what the
   question gave, `Met::Unequal` the equation's refusal: what the world
   needs to say the error, and nothing a root's order reads but what
@@ -151,7 +152,8 @@ The tests of the reference (`luminus_machine/tests/reference.rs`, its
 language in `tests/reference/language.rs`) run each program of
 `../proof/search/` on the face above, in the engine's order and in
 three drawn ones, and compare each block's verdict, the fault and the
-facts Root holds with what the model says (`tests/reference/README.md`).
+facts Root holds, and each refused block's error, with what the model
+says (`tests/reference/README.md`).
 The model says more, and the face lacks what reads it:
 
 - **Every order, for the counts.** The model's counts (states, meetings,
@@ -168,10 +170,13 @@ The model says more, and the face lacks what reads it:
   run has ended. It needs that read, with the hole named as the model
   names it: its block and what its maker said, or a part of a hole's
   imitation by head and index.
-- **The explanation's roots.** The model gives every root of the
-  explanation and the places each rests on, or the fault the
-  explanation ends at. The face gives only the least root of a refused
-  block, to the world (`Runs::fault`). It needs the roots read.
+- **Each block's roots.** The model gives, for each block, the roots of
+  its own explanation and its error's candidates, the roots at the least
+  place (`tests/reference/README.md`). The face gives each refused
+  block's error to the world (`Runs::fault`), which the tests keep and
+  read back from the block's verdict, and compare with the candidates.
+  The other roots of a block it does not give: the face needs them read,
+  by block.
 - **A block whose rule opens no try.** In `Engine.v` a block's rule runs
   in the block's group, and opens the block's try only where its first
   step is an attempt; most programs of the reference open none. The
@@ -183,4 +188,5 @@ The model says more, and the face lacks what reads it:
   the block's number as that block's.
 
 Until the face has them, the tests compare what it reads, and the
-counts, the settled values and the roots go unchecked.
+counts, the settled values and each block's roots but its error go
+unchecked.

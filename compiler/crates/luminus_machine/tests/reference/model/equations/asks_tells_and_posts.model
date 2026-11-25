@@ -3,7 +3,7 @@
 (fact 5 3)
 (fact 7 1)
 (left 0 (settled (hole 0 (100)) (asking 1)))
-(explanation)
+(explanation 0)
 (states 33)
 (meetings 2)
 (equations 2)

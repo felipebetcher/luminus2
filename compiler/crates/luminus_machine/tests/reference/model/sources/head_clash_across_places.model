@@ -1,6 +1,7 @@
 ; what Engine.v says of sources/head_clash_across_places.program, written by holes.sh (MODEL=1)
 (block 0 refused)
-(explanation (unequal (- 60 61 62 63)))
+(explanation 0 (unequal (- 60 61 62 63)))
+(error 0 (unequal (- 60 61 62 63)))
 (states 508)
 (meetings 3)
 (equations 1)

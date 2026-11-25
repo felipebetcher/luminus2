@@ -2,7 +2,7 @@
 (block 0 (answer 8))
 (fact 0 1)
 (left 0)
-(explanation)
+(explanation 0)
 (states 18)
 (meetings 0)
 (equations 0)

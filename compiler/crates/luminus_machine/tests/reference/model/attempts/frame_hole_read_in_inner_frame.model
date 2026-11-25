@@ -1,7 +1,7 @@
 ; what Engine.v says of attempts/frame_hole_read_in_inner_frame.program, written by holes.sh (MODEL=1)
 (block 0 (answer 3))
 (left 0 (settled (hole 0 (1002 0)) 3) (settled (hole 0 (1003 0)) 3))
-(explanation)
+(explanation 0)
 (states 47)
 (meetings 2)
 (equations 0)

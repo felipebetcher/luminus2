@@ -9,10 +9,10 @@ mod language;
 #[path = "reference/read.rs"]
 mod read;
 
-use language::{Block, Tried, Value, World};
+use language::{Block, Error, Kind, Tried, Value, World};
 use luminus_machine::{Ending as Ended, Fault, Machine};
 use luminus_rules::Refusal;
-use read::{Case, Ending, Mark, Verdict};
+use read::{Case, Ending, Explanation, Mark, Met, Root, Verdict};
 
 /// The steps a program may take: far past what any of the reference
 /// takes, so a run it stops is a finding.
@@ -144,6 +144,7 @@ fn ends_as_modelled<'w, R: luminus_rules::Rules<'w, World>>(
                 if !verdict_is(world, expected, found) {
                     return Err(format!("block {block} ends {found:?}, not {expected:?}"));
                 }
+                error_is_modelled(case, world, *block, found)?;
             }
             let mut held: Vec<(u32, Value)> = machine
                 .facts()
@@ -174,10 +175,60 @@ fn verdict_is(world: &World, expected: &Verdict, found: Option<Result<Value, Ref
         (Verdict::Answer(term), Some(Ok(value))) => {
             world.written(term).is_none_or(|expected| expected == value)
         }
-        (Verdict::Refused, Some(Err(Refusal::TakenBack(_)))) => true,
+        (Verdict::Refused, Some(Err(refusal))) => {
+            matches!(refusal, Refusal::TakenBack(_)) || world.error(refusal).is_some()
+        }
         (Verdict::RefusedBy(term), Some(Err(refusal))) => world
             .written(term)
             .is_some_and(|expected| refusal.data::<Value>() == Some(expected)),
         _ => false,
     }
+}
+
+/// Whether a block refused with an error was refused with one the model
+/// gives it: of its roots at the least place, each a candidate the order
+/// by structure may take. A block the model gives an error is refused
+/// with one.
+fn error_is_modelled(
+    case: &Case,
+    world: &World,
+    block: u32,
+    found: Option<Result<Value, Refusal>>,
+) -> Result<(), String> {
+    let Explanation::Blocks(blocks) = &case.model.explanation else {
+        return Ok(());
+    };
+    let candidates = blocks
+        .iter()
+        .find(|(b, _)| *b == block)
+        .map_or(&[][..], |(_, explained)| &explained.error[..]);
+    let error = match found {
+        Some(Err(refusal)) => world.error(refusal),
+        _ => None,
+    };
+    match (error, candidates) {
+        (None, []) => Ok(()),
+        (Some(error), candidates) if candidates.iter().any(|root| is_root(error, root)) => Ok(()),
+        (error, candidates) => Err(format!(
+            "block {block} refused with the error {error:?}, where the model gives {candidates:?}"
+        )),
+    }
+}
+
+/// Whether the engine's error is the model's root: what met, and the
+/// statements of its places, a run of no place left out.
+fn is_root(error: &Error, root: &Root) -> bool {
+    let met = match &root.met {
+        Met::Clash(fact) => Kind::Clash(*fact),
+        Met::Unequal => Kind::Unequal,
+        Met::Unmet => Kind::Unmet,
+        Met::Cycle => Kind::Cycle,
+        Met::Stuck => Kind::Stuck,
+        Met::Unanswered(code, _) => Kind::Unanswered(*code),
+        Met::GivenUp => Kind::GivenUp,
+    };
+    let mut places: Vec<u32> = root.places.iter().flatten().copied().collect();
+    places.sort_unstable();
+    places.dedup();
+    error.met == met && error.places == places
 }

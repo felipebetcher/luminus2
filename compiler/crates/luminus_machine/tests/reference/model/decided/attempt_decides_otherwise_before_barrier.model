@@ -1,7 +1,7 @@
 ; what Engine.v says of decided/attempt_decides_otherwise_before_barrier.program, written by holes.sh (MODEL=1)
 (block 0 (answer 99))
 (left 0 (settled (decided 0 (103 (hole 0 (0 0)))) 3) (settled (hole 0 (0 0)) open) (settled (hole 0 (0 1)) open))
-(explanation)
+(explanation 0)
 (states 26)
 (meetings 2)
 (equations 1)

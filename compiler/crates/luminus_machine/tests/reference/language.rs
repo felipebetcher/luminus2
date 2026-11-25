@@ -6,7 +6,8 @@
 //! The codes are the search's: 10, 11 and 12 the blocks' questions; 30
 //! and 50 to 57 choices of stage 1, 52 and 53 held to the end of their
 //! frame, 58 and 59 of stage 2; 60 to 69 actions; every other code a
-//! question, 25, 26 and 40 to 49 assuming 0 of themselves. Fact `f` is
+//! question, 25, 26 and 40 to 49 assuming 0 of themselves, 80 to 89
+//! standing at their code. Fact `f` is
 //! block `f / 10`'s, and by its last digit rises over the atoms 0 to 9,
 //! final at 9 (0 to 4), is told once (5 to 7), or is read whole, the
 //! greatest from 0 (8, 9).
@@ -256,6 +257,7 @@ pub struct World {
     arguments: Interned<Box<[Value]>>,
     openings: Interned<Opening>,
     names: Arena<Binding>,
+    errors: Arena<Error>,
     pending: Arena<Pending>,
 }
 
@@ -272,6 +274,72 @@ impl Runs for World {
     fn starting(&self) {}
     fn spent(&self, (): ()) -> Refusal {
         refusal(Value::atom(77))
+    }
+    /// A refused block's error, kept, its handle the block's refusal: a
+    /// test reads it back from the verdict (`error`).
+    fn fault(&self, conflict: luminus_rules::Conflict<'_>) -> Refusal {
+        use luminus_rules::Met;
+        let met = match conflict.met {
+            Met::Clash(owned) => Kind::Clash(
+                owned
+                    .form::<Rising>()
+                    .map(|Rising(f)| f)
+                    .or_else(|| owned.form::<Once>().map(|Once(f)| f))
+                    .or_else(|| owned.form::<Gathered>().map(|Gathered(f)| f))
+                    .expect("a fact of the language"),
+            ),
+            Met::Unequal { .. } => Kind::Unequal,
+            Met::Unmet { .. } => Kind::Unmet,
+            Met::Cycle(_) => Kind::Cycle,
+            Met::Stuck(_) => Kind::Stuck,
+            Met::Unanswered(choice) => Kind::Unanswered(
+                choice
+                    .action::<Chosen>()
+                    .map(|c| c.code)
+                    .or_else(|| choice.action::<Held>().map(|c| c.code))
+                    .or_else(|| choice.action::<Later>().map(|c| c.code))
+                    .expect("a choice of the language"),
+            ),
+            Met::GivenUp => Kind::GivenUp,
+        };
+        let mut places: Vec<u32> = conflict
+            .places
+            .iter()
+            .map(|place| place.statement)
+            .collect();
+        places.sort_unstable();
+        places.dedup();
+        refusal(self.errors.push(Error { met, places }))
+    }
+}
+
+/// What a refused block's error met (`Met`), as the model writes it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Clash(u32),
+    Unequal,
+    Unmet,
+    Cycle,
+    Stuck,
+    /// A choice, by its code.
+    Unanswered(u32),
+    GivenUp,
+}
+
+/// A refused block's error: what it met, and the statements of the
+/// places it comes from.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Error {
+    pub met: Kind,
+    pub places: Vec<u32>,
+}
+
+impl World {
+    /// The error a block was refused with, where its refusal is one.
+    pub fn error(&self, refusal: Refusal) -> Option<&Error> {
+        refusal
+            .data::<Handle<Error>>()
+            .map(|handle| self.errors.get(handle))
     }
 }
 
@@ -291,6 +359,7 @@ impl World {
             arguments: Interned::new(),
             openings: Interned::new(),
             names: Arena::new(),
+            errors: Arena::new(),
             pending: Arena::new(),
         }
     }
@@ -502,6 +571,19 @@ impl Question for Asked {
     }
 }
 
+/// Questions 80 to 89 stand at their code, as a question about a node of
+/// the source does (`holes.ml`, `place_of_question`); every other question
+/// at no place.
+impl Placed<World> for Asked {
+    fn place(self, _: &World, _: Descriptions<'_>) -> Option<Place> {
+        if (80..90).contains(&self.code) {
+            place_of(self.code)
+        } else {
+            None
+        }
+    }
+}
+
 /// The question of block `b`, whose rule runs in the block's group and
 /// opens no try.
 #[derive(Clone, Copy, Debug, Datum, Identity)]
@@ -509,6 +591,12 @@ pub struct Block(pub u32);
 
 impl Question for Block {
     type Answer = Value;
+}
+
+impl Placed<World> for Block {
+    fn place(self, _: &World, _: Descriptions<'_>) -> Option<Place> {
+        None
+    }
 }
 
 /// The question of block `b`, whose rule opens its try as its first
@@ -519,6 +607,12 @@ pub struct Tried(pub u32);
 impl Question for Tried {
     type Answer = Value;
     const BLOCK: bool = true;
+}
+
+impl Placed<World> for Tried {
+    fn place(self, _: &World, _: Descriptions<'_>) -> Option<Place> {
+        None
+    }
 }
 
 /// Where a run of the code stands: its statement (`holes.ml`,

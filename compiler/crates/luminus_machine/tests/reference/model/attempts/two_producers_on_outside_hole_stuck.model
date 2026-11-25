@@ -1,7 +1,7 @@
 ; what Engine.v says of attempts/two_producers_on_outside_hole_stuck.program, written by holes.sh (MODEL=1)
 (block 0 (answer 99))
 (left 0 (settled (hole 0 (0 0)) open) (settled (hole 0 (0 1)) open))
-(explanation)
+(explanation 0)
 (states 56)
 (meetings 2)
 (equations 0)

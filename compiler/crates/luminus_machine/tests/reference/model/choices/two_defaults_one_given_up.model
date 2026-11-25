@@ -1,7 +1,7 @@
 ; what Engine.v says of choices/two_defaults_one_given_up.program, written by holes.sh (MODEL=1)
 (block 0 (answer 3))
 (left 0 (settled (hole 0 (0 0)) 3) (settled (hole 0 (0 1)) 3))
-(explanation)
+(explanation 0)
 (states 127)
 (meetings 3)
 (equations 1)

@@ -1,6 +1,7 @@
 ; what Engine.v says of facts/read_final_never_final.program, written by holes.sh (MODEL=1)
 (block 0 refused)
-(explanation (stuck ()))
+(explanation 0 (stuck ()))
+(error 0 (stuck ()))
 (states 11)
 (meetings 0)
 (equations 0)

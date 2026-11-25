@@ -1454,18 +1454,40 @@ let rec met_sexp = function
   | Clash f -> Printf.sprintf "(clash %d)" f | Unequal -> "unequal" | Unmet _ -> "unmet"
   | Cycle -> "cycle" | Stuck _ -> "stuck" | Unanswered a -> "(unanswered " ^ datum_sexp a ^ ")" | GivenUp -> "given-up"
 (* The explanation: the run that takes one step at a time, by the
-   engine's names, to its end, and the roots there, each what it met and
-   the places it rests on; or the fault it ends at. *)
+   engine's names, to its end. There, for each block, the roots of its own
+   explanation (`explanation_of`), each what it met and the places it
+   rests on, and its error's candidates: the roots at the least place, a
+   run of no place after every place, of which the order by structure
+   takes one. Or the fault the run ends at. *)
+and root_sexp (Conflict (w, from)) =
+  "(" ^ met_sexp w ^ " (" ^ String.concat " " (List.map (function Some p -> string_of_int p.statement | None -> "-")
+                                               (List.sort_uniq compare (places_of from))) ^ "))"
 and explanation_sexp () =
   let rec go s n = match steps language s with
     | [] -> Some s | s' :: _ -> if n >= !cap then None else go s' (n + 1) in
   match go (start language Explaining !blocks []) 0 with
-  | None -> "(explanation cut-short)"
+  | None -> [ "(explanation cut-short)" ]
   | Some e -> (match e.faulted with
-      | Some f -> "(explanation (fault " ^ fault_text f ^ "))"
-      | None -> "(explanation" ^ String.concat "" (List.sort compare (List.map (fun (Conflict (w, from)) ->
-          " (" ^ met_sexp w ^ " (" ^ String.concat " " (List.map (function Some p -> string_of_int p.statement | None -> "-")
-                                                    (List.sort_uniq compare (places_of from))) ^ "))") (roots language e))) ^ ")")
+      | Some f -> [ "(explanation (fault " ^ fault_text f ^ "))" ]
+      | None ->
+          (* a place before none, and places in the order of the text *)
+          let least (Conflict (_, from)) =
+            match List.filter_map Fun.id (places_of from) with
+            | [] -> None
+            | p :: ps -> Some (List.fold_left (fun m q -> if compare (q.statement, q.node, q.inside) (m.statement, m.node, m.inside) < 0 then q else m) p ps) in
+          let before a b = match a, b with
+            | Some p, Some q -> compare (p.statement, p.node, p.inside) (q.statement, q.node, q.inside)
+            | Some _, None -> -1 | None, Some _ -> 1 | None, None -> 0 in
+          List.concat_map (fun b ->
+              let roots = roots_of e b in
+              let line tag l = Printf.sprintf "(%s %d%s)" tag b (String.concat "" (List.map (fun r -> " " ^ r) (List.sort compare (List.map root_sexp l)))) in
+              let error = match roots with
+                | [] -> []
+                | r :: rs ->
+                    let first = List.fold_left (fun m x -> if before (least x) m < 0 then least x else m) (least r) rs in
+                    [ line "error" (List.filter (fun x -> before (least x) first = 0) roots) ] in
+              line "explanation" roots :: error)
+            !blocks)
 
 (* The counts, over the states a run reaches in every order: the states;
    the meetings asked (`meetings_of`), the runs of an equation, by group
@@ -1499,7 +1521,7 @@ let write_model path final states =
     [ "; what Engine.v says of " ^ path ^ ", written by holes.sh (MODEL=1)" ]
     @ ending_sexp final
     @ List.sort compare !last_leaves
-    @ [ explanation_sexp () ]
+    @ explanation_sexp ()
     @ [ Printf.sprintf "(states %d)" states; Printf.sprintf "(meetings %d)" (Hashtbl.length counting.meetings);
         Printf.sprintf "(equations %d)" (Hashtbl.length counting.equations); Printf.sprintf "(parts %d)" (Hashtbl.length counting.parts);
         Printf.sprintf "(barriers %d)" counting.barriers ] in

@@ -1,7 +1,7 @@
 ; what Engine.v says of choices/default_posted_inside_attempt_stuck.program, written by holes.sh (MODEL=1)
 (block 0 (answer 99))
 (left 0 (settled (hole 0 (0 0)) open))
-(explanation)
+(explanation 0)
 (states 10)
 (meetings 0)
 (equations 0)

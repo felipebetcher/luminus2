@@ -820,9 +820,19 @@ impl Root {
     }
 }
 
+/// What the explanation of one block comes to: the roots of its own
+/// work, and its error's candidates, the roots at the least place, of
+/// which the order by structure takes one. A block that answers has none.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Explained {
+    pub roots: Vec<Root>,
+    pub error: Vec<Root>,
+}
+
+/// What the explanation comes to: each block's, or the fault it ends at.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Explanation {
-    Roots(Vec<Root>),
+    Blocks(Vec<(u32, Explained)>),
     Fault(String),
 }
 
@@ -846,6 +856,18 @@ pub struct Model {
     pub counts: Counts,
 }
 
+/// The explanation of `block`, made where none is yet.
+fn explained_block(explained: &mut Vec<(u32, Explained)>, block: u32) -> &mut Explained {
+    let at = match explained.iter().position(|(b, _)| *b == block) {
+        Some(at) => at,
+        None => {
+            explained.push((block, Explained::default()));
+            explained.len() - 1
+        }
+    };
+    &mut explained[at].1
+}
+
 fn settled(e: &Expression) -> Result<Settled, String> {
     match e.tagged()? {
         ("settled", [hole, value]) => Ok((
@@ -866,7 +888,8 @@ impl Model {
         let mut settled_holes = Vec::new();
         let mut facts = Vec::new();
         let mut left = Vec::new();
-        let mut explanation = None;
+        let mut explained: Vec<(u32, Explained)> = Vec::new();
+        let mut fault_explained = None;
         let mut counts = Counts::default();
         for e in expressions(text)? {
             match e.tagged()? {
@@ -889,22 +912,22 @@ impl Model {
                     b.number()?,
                     holes.iter().map(settled).collect::<Result<_, _>>()?,
                 )),
-                ("explanation", roots) => {
-                    explanation = Some(match roots {
-                        [only] if only.tagged().is_ok_and(|(tag, _)| tag == "fault") => {
-                            Explanation::Fault(
-                                only.tagged()?
-                                    .1
-                                    .first()
-                                    .ok_or("a fault with no name")?
-                                    .word()?
-                                    .to_string(),
-                            )
-                        }
-                        _ => Explanation::Roots(
-                            roots.iter().map(Root::read).collect::<Result<_, _>>()?,
-                        ),
-                    })
+                ("explanation", [only]) if only.tagged().is_ok_and(|(tag, _)| tag == "fault") => {
+                    let (_, name) = only.tagged()?;
+                    fault_explained = Some(
+                        name.first()
+                            .ok_or("a fault with no name")?
+                            .word()?
+                            .to_string(),
+                    );
+                }
+                ("explanation", [block, roots @ ..]) => {
+                    explained_block(&mut explained, block.number()?).roots =
+                        roots.iter().map(Root::read).collect::<Result<_, _>>()?
+                }
+                ("error", [block, roots @ ..]) => {
+                    explained_block(&mut explained, block.number()?).error =
+                        roots.iter().map(Root::read).collect::<Result<_, _>>()?
                 }
                 ("states", [n]) => counts.states = n.number()?,
                 ("meetings", [n]) => counts.meetings = n.number()?,
@@ -924,7 +947,13 @@ impl Model {
                 },
             },
             left,
-            explanation: explanation.ok_or("a model with no explanation")?,
+            explanation: match fault_explained {
+                Some(name) => Explanation::Fault(name),
+                None if explained.is_empty() => {
+                    return Err("a model with no explanation".to_string());
+                }
+                None => Explanation::Blocks(explained),
+            },
             counts,
         })
     }

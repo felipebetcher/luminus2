@@ -1,6 +1,7 @@
 ; what Engine.v says of rounds/round_runs_disagree_on_own_hole_refused.program, written by holes.sh (MODEL=1)
 (block 0 refused)
-(explanation (unequal (-)))
+(explanation 0 (unequal (-)))
+(error 0 (unequal (-)))
 (states 46)
 (meetings 3)
 (equations 1)

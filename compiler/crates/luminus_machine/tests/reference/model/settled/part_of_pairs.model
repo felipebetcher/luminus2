@@ -1,7 +1,7 @@
 ; what Engine.v says of settled/part_of_pairs.program, written by holes.sh (MODEL=1)
 (block 0 (answer 1))
 (left 0 (settled (hole 0 (0 0)) (node 8 4 3)) (settled (hole 0 (0 1)) open) (settled (hole 0 (0 2)) 4))
-(explanation)
+(explanation 0)
 (states 217)
 (meetings 3)
 (equations 1)
