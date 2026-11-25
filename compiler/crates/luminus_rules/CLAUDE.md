@@ -31,7 +31,9 @@ crate, `engine`, and a language never names it.
   stage, taken at a barrier, the least first by stage, place and the
   order by structure, in a trial the engine opens; a `Fact` (what it
   holds and how it is read, in its type: as it is told, its value a
-  `Lattice`, or whole, its value a `Total`, from its least value); and,
+  `Lattice`, or whole, its value a `Total`, from its least value; each
+  hands over the values of the solution it holds, `with_values`, so a
+  block that leaves gives them settled); and,
   once for its holes, a `Solution` (what the holes read of a value: a
   hole, a head over parts, a value no head takes apart, one that waits;
   the imitation; the depth every walk ends on) with its `Description`,

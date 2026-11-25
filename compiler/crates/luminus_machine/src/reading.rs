@@ -262,10 +262,24 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Reading<'w, W, R> {
         Self::erased(self.rules.fact_holds(fact.kind()), value)
     }
 
-    /// Whether a fact's values are the language's values: those a block
-    /// leaves read through its store.
-    pub(crate) fn holds_values(&self, fact: Owned) -> bool {
-        self.solution == Some(self.rules.fact_holds(fact.kind()))
+    /// A fact's value with each value of the language it holds settled by
+    /// `settle`: what a block that leaves gives, read through its store.
+    pub(crate) fn fact_settled(
+        &self,
+        fact: Owned,
+        value: ValueId,
+        settle: &dyn Fn(ValueId) -> ValueId,
+    ) -> ValueId {
+        let solution = self.solution;
+        self.rules
+            .fact_values(fact.kind(), value, self.world, &mut |held| {
+                let (kind, word) = engine::parts_of(held);
+                if Some(kind) == solution {
+                    Self::erased(kind, settle(word))
+                } else {
+                    held
+                }
+            })
     }
 }
 

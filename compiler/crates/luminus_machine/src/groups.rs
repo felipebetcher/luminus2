@@ -499,14 +499,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             .layer(at.group)
             .facts
             .iter()
-            .map(|(fact, value)| {
-                let value = if self.reading.holds_values(*fact) {
-                    settle(*value)
-                } else {
-                    *value
-                };
-                (*fact, value)
-            })
+            .map(|(fact, value)| (*fact, self.reading.fact_settled(*fact, *value, &settle)))
             .collect();
         let mut root = self.state.root.clone();
         for (fact, value) in &given {

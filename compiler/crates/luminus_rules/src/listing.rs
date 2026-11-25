@@ -658,6 +658,16 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     fn least(&self, fact: TypeId) -> Option<ValueId>;
     /// The kind of what the fact `fact` holds.
     fn fact_holds(&self, fact: TypeId) -> TypeId;
+    /// A value of the fact `fact` with each value of the solution it
+    /// holds given to `each` and replaced by what it gives
+    /// (`Lattice::with_values`, `Total::with_values`).
+    fn fact_values(
+        &self,
+        fact: TypeId,
+        value: ValueId,
+        world: &W,
+        each: &mut dyn FnMut(Erased) -> Erased,
+    ) -> ValueId;
     /// The kind of the language's values (`Solution`), where it declares
     /// one.
     fn solution(&self) -> Option<TypeId>;
@@ -1371,6 +1381,15 @@ macro_rules! lists_nothing {
         fn fact_holds(&self, _: TypeId) -> TypeId {
             unlisted_fact()
         }
+        fn fact_values(
+            &self,
+            _: TypeId,
+            _: ValueId,
+            _: &$world,
+            _: &mut dyn FnMut(Erased) -> Erased,
+        ) -> ValueId {
+            unlisted_fact()
+        }
         fn solution(&self) -> Option<TypeId> {
             None
         }
@@ -1499,6 +1518,7 @@ trait Joining<W: ?Sized, F: Fact> {
     fn is_final(value: F::Holds, world: &W) -> bool;
     /// The value it starts from, where it is read whole.
     fn least() -> Option<F::Holds>;
+    fn with_values(value: F::Holds, world: &W, each: &mut dyn FnMut(Erased) -> Erased) -> F::Holds;
 }
 
 impl<W: ?Sized, F: Fact> Joining<W, F> for ReadAsTold
@@ -1513,6 +1533,9 @@ where
     }
     fn least() -> Option<F::Holds> {
         None
+    }
+    fn with_values(value: F::Holds, world: &W, each: &mut dyn FnMut(Erased) -> Erased) -> F::Holds {
+        Lattice::with_values(value, world, each)
     }
 }
 
@@ -1529,6 +1552,9 @@ where
     }
     fn least() -> Option<F::Holds> {
         Some(F::Holds::least())
+    }
+    fn with_values(value: F::Holds, world: &W, each: &mut dyn FnMut(Erased) -> Erased) -> F::Holds {
+        Total::with_values(value, world, each)
     }
 }
 
@@ -1733,6 +1759,12 @@ trait FactEntry<W> {
     fn join(&self, one: ValueId, other: ValueId, world: &W) -> Option<ValueId>;
     fn is_final(&self, value: ValueId, world: &W) -> bool;
     fn least(&self) -> Option<ValueId>;
+    fn with_values(
+        &self,
+        value: ValueId,
+        world: &W,
+        each: &mut dyn FnMut(Erased) -> Erased,
+    ) -> ValueId;
 }
 
 /// The language's solution and its equation as the engine asks of them,
@@ -1922,6 +1954,14 @@ impl<W, F: Fact, R: Joining<W, F>> FactEntry<W> for FactOf<F, R> {
     fn least(&self) -> Option<ValueId> {
         R::least().map(word_of)
     }
+    fn with_values(
+        &self,
+        value: ValueId,
+        world: &W,
+        each: &mut dyn FnMut(Erased) -> Erased,
+    ) -> ValueId {
+        word_of(R::with_values(datum_of(value), world, each))
+    }
 }
 
 /// The solution `S`, with its equation `F`, which gives the call `C`.
@@ -2090,6 +2130,14 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> FactEntry<Whole>
     }
     fn least(&self) -> Option<ValueId> {
         self.entry.least()
+    }
+    fn with_values(
+        &self,
+        value: ValueId,
+        world: &Whole,
+        each: &mut dyn FnMut(Erased) -> Erased,
+    ) -> ValueId {
+        self.entry.with_values(value, world.as_ref(), each)
     }
 }
 
@@ -2385,6 +2433,15 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
     }
     fn fact_holds(&self, fact: TypeId) -> TypeId {
         self.fact_entry(fact).holds()
+    }
+    fn fact_values(
+        &self,
+        fact: TypeId,
+        value: ValueId,
+        world: &W,
+        each: &mut dyn FnMut(Erased) -> Erased,
+    ) -> ValueId {
+        self.fact_entry(fact).with_values(value, world, each)
     }
     fn solution(&self) -> Option<TypeId> {
         self.solution.as_ref().map(|solution| solution.solution())
@@ -2723,6 +2780,17 @@ mod tests {
         );
         assert!(!language.is_final(gathered, low, &kept));
         assert_eq!(language.least(gathered), Some(word_of(Bits(0))));
+        let mut twice = |held: Erased| Erased::of(held.read::<u32>().expect("a number") * 2);
+        assert_eq!(
+            language.fact_values(seen, word_of(Single(3_u32)), &kept, &mut twice),
+            word_of(Single(6_u32)),
+            "a fact told one value hands it over"
+        );
+        assert_eq!(
+            language.fact_values(gathered, high, &kept, &mut twice),
+            high,
+            "a value that holds none of the language's is as it is"
+        );
     }
 
     #[test]

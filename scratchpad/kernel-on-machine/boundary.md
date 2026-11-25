@@ -60,6 +60,7 @@ crosses as its `TypeId`.
 | `is_final(fact, value, world)` | `is_final` | |
 | `least(fact) -> Option<ValueId>` | `whole` | the least value of a fact read whole; none for one read as told |
 | `fact_holds(fact) -> TypeId` | | the kind of what a fact holds, to hand its value back |
+| `fact_values(fact, value, world, each) -> ValueId` | `settled_value` of a fact's value, as a block leaves | the value with each value of the solution it holds handed to `each` and replaced by what it gives (`Lattice::with_values`, `Total::with_values`), so a block that leaves gives its facts read through its store, whatever their kind |
 | `solution() -> Option<TypeId>` | | the kind of the language's values, to hand them back (`engine::erased`) |
 | `hole_value(hole, world)` | `of_hole` | the value that is the hole |
 | `shape(value, world, parts) -> Shape<ValueId>` | `shape_of` | a hole, a head (its word) over parts, `Other`, `Waits` |

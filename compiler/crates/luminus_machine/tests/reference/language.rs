@@ -22,11 +22,11 @@
 use std::cmp::Ordering;
 
 use luminus_rules::{
-    Acting, Choice, ContentOrder, Contents, Datum, DecidedHole, Description, Descriptions, Fact,
-    Hole, Identity, Kept, Lattice, NothingIn, Place, Placed, Question, ReadWhole, Refusal, Rules,
-    Runs, Shape, Single, Solution, Stage, Total, ask, at_least, attempt, bound, contents, decide,
-    final_value, head, hole, owned, post, refusal, require, settled_value, tell, tells, waits,
-    whole_value,
+    Acting, Choice, ContentOrder, Contents, Datum, DecidedHole, Description, Descriptions, Erased,
+    Fact, Hole, Identity, Kept, Lattice, NothingIn, Place, Placed, Question, ReadWhole, Refusal,
+    Rules, Runs, Shape, Single, Solution, Stage, Total, ask, at_least, attempt, bound, contents,
+    decide, final_value, head, hole, owned, post, refusal, require, settled_value, tell, tells,
+    waits, whole_value,
 };
 use luminus_structures::{Arena, Handle, Interned};
 
@@ -731,6 +731,9 @@ impl Lattice<World> for Level {
     fn is_final(self, _: &World) -> bool {
         self.0 == Value::atom(9)
     }
+    fn with_values(self, _: &World, each: &mut dyn FnMut(Erased) -> Erased) -> Self {
+        Level(each(Erased::of(self.0)).read().expect("a value given back"))
+    }
 }
 
 impl Total<World> for Most {
@@ -742,6 +745,9 @@ impl Total<World> for Most {
             (Some(a), Some(b)) => Most(Value::atom(a.max(b))),
             _ => panic!("a fact read whole told a value that is no atom"),
         }
+    }
+    fn with_values(self, _: &World, each: &mut dyn FnMut(Erased) -> Erased) -> Self {
+        Most(each(Erased::of(self.0)).read().expect("a value given back"))
     }
 }
 
