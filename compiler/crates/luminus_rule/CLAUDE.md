@@ -1,4 +1,4 @@
-# `#[waits]`, `#[derive(Identity)]`, `#[derive(ContentOrder)]` and `#[derive(Datum)]`
+# `#[waits]` and the derives `Identity`, `ContentOrder`, `Datum` and `PlacedNowhere`
 
 The attribute every function that may wait is written with. It makes a
 function written with `.await` a call that runs where it is awaited, on
@@ -37,6 +37,13 @@ pack into one 64-bit word, and a wider datum is refused when its word
 is made (`luminus_rules`, `datum.rs`). Any other type is refused at its
 name. It writes no word and no id, so only
 `luminus_rules` makes a datum from a number. The expansion names
+`::luminus_rules`.
+
+`#[derive(PlacedNowhere)]` (`placed_nowhere.rs`) gives a question or an
+action `luminus_rules::Placed` in every world, with no place: one line on
+the type, for what is about no node of the source. A type about a node
+writes its `Placed` by hand; one that writes neither is not listed, so a
+type stands nowhere only where it says so. The expansion names
 `::luminus_rules`.
 
 It reads and writes the function's syntax tree with `syn` and `quote`,

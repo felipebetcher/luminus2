@@ -21,7 +21,7 @@
 
 extern crate self as luminus_rules;
 
-pub use luminus_rule::{ContentOrder, Datum, Identity, waits};
+pub use luminus_rule::{ContentOrder, Datum, Identity, PlacedNowhere, waits};
 
 mod datum;
 mod declared;

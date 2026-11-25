@@ -75,7 +75,8 @@ pub trait Action: Datum {
 /// a choice are reported at and taken in. A question or an action about a
 /// node of the source is placed at it, and a run stands at the innermost
 /// one it runs that is placed. Each question and action listed gives its
-/// place, None where it is about no node. A run about a hole reads what
+/// place, None where it is about no node: `#[derive(PlacedNowhere)]`
+/// says that on the type, for every world. A run about a hole reads what
 /// the hole's maker said (`described`), which never changes.
 pub trait Placed<W: ?Sized>: Datum {
     fn place(self, world: &W, descriptions: Descriptions<'_>) -> Option<Place>;
