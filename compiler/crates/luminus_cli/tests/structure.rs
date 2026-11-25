@@ -39,22 +39,15 @@
 //!   stores and memos of the shareable module, and nothing else can be
 //!   held in what rules share.
 //! - A rule's answer follows from its question and its replies alone
-//!   (`luminus_machine`, What is proved and what is assumed), so the
+//!   (`luminus_rules`, `driving.rs`), so the
 //!   rules hold no state of the process or of a thread: `GLOBAL_STATE`
 //!   lists each file of the checker and the crates rules are written with
 //!   that writes a `static`, a `thread_local!`, an atomic or a lock, with
 //!   what it stands on.
-//! - A value crosses to the engine as a word only its own type reads
-//!   (`luminus_rules`, `values.rs`): a handle's word is numbered by the
-//!   order of the steps. Outside `luminus_rules` no word is written as a
-//!   number, and `READ_ACROSS` lists each place that reads one value
-//!   from the word of another.
 //! - The checker is written again, not built on the kernel of today:
-//!   `CHECKER_DEPENDS_ON` lists the crates it reads, and the old kernel
-//!   is frozen by its fingerprint (`OLD_KERNEL`) until it is deleted.
-//!   The engine's verbs of scope serve it alone and go with it: outside
-//!   it, the engine and the crate that declares them, no file names one
-//!   (`VERBS_OF_SCOPE`, `STEPS_OF_SCOPE`).
+//!   `CHECKER_DEPENDS_ON` lists the crates it reads.
+//! - Only the engine names its crossing, `luminus_rules::engine`, which
+//!   makes holes, the engine's refusal and a datum from its word.
 //!
 //! The scan works by name within a file: a function is a `fn` and the
 //! braces of its body, a method one inside an `impl`. A call is its name
@@ -2481,79 +2474,18 @@ fn the_checker_depends_on_the_crates_listed() {
     assert_eq!(depends, listed, "the crates the checker depends on");
 }
 
-/// The fingerprint of the kernel of today, its manifest and its sources:
-/// it is frozen until it is deleted. The checker replaces it and the
-/// elaborator moves onto the checker, so nothing is built on it. A change
-/// made only to keep it compiling against a crate it reads writes the new
-/// fingerprint here, and its commit says so.
-const OLD_KERNEL: u64 = 0x9b16_e083_e008_71c1;
-
+/// Only the engine names its crossing (`luminus_rules::engine`): what
+/// makes a hole, the engine's refusal and a datum from its word, and the
+/// listing's erased reads. A rule that named it could forge a hole or
+/// read a word's order (`scratchpad/kernel-on-machine/boundary.md`). A
+/// name is read where a `use` of `luminus_rules` takes it, and where a
+/// path names it.
 #[test]
-fn the_old_kernel_does_not_change() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../luminus_kernel");
-    if !root.exists() {
-        return;
-    }
-    let mut files = vec![root.join("Cargo.toml")];
-    files.extend(
-        sources()
-            .into_iter()
-            .filter(|file| name_of(file).starts_with("luminus_kernel/")),
-    );
-    // FNV-1a over each file's name and bytes, in order: a hash that
-    // stays the same from one build of the compiler to the next.
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for file in files {
-        let name = file
-            .strip_prefix(&root)
-            .expect("a file of the kernel")
-            .to_string_lossy()
-            .into_owned();
-        let bytes = std::fs::read(&file).expect("a source is read");
-        for byte in name.bytes().chain([0]).chain(bytes) {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(0x0100_0000_01b3);
-        }
-    }
-    assert_eq!(hash, OLD_KERNEL, "the old kernel changed: {hash:#x}");
-}
-
-/// The engine's verbs of scope, as `luminus_rules` exports them: they
-/// serve the kernel of today alone, and go with it.
-const VERBS_OF_SCOPE: &[&str] = &[
-    "under",
-    "Under",
-    "depth",
-    "variable_type",
-    "variable_value",
-    "in_force",
-    "ask_on",
-    "Uses",
-    "ScopeChange",
-];
-
-/// The same verbs, as a rule hands them to the engine by hand.
-const STEPS_OF_SCOPE: &[&str] = &[
-    "Verb::Enter",
-    "Verb::Leave",
-    "Asking::Depth",
-    "Asking::TypeAt",
-    "Asking::ValueAt",
-    "Asking::KnownAt",
-    "Asking::InForce",
-];
-
-/// Only the kernel of today calls the engine's verbs of scope, beside the
-/// crate that declares them and the engine that runs them, so nothing new
-/// comes to rest on them before they go with it. A name is read where a
-/// `use` of `luminus_rules` takes it, where a path of `luminus_rules`
-/// names it, and where a verb or a question of scope is written by hand.
-#[test]
-fn only_the_old_kernel_calls_the_verbs_of_scope() {
+fn only_the_engine_names_its_crossing() {
     let mut found = Vec::new();
     for file in every_source() {
         let name = name_in_crates(&file);
-        if ["luminus_kernel/", "luminus_rules/", "luminus_machine/"]
+        if ["luminus_rules/", "luminus_machine/"]
             .iter()
             .any(|allowed| name.starts_with(allowed))
         {
@@ -2561,6 +2493,9 @@ fn only_the_old_kernel_calls_the_verbs_of_scope() {
         }
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
         let flat: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        if flat.contains("luminus_rules::engine") {
+            found.push(format!("{name} names luminus_rules::engine"));
+        }
         let mut from = 0;
         while let Some(at) = text[from..].find("luminus_rules") {
             let at = from + at;
@@ -2571,35 +2506,47 @@ fn only_the_old_kernel_calls_the_verbs_of_scope() {
             }
             let end = text[at..].find(';').map_or(text.len(), |end| at + end);
             for path in use_paths(&text[at..end]) {
-                if path
-                    .last()
-                    .is_some_and(|last| last == "*" || VERBS_OF_SCOPE.contains(&last.as_str()))
-                {
+                if path.get(1).is_some_and(|second| second == "engine") {
                     found.push(format!("{name} uses {}", path.join("::")));
                 }
-            }
-        }
-        for verb in VERBS_OF_SCOPE {
-            let path = format!("luminus_rules::{verb}");
-            let bytes = flat.as_bytes();
-            let mut from = 0;
-            while let Some(at) = flat[from..].find(&path) {
-                let end = from + at + path.len();
-                from = end;
-                if bytes.get(end).is_none_or(|byte| !is_word(*byte)) {
-                    found.push(format!("{name} names {path}"));
-                }
-            }
-        }
-        for step in STEPS_OF_SCOPE {
-            if flat.contains(step) {
-                found.push(format!("{name} writes {step}"));
             }
         }
     }
     assert!(
         found.is_empty(),
-        "a verb of scope outside the old kernel: {found:#?}"
+        "the engine's crossing named outside it: {found:#?}"
+    );
+}
+
+/// The order by structure is derived (`#[derive(Identity)]`), never
+/// written by hand: a hand order can leave a field out, or read a number
+/// of creation. `luminus_structures` writes it for numbers, handles and
+/// sets, and `luminus_rules` for places and holes.
+#[test]
+fn every_order_by_structure_is_derived() {
+    let mut found = Vec::new();
+    for file in every_source() {
+        let name = name_in_crates(&file);
+        if ["luminus_structures/", "luminus_rules/", "luminus_rule/"]
+            .iter()
+            .any(|allowed| name.starts_with(allowed))
+        {
+            continue;
+        }
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        let flat: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        for (at, _) in flat.match_indices("ContentOrderfor") {
+            if flat[..at].ends_with("impl")
+                || flat[..at].ends_with("::")
+                || flat[..at].ends_with(">")
+            {
+                found.push(name.clone());
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "an order by structure written by hand: {found:#?}"
     );
 }
 
@@ -3238,85 +3185,6 @@ fn names_an_arena(text: &str, name: &str) -> bool {
         }
     }
     false
-}
-
-/// Each place that reads a value from the word of another, by the crate,
-/// the file and the line's text, and why it may. Such a read is how the
-/// word of a handle becomes a number, which could then be ordered.
-const READ_ACROSS: &[(&str, &str)] = &[
-    (
-        "luminus_checker/src/features/properties/depth.rs \
-         u64::of(self.properties.bounds.intern(bounds.clone().into()).id())",
-        "the answer of a property is a number, and `depth`'s is the word of the handle of \
-         its bounds; it is only compared for equality and read back by `reach`",
-    ),
-    (
-        "luminus_checker/src/features/properties/depth.rs match Option::of(word.id()) {",
-        "`reach` reads back the bounds `reach_word` wrote",
-    ),
-    (
-        "luminus_checker/src/values.rs Cell::of(word.id())",
-        "a test that reads values with holes and runs no rule names a cell no engine made",
-    ),
-    (
-        "luminus_elaboration/src/rename.rs Cell::of(word.id())",
-        "a test that renames values with holes and runs no rule names a cell no engine made",
-    ),
-];
-
-#[test]
-fn a_value_is_read_from_its_own_word() {
-    let mut written = Vec::new();
-    let mut across = Vec::new();
-    for file in every_source() {
-        let name = name_in_crates(&file);
-        // The crate that makes and reads words, and the old kernel, which
-        // writes the one word it gives as a number.
-        if name.starts_with("luminus_rules/") || name.starts_with("luminus_kernel/") {
-            continue;
-        }
-        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
-        let bytes = text.as_bytes();
-        let line_of = |at: usize| {
-            let start = text[..at].rfind('\n').map_or(0, |start| start + 1);
-            let end = text[at..].find('\n').map_or(text.len(), |end| at + end);
-            text[start..end].trim().to_owned()
-        };
-        let mut from = 0;
-        while let Some(at) = text[from..].find("ValueId(") {
-            let at = from + at;
-            from = at + 1;
-            if at == 0 || !is_word(bytes[at - 1]) {
-                written.push(format!("{name} {}", line_of(at)));
-            }
-        }
-        let mut from = 0;
-        while let Some(at) = text[from..].find("::of(") {
-            let at = from + at;
-            from = at + 1;
-            let open = at + "::of".len();
-            if text[open..closing(bytes, open)].contains(".id()") {
-                across.push(format!("{name} {}", line_of(at)));
-            }
-        }
-    }
-    let listed: Vec<String> = READ_ACROSS
-        .iter()
-        .map(|(place, _)| (*place).to_owned())
-        .collect();
-    let unlisted: Vec<&String> = across
-        .iter()
-        .filter(|place| !listed.contains(place))
-        .collect();
-    let gone: Vec<&String> = listed
-        .iter()
-        .filter(|place| !across.contains(place))
-        .collect();
-    assert!(
-        written.is_empty() && unlisted.is_empty() && gone.is_empty(),
-        "a word written as a number: {written:#?}\na value read from the word of another \
-         where it is not listed: {unlisted:#?}\nlisted and not found: {gone:#?}"
-    );
 }
 
 /// The crates whose code runs as rules: the checker, and the crates rules

@@ -1,0 +1,68 @@
+//! The engine's crossing: what `luminus_machine` alone reads and makes,
+//! and no rule. A rule's code that names this module is refused by
+//! `clippy.toml` (the functions that make what a rule must not) and by the
+//! structure test (`only_the_engine_names_its_crossing`).
+//!
+//! The engine holds every datum as an opaque word (`ValueId`), with
+//! equality and no order, and reads a language only through the listing's
+//! erased reads (`Rules`): the joins, the rule runs, the places, the order
+//! by structure, and what the language's `Solution` says of a value. It
+//! makes the holes (`hole`), the data it hands back with their kind
+//! (`erased`), and its own refusal (`taken_back`).
+//!
+//! `scratchpad/kernel-on-machine/boundary.md` says what the engine's
+//! inside fills against this.
+
+use std::any::TypeId;
+
+pub use crate::datum::{Answer, ValueId};
+pub use crate::driving::{Conflict, Met, Waited};
+pub use crate::listing::{Candidate, Declared, FrameRef, Posing, Rules, Step};
+pub use crate::verbs::{Owned, Posed, Reply, Verb};
+
+use crate::datum::{DecidedHole, Erased, Hole, Refusal, TakenBack};
+
+/// The hole the engine numbers `number`, made by a maker that decides it
+/// or not. The number is the engine's, and no rule reads it.
+#[must_use]
+pub fn hole(number: u32, decides: bool) -> Hole {
+    let word = number.checked_mul(2).expect("fewer than 2^31 holes") | u32::from(decides);
+    Hole { word }
+}
+
+/// The engine's number of a hole, as `hole` made it.
+#[must_use]
+pub fn number(hole: Hole) -> u32 {
+    hole.word >> 1
+}
+
+/// The engine's number of a decided hole.
+#[must_use]
+pub fn decided_number(hole: DecidedHole) -> u32 {
+    hole.word >> 1
+}
+
+/// The engine's refusal (`Engine.v`, `TakenBack`).
+#[must_use]
+pub fn taken_back() -> Refusal {
+    Refusal::TakenBack(TakenBack(()))
+}
+
+/// A datum the engine holds, handed back with its kind: a value of the
+/// language's `Solution`, a head, a description.
+#[must_use]
+pub fn erased(kind: TypeId, word: ValueId) -> Erased {
+    Erased { kind, word }
+}
+
+/// The kind and the word of a datum handed with its kind.
+#[must_use]
+pub fn parts_of(datum: Erased) -> (TypeId, ValueId) {
+    (datum.kind, datum.word)
+}
+
+/// The word, for the engine's own debugging output. No decision reads it.
+#[must_use]
+pub fn word(id: ValueId) -> u64 {
+    id.word
+}

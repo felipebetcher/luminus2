@@ -4,23 +4,12 @@
 //! refused: function was supposed to return data with lifetime `'this_call` but it is returning data with lifetime `'lent_item`
 #![feature(coroutines, coroutine_clone)]
 
-use luminus_rules::{Question, Value, ValueId, ask, waits};
+use luminus_rules::{Datum, Question, ask, waits};
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 struct Tenfold(u32);
-impl Value for Tenfold {
-    fn id(self) -> ValueId {
-        u64::from(self.0).id()
-    }
-    fn of(id: ValueId) -> Self {
-        Tenfold(u64::of(id) as u32)
-    }
-}
 impl Question for Tenfold {
     type Answer = u32;
-    fn join(self, first: u32, _: u32) -> Option<u32> {
-        Some(first)
-    }
 }
 
 #[waits]

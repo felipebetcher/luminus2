@@ -4,23 +4,12 @@
 //! refused: method was supposed to return data with lifetime `'w` but it is returning data with lifetime `'run`
 #![feature(coroutines, coroutine_clone)]
 
-use luminus_rules::{Arena, Kept, Question, Region, Value, ValueId, ask, drive, waits};
+use luminus_rules::{Arena, Datum, Kept, Question, Region, ask, drive, waits};
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 struct Tenfold(u32);
-impl Value for Tenfold {
-    fn id(self) -> ValueId {
-        u64::from(self.0).id()
-    }
-    fn of(id: ValueId) -> Self {
-        Tenfold(u64::of(id) as u32)
-    }
-}
 impl Question for Tenfold {
     type Answer = u32;
-    fn join(self, first: u32, _: u32) -> Option<u32> {
-        Some(first)
-    }
 }
 
 /// What a run's frames read through: its region, as the driver gives it.

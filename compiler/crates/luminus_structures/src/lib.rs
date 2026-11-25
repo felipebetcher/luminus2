@@ -4,6 +4,7 @@
 
 mod chains;
 mod column;
+mod content;
 mod graph;
 mod hash;
 mod id;
@@ -29,6 +30,7 @@ mod stack;
 
 pub use chains::{Chains, Link, List};
 pub use column::Column;
+pub use content::{ContentOrder, Contents, NoStores, Store, Stores};
 pub use graph::strongly_connected;
 pub use hash::{WordBuildHasher, WordHasher, hash_words};
 pub use id::{Id, Table};

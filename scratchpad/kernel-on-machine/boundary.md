@@ -1,0 +1,141 @@
+# The engine's boundary
+
+Where the interface of `engine.md` (sections 1 to 6) ends and the
+engine's inside begins: what the sessions that write the inside fill,
+and what the crates over the engine are migrated against before it
+exists. The inside follows `../proof/Engine.v`; this says how it meets
+the Rust around it.
+
+## Three crates, two lines
+
+| Crate | What it is | Who reads it |
+|---|---|---|
+| `luminus_rules` | the interface: the traits a language implements, the requests a rule awaits, the listing, and one module, `engine`, the crossing | every language; the engine through `engine` alone |
+| `luminus_machine` | the inside: groups, layers, the tell, tasks, barriers, faults, the explanation | its public face, by the crates over the engine |
+| the crates over the engine (`luminus_checker`, `luminus_elaboration`, `luminus_kernel`'s `oracle/conductor.rs`) | languages | nothing of the inside |
+
+The first line is `luminus_rules::engine`. A language never names it;
+the engine reads a language only through it. The second line is the face
+of `luminus_machine` (below): the crates over the engine call it to run a
+language, and see nothing else of the machine.
+
+## The face of `luminus_machine`
+
+Written in `compiler/crates/luminus_machine/src/lib.rs`, with every body
+`unimplemented!` naming the step of `RUST.md` that fills it. The engine
+sessions keep the signatures and fill the bodies; a change of signature
+is a change of this document and of `MIGRATION.md`.
+
+| Item | What it is | Engine.v |
+|---|---|---|
+| `Machine::conduct(rules, world, blocks: &[Posed])` | each block's question asked once, in a group of its own | `start` |
+| `Machine::run(&mut self, limit: u64) -> Ending` | steps until none is left, or `limit` steps; a limit only refuses | `run` |
+| `Machine::draw_order(&mut self, seed: u64)` | the steps taken in an order drawn from `seed` | the orders of the search |
+| `Machine::verdict::<Q>(&self, block: Q) -> Option<Result<Q::Answer, Refusal>>` | the block's verdict, where it has left; a refusal the explanation found is the world's `Runs::fault` | `verdict` |
+| `Machine::fault(&self) -> Option<Fault>` | the fault of the rules the run ended at | `fault_now` |
+| `Machine::facts(&self) -> Vec<(Owned, Erased)>` | each fact Root holds, with its value read as its `Holds` | `facts` of Root |
+| `Machine::counts(&self) -> Counts`, `steps_taken` | what the run did, counted; no step reads it | the search's counts |
+| `Ending` | `Done`, `Stopped` (the limit), `Faulted` | |
+| `Fault` | `FedBack`, `TwoHeads`, `OneHoleTwoUnknowns`, `Twice`, `Unmeasured`, `Alike` | `fault` |
+| `Counts` | rules run, rounds, rounds again, answered at once, meetings, equation tasks, part holes made, barriers taken | `RUST.md`, what is counted |
+
+## What the inside reads of a language
+
+The engine is generic over `R: Rules<'w, W>` and `W: Runs`. Of
+`Rules`, it calls the erased reads below and no listing method; each is
+one field of `Engine.v`'s `language`. Every datum crosses as a
+`ValueId`: equality and a hash, no order, no number. The kind of a datum
+crosses as its `TypeId`.
+
+| `Rules` method | `Engine.v` | What it gives |
+|---|---|---|
+| `declared(posed) -> Option<Declared>` | `stage`, `holds_to_end`, `assumption`, `block_question` | a question (`Posing::Question`, whether it is a block's, what it assumes), an action, or a choice with its stage and whether it holds to the end; its subject |
+| `answer_join(question, one, other)` | `answer_join` | two answers in no order; `None` refuses |
+| `candidates`, `start`, `start_guard`, `resume`, `copy`, `remove` | `rule`, `perform` | a rule's run, its frames in the listing's tables; a choice's run is started as an action's |
+| `start_equation(frames, one, other) -> Option<FrameRef>` | `equation` | the language's equation of two values, a run that acts; `None` where the language declares no `Solution` |
+| `place(posed, world) -> Option<Place>` | `place_of_action` | where a run of an action or a choice stands |
+| `compare(one, other, contents) -> Ordering` | `action_before` | two choices of one kind at one place, by structure |
+| `fact_join(fact, one, other, world)` | `join` | a `Lattice` join or a `Total` union, in no order; `None` refuses |
+| `is_final(fact, value, world)` | `is_final` | |
+| `least(fact) -> Option<ValueId>` | `whole` | the least value of a fact read whole; none for one read as told |
+| `fact_holds(fact) -> TypeId` | | the kind of what a fact holds, to hand its value back |
+| `solution() -> Option<TypeId>` | | the kind of the language's values, to hand them back (`engine::erased`) |
+| `hole_value(hole, world)` | `of_hole` | the value that is the hole |
+| `shape(value, world, parts) -> Shape<ValueId>` | `shape_of` | a hole, a head (its word) over parts, `Other`, `Waits` |
+| `with_parts(head, parts, world)` | `rebuild` | the imitation |
+| `depth(value, world)` | `depth` | the measure every walk down a value ends on |
+| `part(of, head, index, world) -> Erased` | the parts of `make_parts` | the description of a part hole |
+| `compare_values(one, other, contents)`, `compare_heads` | `value_before` | two values, two heads, by structure |
+| `describes(description, world) -> Option<Place>` | the place of a hole | where a hole stands |
+| `compare_descriptions(one, other, contents)` | the order of holes | two holes, by what their makers said |
+
+The world gives the rest: `Runs::stores`, the stores the order by
+structure follows a handle into; `Runs::fault`, the error of a refused
+block; and the runs' state and fuel, as today.
+
+## The protocol
+
+A rule's run yields a `Verb` and is resumed with a `Reply`. Each verb is
+one constructor of `Engine.v`'s `prog`:
+
+| `Verb` | `prog` | `Reply` |
+|---|---|---|
+| `Ask(posed)` | `Ask` | `Answer` |
+| `Require(posed, answer)` | `Require` | `Done` |
+| `Post(posed)` | `Post` | `Done` |
+| `AtLeast(fact, value)` | `AtLeast` | `Done` |
+| `FinalValue(fact)` | `FinalValue` | `Value` |
+| `WholeValue(acting, fact)` | `WholeValue` | `Value` |
+| `Head(hole)` | `HeadOf` | `Datum`, of the `solution()` kind |
+| `Bound(decided)` | `Bound` | `Datum`, of the `solution()` kind |
+| `Description(hole)` | the description `MakeHole` named | `Datum`, of the description's kind |
+| `SettledValue(acting, hole)` | `SettledValue` | `Settled` |
+| `MakeHole { description, decides, .. }` | `MakeHole`, `MakeDecided` | `Made` |
+| `Tell(acting, hole, value)` | `Tell` | `Done` |
+| `TellFact(fact, value)` | `TellFact` | `Done` |
+| `Decide(acting, decided, value)` | `Decide` | `Done` |
+| `Open(acting)`, `Close(answer)` | `Attempt` | `Run` to the body, then `Ended` to the run copied at `Open` |
+
+A rule cannot write a verb that acts: `Acting` has no constructor outside
+`luminus_rules`, and the listing makes one only for an action, a choice,
+the language's equation and a block's try. A question's run that yields
+`Tell` cannot be written.
+
+## What the inside makes
+
+Only through `luminus_rules::engine`, which `clippy.toml` refuses
+everywhere and the machine allows where it mints:
+- `hole(number, decides)`: a hole, numbered by the engine; `number` and
+  `decided_number` read it back. The number is the engine's; its order is
+  `earlier` of names, never a rule's.
+- `erased(kind, word)` and `parts_of`: a datum handed back with its kind,
+  which a rule reads only as that kind.
+- `taken_back()`: the engine's refusal, which no rule can make.
+- `Conflict` and `Met`, handed to `Runs::fault`; `Waited`, what a stuck
+  task waited on.
+
+## Rules the inside keeps
+
+- **No order of a `ValueId`.** It has none. Where the engine needs an
+  order of data (the least choice, a class of `Other` values, the sides
+  of an equation, a fault, a root), it calls `compare`,
+  `compare_values`, `compare_heads` or `compare_descriptions`, with a
+  `Contents` of `Runs::stores` and its own order of holes
+  (`Contents::with_holes`, by description).
+- **A place is the language's.** The inside reads a run's place from
+  `place` and a hole's from `describes`, and orders places as the text.
+- **One solution, one equation.** A listing declares at most one
+  `Solution` (`EquationKey`); `start_equation` gives the run of its
+  equation, which the inside runs as a task under the mark 3 and keeps
+  what it writes until it accepts (`engine.md`, section 8).
+- **The net.** With `--permute`, the inside joins every pair of a fact
+  both ways through `fact_join` and compares, runs `start_equation` both
+  ways where a pair has no imitation and compares what each told, and
+  faults `Alike` where `compare` finds two distinct choices equal.
+
+## How the crates over the engine build before the inside
+
+They name `luminus_rules` and the face above. The face compiles with its
+bodies unimplemented, so `cargo check -p luminus_checker` reads every
+signature it is migrated against; nothing of the old machine is kept. A
+test that runs a program waits for the inside.

@@ -5,39 +5,32 @@
 
 #![feature(coroutines, coroutine_clone)]
 
+use luminus_rules::engine::{ValueId, parts_of};
 use luminus_rules::{
-    Asking, Chain, Driven, FrozenArray, FrozenList, FrozenMap, Fuel, Kept, Paused, Question,
-    Refusal, Region, Reply, Value, ValueId, Verb, ask, drive, region_in_use, region_measure,
-    take_up, waits,
+    Chain, Datum, Driven, Erased, FrozenArray, FrozenList, FrozenMap, Fuel, Kept, Paused, Question,
+    Refusal, Region, Reply, Verb, ask, drive, region_in_use, region_measure, take_up, waits,
 };
 
 /// The question the tests wait on: its answer is ten times its number.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 struct Tenfold(u32);
-
-impl Value for Tenfold {
-    fn id(self) -> ValueId {
-        u64::from(self.0).id()
-    }
-    fn of(id: ValueId) -> Self {
-        Tenfold(u32::try_from(u64::of(id)).expect("a number of 32 bits"))
-    }
-}
 
 impl Question for Tenfold {
     type Answer = u32;
-    fn join(self, first: u32, second: u32) -> Option<u32> {
-        (first == second).then_some(first)
-    }
+}
+
+/// The word of `number`, as the engine answers with it.
+fn word(number: u32) -> ValueId {
+    parts_of(Erased::of(number)).1
 }
 
 /// The number a verb asks of, and the engine's reply to it.
 fn replied(verb: Verb) -> (u32, Reply) {
-    let Verb::Ask(Asking::Ruled(asked, _)) = verb else {
+    let Verb::Ask(asked) = verb else {
         panic!("the tests ask and do nothing else: {verb:?}")
     };
-    let Tenfold(number) = Tenfold::of(asked.value);
-    (number, Reply::Answer(Ok((number * 10).id())))
+    let Tenfold(number) = asked.read().expect("the tests ask `Tenfold`");
+    (number, Reply::Answer(Ok(word(number * 10))))
 }
 
 /// What `driven` comes to, each verb replied to: its value, and the
@@ -548,7 +541,7 @@ fn each_copy_of_a_paused_run_is_taken_up_on_its_own() {
     assert_eq!(replied(verb).0, 4);
     let copy = paused.clone();
     let ended = |paused: Paused<'_, u32>, reply: u32| {
-        let driven = take_up(&kept, paused.clone(), Reply::Answer(Ok(reply.id())));
+        let driven = take_up(&kept, paused.clone(), Reply::Answer(Ok(word(reply))));
         finished(&kept, driven)
     };
     assert_eq!(ended(copy.clone(), 7), (7050, vec![5]));
@@ -563,7 +556,7 @@ fn host<'k>(kept: &'k Kept, paused: &'k Paused<'k, u32>, waits: bool) -> u32 {
     let asked = tenfold(1, waits).await;
     let inner = finished(
         kept,
-        take_up(kept, paused.clone(), Reply::Answer(Ok(70_u32.id()))),
+        take_up(kept, paused.clone(), Reply::Answer(Ok(word(70)))),
     )
     .0;
     asked + inner
@@ -692,7 +685,7 @@ fn a_run_reads_and_writes_its_state_and_keeps_it_where_it_waits() {
         assert_eq!(
             counted_to(
                 &kept,
-                take_up(&kept, paused.clone(), Reply::Answer(Ok(10_u32.id())))
+                take_up(&kept, paused.clone(), Reply::Answer(Ok(word(10))))
             ),
             (10, 16)
         );
@@ -770,7 +763,7 @@ fn what_a_run_freezes_is_read_where_it_waits_and_by_each_copy() {
         panic!("the run waits on its first question")
     };
     for reply in [30, 7, 30] {
-        let driven = take_up(&kept, paused.clone(), Reply::Answer(Ok(reply.id())));
+        let driven = take_up(&kept, paused.clone(), Reply::Answer(Ok(word(reply))));
         assert_eq!(
             finished(&kept, driven),
             (1 + 3 + reply + expected(4), vec![0, 1, 4, 9])
@@ -1105,7 +1098,7 @@ fn a_paused_run_and_its_copies_drop_what_they_own_once() {
         panic!("the run waits on its question")
     };
     for reply in [30, 7] {
-        let driven = take_up(&kept, paused.clone(), Reply::Answer(Ok(reply.id())));
+        let driven = take_up(&kept, paused.clone(), Reply::Answer(Ok(word(reply))));
         assert_eq!(finished(&kept, driven).0, 3 + 3 + reply);
     }
     assert_eq!(dropped(), before, "the paused run's value is in its kept");
@@ -1141,7 +1134,7 @@ fn each_copy_of_a_paused_run_pushes_to_its_array_alone() {
         panic!("the run waits on its question")
     };
     for reply in [30, 7, 30] {
-        let driven = take_up(&kept, paused.clone(), Reply::Answer(Ok(reply.id())));
+        let driven = take_up(&kept, paused.clone(), Reply::Answer(Ok(word(reply))));
         assert_eq!(finished(&kept, driven).0, 3 + reply + 5);
     }
 }

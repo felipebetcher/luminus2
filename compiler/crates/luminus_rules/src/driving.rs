@@ -28,9 +28,9 @@ use std::cell::Cell as Counter;
 
 use luminus_structures::{Kept, Shareable};
 
+use crate::datum::{Answer, Datum, Erased, Place, Refusal, word_of};
 use crate::runs::{Begins, Driven, HoldsNoRegion, Paused, Root, drive, take_up};
-use crate::values::{Answer, Reason, Refusal, Value};
-use crate::verbs::{Reply, Verb};
+use crate::verbs::{Owned, Posed, Reply, Verb};
 
 /// What the world of a language gives the runs of its rules: where a
 /// paused run keeps what it froze, the state each run starts with, its
@@ -46,6 +46,11 @@ pub trait Runs: Shareable {
     /// or its work alone (`Spends`).
     const SPENDS: crate::runs::Spends = crate::runs::Spends::Calls;
     fn kept(&self) -> &Kept;
+    /// Where the content of each kind of handle is, for the order by
+    /// structure (`luminus_structures::contents!`).
+    fn stores(&self) -> &dyn luminus_structures::Stores {
+        &luminus_structures::NoStores
+    }
     /// The state a run starts with.
     fn starting(&self) -> Self::State;
     /// A run waits: its state, before it is kept.
@@ -58,40 +63,51 @@ pub trait Runs: Shareable {
     fn ended(&self, _state: Self::State, _spent: u64) {}
     /// What a run that spent past its fuel is refused with.
     fn spent(&self, state: Self::State) -> Refusal;
-    /// What an attempt opened in the order of the source is refused with,
-    /// where it failed: what it `met`, with the questions and actions that
-    /// was met under, innermost first (`under`). Its steps go in one order,
-    /// so what it met first is the first in the source, the same in every
-    /// order the engine runs in. An attempt in any other order is refused
-    /// with `Conflicted`, whichever conflict it met first.
-    fn failed(&self, _met: Met<'_>, _under: &[crate::verbs::Asked]) -> Refusal {
-        Refusal::Reason(Reason::Conflicted)
+    /// The error of a block the explanation refused: the least root of
+    /// what its run met, by place, then by the order by structure. The
+    /// world says it as a refusal of its own; by default, the engine's.
+    fn fault(&self, conflict: Conflict<'_>) -> Refusal {
+        let _ = conflict;
+        Refusal::TakenBack(crate::datum::TakenBack(()))
     }
 }
 
-/// What an attempt opened in the order of the source failed with, as its
-/// world reads it (`Runs::failed`).
+/// A conflict the explanation found to be a block's error: what met, and
+/// the places of the runs it comes from, the least first (`Runs::fault`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Conflict<'a> {
+    pub met: Met<'a>,
+    pub places: &'a [Place],
+}
+
+/// What a conflict met (`Engine.v`, `met`): it names what met, never a
+/// value.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Met<'a> {
-    /// A refusal: what its body answered, or what a required question or
-    /// a posted action gave.
-    Refused(Refusal),
-    /// What the language's equation refused two values with, and what the
-    /// maker said of the hole they were met at that the language's order
-    /// puts first.
-    Unequal(Refusal, crate::ValueId),
-    /// A required question that answered otherwise than required.
-    Unmet(crate::verbs::Asked),
-    /// A group no step could move: what the maker of each hole its tasks
-    /// waited on said it is, the task at the earliest place first; none
-    /// where they waited on no hole. Which one the refusal names is the
-    /// language's to say.
-    Stuck(&'a [crate::ValueId]),
-    /// A hole bound to a value that reaches it, with what its maker said it
-    /// is.
-    Cycle(crate::ValueId),
-    /// A tell of a fact its join refused.
-    Clash,
+    /// A fact's join refused.
+    Clash(Owned),
+    /// A class the language's equation refused, or two decisions of one
+    /// hole: the hole met there, by what its maker said, where one was.
+    Unequal(Option<Erased>),
+    /// A required question answered otherwise.
+    Unmet(Posed),
+    /// A class that holds a value that reaches it: what the hole's maker
+    /// said.
+    Cycle(Option<Erased>),
+    /// A group refused as stuck, with what its tasks waited on.
+    Stuck(&'a [Waited]),
+    /// A choice whose run found no answer.
+    Unanswered(Posed),
+    /// A block that answered the engine's refusal.
+    GivenUp,
+}
+
+/// What a stuck task waited on: a block's fact, or a hole, by what its
+/// maker said.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Waited {
+    Fact(Owned),
+    Hole(Erased),
 }
 
 /// A world that gives the runs nothing of its own: its `Kept` is where
@@ -103,7 +119,7 @@ impl Runs for Kept {
     }
     fn starting(&self) {}
     fn spent(&self, (): ()) -> Refusal {
-        Refusal::Reason(Reason::Spent)
+        Refusal::TakenBack(crate::datum::TakenBack(()))
     }
 }
 
@@ -115,7 +131,7 @@ pub(crate) enum Ran<'w, A, S> {
 }
 
 /// The run of `call`, the call of a listed function, begun.
-pub(crate) fn begun<'w, W: Runs, A: Value, C>(world: &'w W, call: C) -> Ran<'w, A, W::State>
+pub(crate) fn begun<'w, W: Runs, A: Datum, C>(world: &'w W, call: C) -> Ran<'w, A, W::State>
 where
     C: Begins<'w, Output = Result<A, Refusal>> + HoldsNoRegion + 'w,
 {
@@ -133,7 +149,7 @@ where
 }
 
 /// `paused` taken up with `reply`.
-pub(crate) fn resumed<'w, W: Runs, A: Value>(
+pub(crate) fn resumed<'w, W: Runs, A: Datum>(
     world: &'w W,
     mut paused: Paused<'w, Result<A, Refusal>, W::State>,
     reply: Reply,
@@ -151,7 +167,7 @@ pub(crate) fn resumed<'w, W: Runs, A: Value>(
             match take_up(world.kept(), copy, reply) {
                 Driven::Done(answer, state, _) => {
                     world.ended(state, 0);
-                    format!("{:?}", answer.map(Value::id))
+                    format!("{:?}", answer.map(word_of))
                 }
                 Driven::Waits(verb, paused) => {
                     world.ended(paused.state(), 0);
@@ -176,14 +192,14 @@ pub(crate) fn resumed<'w, W: Runs, A: Value>(
     ran(world, take_up(world.kept(), paused, reply))
 }
 
-fn ran<'w, W: Runs, A: Value>(
+fn ran<'w, W: Runs, A: Datum>(
     world: &'w W,
     driven: Driven<'w, Result<A, Refusal>, W::State>,
 ) -> Ran<'w, A, W::State> {
     match driven {
         Driven::Done(answer, state, left) => {
             world.ended(state, W::FUEL - left);
-            Ran::Answered(answer.map(Value::id))
+            Ran::Answered(answer.map(word_of))
         }
         Driven::Waits(verb, mut paused) => {
             RUNS.with(|runs| runs.paused.set(runs.paused.get() + 1));

@@ -130,10 +130,24 @@ impl<T> Hash for Handle<T> {
     }
 }
 
+/// A handle prints no number: its number follows the order of the
+/// steps, and a text made of it, sorted, would be that order.
+///
+/// ```
+/// let arena = luminus_structures::Arena::new();
+/// let (first, second) = (arena.push(1), arena.push(2));
+/// assert_eq!(format!("{first:?}"), format!("{second:?}"));
+/// ```
 impl<T> fmt::Debug for Handle<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.id.fmt(formatter)
+        write!(formatter, "Handle<{}>", short_name::<T>())
     }
+}
+
+/// The last segment of a type's path.
+fn short_name<T>() -> &'static str {
+    let name = std::any::type_name::<T>();
+    name.rsplit("::").next().unwrap_or(name)
 }
 
 /// What rules that run interleaved may share.
@@ -258,7 +272,7 @@ impl<T> Default for Arena<T> {
 /// Values pushed through a shared reference, each kept once, and read
 /// back by handle.
 pub struct Interned<T> {
-    values: Arena<T>,
+    pub(crate) values: Arena<T>,
     /// The handle of each value, by its hash.
     handles: UnsafeCell<InternTable<T>>,
 }
@@ -347,15 +361,15 @@ impl<K: Eq + Hash, V: Copy + Eq + std::fmt::Debug> Filled<K, V> {
     }
 
     /// Each key filled and its value, read once every reader has ended:
-    /// what the readers asked, whole. Read while one may still fill a key,
-    /// it would show which were filled first. O(the keys).
-    pub fn entries_once_ended(&self) -> Vec<(K, V)>
+    /// what the readers asked, whole. It takes the store by `&mut`, which
+    /// no rule holds, so no reader can see which keys were filled first.
+    /// O(the keys).
+    pub fn entries_once_ended(&mut self) -> Vec<(K, V)>
     where
         K: Clone,
     {
-        // SAFETY: as `get`: the map is read through a shared reference,
-        // and a key once filled keeps its value.
-        unsafe { &*self.values.get() }
+        self.values
+            .get_mut()
             .iter()
             .map(|(key, value)| (key.clone(), *value))
             .collect()

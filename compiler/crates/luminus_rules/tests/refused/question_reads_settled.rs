@@ -1,37 +1,25 @@
-//! A question's function that reads the value a hole is settled at: the read reads an absence (a hole with no value answers none),
-//! so only what acts (`Acting`) makes it, and a question's function has
-//! none to hand it. A question reads by thresholds alone, so its answer
-//! holds wherever what it read holds.
+//! A question's function that reads the value a hole is settled at: the
+//! read reads an absence (a hole with no value answers none), so only
+//! what acts (`Acting`) makes it, and a question's function has none to
+//! hand it. A question reads by thresholds alone, so its answer holds
+//! wherever what it read holds.
 //! refused: cannot initialize a tuple struct which contains private fields
 #![feature(coroutines, coroutine_clone)]
 
 use luminus_rules::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-struct Reads;
-
-impl Value for Reads {
-    fn id(self) -> ValueId {
-        ().id()
-    }
-    fn of(_: ValueId) -> Reads {
-        Reads
-    }
-}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Datum)]
+struct Reads(Hole);
 
 impl Question for Reads {
-    type Answer = Cell;
-    fn join(self, first: Cell, _: Cell) -> Option<Cell> {
-        Some(first)
-    }
+    type Answer = u32;
 }
 
 #[waits]
-fn reads(_: Reads, _: &Kept) -> Result<Cell, Refusal> {
-    let hole = Cell::new(0, CellKind::Hole).hole().expect("a hole");
-    Ok(settled_value::<Cell>(Acting(()), hole)
+fn reads(question: Reads, _: &Kept) -> Result<u32, Refusal> {
+    Ok(settled_value::<u32>(Acting(()), question.0)
         .await
-        .unwrap_or(hole.cell()))
+        .unwrap_or(0))
 }
 
 fn main() {

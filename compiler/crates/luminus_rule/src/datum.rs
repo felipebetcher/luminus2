@@ -1,0 +1,157 @@
+//! `#[derive(Datum)]`: what a datum is made of, as the engine holds it
+//! (`luminus_rules`, `Datum`). It writes `Datum::Parts` and the two
+//! functions between a datum and its parts, and nothing else: the word
+//! of a datum is read by `luminus_rules` alone, so no code outside it
+//! makes a datum from a number.
+//!
+//! A fieldless enum is its position in the declaration, a `u32`. A
+//! structure of one field is the parts of that field. A structure of two
+//! fields is the pair of their parts. Whether the parts fit a word is the
+//! bound `Word` of `Datum::Parts`, which rustc checks, not this macro.
+//! Anything else is refused at the name of the type.
+//!
+//! A type parameter is bound where a field type mentions it: that field
+//! type is a `Datum`. A field that is a datum is never the type itself,
+//! so the bound does not loop.
+//!
+//! The expansion names `::luminus_rules`, which every crate that derives
+//! it depends on.
+//!
+//! Time: O(the tokens of the type).
+
+use proc_macro2::{Ident, TokenStream, TokenTree};
+use quote::quote;
+use syn::{Data, DeriveInput, Field, Fields, Member, Type, parse_quote};
+
+const REFUSAL: &str = "a datum is a fieldless enum or a structure of one or two fields: \
+                       intern a wider one in the world and hold its handle";
+
+/// The impl of `Datum` for `item`.
+pub(crate) fn derive(item: TokenStream) -> syn::Result<TokenStream> {
+    let mut input: DeriveInput = syn::parse2(item)?;
+    let refusal = || syn::Error::new_spanned(&input.ident, REFUSAL);
+    let (parts_type, parts, from_parts, field_types) = match &input.data {
+        Data::Enum(data)
+            if data
+                .variants
+                .iter()
+                .all(|variant| variant.fields.is_empty()) =>
+        {
+            let (parts, from_parts) = positions(data.variants.iter().map(|variant| &variant.ident));
+            (quote!(u32), parts, from_parts, Vec::new())
+        }
+        Data::Struct(data) if matches!(data.fields.len(), 1 | 2) => {
+            let fields: Vec<&Field> = data.fields.iter().collect();
+            let (parts_type, parts, from_parts) = of_fields(&data.fields, &fields);
+            let types = fields.iter().map(|field| field.ty.clone()).collect();
+            (parts_type, parts, from_parts, types)
+        }
+        _ => return Err(refusal()),
+    };
+    let type_parameters: Vec<Ident> = input
+        .generics
+        .type_params()
+        .map(|parameter| parameter.ident.clone())
+        .collect();
+    let where_clause = input.generics.make_where_clause();
+    for field_type in field_types {
+        if mentions(&field_type, &type_parameters) {
+            where_clause
+                .predicates
+                .push(parse_quote!(#field_type: ::luminus_rules::Datum));
+        }
+    }
+    let name = &input.ident;
+    let (generics, arguments, bounds) = input.generics.split_for_impl();
+    Ok(quote! {
+        impl #generics ::luminus_rules::Datum for #name #arguments #bounds {
+            type Parts = #parts_type;
+            fn parts(self) -> Self::Parts {
+                #parts
+            }
+            fn from_parts(parts: Self::Parts) -> Self {
+                #from_parts
+            }
+        }
+    })
+}
+
+/// The body of `parts` and of `from_parts` for variants with no field:
+/// each is its position.
+fn positions<'a>(variants: impl Iterator<Item = &'a Ident>) -> (TokenStream, TokenStream) {
+    let mut to_position = TokenStream::new();
+    let mut from_position = TokenStream::new();
+    for (position, variant) in variants.enumerate() {
+        let position = u32::try_from(position).expect("fewer variants than a word");
+        to_position.extend(quote! { Self::#variant => #position, });
+        from_position.extend(quote! { #position => Self::#variant, });
+    }
+    (
+        quote! { match self { #to_position } },
+        quote! {
+            match parts {
+                #from_position
+                _ => panic!("a word this enum did not give"),
+            }
+        },
+    )
+}
+
+/// The type of the parts, `parts` and `from_parts` of a structure of the
+/// one or two `fields`.
+fn of_fields(all: &Fields, fields: &[&Field]) -> (TokenStream, TokenStream, TokenStream) {
+    let members: Vec<Member> = fields
+        .iter()
+        .enumerate()
+        .map(|(index, field)| match &field.ident {
+            Some(name) => Member::Named(name.clone()),
+            None => Member::Unnamed(index.into()),
+        })
+        .collect();
+    let types: Vec<&Type> = fields.iter().map(|field| &field.ty).collect();
+    let names: Vec<Ident> = (0..fields.len())
+        .map(|index| quote::format_ident!("part_{index}"))
+        .collect();
+    let part_types: Vec<TokenStream> = types
+        .iter()
+        .map(|type_| quote! { <#type_ as ::luminus_rules::Datum>::Parts })
+        .collect();
+    let to_parts: Vec<TokenStream> = types
+        .iter()
+        .zip(&members)
+        .map(|(type_, member)| quote! { <#type_ as ::luminus_rules::Datum>::parts(self.#member) })
+        .collect();
+    let from_parts: Vec<TokenStream> = types
+        .iter()
+        .zip(&names)
+        .map(|(type_, name)| quote! { <#type_ as ::luminus_rules::Datum>::from_parts(#name) })
+        .collect();
+    let build = match all {
+        Fields::Named(_) => quote! { Self { #(#members: #from_parts),* } },
+        _ => quote! { Self(#(#from_parts),*) },
+    };
+    match fields.len() {
+        1 => (
+            quote! { #(#part_types)* },
+            quote! { #(#to_parts)* },
+            quote! { let #(#names)* = parts; #build },
+        ),
+        _ => (
+            quote! { (#(#part_types),*) },
+            quote! { (#(#to_parts),*) },
+            quote! { let (#(#names),*) = parts; #build },
+        ),
+    }
+}
+
+/// Whether `type_` names one of `parameters`.
+fn mentions(type_: &Type, parameters: &[Ident]) -> bool {
+    fn walk(tokens: TokenStream, parameters: &[Ident]) -> bool {
+        tokens.into_iter().any(|token| match token {
+            TokenTree::Ident(ident) => parameters.contains(&ident),
+            TokenTree::Group(group) => walk(group.stream(), parameters),
+            _ => false,
+        })
+    }
+    walk(quote!(#type_), parameters)
+}

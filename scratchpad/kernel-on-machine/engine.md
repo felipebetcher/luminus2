@@ -183,7 +183,9 @@ no lead.
 A run comes to an answer, a rule's refusal, or the engine's refusal
 (`Refusal::TakenBack`): an attempt that failed or was stuck, or a
 question asked inside itself with nothing assumed. A rule passes the
-engine's refusal on as it passes any result.
+engine's refusal on as it passes any result, and cannot make one:
+`TakenBack` is a token with no constructor outside the engine's crossing
+(`boundary.md`).
 
 ### The signatures
 
@@ -465,10 +467,10 @@ maker in the block that says the same makes that hole.
    `decided(hole) -> Option<DecidedHole>` turns it into one. The engine's
    tell stops at a decided hole, and a second decision stays a fault
    (`Twice`), as today. `Equation::decided` goes.
-2. **A description gives its place** (`Description::place`), which the
+1. **A description gives its place** (`Description::place`), which the
    engine reads for a stuck space and a fault. Today the language reads
    it back from `Met::Stuck`.
-3. **A description too coarse is a fault, not an order.** Two spaces
+2. **A description too coarse is a fault, not an order.** Two spaces
    beside each other that make one hole and tell it values that do not
    convert end in an order the search names M6: which space fails
    follows the order. The engine keeps where each hole was made
@@ -1353,7 +1355,12 @@ several a state holds, the least by structure is named (`fault_now`):
 **What a run comes to.** An answer, a rule's refusal, or the engine's
 (`TakenBack`): an attempt that failed or was stuck, a question asked
 inside itself with nothing assumed. A rule passes the engine's refusal on
-as it passes any result.
+as it passes any result. It cannot make one: `TakenBack` is a token only
+the engine builds. So a `GivenUp` always rests on a refusal the engine
+made, which the explanation finds; the model's `Ret TakenBack` written by
+a rule has no Rust form. A rule that keeps a token it was given and
+returns it later still returns a refusal the engine made, which `GivenUp`
+explains as any other.
 
 **Conflicts.** A conflict names what it met, never a value: a fact's join
 refused (`Clash`), a class the equation refused or two decisions
@@ -1567,24 +1574,19 @@ private types in `equality.rs`, `known.rs`, `properties/mod.rs`),
 
 ## What the design leaves open
 
-1. **Whether a rule can make the engine's refusal.** The model lets a
-   rule write `Ret TakenBack`, and `GivenUp` explains it as any other.
-   The Rust can make `TakenBack` a token only the engine builds, which a
-   rule receives and returns but cannot make. Pick the token: the type
-   then says what only the explanation catches now.
-2. **The meeting's walk, in the Rust's form.** The model orders every
+1. **The meeting's walk, in the Rust's form.** The model orders every
    group of the state by the length of its chain. The Rust walks only the
    groups inside the telling group that hold more of the class, which each
    root keeps, outside-in by their depth. That is the model's walk with
    the groups that do nothing left out. Its cost per tell, the groups that
    hold more, is not measured.
-3. **What a trial's failure costs.** A copy given back tells its layer
+2. **What a trial's failure costs.** A copy given back tells its layer
    again (`given_back`), and a trial copies its frame's paused runs as
    bytes. Neither is measured on the library.
-4. **The explanation's sources in memory.** The model keeps lists; the
+3. **The explanation's sources in memory.** The model keeps lists; the
    Rust keeps, per binding and fact value, a handle to an interned set of
    sources, and a tell adds its own. Its bytes on a failing definition are
    not measured.
-5. **What the search cannot reach.** Values deeper than its programs and
+4. **What the search cannot reach.** Values deeper than its programs and
    more than three blocks. The Rust's measure (`RUST.md`, step 8) is
    where they are met.
