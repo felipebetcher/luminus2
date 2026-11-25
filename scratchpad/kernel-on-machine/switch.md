@@ -136,3 +136,75 @@ freeze; removed to be re-proved: `rises_head_of_holds`
   repository would stop each session writing its own;
 - a push that carries a `.v` change builds the proofs in the hook, which
   is heavy beside other sessions.
+
+## The first count of the net `core`
+
+15 of 389 test programs pass (21997b33 and before). Of the 374 that fail,
+226 rest on a library definition the core did not accept, and 148 fail on
+their own statements. Of the library's 1,216 blocks, 193 stand when the
+core reads its own blocks. Seen in the run: `Malformed` 311, an operator
+whose trait is not played 69, refused at no member 60, `Recursion` 59
+(every recursive definition: the core has no search of the lists that go
+down), bounded 13, about 40 forms with no rule yet. A small case for the
+library: `Local = type { public One, public Two }; g = Local.One;` is
+`Malformed` at `g`, and `k: Local = Local.One;` stands.
+
+Missing from what the core states of its own blocks: the table of
+instances, `type`s nothing binds, the C symbols of externals, the lists
+of termination and join points. Faults with no code yet, and marks that
+name data fields, fail the net though the verdict may be right.
+
+## The plan
+
+The library first: 226 of the failures rest on it, and every program
+reads it. Then each program's own statements, then the switch. Three
+sessions at a time, each given one closed task with its check stated at
+the start, and each landing on `explore/engine-rust`. A session reports
+what it finds outside its task and does not act on it; the next session
+of that area takes it, or it is fixed at once if it blocks others.
+
+Every task is checked the same way: the net `core` per folder before and
+after, the library's blocks that stand before and after, every moved
+verdict read against `language/`, the engine's two order checks on, and
+the limits of this note's Checks (`RUST.md`).
+
+**Wave 1, the library under the core.**
+1. *Heads* (running): land the head key, with a function type's kind and
+   a tuple type's binders under it. Then, in the same session, the
+   library's remaining `Malformed`, from `g = Local.One`.
+2. *Termination*: the core's search of the lists a recursion goes down
+   (`Recursion`, LUS5001 and LUS5005), and how a join point goes down
+   (row 5): one search.
+3. *Instances and operators*: the table of instances in what the core
+   states, an operator whose trait is not played, the machine operators
+   (row 8), and the comparison of two machine numbers (`0 < n`,
+   `FixedInteger(?sign, ?width)`).
+
+**Wave 2, each program's own statements**, as sessions of wave 1 end:
+4. *Diagnostics*: a code for each fault the language gives one, data
+   fields in diagnostics, places the marks name, and the annotations the
+   net found that disagree with `language/`.
+5. *Tokens and memory*: what is left of tokens, a type's one value
+   (stage 2), then row 3.
+6. *The engine's order*: two runs of one `Decide` at one barrier
+   (`released`), `read_back`, the early default with its barrier order in
+   `Engine.v`; then the proofs left open.
+7. *The rows left*, grouped by the files they own: `decide` (4) with the
+   goal not decided (17); arrays (7) with `constant` values (9); a sort
+   at a level no site writes (11) with what unification cannot write
+   back (13); a `type` inside a term (12) with a constructor read against
+   its type (14) and a function of an operation (16); a some-type (1),
+   the or-pattern, a mark on `_` (18) and the loops left. Then the forms
+   no sample met, as the net shows them.
+
+**Wave 3, the switch.** The CLI runs the new pipeline with blocks as the
+unit of its pool; `luminus_names` stops depending on `luminus_kernel`;
+the six calls across the checker's features; `luminus_kernel` and
+`luminus_elaborator` deleted; `check.sh` whole on the new pipeline alone.
+
+**After the switch**, the cost left (a question as a call, the
+explanation in the first run, interning) and the review.
+
+Done means: the net `core` passes every test program, or each that fails
+has its test fixed by the language; every library block stands; and
+`check.sh` passes with the old crates gone.
