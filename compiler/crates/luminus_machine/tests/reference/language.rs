@@ -170,9 +170,11 @@ fn terms_of<'c>(contents: &'c Contents<'_>) -> &'c Interned<Term> {
         .expect("the world names its terms (`contents!`)")
 }
 
-/// Two values by the text the search writes them with
-/// (`holes.ml`, `before`): a hole is written `?`, and two values whose
-/// text is one compare their holes by the engine's order of holes.
+/// Two values by the text the search writes them with (`holes.ml`,
+/// `before`), a hole by the engine's order of holes where it stands: a
+/// hole is written by its name, which that order reads (`Opening`), so
+/// the first place the two texts differ decides, a hole's name or a
+/// character.
 fn compare_written(one: &[Value], other: &[Value], contents: &Contents<'_>) -> Ordering {
     let terms = terms_of(contents);
     let render = |values: &[Value]| {
@@ -185,15 +187,22 @@ fn compare_written(one: &[Value], other: &[Value], contents: &Contents<'_>) -> O
     };
     let (one_text, one_holes) = render(one);
     let (other_text, other_holes) = render(other);
-    one_text.cmp(&other_text).then_with(|| {
-        for (a, b) in one_holes.iter().zip(&other_holes) {
-            match a.content_cmp(b, contents) {
-                Ordering::Equal => {}
-                order => return order,
-            }
+    // A `?` is written for a hole alone, so the two texts agree up to a
+    // hole where they have one each, the `n`-th of each.
+    let mut holes = 0;
+    for (a, b) in one_text.bytes().zip(other_text.bytes()) {
+        let order = if a == b'?' && b == b'?' {
+            let order = one_holes[holes].content_cmp(&other_holes[holes], contents);
+            holes += 1;
+            order
+        } else {
+            a.cmp(&b)
+        };
+        if order != Ordering::Equal {
+            return order;
         }
-        Ordering::Equal
-    })
+    }
+    one_text.len().cmp(&other_text.len())
 }
 
 impl ContentOrder for Value {
