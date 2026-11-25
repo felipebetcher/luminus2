@@ -78,7 +78,7 @@ use luminus_terms::{Binder, Declaration, Default, Form, Known, Target, Term};
 
 use crate::Elaborating;
 use crate::decided::Hypothesis;
-use crate::holes::Hole;
+use crate::holes::HoleDescription;
 use crate::rename::{Inversion, Unifying};
 
 /// The merges the closure of one goal makes: past them, it says nothing.
@@ -361,7 +361,7 @@ pub(crate) enum Closing {
 #[waits]
 pub(crate) fn proved<'w, 'b>(
     world: &'w Elaborating<'b>,
-    (cell, hole): (luminus_rules::Cell, Hole),
+    (cell, hole): (luminus_rules::Hole, HoleDescription),
     (goal, share): (Value, Option<luminus_checker::Asked>),
     refined: Array<bool>,
 ) -> Result<Closing, Refusal> {
@@ -372,7 +372,7 @@ pub(crate) fn proved<'w, 'b>(
     let mut reader = Reader::of(checker, under).in_run(region().await);
     let store = reader.store();
     // The binders of a goal of function type, each a new variable.
-    let mut opened: Array<(Value, luminus_terms::Kinded<luminus_rules::Cell>)> = Array::new();
+    let mut opened: Array<(Value, luminus_terms::Kinded<luminus_rules::Hole>)> = Array::new();
     let mut proved = goal;
     loop {
         let head = reader.weak_head(proved).await.map_err(fault)?;
@@ -783,7 +783,7 @@ fn waited_on<'w, 'b>(
 pub(crate) fn writer_at<'w, 'b>(
     world: &'w Elaborating<'b>,
     reader: Reader<'w, 'b>,
-    (cell, refined): (luminus_rules::Cell, Array<bool>),
+    (cell, refined): (luminus_rules::Hole, Array<bool>),
 ) -> Option<(Unifying<'w, 'b>, Inversion<'w>)> {
     let store = reader.store();
     let base = reader.depth;
@@ -1569,7 +1569,7 @@ struct Lemmas {
 }
 
 impl Lemmas {
-    fn of(world: &Elaborating<'_>, hole: Hole) -> Option<Lemmas> {
+    fn of(world: &Elaborating<'_>, hole: HoleDescription) -> Option<Lemmas> {
         let place = world.made_at(hole.stands).1?;
         let (names, program) = (world.syntax.names, world.syntax.program);
         let written = world.world.growing();

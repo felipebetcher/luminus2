@@ -33,12 +33,12 @@
 //! Time: for each constructor, its branching and a hole; the check of the
 //! `match`. Space: the term and a hole for each branch.
 
-use luminus_checker::{Branching, Former, Reader, Solution, Wrong, branching, taken_former};
-use luminus_rules::{Acting, Array, Cell, Refusal, ask, fill, indices, region, waits};
+use luminus_checker::{Branching, Former, Reader, SolutionNode, Wrong, branching, taken_former};
+use luminus_rules::{Acting, Array, Hole, Refusal, ask, indices, region, tell, waits};
 use luminus_terms::Term;
 
 use crate::Elaborating;
-use crate::holes::{Hole, Stands, TypeOfHole, made};
+use crate::holes::{HoleDescription, Stands, TypeOfHole, made};
 use crate::rename::Unifying;
 
 /// The hole `cell`, of the goal `goal`, told the `match` on the variable at
@@ -47,7 +47,7 @@ use crate::rename::Unifying;
 /// field a split of its former gave.
 #[waits]
 pub(crate) fn split<'w, 'b>(
-    (cell, hole, goal): (Cell, Hole, luminus_checker::Value),
+    (cell, hole, goal): (Hole, HoleDescription, luminus_checker::Value),
     level: u32,
     acting: Acting,
     world: &'w Elaborating<'b>,
@@ -127,10 +127,10 @@ pub(crate) fn split<'w, 'b>(
     }
     let term: Term = written.match_(variable, motive, branches.read(world), None, None);
     ask(checker.check(checker.asked_at(hole.scope, term).expecting(Some(goal)))).await?;
-    fill(
+    tell(
         acting,
         cell,
-        checker.solved(Solution::Scoped(term, hole.scope)),
+        checker.solved(SolutionNode::Scoped(term, hole.scope)),
     )
     .await;
     Ok(())

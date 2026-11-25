@@ -21,13 +21,13 @@ use luminus_checker::{
     Comparison, Elimination, Node, Reader, Scope, Value, Wrong, atoms_read, value_at,
 };
 use luminus_elaborator::{InstanceAt, Role};
-use luminus_rules::{Array, Cell, Refusal, indices, region, waits};
+use luminus_rules::{Array, Hole, Refusal, indices, region, waits};
 use luminus_terms::{Known, Member, SourcePlace, Target, Term};
 
 use crate::Elaborating;
 use crate::closure::{called_type, writer_at};
 use crate::decided::Hypothesis;
-use crate::holes::Hole;
+use crate::holes::HoleDescription;
 use crate::rename::{Inversion, Unifying};
 
 /// Where the facts of a hole are read and written: its scope, its member,
@@ -144,7 +144,7 @@ struct ViewOf {
 #[waits]
 pub(crate) fn facts<'w, 'b>(
     world: &'w Elaborating<'b>,
-    (cell, hole): (Cell, Hole),
+    (cell, hole): (Hole, HoleDescription),
     (goal, refined): (Value, Array<bool>),
     hypotheses: Array<(Term, Value)>,
 ) -> Result<Array<Hypothesis>, Refusal> {

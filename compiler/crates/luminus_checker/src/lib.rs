@@ -71,7 +71,7 @@ mod world;
 mod written;
 
 use luminus_machine::{Counts, Ending, Failure, Machine};
-use luminus_rules::{NothingIn, Order, Reason, Refusal, Rules as _, Value as _, asked};
+use luminus_rules::{NothingIn, Order, Refusal, Rules as _, posed};
 use luminus_structures::{GrowingStack, Stacks, deeper};
 use luminus_terms::Block;
 
@@ -108,16 +108,16 @@ pub use crate::features::typing::{
     kind_of, played_at, same_solutions, type_former, typed_alone, value_at,
 };
 pub use crate::features::uses::Uses;
-pub use crate::holes::{Holes, Lead, Scope, Solution, Solved};
+pub use crate::holes::{Holes, Lead, Scope, SolutionNode, Solved};
 pub use crate::instances::{Holds, field_held};
-pub use crate::member_facts::{MemberFact, Told};
+pub use crate::member_facts::{DeclarationPart, MemberFact, Told};
 pub use crate::number_values::{NumberType, fits as fits_word};
 pub use crate::questions::{Check, Count, CountAsked, Infer, Typing, TypingQuestion, UnknownForm};
 pub use crate::sources::SourceTerms;
 pub use crate::table::Table;
 pub use crate::values::{
-    Closure, Elimination, Environment, Expected, FunctionKind, Global, Head, Instance, Node,
-    ReadUnder, Refinements, Source, Spine, Store, Value, Values, WeakHead,
+    Closure, Elimination, Environment, FunctionKind, Global, Head, Instance, Node, ReadUnder,
+    Refinements, Source, Spine, Store, Value, Values, WeakHead,
 };
 pub use crate::waiting::{Renaming, for_words, passed};
 pub use crate::world::{
@@ -230,10 +230,10 @@ fn admit_with_room(block: &Block, proposes: bool) -> (Verdict, String, Option<Ta
 /// the counts of its run.
 fn check(world: &World<'_>) -> ((Verdict, String, Option<Table>), Counts, u64) {
     let block = world.admitting();
-    let mut machine = Machine::conduct(language(), world, &[asked(block)]);
+    let mut machine = Machine::conduct(language(), world, &[posed(block)]);
     let ending = machine.run(u64::MAX);
     let refused = |fault: Fault| (Verdict::Refused(fault), world.describe(fault), None);
-    let said = match (ending, machine.verdict(asked(block))) {
+    let said = match (ending, machine.verdict(posed(block))) {
         // A rule told the set of the levels after the block read it whole:
         // a defect of the checker, not of the block.
         (Ending::Faulted, _) => (Verdict::Stopped, format!("{:?}", machine.fault()), None),

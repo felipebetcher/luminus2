@@ -45,17 +45,17 @@
 //! written.
 
 use luminus_checker::certificate::refutes;
-use luminus_checker::{GoalRead, Reader, Solution, Wrong, goal_read, reads_a_goal, value_at};
+use luminus_checker::{GoalRead, Reader, SolutionNode, Wrong, goal_read, reads_a_goal, value_at};
 use luminus_decide::{Answer, decide};
 use luminus_rules::{
-    Acting, Action, Array, Cell, Refusal, Stage, Value, ValueId, ask, attempt, fill, indices,
-    region, settled_value, waits,
+    Acting, Action, Array, Datum, Hole, Refusal, Stage, ask, attempt, indices, region,
+    settled_value, tell, waits,
 };
 use luminus_terms::{Binder, Default, Form, Kind, Term};
 
 use crate::Elaborating;
 use crate::closure::Closing;
-use crate::holes::{Hole, entry};
+use crate::holes::{HoleDescription, entry};
 use crate::rename::Unifying;
 
 /// The stage of decided holes: the third of the language's ways of
@@ -76,17 +76,8 @@ const UNPROVED: &str = "a goal not decided where the other decisions are not wri
 /// That a hole the source leaves out is decided where its type is a goal:
 /// an action of the third stage, posted by the question that asks for it
 /// at a type.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Decide(pub(crate) Cell);
-
-impl Value for Decide {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Decide {
-        Decide(Cell::of(id))
-    }
-}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct Decide(pub(crate) Hole);
 
 impl Action for Decide {
     type Owner = crate::forms::Forms;
@@ -218,7 +209,7 @@ enum Searched {
 #[waits]
 fn searched<'w, 'b>(
     world: &'w Elaborating<'b>,
-    (cell, hole, goal): (Cell, Hole, luminus_checker::Value),
+    (cell, hole, goal): (Hole, HoleDescription, luminus_checker::Value),
     (refined, given): (Array<bool>, Array<Hypothesis>),
 ) -> Result<Searched, Refusal> {
     let checker = &world.world;
@@ -292,12 +283,17 @@ fn searched<'w, 'b>(
 /// The hole `cell` told `term`, written at `scope`.
 #[waits]
 fn told<'w, 'b>(
-    (cell, scope, term): (Cell, luminus_checker::Scope, Term),
+    (cell, scope, term): (Hole, luminus_checker::Scope, Term),
     acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let checker = &world.world;
-    fill(acting, cell, checker.solved(Solution::Scoped(term, scope))).await;
+    tell(
+        acting,
+        cell,
+        checker.solved(SolutionNode::Scoped(term, scope)),
+    )
+    .await;
     Ok(())
 }
 
@@ -306,7 +302,7 @@ fn told<'w, 'b>(
 /// `wrong` at the node it was left out at.
 #[waits]
 fn not_proved<'w, 'b>(
-    (cell, hole): (Cell, Hole),
+    (cell, hole): (Hole, HoleDescription),
     wrong: Wrong,
     acting: Acting,
     world: &'w Elaborating<'b>,
@@ -327,7 +323,7 @@ fn not_proved<'w, 'b>(
 }
 
 /// The mention of `hole` at its scope, `depth` variables deep.
-pub(crate) fn mention(world: &Elaborating<'_>, hole: Cell, depth: u32) -> Result<Term, ()> {
+pub(crate) fn mention(world: &Elaborating<'_>, hole: Hole, depth: u32) -> Result<Term, ()> {
     let renaming: Vec<u32> = (0..depth).rev().collect();
     world
         .world
@@ -343,7 +339,10 @@ pub(crate) fn mention(world: &Elaborating<'_>, hole: Cell, depth: u32) -> Result
 /// read at its weak head, which waits on the hole of what a binding gives
 /// until the binding is checked. O(the scope).
 #[waits]
-fn written_out<'w, 'b>(world: &'w Elaborating<'b>, hole: Hole) -> Result<Array<bool>, Refusal> {
+fn written_out<'w, 'b>(
+    world: &'w Elaborating<'b>,
+    hole: HoleDescription,
+) -> Result<Array<bool>, Refusal> {
     let checker = &world.world;
     let (under, member) = checker.scope_parts(hole.scope);
     let reader = Reader::of(checker, under).in_run(region().await);
@@ -383,7 +382,7 @@ fn written_out<'w, 'b>(world: &'w Elaborating<'b>, hole: Hole) -> Result<Array<b
 #[waits]
 fn closed<'w, 'b>(
     world: &'w Elaborating<'b>,
-    (cell, hole, goal): (Cell, Hole, luminus_checker::Value),
+    (cell, hole, goal): (Hole, HoleDescription, luminus_checker::Value),
     (refined, hypotheses): (Array<bool>, Array<Hypothesis>),
 ) -> Result<Option<(Term, Array<u32>, Array<Hypothesis>)>, Refusal> {
     let checker = &world.world;

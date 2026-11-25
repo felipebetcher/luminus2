@@ -40,7 +40,7 @@ use luminus_checker::{
     value_at,
 };
 use luminus_elaborator::{InstanceAt, Key, Role};
-use luminus_rules::{Acting, Action, Array, Refusal, Stage, Value, ValueId, ask, require, waits};
+use luminus_rules::{Acting, Action, Array, Datum, Refusal, Stage, ask, require, waits};
 use luminus_structures::Handle;
 use luminus_terms::{Form, Target, Term};
 
@@ -170,7 +170,7 @@ pub(crate) fn mention_written(at: At<'_>, global: Global, world: &Elaborating<'_
 /// stage. It carries the call's node and the names in scope there, the
 /// callee's type, and the arguments of the call up to the hole of the
 /// binder, its last, interned in the world.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct FromTable(pub(crate) Handle<TableItem>);
 
 /// What a `FromTable` carries.
@@ -178,15 +178,6 @@ pub(crate) type TableItem = (Called, (u32, luminus_syntax::Node, Locals), Box<[T
 
 /// The call a binder is left out of: its scope and its callee's type.
 pub(crate) type Called = (Scope, CalleeBinders);
-
-impl Value for FromTable {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> FromTable {
-        FromTable(Handle::of(id))
-    }
-}
 
 impl Action for FromTable {
     type Owner = crate::forms::Forms;
@@ -270,6 +261,6 @@ pub(crate) fn from_table<'w, 'b>(
     let value = value_at(asked, hole, checker).await?;
     let instance = value_at(checker.asked_at(scope, term), term, checker).await?;
     let same = (asked.context(), value, instance, Comparison::Same);
-    require(checker.converts(asked, same), &[], ()).await;
+    require(checker.converts(asked, same), ()).await;
     Ok(())
 }

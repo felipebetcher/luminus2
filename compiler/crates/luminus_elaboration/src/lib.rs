@@ -51,14 +51,14 @@ mod views;
 
 use luminus_checker::{Blocks, Conversion, Typing, UnknownForm, World};
 use luminus_elaborator::{Names, Program};
-use luminus_rules::{Cell, Kept, Refusal, Rules, Runs};
+use luminus_rules::{Hole, Kept, Refusal, Rules, Runs};
 use luminus_structures::Interned;
 use luminus_syntax::Statement;
 
 pub use crate::block::block_question;
 pub use crate::forms::NodeForm;
 pub use crate::frame::{Frame, Laid, Laying};
-pub use crate::holes::{Elaborate, Hole, Reading, Stands};
+pub use crate::holes::{Elaborate, HoleDescription, Reading, Stands};
 pub use crate::measure::{CoreSaid, Measured, measure};
 pub use crate::paths::{Bound, Misnamed, Spot, bound};
 pub use crate::unify::Equate;
@@ -70,7 +70,7 @@ pub struct Elaborating<'b> {
     syntax: Syntax<'b>,
     /// What each hole is, as its maker said: its description, interned
     /// (`holes.rs`).
-    described: Interned<Hole>,
+    described: Interned<HoleDescription>,
     /// What each type hole names, interned (`Stands::TypeOf`).
     stands: Interned<Stands>,
     /// The parameters of lambdas that are patterns, each with the level of
@@ -93,7 +93,7 @@ pub struct Elaborating<'b> {
     equations: Interned<(luminus_checker::Solved, luminus_checker::Solved)>,
     /// The hole each `Elaborate` writes the node of, the node's place, and
     /// the member whose work it is (`holes.rs`).
-    elaborations: Interned<(Cell, luminus_terms::SourcePlace, luminus_terms::Member)>,
+    elaborations: Interned<(Hole, luminus_terms::SourcePlace, luminus_terms::Member)>,
     /// What each member's attempt read (`block.rs`).
     members_read: Interned<block::MemberRead>,
     /// What each round of a block's ends asks (`block.rs`).
@@ -111,7 +111,7 @@ pub struct Elaborating<'b> {
     )>,
     /// What each kind found reads: the scope of a function type, the
     /// function type, and its kind hole (`forms/functions.rs`).
-    kinds: Interned<(luminus_checker::Scope, luminus_terms::Term, Cell)>,
+    kinds: Interned<(luminus_checker::Scope, luminus_terms::Term, Hole)>,
     /// What each `Give` carries (`holes.rs`).
     givings: Interned<holes::Giving>,
     /// What each item of the table of instances carries (`table.rs`).
@@ -179,10 +179,11 @@ impl<'b> Elaborating<'b> {
     /// What a hole is, as its maker said, by its description: what a
     /// machine that ran the core gives of a hole
     /// (`luminus_machine::Machine::description`).
-    pub fn described(&self, description: luminus_rules::ValueId) -> Hole {
-        *self
-            .described
-            .get(<luminus_structures::Handle<Hole> as luminus_rules::Value>::of(description))
+    pub fn described(
+        &self,
+        description: luminus_structures::Handle<HoleDescription>,
+    ) -> HoleDescription {
+        *self.described.get(description)
     }
 }
 

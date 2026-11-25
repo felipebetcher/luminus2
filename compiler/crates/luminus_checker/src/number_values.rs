@@ -398,7 +398,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     match self.unfolds_now(global) {
                         Ok(unfolds) => break unfolds,
                         Err(wanted) => {
-                            self.reply(wanted).await?;
+                            self.world.reply(self.region, wanted).await?;
                         }
                     }
                 };

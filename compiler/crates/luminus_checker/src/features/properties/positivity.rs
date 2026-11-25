@@ -27,7 +27,7 @@
 //! position reads that must not name a type being declared.
 
 use luminus_rules::{
-    Array, FrozenArray, InRun, Question, Refusal, ValueId, ask, indices, region, waits,
+    Array, Datum, FrozenArray, InRun, Question, Refusal, ask, indices, region, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Class, Declaration, Form, Judgment, Member, Polarity};
@@ -115,24 +115,12 @@ impl<'w> Walk<'w, '_> {
 
 /// What the block asks of a constructor it declares: that its fields fit
 /// the class its `type` states: the declaration `Declare` checks.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Constructed(pub(crate) Handle<Declaring>);
-
-impl luminus_rules::Value for Constructed {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Constructed {
-        Constructed(Handle::of(id))
-    }
-}
 
 impl Question for Constructed {
     type Answer = ();
     type Owner = Properties;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
 }
 
 /// What the block asks at its end of a member that stood, where it is a
@@ -142,7 +130,7 @@ impl Question for Constructed {
 /// the block is whole, a definition through its body, so it is asked once
 /// every definition of the block is told: in a constructor's declaration
 /// it would read a body of its own cycle before the body is written.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Positive(Member);
 
 impl Positive {
@@ -154,21 +142,9 @@ impl Positive {
 
 impl crate::features::block::AtTheEnd for Positive {}
 
-impl luminus_rules::Value for Positive {
-    fn id(self) -> ValueId {
-        (self.0.index() as u32).id()
-    }
-    fn of(id: ValueId) -> Positive {
-        Positive(Member::of_index(u32::of(id) as usize))
-    }
-}
-
 impl Question for Positive {
     type Answer = ();
     type Owner = Properties;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
 }
 
 /// A field of a constructor: the term of its type, its value read in
@@ -250,7 +226,7 @@ fn constructor_read<'w, 'b>(
             source: crate::values::Source::Work,
             member: former,
         },
-        crate::member_facts::MemberFact::Signature,
+        crate::member_facts::DeclarationPart::Signature,
         world,
     )
     .await?
@@ -380,7 +356,7 @@ pub(crate) fn positive<'w, 'b>(question: Positive, world: &'w World<'b>) -> Resu
     let Some((declaration, source)) = crate::member_facts::whole_declaration_of(
         clock,
         global,
-        crate::member_facts::MemberFact::Body,
+        crate::member_facts::DeclarationPart::Body,
         world,
     )
     .await?

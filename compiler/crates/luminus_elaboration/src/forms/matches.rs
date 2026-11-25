@@ -69,7 +69,7 @@ use luminus_checker::{
     Branching, EntriesWrong, Former, Scope, Wrong, branching, taken_former, value_at,
 };
 use luminus_elaborator::Role;
-use luminus_rules::{Acting, Array, Cell, Feature, Refusal, Rules, Within, ask, indices, waits};
+use luminus_rules::{Acting, Array, Feature, Hole, Refusal, Rules, Within, ask, indices, waits};
 use luminus_syntax::{Expression, Node, Pattern, StatementForm, Token};
 use luminus_terms::{Branch, Default, Name, Term};
 
@@ -227,7 +227,7 @@ struct Pending {
 #[waits]
 fn tree<'w, 'b>(
     (at, acting): (At<'b>, Acting),
-    ((subject, scrutinee), motive): ((Term, Node), Cell),
+    ((subject, scrutinee), motive): ((Term, Node), Hole),
     rows: Array<(Node, Node)>,
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
@@ -551,7 +551,7 @@ fn walk<'w, 'b>(
 #[waits]
 fn written_tree<'w, 'b>(
     (at, acting): (At<'b>, Acting),
-    (subject, motive, motive_depth, walked): (Term, Cell, u32, Walked),
+    (subject, motive, motive_depth, walked): (Term, Hole, u32, Walked),
     rows: Array<(Node, Node)>,
     joins: Array<joins::RowJoin>,
     world: &'w Elaborating<'b>,
@@ -644,7 +644,7 @@ fn written_tree<'w, 'b>(
 #[waits]
 fn tree_from<'w, 'b>(
     (at, acting): (At<'b>, Acting),
-    ((subject, scrutinee), motive): ((Term, Node), Cell),
+    ((subject, scrutinee), motive): ((Term, Node), Hole),
     rows: Array<(Node, Node)>,
     root: Pending,
     world: &'w Elaborating<'b>,
@@ -752,7 +752,7 @@ fn arguments_fit<'w, 'b>(
             binder,
             luminus_checker::Comparison::Fits,
         );
-        luminus_rules::require(checker.converts(asked, fits), &[], ()).await;
+        luminus_rules::require(checker.converts(asked, fits), ()).await;
     }
     Ok(())
 }
@@ -771,7 +771,7 @@ fn named_at(row: Row, place: Place, world: &Elaborating<'_>) -> Option<Token> {
 /// leaf's body in `terms`: a step's branches come after it.
 fn written_up(
     at: At<'_>,
-    (subject, motive, outer): (Term, Cell, u32),
+    (subject, motive, outer): (Term, Hole, u32),
     (steps, mut terms): (Array<Step>, Vec<Option<Term>>),
     world: &Elaborating<'_>,
 ) -> Result<Term, Refusal> {
@@ -1347,7 +1347,7 @@ pub(crate) fn by_pattern(statement: luminus_syntax::Statement<'_>, item: Node) -
 pub(crate) fn parameter_taken<'w, 'b>(
     (at, acting): (At<'b>, Acting),
     (level, pattern): (u32, Node),
-    (scope, rest): (Scope, Cell),
+    (scope, rest): (Scope, Hole),
     world: &'w Elaborating<'b>,
 ) -> Result<TakenApart, Refusal> {
     let rows = Array::of([(pattern, at.node)], world);
@@ -1381,7 +1381,7 @@ pub(crate) fn parameter_taken<'w, 'b>(
 #[waits]
 fn along<'w, 'b>(
     (at, acting): (At<'b>, Acting),
-    ((subject, value), rest): ((Term, Node), Cell),
+    ((subject, value), rest): ((Term, Node), Hole),
     (rows, walked): (Array<(Node, Node)>, Array<Row>),
     scope: Scope,
     world: &'w Elaborating<'b>,

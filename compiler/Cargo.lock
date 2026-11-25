@@ -122,6 +122,7 @@ name = "luminus_syntax"
 version = "0.0.0"
 dependencies = [
  "luminus_diagnostics",
+ "luminus_rules",
  "luminus_structures",
 ]
 
@@ -129,6 +130,7 @@ dependencies = [
 name = "luminus_terms"
 version = "0.0.0"
 dependencies = [
+ "luminus_rules",
  "luminus_structures",
 ]
 

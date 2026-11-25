@@ -37,8 +37,8 @@
 use luminus_checker::{NumberType, Played, Scope, Wrong, fits_word, played_at, value_at};
 use luminus_elaborator::Role;
 use luminus_rules::{
-    Acting, Action, Array, Feature, Refusal, Rules, Value, ValueId, Within, attempt, indices, post,
-    require, waits,
+    Acting, Action, Array, Datum, Feature, Refusal, Rules, Within, attempt, indices, post, require,
+    waits,
 };
 use luminus_structures::Handle;
 use luminus_syntax::Expression;
@@ -548,17 +548,8 @@ pub(crate) fn constructor_written(
 /// That `term`, at a scope, is `default` where nothing else decides it: an
 /// action of the last stage, which requires it in a trial. Interned in the
 /// world.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct DefaultTerm(pub(crate) Handle<(Scope, Term, Term)>);
-
-impl Value for DefaultTerm {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> DefaultTerm {
-        DefaultTerm(Handle::of(id))
-    }
-}
 
 impl Action for DefaultTerm {
     type Owner = Roles;
@@ -601,6 +592,6 @@ fn term_required<'w, 'b>(action: DefaultTerm, world: &'w Elaborating<'b>) -> Res
         default,
         luminus_checker::Comparison::Same,
     );
-    require(checker.converts(asked, same), &[], ()).await;
+    require(checker.converts(asked, same), ()).await;
     Ok(())
 }

@@ -63,7 +63,7 @@ pub(crate) fn infer_tuple_type<'w, 'b>(
         levels = levels.with(level, world);
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
-            require(world.fits(at, type_, context, Fit::Mark(mark)), &[], ()).await;
+            require(world.fits(at, type_, context, Fit::Mark(mark)), ()).await;
         }
         // A default is checked once, here, against its field's type
         // (`language/syntax.md`, Defaults).

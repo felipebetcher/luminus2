@@ -52,8 +52,8 @@ use luminus_checker::{
 };
 use luminus_elaborator::Role;
 use luminus_rules::{
-    Acting, Action, Array, Cell, Feature, Refusal, Rules, Stage, Value, ValueId, Within, ask,
-    attempt, indices, post, require, waits,
+    Acting, Action, Array, Datum, Feature, Hole, Refusal, Rules, Stage, Within, ask, attempt,
+    indices, post, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_syntax::{Expression, Node, Statement, Token};
@@ -389,7 +389,7 @@ pub(crate) fn applied_to<'w, 'b>(
 }
 
 /// The hole of an entry's value, and its mention where the node stands.
-pub(crate) type EntryHole = (Cell, Term);
+pub(crate) type EntryHole = (Hole, Term);
 
 /// A hole for the value of each of `entries`, of the node of `at`, where
 /// it stands, of a type hole of the sort written at the entry, where a
@@ -707,17 +707,8 @@ fn bare<'s>(statement: Statement<'s>, value: Node) -> Option<&'s str> {
 /// it in a trial. It carries the scope of the call, the callee's binders,
 /// and the arguments of the call up to the hole of the binder, its last,
 /// interned in the world.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Defaulted(pub(crate) Handle<(Scope, CalleeBinders, Box<[Term]>)>);
-
-impl Value for Defaulted {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Defaulted {
-        Defaulted(Handle::of(id))
-    }
-}
 
 impl Action for Defaulted {
     type Owner = crate::forms::Forms;
@@ -767,6 +758,6 @@ fn default_required<'w, 'b>(action: Defaulted, world: &'w Elaborating<'b>) -> Re
     };
     let value = value_at(asked, hole, checker).await?;
     let same = (asked.context(), value, default, Comparison::Same);
-    require(checker.converts(asked, same), &[], ()).await;
+    require(checker.converts(asked, same), ()).await;
     Ok(())
 }

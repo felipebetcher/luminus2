@@ -27,9 +27,7 @@
 //! Time: one comparison, then one tell of what it needs and one post for
 //! each pair it met at a hole.
 
-use luminus_rules::{
-    Array, Feature, Question, Refusal, Value as RuleValue, ValueId, indices, post, region, waits,
-};
+use luminus_rules::{Array, Datum, Feature, Question, Refusal, indices, post, region, waits};
 use luminus_structures::Handle;
 use luminus_terms::Member;
 
@@ -63,26 +61,17 @@ impl Feature for Conversion {}
 /// left fits where the right is asked. Its performer reads the holes of
 /// the pair as they are (`luminus_rules::as_it_is`), so it declares that
 /// it reads an absence (`luminus_elaboration`, `unify.rs`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Unify(Handle<Unifying>);
 
 /// What a `Unify` asks: the pair with all it was read under, the member
 /// whose question compared it, the mode and what it does with levels.
 #[derive(Clone, Debug, luminus_rules::Identity)]
-pub(crate) struct Unifying {
+pub struct Unifying {
     pair: ReadUnder<Sides>,
     member: Member,
     comparison: Comparison,
     levels: Levels,
-}
-
-impl RuleValue for Unify {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Unify {
-        Unify(Handle::of(id))
-    }
 }
 
 impl luminus_rules::Action for Unify {
@@ -180,13 +169,13 @@ pub fn unify_rigid<'w, 'b>(
 /// says (`found` fits where `expected` is asked, or is `expected`): a
 /// question every caller requires, whose faults are placed at the
 /// question that asked it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Converts(Handle<Compared>);
 
 /// What a `Converts` compares, how, and the question whose faults it
 /// places.
 #[derive(Clone, Copy, Debug, luminus_rules::Identity)]
-pub(crate) struct Compared {
+pub struct Compared {
     asked: Handle<Asked>,
     context: Context,
     found: Valued,
@@ -195,22 +184,10 @@ pub(crate) struct Compared {
     levels: Levels,
 }
 
-impl RuleValue for Converts {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Converts {
-        Converts(Handle::of(id))
-    }
-}
-
 impl Question for Converts {
     type Answer = ();
     type Owner = Conversion;
     const REQUIRED: bool = true;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
 }
 
 impl World<'_> {

@@ -7,7 +7,7 @@
 //! have one type; then, in this order:
 //!
 //! - **Deletion.** The two sides convert: the equation is dropped (K).
-//! - **Solution.** One side is a variable the other does not mention,
+//! - **SolutionNode.** One side is a variable the other does not mention,
 //!   nor the type of a variable of it bound after: the variable is solved
 //!   as the other side. Of two variables the one bound later is solved.
 //! - **Cycle.** The other side holds the variable under constructors

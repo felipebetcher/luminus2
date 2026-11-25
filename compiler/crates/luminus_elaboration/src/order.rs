@@ -12,7 +12,7 @@
 //!   mention names and, of two blocks, the blocks by their content
 //!   (`Block::content_order`), a sort's class, a number, a field, a kind,
 //!   an unknown's renaming, and the site of a sort or of a mention.
-//! - **A hole** is read by what its maker said it is (`Hole`): the place
+//! - **A hole** is read by what its maker said it is (`HoleDescription`): the place
 //!   in the source it stands at or was made at, then what it stands for
 //!   there, through each hole it was pruned from or is the type of; then
 //!   where it is read, by how many variables its scope binds and the
@@ -33,35 +33,39 @@
 //! Time: O(the nodes the two terms share above their first difference),
 //! each hole and site met O(how many holes it was made through).
 
-use luminus_checker::{Solution, Solved};
-use luminus_rules::{Cell, Value as RuleValue, ValueId};
+use luminus_checker::{SolutionNode, Solved};
+use luminus_rules::Hole;
 use luminus_structures::Handle;
 use luminus_terms::{Form, Import, Kind, Kinded, Site, SiteMade, Tag, Target, Term};
 use std::cmp::Ordering;
 
 use crate::Elaborating;
-use crate::holes::{Hole, KindOf, Left, Reading, Stands};
+use crate::holes::{HoleDescription, KindOf, Left, Reading, Stands};
 
 /// What the order reads: the world, and what the maker of each hole said
 /// it is, where the space sees it made.
 #[derive(Clone, Copy)]
 pub(crate) struct Ordered<'a, 'b> {
     pub(crate) world: &'a Elaborating<'b>,
-    pub(crate) described: &'a dyn Fn(Cell) -> ValueId,
+    pub(crate) described: &'a dyn Fn(Hole) -> ValueId,
 }
 
 /// The order of two solutions by what they hold.
 pub(crate) fn solutions(first: Solved, second: Solved, ordered: Ordered<'_, '_>) -> Ordering {
     let checker = &ordered.world.world;
-    let rank = |solution: &Solution| match solution {
-        Solution::Kind(_) => 0,
-        Solution::Scoped(..) => 1,
-        Solution::Hole(_) => 2,
+    let rank = |solution: &SolutionNode| match solution {
+        SolutionNode::Kind(_) => 0,
+        SolutionNode::Scoped(..) => 1,
+        SolutionNode::Hole(_) => 2,
     };
     match (checker.solution(first), checker.solution(second)) {
-        (Solution::Kind(one), Solution::Kind(other)) => kind_rank(one).cmp(&kind_rank(other)),
-        (Solution::Scoped(one, _), Solution::Scoped(other, _)) => terms(one, other, ordered),
-        (Solution::Hole(one), Solution::Hole(other)) => holes(one, other, ordered),
+        (SolutionNode::Kind(one), SolutionNode::Kind(other)) => {
+            kind_rank(one).cmp(&kind_rank(other))
+        }
+        (SolutionNode::Scoped(one, _), SolutionNode::Scoped(other, _)) => {
+            terms(one, other, ordered)
+        }
+        (SolutionNode::Hole(one), SolutionNode::Hole(other)) => holes(one, other, ordered),
         (one, other) => rank(&one).cmp(&rank(&other)),
     }
 }
@@ -139,7 +143,7 @@ pub(crate) fn terms(first: Term, second: Term, ordered: Ordered<'_, '_>) -> Orde
         if own != Ordering::Equal {
             return own;
         }
-        let parts = |form: Form<'_, Cell>| {
+        let parts = |form: Form<'_, Hole>| {
             let mut parts = Vec::new();
             form.parts(|branch| written.branch_form(branch), &mut |part, _| {
                 parts.push(part)
@@ -199,7 +203,7 @@ fn sites(first: Option<Site>, second: Option<Site>, ordered: Ordered<'_, '_>) ->
         (Some(_), None) => return Ordering::Greater,
         (Some(a), Some(b)) => (a, b),
     };
-    let rank = |made: &SiteMade<Cell>| match made {
+    let rank = |made: &SiteMade<Hole>| match made {
         SiteMade::Written(..) => 0,
         SiteMade::Told(..) => 1,
         SiteMade::Path(..) => 2,
@@ -235,8 +239,8 @@ fn sites(first: Option<Site>, second: Option<Site>, ordered: Ordered<'_, '_>) ->
 
 /// Two kinds nobody wrote, each a site of the block (a name, not a hole),
 /// by the node each was written at.
-fn kind_sites(first: Cell, second: Cell, ordered: Ordered<'_, '_>) -> Ordering {
-    let place = |site: Cell| {
+fn kind_sites(first: Hole, second: Hole, ordered: Ordered<'_, '_>) -> Ordering {
+    let place = |site: Hole| {
         ordered
             .world
             .world
@@ -248,20 +252,20 @@ fn kind_sites(first: Cell, second: Cell, ordered: Ordered<'_, '_>) -> Ordering {
 }
 
 /// Two holes, by what their makers said they are.
-pub(crate) fn holes(first: Cell, second: Cell, ordered: Ordered<'_, '_>) -> Ordering {
+pub(crate) fn holes(first: Hole, second: Hole, ordered: Ordered<'_, '_>) -> Ordering {
     let checker = &ordered.world.world;
-    let entry = |hole: Cell| {
+    let entry = |hole: Hole| {
         *ordered
             .world
             .described
             .get(Handle::of((ordered.described)(hole)))
     };
-    let stands = |hole: Hole| {
+    let stands = |hole: HoleDescription| {
         let (mut key, mut cells) = (Vec::new(), Vec::new());
         stands_key(hole.stands, ordered.world, &mut key, &mut cells);
         (key, cells)
     };
-    let scope = |hole: Hole| {
+    let scope = |hole: HoleDescription| {
         (
             checker.scope_depth(hole.scope),
             checker.scope_member(hole.scope).index(),
@@ -269,7 +273,7 @@ pub(crate) fn holes(first: Cell, second: Cell, ordered: Ordered<'_, '_>) -> Orde
     };
     // Each pair of holes to read, the next last: a pair of two holes, or
     // the order of a hole against none.
-    let mut pending: Vec<Result<(Cell, Cell), Ordering>> = vec![Ok((first, second))];
+    let mut pending: Vec<Result<(Hole, Hole), Ordering>> = vec![Ok((first, second))];
     while let Some(next) = pending.pop() {
         let (one, other) = match next {
             Ok(pair) => pair,
@@ -304,7 +308,7 @@ pub(crate) fn holes(first: Cell, second: Cell, ordered: Ordered<'_, '_>) -> Orde
 /// it stands at or was made at, then each layer it was made through, out
 /// to the node, statement or call; and the holes it names on the way, in
 /// `cells`, which the order reads after the words.
-fn stands_key(stands: Stands, world: &Elaborating<'_>, key: &mut Vec<u32>, cells: &mut Vec<Cell>) {
+fn stands_key(stands: Stands, world: &Elaborating<'_>, key: &mut Vec<u32>, cells: &mut Vec<Hole>) {
     let place = world.made_at(stands).1;
     key.extend(place.map_or([u32::MAX, u32::MAX], |place| [place.statement, place.node]));
     let mut stands = stands;

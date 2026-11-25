@@ -122,7 +122,7 @@
 //! that uses something, one for each path.
 
 use crate::evaluate::Reader;
-use luminus_rules::{InRun, Refusal, Region, ask, indices, region, require, waits};
+use luminus_rules::{Datum, InRun, Refusal, Region, ask, indices, region, require, waits};
 use std::collections::BTreeMap;
 
 use luminus_structures::{Array, Dictionary, Handle};
@@ -316,17 +316,8 @@ enum Flowing {
 
 /// What a term used and what flows out of it: nothing, or a node. The
 /// answer of its count (`questions.rs`, `Count`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Datum)]
 pub struct Uses(Option<Handle<UsesNode>>);
-
-impl luminus_rules::Value for Uses {
-    fn id(self) -> luminus_rules::ValueId {
-        self.0.id()
-    }
-    fn of(id: luminus_rules::ValueId) -> Uses {
-        Uses(luminus_rules::Value::of(id))
-    }
-}
 
 /// The variables a term mentions outside a type, erased or not, each by
 /// its level with where it is first mentioned, sorted: what a function
@@ -1128,7 +1119,7 @@ fn closing<'w, 'b>(
                 expected: None,
                 ..asked
             };
-            require(world.fits(at, type_, context, Fit::InProgram), &[], ()).await;
+            require(world.fits(at, type_, context, Fit::InProgram), ()).await;
         }
         let ends = binder.may_end
             && !ended
@@ -1350,7 +1341,7 @@ pub(crate) fn place<'w, 'b>(
             let standing = body.body_standing(using.standing);
             if standing == Standing::Runs && body.kind == Kind::Runs {
                 let in_program = world.fits(asked, body.result, body.context, Fit::InProgram);
-                require(in_program, &[], ()).await;
+                require(in_program, ()).await;
             }
             let flows = using.counting.add_uses(world, uses);
             if standing != Standing::Erased && !flows.is_empty() {
@@ -2269,7 +2260,7 @@ pub(crate) fn branch_binders<'w, 'b>(
         Some(constructor) => crate::member_facts::whole_declaration_of(
             asked.clock,
             constructor,
-            crate::member_facts::MemberFact::Signature,
+            crate::member_facts::DeclarationPart::Signature,
             world,
         )
         .await?

@@ -19,8 +19,7 @@
 //! parameter's; space: one variable for each binder.
 
 use luminus_rules::{
-    Array, Feature, InRun, Question, Refusal, Value as RuleValue, ValueId, indices, region,
-    require, waits,
+    Array, Datum, Feature, InRun, Question, Refusal, indices, region, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Declaration, Kind, Known, Polarities, Polarity, Term};
@@ -40,24 +39,12 @@ impl Feature for Declarations {}
 
 /// That a member's type has the shape its declaration asks: the
 /// declaration `Declare` checks.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct Shape(pub(crate) Handle<Declaring>);
-
-impl RuleValue for Shape {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Shape {
-        Shape(Handle::of(id))
-    }
-}
 
 impl Question for Shape {
     type Answer = ();
     type Owner = Declarations;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
 }
 
 /// A type read as its binders and its result: the closure of its
@@ -157,7 +144,7 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
                     source: crate::values::Source::Work,
                     member: former,
                 },
-                crate::member_facts::MemberFact::Signature,
+                crate::member_facts::DeclarationPart::Signature,
                 world,
             )
             .await?
@@ -187,7 +174,6 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
                     let (found, expected) = [(found, expected), (expected, found)][side];
                     require(
                         world.converts(at(context), (context, found, expected, Comparison::Fits)),
-                        &[],
                         (),
                     )
                     .await;
@@ -222,7 +208,7 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
                 let argument = arguments.read(world)[index];
                 let variable = variables.read(world)[index];
                 let same = (context, argument, variable, Comparison::Same);
-                require(world.converts(at(context), same), &[], ()).await;
+                require(world.converts(at(context), same), ()).await;
             }
             Ok(())
         }

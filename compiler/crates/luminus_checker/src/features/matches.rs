@@ -202,7 +202,7 @@ pub(crate) fn check_match<'w, 'b>(question: Check, world: &'w World<'b>) -> Resu
             .map_err(|wrong| here.refuse(wrong))?;
         let at = motive_at(here, Motive::Over(motive), scrutinee).await?;
         let fits = (asked.context, at, expected, Comparison::Fits);
-        require(world.converts(asked, fits), &[], ()).await;
+        require(world.converts(asked, fits), ()).await;
     }
     crate::features::typing::check_by_type(question, world).await
 }

@@ -63,11 +63,11 @@
 //! a body still to read.
 
 use crate::evaluate::Reader;
-use crate::member_facts::{MemberFact, whole_declaration_of};
+use crate::member_facts::{DeclarationPart, whole_declaration_of};
 use luminus_rules::{
-    Array, Feature, InRun, Question, Refusal, Region, ValueId, ask, indices, region, waits,
+    Array, Datum, Feature, InRun, Question, Refusal, Region, ask, indices, region, waits,
 };
-use luminus_structures::Handle;
+
 use luminus_terms::Terms;
 use luminus_terms::{
     BranchForm, Class, Declaration, Ends, Form, Kind, Kinded, Member, Role, SequenceStatement,
@@ -87,26 +87,14 @@ impl Feature for Copies {}
 
 /// Whether a copy stands: the value of a definition that runs at its
 /// instance arguments, each other binder the variable of its level.
-#[derive(Clone, Copy, Debug, luminus_rules::Identity)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity, Datum)]
 pub struct Copied(Value);
-
-impl luminus_rules::Value for Copied {
-    fn id(self) -> ValueId {
-        self.0.0.id()
-    }
-    fn of(id: ValueId) -> Copied {
-        Copied(Value(Handle::of(id)))
-    }
-}
 
 impl crate::features::block::AtTheEnd for Copied {}
 
 impl Question for Copied {
     type Answer = ();
     type Owner = Copies;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
     // A copy met inside its own reading stands where the rest of it does.
     fn assumption(self) -> Option<()> {
         Some(())
@@ -133,7 +121,7 @@ fn runs<'w, 'b>(
     (clock, global): (Clock, Global),
     world: &'w World<'b>,
 ) -> Result<Result<Option<(Term, Source)>, Wrong>, Refusal> {
-    let declared = whole_declaration_of(clock, global, MemberFact::Body, world).await?;
+    let declared = whole_declaration_of(clock, global, DeclarationPart::Body, world).await?;
     let Ok(Some((Declaration::Definition { body, .. }, source))) = declared else {
         return Ok(declared.map(|_| None));
     };
@@ -763,9 +751,10 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                 let Some(named) = named else {
                     continue;
                 };
-                let declaration = whole_declaration_of(clock, named.0, MemberFact::Body, world)
-                    .await?
-                    .map_err(|wrong| world.fault(here.asked, wrong))?;
+                let declaration =
+                    whole_declaration_of(clock, named.0, DeclarationPart::Body, world)
+                        .await?
+                        .map_err(|wrong| world.fault(here.asked, wrong))?;
                 let runs_named = match declaration {
                     Some((Declaration::Definition { .. }, _))
                         if instances.read(world).iter().any(Option::is_some) =>
@@ -874,7 +863,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                     .map(|(constructor, _, arguments)| (constructor, Array::of(arguments, world)));
                 let declared = match rigid {
                     Some((constructor, ..)) => {
-                        whole_declaration_of(clock, constructor, MemberFact::Signature, world)
+                        whole_declaration_of(clock, constructor, DeclarationPart::Signature, world)
                             .await?
                             .map_err(refuse)?
                     }
@@ -977,7 +966,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                                     match whole_declaration_of(
                                         clock,
                                         global,
-                                        MemberFact::Signature,
+                                        DeclarationPart::Signature,
                                         world,
                                     )
                                     .await?

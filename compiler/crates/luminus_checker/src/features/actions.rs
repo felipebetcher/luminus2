@@ -80,8 +80,8 @@
 //! type. Space: one value for each answer.
 
 use luminus_rules::{
-    Array, Chain, Fact, Join, Once, Refusal, Union, Value as RuleValue, ValueId, ask, indices,
-    owned, region, tells, waits, whole_value,
+    Array, Chain, Datum, Fact, Handed, Refusal, Single, Total, ask, indices, owned, region, tells,
+    waits, whole_value,
 };
 use luminus_structures::{Handle, InternedSet};
 use luminus_terms::{Class, Declaration, Form, Kind, Member, Term};
@@ -464,7 +464,7 @@ fn mentioned<'w, 'b>(
     let declared = crate::member_facts::whole_declaration_of(
         asked.clock,
         global,
-        crate::member_facts::MemberFact::Signature,
+        crate::member_facts::DeclarationPart::Signature,
         world,
     )
     .await?
@@ -945,7 +945,7 @@ impl Reader<'_, '_> {
             match self.statement_now(global) {
                 Ok(stated) => return Ok(stated),
                 Err(wanted) => {
-                    self.reply(wanted).await?;
+                    self.world.reply(self.region, wanted).await?;
                 }
             }
         }
@@ -964,7 +964,9 @@ impl Reader<'_, '_> {
         if !self.clock.sees_actions() {
             return Ok(Stated::Unseen);
         }
-        let stated = StatedActs::of(self.held(Wanted::Actions).ok_or(Wanted::Actions)?);
+        let stated = self
+            .held::<StatedActs>(Wanted::Actions)
+            .ok_or(Wanted::Actions)?;
         Ok(Stated::Acts(
             world
                 .statements
@@ -1031,34 +1033,16 @@ impl ActionTold {
 /// work, read whole by its try once every member's attempts have ended, a
 /// set whose join is the union, so what an attempt that failed told goes
 /// with it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Datum)]
 pub(crate) struct ActionsTold;
-
-impl RuleValue for ActionsTold {
-    fn id(self) -> ValueId {
-        ().id()
-    }
-    fn of(_: ValueId) -> ActionsTold {
-        ActionsTold
-    }
-}
 
 /// A set of what was told of actions, one handle for equal items
 /// (`World::action_sets`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct ActionsToldSet(InternedSet<ActionTold>);
 
 impl ActionsToldSet {
     const EMPTY: ActionsToldSet = ActionsToldSet(InternedSet::EMPTY);
-}
-
-impl RuleValue for ActionsToldSet {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> ActionsToldSet {
-        ActionsToldSet(InternedSet::of(id))
-    }
 }
 
 impl Fact for ActionsTold {
@@ -1066,62 +1050,28 @@ impl Fact for ActionsTold {
     type Read = luminus_rules::ReadWhole;
 }
 
-impl<'b> Union<World<'b>> for ActionsTold {
-    fn empty(self) -> ActionsToldSet {
+impl<'b> Total<World<'b>> for ActionsToldSet {
+    fn least() -> ActionsToldSet {
         ActionsToldSet::EMPTY
     }
-    fn union(self, old: ActionsToldSet, new: ActionsToldSet, world: &World<'b>) -> ActionsToldSet {
-        ActionsToldSet(world.action_sets.union(old.0, new.0))
-    }
-    /// What is told names members, never a value.
-    fn holds_a_hole(self, _: ActionsToldSet, _: &World<'b>) -> bool {
-        false
+    fn union(self, other: ActionsToldSet, world: &World<'b>) -> ActionsToldSet {
+        ActionsToldSet(world.action_sets.union(self.0, other.0))
     }
 }
 
 /// Which members of the block in work are actions, and at what rank: one
 /// fact of the elaborator's block, told once by its try.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Datum)]
 pub(crate) struct ActionsStated;
-
-impl RuleValue for ActionsStated {
-    fn id(self) -> ValueId {
-        ().id()
-    }
-    fn of(_: ValueId) -> ActionsStated {
-        ActionsStated
-    }
-}
 
 /// What `ActionsStated` holds: each member's statement, in the order of
 /// the block (`World::statements`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct StatedActs(Handle<Box<[luminus_terms::Acts]>>);
 
-impl RuleValue for StatedActs {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> StatedActs {
-        StatedActs(Handle::of(id))
-    }
-}
-
+/// Told once.
 impl Fact for ActionsStated {
-    type Holds = StatedActs;
-}
-
-impl<'b> Join<World<'b>> for ActionsStated {
-    /// Told once.
-    fn join(self, old: StatedActs, new: StatedActs, _: &World<'b>) -> Option<StatedActs> {
-        (old == new).then_some(old)
-    }
-    fn is_final(self, _: StatedActs, _: &World<'b>) -> bool {
-        true
-    }
-    fn holds_a_hole(self, _: StatedActs, _: &World<'b>) -> bool {
-        false
-    }
+    type Holds = Single<StatedActs>;
 }
 
 impl World<'_> {
@@ -1132,7 +1082,7 @@ impl World<'_> {
 
     /// Tells the elaborator's block what a member's attempt found of
     /// actions where it did not see their statement.
-    fn tell_actions(&self, told: ActionsToldSet) -> Once<()> {
+    fn tell_actions(&self, told: ActionsToldSet) -> Handed<()> {
         tells::<ActionsTold>().tell(ElaborateBlock(self.order), ActionsTold, told)
     }
 
@@ -1153,9 +1103,9 @@ impl World<'_> {
 
     /// States which members of the elaborator's block are actions, each
     /// member's in the order of the block: its try, once.
-    pub fn state_actions(&self, stated: &[luminus_terms::Acts]) -> Once<()> {
+    pub fn state_actions(&self, stated: &[luminus_terms::Acts]) -> Handed<()> {
         let stated = StatedActs(self.statements.intern(stated.into()));
-        tells::<ActionsStated>().tell(ElaborateBlock(self.order), ActionsStated, stated)
+        tells::<ActionsStated>().tell(ElaborateBlock(self.order), ActionsStated, Single(stated))
     }
 }
 

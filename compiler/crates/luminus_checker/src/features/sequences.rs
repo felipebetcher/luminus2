@@ -174,7 +174,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                 parts = placed;
                 if let Some(mark) = mark {
                     let at = inside.part(type_, context, None);
-                    require(world.fits(at, declared, context, Fit::Mark(mark)), &[], ()).await;
+                    require(world.fits(at, declared, context, Fit::Mark(mark)), ()).await;
                 }
                 // A `ghost` binding is erased, and the checker computes a
                 // constant where code runs: nothing is counted in either
@@ -421,7 +421,6 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                     Ending::Checked { sequence, rest } => {
                         require(
                             world.converts(inside.asked, (context, motive, rest, Comparison::Fits)),
-                            &[],
                             (),
                         )
                         .await;

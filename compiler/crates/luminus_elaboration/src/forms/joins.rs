@@ -30,7 +30,7 @@
 //! its body's nodes to find whether it calls itself.
 
 use luminus_checker::{Comparison, Scope, Wrong, value_at};
-use luminus_rules::{Acting, Array, Cell, Refusal, indices, require, waits};
+use luminus_rules::{Acting, Array, Hole, Refusal, indices, require, waits};
 use luminus_syntax::{Node, NodeKind, Statement, Token};
 use luminus_terms::{Binder, Bound, Default, JoinEnds, Kind, Kinded, Term};
 
@@ -118,7 +118,7 @@ pub(crate) fn inner<'w, 'b>(
     let hole_type = value_at(asked, type_, checker).await?;
     let declared = value_at(checker.asked_at(at.scope, signature), signature, checker).await?;
     let same = (asked.context(), hole_type, declared, Comparison::Same);
-    require(checker.converts(asked, same), &[], ()).await;
+    require(checker.converts(asked, same), ()).await;
     let body = match calls_itself(at.statement, inner) {
         false => {
             let (_, body) = part(
@@ -162,8 +162,8 @@ pub(crate) fn inner<'w, 'b>(
 struct Written {
     holes: Array<BinderHoles>,
     binders: Array<Binder>,
-    result: Cell,
-    kind: Kinded<Cell>,
+    result: Hole,
+    kind: Kinded<Hole>,
 }
 
 /// The body of a function inside a body that calls itself, at `scope` with
@@ -304,7 +304,7 @@ fn rebound_binder(
 /// `standing` to its level there.
 pub(crate) fn rebound(
     at: At<'_>,
-    hole: Cell,
+    hole: Hole,
     (depth, written_at, standing): (u32, u32, impl Fn(u32) -> u32),
     world: &Elaborating<'_>,
 ) -> Result<Term, Refusal> {
@@ -492,7 +492,7 @@ pub(crate) struct RowJoin {
     pub level: u32,
     pub names: Array<Token>,
     pub carried: Array<u32>,
-    pub holes: Array<Cell>,
+    pub holes: Array<Hole>,
 }
 
 /// The join points of the bodies `shared`, bound in that order where `at`
@@ -506,7 +506,7 @@ pub(crate) struct RowJoin {
 #[waits]
 pub(crate) fn rows_joined<'w, 'b>(
     (at, acting): (At<'b>, Acting),
-    (shared, motive): (Array<Shared>, Cell),
+    (shared, motive): (Array<Shared>, Hole),
     world: &'w Elaborating<'b>,
 ) -> Result<(Array<(Term, Term)>, Array<RowJoin>, Scope, Locals), Refusal> {
     let checker = &world.world;
@@ -794,7 +794,7 @@ pub(crate) fn loop_form<'w, 'b>(
     let count = written.len() as u32;
     // A written variable stands, in a telescope of `first`, at its place.
     let over = move |first: u32| {
-        move |level: u32, written: Array<(Token, u32, Cell)>, world: &Elaborating<'_>| {
+        move |level: u32, written: Array<(Token, u32, Hole)>, world: &Elaborating<'_>| {
             written
                 .read(world)
                 .iter()
@@ -923,7 +923,7 @@ fn written_variables(
     at: At<'_>,
     body: Node,
     world: &Elaborating<'_>,
-) -> Result<Array<(Token, u32, Cell)>, Refusal> {
+) -> Result<Array<(Token, u32, Hole)>, Refusal> {
     let statement = at.statement;
     let mut texts: Vec<&str> = Vec::new();
     let mut work = vec![body];
@@ -934,7 +934,7 @@ fn written_variables(
         work.extend(statement.children(node));
     }
     let locals = world.locals(at.locals);
-    let mut found: Vec<(Token, u32, Cell)> = Vec::new();
+    let mut found: Vec<(Token, u32, Hole)> = Vec::new();
     let mut seen: Vec<&str> = Vec::new();
     for level in (0..locals.len()).rev() {
         let Some(name) = locals[level].name() else {
@@ -984,7 +984,7 @@ fn is_statement(statement: Statement<'_>, node: Node) -> bool {
 fn read_after(
     statement: Statement<'_>,
     node: Node,
-    written: Array<(Token, u32, Cell)>,
+    written: Array<(Token, u32, Hole)>,
     world: &Elaborating<'_>,
 ) -> bool {
     let end = statement.first_token(node).index() + statement.token_count(node);

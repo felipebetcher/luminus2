@@ -30,7 +30,7 @@
 use std::cmp::Ordering;
 
 use luminus_checker::Unify;
-use luminus_rules::{Cell, OrderOfRuns, Value as _, ValueId, ViewBinding};
+use luminus_rules::{Hole, OrderOfRuns, ViewBinding};
 use luminus_structures::Handle;
 use luminus_terms::{Form, SourcePlace, Term};
 
@@ -40,7 +40,7 @@ use crate::decided::Decide;
 use crate::forms::entries::Defaulted;
 use crate::forms::functions::FindKind;
 use crate::forms::roles::DefaultTerm;
-use crate::holes::{Elaborate, Give, Hole};
+use crate::holes::{Elaborate, Give, HoleDescription};
 use crate::hypothesis::FromHypothesis;
 use crate::order::{Ordered, holes, solutions, terms};
 use crate::table::FromTable;
@@ -57,7 +57,7 @@ macro_rules! runs_of {
                 self,
                 _: &[ViewBinding],
                 world: &Elaborating<'b>,
-                described: &dyn Fn(Cell) -> ValueId,
+                described: &dyn Fn(Hole) -> ValueId,
             ) -> Option<u64> {
                 let ($run, $at) = (self, Ordered { world, described });
                 $place.map(number)
@@ -66,7 +66,7 @@ macro_rules! runs_of {
                 (first, _): (Self, &[ViewBinding]),
                 (second, _): (Self, &[ViewBinding]),
                 world: &Elaborating<'b>,
-                described: &dyn Fn(Cell) -> ValueId,
+                described: &dyn Fn(Hole) -> ValueId,
             ) -> Ordering {
                 let ($first, $second, $ordered) = (first, second, Ordered { world, described });
                 $order
@@ -183,14 +183,14 @@ runs_of!(
     |run, at| {
         let (first, second) = *at.world.equations.get(run.0);
         let hole = |side: luminus_checker::Solved| match at.world.world.solution(side) {
-            luminus_checker::Solution::Hole(hole) => Some(hole),
-            luminus_checker::Solution::Scoped(term, _) => {
+            luminus_checker::SolutionNode::Hole(hole) => Some(hole),
+            luminus_checker::SolutionNode::Scoped(term, _) => {
                 match at.world.world.growing().form(term) {
                     Form::Unknown { unknown, .. } => Some(unknown),
                     _ => None,
                 }
             }
-            luminus_checker::Solution::Kind(_) => None,
+            luminus_checker::SolutionNode::Kind(_) => None,
         };
         first_place([hole(first), hole(second)], at)
     },
@@ -221,7 +221,7 @@ runs_of!(EndBlock, |_run, _at| None::<SourcePlace>, |a, b, o| o
     .cmp(&o.world.ends.get(b.0).2));
 
 /// Of the nodes `holes` stand for or were made at, the first in the source.
-fn first_place(holes: [Option<Cell>; 2], ordered: Ordered<'_, '_>) -> Option<SourcePlace> {
+fn first_place(holes: [Option<Hole>; 2], ordered: Ordered<'_, '_>) -> Option<SourcePlace> {
     holes
         .into_iter()
         .flatten()
@@ -230,9 +230,9 @@ fn first_place(holes: [Option<Cell>; 2], ordered: Ordered<'_, '_>) -> Option<Sou
 }
 
 /// The node a hole stands for or was made at, by what its maker said it is.
-fn hole_place(hole: Cell, ordered: Ordered<'_, '_>) -> Option<SourcePlace> {
+fn hole_place(hole: Hole, ordered: Ordered<'_, '_>) -> Option<SourcePlace> {
     let described = (ordered.described)(hole);
-    let entry: Hole = *ordered.world.described.get(Handle::of(described));
+    let entry: HoleDescription = *ordered.world.described.get(Handle::of(described));
     ordered.world.made_at(entry.stands).1
 }
 
@@ -249,7 +249,7 @@ fn term_place(term: Term, ordered: Ordered<'_, '_>) -> Option<SourcePlace> {
 fn pairs(one: Unify, other: Unify, ordered: Ordered<'_, '_>) -> Ordering {
     let checker = &ordered.world.world;
     let heads = |pair| crate::rename::heads_as_met(pair, ordered.world);
-    let hole = |a: Option<Cell>, b: Option<Cell>| match (a, b) {
+    let hole = |a: Option<Hole>, b: Option<Hole>| match (a, b) {
         (Some(a), Some(b)) => holes(a, b, ordered),
         (Some(_), None) => Ordering::Less,
         (None, Some(_)) => Ordering::Greater,

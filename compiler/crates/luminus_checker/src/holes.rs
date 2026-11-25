@@ -2,7 +2,7 @@
 //! Holes): a term of the store that grows mentions a hole, a cell of the
 //! engine, and the checker holds it only as a value that waits on it.
 //!
-//! - **What a hole is told** is a `Solution`: another hole of its scope,
+//! - **What a hole is told** is a `SolutionNode`: another hole of its scope,
 //!   a term of the store that grows under its scope, or a kind. Its value
 //!   where it is mentioned is that term read under the values of its
 //!   scope there; a final read follows a hole told a hole to the term at
@@ -14,7 +14,7 @@
 //! - **A kind may wait on a hole**: a function type or a function whose
 //!   term holds a hole for its kind evaluates to a value that waits on it
 //!   (`Head::KindHole`), and opens to the function type or the function
-//!   of the kind the hole is told (`Solution::Kind`), read as a hole's head is.
+//!   of the kind the hole is told (`SolutionNode::Kind`), read as a hole's head is.
 //!   The rule of a function takes the kind of the type expected, and
 //!   requires the hole to be that kind by requiring the value with the
 //!   hole to be the value with the kind (`features/functions.rs`). The
@@ -53,7 +53,7 @@
 //! outermost one its mention names and the mention) to read one where it
 //! is mentioned; `mentions_hole` O(1).
 
-use luminus_rules::{Cell, Shape, Value as RuleValue, ValueId, waits};
+use luminus_rules::{Datum, Hole, Shape, waits};
 use luminus_structures::Handle;
 use luminus_terms::{Form, Kind, Renaming, Term};
 
@@ -70,10 +70,10 @@ use crate::world::{Asked, Wrong};
 /// crosses to the engine as the word of its handle and equal solutions are
 /// one word.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Solution {
+pub enum SolutionNode {
     /// Another hole, told only where its scope is the solved hole's: the
     /// engine binds the two as one (`Shape::Refers`).
-    Hole(Cell),
+    Hole(Hole),
     /// A term of the store that grows, written under the scope.
     Scoped(Term, Scope),
     /// A kind, told to a hole a function type's kind waits on.
@@ -88,17 +88,8 @@ pub enum Solution {
 pub struct Scope(Handle<(ReadUnder<()>, luminus_terms::Member)>);
 
 /// A solution, as the engine holds it: the handle of its interned case.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Solved(Handle<Solution>);
-
-impl RuleValue for Solved {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Solved {
-        Solved(Handle::of(id))
-    }
-}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct Solved(Handle<SolutionNode>);
 
 /// What a hole's class leads with (`luminus_rules::lead`): the solution
 /// told first, which follows the order of the steps. Two solutions of one
@@ -110,7 +101,7 @@ impl RuleValue for Solved {
 /// its rule decides (`luminus_rules::bound`), or from what a rule fills
 /// itself. One reader outside takes its form, by its name:
 /// `told_first`, the unifier's copy.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Datum)]
 pub struct Lead(Solved);
 
 impl luminus_structures::Identity for Lead {
@@ -122,20 +113,11 @@ impl luminus_structures::Identity for Lead {
     }
 }
 
-impl RuleValue for Lead {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Lead {
-        Lead(Solved::of(id))
-    }
-}
-
 impl luminus_rules::Leads for Lead {}
 
 impl Lead {
     /// The solution, as the checker's own readers of a lead read it.
-    pub(crate) fn solution(self, world: &World<'_>) -> Solution {
+    pub(crate) fn solution(self, world: &World<'_>) -> SolutionNode {
         world.solution(self.0)
     }
 
@@ -143,19 +125,19 @@ impl Lead {
     /// what the unifier copies where it goes on through a told hole
     /// (`scratchpad/kernel-on-machine/design.md`, Open: the copy), and what
     /// a test that runs in one order reads.
-    pub fn told_first(self, world: &World<'_>) -> Solution {
+    pub fn told_first(self, world: &World<'_>) -> SolutionNode {
         world.solution(self.0)
     }
 }
 
 impl World<'_> {
     /// The handle of `solution`.
-    pub fn solved(&self, solution: Solution) -> Solved {
+    pub fn solved(&self, solution: SolutionNode) -> Solved {
         Solved(self.solutions.intern(solution))
     }
 
     /// The case a handle holds.
-    pub fn solution(&self, solved: Solved) -> Solution {
+    pub fn solution(&self, solved: Solved) -> SolutionNode {
         *self.solutions.get(solved.0)
     }
 
@@ -221,7 +203,7 @@ impl World<'_> {
         &self,
         scope: Scope,
         (type_, mark): (crate::values::Value, Option<luminus_terms::Class>),
-        given: Cell,
+        given: Hole,
     ) -> Scope {
         let (under, member) = self.scope_parts(scope);
         let bound = self.bound(under.context, type_);
@@ -345,18 +327,19 @@ impl World<'_> {
     /// names; a kind is a head with no part. O(the parts of one node).
     pub fn solution_shape(&self, solved: Solved, parts: &mut Vec<ValueId>) -> Shape {
         match self.solution(solved) {
-            Solution::Hole(cell) => return Shape::Refers(cell),
-            Solution::Kind(_) => {}
-            Solution::Scoped(term, scope) => {
+            SolutionNode::Hole(cell) => return Shape::Refers(cell),
+            SolutionNode::Kind(_) => {}
+            SolutionNode::Scoped(term, scope) => {
                 let written = &self.store.written;
                 match written.form(term) {
                     Form::Unknown { unknown, .. } => {
-                        parts.push(self.solved(Solution::Hole(unknown)).id());
+                        parts.push(self.solved(SolutionNode::Hole(unknown)).id());
                     }
-                    form if written.mentions_unknown(term) => form
-                        .parts(|branch| written.branch_form(branch), &mut |part, _| {
-                            parts.push(self.solved(Solution::Scoped(part, scope)).id())
-                        }),
+                    form if written.mentions_unknown(term) => {
+                        form.parts(|branch| written.branch_form(branch), &mut |part, _| {
+                            parts.push(self.solved(SolutionNode::Scoped(part, scope)).id())
+                        })
+                    }
                     _ => {}
                 }
             }
@@ -382,7 +365,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// `environment`.
     pub(crate) fn hole(
         self,
-        cell: Cell,
+        cell: Hole,
         renaming: Renaming<'_>,
         environment: Environment,
     ) -> Result<Value, Wrong> {
@@ -413,12 +396,14 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// under the hole's scope, which is where the part stands only where
     /// the hole is mentioned in place.
     #[waits]
-    pub(crate) fn form_through(self, source: Source, term: Term) -> Result<Form<'w, Cell>, Wrong> {
+    pub(crate) fn form_through(self, source: Source, term: Term) -> Result<Form<'w, Hole>, Wrong> {
         let Form::Unknown { unknown, .. } = self.world.source(source).form(term) else {
             return Ok(self.world.source(source).form(term));
         };
-        let Solution::Scoped(told, _) =
-            Lead::of(self.reply(Wanted::Hole(unknown)).await?).solution(self.world)
+        let SolutionNode::Scoped(told, _) = self
+            .reply::<Lead>(Wanted::Hole(unknown))
+            .await?
+            .solution(self.world)
         else {
             return Err(Wrong::Malformed);
         };
@@ -429,9 +414,11 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// of its scope and the eliminations `spine`, opened: the term the
     /// hole stands for read under them, once the hole is told.
     #[waits]
-    pub fn hole_opened(self, cell: Cell, scope: Environment, spine: Spine) -> Result<Value, Wrong> {
-        let Solution::Scoped(term, _) =
-            Lead::of(self.reply(Wanted::Hole(cell)).await?).solution(self.world)
+    pub fn hole_opened(self, cell: Hole, scope: Environment, spine: Spine) -> Result<Value, Wrong> {
+        let SolutionNode::Scoped(term, _) = self
+            .reply::<Lead>(Wanted::Hole(cell))
+            .await?
+            .solution(self.world)
         else {
             return Err(Wrong::Malformed);
         };
@@ -456,8 +443,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         if let Some((_, term, _)) = self.world.kind_sites.get(&site) {
             self.holes_told(term).await?;
         }
-        let found = self.reply(Wanted::Kind(site)).await?;
-        Ok(<crate::FoundKind as luminus_rules::Value>::of(found).0)
+        let found: crate::FoundKind = self.reply(Wanted::Kind(site)).await?;
+        Ok(found.0)
     }
 
     /// Waits until each hole `term` reaches is told: its own, and those
@@ -467,7 +454,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let world = self.world;
         let written = world.growing();
         let mut pending = luminus_rules::Array::of(written.unknowns(term), world);
-        let mut seen: luminus_structures::Dictionary<Cell, ()> =
+        let mut seen: luminus_structures::Dictionary<Hole, ()> =
             luminus_structures::Dictionary::new();
         let mut next = 0;
         while next < pending.len() {
@@ -477,8 +464,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                 continue;
             }
             seen = seen.insert(cell, (), world);
-            let lead = Lead::of(self.reply(Wanted::Hole(cell)).await?);
-            if let Solution::Scoped(inner, _) = lead.solution(world) {
+            let lead = self.reply::<Lead>(Wanted::Hole(cell)).await?;
+            if let SolutionNode::Scoped(inner, _) = lead.solution(world) {
                 pending = pending.extended(written.unknowns(inner), world);
             }
         }
@@ -489,9 +476,11 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// on the hole `cell`, with the eliminations `spine`, opened: of the
     /// kind the hole stands for, once it is told.
     #[waits]
-    pub fn kind_opened(self, cell: Cell, closure: Closure, spine: Spine) -> Result<Value, Wrong> {
-        let Solution::Kind(kind) =
-            Lead::of(self.reply(Wanted::Hole(cell)).await?).solution(self.world)
+    pub fn kind_opened(self, cell: Hole, closure: Closure, spine: Spine) -> Result<Value, Wrong> {
+        let SolutionNode::Kind(kind) = self
+            .reply::<Lead>(Wanted::Hole(cell))
+            .await?
+            .solution(self.world)
         else {
             return Err(Wrong::Malformed);
         };
@@ -521,14 +510,13 @@ mod tests {
 
     use luminus_machine::{Ending, Machine};
     use luminus_rules::{
-        Acting, Action, Cell, Fact, Feature, Half, Join, Question, Refusal, Rules,
-        Value as RuleValue, ValueId, ask, asked, fill, final_value, hole, lead, owned, post,
-        region, require, tells, waits,
+        Acting, Action, Datum, Fact, Feature, Hole, Question, Refusal, Rules, Single, ask,
+        final_value, hole, lead, owned, posed, post, region, require, tell, tells, waits,
     };
-    use luminus_structures::{Handle, Identity as _};
+    use luminus_structures::Identity as _;
     use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Term, TermBuilder};
 
-    use super::{Lead, Solution, Solved};
+    use super::{Lead, SolutionNode, Solved};
     use crate::World;
     use crate::convert::Comparison;
     use crate::evaluate::Reader;
@@ -552,112 +540,71 @@ mod tests {
     impl Feature for Testing {}
 
     /// A value of the checker as a value of the engine.
-    #[derive(Clone, Copy, Debug, luminus_rules::Identity)]
+    #[derive(Clone, Copy, Debug, luminus_rules::Identity, Datum)]
     struct Valued(Value);
 
-    impl Half for Valued {
-        fn half(self) -> u32 {
-            self.0.0.half()
-        }
-        fn of_half(half: u32) -> Valued {
-            Valued(Value(Handle::of_half(half)))
-        }
-    }
-
     /// The weak head of a value.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
     struct HeadOf(Valued);
-
-    impl RuleValue for HeadOf {
-        fn id(self) -> ValueId {
-            self.0.id()
-        }
-        fn of(id: ValueId) -> HeadOf {
-            HeadOf(Valued::of(id))
-        }
-    }
 
     impl Question for HeadOf {
         type Answer = Valued;
         type Owner = Testing;
         const REQUIRED: bool = true;
-        fn join(self, first: Valued, second: Valued) -> Option<Valued> {
-            (first == second).then_some(first)
-        }
     }
 
     /// Whether two values convert, as a test that tells nothing.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
     struct Converts(Valued, Valued);
-
-    impl RuleValue for Converts {
-        fn id(self) -> ValueId {
-            (self.0, self.1).id()
-        }
-        fn of(id: ValueId) -> Converts {
-            let (left, right) = <(Valued, Valued)>::of(id);
-            Converts(left, right)
-        }
-    }
 
     impl Question for Converts {
         type Answer = bool;
         type Owner = Testing;
         const REQUIRED: bool = true;
-        fn join(self, first: bool, second: bool) -> Option<bool> {
-            (first == second).then_some(first)
-        }
     }
 
-    /// What each test does, as the try of a block.
-    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-    enum Scenario {
+    /// What each test does, as the try of a block: what it plays, and,
+    /// where the play says so, whether the hole is told.
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Datum)]
+    struct Scenario {
+        play: Play,
+        told: bool,
+    }
+
+    /// What a scenario plays.
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Datum)]
+    enum Play {
         /// A value read under a binder waits on a hole, and opens to its
         /// term read under the values of its scope once it is told; or
         /// waits for good where it is not.
-        Opens { told: bool },
+        Opens,
         /// A comparison required of a hole requires `Unify`, which tells
         /// it; a test after reads it told.
         Unifies,
         /// A test comparison of a hole waits until it is told; or for good
         /// where it is not.
-        Waits { told: bool },
+        Waits,
         /// A term with a hole told a term, given back so that it is
         /// frozen.
         Freezes,
         /// A function type whose kind waits on a hole: a test comparison
         /// with one of a kind waits until the hole is told; or for good
         /// where it is not.
-        KindWaits { told: bool },
+        KindWaits,
         /// The rule of a function type whose kind waits checks it and
         /// tells the hole nothing; `kind_read` says what its kind reads.
         KindRead,
     }
 
-    impl RuleValue for Scenario {
-        fn id(self) -> ValueId {
-            let word: u32 = match self {
-                Scenario::Opens { told } => u32::from(told),
-                Scenario::Unifies => 2,
-                Scenario::Waits { told } => 3 + u32::from(told),
-                Scenario::Freezes => 5,
-                Scenario::KindWaits { told } => 6 + u32::from(told),
-                Scenario::KindRead => 8,
-            };
-            word.id()
+    impl Scenario {
+        /// `play`, which reads no telling.
+        fn of(play: Play) -> Scenario {
+            Scenario { play, told: false }
         }
-        fn of(id: ValueId) -> Scenario {
-            match u32::of(id) {
-                0 => Scenario::Opens { told: false },
-                1 => Scenario::Opens { told: true },
-                2 => Scenario::Unifies,
-                3 => Scenario::Waits { told: false },
-                4 => Scenario::Waits { told: true },
-                5 => Scenario::Freezes,
-                6 => Scenario::KindWaits { told: false },
-                7 => Scenario::KindWaits { told: true },
-                _ => Scenario::KindRead,
-            }
+
+        /// `play`, the hole told or not.
+        fn telling(play: Play, told: bool) -> Scenario {
+            Scenario { play, told }
         }
     }
 
@@ -666,23 +613,11 @@ mod tests {
         type Answer = u32;
         type Owner = Testing;
         const BLOCK: bool = true;
-        fn join(self, first: u32, second: u32) -> Option<u32> {
-            (first == second).then_some(first)
-        }
     }
 
     /// A scenario played: it makes and fills holes, so it is an action.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
     struct Played(Scenario);
-
-    impl RuleValue for Played {
-        fn id(self) -> ValueId {
-            self.0.id()
-        }
-        fn of(id: ValueId) -> Played {
-            Played(Scenario::of(id))
-        }
-    }
 
     impl Action for Played {}
 
@@ -694,7 +629,7 @@ mod tests {
             self,
             _: &[luminus_rules::ViewBinding],
             _: &World<'_>,
-            _: &dyn Fn(luminus_rules::Cell) -> ValueId,
+            _: &dyn Fn(luminus_rules::Hole) -> ValueId,
         ) -> Option<u64> {
             None
         }
@@ -702,7 +637,7 @@ mod tests {
             (first, _): (Self, &[luminus_rules::ViewBinding]),
             (second, _): (Self, &[luminus_rules::ViewBinding]),
             _: &World<'_>,
-            _: &dyn Fn(luminus_rules::Cell) -> ValueId,
+            _: &dyn Fn(luminus_rules::Hole) -> ValueId,
         ) -> std::cmp::Ordering {
             first.0.cmp(&second.0)
         }
@@ -713,7 +648,7 @@ mod tests {
             self,
             _: &[luminus_rules::ViewBinding],
             _: &World<'_>,
-            _: &dyn Fn(luminus_rules::Cell) -> ValueId,
+            _: &dyn Fn(luminus_rules::Hole) -> ValueId,
         ) -> Option<u64> {
             None
         }
@@ -721,7 +656,7 @@ mod tests {
             (first, _): (Self, &[luminus_rules::ViewBinding]),
             (second, _): (Self, &[luminus_rules::ViewBinding]),
             world: &World<'_>,
-            _: &dyn Fn(luminus_rules::Cell) -> ValueId,
+            _: &dyn Fn(luminus_rules::Hole) -> ValueId,
         ) -> std::cmp::Ordering {
             let key = |pair| {
                 (
@@ -734,32 +669,12 @@ mod tests {
     }
 
     /// What the scenario played found: a block's fact, told once.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Datum)]
     struct Said;
 
-    impl RuleValue for Said {
-        fn id(self) -> ValueId {
-            ().id()
-        }
-        fn of(_: ValueId) -> Said {
-            Said
-        }
-    }
-
+    /// Told once.
     impl Fact for Said {
-        type Holds = u32;
-    }
-
-    impl<W> Join<W> for Said {
-        fn join(self, old: u32, new: u32, _: &W) -> Option<u32> {
-            (old == new).then_some(old)
-        }
-        fn is_final(self, _: u32, _: &W) -> bool {
-            true
-        }
-        fn holds_a_hole(self, _: u32, _: &W) -> bool {
-            false
-        }
+        type Holds = Single<u32>;
     }
 
     /// The try of a scenario: it posts the scenario played, and answers
@@ -771,13 +686,14 @@ mod tests {
         _: &'w World<'b>,
     ) -> Result<u32, Refusal> {
         post(Played(question)).await;
-        Ok(final_value(owned(question, Said)).await)
+        let Single(found) = final_value(owned(question, Said)).await;
+        Ok(found)
     }
 
     #[waits]
     fn played<'w, 'b>(action: Played, acting: Acting, world: &'w World<'b>) -> Result<(), Refusal> {
         let found = scenario_played(action.0, acting, world).await?;
-        tells::<Said>().tell(action.0, Said, found).await;
+        tells::<Said>().tell(action.0, Said, Single(found)).await;
         Ok(())
     }
 
@@ -835,7 +751,7 @@ mod tests {
                         ..
                     },
                     _,
-                ) => fill(acting, cell, told_term(world, sort)).await,
+                ) => tell(acting, cell, told_term(world, sort)).await,
                 (
                     Node::Waits {
                         head: Head::KindHole { cell, .. },
@@ -849,7 +765,7 @@ mod tests {
                         kind: FunctionKind::Is(kind),
                         ..
                     },
-                ) => fill(acting, cell, world.solved(Solution::Kind(kind))).await,
+                ) => tell(acting, cell, world.solved(SolutionNode::Kind(kind))).await,
                 _ => {}
             }
         }
@@ -886,7 +802,7 @@ mod tests {
 
     /// `term`, told at the closed scope.
     fn told_term(world: &World<'_>, term: Term) -> Solved {
-        world.solved(Solution::Scoped(term, closed_scope(world)))
+        world.solved(SolutionNode::Scoped(term, closed_scope(world)))
     }
 
     #[waits]
@@ -896,11 +812,12 @@ mod tests {
         world: &'w World<'b>,
     ) -> Result<u32, Refusal> {
         let written = &world.store.written;
-        let cell: Cell = hole(acting, ()).await;
+        let cell: Hole = hole(acting, ()).await;
         let sort = written.sort_at(None, None);
         let told_sort = told_term(world, sort);
-        match question {
-            Scenario::Opens { told: telling } => {
+        let telling = question.told;
+        match question.play {
+            Play::Opens => {
                 // `(function (x: Type) => ?h)(Type)`, `?h` of the scope of
                 // `x`, told `x`.
                 let mention = written.unknown(1, cell, &[0]).expect("under its binder");
@@ -919,9 +836,9 @@ mod tests {
                     &world.store.environment_values(scope)[..],
                     [value] if value.identical(&type_)
                 ));
-                require(HeadOf(Valued(value)), &[], Valued(type_)).await;
+                require(HeadOf(Valued(value)), Valued(type_)).await;
                 if telling {
-                    fill(
+                    tell(
                         acting,
                         cell,
                         told_term(world, written.variable(1, 0).expect("under its binder")),
@@ -930,31 +847,30 @@ mod tests {
                 }
                 Ok(0)
             }
-            Scenario::Unifies => {
+            Play::Unifies => {
                 let value =
                     evaluated(written.unknown(0, cell, &[]).expect("closed"), world).await?;
                 let type_ = evaluated(sort, world).await?;
                 let at = placed(world);
                 require(
                     world.converts(at, (Context::EMPTY, value, type_, Comparison::Same)),
-                    &[],
                     (),
                 )
                 .await;
-                require(Converts(Valued(value), Valued(type_)), &[], true).await;
+                require(Converts(Valued(value), Valued(type_)), true).await;
                 Ok(0)
             }
-            Scenario::Waits { told: telling } => {
+            Play::Waits => {
                 let value =
                     evaluated(written.unknown(0, cell, &[]).expect("closed"), world).await?;
                 let type_ = evaluated(sort, world).await?;
-                require(Converts(Valued(value), Valued(type_)), &[], true).await;
+                require(Converts(Valued(value), Valued(type_)), true).await;
                 if telling {
-                    fill(acting, cell, told_sort).await;
+                    tell(acting, cell, told_sort).await;
                 }
                 Ok(0)
             }
-            Scenario::KindWaits { told: telling } => {
+            Play::KindWaits => {
                 // `function (x: Type) -> Type`, its kind `?k`, against the
                 // one that runs.
                 let waits = written.function_type(Kinded::Waits(cell), &[binder(sort)], sort);
@@ -971,13 +887,13 @@ mod tests {
                     kind: FunctionKind::Is(Kind::Runs),
                     closure,
                 });
-                require(Converts(Valued(value), Valued(runs)), &[], true).await;
+                require(Converts(Valued(value), Valued(runs)), true).await;
                 if telling {
-                    fill(acting, cell, world.solved(Solution::Kind(Kind::Runs))).await;
+                    tell(acting, cell, world.solved(SolutionNode::Kind(Kind::Runs))).await;
                 }
                 Ok(0)
             }
-            Scenario::KindRead => {
+            Play::KindRead => {
                 // `function (x: Type) -> Type`, its kind `?k`, is a type
                 // whose result is a type; the checker tells `?k` nothing.
                 let waits = written.function_type(Kinded::Waits(cell), &[binder(sort)], sort);
@@ -993,17 +909,17 @@ mod tests {
                 );
                 Ok(0)
             }
-            Scenario::Freezes => {
+            Play::Freezes => {
                 // `function (A: Type, x: A) -> ?h`, `?h` of the scope of
                 // `A`, read under `x`, told `A`.
                 let a = written.variable(1, 0).expect("under its binder");
                 let mention = written.unknown(2, cell, &[1]).expect("under its binders");
                 let type_ = written.function_type(Kind::Runs, &[binder(sort), binder(a)], mention);
-                fill(acting, cell, told_term(world, a)).await;
+                tell(acting, cell, told_term(world, a)).await;
                 let lead: Lead = lead(cell.hole().expect("a hole")).await;
                 assert_eq!(
                     lead.told_first(world),
-                    Solution::Scoped(a, closed_scope(world))
+                    SolutionNode::Scoped(a, closed_scope(world))
                 );
                 Ok(type_.structure())
             }
@@ -1026,12 +942,10 @@ mod tests {
         world: &'w World<'b>,
         scenario: Scenario,
     ) -> Option<Result<u32, Refusal>> {
-        let mut machine = Machine::conduct(language, world, &[asked(scenario)]);
+        let mut machine = Machine::conduct(language, world, &[posed(scenario)]);
         let ending = machine.run(1 << 20);
         assert!(!matches!(ending, Ending::Faulted), "{:?}", machine.fault());
-        machine
-            .verdict(asked(scenario))
-            .map(|answer| answer.map(u32::of))
+        machine.verdict(scenario)
     }
 
     fn tested<'w, 'b: 'w>() -> impl Rules<'w, World<'b>> {
@@ -1057,10 +971,13 @@ mod tests {
     fn a_value_waits_on_a_hole_until_it_is_told() {
         let block = block();
         let world = World::new(&block, luminus_rules::Order::Any);
-        assert_eq!(told(&world, Scenario::Opens { told: true }), Some(Ok(0)));
+        assert_eq!(
+            told(&world, Scenario::telling(Play::Opens, true)),
+            Some(Ok(0))
+        );
         let world = World::new(&block, luminus_rules::Order::Any);
         assert!(!matches!(
-            told(&world, Scenario::Opens { told: false }),
+            told(&world, Scenario::telling(Play::Opens, false)),
             Some(Ok(_))
         ));
     }
@@ -1069,20 +986,29 @@ mod tests {
     fn conversion_that_meets_a_hole_requires_unify() {
         let block = block();
         let world = World::new(&block, luminus_rules::Order::Any);
-        assert_eq!(told_with_unify(&world, Scenario::Unifies), Some(Ok(0)));
+        assert_eq!(
+            told_with_unify(&world, Scenario::of(Play::Unifies)),
+            Some(Ok(0))
+        );
         // The checker gives `Unify` no rule.
         let world = World::new(&block, luminus_rules::Order::Any);
-        assert!(!matches!(told(&world, Scenario::Unifies), Some(Ok(_))));
+        assert!(!matches!(
+            told(&world, Scenario::of(Play::Unifies)),
+            Some(Ok(_))
+        ));
     }
 
     #[test]
     fn a_test_comparison_waits_on_a_hole() {
         let block = block();
         let world = World::new(&block, luminus_rules::Order::Any);
-        assert_eq!(told(&world, Scenario::Waits { told: true }), Some(Ok(0)));
+        assert_eq!(
+            told(&world, Scenario::telling(Play::Waits, true)),
+            Some(Ok(0))
+        );
         let world = World::new(&block, luminus_rules::Order::Any);
         assert!(!matches!(
-            told(&world, Scenario::Waits { told: false }),
+            told(&world, Scenario::telling(Play::Waits, false)),
             Some(Ok(_))
         ));
     }
@@ -1092,12 +1018,12 @@ mod tests {
         let block = block();
         let world = World::new(&block, luminus_rules::Order::Any);
         assert_eq!(
-            told(&world, Scenario::KindWaits { told: true }),
+            told(&world, Scenario::telling(Play::KindWaits, true)),
             Some(Ok(0))
         );
         let world = World::new(&block, luminus_rules::Order::Any);
         assert!(!matches!(
-            told(&world, Scenario::KindWaits { told: false }),
+            told(&world, Scenario::telling(Play::KindWaits, false)),
             Some(Ok(_))
         ));
     }
@@ -1106,18 +1032,18 @@ mod tests {
     fn a_function_type_whose_kind_waits_is_checked_and_its_kind_left_to_the_elaborator() {
         let block = block();
         let world = World::new(&block, luminus_rules::Order::Any);
-        assert_eq!(told(&world, Scenario::KindRead), Some(Ok(0)));
+        assert_eq!(told(&world, Scenario::of(Play::KindRead)), Some(Ok(0)));
     }
 
     #[test]
     fn a_term_with_a_hole_is_frozen_with_the_hole_read_through() {
         let block = block();
         let world = World::new(&block, luminus_rules::Order::Any);
-        let Some(Ok(word)) = told(&world, Scenario::Freezes) else {
+        let Some(Ok(word)) = told(&world, Scenario::of(Play::Freezes)) else {
             panic!("the try gives back its term");
         };
         let written = &world.store.written;
-        let type_ = luminus_terms::GrowingTerms::<Cell>::term_of(word).expect("a term");
+        let type_ = luminus_terms::GrowingTerms::<Hole>::term_of(word).expect("a term");
         let Form::FunctionType { result, .. } = written.form(type_) else {
             panic!("a function type");
         };

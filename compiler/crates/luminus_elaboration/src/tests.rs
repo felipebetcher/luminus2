@@ -4,13 +4,12 @@
 //! tells the block it ended (`Played`); the test of a block runs
 //! `ElaborateBlock` with a function of the test's for `Elaborate`.
 
-use luminus_checker::{Context, Scope, Solution, Solved, Source, Value, Wrong, value_at};
+use luminus_checker::{Context, Scope, SolutionNode, Solved, Source, Value, Wrong, value_at};
 use luminus_elaborator::{Below, Header, Names, Program};
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Acting, Action, Cell, Fact, Feature, Join, Order, Question, Refusal, Rules, Value as RuleValue,
-    ValueId, asked, attempt, fill, final_value, lead, owned, post, require, settled_value, tells,
-    waits,
+    Acting, Action, Datum, Fact, Feature, Hole, Order, Question, Refusal, Rules, Single, attempt,
+    final_value, lead, owned, posed, post, require, settled_value, tell, tells, waits,
 };
 use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Target, Term, TermBuilder};
 
@@ -46,7 +45,7 @@ struct Testing;
 impl Feature for Testing {}
 
 /// What each test of unification does, as the try of a block.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Datum)]
 enum Scenario {
     /// `?f(x) = x`: `?f` told `function (x: Type) => x`.
     Pattern,
@@ -86,68 +85,15 @@ enum Scenario {
     Settled { c_first: bool },
 }
 
-impl RuleValue for Scenario {
-    fn id(self) -> ValueId {
-        let word: u32 = match self {
-            Scenario::Pattern => 0,
-            Scenario::Prune => 1,
-            Scenario::Deeper => 2,
-            Scenario::OneScope => 3,
-            Scenario::Waits { told } => 4 + u32::from(told),
-            Scenario::Escapes => 6,
-            Scenario::Occurs => 7,
-            Scenario::Equate { apart } => 8 + u32::from(apart),
-            Scenario::FlexibleTold => 10,
-            Scenario::SpineTold => 11,
-            Scenario::PruneAgain => 12,
-            Scenario::RigidTold => 13,
-            Scenario::Settled { c_first } => 14 + u32::from(c_first),
-        };
-        word.id()
-    }
-    fn of(id: ValueId) -> Scenario {
-        match u32::of(id) {
-            0 => Scenario::Pattern,
-            1 => Scenario::Prune,
-            2 => Scenario::Deeper,
-            3 => Scenario::OneScope,
-            4 => Scenario::Waits { told: false },
-            5 => Scenario::Waits { told: true },
-            6 => Scenario::Escapes,
-            7 => Scenario::Occurs,
-            8 => Scenario::Equate { apart: false },
-            9 => Scenario::Equate { apart: true },
-            10 => Scenario::FlexibleTold,
-            11 => Scenario::SpineTold,
-            12 => Scenario::PruneAgain,
-            13 => Scenario::RigidTold,
-            14 => Scenario::Settled { c_first: false },
-            _ => Scenario::Settled { c_first: true },
-        }
-    }
-}
-
 impl Question for Scenario {
     type Answer = u32;
     type Owner = Testing;
     const BLOCK: bool = true;
-    fn join(self, first: u32, second: u32) -> Option<u32> {
-        (first == second).then_some(first)
-    }
 }
 
 /// A scenario played: it makes and fills holes, so it is an action.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 struct Played(Scenario);
-
-impl RuleValue for Played {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> Played {
-        Played(Scenario::of(id))
-    }
-}
 
 impl Action for Played {}
 
@@ -157,7 +103,7 @@ impl<'b> luminus_rules::OrderOfRuns<Elaborating<'b>> for Played {
         self,
         _: &[luminus_rules::ViewBinding],
         _: &Elaborating<'b>,
-        _: &dyn Fn(Cell) -> ValueId,
+        _: &dyn Fn(Hole) -> ValueId,
     ) -> Option<u64> {
         None
     }
@@ -165,39 +111,19 @@ impl<'b> luminus_rules::OrderOfRuns<Elaborating<'b>> for Played {
         (first, _): (Self, &[luminus_rules::ViewBinding]),
         (second, _): (Self, &[luminus_rules::ViewBinding]),
         _: &Elaborating<'b>,
-        _: &dyn Fn(Cell) -> ValueId,
+        _: &dyn Fn(Hole) -> ValueId,
     ) -> std::cmp::Ordering {
         first.0.cmp(&second.0)
     }
 }
 
 /// That the scenario played ended: a block's fact, told once.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Datum)]
 struct Ended;
 
-impl RuleValue for Ended {
-    fn id(self) -> ValueId {
-        ().id()
-    }
-    fn of(_: ValueId) -> Ended {
-        Ended
-    }
-}
-
+/// Told once.
 impl Fact for Ended {
-    type Holds = u32;
-}
-
-impl<W> Join<W> for Ended {
-    fn join(self, old: u32, new: u32, _: &W) -> Option<u32> {
-        (old == new).then_some(old)
-    }
-    fn is_final(self, _: u32, _: &W) -> bool {
-        true
-    }
-    fn holds_a_hole(self, _: u32, _: &W) -> bool {
-        false
-    }
+    type Holds = Single<u32>;
 }
 
 /// The try of a scenario: it posts the scenario played, and answers once
@@ -209,7 +135,8 @@ fn scenario_try<'w, 'b>(
     _: &'w Elaborating<'b>,
 ) -> Result<u32, Refusal> {
     post(Played(question)).await;
-    Ok(final_value(owned(question, Ended)).await)
+    let Single(ended) = final_value(owned(question, Ended)).await;
+    Ok(ended)
 }
 
 #[waits]
@@ -219,7 +146,7 @@ fn played<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let ended = scenario_played(action.0, acting, world).await?;
-    tells::<Ended>().tell(action.0, Ended, ended).await;
+    tells::<Ended>().tell(action.0, Ended, Single(ended)).await;
     Ok(())
 }
 
@@ -267,7 +194,7 @@ fn test_hole_at<'w, 'b>(
     node: u32,
     acting: Acting,
     world: &'w Elaborating<'b>,
-) -> Result<Cell, Refusal> {
+) -> Result<Hole, Refusal> {
     let origin = world.stands.intern(Stands::Kind {
         statement: 0,
         node: luminus_syntax::Node::from_word(node).expect("a node"),
@@ -281,10 +208,10 @@ fn test_hole_at<'w, 'b>(
     if let Some(type_) = type_ {
         let entry = entry(cell, world).await;
         let type_hole = entry.type_.expect("a hole made with its type");
-        fill(
+        tell(
             acting,
             type_hole,
-            world.world().solved(Solution::Scoped(type_, scope)),
+            world.world().solved(SolutionNode::Scoped(type_, scope)),
         )
         .await;
     }
@@ -302,23 +229,23 @@ fn same<'w, 'b>(
     let at = checker.asked_at(scope, left);
     let left: Value = value_at(at, left, checker).await?;
     let right: Value = value_at(at.of_term(right, Source::Written), right, checker).await?;
-    require(checker.same_at(at, (left, right)), &[], ()).await;
+    require(checker.same_at(at, (left, right)), ()).await;
     Ok(())
 }
 
 /// What `hole` is told first, at the end of its bindings: a test runs in
 /// one order.
 #[waits]
-fn told<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Result<Solution, Refusal> {
+fn told<'w, 'b>(hole: Hole, world: &'w Elaborating<'b>) -> Result<SolutionNode, Refusal> {
     let lead: luminus_checker::Lead = lead(hole.hole().expect("a hole")).await;
     Ok(lead.told_first(world.world()))
 }
 
 /// The hole `hole`'s solution `(?d[x0], x0)` names.
 #[waits]
-fn pruned_to<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Result<Cell, Refusal> {
+fn pruned_to<'w, 'b>(hole: Hole, world: &'w Elaborating<'b>) -> Result<Hole, Refusal> {
     let written = world.world().growing();
-    let Solution::Scoped(term, _) = told(hole, world).await? else {
+    let SolutionNode::Scoped(term, _) = told(hole, world).await? else {
         panic!("a pair is told");
     };
     let Form::Tuple { fields } = written.form(term) else {
@@ -334,9 +261,9 @@ fn pruned_to<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Result<Cell, Ref
 #[waits]
 fn pruned_in_attempt<'w, 'b>(
     (one, two): (Scope, Scope),
-    (c, acting): (Cell, Acting),
+    (c, acting): (Hole, Acting),
     world: &'w Elaborating<'b>,
-) -> Result<Cell, Refusal> {
+) -> Result<Hole, Refusal> {
     let written = world.world().growing();
     let e = test_hole_at((one, None), 11, acting, world).await?;
     let pair = written.tuple(&[
@@ -376,14 +303,17 @@ fn scenario_played<'w, 'b>(
             let applied = written.application(mention(1, f, &[]), &[variable(1, 0)]);
             same(one, (applied, variable(1, 0)), world).await?;
             let function = written.function(Kind::Runs, &[binder(sort)], variable(1, 0));
-            assert_eq!(told(f, world).await?, Solution::Scoped(function, closed));
+            assert_eq!(
+                told(f, world).await?,
+                SolutionNode::Scoped(function, closed)
+            );
         }
         Scenario::Prune => {
             let a = test_hole_at((one, None), 13, acting, world).await?;
             let c = test_hole_at((two, Some(sort)), 14, acting, world).await?;
             let pair = written.tuple(&[mention(2, c, &[1, 0]), variable(2, 1)]);
             same(two, (mention(2, a, &[1]), pair), world).await?;
-            let Solution::Scoped(pruned, _) = told(c, world).await? else {
+            let SolutionNode::Scoped(pruned, _) = told(c, world).await? else {
                 panic!("the pruned hole is told a term");
             };
             let Form::Unknown { unknown: new, .. } = written.form(pruned) else {
@@ -396,7 +326,7 @@ fn scenario_played<'w, 'b>(
             );
             assert_eq!(pruned, mention(2, new, &[1]));
             let expected = written.tuple(&[mention(1, new, &[0]), variable(1, 0)]);
-            assert_eq!(told(a, world).await?, Solution::Scoped(expected, one));
+            assert_eq!(told(a, world).await?, SolutionNode::Scoped(expected, one));
         }
         Scenario::Deeper => {
             let a = test_hole_at((one, None), 15, acting, world).await?;
@@ -404,7 +334,7 @@ fn scenario_played<'w, 'b>(
             same(two, (mention(2, a, &[1]), mention(2, b, &[1, 0])), world).await?;
             assert_eq!(
                 told(b, world).await?,
-                Solution::Scoped(mention(2, a, &[1]), two)
+                SolutionNode::Scoped(mention(2, a, &[1]), two)
             );
         }
         Scenario::OneScope => {
@@ -412,8 +342,8 @@ fn scenario_played<'w, 'b>(
             let b = test_hole_at((one, None), 18, acting, world).await?;
             same(one, (mention(1, a, &[0]), mention(1, b, &[0])), world).await?;
             // `?a` is `?b`: what `?b` is told, `?a` reads.
-            fill(acting, b, checker.solved(Solution::Scoped(sort, one))).await;
-            assert_eq!(told(a, world).await?, Solution::Scoped(sort, one));
+            tell(acting, b, checker.solved(SolutionNode::Scoped(sort, one))).await;
+            assert_eq!(told(a, world).await?, SolutionNode::Scoped(sort, one));
         }
         Scenario::Waits { told: telling } => {
             let f = test_hole_at((closed, Some(arrow)), 19, acting, world).await?;
@@ -421,14 +351,17 @@ fn scenario_played<'w, 'b>(
             let applied = written.application(mention(1, f, &[]), &[mention(1, g, &[0])]);
             same(one, (applied, variable(1, 0)), world).await?;
             if telling {
-                fill(
+                tell(
                     acting,
                     g,
-                    checker.solved(Solution::Scoped(variable(1, 0), one)),
+                    checker.solved(SolutionNode::Scoped(variable(1, 0), one)),
                 )
                 .await;
                 let function = written.function(Kind::Runs, &[binder(sort)], variable(1, 0));
-                assert_eq!(told(f, world).await?, Solution::Scoped(function, closed));
+                assert_eq!(
+                    told(f, world).await?,
+                    SolutionNode::Scoped(function, closed)
+                );
             }
         }
         Scenario::FlexibleTold => {
@@ -437,13 +370,16 @@ fn scenario_played<'w, 'b>(
             let applied = written.application(mention(1, f, &[]), &[mention(1, g, &[0])]);
             same(one, (applied, variable(1, 0)), world).await?;
             let identity = written.function(Kind::Runs, &[binder(sort)], variable(1, 0));
-            fill(
+            tell(
                 acting,
                 f,
-                checker.solved(Solution::Scoped(identity, closed)),
+                checker.solved(SolutionNode::Scoped(identity, closed)),
             )
             .await;
-            assert_eq!(told(g, world).await?, Solution::Scoped(variable(1, 0), one));
+            assert_eq!(
+                told(g, world).await?,
+                SolutionNode::Scoped(variable(1, 0), one)
+            );
         }
         Scenario::RigidTold => {
             let f = test_hole_at((closed, Some(arrow)), 23, acting, world).await?;
@@ -453,8 +389,16 @@ fn scenario_played<'w, 'b>(
             same(one, (applied, both), world).await?;
             let twice = written.tuple(&[variable(1, 0), variable(1, 0)]);
             let doubles = written.function(Kind::Runs, &[binder(sort)], twice);
-            fill(acting, f, checker.solved(Solution::Scoped(doubles, closed))).await;
-            assert_eq!(told(g, world).await?, Solution::Scoped(variable(1, 0), one));
+            tell(
+                acting,
+                f,
+                checker.solved(SolutionNode::Scoped(doubles, closed)),
+            )
+            .await;
+            assert_eq!(
+                told(g, world).await?,
+                SolutionNode::Scoped(variable(1, 0), one)
+            );
         }
         Scenario::SpineTold => {
             let pair = written.function_type(Kind::Runs, &[binder(sort), binder(sort)], sort);
@@ -466,20 +410,20 @@ fn scenario_played<'w, 'b>(
                 &[mention(2, g, &[1, 0]), mention(2, h, &[1, 0])],
             );
             same(two, (applied, variable(2, 1)), world).await?;
-            fill(
+            tell(
                 acting,
                 g,
-                checker.solved(Solution::Scoped(variable(2, 1), two)),
+                checker.solved(SolutionNode::Scoped(variable(2, 1), two)),
             )
             .await;
-            fill(
+            tell(
                 acting,
                 h,
-                checker.solved(Solution::Scoped(variable(2, 0), two)),
+                checker.solved(SolutionNode::Scoped(variable(2, 0), two)),
             )
             .await;
             let first = written.function(Kind::Runs, &[binder(sort), binder(sort)], variable(2, 1));
-            assert_eq!(told(f, world).await?, Solution::Scoped(first, closed));
+            assert_eq!(told(f, world).await?, SolutionNode::Scoped(first, closed));
         }
         Scenario::PruneAgain => {
             let a = test_hole_at((one, None), 28, acting, world).await?;
@@ -513,15 +457,33 @@ fn scenario_played<'w, 'b>(
                 true => (with_c, with_b),
                 false => (with_b, with_c),
             };
-            fill(acting, a, checker.solved(Solution::Scoped(first, closed))).await;
-            fill(acting, a, checker.solved(Solution::Scoped(second, closed))).await;
+            tell(
+                acting,
+                a,
+                checker.solved(SolutionNode::Scoped(first, closed)),
+            )
+            .await;
+            tell(
+                acting,
+                a,
+                checker.solved(SolutionNode::Scoped(second, closed)),
+            )
+            .await;
             let settled: Option<Solved> = settled_value(acting, a.hole().expect("a hole")).await;
             let settled = settled.expect("a hole told a value settles at one");
-            assert_eq!(checker.solution(settled), Solution::Scoped(with_b, closed));
+            assert_eq!(
+                checker.solution(settled),
+                SolutionNode::Scoped(with_b, closed)
+            );
         }
         Scenario::Equate { apart } => {
             let a = test_hole_at((closed, None), 33, acting, world).await?;
-            fill(acting, a, checker.solved(Solution::Scoped(sort, closed))).await;
+            tell(
+                acting,
+                a,
+                checker.solved(SolutionNode::Scoped(sort, closed)),
+            )
+            .await;
             let other = match apart {
                 false => {
                     let identity = written.function(Kind::Runs, &[binder(sort)], variable(1, 0));
@@ -529,7 +491,12 @@ fn scenario_played<'w, 'b>(
                 }
                 true => written.tuple_type(&[]),
             };
-            fill(acting, a, checker.solved(Solution::Scoped(other, closed))).await;
+            tell(
+                acting,
+                a,
+                checker.solved(SolutionNode::Scoped(other, closed)),
+            )
+            .await;
         }
     }
     Ok(0)
@@ -574,12 +541,10 @@ fn run<'w, 'b: 'w, Q: Question, R: Rules<'w, Elaborating<'b>>>(
     world: &'w Elaborating<'b>,
     question: Q,
 ) -> Option<Result<Q::Answer, Refusal>> {
-    let mut machine = Machine::conduct(language, world, &[asked(question)]);
+    let mut machine = Machine::conduct(language, world, &[posed(question)]);
     let ending = machine.run(1 << 22);
     assert!(!matches!(ending, Ending::Faulted), "{:?}", machine.fault());
-    machine
-        .verdict(asked(question))
-        .map(|answer| answer.map(Q::Answer::of))
+    machine.verdict(question)
 }
 
 /// What each member of the block says, with the terms `node_term` gives
@@ -589,10 +554,10 @@ fn said_by_hand<'b>(
     world: &'b Elaborating<'b>,
 ) -> (Vec<Option<Refusal>>, Vec<Option<luminus_checker::Fault>>) {
     let question = block_question(Order::Any);
-    let mut machine = Machine::conduct(by_hand(node_term), world, &[asked(question)]);
+    let mut machine = Machine::conduct(by_hand(node_term), world, &[posed(question)]);
     let ending = machine.run(1 << 22);
     assert!(!matches!(ending, Ending::Faulted), "{:?}", machine.fault());
-    let Some(Ok(elaborated)) = machine.verdict(asked(question)) else {
+    let Some(Ok(elaborated)) = machine.verdict(question) else {
         panic!("the block's try ends");
     };
     let said = world
@@ -920,7 +885,7 @@ fn a_solution_writes_a_mention_as_the_mention() {
         },
     );
     let question = block_question(Order::Any);
-    let mut machine = Machine::conduct(by_hand(mentions_earlier), &world, &[asked(question)]);
+    let mut machine = Machine::conduct(by_hand(mentions_earlier), &world, &[posed(question)]);
     assert_eq!(machine.run(1 << 22), Ending::Done);
     let Some(luminus_terms::Declaration::Definition { body, .. }) =
         crate::measure::bodies(&machine, &world)[1]

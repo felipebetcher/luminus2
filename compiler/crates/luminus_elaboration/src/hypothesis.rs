@@ -28,11 +28,11 @@
 //! for each candidate tried, the check of one term.
 
 use luminus_checker::{
-    Fielded, Global, Node, Reader, Scope, Solution, Value as CheckerValue, Wrong, fielded, value_at,
+    Fielded, Global, Node, Reader, Scope, SolutionNode, Value as CheckerValue, Wrong, fielded,
+    value_at,
 };
 use luminus_rules::{
-    Acting, Action, Array, Cell, Refusal, Stage, Value, ValueId, ask, attempt, fill, indices,
-    region, waits,
+    Acting, Action, Array, Datum, Hole, Refusal, Stage, ask, attempt, indices, region, tell, waits,
 };
 use luminus_terms::{Declaration, Term};
 
@@ -47,17 +47,8 @@ pub(crate) const HYPOTHESIS: Stage = Stage(6);
 /// That a hole the source leaves out takes a hypothesis in scope where its
 /// type is a proposition: an action of the sixth stage, posted by the
 /// question that asks for it at a type.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct FromHypothesis(pub(crate) Cell);
-
-impl Value for FromHypothesis {
-    fn id(self) -> ValueId {
-        self.0.id()
-    }
-    fn of(id: ValueId) -> FromHypothesis {
-        FromHypothesis(Cell::of(id))
-    }
-}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct FromHypothesis(pub(crate) Hole);
 
 impl Action for FromHypothesis {
     type Owner = crate::forms::Forms;
@@ -116,7 +107,7 @@ pub(crate) fn from_hypothesis<'w, 'b>(
 #[waits]
 pub(crate) fn in_scope<'w, 'b>(
     world: &'w Elaborating<'b>,
-    hole: crate::holes::Hole,
+    hole: crate::holes::HoleDescription,
 ) -> Result<Array<(Term, CheckerValue)>, Refusal> {
     let checker = &world.world;
     let (under, member) = checker.scope_parts(hole.scope);
@@ -198,13 +189,18 @@ pub(crate) fn in_scope<'w, 'b>(
 /// hypothesis there, which the checker checks at that type.
 #[waits]
 fn taken<'w, 'b>(
-    (cell, scope, goal): (Cell, Scope, CheckerValue),
+    (cell, scope, goal): (Hole, Scope, CheckerValue),
     term: Term,
     acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let checker = &world.world;
     ask(checker.check(checker.asked_at(scope, term).expecting(Some(goal)))).await?;
-    fill(acting, cell, checker.solved(Solution::Scoped(term, scope))).await;
+    tell(
+        acting,
+        cell,
+        checker.solved(SolutionNode::Scoped(term, scope)),
+    )
+    .await;
     Ok(())
 }
