@@ -49,7 +49,9 @@ The language of the programs gives facts: fact `f` is block `f / 10`'s;
 by its last digit it rises over the atoms 0 to 9 by the greatest, final
 at 9 (0 to 4), is told once (5 to 7), or is read whole, a set joined by
 the greatest from 0 (8, 9). A block's rule that opens its try as its
-first step answers what the try comes to (`try_`). The programs:
+first step answers what the try comes to (`try_`). Questions 80 to 89
+stand at their code, as a question about a node of the source does;
+every other question at no place. The programs:
 - F1 to F12: a block's facts told, read at least a value, read final,
   read whole and frozen (F7 faults `FedBack`), told twice and three
   times once (a conflict), asked from an attempt inside the try, told of
@@ -85,6 +87,9 @@ first step answers what the try comes to (`try_`). The programs:
 - EX7, SC1: a frame tells an equation its block holds already, before or
   after the block tells it, and is kept: a script reads only what the
   store around does not entail;
+- QP1 to QP3: each refused block has an error of its own, a block
+  stuck on the fact of a refused block among them, and an error placed by
+  the questions it is met in;
 - C1L, D2L, D2La: a trial's reader taking a hole of its frame apart, and
   two decisions of one hole over parts, in the block and in an attempt;
 - TB1, TB2: a trial given back while its block, or the try around it,
@@ -194,10 +199,12 @@ taken from many states alike. It runs every program again explaining,
 named and drawn, which takes one order (`explaining_step`), and checks
 on each end that faults `explanation_faults_as_the_run` (every running
 end holds the same fault), and on each end that does not
-`roots_order_free`, `explains_every_refusal` (where the run is refused
-`TakenBack`) and `explains_only_refusals`, with
-`quiet_explanation_is_the_run` and `a_conflict_explained_is_a_refusal`,
-which they are proved from, and on every state `explaining_keeps_a_root`,
+`roots_order_free`, and for each block, against each running end,
+`explains_every_refusal` (where the run refuses the block `TakenBack`) and
+`explains_only_refusals` (where it answers), with
+`refused_where_the_run_is` and `answers_where_the_run_does`, which they
+are proved from; and on every state, for each block,
+`explaining_keeps_a_root`,
 `sources_commute` (two steps of tasks in either order, the two ends
 compared by `alike_b`, the boolean of `alike`), `barrier_stays` and its
 counterpart for a group's own step, with `beside_keeps_reads`. Once a

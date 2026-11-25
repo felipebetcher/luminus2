@@ -198,6 +198,10 @@ let language : language = {
   perform = rule_of;
   stage = (fun a -> stage_of (fst (undatum a)));
   place_of_action = (fun a -> Some { statement = fst (undatum a); node = 0; inside = 0 });
+  (* questions 80 to 89 stand at their code, as a question about a node of
+     the source does; every other question at no place *)
+  place_of_question = (fun q -> let c = fst (undatum q) in
+                         if c >= 80 && c < 90 then Some { statement = c; node = 0; inside = 0 } else None);
   holds_to_end = (fun a -> let c = fst (undatum a) in c = 52 || c = 53);
   equation; value_before = before; action_before;
 }
@@ -913,6 +917,15 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   [ (10, fixed (giving 2 [ 60 ] (fun hs -> let a = List.nth hs 0 and b = List.nth hs 1 in
        attempt (tell a b (retn 1)) ret (fun _ -> retn 2))));
     (60, eq (fun a b _ -> tell a b))], Answers 1;
+  "QP1. blocks 0 and 1 each tell a fact of theirs, told once, 1 and 2: each refused, with an error of its own",
+  [ (10, fixed (try_ (tell_fact 5 (atom 1) (tell_fact 5 (atom 2) (retn 0)))));
+    (11, fixed (try_ (tell_fact 15 (atom 1) (tell_fact 15 (atom 2) (retn 0)))))], Refuses;
+  "QP2. block 1 tells fact 16 = 1 and its fact 15 1 and 2; block 0 reads fact 16 at least 1: both refused, block 0 as stuck",
+  [ (10, fixed (try_ (at_least 16 (atom 1) (retn 0))));
+    (11, fixed (try_ (tell_fact 16 (atom 1) (tell_fact 15 (atom 1) (tell_fact 15 (atom 2) (retn 0))))))], Refuses;
+  "QP3. block 0's try asks questions 81 and 80, each at its place, which tell fact 5, told once, 2 and 1: refused, its error at 80",
+  [ (10, fixed (try_ (asks 81 [] (fun _ -> asks 80 [] (fun _ -> retn 0)))));
+    (80, fixed (tell_fact 5 (atom 1) (retn 0))); (81, fixed (tell_fact 5 (atom 2) (retn 0)))], Refuses;
   "P3. actions at three places tell fact 5, told once, 1, 2 and 3: refused",
   [ (10, fixed (try_ (giving 0 [ 60; 61; 62 ] (fun _ -> retn 0))));
     (60, fixed (tell_fact 5 (atom 1) (retn 0))); (61, fixed (tell_fact 5 (atom 2) (retn 0))); (62, fixed (tell_fact 5 (atom 3) (retn 0)))], Refuses;
@@ -1920,21 +1933,28 @@ let explaining_settled_stays = tally "barrier_stays, explaining: still ready"
 let explaining_own_settled_stays = tally "a group's own step still ready, explaining"
 let explaining_decision_stays = tally "barrier_stays and own steps, explaining: the same decision"
 (* The lemmas `explains_every_refusal` and `explains_only_refusals` are
-   proved from (necessary/Explanation.v): what the explanation keeps, and
-   whether one of it rests on no other conflict. *)
+   proved from (necessary/Explanation.v), per block: what the explanation
+   keeps of a block, and whether one of it rests on no other conflict. *)
 let rests l = List.exists (function AfterConflict _ -> true | _ -> false) l
-let kept_of s =
-  s.conflicts @ List.concat_map (fun h -> match find_group s h.gid with Some k -> List.map fst k.met_here | None -> []) s.groups
-let rooted s = List.exists (fun (Conflict (_, from)) -> not (rests from)) (kept_of s)
+let kept_of s b =
+  List.filter (in_work b) s.conflicts
+  @ List.concat_map (fun h -> if block_around s h.gid = b
+                               then (match find_group s h.gid with Some k -> List.map fst k.met_here | None -> [])
+                               else []) s.groups
+let rooted_in s b = List.exists (fun (Conflict (_, from)) -> not (rests from)) (kept_of s b)
+let roots_of s b = List.filter is_root (explanation_of language s b)
 let explaining_keeps_a_root = tally "explaining_keeps_a_root"
-let quiet_explanation_is_the_run = tally "quiet_explanation_is_the_run"
-let a_conflict_explained_is_a_refusal = tally "a_conflict_explained_is_a_refusal"
+let refused_where_the_run_is = tally "refused_where_the_run_is"
+let answers_where_the_run_does = tally "answers_where_the_run_does"
 let () = checks_explaining_hook := (fun s next ->
     commuting s next;
     List.iter (fun c -> c s) !explaining_checks;
-    note explaining_keeps_a_root
-      (rooted s || (kept_of s = [] && not (List.exists (fun (_, r) -> r = TakenBack) s.verdicts)))
-      (fun () -> show_state s);
+    List.iter (fun b ->
+        let v = List.assoc_opt b s.verdicts in
+        note explaining_keeps_a_root
+          ((rooted_in s b && (v = None || v = Some TakenBack)) || (kept_of s b = [] && v <> Some TakenBack))
+          (fun () -> Printf.printf "  block %d:\n" b; show_state s))
+      !blocks;
     if s.faulted = None then
       decisions_stay explaining_settled_stays explaining_own_settled_stays explaining_decision_stays s (List.map snd next))
 let roots_order_free = tally "roots_order_free"
@@ -1946,9 +1966,10 @@ let roots_key s =
 let rec met_text = function
   | Clash f -> "clash " ^ string_of_int f | Unequal -> "unequal" | Unmet _ -> "unmet"
   | Cycle -> "cycle" | Stuck _ -> "stuck" | Unanswered a -> "unanswered " ^ datum_text a | GivenUp -> "given up"
-and roots_text s = String.concat "; " (List.map (fun (Conflict (w, from)) ->
+and conflicts_text l = String.concat "; " (List.map (fun (Conflict (w, from)) ->
     met_text w ^ " at " ^ String.concat "," (List.map (function Some p -> string_of_int p.statement | None -> "-") (List.sort_uniq compare (places_of from))))
-    (roots language s))
+    l)
+and roots_text s = conflicts_text (roots language s)
 let explain running_ends =
   let s0 = start language Explaining !blocks [] in
   let _, cut, _, pairs, unmet, every_end = explore ~wf:false s0 in
@@ -1972,25 +1993,33 @@ let explain running_ends =
              List.iter (fun e -> Printf.printf "  roots: %s\n" (roots_text e)) (f :: rest))
      | [] -> ());
     let starts p v = String.length v >= String.length p && String.sub v 0 (String.length p) = p in
-    (* every block answers: block 0's verdict, and each other block's *)
-    let block_answers c = not (starts "block " c) ||
-      (match String.split_on_char ' ' c with _ :: _ :: verdict -> starts "answer" (String.concat " " verdict) | _ -> false) in
-    let refused = List.for_all (fun (v, _) -> v = "refused") running_ends
-    and answers = List.for_all (fun (v, cs) -> starts "answer" v && List.for_all block_answers cs) running_ends in
-    let blocks_of_end (v, classes) = v :: List.filter (fun c -> String.length c > 6 && String.sub c 0 6 = "block ") classes in
+    (* a block's verdict in a running end: block 0's is the end's, each
+       other's a line "block b ..." *)
+    let verdict_in (v, classes) b =
+      if b = 0 then v else
+        let p = Printf.sprintf "block %d " b in
+        match List.find_opt (starts p) classes with
+        | Some c -> String.sub c (String.length p) (String.length c - String.length p)
+        | None -> "undecided" in
     List.iter (fun e ->
-        let (v, classes) = ending e in
-        if kept_of e = [] then
-          note quiet_explanation_is_the_run
-            (List.for_all (fun r -> blocks_of_end r = blocks_of_end (v, classes)) running_ends)
-            (fun () -> Printf.printf "  the explanation ends with %s\n" (String.concat ", " (blocks_of_end (v, classes))))
-        else
-          note a_conflict_explained_is_a_refusal
-            (List.for_all (fun (rv, rc) -> rv = "refused" || List.exists (fun c -> String.length c > 8 && String.sub c (String.length c - 8) 8 = " refused") rc) running_ends)
-            (fun () -> Printf.printf "  the explanation keeps a conflict; roots: %s\n" (roots_text e));
-        if refused then note explains_every_refusal (roots language e <> []) (fun () -> show_state e);
-        if answers then note explains_only_refusals (roots language e = []) (fun () ->
-            Printf.printf "  the run answers; the explanation's roots: %s\n" (roots_text e)))
+        List.iter (fun b ->
+            let ve = verdict_text e b and roots = roots_of e b in
+            List.iter (fun r ->
+                let vr = verdict_in r b in
+                if vr = "refused" then begin
+                  note refused_where_the_run_is (ve = "refused") (fun () ->
+                      Printf.printf "  block %d: refused running, %s explaining\n" b ve);
+                  note explains_every_refusal (roots <> []) (fun () ->
+                      Printf.printf "  block %d is refused and its explanation has no root\n" b; show_state e)
+                end;
+                if starts "answer" vr then begin
+                  note answers_where_the_run_does (starts "answer" ve) (fun () ->
+                      Printf.printf "  block %d: %s running, %s explaining\n" b vr ve);
+                  note explains_only_refusals (roots = []) (fun () ->
+                      Printf.printf "  block %d answers; its explanation's roots: %s\n" b (conflicts_text roots))
+                end)
+              running_ends)
+          !blocks)
       finals
   end
 

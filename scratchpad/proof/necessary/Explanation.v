@@ -1,26 +1,24 @@
 (* Layer 4, the explanation: the statements NECESSARY.md adds to those of
-   EngineStatements.v. Each is a proposition, none proved. The search
-   (search/holes.sh) runs each named program explaining beside running and
-   checks all three.
+   EngineStatements.v. The search (search/holes.sh) runs every program
+   explaining beside running and checks them on every end.
 
-   - `explains_every_refusal` and `explains_only_refusals`: a refused run
-     explains with a root, and one that answers with none. The second
-     holds where a block that opens its try answers what the try comes
-     to (`blocks_give_their_try`): a block that catches its try's refusal
-     answers in the run, while the explanation keeps the try's conflict
-     as the block's error.
+   - `explains_every_refusal` and `explains_only_refusals`: each block the
+     run refuses has an error of its own, a root of the explanation of its
+     work (`explanation_of`), and a block that answers has none. The second
+     holds where a block that opens its try answers what the try comes to
+     (`blocks_give_their_try`).
    - `sources_commute`: two steps of tasks, explaining, taken in either
      order, keep alike what each fact, equality and task comes from.
 
-   The first two are proved below from three lemmas over whole runs,
-   each checked by the search on every explaining state or end:
-   `explaining_keeps_a_root`, of the explaining run alone, and
-   `quiet_explanation_is_the_run` and `a_conflict_explained_is_a_refusal`,
-   which relate it to a run in any order and rest on layer 2's
-   `every_order_ends_alike`. What is proved here is that a conflict kept
-   that rests on no other is a root of the explanation: reading it
-   through the store and merging it with the others of its class or fact
-   makes it rest on none. *)
+   The first two are proved below from three lemmas over whole runs, each
+   checked by the search: `explaining_keeps_a_root`, of the explaining run
+   alone, on every explaining state; `refused_where_the_run_is` and
+   `answers_where_the_run_does`, which relate it to a run in any order and
+   rest on layer 2's `every_order_ends_alike`, on every end. What is
+   proved here is that a conflict a block kept that rests on no other is
+   a root of the block's explanation: reading it through the store and
+   merging it with the others of its class or fact makes it rest on
+   none. *)
 From Stdlib Require Import List.
 From Proof Require Import Engine EngineStatements General.
 Import ListNotations.
@@ -28,11 +26,15 @@ Import ListNotations.
 Section Explanation.
 Variable L : language.
 
+(* The roots of the explanation of the block [b]: its error is the least
+   of them. *)
+Definition roots_of (s : state) (b : block) : list conflict := filter is_root (explanation_of L s b).
+
 Definition explains_every_refusal : Prop :=
   forall bs given s e, laws L ->
     runs L (start L Running bs given) s -> at_end L s -> faulted s = None ->
     runs L (start L Explaining bs given) e -> at_end L e -> faulted e = None ->
-    (exists b, verdict_of s b = Some TakenBack) -> roots L e <> [].
+    forall b, verdict_of s b = Some TakenBack -> roots_of e b <> [].
 
 (* A block whose question opens its try as its first step answers what
    the try comes to. *)
@@ -43,7 +45,7 @@ Definition explains_only_refusals : Prop :=
   forall bs given s e, laws L -> blocks_give_their_try ->
     runs L (start L Running bs given) s -> at_end L s -> faulted s = None ->
     runs L (start L Explaining bs given) e -> at_end L e -> faulted e = None ->
-    (forall b, In b bs -> exists v, verdict_of s b = Some (Ok v)) -> roots L e = [].
+    forall b v, verdict_of s b = Some (Ok v) -> roots_of e b = [].
 
 Definition sources_commute : Prop :=
   forall s i j t u s1 s2 i' j' s12 s21, laws L -> reached L s -> mode_of s = Explaining -> fault_free L s -> i <> j ->
@@ -53,37 +55,41 @@ Definition sources_commute : Prop :=
     nth_error (tasks (step_ends L s2)) i' = Some t -> step_task L (step_ends L s2) i' t = Some s21 ->
     alike L (step_ends L s12) (step_ends L s21).
 
-(* What the explanation keeps, before it is read through the store: the
-   conflicts of the work it discarded, and the entries of the work it
-   holds, as `explanation` finds them. *)
-Definition kept (s : state) : list conflict :=
-  conflicts s ++ flat_map (fun h => match find_group s (gid h) with Some k => map fst (met_here k) | None => [] end) (groups s).
+
+(* What the explanation keeps of the block [b], before it is read through
+   the store: the conflicts its work discarded, and the entries of its
+   groups, as `explanation_of` finds them. *)
+Definition kept_of (s : state) (b : block) : list conflict :=
+  filter (in_work b) (conflicts s) ++
+  flat_map (fun h => if block_eqb (block_around s (gid h)) b
+                     then match find_group s (gid h) with Some k => map fst (met_here k) | None => [] end
+                     else []) (groups s).
 (* One of them rests on no other conflict. *)
-Definition rooted (s : state) : Prop := exists c, In c (kept s) /\ rests (from_of c) = false.
+Definition rooted_in (s : state) (b : block) : Prop := exists c, In c (kept_of s b) /\ rests (from_of c) = false.
 
-(* The explaining run keeps a conflict that rests on no other from the
-   first conflict it meets on, and meets one wherever a block answers the
-   engine's refusal (`given_up`). *)
+(* The explaining run keeps, of a block, a conflict that rests on no
+   other from the first it meets on, and then it is not answered; or it
+   keeps none, and it is not refused by the engine. *)
 Definition explaining_keeps_a_root : Prop :=
-  forall bs given e, laws L -> runs L (start L Explaining bs given) e ->
-    rooted e \/ (kept e = [] /\ forall b, verdict_of e b <> Some TakenBack).
+  forall bs given e b, laws L -> runs L (start L Explaining bs given) e ->
+    (rooted_in e b /\ (verdict_of e b = None \/ verdict_of e b = Some TakenBack)) \/
+    (kept_of e b = [] /\ verdict_of e b <> Some TakenBack).
 
-(* An explanation that met no conflict ends with the verdicts of a run in
-   any order. *)
-Definition quiet_explanation_is_the_run : Prop :=
+(* A block the run refuses, the explanation refuses: what fails it
+   running, the explanation keeps, and a group that kept a conflict ends
+   refused. *)
+Definition refused_where_the_run_is : Prop :=
   forall bs given s e, laws L ->
     runs L (start L Running bs given) s -> at_end L s -> faulted s = None ->
     runs L (start L Explaining bs given) e -> at_end L e -> faulted e = None ->
-    kept e = [] -> forall b, verdict_of s b = verdict_of e b.
+    forall b, verdict_of s b = Some TakenBack -> verdict_of e b = Some TakenBack.
 
-(* A conflict the explanation keeps is one a run in any order refuses a
-   block for: the block's own work met it, or its try did, whose refusal
-   the block gives. *)
-Definition a_conflict_explained_is_a_refusal : Prop :=
+(* A block the run answers, the explanation answers. *)
+Definition answers_where_the_run_does : Prop :=
   forall bs given s e, laws L -> blocks_give_their_try ->
     runs L (start L Running bs given) s -> at_end L s -> faulted s = None ->
     runs L (start L Explaining bs given) e -> at_end L e -> faulted e = None ->
-    kept e <> [] -> exists b, In b bs /\ verdict_of s b = Some TakenBack.
+    forall b v, verdict_of s b = Some (Ok v) -> exists w, verdict_of e b = Some (Ok w).
 
 Lemma rests_app l1 l2 : rests (l1 ++ l2) = rests l1 || rests l2.
 Proof. apply existsb_app. Qed.
@@ -165,27 +171,30 @@ Proof.
     + right. now exists e'.
 Qed.
 
-(* A conflict kept that rests on no other is a root of the explanation. *)
-Lemma roots_of_rooted s : rooted s -> roots L s <> [].
+
+(* A conflict a block kept that rests on no other is a root of its
+   explanation. *)
+Lemma roots_of_rooted s b : rooted_in s b -> roots_of s b <> [].
 Proof.
   intros (c & Hc & Uc).
-  assert (Found : exists d, In d (explanation L s) /\ is_root d = true).
-  { unfold kept in Hc. apply in_app_or in Hc as [Hc|Hc].
+  assert (Found : exists d, In d (explanation_of L s b) /\ is_root d = true).
+  { unfold kept_of in Hc. apply in_app_or in Hc as [Hc|Hc].
     - exists c. split; [apply in_or_app; now left|]. unfold is_root. change (rests_on_a_conflict (from_of c)) with (rests (from_of c)). now rewrite Uc.
     - apply in_flat_map in Hc as (h & Hh & Hc).
+      destruct (block_eqb (block_around s (gid h)) b) eqn:Bh; [|destruct Hc].
       destruct (find_group s (gid h)) as [k|] eqn:F; [|destruct Hc].
       apply in_map_iff in Hc as ([c' on] & <- & Hin).
       destruct (merge_keeps (fun e a => same_kind (what_of (fst a)) (what_of (fst e)) &&
                                         match snd a, snd e with Some y, Some x => same_subject s (gid h) x y | _, _ => false end)
                             (met_here k) [] (or_intror (ex_intro _ (c', on) (conj Hin Uc)))) as (a & Ha & Ua).
       exists (Conflict (what_of (fst a)) (read_sources L s (gid h) (snd a) (from_of (fst a)))). split.
-      + apply in_or_app; right. apply in_flat_map. exists h; split; [exact Hh|].
+      + apply in_or_app; right. apply in_flat_map. exists h; split; [exact Hh|]. rewrite Bh.
         unfold resolved_here. apply in_map_iff. exists a; split; [reflexivity|].
         rewrite merged_entries_merge, F. exact Ha.
       + unfold is_root. change (negb (rests (read_sources L s (gid h) (snd a) (from_of (fst a)))) = true).
         now rewrite read_sources_rests, Ua. }
-  destruct Found as (d & Hd & Rd). intros E. unfold roots in E.
-  assert (In d (filter is_root (explanation L s))) by (apply filter_In; now split).
+  destruct Found as (d & Hd & Rd). intros E. unfold roots_of in E.
+  assert (In d (filter is_root (explanation_of L s b))) by (apply filter_In; now split).
   rewrite E in H. destruct H.
 Qed.
 
@@ -196,31 +205,35 @@ Proof.
   rewrite E in H. destruct H.
 Qed.
 
-(* Where nothing is kept, the explanation is empty. *)
-Lemma explanation_of_nothing_kept s : kept s = [] -> explanation L s = [].
+(* Where a block kept nothing, its explanation is empty. *)
+Lemma explanation_of_nothing_kept s b : kept_of s b = [] -> explanation_of L s b = [].
 Proof.
-  unfold kept, explanation. intros K. apply app_eq_nil in K. destruct K as [C K]. rewrite C. cbn.
+  unfold kept_of, explanation_of. intros K. apply app_eq_nil in K. destruct K as [C K]. rewrite C. cbn.
   apply flat_map_nil_on. intros h Hh. pose proof (flat_map_nil_in _ _ h K Hh) as E. cbv beta in E.
+  destruct (block_eqb (block_around s (gid h)) b); [|reflexivity].
   unfold resolved_here. rewrite merged_entries_merge.
   destruct (find_group s (gid h)) as [k|]; [|reflexivity].
   destruct (met_here k); [reflexivity|cbn in E; discriminate].
 Qed.
 
 Theorem explains_every_refusal_holds :
-  explaining_keeps_a_root -> quiet_explanation_is_the_run -> explains_every_refusal.
+  explaining_keeps_a_root -> refused_where_the_run_is -> explains_every_refusal.
 Proof.
-  intros K Q bs given s e La Rs Es Fs Re Ee Fe [b Vb].
-  destruct (K bs given e La Re) as [R|[N T]]; [now apply roots_of_rooted|].
-  exfalso. apply (T b). rewrite <- (Q bs given s e La Rs Es Fs Re Ee Fe N b). exact Vb.
+  intros K R bs given s e La Rs Es Fs Re Ee Fe b Vb.
+  pose proof (R bs given s e La Rs Es Fs Re Ee Fe b Vb) as Ve.
+  destruct (K bs given e b La Re) as [[Ro _]|[_ T]]; [now apply roots_of_rooted|].
+  exfalso. exact (T Ve).
 Qed.
 
-Theorem explains_only_refusals_holds : a_conflict_explained_is_a_refusal -> explains_only_refusals.
+Theorem explains_only_refusals_holds :
+  explaining_keeps_a_root -> answers_where_the_run_does -> explains_only_refusals.
 Proof.
-  intros A bs given s e La G Rs Es Fs Re Ee Fe Answers.
-  destruct (kept e) as [|c rest] eqn:K.
-  - unfold roots. now rewrite (explanation_of_nothing_kept e K).
-  - destruct (A bs given s e La G Rs Es Fs Re Ee Fe ltac:(rewrite K; discriminate)) as (b & Hb & Vb).
-    destruct (Answers b Hb) as [v Vv]. rewrite Vb in Vv. discriminate.
+  intros K A bs given s e La G Rs Es Fs Re Ee Fe b v Vb.
+  destruct (A bs given s e La G Rs Es Fs Re Ee Fe b v Vb) as [w Vw].
+  destruct (K bs given e b La Re) as [[_ [N|T]]|[N _]].
+  - rewrite Vw in N. discriminate.
+  - rewrite Vw in T. discriminate.
+  - unfold roots_of. now rewrite (explanation_of_nothing_kept e b N).
 Qed.
 
 End Explanation.

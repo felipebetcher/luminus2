@@ -111,10 +111,10 @@ a step of the first.
 | `decision_reads_kept` (`necessary/BarrierStays.v`) | `barrier_stays_holds` | lemma: the locality of a barrier's decision (`necessary/DecisionReads.v` proves what every verb meets of it); its proof would rest on three facts of reached states, each checked on 30,851 states, running and explaining: `no task in Root`, `no other block's group inside a frame`, `a block that has left holds no group` | `decision_reads_kept`, 17,934: each barrier's decision against every state its program reaches, running and explaining, that keeps what it read |
 | `reached_structured` (`necessary/TakesTell.v`): no two groups share a name, every parent is a group, every chain ends at Root, Root is a group and its own parent, every task is in a group | `takes_tell_stays_holds`, so `waits_on_is_enough_holds` | reached | `reached_structured`, 46,919 |
 | `kinds_stay` (`necessary/TakesTell.v`): a step keeps, of every group it keeps, whether it is seen through and whose try it is | `takes_tell_stays_holds`, so `waits_on_is_enough_holds` | reached | `kinds_stay`, 349,341 |
-| `explaining_keeps_a_root` (`necessary/Explanation.v`): an explaining run keeps a conflict that rests on no other, or keeps none and no block is refused `TakenBack` | `explains_every_refusal_holds` | reached: of the explaining run alone (Layer 4, below) | `explaining_keeps_a_root`, 3,034 |
-| `quiet_explanation_is_the_run` (`necessary/Explanation.v`): an explaining end that kept no conflict has the verdicts of every running end | `explains_every_refusal_holds` | reached: it rests on `every_order_ends_alike` and `explanation_is_the_run` | `quiet_explanation_is_the_run`, 116 |
+| `explaining_keeps_a_root` (`necessary/Explanation.v`): of each block, an explaining run keeps a conflict that rests on no other and the block is not answered, or keeps none and the block is not refused `TakenBack` | `explains_every_refusal_holds`, `explains_only_refusals_holds` | reached: of the explaining run alone (Layer 4, below) | `explaining_keeps_a_root`, 4,333 |
+| `refused_where_the_run_is` (`necessary/Explanation.v`): a block every running end refuses `TakenBack`, the explanation refuses | `explains_every_refusal_holds` | reached: it rests on `every_order_ends_alike` and `explanation_is_the_run` | `refused_where_the_run_is`, 217 |
 | `reached_met` (`necessary/Classes.v`): every view of every state a run reaches is met, its values of one head having their parts in one class, where the view has not failed and the class met no conflict and holds one head over one number of parts; and every pair a meeting posted has its parts in one class | `one_head_parts_one_holds` | reached: its case for the tell is proved (`equated_meets`); that every other step keeps it rests on the search | `reached_met`, 131,561: every state, running and explaining, equation tasks running or not |
-| `a_conflict_explained_is_a_refusal` (`necessary/Explanation.v`): where an explaining end kept a conflict, every running end refuses a block `TakenBack` | `explains_only_refusals_holds` | reached: the same | `a_conflict_explained_is_a_refusal`, 29 |
+| `answers_where_the_run_does` (`necessary/Explanation.v`): a block a running end answers, the explanation answers | `explains_only_refusals_holds` | reached: the same | `answers_where_the_run_does`, 189 |
 | `alike_steps_alike_by_given is_ret` (`necessary/AlikeAssembly.v`): a step of `Ret` of one of two alike reached states is matched by a run of the other | `alike_steps_alike_holds` | lemma | `alike_steps_alike (pairs of states reached) Ret`, 110,864 |
 | the same, of `Tell` | the same | lemma | `... Tell`, 50,526 |
 | the same, of `MakeHole` | the same | lemma | `... MakeHole`, 10,574 |
@@ -273,16 +273,17 @@ rests on the search (the table of what the set rests on, above).
 ## Layer 4, the explanation
 
 **The set** (`necessary/Explanation.v`):
-- `explains_every_refusal`: a run the engine refuses (`TakenBack`)
-  explains with a root. A block that answers the engine's refusal meets
-  `GivenUp`, so a refused run meets a conflict. The explanation takes
-  one order, and a conflict rests only on those met before it, read from
-  what it carried when met, so its first conflict is a root.
-- `explains_only_refusals`: a run that answers explains with no root,
+- `explains_every_refusal`: each block the engine refuses (`TakenBack`)
+  explains with a root of its own (`explanation_of`). A block that answers
+  the engine's refusal meets `GivenUp`, and a group that kept a conflict
+  ends refused as running fails it, so a block refused running is refused
+  explaining. The explanation takes one order, and a conflict rests only
+  on those met before it, read from what it carried when met, so a
+  block's first conflict is a root.
+- `explains_only_refusals`: a block that answers explains with no root,
   where each block that opens its try answers what the try comes to
-  (`blocks_give_their_try`): a block that catches its try's refusal
-  answers in the run while the explanation keeps the try's conflict. A
-  failure changes which conflicts the explanation keeps (`explained`).
+  (`blocks_give_their_try`). A failure changes which conflicts the
+  explanation keeps (`explained`).
 
 Both are proved (`explains_every_refusal_holds`,
 `explains_only_refusals_holds`, `necessary/Explanation.v`) from three
@@ -292,7 +293,7 @@ premises over whole runs, in the table of what the set rests on, above.
 takes one step at a time (`explaining_steps_one`). Its proof is an
 induction over that run, and each step must keep two things:
 - every conflict kept, carried by `cleared`, `keep`, `ended` and
-  `leave` to the group around or to `conflicts`. `kept` reads a group by
+  `leave` to the group around or to `conflicts`. `kept_of` reads a group by
   `find_group`, and the group around must exist, so this needs on every
   explaining state what `reached_structured` says, itself a premise
   resting on the search;
