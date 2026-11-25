@@ -23,9 +23,9 @@
 //! gives the verb to whoever drives the run (`drive`), and the
 //! run is saved as the bytes of its frames (`Paused`). Taken up with the
 //! reply (`take_up`), the bytes are written back on the stacks
-//! and the frame on top reads the reply. A paused run is a pair of
-//! handles into a `Kept`, so copying it is O(1), and each copy is taken
-//! up on its own: that is what a trial needs.
+//! and the frame on top reads the reply. A paused run owns the bytes of
+//! its frames, so copying it costs their size, and each copy is taken up
+//! on its own: that is what a trial needs.
 //!
 //! The frame stack is a growable array of bytes. A frame is the bytes of
 //! a coroutine, then a header: how to resume it, its size, where the
