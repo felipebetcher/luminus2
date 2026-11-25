@@ -51,7 +51,7 @@ use crate::declared::{
 use crate::driving::{Ran, Runs, begun, resumed};
 use crate::requests::{Attempt, Tells, attempt, owned};
 use crate::runs::{Begins, Frame, HoldsNoRegion, Paused};
-use crate::verbs::{Acting, Posed, Reply, Request, Verb, posed_of};
+use crate::verbs::{Acting, DescriptionOrder, Posed, Reply, Request, Verb, posed_of};
 
 /// What a rule did when resumed.
 pub type Step = CoroutineState<Verb, Answer>;
@@ -686,9 +686,9 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     fn compare_heads(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering;
     /// Where the hole `description` describes stands.
     fn describes(&self, description: Erased, world: &W) -> Option<Place>;
-    /// Two descriptions, by the order by structure.
-    fn compare_descriptions(&self, one: Erased, other: Erased, contents: &Contents<'_>)
-    -> Ordering;
+    /// The order by structure of the descriptions of the solution's holes,
+    /// which a part of an imitation is described by (`Solution::Described`).
+    fn described(&self) -> DescriptionOrder;
 
     /// The listing as a `Language`, to which a rule, a fact or the
     /// equation is added.
@@ -1397,7 +1397,7 @@ macro_rules! lists_nothing {
         fn describes(&self, _: Erased, _: &$world) -> Option<Place> {
             no_solution()
         }
-        fn compare_descriptions(&self, _: Erased, _: Erased, _: &Contents<'_>) -> Ordering {
+        fn described(&self) -> DescriptionOrder {
             no_solution()
         }
     };
@@ -1748,8 +1748,7 @@ trait SolutionEntry<'w, W>: 'w {
     fn compare_values(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering;
     fn compare_heads(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering;
     fn describes(&self, description: Erased, world: &W) -> Option<Place>;
-    fn compare_descriptions(&self, one: Erased, other: Erased, contents: &Contents<'_>)
-    -> Ordering;
+    fn described(&self) -> DescriptionOrder;
 }
 
 /// A rule of the question `Q` for the pattern `P`, with the guard `Gd`,
@@ -1978,13 +1977,8 @@ where
     fn describes(&self, description: Erased, world: &W) -> Option<Place> {
         described::<W, S>(description).place(world)
     }
-    fn compare_descriptions(
-        &self,
-        one: Erased,
-        other: Erased,
-        contents: &Contents<'_>,
-    ) -> Ordering {
-        described::<W, S>(one).content_cmp(&described::<W, S>(other), contents)
+    fn described(&self) -> DescriptionOrder {
+        DescriptionOrder::of::<S::Described>()
     }
 }
 
@@ -2122,13 +2116,8 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> SolutionEntry<'w, Whole>
     fn describes(&self, description: Erased, world: &Whole) -> Option<Place> {
         self.entry.describes(description, world.as_ref())
     }
-    fn compare_descriptions(
-        &self,
-        one: Erased,
-        other: Erased,
-        contents: &Contents<'_>,
-    ) -> Ordering {
-        self.entry.compare_descriptions(one, other, contents)
+    fn described(&self) -> DescriptionOrder {
+        self.entry.described()
     }
 }
 
@@ -2412,13 +2401,8 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
     fn describes(&self, description: Erased, world: &W) -> Option<Place> {
         self.solved().describes(description, world)
     }
-    fn compare_descriptions(
-        &self,
-        one: Erased,
-        other: Erased,
-        contents: &Contents<'_>,
-    ) -> Ordering {
-        self.solved().compare_descriptions(one, other, contents)
+    fn described(&self) -> DescriptionOrder {
+        self.solved().described()
     }
 
     fn listed(self) -> Language<'w, W, K> {
@@ -2761,7 +2745,12 @@ mod tests {
             Ordering::Greater
         );
         assert_eq!(
-            language.compare_descriptions(Erased::of(Said(1)), said, &contents),
+            crate::engine::compare_described(
+                language.described(),
+                word_of(Said(1)),
+                said.word,
+                &contents
+            ),
             Ordering::Less
         );
     }

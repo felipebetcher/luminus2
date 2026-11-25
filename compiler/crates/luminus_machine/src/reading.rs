@@ -18,7 +18,8 @@
 //!
 //! Every datum crosses as a `ValueId`, with equality and no order: an order
 //! is the listing's (`compare_values`, `compare_heads`,
-//! `compare_descriptions`, `compare`), handed the engine's order of holes.
+//! `compare`, and the order each kind of description carries), handed the
+//! engine's order of holes.
 //!
 //! Time: a hole named, one lookup of its name; two holes ordered, their
 //! blocks and one comparison of descriptions by structure; the rest, what
@@ -28,19 +29,22 @@ use std::any::TypeId;
 use std::cell::RefCell;
 use std::cmp::Ordering;
 
-use luminus_rules::engine::{self, Owned, Posed, Rules, ValueId};
+use luminus_rules::engine::{self, DescriptionOrder, Making, Owned, Posed, Rules, ValueId};
 use luminus_rules::{Contents, Erased, Hole, Place, Runs};
 use luminus_structures::Map;
 
 use crate::language::{Language, Shape};
 
-/// What names a hole: its block and what its maker said, and whether it is
-/// a part of an imitation, whose description the language gives.
+/// What names a hole: its block and what its maker said, how it is made,
+/// whether it is a part of an imitation, and the order by structure of
+/// its description's kind.
 #[derive(Clone, Copy)]
 struct Name {
     block: u32,
     description: Erased,
+    making: Making,
     part: bool,
+    order: DescriptionOrder,
 }
 
 /// The table that names holes: each name numbered once.
@@ -50,27 +54,56 @@ pub(crate) struct Holes {
     numbers: RefCell<Map<(u32, Erased), u32>>,
 }
 
+/// How a hole was made, by the two low bits of its word.
+fn making_of(word: u32) -> Making {
+    match word & 3 {
+        1 => Making::Decided,
+        2 => Making::Named,
+        _ => Making::Told,
+    }
+}
+
+/// The rank of how a hole is made in the order of holes: a decided hole
+/// first, as the model's text writes it, then one any rule tells, then a
+/// name.
+fn making_rank(making: Making) -> u8 {
+    match making {
+        Making::Decided => 0,
+        Making::Told => 1,
+        Making::Named => 2,
+    }
+}
+
 impl Holes {
     /// The hole `description` names in `block`.
     #[expect(
         clippy::disallowed_methods,
         reason = "the engine numbers its holes (boundary.md, what the inside makes)"
     )]
-    fn named(&self, block: u32, description: Erased, decides: bool, part: bool) -> Hole {
+    fn named(
+        &self,
+        block: u32,
+        description: Erased,
+        making: Making,
+        part: bool,
+        order: DescriptionOrder,
+    ) -> Hole {
         if let Some(number) = self.numbers.borrow().get(&(block, description)) {
-            return engine::hole(*number, decides);
+            return engine::hole(*number, making);
         }
         let mut names = self.names.borrow_mut();
-        let number = u32::try_from(names.len()).expect("fewer than 2^31 holes");
+        let number = u32::try_from(names.len()).expect("fewer than 2^30 holes");
         names.push(Name {
             block,
             description,
+            making,
             part,
+            order,
         });
         self.numbers
             .borrow_mut()
             .insert((block, description), number);
-        engine::hole(number, decides)
+        engine::hole(number, making)
     }
 
     fn name(&self, hole: Hole) -> Name {
@@ -109,10 +142,16 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Reading<'w, W, R> {
         }
     }
 
-    /// The hole `description` names in `block`, made by a maker that
-    /// decides it or not.
-    pub(crate) fn hole(&self, block: u32, description: Erased, decides: bool) -> Hole {
-        self.holes.named(block, description, decides, false)
+    /// The hole `description`, of the kind `order` orders, names in
+    /// `block`, made as `making` says.
+    pub(crate) fn hole(
+        &self,
+        block: u32,
+        description: Erased,
+        making: Making,
+        order: DescriptionOrder,
+    ) -> Hole {
+        self.holes.named(block, description, making, false, order)
     }
 
     /// The part `index` of the imitation of `of` at `head`.
@@ -124,8 +163,13 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Reading<'w, W, R> {
             self.world,
             engine::descriptions(&|hole| self.holes.description(hole)),
         );
-        self.holes
-            .named(self.holes.block(of), description, false, true)
+        self.holes.named(
+            self.holes.block(of),
+            description,
+            Making::Told,
+            true,
+            self.rules.described(),
+        )
     }
 
     /// The parts of the imitation of `hole` at `head` with `parts` parts.
@@ -154,33 +198,31 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Reading<'w, W, R> {
         )
     }
 
-    /// The engine's order of two holes, by their words: by block, then a
-    /// decided hole before one that is not, as the model's text writes
-    /// them, then by what their makers said, by structure. The listing
-    /// orders only the descriptions of its solution's holes
-    /// (`Rules::compare_descriptions`), so two decided holes of one block
-    /// are ordered by the engine's numbers until it orders theirs.
+    /// The engine's order of two holes, by their words: by block, then by
+    /// how they are made, a decided hole first, as the model's text writes
+    /// them; then by the name of their descriptions' kinds, the same in
+    /// every build of one source; then by what their makers said, by
+    /// structure.
     fn hole_order(&self, one: u32, other: u32) -> Ordering {
         #[expect(
             clippy::disallowed_methods,
             reason = "the engine reads back the holes it numbered"
         )]
-        let hole = |word: u32| engine::hole(word >> 1, word & 1 == 1);
-        let (one_hole, other_hole) = (hole(one), hole(other));
-        let (first, second) = (self.holes.name(one_hole), self.holes.name(other_hole));
-        let decided = |hole: Hole| hole.decided().is_none();
+        let hole = |word: u32| engine::hole(word >> 2, making_of(word));
+        let (first, second) = (self.holes.name(hole(one)), self.holes.name(hole(other)));
         first
             .block
             .cmp(&second.block)
-            .then(decided(one_hole).cmp(&decided(other_hole)))
+            .then(making_rank(first.making).cmp(&making_rank(second.making)))
             .then_with(|| {
-                if one_hole.decided().is_some() {
-                    return (one >> 1).cmp(&(other >> 1));
-                }
+                engine::described_kind(first.order).cmp(engine::described_kind(second.order))
+            })
+            .then_with(|| {
                 let order = |a: u32, b: u32| self.hole_order(a, b);
                 let contents = Contents::with_holes(self.world.stores(), &order);
-                self.rules
-                    .compare_descriptions(first.description, second.description, &contents)
+                let (_, one) = engine::parts_of(first.description);
+                let (_, other) = engine::parts_of(second.description);
+                engine::compare_described(first.order, one, other, &contents)
             })
     }
 
@@ -283,7 +325,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Language for Reading<'w, W, R> {
     }
 
     fn opened(&self, hole: Hole) -> bool {
-        hole.decided().is_none() && !self.holes.name(hole).part
+        let name = self.holes.name(hole);
+        name.making == Making::Told && !name.part
     }
 
     fn fact_join(&self, fact: Owned, one: ValueId, other: ValueId) -> Option<ValueId> {

@@ -156,7 +156,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// Empty for a block that answered, or one its own rule refused.
     pub fn errors<Q: Question>(&self, block: Q) -> Vec<Refusal> {
         let _ = block;
-        unimplemented!("{INSIDE}")
+        unimplemented!("the explanation (RUST.md, step 7)")
     }
 
     /// The fault of the rules the run ended at.

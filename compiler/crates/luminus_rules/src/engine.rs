@@ -18,7 +18,7 @@ use std::any::TypeId;
 pub use crate::datum::{Answer, Making, ValueId};
 pub use crate::driving::{Conflict, Met, Waited};
 pub use crate::listing::{Candidate, Declared, FrameRef, Posing, Rules, Step};
-pub use crate::verbs::{InOrder, Owned, Posed, Reply, Verb};
+pub use crate::verbs::{DescriptionOrder, InOrder, Owned, Posed, Reply, Verb};
 
 use crate::datum::{DecidedHole, Descriptions, Erased, Hole, Refusal, TakenBack};
 
@@ -83,4 +83,22 @@ pub fn in_order(
     contents: &luminus_structures::Contents<'_>,
 ) -> Reply {
     Reply::Ordered((order.put)(kept, order.set, contents))
+}
+
+/// Two descriptions of the kind `order` is of, by the order by structure.
+#[must_use]
+pub fn compare_described(
+    order: DescriptionOrder,
+    one: ValueId,
+    other: ValueId,
+    contents: &luminus_structures::Contents<'_>,
+) -> std::cmp::Ordering {
+    (order.compare)(one, other, contents)
+}
+
+/// The name of the kind of description `order` is of: two kinds are
+/// ordered by it, the same in every build of one source.
+#[must_use]
+pub fn described_kind(order: DescriptionOrder) -> &'static str {
+    order.kind
 }

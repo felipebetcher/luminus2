@@ -67,7 +67,7 @@ crosses as its `TypeId`.
 | `part(of, head, index, world, descriptions) -> Erased` | the parts of `make_parts` | the description of a part hole, read with what `of`'s maker said |
 | `compare_values(one, other, contents)`, `compare_heads` | `value_before` | two values, two heads, by structure |
 | `describes(description, world) -> Option<Place>` | the place of a hole | where a hole stands |
-| `compare_descriptions(one, other, contents)` | the order of holes | two holes, by what their makers said |
+| `described()` | the order of holes | the order by structure of the solution's descriptions, which a part of an imitation is described by; a hole a rule makes carries its description's order in `MakeHole` |
 
 The world gives the rest: `Runs::stores`, the stores the order by
 structure follows a handle into; `Runs::fault`, the error of a refused
@@ -90,7 +90,7 @@ one constructor of `Engine.v`'s `prog`:
 | `Bound(decided)` | `Bound` | `Datum`, of the `solution()` kind |
 | `Description(hole)` | the description `MakeHole` named | `Datum`, of the description's kind |
 | `SettledValue(acting, hole)` | `SettledValue` | `Settled` |
-| `MakeHole { description, making, .. }` | `MakeHole`, `MakeDecided`; a name is a `MakeHole` no rule tells | `Made` |
+| `MakeHole { description, making, order, .. }` | `MakeHole`, `MakeDecided`; a name is a `MakeHole` no rule tells; `order` is the description's kind's order by structure (`engine::compare_described`, `described_kind`) | `Made` |
 | `Tell(acting, hole, value)` | `Tell` | `Done` |
 | `TellFact(fact, value)` | `TellFact` | `Done` |
 | `Decide(acting, decided, value)` | `Decide` | `Done` |
@@ -128,9 +128,11 @@ everywhere and the machine allows where it mints:
 - **No order of a `ValueId`.** It has none. Where the engine needs an
   order of data (the least choice, a class of `Other` values, the sides
   of an equation, a fault, a root), it calls `compare`,
-  `compare_values`, `compare_heads` or `compare_descriptions`, with a
-  `Contents` of `Runs::stores` and its own order of holes
-  (`Contents::with_holes`, by description). A rule that reads in order a
+  `compare_values`, `compare_heads` or the order a description's kind
+  carries, with a `Contents` of `Runs::stores` and its own order of holes
+  (`Contents::with_holes`): by block, then by how a hole is made, a
+  decided hole first, then by the name of its description's kind, then
+  by its description. A rule that reads in order a
   set that may hold a hole hands it over (`in_order`): the inside answers
   at once with `engine::in_order` and those same contents, the array
   kept in `Runs::kept`.
