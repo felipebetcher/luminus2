@@ -18,7 +18,7 @@ use std::any::TypeId;
 pub use crate::datum::{Answer, ValueId};
 pub use crate::driving::{Conflict, Met, Waited};
 pub use crate::listing::{Candidate, Declared, FrameRef, Posing, Rules, Step};
-pub use crate::verbs::{Owned, Posed, Reply, Verb};
+pub use crate::verbs::{InOrder, Owned, Posed, Reply, Verb};
 
 use crate::datum::{DecidedHole, Descriptions, Erased, Hole, Refusal, TakenBack};
 
@@ -71,4 +71,16 @@ pub fn word(id: ValueId) -> u64 {
 #[must_use]
 pub fn descriptions(said: &dyn Fn(Hole) -> Erased) -> Descriptions<'_> {
     Descriptions { said }
+}
+
+/// What the engine replies to `in_order`: the set's items sorted by
+/// `contents`, the world's stores with the engine's order of holes
+/// (`Contents::with_holes`), kept as an array in the world's `kept`.
+#[must_use]
+pub fn in_order(
+    order: InOrder,
+    kept: &luminus_structures::Kept,
+    contents: &luminus_structures::Contents<'_>,
+) -> Reply {
+    Reply::Ordered((order.put)(kept, order.set, contents))
 }

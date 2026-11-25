@@ -47,7 +47,10 @@ crate, `engine`, and a language never names it.
   acts); the reads of a hole: `head` (its imitation, the same in every
   order, once its class holds a head), `bound` (what its rule decided),
   `description` (what its maker said) and `settled_value` (read through,
-  at a barrier: it reads an absence, so it takes what acts); and what
+  at a barrier: it reads an absence, so it takes what acts); the read of
+  a set of the world in the order by structure, `in_order`, which the
+  engine sorts since it alone compares a hole, the one way a rule orders
+  what may hold one; and what
   acts: `hole`, `tell`, `decide`, `Tells::tell` (the capability to tell
   one kind of fact) and `attempt`, which runs a body in a group of its
   own and brackets it with the engine's verbs. What acts is `Acting`,
