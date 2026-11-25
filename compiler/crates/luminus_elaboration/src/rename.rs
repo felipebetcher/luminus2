@@ -2205,16 +2205,22 @@ impl<'w, 'b> Unifying<'w, 'b> {
 
     /// `value` with each hole at its head read through and each variable a
     /// binding defines at its head opened to its definition: what a walk
-    /// that waits on each hole writes (`HolesRead::waiting`).
+    /// that waits on each hole writes (`HolesRead::waiting`). A variable
+    /// whose definition reads back to itself, the name of a binding that
+    /// gives a new value, stands for itself.
     #[waits]
     fn defined_through(self, value: Value) -> Result<Value, Wrong> {
         let mut at = value;
         loop {
             at = self.through(at).await?;
-            at = match self.definition_through(at).await? {
-                Some(opened) => opened,
-                None => return Ok(at),
+            let Some(opened) = self.definition_through(at).await? else {
+                return Ok(at);
             };
+            let read = self.through(opened).await?;
+            if read.identical(&at) {
+                return Ok(at);
+            }
+            at = read;
         }
     }
 

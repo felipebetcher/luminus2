@@ -1064,19 +1064,34 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     pub fn holes_read(self, value: Value) -> Result<HolesThrough, Wrong> {
         let mut value = value;
+        // The value whose variable was last opened to its definition: a
+        // binding that gives a new value defines its name as the variable
+        // itself (`sequences.rs`, `Gives`), which stands for itself.
+        let mut defined_from: Option<Value> = None;
         loop {
             let store = self.store();
             let Node::Waits { head, spine } = store.node_as_it_stands(value) else {
                 return Ok(HolesThrough::read(value));
             };
             value = match head {
-                Waiting::Hole { hole, scope } => self.hole_opened(hole, scope, spine).await?,
+                Waiting::Hole { hole, scope } => {
+                    let read = self.hole_opened(hole, scope, spine).await?;
+                    if defined_from
+                        .is_some_and(|from| luminus_structures::Identity::identical(&from, &read))
+                    {
+                        return Ok(HolesThrough::read(read));
+                    }
+                    read
+                }
                 Waiting::KindHole { hole, closure } => {
                     self.kind_opened(hole, closure, spine).await?
                 }
                 Waiting::Head(Head::Variable(level)) => {
                     match store.defined(self.refinements, level) {
-                        Some(definition) => self.eliminated(definition, spine).await?,
+                        Some(definition) => {
+                            defined_from = Some(value);
+                            self.eliminated(definition, spine).await?
+                        }
                         None => return Ok(HolesThrough::read(value)),
                     }
                 }
