@@ -156,6 +156,15 @@ as a finding; no session waits for them.
 **Models.** Opus at high effort for what needs judgment, Opus at medium
 for the mechanical, and Sonnet only for what is trivial.
 
+**Subagents.** A session does its own implementing and testing. Agents
+compiling side by side on one machine go no faster, since the builds
+queue on one `target`, and code written by several hands loses its one
+style. A subagent is worth it only for a change that repeats an example
+exactly, many times over; that is weighed case by case, and the report
+says where one was used and why. A subagent that compiles works in its
+session's worktree, never in one of its own, which would build from
+nothing beside the others.
+
 **The report** of a session gives what it landed, each finding with its
 owner, and what kept going wrong while it worked.
 
