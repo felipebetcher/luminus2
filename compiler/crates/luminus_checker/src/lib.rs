@@ -308,6 +308,7 @@ pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
         .feature::<properties::Properties, _>(|feature| {
             feature
                 .answer(properties::of_type)
+                .answer(properties::reaches)
                 .answer(properties::fits)
                 .answer(properties::inside::mark_inside)
                 .answer(properties::positivity::constructed)

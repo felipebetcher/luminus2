@@ -39,7 +39,7 @@ use crate::evaluate::Reader;
 use crate::features::Here;
 use crate::features::answers::{Parts, Stands, answer, place};
 use crate::features::properties::judgments::Judged;
-use crate::features::properties::{Matching, Property, PropertyAsked, Standing};
+use crate::features::properties::{Matching, Property, PropertyAsked, Reached, Standing};
 use crate::propositions::judgment_goal;
 use crate::questions::Infer;
 use crate::reading::{Hole, Reading, Wanted};
@@ -193,7 +193,7 @@ fn goal_opened<'w, 'b>(
 
 /// What the hypotheses and the result of the opened goal read, given
 /// what the types a `depth` reads reach: each is asked where the reading
-/// wants it, and the goal read again, each answer kept as its word in the
+/// wants it, and the goal read again, each answer kept in the
 /// order given. None where the goal is no goal form.
 #[waits]
 fn read_goal<'w, 'b>(
@@ -202,7 +202,7 @@ fn read_goal<'w, 'b>(
     opened: Opened,
 ) -> Result<Option<Reading>, Refusal> {
     let world = reader.world;
-    let mut depths: Array<(Value, u64)> = Array::new();
+    let mut depths: Array<(Value, Reached)> = Array::new();
     loop {
         let wanted = match read_opened(reader, opened, depths)
             .await
@@ -220,29 +220,29 @@ fn read_goal<'w, 'b>(
         let wanted = Array::of(wanted.into_iter().map(at), world);
         for at in indices(0..wanted.len()) {
             let (of, context) = wanted.read(world)[at];
-            let reach = ask(world.property(Property::Depth, of, context, here.asked.clock))
+            let reach = ask(world.reaches(of, context, here.asked.clock))
                 .await
                 .map_err(|refusal| world.placed(here.asked, refusal))?;
-            depths = depths.with((of, reach.0), world);
+            depths = depths.with((of, reach), world);
         }
     }
 }
 
 /// What the hypotheses and the result of the opened goal read, given what
-/// the types a `depth` reads reach, each kept as its word in `depths`; or
+/// the types a `depth` reads reach, each kept in `depths`; or
 /// the types the reading wants.
 #[waits]
 fn read_opened<'w, 'b>(
     reader: Reader<'w, 'b>,
     opened: Opened,
-    depths: Array<(Value, u64)>,
+    depths: Array<(Value, Reached)>,
 ) -> Result<Result<Option<Reading>, Vec<Wanted>>, Wrong> {
     let world = reader.world;
     let depths = depths
         .read(world)
         .iter()
-        .fold(FrozenMap::new(), |reaches, &(of, word)| {
-            reaches.insert(reader, Identified(of), reader.own(world.reach(word)))
+        .fold(FrozenMap::new(), |reaches, &(of, reached)| {
+            reaches.insert(reader, Identified(of), reader.own(reached.read(world)))
         });
     let (hypotheses, proved) = (reader.store().list(opened.hypotheses), opened.proved);
     let count = reader.world.depth(opened.context);

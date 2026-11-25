@@ -14,9 +14,11 @@
 //!
 //! The answer is the bounds in the order the walk meets them, each kept
 //! as often as it is met, since decided arithmetic reads them as nested
-//! maxima in that order. A part met again at its key adds nothing: it
-//! reaches what the walk around it reaches, so the round of the engine
-//! keeps its first answer (`OfType::join`). A bound that names a binder
+//! maxima in that order. It is a question of its own (`Reaches`), whose
+//! answer holds the bounds' handle (`Reached`). A part met again at its
+//! key adds nothing: it reaches what the walk around it reaches, so a
+//! round assumes nothing reached, which absorbs any answer it is joined
+//! with in no order (`Reaches::join`). A bound that names a binder
 //! inside the type, or a mask at `.Top`, is above every level the
 //! arithmetic reads: the answer is then `Atom`, and `depth` of the type
 //! stays an atom.
@@ -26,17 +28,18 @@
 
 use luminus_terms::{Class, Declaration, Kind, Known};
 
-use luminus_rules::{FrozenArray, InRun, waits};
+use luminus_rules::{Datum, FrozenArray, InRun, waits};
+use luminus_structures::Handle;
 
 use super::canonical::Visitor;
-use super::{Ending, Next, Parts, Property, Shape, Walk};
+use super::{Ending, Next, PartAnswer, Parts, Property, Shape, Walk};
 use crate::World;
 use crate::values::{Global, Instance, Node, Value, Values as ValueList};
 use crate::world::Wrong;
 
 /// A bound a type reaches.
 #[derive(Clone, Copy, Debug, luminus_rules::Identity)]
-pub(crate) enum Bound {
+pub enum Bound {
     /// A `Natural`: the level.
     Number(Value),
     /// A part nothing computes, which reaches `depth` of itself.
@@ -52,44 +55,57 @@ pub(crate) enum Reach {
     Atom,
 }
 
-/// The answer of a type that reaches nothing.
-pub(super) const NOTHING: u64 = 0;
-/// The answer of a type whose `depth` is an atom: above every handle.
-const ATOM: u64 = 1 << 32;
+/// What a type reaches, as the question `Reaches` answers it: none of the
+/// bounds where it reaches no mask, else the bounds in the order the walk
+/// met them, interned in the world; or an atom, above every level the
+/// arithmetic reads.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct Reached {
+    bounds: Option<Handle<Box<[Bound]>>>,
+    atom: bool,
+}
+
+impl Reached {
+    pub(crate) const NOTHING: Reached = Reached {
+        bounds: None,
+        atom: false,
+    };
+    const ATOM: Reached = Reached {
+        bounds: None,
+        atom: true,
+    };
+
+    /// `reach`, its bounds interned in `world`.
+    pub(crate) fn of(reach: &Reach, world: &World<'_>) -> Reached {
+        match reach {
+            Reach::Atom => Reached::ATOM,
+            Reach::Bounds(bounds) if bounds.is_empty() => Reached::NOTHING,
+            Reach::Bounds(bounds) => Reached {
+                bounds: Some(world.properties.bounds.intern(bounds.clone().into())),
+                atom: false,
+            },
+        }
+    }
+
+    /// What it says.
+    pub(crate) fn read(self, world: &World<'_>) -> Reach {
+        match (self.atom, self.bounds) {
+            (true, _) => Reach::Atom,
+            (false, Some(bounds)) => Reach::Bounds(world.properties.bounds.get(bounds).to_vec()),
+            (false, None) => Reach::Bounds(Vec::new()),
+        }
+    }
+}
 
 impl World<'_> {
-    /// The answer that says `reach`: a property's answer is a number, so
-    /// bounds are the number of the word of their handle, which only
-    /// `reach` reads back.
-    pub(crate) fn reach_word(&self, reach: &Reach) -> u64 {
-        match reach {
-            Reach::Atom => ATOM,
-            Reach::Bounds(bounds) if bounds.is_empty() => NOTHING,
-            Reach::Bounds(bounds) => {
-                u64::of(self.properties.bounds.intern(bounds.clone().into()).id())
-            }
-        }
-    }
-
-    /// What the answer `word` says.
-    pub(crate) fn reach(&self, word: u64) -> Reach {
-        if word == ATOM {
-            return Reach::Atom;
-        }
-        match Option::of(word.id()) {
-            Some(id) => Reach::Bounds(self.properties.bounds.get(id).to_vec()),
-            None => Reach::Bounds(Vec::new()),
-        }
-    }
-
     /// The bounds of two parts, the first met first.
-    pub(super) fn reach_join(&self, first: u64, second: u64) -> u64 {
-        match (self.reach(first), self.reach(second)) {
+    pub(super) fn reach_join(&self, first: Reached, second: Reached) -> Reached {
+        match (first.read(self), second.read(self)) {
             (Reach::Bounds(mut first), Reach::Bounds(second)) => {
                 first.extend(second);
-                self.reach_word(&Reach::Bounds(first))
+                Reached::of(&Reach::Bounds(first), self)
             }
-            _ => ATOM,
+            _ => Reached::ATOM,
         }
     }
 }
@@ -115,9 +131,9 @@ impl<'w> Walk<'w, '_> {
             Shape::Sort
             | Shape::Function {
                 kind: Kind::Runs, ..
-            } => Ok(Next::Answer(NOTHING)),
+            } => Ok(Next::Reached(Reached::NOTHING)),
             Shape::Function { closure, .. } => {
-                let mut next = Parts::new(self, &[NOTHING]);
+                let mut next = Parts::new(self, &[PartAnswer::Reach(Reached::NOTHING)]);
                 let mut values = FrozenArray::new();
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
@@ -142,11 +158,11 @@ impl<'w> Walk<'w, '_> {
             Shape::Waiting | Shape::Branches { .. } => {
                 match self.waiting_sort(type_, self.asked.context).await? {
                     None => Err(Wrong::NotAType),
-                    Some(Some(Class::Proposition)) => Ok(Next::Answer(NOTHING)),
-                    Some(_) => Ok(Next::Answer(
-                        self.world
-                            .reach_word(&Reach::Bounds(vec![Bound::Part(type_)])),
-                    )),
+                    Some(Some(Class::Proposition)) => Ok(Next::Reached(Reached::NOTHING)),
+                    Some(_) => Ok(Next::Reached(Reached::of(
+                        &Reach::Bounds(vec![Bound::Part(type_)]),
+                        self.world,
+                    ))),
                 }
             }
             Shape::Tuple(_) | Shape::Former { .. } | Shape::Standing(_) => Err(Wrong::Malformed),
@@ -203,7 +219,7 @@ impl<'w> Walk<'w, '_> {
                             return Err(Wrong::Malformed);
                         };
                         match (number, fields) {
-                            (0, []) => return Ok(Next::Answer(ATOM)),
+                            (0, []) => return Ok(Next::Reached(Reached::ATOM)),
                             (1, [level]) => bounds = Some(Bound::Number(*level)),
                             _ => return Err(Wrong::Malformed),
                         }
@@ -212,9 +228,7 @@ impl<'w> Walk<'w, '_> {
                 }
             }
         }
-        let start = self
-            .world
-            .reach_word(&Reach::Bounds(bounds.into_iter().collect()));
+        let start = Reached::of(&Reach::Bounds(bounds.into_iter().collect()), self.world);
         let class = self.stated_class(global, instance, arguments).await?;
         let enters = !matches!(class, Some(Class::Ghost | Class::Proposition));
         let sorts = match enters {
@@ -223,7 +237,7 @@ impl<'w> Walk<'w, '_> {
                 .freeze(&self.sort_binders(global, instance, list).await?),
             false => &[],
         };
-        let mut next = Parts::new(self, &[start]);
+        let mut next = Parts::new(self, &[PartAnswer::Reach(start)]);
         if enters {
             let Some((Declaration::External { polarities, .. }, _)) =
                 self.reader.declaration(global).await?
@@ -248,8 +262,8 @@ impl<'w> Walk<'w, '_> {
     /// The answer of this question, `Atom` where a bound names a variable
     /// it bound itself: one past its context.
     #[waits]
-    pub(super) fn reach_inside(self, answer: u64) -> Result<u64, Wrong> {
-        let bounds = match self.world.reach(answer) {
+    pub(super) fn reach_inside(self, answer: Reached) -> Result<Reached, Wrong> {
+        let bounds = match answer.read(self.world) {
             Reach::Bounds(bounds) => self.freeze(&bounds),
             Reach::Atom => return Ok(answer),
         };
@@ -260,7 +274,7 @@ impl<'w> Walk<'w, '_> {
         for &bound in bounds {
             above = self.visit(value_of(bound), above).await?.1;
             if above.found() {
-                return Ok(ATOM);
+                return Ok(Reached::ATOM);
             }
         }
         Ok(answer)
@@ -270,8 +284,12 @@ impl<'w> Walk<'w, '_> {
     /// asked: each variable of the key at the level `renaming` renamed it
     /// from.
     #[waits]
-    pub(super) fn reach_back(self, answer: u64, renaming: &'w [(u32, u32)]) -> Result<u64, Wrong> {
-        let bounds = match self.world.reach(answer) {
+    pub(super) fn reach_back(
+        self,
+        answer: Reached,
+        renaming: &'w [(u32, u32)],
+    ) -> Result<Reached, Wrong> {
+        let bounds = match answer.read(self.world) {
             Reach::Bounds(bounds) => self.freeze(&bounds),
             Reach::Atom => return Ok(answer),
         };
@@ -281,6 +299,6 @@ impl<'w> Walk<'w, '_> {
             let (value, _) = self.visit(value_of(bound), back_visitor).await?;
             back = back.push(self, with_value(bound, value));
         }
-        Ok(self.world.reach_word(&Reach::Bounds(back.to_vec())))
+        Ok(Reached::of(&Reach::Bounds(back.to_vec()), self.world))
     }
 }

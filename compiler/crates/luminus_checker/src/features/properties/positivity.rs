@@ -33,7 +33,7 @@ use luminus_structures::Handle;
 use luminus_terms::{Class, Declaration, Form, Judgment, Member, Polarity};
 
 use super::class::{Answer, TypeClass};
-use super::{Next, Parts, Properties, Property, Shape, Walk};
+use super::{Next, PartAnswer, Parts, Properties, Property, Shape, Walk};
 use crate::World;
 use crate::evaluate::Reader;
 use crate::features::Here;
@@ -59,7 +59,7 @@ impl<'w> Walk<'w, '_> {
                     context = self.world.bind(context, binder, None);
                 }
                 let result = self.reader.result(closure, values.read()).await?;
-                let next = Parts::new(self, &[1]).ask(
+                let next = Parts::new(self, &[PartAnswer::Number(1)]).ask(
                     self,
                     self.part(Property::Positive, result, context),
                     0,
@@ -73,7 +73,7 @@ impl<'w> Walk<'w, '_> {
                 arguments,
             } => {
                 let polarities = self.freeze(&self.polarities(global, instance, arguments).await?);
-                let mut next = Parts::new(self, &[1]);
+                let mut next = Parts::new(self, &[PartAnswer::Number(1)]);
                 for &(argument, polarity) in polarities {
                     match polarity {
                         Polarity::Contained => {

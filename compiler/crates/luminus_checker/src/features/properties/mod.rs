@@ -52,6 +52,8 @@ mod canonical;
 pub(crate) mod chooses;
 pub(crate) mod class;
 pub(crate) mod depth;
+
+pub use depth::Reached;
 pub(crate) mod inside;
 pub(crate) mod judgments;
 mod one_value;
@@ -183,11 +185,35 @@ impl Property {
             Property::Judgment(_) => Judged::HOLDS.word(),
             Property::Built | Property::Code => 0,
             Property::Positive => 1,
-            Property::Depth => depth::NOTHING,
+            Property::Depth => unreachable!("`depth` is asked as `Reaches`, and answers no number"),
             Property::Chooses | Property::Holds(_) => 0,
             // A `type` met again inside its own fields has no value built
             // of them, and so not one.
             Property::OneValue => 0,
+        }
+    }
+
+    /// `assumed`, as a part's answer: `depth`'s is nothing reached.
+    fn assumed_answer(self) -> PartAnswer {
+        match self {
+            Property::Depth => PartAnswer::Reach(Reached::NOTHING),
+            property => PartAnswer::Number(property.assumed()),
+        }
+    }
+
+    /// `whole`, as a part's answer.
+    fn whole_answer(self) -> PartAnswer {
+        match self {
+            Property::Depth => PartAnswer::Reach(Reached::NOTHING),
+            property => PartAnswer::Number(property.whole()),
+        }
+    }
+
+    /// `identity`, as a part's answer.
+    fn identity_answer(self) -> PartAnswer {
+        match self {
+            Property::Depth => PartAnswer::Reach(Reached::NOTHING),
+            property => PartAnswer::Number(property.identity()),
         }
     }
 
@@ -221,14 +247,13 @@ impl Property {
             Property::Code => whole | part,
             Property::Chooses | Property::Holds(_) => whole | part,
             // The walk joins bounds in the world (`Walk::join`).
-            Property::Depth => whole,
+            Property::Depth => unreachable!("`depth` joins in the world"),
         }
     }
 
     /// What two constructors of a `type` give together, each the join of
     /// its fields; and what a round makes of what it assumed and what it
-    /// found, which moves only one way. A round of `depth` keeps what it
-    /// assumed (`depth.rs`).
+    /// found, which moves only one way.
     fn either(self, one: u64, other: u64) -> u64 {
         match self {
             Property::Built => one | other,
@@ -390,6 +415,12 @@ impl Tables {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct OfType(Handle<PropertyAsked>, bool, u8);
 
+impl Reaches {
+    fn new(world: &World<'_>, asked: PropertyAsked, former: bool) -> Reaches {
+        Reaches(world.properties.asked.intern(asked), former)
+    }
+}
+
 impl OfType {
     fn new(world: &World<'_>, asked: PropertyAsked, former: bool) -> OfType {
         OfType(
@@ -411,19 +442,71 @@ pub struct Answered(pub(crate) u64);
 impl Question for OfType {
     type Answer = Answered;
     type Owner = Properties;
-    // A round moves its answer one way, from what it assumed.
-    fn join(self, first: Answered, second: Answered) -> Option<Answered> {
+    /// A round moves its answer one way from what it assumed; every
+    /// property but `depth`, which is asked as `Reaches`, joins two
+    /// answers in no order (`either`).
+    fn join(self, one: Answered, other: Answered) -> Option<Answered> {
         if self.1 {
-            Some(Answered(
-                Property::of_code(self.2).either(first.0, second.0),
-            ))
+            Some(Answered(Property::of_code(self.2).either(one.0, other.0)))
         } else {
-            (first == second).then_some(first)
+            (one == other).then_some(one)
         }
     }
     fn assumption(self) -> Option<Answered> {
         self.1
             .then(|| Answered(Property::of_code(self.2).assumed()))
+    }
+}
+
+/// What a type reaches (`depth.rs`), asked as a property is, with an
+/// answer of its own: the bounds are interned in the world, and a
+/// property's answer is a number.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
+pub struct Reaches(Handle<PropertyAsked>, bool);
+
+impl Question for Reaches {
+    type Answer = Reached;
+    type Owner = Properties;
+    /// A `type` met again inside its own fields reaches nothing more than
+    /// the walk around it: a round assumes `NOTHING`, which joined with
+    /// any answer is `NOTHING`, so the round settles at once at what it
+    /// found, whichever of the two the engine names first. Two other
+    /// answers that differ refuse.
+    fn join(self, one: Reached, other: Reached) -> Option<Reached> {
+        match (one, other) {
+            _ if one == other => Some(one),
+            (Reached::NOTHING, _) | (_, Reached::NOTHING) => Some(Reached::NOTHING),
+            _ => None,
+        }
+    }
+    fn assumption(self) -> Option<Reached> {
+        self.1.then_some(Reached::NOTHING)
+    }
+}
+
+/// The answer of a part as the walk keeps it: a number of every property
+/// but `depth`, or what a type reaches.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum PartAnswer {
+    Number(u64),
+    Reach(Reached),
+}
+
+impl PartAnswer {
+    /// The number of a property that answers one.
+    fn number(self) -> u64 {
+        match self {
+            PartAnswer::Number(number) => number,
+            PartAnswer::Reach(_) => unreachable!("a number of a property that is no `depth`"),
+        }
+    }
+
+    /// What `depth` reaches.
+    fn reach(self) -> Reached {
+        match self {
+            PartAnswer::Reach(reached) => reached,
+            PartAnswer::Number(_) => unreachable!("what `depth` reaches"),
+        }
     }
 }
 
@@ -453,6 +536,21 @@ impl World<'_> {
             inside: None,
             matching: Matching::NONE,
         })
+    }
+
+    /// What `type_`, read in `context` at `clock`, reaches (`depth.rs`).
+    pub(crate) fn reaches(&self, type_: Value, context: Context, clock: Clock) -> Reaches {
+        let asked = PropertyAsked {
+            property: Property::Depth,
+            type_,
+            context,
+            clock,
+            facts: ValueList::NONE,
+            standing: Standing::NONE,
+            inside: None,
+            matching: Matching::NONE,
+        };
+        Reaches::new(self, asked, false)
     }
 
     pub(crate) fn property_asked(&self, asked: PropertyAsked) -> OfType {
@@ -497,10 +595,12 @@ enum Asking {
     Former(PropertyAsked),
 }
 
-/// What the walk does next.
+/// What the walk does next: a property's number, what `depth` reaches,
+/// or the questions it asks of its parts.
 #[derive(Clone, Debug)]
 enum Next {
     Answer(u64),
+    Reached(Reached),
     Ask(Vec<Asking>, Then),
 }
 
@@ -508,14 +608,23 @@ enum Next {
 /// it asks.
 #[derive(Clone, Copy)]
 enum Kept {
-    Answer(u64),
+    Answer(PartAnswer),
     Ask(Array<Asking>, Boxed<Then>),
 }
 
 impl Next {
+    /// The walk answers `answer`.
+    fn of(answer: PartAnswer) -> Next {
+        match answer {
+            PartAnswer::Number(number) => Next::Answer(number),
+            PartAnswer::Reach(reached) => Next::Reached(reached),
+        }
+    }
+
     fn kept(self, world: &World<'_>) -> Kept {
         match self {
-            Next::Answer(answer) => Kept::Answer(answer),
+            Next::Answer(answer) => Kept::Answer(PartAnswer::Number(answer)),
+            Next::Reached(reached) => Kept::Answer(PartAnswer::Reach(reached)),
             Next::Ask(asks, then) => Kept::Ask(Array::of(asks, world), Boxed::new(then, world)),
         }
     }
@@ -532,7 +641,7 @@ enum Then {
     /// The answers of parts, each joined into its group under its mark;
     /// the groups, constructors or branches, together.
     Parts {
-        groups: Vec<u64>,
+        groups: Vec<PartAnswer>,
         parts: Vec<(usize, Option<Class>)>,
         branches: bool,
         ending: Ending,
@@ -889,7 +998,7 @@ impl<'w, 'b> Walk<'w, 'b> {
     #[waits]
     fn fields(self, closure: Closure, ending: Ending) -> Result<Next, Wrong> {
         let property = self.asked.property;
-        let mut next = Parts::new(self, &[property.identity()]);
+        let mut next = Parts::new(self, &[property.identity_answer()]);
         let mut context = self.asked.context;
         let mut values = FrozenArray::new();
         let binders = self.freeze(&self.world.binder_marks(closure));
@@ -1115,7 +1224,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         let arguments = self.store().list(arguments);
         let parameters = &arguments[..(parameters as usize).min(arguments.len())];
         let constructors = self.freeze(&self.constructors(global));
-        let mut next = Parts::new(self, &vec![property.identity(); constructors.len()]);
+        let mut next = Parts::new(self, &vec![property.identity_answer(); constructors.len()]);
         for number in 0..constructors.len() {
             let constructor = constructors[number];
             let (value, context) = self
@@ -1150,7 +1259,7 @@ impl<'w, 'b> Walk<'w, 'b> {
             );
         }
         if next.asks.is_empty() {
-            return Ok(Next::Answer(property.assumed()));
+            return Ok(Next::of(property.assumed_answer()));
         }
         let ending = match property {
             Property::Class | Property::Fields => {
@@ -1399,7 +1508,7 @@ impl<'w, 'b> Walk<'w, 'b> {
     ) -> Result<Next, Wrong> {
         let property = self.asked.property;
         let polarities = self.polarities(global, instance, arguments).await?;
-        let mut next = Parts::new(self, &[property.whole()]);
+        let mut next = Parts::new(self, &[property.whole_answer()]);
         for (argument, polarity) in polarities {
             if polarity == Polarity::Contained {
                 next = next.ask(
@@ -1425,23 +1534,25 @@ impl<'w, 'b> Walk<'w, 'b> {
     }
 
     /// The whole, with the answer of one more part.
-    fn join(&self, whole: u64, part: u64) -> u64 {
+    fn join(&self, whole: PartAnswer, part: PartAnswer) -> PartAnswer {
         match self.asked.property {
-            Property::Depth => self.world.reach_join(whole, part),
-            property => property.join(whole, part),
+            Property::Depth => {
+                PartAnswer::Reach(self.world.reach_join(whole.reach(), part.reach()))
+            }
+            property => PartAnswer::Number(property.join(whole.number(), part.number())),
         }
     }
 
     /// The step after the questions of a step are answered.
     #[waits]
-    fn then(self, then: &'w Then, answers: &'w [u64]) -> Result<Next, Wrong> {
+    fn then(self, then: &'w Then, answers: &'w [PartAnswer]) -> Result<Next, Wrong> {
         let property = self.asked.property;
         match then {
-            Then::Same => Ok(Next::Answer(answers[0])),
+            Then::Same => Ok(Next::of(answers[0])),
             Then::Renamed(renaming) => self
-                .reach_back(answers[0], renaming)
+                .reach_back(answers[0].reach(), renaming)
                 .await
-                .map(Next::Answer),
+                .map(Next::Reached),
             Then::Parts {
                 groups,
                 parts,
@@ -1451,15 +1562,18 @@ impl<'w, 'b> Walk<'w, 'b> {
                 let (branches, ending) = (*branches, *ending);
                 let whole = self.whole_of(groups, parts, branches, answers);
                 match whole {
-                    Some(whole) => self.ended(whole, ending).await.map(Next::Answer),
+                    Some(whole) => self.ended(whole, ending).await.map(Next::of),
                     // A `match` none of whose branches counts does not
-                    // count either.
+                    // count either; it reaches nothing.
+                    None if branches && property == Property::Depth => {
+                        Ok(Next::Reached(Reached::NOTHING))
+                    }
                     None if branches => Ok(Next::Answer(NOT_COUNTED)),
-                    None => Ok(Next::Answer(property.assumed())),
+                    None => Ok(Next::of(property.assumed_answer())),
                 }
             }
             Then::ByClass(judgment) => {
-                let class = TypeClass::of_word(answers[0]);
+                let class = TypeClass::of_word(answers[0].number());
                 if class.in_program == class::Answer::No {
                     // What is not in the program has no byte, and no list
                     // of bytes is a value of it.
@@ -1475,17 +1589,17 @@ impl<'w, 'b> Walk<'w, 'b> {
             Then::Former { node, types } => self.former_key(*node, types, answers).await,
             Then::Function(kind) => Ok(Next::Answer(
                 TypeClass {
-                    proposition: answers[0] != NOT_COUNTED
-                        && TypeClass::of_word(answers[0]).proposition,
+                    proposition: answers[0] != PartAnswer::Number(NOT_COUNTED)
+                        && TypeClass::of_word(answers[0].number()).proposition,
                     ..class::kind_class(*kind)
                 }
                 .word(),
             )),
             Then::Built { judgment, fields } => self.built(*judgment, fields, answers).await,
             Then::Premises { start } => Ok(Next::Answer(
-                answers
-                    .iter()
-                    .fold(*start, |whole, answer| property.join(whole, *answer)),
+                answers.iter().fold(*start, |whole, answer| {
+                    property.join(whole, answer.number())
+                }),
             )),
         }
     }
@@ -1494,22 +1608,26 @@ impl<'w, 'b> Walk<'w, 'b> {
     /// none where no group counts.
     fn whole_of(
         &self,
-        groups: &[u64],
+        groups: &[PartAnswer],
         parts: &[(usize, Option<Class>)],
         branches: bool,
-        answers: &[u64],
-    ) -> Option<u64> {
+        answers: &[PartAnswer],
+    ) -> Option<PartAnswer> {
         let property = self.asked.property;
         let mut groups = groups.to_vec();
         // A part that is a `match` met again does not count, and
         // neither does a branch that is nothing else.
         let mut counted = vec![false; groups.len()];
         for ((group, mark), answer) in parts.iter().zip(answers) {
-            if *answer == NOT_COUNTED {
+            if *answer == PartAnswer::Number(NOT_COUNTED) {
                 continue;
             }
             counted[*group] = true;
-            groups[*group] = self.join(groups[*group], property.marked(*answer, *mark));
+            let marked = match *answer {
+                PartAnswer::Number(number) => PartAnswer::Number(property.marked(number, *mark)),
+                reached @ PartAnswer::Reach(_) => reached,
+            };
+            groups[*group] = self.join(groups[*group], marked);
         }
         let mut whole = None;
         for (group, counted) in groups.into_iter().zip(counted) {
@@ -1518,9 +1636,11 @@ impl<'w, 'b> Walk<'w, 'b> {
             }
             whole = Some(match whole {
                 None => group,
-                Some(whole) if property == Property::Depth => self.world.reach_join(whole, group),
-                Some(whole) if branches => property.across(whole, group),
-                Some(whole) => property.either(whole, group),
+                Some(whole) if property == Property::Depth => self.join(whole, group),
+                Some(whole) if branches => {
+                    PartAnswer::Number(property.across(whole.number(), group.number()))
+                }
+                Some(whole) => PartAnswer::Number(property.either(whole.number(), group.number())),
             });
         }
         whole
@@ -1528,20 +1648,22 @@ impl<'w, 'b> Walk<'w, 'b> {
 
     /// The answer of a whole, ended as it says.
     #[waits]
-    fn ended(self, whole: u64, ending: Ending) -> Result<u64, Wrong> {
+    fn ended(self, whole: PartAnswer, ending: Ending) -> Result<PartAnswer, Wrong> {
         match ending {
             Ending::Nothing => Ok(whole),
             Ending::Tagged(former, instance) => {
-                let mut class = TypeClass::of_word(whole);
+                let mut class = TypeClass::of_word(whole.number());
                 if class.used_once != class::Answer::No
                     && class.in_program < class.used_once
                     && self.needs_tag(former, instance).await?
                 {
                     class.in_program = class.used_once;
                 }
-                Ok(class.word())
+                Ok(PartAnswer::Number(class.word()))
             }
-            Ending::Sorted(sort) => Ok(TypeClass::of_word(whole).sorted(sort).word()),
+            Ending::Sorted(sort) => Ok(PartAnswer::Number(
+                TypeClass::of_word(whole.number()).sorted(sort).word(),
+            )),
         }
     }
 
@@ -1596,7 +1718,7 @@ impl<'w, 'b> Walk<'w, 'b> {
             }
             // A proposition reaches nothing (rule 4 of Rules).
             Property::Depth if stated == Some(Class::Proposition) => {
-                return Ok(Next::Answer(depth::NOTHING));
+                return Ok(Next::Reached(Reached::NOTHING));
             }
             Property::OneValue => {
                 if let Some(answer) = self.one_value_of_former(global, stated).await? {
@@ -1637,7 +1759,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         let mut next = Parts::new(self, &[]);
         for &constructor in constructors {
             let group = next.groups.len();
-            next.groups = next.groups.push(self, property.whole());
+            next.groups = next.groups.push(self, property.whole_answer());
             if let Some(closure) = self.constructor_closure(constructor, instance).await? {
                 let marks = self.freeze(&self.world.binder_marks(closure));
                 let mut values = FrozenArray::of(self, parameters);
@@ -1680,7 +1802,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         self,
         judgment: Judgment,
         fields: &'a [usize],
-        answers: &'a [u64],
+        answers: &'a [PartAnswer],
     ) -> Result<Next, Wrong> {
         let Node::Rigid {
             global,
@@ -1691,7 +1813,9 @@ impl<'w, 'b> Walk<'w, 'b> {
             return Err(Wrong::Malformed);
         };
         let built = self.freeze_each(fields.iter().scan(0, |at, count| {
-            let can_build = answers[*at..*at + count].iter().all(|answer| *answer == 1);
+            let can_build = answers[*at..*at + count]
+                .iter()
+                .all(|answer| *answer == PartAnswer::Number(1));
             *at += count;
             Some(can_build)
         }));
@@ -1711,7 +1835,9 @@ impl<'w, 'b> Walk<'w, 'b> {
         // A constructor that cannot be built adds nothing.
         for (group, can_build) in built.iter().enumerate() {
             if !can_build {
-                next.groups = next.groups.set(self, group, Judged::HOLDS.word());
+                next.groups =
+                    next.groups
+                        .set(self, group, PartAnswer::Number(Judged::HOLDS.word()));
             }
         }
         Ok(next.then(false, Ending::Nothing))
@@ -1746,12 +1872,12 @@ enum Each {
 /// amortized.
 #[derive(Clone, Copy)]
 struct Parts<'w> {
-    groups: FrozenList<'w, u64>,
+    groups: FrozenList<'w, PartAnswer>,
     asks: FrozenArray<'w, (Asking, usize, Option<Class>)>,
 }
 
 impl<'w> Parts<'w> {
-    fn new(walk: impl InRun<'w>, groups: &[u64]) -> Self {
+    fn new(walk: impl InRun<'w>, groups: &[PartAnswer]) -> Self {
         Parts {
             groups: groups
                 .iter()
@@ -1773,7 +1899,11 @@ impl<'w> Parts<'w> {
             .get(group)
             .expect("a part's group is a group of its step");
         Parts {
-            groups: self.groups.set(walk, group, property.join(whole, answer)),
+            groups: self.groups.set(
+                walk,
+                group,
+                PartAnswer::Number(property.join(whole.number(), answer)),
+            ),
             ..self
         }
     }
@@ -1795,16 +1925,30 @@ impl<'w> Parts<'w> {
     }
 }
 
-/// The steps of the rule of a property: each question of a step asked in
-/// turn and the answers handed back, until the walk answers.
+/// The rule of a property asked as a number.
 #[waits]
 pub(crate) fn of_type<'w, 'b>(question: OfType, world: &'w World<'b>) -> Result<Answered, Refusal> {
-    let asked = *world.properties.asked.get(question.0);
-    let within = if question.1 {
-        Some(question.0)
-    } else {
-        asked.inside
-    };
+    let answer = walked((question.0, question.1), world).await?;
+    Ok(Answered(answer.number()))
+}
+
+/// The rule of what a type reaches (`depth.rs`).
+#[waits]
+pub(crate) fn reaches<'w, 'b>(question: Reaches, world: &'w World<'b>) -> Result<Reached, Refusal> {
+    let answer = walked((question.0, question.1), world).await?;
+    Ok(answer.reach())
+}
+
+/// The steps of the rule of a property: each question of a step asked in
+/// turn and the answers handed back, until the walk answers. `former`
+/// says it is asked of a `type` at its key.
+#[waits]
+fn walked<'w, 'b>(
+    (asked_at, former): (Handle<PropertyAsked>, bool),
+    world: &'w World<'b>,
+) -> Result<PartAnswer, Refusal> {
+    let asked = *world.properties.asked.get(asked_at);
+    let within = if former { Some(asked_at) } else { asked.inside };
     // A step that reads an answer not given yet asks it and waits for it
     // in place (`waiting.rs`).
     let region = region().await;
@@ -1814,15 +1958,15 @@ pub(crate) fn of_type<'w, 'b>(question: OfType, world: &'w World<'b>) -> Result<
     }
     .in_run(region);
     let fault = move |wrong| world.block_fault(None, wrong);
-    let mut next = walk.first(question.1).await.map_err(fault)?.kept(world);
+    let mut next = walk.first(former).await.map_err(fault)?.kept(world);
     loop {
         match next {
-            Kept::Answer(answer) if asked.property == Property::Depth => {
+            Kept::Answer(PartAnswer::Reach(reached)) => {
                 let walk = Walk::new(world, asked).in_run(region);
-                let reach = walk.reach_inside(answer).await;
-                return reach.map(Answered).map_err(fault);
+                let reach = walk.reach_inside(reached).await;
+                return reach.map(PartAnswer::Reach).map_err(fault);
             }
-            Kept::Answer(answer) => return Ok(Answered(answer)),
+            Kept::Answer(answer) => return Ok(answer),
             Kept::Ask(asks, then) => {
                 let mut answers = Array::new();
                 for at in indices(0..asks.len()) {
@@ -1830,8 +1974,13 @@ pub(crate) fn of_type<'w, 'b>(question: OfType, world: &'w World<'b>) -> Result<
                         Asking::Type(asked) => (asked, false),
                         Asking::Former(asked) => (asked, true),
                     };
-                    let answer = ask(OfType::new(world, asked, former)).await?;
-                    answers = answers.with(answer.0, world);
+                    let answer = match asked.property {
+                        Property::Depth => {
+                            PartAnswer::Reach(ask(Reaches::new(world, asked, former)).await?)
+                        }
+                        _ => PartAnswer::Number(ask(OfType::new(world, asked, former)).await?.0),
+                    };
+                    answers = answers.with(answer, world);
                 }
                 next = walk
                     .then(then.read(world), answers.read(world))
