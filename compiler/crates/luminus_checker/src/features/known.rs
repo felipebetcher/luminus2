@@ -33,7 +33,7 @@
 //! shapes it reaches), once for each member stated, beside evaluation.
 //! Space: the companions of a row.
 
-use luminus_rules::{Datum, Feature, InRun, Question, Refusal, region, waits};
+use luminus_rules::{Datum, Feature, InRun, PlacedNowhere, Question, Refusal, region, waits};
 use luminus_structures::Interned;
 use luminus_terms::{
     Class, Declaration, Instruction, Judgment, Kind, Known, Member, MemoryFormer, NumberOf,
@@ -54,7 +54,7 @@ impl Feature for KnownNames {}
 
 /// That a member of the block in work has the shape of the name it is
 /// stated to be.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct StatedKnown(Member);
 
 impl StatedKnown {

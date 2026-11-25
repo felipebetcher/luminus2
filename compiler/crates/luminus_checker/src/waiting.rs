@@ -181,6 +181,22 @@ impl luminus_rules::Runs for World<'_> {
         MOST_SPENT.with(|most| most.set(most.get().max(spent)));
     }
 
+    /// A refused block's error: the refusal a requirement or the
+    /// language's equation met, as its rule gave it.
+    fn fault(&self, conflict: luminus_rules::Conflict<'_>) -> Refusal {
+        match conflict.met {
+            luminus_rules::Met::Unmet {
+                given: Err(refusal),
+                ..
+            }
+            | luminus_rules::Met::Unequal {
+                refused: Some(refusal),
+                ..
+            } => refusal,
+            _ => self.block_fault(None, Wrong::Malformed),
+        }
+    }
+
     fn spent(&self, state: Computing) -> Refusal {
         match state.at {
             Some(at) => self.fault(at, Wrong::Bound),

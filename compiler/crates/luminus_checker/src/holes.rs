@@ -701,8 +701,9 @@ mod tests {
 
     use luminus_machine::{Ending, Machine};
     use luminus_rules::{
-        Acting, Action, Datum, Fact, Feature, Hole, Question, Refusal, Rules, Single, ask,
-        final_value, head, hole, owned, posed, post, region, require, tell, tells, waits,
+        Acting, Action, Datum, Fact, Feature, Hole, PlacedNowhere, Question, Refusal, Rules,
+        Single, ask, final_value, head, hole, owned, posed, post, region, require, tell, tells,
+        waits,
     };
     use luminus_structures::Identity as _;
     use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Term, TermBuilder};
@@ -735,7 +736,7 @@ mod tests {
     struct Valued(Value);
 
     /// The weak head of a value.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
     struct HeadOf(Valued);
 
     impl Question for HeadOf {
@@ -745,7 +746,7 @@ mod tests {
     }
 
     /// Whether two values convert, as a test that tells nothing.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
     struct Converts(Valued, Valued);
 
     impl Question for Converts {
@@ -756,7 +757,7 @@ mod tests {
 
     /// What each test does, as the try of a block: what it plays, and,
     /// where the play says so, whether the hole is told.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
     struct Scenario {
         play: Play,
         told: bool,
@@ -1134,12 +1135,12 @@ mod tests {
     #[test]
     fn a_value_waits_on_a_hole_until_it_is_told() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert_eq!(
             told(&world, Scenario::telling(Play::Opens, true)),
             Some(Ok(0))
         );
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert!(!matches!(
             told(&world, Scenario::telling(Play::Opens, false)),
             Some(Ok(_))
@@ -1149,13 +1150,13 @@ mod tests {
     #[test]
     fn conversion_that_meets_a_hole_requires_unify() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert_eq!(
             told_with_unify(&world, Scenario::of(Play::Unifies)),
             Some(Ok(0))
         );
         // The checker gives `Unify` no rule.
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert!(!matches!(
             told(&world, Scenario::of(Play::Unifies)),
             Some(Ok(_))
@@ -1165,12 +1166,12 @@ mod tests {
     #[test]
     fn a_test_comparison_waits_on_a_hole() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert_eq!(
             told(&world, Scenario::telling(Play::Waits, true)),
             Some(Ok(0))
         );
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert!(!matches!(
             told(&world, Scenario::telling(Play::Waits, false)),
             Some(Ok(_))
@@ -1180,12 +1181,12 @@ mod tests {
     #[test]
     fn a_kind_that_waits_on_a_hole_opens_once_it_is_told() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert_eq!(
             told(&world, Scenario::telling(Play::KindWaits, true)),
             Some(Ok(0))
         );
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert!(!matches!(
             told(&world, Scenario::telling(Play::KindWaits, false)),
             Some(Ok(_))
@@ -1195,14 +1196,14 @@ mod tests {
     #[test]
     fn a_function_type_whose_kind_waits_is_checked_and_its_kind_left_to_the_elaborator() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         assert_eq!(told(&world, Scenario::of(Play::KindRead)), Some(Ok(0)));
     }
 
     #[test]
     fn a_term_with_a_hole_is_frozen_with_the_hole_read_through() {
         let block = block();
-        let world = World::new(&block, luminus_rules::Order::Any);
+        let world = World::new(&block);
         let Some(Ok(word)) = told(&world, Scenario::of(Play::Freezes)) else {
             panic!("the try gives back its term");
         };

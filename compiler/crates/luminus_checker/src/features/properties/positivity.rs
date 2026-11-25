@@ -27,7 +27,7 @@
 //! position reads that must not name a type being declared.
 
 use luminus_rules::{
-    Array, Datum, FrozenArray, InRun, Question, Refusal, ask, indices, region, waits,
+    Array, Datum, FrozenArray, InRun, PlacedNowhere, Question, Refusal, ask, indices, region, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Class, Declaration, Form, Judgment, Member, Polarity};
@@ -115,7 +115,7 @@ impl<'w> Walk<'w, '_> {
 
 /// What the block asks of a constructor it declares: that its fields fit
 /// the class its `type` states: the declaration `Declare` checks.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct Constructed(pub(crate) Handle<Declaring>);
 
 impl Question for Constructed {
@@ -130,7 +130,7 @@ impl Question for Constructed {
 /// the block is whole, a definition through its body, so it is asked once
 /// every definition of the block is told: in a constructor's declaration
 /// it would read a body of its own cycle before the body is written.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct Positive(Member);
 
 impl Positive {

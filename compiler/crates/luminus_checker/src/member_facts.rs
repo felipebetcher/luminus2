@@ -84,7 +84,7 @@ pub(crate) enum Reading {
 impl World<'_> {
     /// The fact `fact` of the block in work.
     pub(crate) fn member_fact(&self, fact: MemberFact) -> luminus_rules::BlockFact<MemberFact> {
-        owned(ElaborateBlock(self.order), fact)
+        owned(ElaborateBlock, fact)
     }
 
     /// Tells `fact` the declaration `told` holds, with the source of its
@@ -92,7 +92,7 @@ impl World<'_> {
     /// once for each fact.
     pub fn tell_member(&self, fact: MemberFact, told: Option<(Declaration, Source)>) -> Handed<()> {
         luminus_rules::tells::<MemberFact>().tell(
-            ElaborateBlock(self.order),
+            ElaborateBlock,
             fact,
             Single(Told(self.told_members.intern(told))),
         )

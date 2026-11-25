@@ -8,8 +8,8 @@ use luminus_checker::{Context, Scope, SolutionNode, Solved, Source, Value, Wrong
 use luminus_elaborator::{Below, Header, Names, Program};
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Acting, Action, Datum, Fact, Feature, Hole, Order, Question, Refusal, Rules, Single, attempt,
-    final_value, owned, posed, post, require, settled_value, tell, tells, waits,
+    Acting, Action, Datum, Fact, Feature, Hole, Order, PlacedNowhere, Question, Refusal, Rules,
+    Single, attempt, final_value, owned, posed, post, require, settled_value, tell, tells, waits,
 };
 use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Target, Term, TermBuilder};
 
@@ -45,7 +45,7 @@ struct Testing;
 impl Feature for Testing {}
 
 /// What each test of unification does, as the try of a block.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 enum Scenario {
     /// `?f(x) = x`: `?f` told `function (x: Type) => x`.
     Pattern,
@@ -560,7 +560,7 @@ fn said_by_hand<'b>(
     node_term: fn(At<'b>, &Elaborating<'b>) -> Term,
     world: &'b Elaborating<'b>,
 ) -> (Vec<Option<Refusal>>, Vec<Option<luminus_checker::Fault>>) {
-    let question = block_question(Order::Any);
+    let question = block_question();
     let mut machine = Machine::conduct(by_hand(node_term), world, &[posed(question)]);
     let ending = machine.run(1 << 22);
     assert!(!matches!(ending, Ending::Faulted), "{:?}", machine.fault());
@@ -595,7 +595,7 @@ fn unified(scenario: Scenario) -> Option<Result<u32, Refusal>> {
     let block = frame(1);
     let (names, program) = (names(), Program::new());
     let world = Elaborating::new(
-        luminus_checker::World::in_work(&block.block, Order::Any),
+        luminus_checker::World::in_work(&block.block),
         Syntax {
             statements: &[],
             frame: &block,
@@ -691,7 +691,7 @@ fn a_member_that_fails_is_named_and_the_others_stand() {
     let block = frame(3);
     let (names, program) = (names(), Program::new());
     let world = Elaborating::new(
-        luminus_checker::World::in_work(&block.block, Order::Any),
+        luminus_checker::World::in_work(&block.block),
         Syntax {
             statements: &statements,
             frame: &block,
@@ -727,7 +727,7 @@ fn a_function_written_for_the_body_hole_is_the_whole_body() {
     let block = frame(1);
     let (names, program) = (names(), Program::new());
     let world = Elaborating::new(
-        luminus_checker::World::in_work(&block.block, Order::Any),
+        luminus_checker::World::in_work(&block.block),
         Syntax {
             statements: &statements,
             frame: &block,
@@ -784,7 +784,7 @@ macro_rules! said_of_two {
         let block = framed(two($clocked));
         let (names, program) = (names(), Program::new());
         let world = Elaborating::new(
-            luminus_checker::World::in_work(&block.block, Order::Any),
+            luminus_checker::World::in_work(&block.block),
             Syntax {
                 statements: &statements,
                 frame: &block,
@@ -883,7 +883,7 @@ fn a_solution_writes_a_mention_as_the_mention() {
     let block = framed(two(Clocked::InTurn));
     let (names, program) = (names(), Program::new());
     let world = Elaborating::new(
-        luminus_checker::World::in_work(&block.block, Order::Any),
+        luminus_checker::World::in_work(&block.block),
         Syntax {
             statements: &statements,
             frame: &block,
@@ -891,7 +891,7 @@ fn a_solution_writes_a_mention_as_the_mention() {
             program: &program,
         },
     );
-    let question = block_question(Order::Any);
+    let question = block_question();
     let mut machine = Machine::conduct(by_hand(mentions_earlier), &world, &[posed(question)]);
     assert_eq!(machine.run(1 << 22), Ending::Done);
     let Some(luminus_terms::Declaration::Definition { body, .. }) =

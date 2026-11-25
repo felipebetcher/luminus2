@@ -1083,12 +1083,12 @@ impl World<'_> {
     /// Tells the elaborator's block what a member's attempt found of
     /// actions where it did not see their statement.
     fn tell_actions(&self, told: ActionsToldSet) -> Handed<()> {
-        tells::<ActionsTold>().tell(ElaborateBlock(self.order), ActionsTold, told)
+        tells::<ActionsTold>().tell(ElaborateBlock, ActionsTold, told)
     }
 
     /// The fact of the elaborator's block that states its actions.
     pub(crate) fn actions_stated_fact(&self) -> luminus_rules::BlockFact<ActionsStated> {
-        owned(ElaborateBlock(self.order), ActionsStated)
+        owned(ElaborateBlock, ActionsStated)
     }
 
     /// What the members' attempts told of actions, in the order of what
@@ -1105,7 +1105,7 @@ impl World<'_> {
     /// member's in the order of the block: its try, once.
     pub fn state_actions(&self, stated: &[luminus_terms::Acts]) -> Handed<()> {
         let stated = StatedActs(self.statements.intern(stated.into()));
-        tells::<ActionsStated>().tell(ElaborateBlock(self.order), ActionsStated, Single(stated))
+        tells::<ActionsStated>().tell(ElaborateBlock, ActionsStated, Single(stated))
     }
 }
 
@@ -1113,5 +1113,5 @@ impl World<'_> {
 /// elaborator's try, with what acts there, once every attempt has ended.
 #[waits]
 pub fn actions_told<'w, 'b>(acting: luminus_rules::Acting, world: &'w World<'b>) -> ActionsToldSet {
-    whole_value(acting, owned(ElaborateBlock(world.order), ActionsTold)).await
+    whole_value(acting, owned(ElaborateBlock, ActionsTold)).await
 }

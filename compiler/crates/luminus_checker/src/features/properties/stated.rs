@@ -18,7 +18,9 @@
 //!
 //! Time: the class of the type, past the read of its binders.
 
-use luminus_rules::{Array, Datum, InRun, Question, Refusal, ask, indices, region, require, waits};
+use luminus_rules::{
+    Array, Datum, InRun, PlacedNowhere, Question, Refusal, ask, indices, region, require, waits,
+};
 use luminus_structures::Handle;
 use luminus_structures::Identity as _;
 use luminus_terms::{Class, Declaration, Form, Kind, Known, Table};
@@ -34,7 +36,7 @@ use crate::world::{Asked, Context, Wrong};
 
 /// What the class of a member's declared type must bear out: the
 /// declaration `Declare` checks.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct Stated(pub(crate) Handle<Declaring>);
 
 impl Question for Stated {

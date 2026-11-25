@@ -22,7 +22,7 @@ use std::sync::Arc;
 use luminus_checker::{World, Wrong};
 use luminus_elaborator::{Export, Gives, Names, Program, Stands};
 use luminus_machine::{Ending, Machine};
-use luminus_rules::{Order, Refusal, posed};
+use luminus_rules::{Refusal, posed};
 use luminus_syntax::Statement;
 use luminus_terms::{
     Block, Declaration, Form, Member, Read, Target, Term, TermBuilder, WrittenSites,
@@ -228,11 +228,8 @@ fn conducted(
             node: syntax.statements[first as usize].root().word(),
         },
     };
-    let world = Elaborating::new(
-        World::in_work_stating(&frame.block, Order::Any, &statings),
-        syntax,
-    );
-    let question = block_question(Order::Any);
+    let world = Elaborating::new(World::in_work_stating(&frame.block, &statings), syntax);
+    let question = block_question();
     let mut machine = Machine::conduct(language(), &world, &[posed(question)]);
     if let Some(seed) = seed {
         machine.draw_order(seed);

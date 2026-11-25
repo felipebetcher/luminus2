@@ -65,7 +65,8 @@
 use crate::evaluate::Reader;
 use crate::member_facts::{DeclarationPart, whole_declaration_of};
 use luminus_rules::{
-    Array, Datum, Feature, InRun, Question, Refusal, Region, ask, indices, region, waits,
+    Array, Datum, Feature, InRun, PlacedNowhere, Question, Refusal, Region, ask, indices, region,
+    waits,
 };
 
 use luminus_terms::Terms;
@@ -87,7 +88,7 @@ impl Feature for Copies {}
 
 /// Whether a copy stands: the value of a definition that runs at its
 /// instance arguments, each other binder the variable of its level.
-#[derive(Clone, Copy, Debug, luminus_rules::Identity, Datum)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity, Datum, PlacedNowhere)]
 pub struct Copied(Value);
 
 impl crate::features::block::AtTheEnd for Copied {}

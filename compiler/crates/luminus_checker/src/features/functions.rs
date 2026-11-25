@@ -37,7 +37,9 @@
 use crate::evaluate::Reader;
 use crate::features::memory::OuterResult;
 use crate::member_facts::whole_declaration_of;
-use luminus_rules::{Array, Datum, Feature, Refusal, ask, indices, region, require, waits};
+use luminus_rules::{
+    Array, Datum, Feature, PlacedNowhere, Refusal, ask, indices, region, require, waits,
+};
 use luminus_terms::Term;
 use luminus_terms::{Binders, Class, Declaration, Default, Form, Kind, Kinded, SequenceStatement};
 
@@ -188,7 +190,7 @@ pub enum KindRead {
 /// questions, and each assumes the least of itself: the rounds settle at
 /// the least kind that agrees with the classes, as the kernel's
 /// `kinds_owed` does (`../proof/search/`, the holes' programs K1, K2).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct KindAt(pub luminus_rules::Hole);
 
 /// A kind, as an answer.

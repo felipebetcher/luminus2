@@ -83,8 +83,8 @@
 //! out. Space: one value for each node, and one answer for each type.
 
 use luminus_rules::{
-    Array, Chain, Datum, Feature, FrozenArray, InRun, Question, Refusal, Spent, indices, region,
-    waits,
+    Array, Chain, Datum, Feature, FrozenArray, InRun, PlacedNowhere, Question, Refusal, Spent,
+    indices, region, waits,
 };
 use luminus_structures::Identity as _;
 
@@ -141,7 +141,7 @@ impl Inside {
 }
 
 /// The question of a layout.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct Laying(Handle<LayoutAsked>);
 
 /// The answer of a layout: a layout found, or none where it is stuck.

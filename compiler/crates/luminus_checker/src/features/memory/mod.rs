@@ -25,7 +25,8 @@
 pub(crate) mod cut;
 
 use luminus_rules::{
-    Array, Datum, Feature, InRun, Question, Refusal, ask, indices, region, require, waits,
+    Array, Datum, Feature, InRun, PlacedNowhere, Question, Refusal, ask, indices, region, require,
+    waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::Term;
@@ -426,7 +427,7 @@ fn sized_stated<'w, 'b>(
 /// The record of a field), its arguments `values`, which the question of
 /// the call asks: the type of the address whose field its `field` is, in
 /// normal form, a `Pointer` of the record.
-#[derive(Clone, Copy, Debug, luminus_rules::Identity, Datum)]
+#[derive(Clone, Copy, Debug, luminus_rules::Identity, Datum, PlacedNowhere)]
 pub struct OuterResult(Handle<Asked>, Values);
 
 /// The type of a value, as a question answers it.

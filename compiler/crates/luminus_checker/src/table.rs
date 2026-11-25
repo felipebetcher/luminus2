@@ -1301,11 +1301,7 @@ impl World<'_> {
     pub(crate) fn tell_levels(&self, told: ToldSet) -> luminus_rules::Handed<()> {
         let tells = luminus_rules::tells::<LevelsTold>();
         match self.elaborating() {
-            true => tells.tell(
-                crate::features::block::ElaborateBlock(self.order),
-                LevelsTold,
-                told,
-            ),
+            true => tells.tell(crate::features::block::ElaborateBlock, LevelsTold, told),
             false => tells.tell(self.admitting(), LevelsTold, told),
         }
     }

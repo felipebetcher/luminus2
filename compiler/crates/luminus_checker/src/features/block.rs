@@ -23,7 +23,7 @@
 //! from it, or the fault that refuses it, is the block's answer.
 
 use luminus_rules::{
-    Acting, Array, Datum, Feature, Half, Order, Question, Refusal, ask, indices, owned, region,
+    Acting, Array, Datum, Feature, PlacedNowhere, Question, Refusal, ask, indices, owned, region,
     waits, whole_value,
 };
 use luminus_structures::Handle;
@@ -45,12 +45,11 @@ use crate::world::{Asked, Clock, Context, Standing, WholeIs, Wrong};
 pub struct Blocks;
 impl Feature for Blocks {}
 
-/// The block in work, with the order its try takes its steps in, and
-/// whether its try finds the ranks of its levels, for a block written by
-/// hand, or checks those it states (`World::proposing`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+/// The block in work, and whether its try finds the ranks of its levels,
+/// for a block written by hand, or checks those it states
+/// (`World::proposing`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct AdmitBlock {
-    pub(crate) order: Order,
     pub(crate) proposes: bool,
 }
 
@@ -58,37 +57,18 @@ impl Question for AdmitBlock {
     type Answer = Settled;
     type Owner = Blocks;
     const BLOCK: bool = true;
-    fn order(self) -> Order {
-        self.order
-    }
 }
 
-/// The block in work as the elaborator writes it, with the order its try
-/// takes its steps in. The checker gives it no rule: the elaborator's
-/// language does, its terms written as its try runs (`World::in_work`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct ElaborateBlock(pub Order);
-
-impl Half for ElaborateBlock {
-    fn half(self) -> u32 {
-        (self.0 == Order::Source).half()
-    }
-    fn of_half(half: u32) -> ElaborateBlock {
-        ElaborateBlock(if bool::of_half(half) {
-            Order::Source
-        } else {
-            Order::Any
-        })
-    }
-}
+/// The block in work as the elaborator writes it. The checker gives it no
+/// rule: the elaborator's language does, its terms written as its try
+/// runs (`World::in_work`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
+pub struct ElaborateBlock;
 
 impl Question for ElaborateBlock {
     type Answer = Elaborated;
     type Owner = Blocks;
     const BLOCK: bool = true;
-    fn order(self) -> Order {
-        self.0
-    }
 }
 
 /// What the elaborator's block says of each member, in the order of the
@@ -160,11 +140,11 @@ pub struct Settled(pub(crate) Handle<Table>);
 /// declaration and the source its terms are in: a question names what it
 /// checks, so the elaborator, whose terms are new at each run of a member,
 /// asks it of each.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct Declare(Handle<Declaring>);
 
 /// Whether a member's body has its declared type.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct Define(Handle<Declaring>);
 
 /// A member, its declaration, the source its terms are in, and the clock
@@ -347,7 +327,7 @@ pub(crate) fn admit_block<'w, 'b>(
 /// reaches stands, and that each member that states a name the rules know
 /// has its shape. Each block's rule asks it, then reads its levels whole
 /// (`settle`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct BlockEnds {
     stood: Handle<Box<[Member]>>,
     again: Handle<Box<[Member]>>,

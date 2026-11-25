@@ -5,7 +5,9 @@
 //! facts the comparisons need are (`features/conversion.rs`).
 
 use crate::values::Level;
-use luminus_rules::{Datum, Feature, InRun, Question, Refusal, ask, indices, region, waits};
+use luminus_rules::{
+    Datum, Feature, InRun, PlacedNowhere, Question, Refusal, ask, indices, region, waits,
+};
 use luminus_structures::Handle;
 use luminus_terms::Term;
 use luminus_terms::{Declaration, Form};
@@ -23,7 +25,7 @@ impl Feature for Levels {}
 /// The level of each field of a constructor of the block, told to the
 /// `max` the sort of its `type` stands at: the declaration `Declare`
 /// checks.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct FieldsFit(pub(crate) Handle<Declaring>);
 
 impl Question for FieldsFit {

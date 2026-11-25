@@ -56,8 +56,6 @@ pub struct World<'b> {
     /// What the facts of the members of the block in work hold
     /// (`member_facts.rs`).
     pub(crate) told_members: Interned<Option<(Declaration, crate::values::Source)>>,
-    /// The order the block's try takes its steps in.
-    pub(crate) order: luminus_rules::Order,
     /// The last constructor of the block in work, where it has one, and
     /// where it is written: a clock that does not declare it reads the
     /// declarations of a `type` that lacks constructors
@@ -188,21 +186,21 @@ impl AsRef<Kept> for World<'_> {
 impl<'b> World<'b> {
     /// The world of a block whose terms are all written: each member's
     /// declaration is the block's.
-    pub fn new(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
-        World::of_written(block, order, Role::Checks)
+    pub fn new(block: &'b Block) -> World<'b> {
+        World::of_written(block, Role::Checks)
     }
 
     /// The world of a block written by hand, which no elaborator hands in
     /// with its table of levels: its try finds the least ranks
     /// (`crate::with_levels`).
-    pub fn proposing(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
-        World::of_written(block, order, Role::Proposes)
+    pub fn proposing(block: &'b Block) -> World<'b> {
+        World::of_written(block, Role::Proposes)
     }
 
     /// The world of a block whose terms are all written, its try for
     /// `role`.
-    fn of_written(block: &'b Block, order: luminus_rules::Order, role: Role) -> World<'b> {
-        let world = World::made(block, order, role);
+    fn of_written(block: &'b Block, role: Role) -> World<'b> {
+        let world = World::made(block, role);
         for member in block.members() {
             if let Some(declaration) = block.declaration(member) {
                 world
@@ -217,17 +215,16 @@ impl<'b> World<'b> {
     /// declarations its try tells as facts of its members as it runs
     /// (`member_facts.rs`): the elaborator's, whose block's question is
     /// `ElaborateBlock`.
-    pub fn in_work(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
-        World::made(block, order, Role::Elaborates)
+    pub fn in_work(block: &'b Block) -> World<'b> {
+        World::made(block, Role::Elaborates)
     }
 
     /// `in_work`, with `statings` saying what the block reads in a role.
     pub fn in_work_stating(
         block: &'b Block,
-        order: luminus_rules::Order,
         statings: &'b (dyn Statings + Sync + luminus_rules::HoldsNoRegion),
     ) -> World<'b> {
-        let mut world = World::made(block, order, Role::Elaborates);
+        let mut world = World::made(block, Role::Elaborates);
         world.statings = Some(statings);
         world
     }
@@ -303,7 +300,7 @@ impl<'b> World<'b> {
 
     /// The world of a block, its try for `role`: what it reads as it is
     /// made (the rules of computation) is read as the block in work is.
-    fn made(block: &'b Block, order: luminus_rules::Order, role: Role) -> World<'b> {
+    fn made(block: &'b Block, role: Role) -> World<'b> {
         let frozen = crate::sources::Frozen::of(block);
         let last_constructor = frozen
             .members()
@@ -316,7 +313,6 @@ impl<'b> World<'b> {
             role,
             declarations: Filled::new(),
             told_members: Interned::new(),
-            order,
             store: Store::new(),
             contexts: Interned::new(),
             asked: Interned::new(),
@@ -368,7 +364,7 @@ impl<'b> World<'b> {
     pub(crate) fn levels_fact(&self) -> luminus_rules::BlockFact<crate::table::LevelsTold> {
         use crate::features::block::{ElaborateBlock, levels_told};
         match self.elaborating() {
-            true => levels_told(ElaborateBlock(self.order)),
+            true => levels_told(ElaborateBlock),
             false => levels_told(self.admitting()),
         }
     }
@@ -414,7 +410,6 @@ impl<'b> World<'b> {
     /// The question of the block in work.
     pub(crate) fn admitting(&self) -> crate::features::block::AdmitBlock {
         crate::features::block::AdmitBlock {
-            order: self.order,
             proposes: self.role == Role::Proposes,
         }
     }
@@ -621,7 +616,7 @@ impl<'b> World<'b> {
     }
 
     /// A refusal for a fault of a member, or of the whole block.
-    pub(crate) fn block_fault(&self, member: Option<Member>, wrong: Wrong) -> Refusal {
+    pub fn block_fault(&self, member: Option<Member>, wrong: Wrong) -> Refusal {
         self.refusal(Fault {
             member,
             at: None,

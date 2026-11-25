@@ -60,8 +60,8 @@ pub(crate) mod proofs;
 pub(crate) mod stated;
 
 use luminus_rules::{
-    Array, Datum, Feature, FrozenArray, FrozenList, InRun, Question, Refusal, Region, ask, indices,
-    region, waits,
+    Array, Datum, Feature, FrozenArray, FrozenList, InRun, PlacedNowhere, Question, Refusal,
+    Region, ask, indices, region, waits,
 };
 use luminus_structures::Identity as _;
 use luminus_structures::{Boxed, Handle, Interned};
@@ -387,7 +387,7 @@ impl Tables {
 
 /// A property of a type; or, where it says so, of a `type` at its
 /// arguments asked at its key, which answers a cycle by its assumption.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct OfType(Handle<PropertyAsked>, bool, u8);
 
 impl OfType {
@@ -401,7 +401,7 @@ impl OfType {
 }
 
 /// That a class fits where a term asks it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct Fits(Handle<Fitting>);
 
 /// The answer of a property, as the property writes it.

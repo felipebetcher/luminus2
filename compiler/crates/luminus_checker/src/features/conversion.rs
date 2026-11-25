@@ -27,7 +27,9 @@
 //! Time: one comparison, then one tell of what it needs and one post for
 //! each pair it met at a hole.
 
-use luminus_rules::{Array, Datum, Feature, Question, Refusal, indices, post, region, waits};
+use luminus_rules::{
+    Array, Datum, Feature, PlacedNowhere, Question, Refusal, indices, post, region, waits,
+};
 use luminus_structures::Handle;
 use luminus_terms::Member;
 
@@ -167,7 +169,7 @@ pub fn unify_rigid<'w, 'b>(
 /// says (`found` fits where `expected` is asked, or is `expected`): a
 /// question every caller requires, whose faults are placed at the
 /// question that asked it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
 pub struct Converts(Handle<Compared>);
 
 /// What a `Converts` compares, how, and the question whose faults it
