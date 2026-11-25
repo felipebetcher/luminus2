@@ -1,0 +1,4 @@
+; block 1's try tells its fact 15 = 1 and answers, then its rule refuses; block 0 reads fact 15 at least 1: block 1 refused leaves no value, block 0 refused as stuck
+;~ REFUSED
+(rule 10 _ (try (fact-at-least 15 1 (ret 0))))
+(rule 11 _ (attempt (fact-tell 15 1 (ret 0)) v (refuse 1) d (refuse 2)))

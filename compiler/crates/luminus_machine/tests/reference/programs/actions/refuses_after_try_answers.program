@@ -1,0 +1,4 @@
+; the block's try posts an action and answers; the action refuses after: the try fails, and the block is refused
+;~ REFUSED
+(rule 10 _ (try (check 60 (list) (ret 5))))
+(rule 60 _ (refuse 1))

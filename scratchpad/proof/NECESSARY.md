@@ -27,9 +27,13 @@ statement found which kind of defect:
 | one step, against a change of its input: `rises_*`, `sound_*`, `grows_*`, `covered_refl` | the tell's limit read from the store (`rises_tell`); a round that could not read its own tells, one entry per fact, a decision by its side (`covered_refl`); a block's frame over another (`sound_ret`) | a falling layer, from a state no run reaches |
 | the search's check of every order, once it had the program or the invariant | two decisions of one hole; groups named alike (`well_formed` on every state); a block's store read by another (`blocks/head_not_taken_apart_beside_block`, `blocks/action_runs_in_each_block`); a fault named by what came first (`heads/two_heads_read`); a copy of sources taken where a thing is read (`sources/fact_from_two_places`) | |
 | assembly: `completeness`, `frontier`, `covered_transitive`, `run_covers`, `start_kept`, `left_by_its_step`, `ends_covered`, `wf_steps` | none | every finding |
+| what an end answers, of a step or a run's end: `refusal_reaches_its_work`, `refused_exactly_where_its_work_refused`, `root_holds_values_alone`, `root_moves_only_by_an_answer`, `roots_stand_in_its_work` | an action's refusal dropped; a block refused gave Root its facts; a block's error stood at another block's places (`fixpoint/FINDINGS.md`, causes 38 and 39) | |
 
-So the set is the one-step statements of each layer. Statements over
-whole runs are left to the search, and the assembly to after the Rust.
+So the set is the one-step statements of each layer, and the statements
+of what an end answers (layer 5, below), which every statement of the
+other layers takes for granted: that all orders end alike says nothing of
+whether the end is the right one. Statements over whole runs are left to
+the search, and the assembly to after the Rust.
 
 ## The set and its checks
 
@@ -87,11 +91,20 @@ break it, and a document cannot say that for a machine.
 | `frame_untouched` | classes | `frame_untouched` |
 | `explains_every_refusal` | explanation | `explains_every_refusal` |
 | `explains_only_refusals` | explanation | `explains_only_refusals` |
+| `refusal_reaches_its_work` | answers | `refusal_reaches_its_work` |
+| `refused_exactly_where_its_work_refused` | answers | `refused_exactly_where_its_work_refused` |
+| `answers_its_run` | answers | `answers_its_run` |
+| `root_holds_values_alone` | answers | `root_holds_values_alone` |
+| `root_moves_only_by_an_answer` | answers | `root_moves_only_by_an_answer` |
+| `stuck_wakes_never` | answers | `stuck_wakes_never` |
+| `undecided_only_on_each_other` | answers | `undecided_only_on_each_other` |
+| `roots_stand_in_its_work` | answers | `roots_stand_in_its_work` |
 
 ## What the set rests on
 
 Every statement of the table above is proved by its own name
-(`<statement>_holds`) but `frame_untouched`, which rests on the search
+(`<statement>_holds`) but `frame_untouched` and the statements of layer
+5 other than `refusal_reaches_its_work`, which rest on the search
 below. The premises those proofs take that are not proved are read from
 the proofs' types; `Print Assumptions` finds each proof closed under the
 global context. A premise is of one of two kinds:
@@ -136,7 +149,17 @@ a step of the first.
 | `alike_faults_alike` (`necessary/AlikeAssembly.v`): two alike reached states hold the same fault, or none | `alike_steps_alike_fault_holds`, the fault's case of `alike_steps_alike_holds`; `fault_free_alike`, the `fault_free s2` the tell track's cases take | lemma: `fault_now` reads what `alike` does not compare, the freezes of a failed group, an equation's run partway at a `HeadOf`, and a settled value at a fuel of every layer's equations (`necessary/AlikeAssembly.v`) | `alike states fault alike (pairs of states reached)`, 1,011,078; the fault's case, `... the fault`, 7,722 |
 | `frame_untouched` (`necessary/Trials.v`), a statement of the set with no proof: a trial's own step moves nothing of its frame outside it | itself | reached: its proof needs a run invariant (an open trial's frame directly holds nothing but the trial) and a footprint lemma for every step, at the scale of the diamond | `frame_untouched`, 3,358 |
 
-`frame_untouched` adds the premises of its proof when it lands.
+| `refused_exactly_where_its_work_refused` (`necessary/Answers.v`), a statement of the set with no proof: a block that ends, running or explaining, is refused exactly where its own work returned a refusal or met a conflict on the explaining run | itself | reached: of whole runs, the explaining run's steps against every end | `refused_exactly_where_its_work_refused`, 824: each block of each named program that gives its try, against each end |
+| `answers_its_run` (`necessary/Answers.v`), the same: a block that answers answers its question's answer, read through its store, and names no hole | itself | reached: a step of every step function that writes a verdict | `answers_its_run`, 789: each step that gives a block an answer, running and explaining |
+| `root_holds_values_alone` (`necessary/Answers.v`), the same: Root's layer holds facts alone, each with no source | itself | reached: kept by every step | `root_holds_values_alone`, 51,161: every state, running and explaining |
+| `root_moves_only_by_an_answer` (`necessary/Answers.v`), the same: Root's facts move only in a step that gives a block an answer | itself | reached: a step of every step function | `root_moves_only_by_an_answer`, 168: each step that moves Root's facts |
+| `stuck_wakes_never` (`necessary/Answers.v`), the same: no step beside a barrier's refusal of stuck groups lets a task inside them step | itself | reached: it follows from `barrier_stays` where that is proved of every step beside | `stuck_wakes_never`, 27: each step beside a refusal of stuck groups |
+| `undecided_only_on_each_other` (`necessary/Answers.v`), the same: at an end, a block with no verdict waits, every task of it, on facts of blocks with no verdict | itself | reached: of the ends | `undecided_only_on_each_other`, 4: each block undecided at an end, running and explaining (`blocks/each_reads_other_fact`) |
+| `roots_stand_in_its_work` (`necessary/Answers.v`), the same: each root of a block's explanation stands at places of its own runs | itself | reached: of the explaining run | `roots_stand_in_its_work`, 62: each root of each named program |
+
+`frame_untouched` adds the premises of its proof when it lands. The
+counts of layer 5 are of one run of `search/holes.sh` over the named
+programs; the drawn programs run none of its checks.
 
 ## Layer 1, propagation
 
@@ -339,6 +362,51 @@ blocks.
   checks it on every pair of task steps, explaining.
 - `explanation_is_the_run`, worded up to the sources the explanation
   keeps beside the run.
+
+## Layer 5, what a run answers
+
+**The set** (`necessary/Answers.v`). The statements of the other layers
+say that every order ends alike; these say what the end is, from what a
+run means (`../kernel-on-machine/engine.md`, sections 7, 9 and 10):
+- `refusal_reaches_its_work`: a refusal returned to an action's run, a
+  required answer's check or an equation's run fails the attempt, or,
+  explaining, is kept there, or the run faults. Proved
+  (`refusal_reaches_its_work_holds`), closed under the global context,
+  from one premise: the attempt the task is in is a group, which
+  `well_formed` holds of every reached state.
+- `refused_exactly_where_its_work_refused`: a block that ends, in any
+  end, is refused exactly where its own work, outside every attempt,
+  returned a refusal (an action's, a required answer's, an equation's,
+  its question's) or met a conflict, on the explaining run. It takes
+  `blocks_give_their_try`.
+- `answers_its_run`: a block that answers answers what its question's
+  run returned, read through its store, and names no hole.
+- `root_holds_values_alone` and `root_moves_only_by_an_answer`: what Root
+  holds when a block leaves. Root holds facts alone, each a value with no
+  source, and they move only where a block answers: a block refused
+  gives nothing.
+- `stuck_wakes_never`: what a stuck group is. No step beside the barrier's
+  refusal lets a task inside it step.
+- `undecided_only_on_each_other`: at an end, a block with no verdict
+  waits, every task of it, on facts of blocks with no verdict either.
+- `roots_stand_in_its_work`: each root of a block's explanation stands at
+  places of the block's own runs, so its error is placed in its own
+  members.
+
+Each but the first rests on the search, which checks it on every step
+or every end it reaches (`search/checks_answers.ml`), with its count in
+"What the set rests on", above. On the engine before causes 38 and 39
+(`fixpoint/FINDINGS.md`), five failed, each where its defect was and on
+nothing else: `refusal_reaches_its_work` and
+`refused_exactly_where_its_work_refused` on
+`actions/refuses_after_block_answers`, `root_holds_values_alone` and
+`root_moves_only_by_an_answer` on `blocks/refused_by_rule_gives_no_fact`,
+`roots_stand_in_its_work` on `explanation/root_rests_on_other_block_fact`.
+`answers_its_run`, `stuck_wakes_never` and `undecided_only_on_each_other`
+held on everything.
+
+**What it cannot.** The drawn programs, which run none of its checks.
+More than three blocks.
 
 ## What the set could still change in the engine
 

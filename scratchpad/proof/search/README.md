@@ -287,6 +287,27 @@ barrier's step`; for each invariant
 the state checked gets a task in Root, a group of block 99 inside a
 block's group, or a verdict for a block that holds a group.
 
+**What a run must answer** (`checks_answers.ml`, `../necessary/Answers.v`).
+The statements above say that every order ends alike; these say what the
+end is. On every step, running and explaining: a refusal returned to an
+action's run, a required answer's check or an equation's run fails the
+attempt or is kept there (`refusal_reaches_its_work`); a block that
+answers answers its question's answer, read through its store, with no
+hole (`answers_its_run`); Root's facts move only where a block answers
+(`root_moves_only_by_an_answer`), and Root holds values alone, with no
+source (`root_holds_values_alone`); no step beside a refusal of stuck
+groups lets a task inside them step (`stuck_wakes_never`). On every end:
+a block with no verdict waits on blocks with no verdict
+(`undecided_only_on_each_other`); against the explaining run, read step
+by step, each block that ends, in every end, is refused exactly where
+its own work returned a refusal or met a conflict
+(`refused_exactly_where_its_work_refused`), and each root of its
+explanation stands at places of its own runs (`roots_stand_in_its_work`).
+The programs `actions/refuses_after_block_answers`,
+`actions/refuses_after_try_answers`, `actions/refuses_in_attempt_caught`,
+`blocks/refused_by_rule_gives_no_fact` and
+`explanation/root_rests_on_other_block_fact` are the cases they found.
+
 **Where a check goes.** A track adds its checks in a file of its own,
 `checks_<track>.ml`, which registers each with `add_state_check` (each
 state a named program reaches, running), `add_explaining_check` (each
@@ -309,7 +330,7 @@ from the same equations and takes the same cases
 
 Every named program, and every one of the 200 random ones, ends as
 expected and alike in every order, every state reaches one end and every
-state is well formed: 86,272 states, and 64,922 pairs of steps checked to
+state is well formed: 86,553 states, and 65,046 pairs of steps checked to
 meet again. Every statement of the set holds on everything it runs on.
 Each statement has a check (the gate). With `PAIRS` set,
 `alike_steps_alike` holds on every named program it was run on, the

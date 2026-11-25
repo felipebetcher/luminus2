@@ -98,7 +98,8 @@ Proof.
 Qed.
 
 (* A return to its frame reads the groups alone: the group whose body it
-   ends, whether a required answer agrees, and an equation's acceptance,
+   ends, whether a required answer agrees or an action answers, and an
+   equation's acceptance,
    whose kept writes each step beside. A block's question returns by the
    block's own step, not by this one. *)
 Lemma back_to_beside s A i t r : same_but_tasks s A -> tasks A = [t] ->
@@ -112,11 +113,12 @@ Proof.
   - replace (find_group A g) with (find_group s g) by (unfold find_group; now rewrite G).
     destruct (find_group s g) as [h|]; [|exact R]. destruct (is_failed h); [exact R|].
     now apply set_group_beside.
-  - destruct (agrees L q a r); [exact R|now apply beside_conflict].
+  - rewrite (passed_on_groups A s _ _ _ (eq_sym G)). destruct (agrees L q a r); [exact R|now apply beside_conflict].
   - destruct r as [v|d|]; [|destruct about as [x|]; [now apply beside_fault|now apply beside_conflict]..].
     apply (fold_beside s (kept_write_step (sources_of L s t) about (group_of t) (works_for t) (depends t))).
     + intros x y e H. now apply kept_write_step_beside.
     + unfold tell. now apply beside_equated.
+  - rewrite (passed_on_groups A s _ _ _ (eq_sym G)). destruct r; [exact R|now apply beside_conflict..].
   - exfalso. exact (NB b rest eq_refl).
 Qed.
 
@@ -322,7 +324,7 @@ Qed.
 
 (* A return keeps what the state held, but its task: a group's body
    answers where the group had no outcome; a required answer that
-   disagrees, and an equation refused, meet a conflict; an equation
+   disagrees, an action refused and an equation refused meet a conflict; an equation
    accepted tells, then writes what its run kept, each of which keeps what
    was held where no fault ends the run (`kept_rises_step`). *)
 Theorem grows_ret_holds : grows_ret.
@@ -351,7 +353,7 @@ Proof.
       destruct (grown_covers _ _ j D0 (with_main_grown _ (replace s i []) g h r (name t) D0 F Mh) (Rep _)) as [Dr Cr].
       exact (End _ Dr Cr E').
     - destruct (agrees L q a r); [exact (End (replace s i _) D (Rep _) E')|].
-      destruct (grown_covers _ _ j D0 (met_conflict_grown _ _ (group_of t) (Conflict (Unmet q a) (sources_of L s t)) None M0 D0) (Rep _))
+      destruct (grown_covers _ _ j D0 (met_conflict_grown _ _ (group_of t) (Conflict (Unmet q a) (passed_on s (group_of t) (sources_of L s t) r)) None M0 D0) (Rep _))
         as [Dr Cr].
       exact (End _ Dr Cr E').
     - assert (Refused_ : (forall v, r <> Ok v) -> covered L (step_ends L s') j).
@@ -384,7 +386,9 @@ Proof.
         destruct (proj2 R _ _ _ A) as [Fg|(w' & A' & Le)]; [left; exists (gid h); now split|].
         right. destruct (held_above_first L s' (gid h) f w' Hl A') as (w & Hw & J).
         exists w. split; [exact Hw|]. exact (le_trans L Hl _ _ _ _ Le J).
-    - exact (End (replace s i _) D (Rep _) E').
+    - destruct r as [v|d|]; [exact (End (replace s i _) D (Rep _) E')|..];
+        (match type of E' with _ = met_conflict _ ?g ?c ?o =>
+           destruct (grown_covers _ _ j D0 (met_conflict_grown _ _ g c o M0 D0) (Rep _)) as [Dr Cr]; exact (End _ Dr Cr E') end).
     - exfalso. exact (NB b rest eq_refl). }
   destruct (stack t) as [|fr rest] eqn:St; [apply Back; [intros b rest E; discriminate E|exact Hs]|].
   destruct fr; try (apply Back; [intros b' rest' E; injection E as E; discriminate E|exact Hs]).

@@ -1,0 +1,5 @@
+; after a first action, an attempt posts an action that refuses: the attempt fails, and the rule that caught it answers
+;~ ANSWER 7
+(rule 10 _ (check 61 (list) (attempt (check 60 (list) (ret 5)) v (ret v) d (ret 7))))
+(rule 60 _ (refuse 1))
+(rule 61 _ (ret 0))

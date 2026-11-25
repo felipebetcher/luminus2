@@ -53,10 +53,10 @@
 
    Blocks. Each block's question runs in a group of its own under Root. A
    block reads another's fact once that block has left (`seen`), and
-   nothing else of it: a block leaves with its facts, each read through
-   its store, and its holes and what it posted end with it (`leave`). So
-   a barrier inside a block reads nothing another block writes but the
-   facts it waits for.
+   nothing else of it: a block that answers leaves with its facts, each a
+   value read through its store, and a block refused leaves none; its
+   holes and what it posted end with it (`leave`). So a barrier inside a
+   block reads nothing another block writes but the facts it waits for.
 
    Faults of the rules end the run, in no order a rule can catch: a
    frozen fact moved (`FedBack`), a class read by head that holds two
@@ -254,7 +254,7 @@ Inductive met :=
   | Unmet (q : question) (a : value)       (* a required answer, answered otherwise *)
   | Cycle                                  (* a class that holds a value that reaches it *)
   | Stuck (waited : list target)           (* a group refused as stuck *)
-  | Unanswered (a : action)                (* a choice whose run found no answer *)
+  | Unanswered (a : action)                (* an action whose run found no answer: a choice's, or one of stage 0 *)
   | GivenUp.                               (* a block that answered the engine's refusal *)
 
 (* What a run read: a value, read through its class, or a fact. *)
@@ -932,6 +932,12 @@ Definition met_conflict (s : state) g (c : conflict) (on : option subject) : sta
    which holds no other block's. A decision taken after any rests on them
    all. *)
 Definition after_conflicts (s : state) g : list source := map (fun e => AfterConflict (what_of (fst e))) (entries_around s g).
+(* Where a conflict met in [g] because a run returned [r] comes from:
+   what the run read, and, where [r] is the engine's refusal passed on,
+   what [g]'s block met before, which is what made the refusal wherever
+   the block met it. *)
+Definition passed_on (s : state) g (from : list source) (r : result) : list source :=
+  match r with TakenBack => from ++ after_conflicts s g | _ => from end.
 (* A block [g] answers [r]. The engine's refusal, explained, is a conflict
    of the block's own: whatever made the refusal (an attempt given up, a
    question asked inside itself, a rule) and whoever passed it on, the
@@ -939,7 +945,7 @@ Definition after_conflicts (s : state) g : list source := map (fun e => AfterCon
    met before. *)
 Definition given_up (s : state) g (from : list source) (r : result) : state :=
   match r with
-  | TakenBack => if explained s g then met_conflict s g (Conflict GivenUp (from ++ after_conflicts s g)) None else s
+  | TakenBack => if explained s g then met_conflict s g (Conflict GivenUp (passed_on s g from r)) None else s
   | _ => s
   end.
 
@@ -1347,23 +1353,33 @@ Definition keep (s : state) g (v : value) :=
 (* A block leaves with its answer: its verdict written, and its facts
    joined into Root, where the other blocks read them once it has left
    (`seen`). What it gives, its answer and each fact's value, is read
-   through its own store (`value_settled`). Nothing else of it is kept:
-   its holes and what it told of them, and what it posted, end with it.
-   So no block's view reads another block's store: blocks share facts
-   alone, and a barrier inside a block reads nothing another block
-   writes but the facts it waits for. Its work is discarded before Root
-   takes its facts, so no view of it reads them. Where Root refuses a
-   fact, the block meets the conflict and leaves no verdict. *)
+   through its own store (`value_settled`), and given as a value alone:
+   where each was told is a place of its work, which ends with it, so
+   another block's explanation reads none of it. Nothing else of it is
+   kept: its holes and what it told of them, and what it posted, end with
+   it. So no block's view reads another block's store: blocks share facts
+   alone, and a barrier inside a block reads nothing another block writes
+   but the facts it waits for. Its work is discarded before Root takes its
+   facts, so no view of it reads them. Where Root refuses a fact, the
+   block meets the conflict and leaves no verdict. A block refused gives
+   nothing: it ends as any group refused does (`ended`), and a block that
+   reads its fact waits on it. *)
 Definition leave (s : state) g (b : block) (r : result) : state :=
-  let settle := value_settled s g in
-  let given := map (fun e => (fst e, Told (settle (holds (snd e))) (told_by (snd e)))) (first_each (layer_facts s g)) in
-  let s0 := cleared s g in
-  match fold_left (fun acc e => match acc with
-                                | inl s' => match told_in s' [] (fst e) (snd e) with Some s'' => inl s'' | None => inr (fst e, snd e) end
-                                | inr x => inr x
-                                end) given (inl s0) with
-  | inl s1 => with_verdicts s1 ((b, match r with Ok v => Ok (settle v) | _ => r end) :: verdicts s1)
-  | inr (f, t) => clashed s g f (told_by t)
+  match r with
+  | Ok v =>
+      let settle := value_settled s g in
+      let s0 := cleared s g in
+      match fold_left (fun acc e => match acc with
+                                    | inl s' => match told_in s' [] (fst e) (Told (settle (holds (snd e))) []) with
+                                                | Some s'' => inl s''
+                                                | None => inr (fst e, told_by (snd e))
+                                                end
+                                    | inr x => inr x
+                                    end) (first_each (layer_facts s g)) (inl s0) with
+      | inl s1 => with_verdicts s1 ((b, Ok (settle v)) :: verdicts s1)
+      | inr (f, from) => clashed s g f from
+      end
+  | _ => ended s g r
   end.
 
 (* ------------------------------------------------------------ the step of a task *)
@@ -1505,7 +1521,7 @@ Definition back_to (s : state) (i : nat) (t : task) (r : result) : state :=
       end
   | RequireOf q a :: _ =>
       if agrees q a r then replace s i []
-      else met_conflict (replace s i []) (group_of t) (Conflict (Unmet q a) (sources_of s t)) None
+      else met_conflict (replace s i []) (group_of t) (Conflict (Unmet q a) (passed_on s (group_of t) (sources_of s t) r)) None
   | EquationOf a b about kept :: _ =>
       let g := group_of t in
       match r, about with
@@ -1524,7 +1540,13 @@ Definition back_to (s : state) (i : nat) (t : task) (r : result) : state :=
       | _, Some x => with_fault (replace s i []) (OneHoleTwoUnknowns x)
       | _, None => met_conflict (replace s i []) (group_of t) (Conflict Unequal (sources_of s t)) (Some (OfValue a))
       end
-  | ActionOf _ :: _ => replace s i []
+  (* an action's run is the work of the group it runs in: its refusal is
+     that group's conflict, as a required answer's is *)
+  | ActionOf a :: _ =>
+      match r with
+      | Ok _ => replace s i []
+      | _ => met_conflict (replace s i []) (group_of t) (Conflict (Unanswered a) (passed_on s (group_of t) (sources_of s t) r)) None
+      end
   | BlockOf b :: _ => leave (given_up (replace s i []) (group_of t) (sources_of s t) r) (group_of t) b r
   end.
 

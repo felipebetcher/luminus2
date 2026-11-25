@@ -366,3 +366,27 @@ A revision removes the entries it resolves.
     decisions Root's view holds, was a fault no run reaches: Root runs no
     task and no group is kept into it, so no decision is taken there. It
     is no longer a case of `fault`.
+38. **An action's refusal was read by nothing** (`actions/refuses_after_block_answers`,
+    `actions/refuses_after_try_answers`). An action's run that refused
+    returned to its frame, which dropped it: no conflict was met, and the
+    block answered. Every conflict the core's unifier returns through an
+    action would be lost. An action's run is the work of the group it
+    runs in, so its refusal is that group's conflict, `Unanswered`, as a
+    required answer's is `Unmet` (`back_to`). A conflict met because a run
+    passed on the engine's refusal rests on what its block met before,
+    which made the refusal (`passed_on`): `GivenUp`, `Unmet` and
+    `Unanswered` alike. The search missed it because every statement it
+    checked said that all orders end alike, and none what the end is: it
+    now checks what a run must answer (`necessary/Answers.v`,
+    `search/checks_answers.ml`) on every step and every end.
+39. **A block gave Root more than an answer's facts**
+    (`blocks/refused_by_rule_gives_no_fact`,
+    `explanation/root_rests_on_other_block_fact`). A block its rule
+    refused left with its facts, so a block reading them answered, where
+    a block refused by a conflict left none and its reader was refused as
+    stuck. And a block's facts kept, in Root, where its work told them, so
+    another block's error stood at the places of the first block's runs.
+    A block that answers gives Root each fact as a value alone, and a
+    block refused gives nothing: it ends as any group refused
+    (`leave`). Root's layer holds values with no source
+    (`root_holds_values_alone`).

@@ -1,0 +1,5 @@
+; block 1 tells its fact 15 = 1 in the run of question 80; block 0 reads it and then tells its fact 5 twice, a conflict: block 0's error stands at its own runs, not at block 1's question
+;~ REFUSED
+(rule 10 _ (try (fact-at-least 15 1 (fact-tell 5 1 (fact-tell 5 2 (ret 0))))))
+(rule 11 _ (try (asks 80 (list) v (ret 0))))
+(rule 80 _ (fact-tell 15 1 (ret 0)))

@@ -156,6 +156,8 @@ Proof.
   assert (Hf : forall h, find_group s1 h = find_group s2 h) by (intros h; unfold find_group; now rewrite H).
   apply flat_map_ext; intros h; now rewrite Hf.
 Qed.
+Lemma passed_on_groups s1 s2 g from r : groups s1 = groups s2 -> passed_on s1 g from r = passed_on s2 g from r.
+Proof. intros H. unfold passed_on, after_conflicts. now rewrite (entries_around_groups _ _ g H). Qed.
 
 (* What a run read that another conflict had met already, as [met_conflict]
    writes it. *)

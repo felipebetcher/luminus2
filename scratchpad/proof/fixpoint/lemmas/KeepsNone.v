@@ -297,14 +297,14 @@ Qed.
 
 Lemma calm_leave s g b r : calm s -> calm (leave L s g b r).
 Proof.
-  intros C. unfold leave. cbv zeta.
+  intros C. unfold leave. destruct r as [v| |]; [|now apply calm_ended..]. cbv zeta.
   match goal with |- calm (match fold_left ?F0 ?l0 ?a0 with _ => _ end) =>
     assert (H : forall l a, match a with inl s' => calm s' | inr _ => True end ->
                        match fold_left F0 l a with inl s' => calm s' | inr _ => True end);
     [|specialize (H l0 a0 (calm_cleared s g C)); destruct (fold_left F0 l0 a0) as [s1|[f t]];
       [now apply calm_verdicts|now apply calm_clashed]] end.
   intros l; induction l as [|[f t] l IH]; intros a Ha; [exact Ha|]. cbn. apply IH.
-  destruct a as [s'|x]; [|exact I]. destruct (told_in L s' [] f t) as [s''|] eqn:T; [exact (calm_told_in s' [] f t s'' Ha T)|exact I].
+  destruct a as [s'|x]; [|exact I]. destruct (told_in L s' [] f _) as [s''|] eqn:T; [exact (calm_told_in s' [] f _ s'' Ha T)|exact I].
 Qed.
 
 (* ------------------------------------------------------------ opening groups *)
@@ -387,6 +387,7 @@ Proof.
       |destruct (fact_told L s' _ _ _ _ _) eqn:T; [exact (calm_fact_told _ _ _ _ _ _ _ C' T)|exact C']
       |now apply calm_post_in|unfold decide; now apply calm_decided_in]|].
     now apply calm_tell.
+  - destruct r; [exact C|now apply calm_met_conflict..].
   - now apply calm_leave, calm_given_up.
 Qed.
 

@@ -1052,9 +1052,13 @@ is its opener's run's.
 **Blocks.** Each block's question runs in a group of its own under Root,
 and Root's layer holds the facts given and the facts blocks give. A
 block reads another block's fact once that block has left (`seen`), and
-nothing else of it. A block leaves with its facts alone, each value read
-through its own store (`value_settled`); its holes, its equations and
-what it posted end with it (`leave`). So the store is one per block: no
+nothing else of it. A block that answers leaves with its facts alone,
+each value read through its own store (`value_settled`) and given as a
+value, with nothing of where its work told it; its holes, its equations
+and what it posted end with it (`leave`). A block refused gives nothing:
+it ends as any group refused, and a block that reads its fact waits on
+it. So Root holds values alone, and no block's explanation reads where
+another block's work told. So the store is one per block: no
 view reads another block's store, and a barrier inside a block reads
 nothing another block writes but the facts it waits for. Where Root
 refuses a fact a block gives, the block meets the conflict and leaves no
@@ -1284,8 +1288,10 @@ is the first step of the block's question, else a frame, with the rest
 of the run waiting for it; an attempt in a choice's run is a trial,
 opened by its group's own step once the group is settled. A post runs an
 action once where it is posted and in each group inside that posts it
-itself (`posted_here`); a later stage is a choice. Nothing in a failed
-group steps but its group's own end.
+itself (`posted_here`); a later stage is a choice. An action's run is
+the work of the group it runs in: where it refuses, that group meets
+`Unanswered`, as a required answer answered otherwise meets `Unmet`.
+Nothing in a failed group steps but its group's own end.
 
 **The index of readers.** A task that cannot step waits on targets
 (`waits_on`): a fact, the holes of a class, a decided hole, the holes of
@@ -1401,9 +1407,12 @@ explains as any other.
 refused (`Clash`), a class the equation refused or two decisions
 (`Unequal`), a required answer answered otherwise (`Unmet`), a class that
 holds a value that reaches it (`Cycle`), a group refused as stuck
-(`Stuck`, with what it waited on), a choice whose run found no answer
-(`Unanswered`), and a block that answered the engine's refusal
-(`GivenUp`). Running, a conflict fails the attempt it is met in.
+(`Stuck`, with what it waited on), an action whose run found no answer,
+a choice's or one of stage 0 (`Unanswered`), and a block that answered
+the engine's refusal (`GivenUp`). Running, a conflict fails the attempt
+it is met in. A conflict met because a run passed on the engine's
+refusal rests on what its block met before, which made the refusal
+(`passed_on`).
 
 **The explanation.** A definition that fails runs again, explaining. The
 same steps run; what changes:
