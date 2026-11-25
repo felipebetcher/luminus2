@@ -951,8 +951,8 @@ fn token_former<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wr
         return Ok(false);
     }
     let declared = reader.declared_type(former, instance).await?;
-    let mut head = reader.weak_head(declared).await?.value();
-    if let Node::FunctionType { closure, .. } = reader.store().node_as_it_stands(head) {
+    let mut head = reader.weak_head(declared).await?;
+    if let Node::FunctionType { closure, .. } = reader.store().node(head) {
         let count = reader.binders(closure);
         let given = &arguments[..count.min(arguments.len())];
         for at in 0..given.len() {
@@ -968,11 +968,11 @@ fn token_former<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wr
         if given.len() != count {
             return Ok(false);
         }
-        head = reader.result(closure, given).await?;
-        head = reader.weak_head(head).await?.value();
+        let result = reader.result(closure, given).await?;
+        head = reader.weak_head(result).await?;
     }
     Ok(matches!(
-        reader.store().node_as_it_stands(head),
+        reader.store().node(head),
         Node::Sort {
             class: Some(Class::Tracked),
             ..

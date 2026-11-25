@@ -208,8 +208,9 @@ impl<'w, 'b> Reader<'w, 'b> {
         chain: Value,
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
+        let type_head = self.weak_head(type_).await?;
         let Some((closure, given)) = self
-            .record_closure_at(self.weak_head(type_).await?, Some(value))
+            .record_closure_at(type_head, Some(value))
             .await?
             .map(|(closure, given)| (closure, FrozenArray::of(self, &given)))
         else {
@@ -300,7 +301,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
         let value = self.weak_head(value).await?;
-        let Some(number) = self.constructor_number(value.value()).await? else {
+        let Some(number) = self.constructor_number(value).await? else {
             return Ok(None);
         };
         // The `Result`s around the record, from the outside in.

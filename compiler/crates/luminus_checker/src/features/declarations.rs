@@ -30,7 +30,8 @@ use crate::evaluate::Reader;
 use crate::features::Here;
 use crate::features::block::Declaring;
 use crate::values::{
-    Closure, Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Value,
+    Closure, Elimination, Environment, Global, Head, HolesThrough, Instance, Node, Refinements,
+    Source, Value, WeakHead,
 };
 use crate::world::{Asked, Context, Wrong};
 
@@ -185,6 +186,7 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
                 source: Source::Work,
                 member: former,
             };
+            let result = reader.holes_read(result).await.map_err(refuse)?;
             let arguments = match applied(world, result) {
                 Some((global, arguments))
                     if global == own_former && arguments.len() == of_former.binders =>
@@ -394,13 +396,13 @@ fn external_shape<'w, 'b>(
 #[waits]
 fn depth_binder<'w, 'b>(reader: Reader<'w, 'b>, binder: Value) -> Result<bool, Wrong> {
     let world = reader.world;
-    let natural = move |value: Value| {
+    let natural = move |value: WeakHead| {
         reader
             .applied(value)
             .is_some_and(|(head, ..)| reader.known(head) == Some(Known::Natural))
     };
     let binder = reader.weak_head(binder).await?;
-    if natural(binder.value()) {
+    if natural(binder) {
         return Ok(true);
     }
     let (former, instance, arguments) = match reader.applied(binder) {
@@ -435,7 +437,7 @@ fn depth_binder<'w, 'b>(reader: Reader<'w, 'b>, binder: Value) -> Result<bool, W
         return Ok(false);
     };
     let field = reader.weak_head(field).await?;
-    Ok(natural(field.value()))
+    Ok(natural(field))
 }
 
 /// The variables of the first `count` levels.
@@ -447,9 +449,9 @@ fn variables_to(world: &World<'_>, count: usize) -> Vec<Value> {
 
 /// A member applied to arguments, where `value` is one: a `type` or a
 /// constructor, or a member declared ahead given only arguments.
-fn applied(world: &World<'_>, value: Value) -> Option<(Global, Vec<Value>)> {
+fn applied(world: &World<'_>, value: HolesThrough) -> Option<(Global, Vec<Value>)> {
     let store = &world.store;
-    match store.node_as_it_stands(value) {
+    match store.node(value) {
         Node::Rigid {
             global, arguments, ..
         } => Some((global, store.list(arguments).to_vec())),

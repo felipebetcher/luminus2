@@ -496,7 +496,6 @@ fn stated_sort<'w, 'b>(
     let mut depth = 0;
     loop {
         let read = reader.weak_head(sort).await?;
-        sort = read.value();
         match world.store.node(read) {
             Node::FunctionType { closure, .. } => {
                 let count = reader.binders(closure) as u32;

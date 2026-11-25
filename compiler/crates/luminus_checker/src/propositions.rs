@@ -27,7 +27,9 @@
 use luminus_terms::{Class, Declaration, Judgment};
 
 use crate::evaluate::Reader;
-use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Spine, Value};
+use crate::values::{
+    Elimination, Environment, Global, Head, Instance, Node, Spine, Value, WeakHead,
+};
 use crate::world::Wrong;
 use luminus_rules::{FrozenArray, InRun, waits};
 
@@ -401,7 +403,7 @@ impl<'w> Reader<'w, '_> {
     /// What a type ends in past the binders of every function type it
     /// is, at its weak head, and the reader under those binders.
     #[waits]
-    pub(crate) fn ends_in(self, type_: Value) -> Result<(Self, Value), Wrong> {
+    pub(crate) fn ends_in(self, type_: Value) -> Result<(Self, WeakHead), Wrong> {
         let mut reader = self;
         let mut type_ = reader.weak_head(type_).await?;
         while let Node::FunctionType { closure, .. } = reader.store().node(type_) {
@@ -410,7 +412,7 @@ impl<'w> Reader<'w, '_> {
             let result = reader.result(closure, variables).await?;
             type_ = reader.weak_head(result).await?;
         }
-        Ok((reader, type_.value()))
+        Ok((reader, type_))
     }
 
     /// Whether a member is stated to give a proof at any arguments.

@@ -73,7 +73,9 @@ use crate::features::taking_apart::{
 };
 use crate::features::{self, Here};
 use crate::questions::{Check, Infer};
-use crate::values::{Closure, Global, Head, Instance, Node, Spine, StatementClosure, Value};
+use crate::values::{
+    Closure, Global, Head, Instance, Node, Spine, StatementClosure, Value, Waiting,
+};
 use crate::world::{Asked, Context, Typed, Variable, Wrong};
 
 pub struct Sequences;
@@ -269,7 +271,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                 parts = placed;
                 let level = world.depth(context);
                 let name = store.value(Node::Waits {
-                    head: Head::Join(store.statement(StatementClosure {
+                    head: Waiting::Head(Head::Join(store.statement(StatementClosure {
                         closure: Closure {
                             source: asked.source,
                             instance: Instance::OWN,
@@ -278,7 +280,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                         },
                         cursor,
                         before,
-                    })),
+                    }))),
                     spine: Spine::NONE,
                 });
                 let named = world.bind(context, declared, Some(name));

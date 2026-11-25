@@ -7,10 +7,7 @@
 //! Time: O(1) expected for each handle made or read.
 
 use luminus_rules::{Datum, InRun as _, Refusal};
-use luminus_structures::Identity as _;
-use luminus_structures::{
-    Filled, Handle, Identified, Interned, InternedSets, Kept, Set, Shareable,
-};
+use luminus_structures::{Filled, Handle, Interned, InternedSets, Kept, Shareable};
 use luminus_terms::{Block, Class, Declaration, Form, Member, Read as _, Term};
 
 use crate::computation::Rules;
@@ -20,8 +17,7 @@ use crate::features::termination::held::{Held, HeldNode};
 use crate::features::termination::{Ends, ReachedNode};
 use crate::features::uses::{Path, PathNode, Usage, UsesNode};
 use crate::values::{
-    Closure, Elimination, Environment, Global, Head, Instance, Node, Refinements, Spine, Store,
-    Value,
+    Closure, Environment, Global, Head, Instance, Node, Refinements, Spine, Store, Value,
 };
 
 /// A site of a kind nobody wrote: the function type it is the kind of, at

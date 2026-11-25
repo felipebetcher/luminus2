@@ -75,7 +75,7 @@ use crate::evaluate::Reader;
 use crate::features::Here;
 use crate::features::answers::{Builds, Event, Role, Stands};
 use crate::propositions::erased_binder;
-use crate::values::{Elimination, Global, Head, Node, Refinements, Source, Value};
+use crate::values::{Elimination, Global, Head, Node, Refinements, Source, Value, WeakHead};
 use crate::world::{Asked, Typed, Wrong};
 
 /// What an answer carries of termination: what it reaches, and what its
@@ -613,7 +613,7 @@ impl Here<'_, '_> {
             refinements: Refinements::NONE,
             ..self.reader()
         };
-        let made_of_variable = move |value: Value| match store.node_as_it_stands(value) {
+        let made_of_variable = move |value: WeakHead| match store.node(value) {
             Node::Waits {
                 head: Head::Variable(level),
                 spine,
@@ -629,7 +629,7 @@ impl Here<'_, '_> {
             _ => None,
         };
         let opened = plain.weak_head(value).await.map_err(refuse)?;
-        let made_at_once = made_of_variable(opened.value()).is_some();
+        let made_at_once = made_of_variable(opened).is_some();
         let read = match made_at_once {
             true => opened,
             false => self
@@ -640,7 +640,7 @@ impl Here<'_, '_> {
         };
         // Whether the value is below the variable, and whether it is so
         // only if that variable is a piece: it was applied.
-        let made = made_of_variable(read.value()).map(|(level, eliminations)| {
+        let made = made_of_variable(read).map(|(level, eliminations)| {
             let (strict, applied) = match eliminations.first() {
                 None => (false, false),
                 Some(Elimination::Project(_)) => (true, false),

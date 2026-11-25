@@ -63,7 +63,6 @@ use luminus_rules::{
     Array, Datum, Feature, FrozenArray, FrozenList, InRun, Question, Refusal, Region, ask, indices,
     region, waits,
 };
-use luminus_structures::Identity as _;
 use luminus_structures::{Boxed, Handle, Interned};
 use luminus_terms::{Class, Declaration, Judgment, Kind, Known, Polarity, Table, Term};
 

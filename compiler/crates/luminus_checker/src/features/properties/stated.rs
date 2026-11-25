@@ -20,7 +20,6 @@
 
 use luminus_rules::{Array, Datum, InRun, Question, Refusal, ask, indices, region, require, waits};
 use luminus_structures::Handle;
-use luminus_structures::Identity as _;
 use luminus_terms::{Class, Declaration, Form, Kind, Known, Table};
 
 use super::class::{Answer, TypeClass};
