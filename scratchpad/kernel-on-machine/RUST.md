@@ -184,7 +184,13 @@ session waits for another:
   definition of a batch is not a limit on the batch;
 - 4 GB in one process;
 - a build on at most three cores (`CARGO_BUILD_JOBS=3`): the Mac has
-  ten, and two sessions build at once at most.
+  ten, and three sessions build at once at most.
+
+**What a change is checked against.** The tests and `language/`: what a
+test says the compiler must say of its program, and where the two
+disagree, the language. Today's elaborator and kernel are a reference to
+read, not a compiler to run in a check: the new one is written from the
+language, and agreeing with today's is not the aim.
 
 **Models.** Opus at high effort for what needs judgment, Opus at medium
 for the mechanical, and Sonnet only for what is trivial.
