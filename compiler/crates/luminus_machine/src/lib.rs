@@ -58,9 +58,9 @@ pub enum Ending {
 /// (`Engine.v`, `fault_now`). A hole is named by what its maker said.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Fault {
-    /// A value frozen at a barrier moved: a fact read whole, or a hole by
-    /// its description.
-    FedBack(Frozen),
+    /// A fact read whole at a barrier moved. A hole read at a barrier
+    /// stays what that read saw (`frozen_now`), so only a fact can.
+    FedBack(Owned),
     /// A conflict at a hole that two makers side by side each made and
     /// told.
     OneHoleTwoUnknowns(Erased),
@@ -68,13 +68,6 @@ pub enum Fault {
     Unmeasured(Erased),
     /// Two distinct choices the order by structure finds equal.
     Alike(Posed, Posed),
-}
-
-/// What was frozen and moved.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Frozen {
-    Fact(Owned),
-    Hole(Erased),
 }
 
 /// What a run did, counted where it is done: what the measures write. No

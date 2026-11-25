@@ -1,0 +1,4 @@
+; as `settled/head_read_then_told_one`, the reader tells ?a 5, which the equation does not take as one with next(3): refused
+;~ REFUSED
+(rule 10 _ (giving (a) (20) (head a h (tell a 5 (ret h)))))
+(rule 20 (a) (tell a (next 3) (ret 0)))

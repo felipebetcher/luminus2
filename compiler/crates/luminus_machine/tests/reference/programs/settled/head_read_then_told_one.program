@@ -1,0 +1,4 @@
+; ?a told next(3) and its head read, which the barrier answers with next(3); the reader then tells ?a 4, which the equation takes as one with next(3): nothing moved, and the answer next(3) reads through ?a's class as 4
+;~ ANSWER 4
+(rule 10 _ (giving (a) (20) (head a h (tell a 4 (ret h)))))
+(rule 20 (a) (tell a (next 3) (ret 0)))

@@ -1,6 +1,8 @@
 //! The faults of the rules a state holds (`Engine.v`, `fault_now`): a
 //! value frozen at a barrier that moved (`FedBack`). Of several, the least
 //! by structure is named, so that which was told first is nowhere in it.
+//! A hole frozen is what every read at a barrier after it reads
+//! (`frozen_now`), so it never moves: only the facts are read.
 //!
 //! A fault reads nothing in a failed group, and nothing that met a
 //! conflict: running, a conflict fails its group; explaining, it is kept
@@ -15,15 +17,15 @@
 //! The checks of the state read every freeze, and check that the suspects
 //! found the same fault (`checks.rs`).
 //!
-//! Time: for each block whose store a step changed, its freezes, a
-//! settled value or a fact's view each.
+//! Time: for each block whose store a step changed, its freezes of
+//! facts, a fact's view each.
 
 use luminus_rules::Runs;
-use luminus_rules::engine::Rules;
+use luminus_rules::engine::{Owned, Rules};
 
+use crate::Fault;
 use crate::engine::{At, Engine, Name, Suspects, Target};
 use crate::language::Language;
-use crate::{Fault, Frozen};
 
 impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// The fault of the rules the state holds, of several the least by
@@ -37,10 +39,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         self.fed_back(suspects)
     }
 
-    /// A value a group froze that moved, the least by the group's name
-    /// and then by the order of targets (`FedBack`).
+    /// A fact a group froze that moved, the least by the group's name
+    /// and then by the order of facts (`FedBack`).
     fn fed_back(&self, suspects: &Suspects) -> Option<Fault> {
-        let mut least: Option<(&Name, Target)> = None;
+        let mut least: Option<(&Name, Owned)> = None;
         for block in &suspects.blocks {
             let held = &self.state.blocks[*block as usize];
             for (index, work) in held.work.iter().enumerate() {
@@ -52,6 +54,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     ),
                 };
                 for (target, value) in &work.frozen {
+                    let Target::Fact(fact) = *target else {
+                        continue;
+                    };
                     if self.conflicting_in(at, *target)
                         || self.frozen_now(at, *target) == Some(*value)
                     {
@@ -59,20 +64,16 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     }
                     let earlier = least.is_none_or(|(name, other)| {
                         work.gid < *name
-                            || (work.gid == *name && self.target_before(*target, other))
+                            || (work.gid == *name
+                                && self.target_before(*target, Target::Fact(other)))
                     });
                     if earlier {
-                        least = Some((&work.gid, *target));
+                        least = Some((&work.gid, fact));
                     }
                 }
             }
         }
-        least.map(|(_, target)| {
-            Fault::FedBack(match target {
-                Target::Fact(fact) => Frozen::Fact(fact),
-                Target::Hole(hole) => Frozen::Hole(self.reading.holes.description(hole)),
-            })
-        })
+        least.map(|(_, fact)| Fault::FedBack(fact))
     }
 
     /// Targets in an order by structure (`target_before`): holes first, by

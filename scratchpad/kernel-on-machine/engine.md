@@ -610,13 +610,17 @@ same, so that its refusal is the fault `OneHoleTwoUnknowns` at the end
 of a step.
 
 **A class with no head.** A class that holds a value and no head has no
-imitation. `head` of it waits; at a barrier, where no equation's run on
-the reader's chain has a member of the class (`settling`), the class is
-settled at its least value in the order by structure (section 4), and
-the read is answered with it, a decision that reads that no head will
-come. A value that waits is read so once its run has ended: its hole
-known, the run told the class what the value is, and where that is no
-head (a type whose kind was learnt late, a proof), no head comes. The
+imitation. `head` of it waits; at a barrier the class is settled at its
+least value in the order by structure (section 4), and the read is
+answered with it. What a read at a barrier saw of a hole stays: every
+read of it at a barrier after, in the view of the group that froze it,
+reads the same (`frozen_now`), and a value told the class after meets it
+by the language's equation, which refuses where the two are not one. So
+a head that comes later, from an equation's run or from a rule that
+waited on the read, never moves what was read, and the read waits for
+no run that may yet tell one: the rule that would tell it is often the
+one that waits on the read (a function's form waits on its result type,
+then tells the same proposition at its own scope). The
 unifier goes through no such hole (section 3); what waits is the
 checker's reader where it needs the head of a value that opens to a
 stuck `match`: the 17,006 reads above.

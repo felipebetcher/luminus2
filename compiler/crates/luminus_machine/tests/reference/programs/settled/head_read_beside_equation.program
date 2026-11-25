@@ -1,0 +1,6 @@
+; ?a told sel(?y) and next(4), ?y told 5 by a rule that reads ?y's head first; ?a's head is read while the equation of sel(?y) and next(4) waits on ?y: the barrier answers it with the least by structure, and the equation, once ?y is told, takes the two as one
+;~ ANSWER (next 4)
+(rule 10 _ (giving (a y) (20 21 22) (head a h (ret h))))
+(rule 20 (a y) (tell a (sel y) (ret 0)))
+(rule 21 (a) (tell a (next 4) (ret 0)))
+(rule 22 (a y) (head a h (tell y 5 (ret 0))))

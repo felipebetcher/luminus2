@@ -748,23 +748,16 @@ pub enum Verdict {
 /// A hole and the value it is settled at, `None` where it leads to none.
 pub type Settled = (HoleName, Option<Term>);
 
-/// A fault of the rules, by its name, and for a value frozen that moved
-/// (`FedBack`), what moved.
+/// A fault of the rules, by its name, and for a fact frozen that moved
+/// (`FedBack`), its number: a hole frozen never moves.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Faulted {
     pub name: String,
-    pub moved: Option<Moved>,
-}
-
-/// What a fault `FedBack` says moved: a fact, by its number, or a hole.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Moved {
-    Fact(u32),
-    Hole(HoleName),
+    pub moved: Option<u32>,
 }
 
 impl Faulted {
-    /// `(fault NAME)`, or `(fault FedBack WHAT)`.
+    /// `(fault NAME)`, or `(fault FedBack (fact F))`.
     fn read(e: &Expression) -> Result<Faulted, String> {
         let (_, parts) = e.tagged()?;
         let (name, moved) = match parts {
@@ -772,8 +765,8 @@ impl Faulted {
             [name, moved] => (
                 name,
                 Some(match moved.tagged()? {
-                    ("fact", [fact]) => Moved::Fact(fact.number()?),
-                    _ => Moved::Hole(HoleName::read(moved)?),
+                    ("fact", [fact]) => fact.number()?,
+                    _ => return Err(format!("a fact moved where `{moved}` is")),
                 }),
             ),
             _ => return Err(format!("a fault where `{e}` is")),

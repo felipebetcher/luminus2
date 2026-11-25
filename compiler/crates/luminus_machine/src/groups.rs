@@ -21,8 +21,14 @@
 //! Time: keeping a group, what its layer holds told into the group around,
 //! and the views of what moves built again; ending one, what is inside it;
 //! a trial, a copy of what is inside its frame. A barrier's decision reads
-//! the choices and the tasks inside it, and for each read of a head of a
-//! class with no head, the equations' runs of its block (`settling`).
+//! the choices and the tasks inside it.
+//!
+//! **A value read at a barrier stays.** A hole frozen is what every read
+//! of it at a barrier after reads, in the view of the group that froze it
+//! (`frozen_now`). A value told its class after meets it by the language's
+//! equation, which refuses where the two are not one; so no read waits
+//! for a head an equation's run may yet tell, and a hole frozen never
+//! moves. Cost: the freezes of the groups of the chain, at each read.
 
 use luminus_rules::engine::{Answer, Owned, Posed, Posing, Reply, Rules, ValueId, Verb};
 use luminus_rules::{Place, Refusal, Runs};
@@ -815,38 +821,32 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 let summary =
                     self.store(task.group.block)
                         .summary(&self.reading, task.group.group, value);
-                (summary.values > 0
-                    && summary.heads[0].is_none()
-                    && !self.settling(task.group, value))
-                .then(|| answering(Target::Hole(hole)))
-                .flatten()
+                (summary.values > 0 && summary.heads[0].is_none())
+                    .then(|| answering(Target::Hole(hole)))
+                    .flatten()
             }
             _ => None,
         }
     }
 
-    /// Whether an equation's run on `at`'s chain, in no failed group, has
-    /// a member of `value`'s class in `at`'s view, and may yet tell the
-    /// class a head (`settling`).
-    fn settling(&self, at: At, value: ValueId) -> bool {
-        let chain = self.chain(at);
-        let store = self.store(at.block);
-        self.state.tasks.iter().flatten().any(|task| {
-            chain.contains(&task.group)
-                && !self.failed_at(task.group)
-                && crate::tasks::equation_run(&task.stack).is_some_and(|(one, other)| {
-                    store.same_class(at.group, one, value)
-                        || store.same_class(at.group, other, value)
-                })
-        })
-    }
-
-    /// What `at` holds of `target` to freeze it at (`frozen_now`).
+    /// What `at` holds of `target` to freeze it at (`frozen_now`): a hole
+    /// what the innermost freeze of it on the chain read, else its settled
+    /// value.
     pub(crate) fn frozen_now(&self, at: At, target: Target) -> Option<ValueId> {
         match target {
             Target::Hole(hole) => self
-                .store(at.block)
-                .settled_value(&self.reading, at.group, hole),
+                .chain(at)
+                .into_iter()
+                .find_map(|y| {
+                    self.work(y)
+                        .frozen
+                        .iter()
+                        .find_map(|(frozen, value)| (*frozen == target).then_some(*value))
+                })
+                .or_else(|| {
+                    self.store(at.block)
+                        .settled_value(&self.reading, at.group, hole)
+                }),
             Target::Fact(fact) => self
                 .held(at, fact)
                 .or_else(|| self.reading.rules.least(fact.kind())),

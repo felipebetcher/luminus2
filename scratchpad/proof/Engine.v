@@ -2091,21 +2091,12 @@ Definition choice_before (a b : action) : bool :=
    (placed_lt (place_of_action L a) (place_of_action L b) ||
     (placed_eqb (place_of_action L a) (place_of_action L b) && action_before L a b))).
 
-(* Whether an equation's run on [g]'s chain, in no failed group, has a
-   member of [x]'s class in [g]'s view: it may yet tell the class a
-   head. *)
-Definition settling (s : state) g (x : hole) : bool :=
-  existsb (fun t => negb (failed_at s (group_of t)) && existsb (same_path (group_of t)) (chain s g) &&
-                    match equation_run (stack t) with
-                    | Some (a, b) => same_class s g a (of_hole L x) || same_class s g b (of_hole L x)
-                    | None => false
-                    end) (tasks s).
 (* What [t], inside [g], waits to read at a barrier, with the group that
    answers it: a fact read whole; a hole's settled value; the head of a
-   class that holds a value and no head, where no equation's run on the
-   reader's chain may yet tell it one: a value that waits whose run has
-   ended is read as any other. The innermost group on [t]'s line inside
-   [g], but a round, where it was told or made. *)
+   class that holds a value and no head. An equation's run that may yet
+   tell the class a head is not waited for: a head told after meets the
+   value read by the equation (`frozen_now`). The innermost group on
+   [t]'s line inside [g], but a round, where it was told or made. *)
 Definition reads_whole (s : state) g (t : task) : option (list nat * target) :=
   let at_ x := option_map (fun y => (y, x))
                  (find (fun y => within s y g && negb (is_round s y) &&
@@ -2119,13 +2110,21 @@ Definition reads_whole (s : state) g (t : task) : option (list nat * target) :=
   | HeadOf x _ =>
       let vs := class_values s (group_of t) x in
       match vs, heads_in vs with
-      | _ :: _, [] => if settling s (group_of t) x then None else at_ (OnHole x)
+      | _ :: _, [] => at_ (OnHole x)
       | _, _ => None
       end
   | _ => None
   end.
+(* What [y] holds of [x] to freeze it at. A hole read at a barrier stays
+   what that read saw, for every read at a barrier after it in [y]'s
+   view: a value told the class after meets it by the language's
+   equation, which refuses where the two are not one. So a hole frozen
+   never moves, and only a fact read whole can (`FedBack`). *)
 Definition frozen_now (s : state) y (x : target) : option value :=
-  match x with OnHole z => settled_value s y z | OnFact f => held_whole s y f end.
+  match x with
+  | OnHole z => match frozen_on s y x with Some v => Some v | None => settled_value s y z end
+  | OnFact f => held_whole s y f
+  end.
 Definition answered (s : state) y (x : target) (v : value) (t : task) : task :=
   let after := after_conflicts s y in
   if negb (within s (group_of t) y) then t else
@@ -2233,8 +2232,8 @@ Fixpoint refuted (fuel : nat) (s : state) : state :=
   end.
 Definition step_ends (s : state) := refuted (S (length (groups s))) s.
 
-(* A fault the state holds: a frozen read moved; of several, the least
-   by structure. A fault reads nothing that met a conflict, as it reads
+(* A fault the state holds: a frozen read moved, which only a fact read
+   whole can (`frozen_now`); of several, the least by structure. A fault reads nothing that met a conflict, as it reads
    nothing in a failed group: running, the conflict fails the group;
    explaining, it is kept on the class or fact it met, the top of it,
    which takes in what is told of it after (`conflicting_in`). *)

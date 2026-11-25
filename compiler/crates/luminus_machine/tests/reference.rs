@@ -22,7 +22,7 @@ mod moved;
 mod read;
 
 use language::{Block, Error, Kind, Tried, Value, World};
-use luminus_machine::{Ending as Ended, Fault, Frozen, Machine};
+use luminus_machine::{Ending as Ended, Fault, Machine};
 use luminus_rules::Refusal;
 use read::{Case, Ending, Explanation, Mark, Met, Root, Verdict};
 
@@ -243,7 +243,7 @@ fn ends_as_modelled<'w, R: luminus_rules::Rules<'w, World>>(
                 return Err(format!("the fault {found:?}, not {}", faulted.name));
             }
             match (&faulted.moved, fault) {
-                (Some(read::Moved::Fact(expected)), Some(Fault::FedBack(Frozen::Fact(owned)))) => {
+                (Some(expected), Some(Fault::FedBack(owned))) => {
                     let named = language::fact_number(owned);
                     if named == Some(*expected) {
                         Ok(())
@@ -251,7 +251,7 @@ fn ends_as_modelled<'w, R: luminus_rules::Rules<'w, World>>(
                         Err(format!("FedBack names the fact {named:?}, not {expected}"))
                     }
                 }
-                (Some(read::Moved::Fact(expected)), other) => {
+                (Some(expected), other) => {
                     Err(format!("the fault {other:?}, where fact {expected} moved"))
                 }
                 _ => Ok(()),
