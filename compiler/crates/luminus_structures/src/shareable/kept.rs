@@ -109,6 +109,16 @@ impl Drop for Kept {
     }
 }
 
+/// The room of a chunk an array of `length` values is copied to, to
+/// grow in place: twice what it held, so that a lineage of arrays added
+/// to copies each value O(1) times.
+fn room(length: u32) -> u32 {
+    length
+        .max(4)
+        .checked_next_power_of_two()
+        .unwrap_or(u32::MAX)
+}
+
 /// Values of type `T` in a store of `Kept`, never changed.
 pub struct Array<T> {
     /// The chunk, counted from one; zero for the empty array.
@@ -246,14 +256,10 @@ impl<T: Copy + 'static> Array<T> {
                 return Array { length, ..self };
             }
         }
-        let capacity = length
-            .max(4)
-            .checked_next_power_of_two()
-            .unwrap_or(u32::MAX);
-        let chunk = Array::<T>::copied(chunks, self, capacity);
+        let chunk = Array::<T>::copied(chunks, self, room(length));
         let made = &mut chunks[chunk as usize - 1];
-        // SAFETY: the chunk was just made for `capacity` values of `T`,
-        // more than `self.length`, the values it was given.
+        // SAFETY: the chunk was just made for `room(length)` values of
+        // `T`, more than `self.length`, the values it was given.
         unsafe { made.start.cast::<T>().as_ptr().add(self.len()).write(value) };
         made.filled = length;
         Array {
@@ -279,7 +285,10 @@ impl<T: Copy + 'static> Array<T> {
     }
 
     /// The array, in a chunk where `more` values after it can be written
-    /// in place.
+    /// in place. A new chunk for an array that has values has room to
+    /// grow as `with` gives it, so that extending the latest version
+    /// again and again copies each value O(1) times; the first chunk of
+    /// an array holds what is asked.
     fn reserved(self, more: usize, kept: &Kept) -> Self {
         if more == 0 {
             return self;
@@ -293,7 +302,11 @@ impl<T: Copy + 'static> Array<T> {
                 return self;
             }
         }
-        let chunk = Array::<T>::copied(chunks, self, wanted.max(4));
+        let capacity = match self.chunk {
+            0 => wanted.max(4),
+            _ => room(wanted),
+        };
+        let chunk = Array::<T>::copied(chunks, self, capacity);
         Array { chunk, ..self }
     }
 
