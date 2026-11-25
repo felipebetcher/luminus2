@@ -255,7 +255,7 @@ Proof. intros (_ & _ & _ & _ & _ & _ & M). unfold kept_sources. now rewrite M. Q
 Lemma two_decisions_beside s x y g xd : beside s x y -> beside s (two_decisions L x g xd) (two_decisions L y g xd).
 Proof.
   intros H. unfold two_decisions. rewrite (kept_sources_alike y x _ (same_sym _ _ (proj1 H))).
-  destruct (same_path g []); [now apply beside_fault|now apply beside_conflict].
+  now apply beside_conflict.
 Qed.
 
 Lemma decided_in_beside s x y g by_ kept xd v : beside s x y ->
@@ -349,12 +349,12 @@ Qed.
 Lemma told_fold_beside s a b g f from : beside s a b ->
   beside s (fold_left (fun s' h => if strictly a (gid h) g && negb (failed_at s' (gid h)) && negb (marked s' (gid h) (OfFact f))
                                       && match view_join L a (gid h) f with Clashed => true | _ => false end
-                                   then clashed s' (gid h) f from else s') (groups a) a)
+                                   then clashed s' (gid h) f from else s') (outside_in a (groups a)) a)
            (fold_left (fun s' h => if strictly b (gid h) g && negb (failed_at s' (gid h)) && negb (marked s' (gid h) (OfFact f))
                                       && match view_join L b (gid h) f with Clashed => true | _ => false end
-                                   then clashed s' (gid h) f from else s') (groups b) b).
+                                   then clashed s' (gid h) f from else s') (outside_in b (groups b)) b).
 Proof.
-  intros H. pose proof H as ((G & _ & _ & _ & _ & _ & _) & _). rewrite G at 1.
+  intros H. pose proof H as ((G & _ & _ & _ & _ & _ & _) & _). rewrite (outside_in_groups a b (groups a) G), G at 1.
   apply fold_beside_two; [|exact H]. intros c d z Hcd. pose proof Hcd as ((Gc & _ & _ & _ & _ & _ & _) & _).
   unfold marked. rewrite (strictly_groups a b _ _ G), (view_join_groups L a b _ _ G), (failed_at_of_groups c d _ Gc),
     (marked_as_groups c d _ _ _ Gc).
@@ -517,7 +517,7 @@ Definition kept_or_faulted (j : item) (r : state) : Prop :=
 
 Lemma two_decisions_kept j r g' xd : kept_or_faulted j r -> kept_or_faulted j (two_decisions L r g' xd).
 Proof.
-  intros (D & C). unfold two_decisions. destruct (same_path g' []); [split; [exact D|discriminate]|].
+  intros (D & C). unfold two_decisions.
   split; [now apply met_conflict_names_apart|].
   intros F. apply covered_met_conflict; [exact D|]. apply C. rewrite <- F.
   destruct (met_conflict_reads_groups r r g' (Conflict Unequal (kept_sources r [ReadOf (OfValue (of_hole L (decided_hole xd)))]))
@@ -527,7 +527,7 @@ Qed.
 
 Lemma two_decisions_decision r g' xd g y : decision_of L (two_decisions L r g' xd) g y = decision_of L r g y.
 Proof.
-  unfold two_decisions. destruct (same_path g' []); [now apply decision_of_groups|].
+  unfold two_decisions.
   apply decision_of_kept, met_conflict_layers.
 Qed.
 

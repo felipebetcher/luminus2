@@ -926,6 +926,11 @@ let programs : (string * (int * (int list -> prog)) list * expect) list =
   "QP3. block 0's try asks questions 81 and 80, each at its place, which tell fact 5, told once, 2 and 1: refused, its error at 80",
   [ (10, fixed (try_ (asks 81 [] (fun _ -> asks 80 [] (fun _ -> retn 0)))));
     (80, fixed (tell_fact 5 (atom 1) (retn 0))); (81, fixed (tell_fact 5 (atom 2) (retn 0)))], Refuses;
+  "CW1. block 0's try makes ?h and posts 60, which asks 25, a round telling fact 5 = 1 that opens a frame posting choice 50, whose trial waits on ?h; at the try's barrier the try reads fact 8 whole and tells fact 5 = 2, which the round, the frame and the trial each clash with: refused",
+  [ (10, fixed (try_ (giving 1 [ 60 ] (fun _ -> whole_value 8 (fun _ -> tell_fact 5 (atom 2) (retn 0))))));
+    (60, on (fun h _ _ -> asks 25 [ h ] (fun _ -> retn 0)));
+    (25, on (fun h _ _ -> tell_fact 5 (atom 1) (attempt (check 50 [ h ] (head h ret)) ret (fun _ -> retn 0))));
+    (50, on (fun h _ _ -> head h ret))], Refuses;
   "P3. actions at three places tell fact 5, told once, 1, 2 and 3: refused",
   [ (10, fixed (try_ (giving 0 [ 60; 61; 62 ] (fun _ -> retn 0))));
     (60, fixed (tell_fact 5 (atom 1) (retn 0))); (61, fixed (tell_fact 5 (atom 2) (retn 0))); (62, fixed (tell_fact 5 (atom 3) (retn 0)))], Refuses;
@@ -1096,7 +1101,7 @@ let fingerprint s =
                      s.faulted))
 
 let fault_text = function
-  | FedBack _ -> "FedBack" | TwoHeads _ -> "TwoHeads" | OneHoleTwoUnknowns _ -> "OneHoleTwoUnknowns" | Twice _ -> "Twice"
+  | FedBack _ -> "FedBack" | TwoHeads _ -> "TwoHeads" | OneHoleTwoUnknowns _ -> "OneHoleTwoUnknowns"
   | Unmeasured _ -> "Unmeasured"
 (* How a run ended: block 0's verdict or the fault; then each other
    block's verdict, each hole Root made settled, and each fact Root
@@ -1946,8 +1951,17 @@ let roots_of s b = List.filter is_root (explanation_of language s b)
 let explaining_keeps_a_root = tally "explaining_keeps_a_root"
 let refused_where_the_run_is = tally "refused_where_the_run_is"
 let answers_where_the_run_does = tally "answers_where_the_run_does"
+let alike_steps_alike_explaining = tally "alike_steps_alike (every list reversed), explaining"
 let () = checks_explaining_hook := (fun s next ->
     commuting s next;
+    (* explaining, the one step taken reads no list's order either: past a
+       conflict the work goes on, so a group inside a group that met it is
+       still compared *)
+    if s.faulted = None then
+      note alike_steps_alike_explaining (prints_of (List.map snd next) = step_prints (reversed s)) (fun () ->
+          show_state s;
+          let one s' = List.iter (fun s'' -> Printf.printf "  -- a step:\n"; show_state s'') (steps language s') in
+          Printf.printf "  its step:\n"; one s; Printf.printf "  reversed, its step:\n"; one (reversed s));
     List.iter (fun c -> c s) !explaining_checks;
     List.iter (fun b ->
         let v = List.assoc_opt b s.verdicts in

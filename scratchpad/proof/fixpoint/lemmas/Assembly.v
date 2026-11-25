@@ -119,7 +119,7 @@ Lemma mode_make_parts s g x h n : mode_of (make_parts s g x h n) = mode_of s.
 Proof. unfold make_parts; apply mode_fold; intros; apply mode_fold; intros; apply mode_made_in. Qed.
 
 Lemma mode_two_decisions s g x : mode_of (two_decisions L s g x) = mode_of s.
-Proof. unfold two_decisions. destruct (same_path g []); [reflexivity|apply mode_met_conflict]. Qed.
+Proof. unfold two_decisions. apply mode_met_conflict. Qed.
 
 Lemma mode_resume s g r at_ : mode_of (resume s g r at_) = mode_of s.
 Proof. unfold resume; destruct (find _ _) as [[[? ?] ?]|]; reflexivity. Qed.
