@@ -152,7 +152,7 @@ pub(crate) fn member_errors(
         };
         Some((statement, bytes))
     };
-    let mut said: Vec<Option<(Option<(u32, u32)>, Refusal)>> = vec![None; members];
+    let mut said: Vec<Option<Least>> = vec![None; members];
     for &refusal in errors {
         let Some(member) = checker.fault_of(refusal).and_then(|fault| fault.member) else {
             continue;
@@ -160,14 +160,28 @@ pub(crate) fn member_errors(
         let here = place(refusal);
         let earlier = match said[member.index()] {
             None => true,
-            Some((None, _)) => here.is_some(),
-            Some((Some(least), _)) => here.is_some_and(|here| here < least),
+            Some(Least { place: None, .. }) => here.is_some(),
+            Some(Least {
+                place: Some(least), ..
+            }) => here.is_some_and(|here| here < least),
         };
         if earlier {
-            said[member.index()] = Some((here, refusal));
+            said[member.index()] = Some(Least {
+                place: here,
+                refusal,
+            });
         }
     }
-    said.into_iter().map(|said| Some(said?.1)).collect()
+    said.into_iter().map(|said| Some(said?.refusal)).collect()
+}
+
+/// The error of a member least by place so far: where it stands, its
+/// statement and the byte its node or token begins at, none where no rule
+/// placed it; and the error.
+#[derive(Clone, Copy)]
+struct Least {
+    place: Option<(u32, u32)>,
+    refusal: Refusal,
 }
 
 /// Of the holes that stand for `holes`, what the one that stands first in

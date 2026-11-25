@@ -8,8 +8,8 @@ use luminus_checker::{Context, Scope, SolutionNode, Solved, Source, Value, Wrong
 use luminus_elaborator::{Below, Header, Names, Program};
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Acting, Action, Datum, Fact, Feature, Hole, Order, PlacedNowhere, Question, Refusal, Rules,
-    Single, attempt, final_value, owned, posed, post, require, settled_value, tell, tells, waits,
+    Acting, Action, Datum, Fact, Feature, Hole, PlacedNowhere, Question, Refusal, Rules, Single,
+    attempt, final_value, owned, posed, post, require, settled_value, tell, tells, waits,
 };
 use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Target, Term, TermBuilder};
 
@@ -44,9 +44,29 @@ fn node_written<'w, 'b>(
 struct Testing;
 impl Feature for Testing {}
 
-/// What each test of unification does, as the try of a block.
+/// What each test of unification does, as the try of a block: its case,
+/// and the flag the case reads, where it reads one.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
-enum Scenario {
+struct Scenario {
+    case: Case,
+    flag: bool,
+}
+
+impl Scenario {
+    /// A case that reads no flag.
+    const fn of(case: Case) -> Scenario {
+        Scenario { case, flag: false }
+    }
+
+    /// A case with its flag.
+    const fn flagged(case: Case, flag: bool) -> Scenario {
+        Scenario { case, flag }
+    }
+}
+
+/// The cases of the tests of unification.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+enum Case {
     /// `?f(x) = x`: `?f` told `function (x: Type) => x`.
     Pattern,
     /// `?a[x0] = (?c[x0, x1], x0)`: `?c` pruned to a hole over `x0`.
@@ -55,9 +75,9 @@ enum Scenario {
     Deeper,
     /// `?a[x0] = ?b[x0]`: one scope, `?a` told the hole `?b`.
     OneScope,
-    /// `?f(?g[x0]) = x0`: no pattern until `?g` is told `x0`, where
-    /// `told`.
-    Waits { told: bool },
+    /// `?f(?g[x0]) = x0`: no pattern until `?g` is told `x0`, where the
+    /// flag says so.
+    Waits,
     /// `?f(?g[x0]) = x0`, then `?f` told `function (y: Type) => y` by
     /// another rule while `?g` stays open: `?g` told `x0`.
     FlexibleTold,
@@ -73,16 +93,16 @@ enum Scenario {
     /// `?a[x0] = (?a[x0], x0)`: `?a` occurs in what it would be.
     Occurs,
     /// `?a` told `Type` and `(function (x: Type) => x)(Type)`, or `()`
-    /// where `apart`.
-    Equate { apart: bool },
+    /// where the flag says the two are apart.
+    Equate,
     /// `?f(?g[x0]) = (x0, x0)`, then `?f` told `function (y: Type) => (y,
     /// y)`: both sides have a head once `?f` is read through, and the
     /// pair compared as it then reads tells `?g` `x0`.
     RigidTold,
     /// `?a` told `(?c, Type)` and `(?b, Type)`, `?b` made at a node before
-    /// `?c`'s, `?c`'s first where `c_first`: it settles at `(?b, Type)`
-    /// whichever is told first.
-    Settled { c_first: bool },
+    /// `?c`'s, `?c`'s first where the flag says so: it settles at `(?b,
+    /// Type)` whichever is told first.
+    Settled,
 }
 
 impl Question for Scenario {
@@ -272,7 +292,7 @@ fn pruned_in_attempt<'w, 'b>(
 
 #[test]
 fn a_hole_pruned_again_in_another_space_is_the_hole_pruned_around() {
-    assert_eq!(unified(Scenario::PruneAgain), Some(Ok(0)));
+    assert_eq!(unified(Scenario::of(Case::PruneAgain)), Some(Ok(0)));
 }
 
 #[waits]
@@ -292,15 +312,15 @@ fn scenario_played<'w, 'b>(
             .expect("under its binders")
     };
     let Scopes { closed, one, two } = scopes(world).await?;
-    match question {
-        Scenario::Pattern => {
+    match question.case {
+        Case::Pattern => {
             let f = test_hole_at((closed, Some(arrow)), 12, acting, world).await?;
             let applied = written.application(mention(1, f, &[]), &[variable(1, 0)]);
             same(one, (applied, variable(1, 0)), world).await?;
             let function = written.function(Kind::Runs, &[binder(sort)], variable(1, 0));
             assert_eq!(told(f, acting, world).await?, function);
         }
-        Scenario::Prune => {
+        Case::Prune => {
             let a = test_hole_at((one, None), 13, acting, world).await?;
             let c = test_hole_at((two, Some(sort)), 14, acting, world).await?;
             let pair = written.tuple(&[mention(2, c, &[1, 0]), variable(2, 1)]);
@@ -318,13 +338,13 @@ fn scenario_played<'w, 'b>(
             let expected = written.tuple(&[mention(1, new, &[0]), variable(1, 0)]);
             assert_eq!(told(a, acting, world).await?, expected);
         }
-        Scenario::Deeper => {
+        Case::Deeper => {
             let a = test_hole_at((one, None), 15, acting, world).await?;
             let b = test_hole_at((two, None), 16, acting, world).await?;
             same(two, (mention(2, a, &[1]), mention(2, b, &[1, 0])), world).await?;
             assert_eq!(told(b, acting, world).await?, mention(2, a, &[1]));
         }
-        Scenario::OneScope => {
+        Case::OneScope => {
             let a = test_hole_at((one, None), 17, acting, world).await?;
             let b = test_hole_at((one, None), 18, acting, world).await?;
             same(one, (mention(1, a, &[0]), mention(1, b, &[0])), world).await?;
@@ -332,7 +352,8 @@ fn scenario_played<'w, 'b>(
             tell(acting, b, checker.solved(SolutionNode::Scoped(sort, one))).await;
             assert_eq!(told(a, acting, world).await?, sort);
         }
-        Scenario::Waits { told: telling } => {
+        Case::Waits => {
+            let telling = question.flag;
             let f = test_hole_at((closed, Some(arrow)), 19, acting, world).await?;
             let g = test_hole_at((one, None), 20, acting, world).await?;
             let applied = written.application(mention(1, f, &[]), &[mention(1, g, &[0])]);
@@ -348,7 +369,7 @@ fn scenario_played<'w, 'b>(
                 assert_eq!(told(f, acting, world).await?, function);
             }
         }
-        Scenario::FlexibleTold => {
+        Case::FlexibleTold => {
             let f = test_hole_at((closed, Some(arrow)), 21, acting, world).await?;
             let g = test_hole_at((one, None), 22, acting, world).await?;
             let applied = written.application(mention(1, f, &[]), &[mention(1, g, &[0])]);
@@ -362,7 +383,7 @@ fn scenario_played<'w, 'b>(
             .await;
             assert_eq!(told(g, acting, world).await?, variable(1, 0));
         }
-        Scenario::RigidTold => {
+        Case::RigidTold => {
             let f = test_hole_at((closed, Some(arrow)), 23, acting, world).await?;
             let g = test_hole_at((one, None), 24, acting, world).await?;
             let applied = written.application(mention(1, f, &[]), &[mention(1, g, &[0])]);
@@ -378,7 +399,7 @@ fn scenario_played<'w, 'b>(
             .await;
             assert_eq!(told(g, acting, world).await?, variable(1, 0));
         }
-        Scenario::SpineTold => {
+        Case::SpineTold => {
             let pair = written.function_type(Kind::Runs, &[binder(sort), binder(sort)], sort);
             let f = test_hole_at((closed, Some(pair)), 25, acting, world).await?;
             let g = test_hole_at((two, None), 26, acting, world).await?;
@@ -403,7 +424,7 @@ fn scenario_played<'w, 'b>(
             let first = written.function(Kind::Runs, &[binder(sort), binder(sort)], variable(2, 1));
             assert_eq!(told(f, acting, world).await?, first);
         }
-        Scenario::PruneAgain => {
+        Case::PruneAgain => {
             let a = test_hole_at((one, None), 28, acting, world).await?;
             let c = test_hole_at((two, Some(sort)), 29, acting, world).await?;
             let pair = written.tuple(&[mention(2, c, &[1, 0]), variable(2, 1)]);
@@ -416,16 +437,17 @@ fn scenario_played<'w, 'b>(
             // attempt's solution is the one around.
             assert_eq!(again, pruned);
         }
-        Scenario::Escapes => {
+        Case::Escapes => {
             let a = test_hole_at((one, None), 30, acting, world).await?;
             same(two, (mention(2, a, &[1]), variable(2, 0)), world).await?;
         }
-        Scenario::Occurs => {
+        Case::Occurs => {
             let a = test_hole_at((one, None), 31, acting, world).await?;
             let pair = written.tuple(&[mention(1, a, &[0]), variable(1, 0)]);
             same(one, (mention(1, a, &[0]), pair), world).await?;
         }
-        Scenario::Settled { c_first } => {
+        Case::Settled => {
+            let c_first = question.flag;
             let a = test_hole_at((closed, None), 32, acting, world).await?;
             let b = test_hole_at((closed, None), 2, acting, world).await?;
             let c = test_hole_at((closed, None), 3, acting, world).await?;
@@ -451,7 +473,8 @@ fn scenario_played<'w, 'b>(
             let settled = settled.expect("a hole told a value settles at one");
             assert_eq!(checker.solution_term(settled), Some(with_b));
         }
-        Scenario::Equate { apart } => {
+        Case::Equate => {
+            let apart = question.flag;
             let a = test_hole_at((closed, None), 33, acting, world).await?;
             tell(
                 acting,
@@ -579,61 +602,64 @@ fn unified(scenario: Scenario) -> Option<Result<u32, Refusal>> {
 
 #[test]
 fn a_pattern_is_solved() {
-    assert_eq!(unified(Scenario::Pattern), Some(Ok(0)));
+    assert_eq!(unified(Scenario::of(Case::Pattern)), Some(Ok(0)));
 }
 
 #[test]
 fn a_hole_whose_scope_holds_a_variable_not_kept_is_pruned() {
-    assert_eq!(unified(Scenario::Prune), Some(Ok(0)));
+    assert_eq!(unified(Scenario::of(Case::Prune)), Some(Ok(0)));
 }
 
 #[test]
 fn of_two_holes_the_deeper_is_solved_or_one_is_the_other() {
-    assert_eq!(unified(Scenario::Deeper), Some(Ok(0)));
-    assert_eq!(unified(Scenario::OneScope), Some(Ok(0)));
+    assert_eq!(unified(Scenario::of(Case::Deeper)), Some(Ok(0)));
+    assert_eq!(unified(Scenario::of(Case::OneScope)), Some(Ok(0)));
 }
 
 #[test]
 fn what_is_no_pattern_waits_until_its_hole_is_told() {
-    assert_eq!(unified(Scenario::Waits { told: true }), Some(Ok(0)));
+    assert_eq!(unified(Scenario::flagged(Case::Waits, true)), Some(Ok(0)));
     assert!(!matches!(
-        unified(Scenario::Waits { told: false }),
+        unified(Scenario::flagged(Case::Waits, false)),
         Some(Ok(_))
     ));
 }
 
 #[test]
 fn what_is_no_pattern_is_read_again_once_its_flexible_hole_is_told() {
-    assert_eq!(unified(Scenario::FlexibleTold), Some(Ok(0)));
+    assert_eq!(unified(Scenario::of(Case::FlexibleTold)), Some(Ok(0)));
 }
 
 #[test]
 fn what_is_no_pattern_reads_through_every_hole_it_waited_on() {
-    assert_eq!(unified(Scenario::SpineTold), Some(Ok(0)));
+    assert_eq!(unified(Scenario::of(Case::SpineTold)), Some(Ok(0)));
 }
 
 #[test]
 fn a_pair_read_again_with_both_heads_compares_as_it_then_reads() {
-    assert_eq!(unified(Scenario::RigidTold), Some(Ok(0)));
+    assert_eq!(unified(Scenario::of(Case::RigidTold)), Some(Ok(0)));
 }
 
 #[test]
 fn a_variable_that_escapes_or_a_hole_that_occurs_refuses() {
-    assert!(matches!(unified(Scenario::Escapes), Some(Err(_))));
-    assert!(matches!(unified(Scenario::Occurs), Some(Err(_))));
+    assert!(matches!(unified(Scenario::of(Case::Escapes)), Some(Err(_))));
+    assert!(matches!(unified(Scenario::of(Case::Occurs)), Some(Err(_))));
 }
 
 #[test]
 fn a_hole_settles_at_the_value_whose_holes_stand_first_whichever_is_told_first() {
-    assert_eq!(unified(Scenario::Settled { c_first: false }), Some(Ok(0)));
-    assert_eq!(unified(Scenario::Settled { c_first: true }), Some(Ok(0)));
+    assert_eq!(
+        unified(Scenario::flagged(Case::Settled, false)),
+        Some(Ok(0))
+    );
+    assert_eq!(unified(Scenario::flagged(Case::Settled, true)), Some(Ok(0)));
 }
 
 #[test]
 fn two_values_of_one_hole_are_equated() {
-    assert_eq!(unified(Scenario::Equate { apart: false }), Some(Ok(0)));
+    assert_eq!(unified(Scenario::flagged(Case::Equate, false)), Some(Ok(0)));
     assert!(matches!(
-        unified(Scenario::Equate { apart: true }),
+        unified(Scenario::flagged(Case::Equate, true)),
         Some(Err(_))
     ));
 }
