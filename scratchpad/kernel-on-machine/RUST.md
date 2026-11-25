@@ -129,7 +129,7 @@ luminus_machine`), and the migration by `cargo check -p <crate>`.
 | Session | Its work, in order |
 |---|---|
 | interface | the interface of `luminus_rules`, the derives, and `MIGRATION.md` |
-| reference | the programs of the search as one file both read; the Rust tests of the reference; the lock of the long checks; then T6 |
+| reference | the programs of the search as one file both read; the Rust tests of the reference; then T6 |
 | engine A | steps 2 and 3 |
 | engine B | steps 4 to 7, after engine A |
 | mechanical | T1, then T2, then T5 |
@@ -172,8 +172,7 @@ sooner, is a second mechanism.
 **Checks.** While working, only what takes seconds: `cargo check -p`,
 one crate's tests, one program of the reference. The long checks (the
 whole `compiler/check.sh`, the measure with `--permute`) run at the close
-of a phase, in a worktree of their own, on a fixed commit, one at a time
-behind a lock of the machine. What fails there comes back to its owner
+of a phase, in a worktree of their own, on a fixed commit. What fails there comes back to its owner
 as a finding; no session waits for them. Every test or program run is
 killed past 4 GB in one process (a watchdog on its footprint, as
 `measure.py`'s cap; macOS does not enforce `ulimit -v`). A run that
