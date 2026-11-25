@@ -100,7 +100,7 @@ pub use crate::features::conversion::{Conversion, Converts, Unify, unify_rigid};
 pub use crate::features::decided::{Arithmetic, GoalRead, atoms_read, goal_read, reads_a_goal};
 pub use crate::features::functions::{FoundKind, KindAt, KindRead, kind_read};
 pub use crate::features::properties::inside::MarkInside;
-pub use crate::features::sequences::{Gives, binding_gives};
+pub use crate::features::sequences::{Gives, binding_gives, opening};
 pub use crate::features::taking_apart::{Branching, Former, branching, branchings, taken_former};
 pub use crate::features::tuples::{Fielded, Fields, TupleExpected, fielded, tuple_expected};
 pub use crate::features::typing::{

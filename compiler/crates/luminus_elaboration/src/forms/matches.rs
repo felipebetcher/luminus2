@@ -1,10 +1,8 @@
 //! A `match` (`language/syntax.md`, `match`): the decision tree of its
 //! branches (`patterns.rs`), over a subject that is a hole for its
-//! scrutinee's node, read with no type expected, and a motive that is a
-//! hole of its scope, which the type expected decides, or a branch's type
-//! where none is expected.
+//! scrutinee's node, read with no type expected.
 //!
-//! Time: a hole for the subject and one for the motive, then the tree's.
+//! Time: a hole for the subject, then the tree's.
 
 use luminus_checker::Wrong;
 use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, waits};
@@ -12,7 +10,7 @@ use luminus_syntax::Expression;
 
 use crate::Elaborating;
 use crate::forms::{at, node_kinds, part, written};
-use crate::holes::{Elaborate, Reading, Stands, TypeOfHole, made};
+use crate::holes::{Elaborate, Reading, TypeOfHole};
 
 pub struct Matches;
 impl Feature for Matches {}
@@ -60,24 +58,7 @@ pub(crate) fn match_form<'w, 'b>(
         world,
     )
     .await?;
-    let of = world.stands.intern(Stands::Node {
-        statement: at.index,
-        node: at.node,
-        reading: at.reading,
-        locals: at.locals,
-    });
-    let motive = made(
-        acting,
-        Stands::Unwritten {
-            of,
-            place: at.place(),
-            told: false,
-        },
-        (at.scope, TypeOfHole::None),
-        world,
-    )
-    .await?;
     let subject = (subject, scrutinee);
-    let term = crate::forms::patterns::tree((at, acting), (subject, motive), rows, world).await?;
+    let term = crate::forms::patterns::tree((at, acting), subject, rows, world).await?;
     written(at, term, acting, world).await
 }

@@ -143,8 +143,11 @@ nothing.
   split asks the checker what each constructor's branch is checked with
   (`branching`), and each hypothesis a branch states is the
   `Equal` of its role with every binder left out, which the checker
-  requires to be its equation. The motive is a hole the type expected
-  decides, or a branch's type where none is expected.
+  requires to be its equation. A tuple pattern opens its place, the
+  context of its fields the checker's (`opening`), each field a variable
+  a hole sees, its projection beside it where it is one. The motive is a
+  hole the type expected decides, or a branch's type where none is
+  expected, made only where the tree writes a `match` of the core.
 - **A decided hole** (`decided.rs`) is an item of the third stage,
   posted by the question that asks for a hole the source leaves out at a
   type. Where the checker reads the type as a goal a `decided` term

@@ -386,6 +386,7 @@ fn bounds(statements: Array<Sequenced>, world: &Elaborating<'_>) -> Vec<Bound> {
                 others: taking.others.read(world).to_vec(),
                 default: taking.default,
             },
+            Sequenced::Open { value, count } => Bound::Open { value, count },
         })
         .collect()
 }
@@ -742,12 +743,13 @@ pub(crate) fn inner<'w, 'b>(
 pub(crate) type Binding = (Term, Option<Class>, bool, Term);
 
 /// A statement of a block as written: a binding, or a statement that takes
-/// a value apart, which a binding by a pattern writes (`patterns.rs`,
-/// `bound`).
+/// a value apart or opens a tuple into its fields, which a binding by a
+/// pattern writes (`patterns.rs`, `bound`).
 #[derive(Clone, Copy)]
 pub(crate) enum Sequenced {
     Bind(Binding),
     Take(Taking),
+    Open { value: Term, count: u32 },
 }
 
 /// A statement that takes `value` apart, of the constructor `constructor`

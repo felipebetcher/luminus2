@@ -16,7 +16,8 @@
 //!   variables and the variable is the constructor of them to the end of
 //!   the sequence (a refinement, in the context), so that a `match` on a
 //!   field refines what the variable's type reads. Otherwise each name is
-//!   the projection of the value.
+//!   the projection of the value. The elaborator reads the context after
+//!   it through the same rule (`opening`).
 //! - A statement that takes a value apart is a `match` whose branch for
 //!   its constructor is the rest of the sequence
 //!   (`language/syntax.md`, Patterns in a binding): its other branches
@@ -660,12 +661,43 @@ fn opened_statement<'w, 'b>(
         (whole, value_type, variable),
         count,
         (refines, new_value),
+        Kept::Projected,
     )
     .await?;
     // The names of a value that is no path are new binders, the value
     // taken apart (`uses.rs`).
     let record = record_constructor(inside.world, inside, value_type).await?;
     Ok((context, record))
+}
+
+/// The context after a statement that opens `at`'s term, of `type_`, into
+/// `fields` fields, in a sequence checked against a type, as the
+/// elaborator's scopes keep it: the language's rule (`opened`), read once,
+/// here, each field that is a projection kept as a variable with the
+/// projection as its definition beside it (`World::scope_given`), so that
+/// a hole made there sees the field as a variable.
+#[waits]
+pub fn opening<'w, 'b>(
+    at: Asked,
+    (type_, fields): (Value, u32),
+    world: &'w World<'b>,
+) -> Result<Context, Refusal> {
+    let here = Here::new(world, at).in_run(region().await);
+    let whole = here
+        .evaluate(at.context, at.term)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    let facts = (whole, type_, Variable::CLOSED);
+    opened(here, facts, fields as usize, (true, false), Kept::Defined).await
+}
+
+/// How the context after a statement that opens a value keeps a field that
+/// is a projection of it: as the projection, as the checker reads it, or
+/// as a variable defined as the projection, as a hole's scope keeps it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kept {
+    Projected,
+    Defined,
 }
 
 /// The value of `value` read in `at_context`, and whether a statement
@@ -683,13 +715,15 @@ fn taken_apart_value<'w, 'b>(
 
 /// The context after a statement that opens `whole`, of `type_`, into
 /// `names` fields. `refines` says whether a variable opened is the
-/// constructor of new variables, or each name the projection of it.
+/// constructor of new variables, or each name the projection of it, which
+/// `kept` says how the context keeps.
 #[waits]
 fn opened<'w, 'b>(
     here: Here<'w, 'b>,
     (whole, type_, facts): (Value, Value, Variable),
     names: usize,
     (refines, opaque): (bool, bool),
+    kept: Kept,
 ) -> Result<Context, Refusal> {
     let world = here.world;
     let store = &world.store;
@@ -753,15 +787,32 @@ fn opened<'w, 'b>(
     let mut context = here.asked.context;
     let mut values = parameters;
     let first = values.len();
+    // The definition of each field kept as a variable beside it.
+    let mut defined: &[(u32, Value)] = &[];
     for field in 0..names as u32 {
         let field_type = reader.binder_type(closure, values).await.map_err(refuse)?;
-        let value = match fresh {
-            true => store.variable(world.depth(context)),
-            false => reader.project(whole, field).await.map_err(refuse)?,
+        let level = world.depth(context);
+        let (value, given) = match (fresh, kept) {
+            (true, _) => (store.variable(level), None),
+            (false, Kept::Projected) => {
+                let projected = reader.project(whole, field).await.map_err(refuse)?;
+                (projected, Some(projected))
+            }
+            (false, Kept::Defined) => {
+                let projected = reader.project(whole, field).await.map_err(refuse)?;
+                defined = here.with(defined, (level, projected));
+                (store.variable(level), None)
+            }
         };
-        let given = (!fresh).then_some(value);
         context = world.bind_variable(context, (field_type, given), facts.field(world, field));
         values = here.with(values, value);
+    }
+    if !defined.is_empty() {
+        let mut refinements = world.refinements(context);
+        for &(level, projected) in defined {
+            refinements = store.define(refinements, level, projected);
+        }
+        context = world.refine(context, refinements);
     }
     let Some(level) = variable else {
         return Ok(context);
