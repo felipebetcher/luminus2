@@ -18,7 +18,8 @@
 //! how a run finds one that does. A run that finds no record checks the
 //! library, keeps its record and takes the library from it, so what
 //! every run reads is a record. `library=fresh` checks the library and reads no record, nor
-//! keeps one: the run that the runs over a record must match.
+//! keeps one: the run that the runs over a record must match. With no
+//! filter it runs no program, as the whole net in one process passes 4 GB.
 //!
 //! `definition=NAME` elaborates again, beside its record, each block of
 //! the library that writes `NAME`, and writes what it says and whether
@@ -282,7 +283,8 @@ struct Found {
 /// Holds the programs the filters name against their marks, the core
 /// checking them, and writes what it found.
 pub fn run(filters: &[String], options: &Options) -> ExitCode {
-    let alone = (options.definition.is_some() || options.failing) && filters.is_empty();
+    let alone =
+        (options.definition.is_some() || options.failing || options.fresh) && filters.is_empty();
     let programs: Vec<(String, std::path::PathBuf)> = match alone {
         true => Vec::new(),
         false => runner::programs(filters)
