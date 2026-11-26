@@ -14,6 +14,8 @@
 //! gives a type that packs into one word the parts the engine holds it
 //! by (`datum.rs`). `#[derive(PlacedNowhere)]` says a question or an
 //! action stands at no place of the source (`placed_nowhere.rs`).
+//! `#[derive(OnDisk)]` writes a type as bytes and reads it back
+//! (`on_disk.rs`).
 //!
 //! Time: O(the tokens of the function).
 
@@ -22,6 +24,7 @@ mod call;
 mod content_order;
 mod datum;
 mod identity;
+mod on_disk;
 mod placed_nowhere;
 mod waits;
 
@@ -69,6 +72,15 @@ pub fn placed_nowhere(item: TokenStream) -> TokenStream {
 #[proc_macro_derive(Datum)]
 pub fn datum(item: TokenStream) -> TokenStream {
     datum::derive(item.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// `OnDisk`: a structure is its fields in order, an enum the position of
+/// its variant and then its fields (`on_disk.rs`).
+#[proc_macro_derive(OnDisk)]
+pub fn on_disk(item: TokenStream) -> TokenStream {
+    on_disk::derive(item.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }

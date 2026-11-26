@@ -69,6 +69,27 @@ impl Names {
     }
 }
 
+/// The texts in the order of their names, read back by naming each in
+/// that order, which gives each the name it had.
+impl crate::OnDisk for Names {
+    fn write(&self, out: &mut crate::ByteWriter) {
+        out.count(self.ends.len());
+        for index in 0..self.ends.len() {
+            out.text(self.text(Id::from_index(index)));
+        }
+    }
+    fn read(input: &mut crate::ByteReader<'_>) -> Result<Self, crate::Damaged> {
+        let mut names = Names::new();
+        for index in 0..input.count()? {
+            let text = <String as crate::OnDisk>::read(input)?;
+            if names.name(&text).index() != index {
+                return Err(crate::Damaged("a name twice among the names of a block"));
+            }
+        }
+        Ok(names)
+    }
+}
+
 impl Default for Names {
     fn default() -> Self {
         Self::new()

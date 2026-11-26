@@ -5,6 +5,7 @@
 mod chains;
 mod column;
 mod content;
+mod disk;
 mod graph;
 mod hash;
 mod id;
@@ -33,6 +34,7 @@ pub use column::Column;
 pub use content::{
     ContentOrder, Contents, InText, LocalStore, NamesLocalStore, NoStores, Store, Stores,
 };
+pub use disk::{ByteReader, ByteWriter, Damaged, OnDisk};
 pub use graph::strongly_connected;
 pub use hash::{WordBuildHasher, WordHasher, hash_words};
 pub use id::{Id, Table};
@@ -41,6 +43,8 @@ pub use integer::{Integer, Rational};
 pub use intern::InternTable;
 pub use interner::Interner;
 pub use lines::{LineColumn, Lines, find_byte};
+/// The derive of `OnDisk` (`luminus_rule`, `on_disk.rs`).
+pub use luminus_rule::OnDisk;
 pub use map::{Bucket, Entry, Map, OccupiedEntry, Set, VacantEntry};
 pub use marks::Marks;
 pub use memo::Memo;
