@@ -201,13 +201,21 @@ is in its section. Literal types first of all do not hold yet: the pair
 that gives a branch's literal its type is posted only in the branch,
 against a hole of the `match`'s scope (C).
 
-**Next slot, approved by the user:** names beside the type simplified
-(the review of 7b95c5bb..e3f122d2): `Said` holds the binders' names,
-whether each is implicit and where its default is written, with no
-scope and no levels, so the write-back, `SayValue`, the stage `SAID`
-and the `in_place` refusal go; `Within` joins the rule it copies
-(`holes.rs` 855); a block's found type is its result's. First check
-that a default read where it is written needs no whole type.
+Names beside the type simplified landed (the review of
+7b95c5bb..e3f122d2; B, "Names beside the type"): a node says the names
+of the type it stands at, with no scope and no levels, on the side of it
+a reader stands, or where a binder writes `= e` the term of this member
+the type is written at; a function and a tuple say the term their form
+writes. The write-back, `SayValue`, the stage `SAID`, `Within` and the
+checker's `in_place` refusal are gone. A default `= e` of a type written
+in another member or under values not in place, which only names reach,
+is refused as unwritten (two shapes, neither in the net). 109 programs
+pass, 805 blocks stand, as at 0807aba5 (the base with the stage of
+`SayValue` moved off the default's, where every block had panicked):
+`elaboration/checked_only_parts` no longer says LUS2009, and
+`loops/errors`, `meetings`, `names`, `runs` and `written_at_depth` no
+longer say LUS2001 (`ValuesApart`) at a loop's head, where they are
+right.
 
 **Tasks from `causes.md`** (ranked by what each cause holds). As slots
 free: cause 4, casts along an `Equal`; causes 7, 9 and 12.
@@ -591,17 +599,9 @@ the next slot):
   (`forms/tuples.rs`), so `(right = b, left = a)` where the class holds
   `(left: A, right: B)` places by position; `syntax.md` does not say
   which names a type found by unification alone has (`Equal(e, (left =
-  a, right = b))`, `equality/decided` line 124). A tuple pattern on a
-  block whose type only a tuple inside it writes, as the type that tuple
-  makes, reads no names (`elaboration/checked_only_parts` lines 10 and
-  15 say LUS2009 besides their LUS2002): a block's type found would need
-  to be its result's, and a tuple with no type to take would need to say
-  the type it makes. A call by name through a lambda's parameter that
-  writes no type reads no names either (not seen in a test);
-- `fixed_integers.lus` line 288 (`Fits`, `.Signed`) says LUS2001
-  (`ValuesApart`, a class no hole describes) since this task, besides
-  line 285, which it said before; the block stands neither way, cause
-  not read;
+  a, right = b))`, `equality/decided` line 124). A call by name through
+  a lambda's parameter that writes no type reads no names either (not
+  seen in a test);
 - `equality/casts` (`on_functions`, `on_tuples`, `on_constructors`,
   `on_sorts`) and `arithmetic/lexicographic` (`first_down`,
   `second_down`) are no longer refused for names: the casts end at a
@@ -778,7 +778,9 @@ the next slot):
 - what the programs once refused at no member show, each said at its
   place since 2ba8494f (112 lines of the count):
   - LUS2002 where no mark asks, 43 programs: a block as a value after
-    statements (`elaboration/bindings` 46, `checked_only_parts`); a
+    statements (`elaboration/bindings` 46, `checked_only_parts`: the
+    type hole of a block read as a subject, `{ y = …; (left = y, …) }`,
+    is never told by its result); a
     `function (C) { … }` with a binder of no type, as a field or an
     argument (`elaboration/function_fields` 25, `propositions/irrelevance`
     39); the result of a constructor of an indexed type (`Self(.On)` in
