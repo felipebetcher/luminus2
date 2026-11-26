@@ -130,10 +130,26 @@ computation in force and a default decided in its trial (d71b76ca).
   class too, where a member names a hole whose value lies there; one key
   for each class moved a block of the library from 16,826 to 16,654
   steps. Whether the model means those keys is open;
-- `actions/function_values.lus` panics in seeds 6 and 8, where the
-  engine's order does not: "block 0 ends apart running and explaining:
-  its verdict reads the order" (`core.py run actions/function_values.lus
-  seeds=6`);
+- `actions/function_values.lus` panicked in seeds 6 and 8 at f842e02b;
+  at de5c2979 seed 6 says what the engine's order says (seed 8 not run);
+- the Rust orders two actions of two kinds by the order they were posted:
+  `choice_before` (`groups.rs:786-796`) and `run_before` (`groups.rs:924`)
+  order within one kind only, and `reduce` keeps the earlier in
+  `state.choices` (`groups.rs:1031-1041`), which is in posting order,
+  where `Engine.v:259` asks a strict total order of actions. `Taught`
+  (`unify.rs`), `DefaultTerm` (`roles.rs`) and `Defaulted`
+  (`entries.rs`) share the stage `DEFAULT` and take their place from a
+  hole, so two of them at one hole tie, and the barrier's choice reads
+  the run's order. Likely what made `congruence_with`,
+  `part_of_valid_is_valid` and `update` refuse in the engine's order
+  alone once a wait was added (not tested). A rank of kinds the rules
+  give, as `description_rank` gives one for holes, makes the order total;
+- the model's barrier takes the least choice before it freezes the reads
+  that wait (`Engine.v:2294-2301`): a default opens while a read a freeze
+  would answer, and that would tell its hole, is pending. The same in
+  every order, but too early. Lean (`synthesizeSyntheticMVars`), GHC
+  (`simplifyTopWanteds`) and Oz's spaces answer every forced read before
+  they choose;
 - a trial that failed hands no conflict to the group above it
   (`Engine.v`, `own_step`: `is_failed h` ends it `TakenBack` before the
   branch that meets `Unanswered a` there), and a conflict met in a trial
@@ -142,15 +158,20 @@ computation in force and a default decided in its trial (d71b76ca).
   (F, `traits/instance_errors.lus` `asks`). A trial's `Unanswered` and a
   stuck group also come with no place (`[]`, `after_conflicts`); the
   world reads one off what met (`faults.rs`), and off no action;
-- the guard of the head key (`check_refused_at_once`) takes an
-  equation's task that ended for one that accepted, where it ended
-  refused at a member and not at the group (`eta.lus` `of_chain`, which
-  ends `Malformed`);
+- the guard of the head key (`check_refused_at_once`, `checks.rs:97-113`)
+  steps the new task alone and takes "the task is gone" for "accepted":
+  a task gone after posting the equations of its parts, which the guard
+  never steps and may refuse, or after a fault that drops every task, is
+  taken as accepted (`eta.lus` line 60). Run to rest, with an answer of
+  its own kind (accepted, refused, waits, faulted), it infers nothing;
 - a wait added to the reference of a variable (a read of its binder's
   decided type) makes `congruence_with`, `part_of_valid_is_valid` and
   `update` refuse (`TakenBack`) in the engine's order alone; the run that
   explains and eight drawn orders stand. The early default above is the
   likely cause, not shown;
+- the order guarantee rests on the search over the reference programs:
+  every statement of layers 3 and 4 of `EngineStatements.v` is stated and
+  not proved, and three of layer 1 are proved (`EngineLayer1.v`);
 - proofs stated and checked by the search, not proved:
   `closed_at_barrier`, `rises_at_barrier`, the case of `alike_steps_alike`
   for reads of a freeze; removed to be re-proved: `rises_head_of_holds`;
@@ -161,8 +182,12 @@ computation in force and a default decided in its trial (d71b76ca).
   that may wait so. The defaults read the hole's settled value in their
   own run first, so the `Unify` reads it frozen in the trial
   (`read_at_the_barrier`); the table's choice (`FromTable`,
-  `require(converts)`) does not yet. Whether the model should keep such a
-  trial only once its barrier reads are answered is open. The same mistake met
+  `require(converts)`) does not yet. The model means it (`engine.md`, own
+  step 4, "kept, at once"; `Engine.v:2165` reads no `busy`, where step 6
+  at 2176 does), and no proof reads it. GHC commits a default only where
+  nothing is left unsolved (`tryDefaultGroup`); Lean, with several
+  candidates, forces each one's postponed work in it and drops those that
+  fail (`getSuccesses`), added after regressions. The same mistake met
   twice (the defaults, the table's choice) is a defect of the structure:
   a rule's writer should not have to know when a trial is kept. It opens
   wave 4, ahead of the count's order.
@@ -411,9 +436,13 @@ Each wave is confirmed at the end of the one before by the count: a task
 moves up or down with how much its backlog holds. The expected waves:
 
 **Wave 4, the engine's trials, holes that stay open, deciders.**
-0. A: a trial kept only where nothing it posted can still meet a
-   conflict, so no rule has to read a hole frozen by hand (the defaults,
-   `FromTable`); and a conflict that cannot come without its place.
+0. A: the engine's trials and barriers, as one structure: a total order
+   of actions across kinds; the barrier freezes what waits before it
+   chooses; a trial kept only where nothing in it waits, so no rule reads
+   a hole frozen by hand (the defaults, `FromTable`); a trial given up
+   leaves its cause, while explaining, where a stuck group can rest on
+   it (`asks`); a conflict that cannot be made without its place; the
+   head key's guard run to rest. Model and Rust together.
 1. C: what unification leaves open, a binder left out (27) and a `_`
    (18): a function defined by `match` inverted, a goal decided by
    cases; then the smallest case of each other: local functions
