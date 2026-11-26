@@ -168,9 +168,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         ))
     }
 
-    /// What a type, at its weak head, is to a number written at it.
+    /// What a type, read at its head (its weak head, or with only the
+    /// holes there read through), is to a number written at it.
     #[waits]
-    pub fn number_type(self, type_: WeakHead) -> Result<NumberType, Wrong> {
+    pub fn number_type<Read: 'static>(self, type_: AtItsHead<Read>) -> Result<NumberType, Wrong> {
         let Some((global, instance, arguments)) = self
             .applied(type_)
             .map(|(global, instance, arguments)| (global, instance, self.freeze(&arguments)))

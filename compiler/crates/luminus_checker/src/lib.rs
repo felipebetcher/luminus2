@@ -113,7 +113,8 @@ pub use crate::features::termination::{
 pub use crate::features::tuples::{Fielded, Fields, TupleExpected, fielded, tuple_expected};
 pub use crate::features::typing::{
     CalleeBinders, CalleeType, Played, binder_slot, builds_erased, callee_default, callee_type,
-    instance_slot, kind_of, played_at, same_solutions, type_former, typed_alone, value_at,
+    instance_slot, kind_of, played_at, played_unopened_at, same_solutions, type_former,
+    typed_alone, value_at,
 };
 pub use crate::features::uses::Uses;
 pub use crate::holes::{

@@ -428,10 +428,41 @@ pub fn played_at<'w, 'b>(
     type_: crate::values::Value,
     world: &'w World<'b>,
 ) -> Result<Played, Refusal> {
-    use crate::number_values::NumberType;
-    use luminus_terms::{Known, Table};
     let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
     let head = crate::features::weak_head(at, type_, world).await?;
+    played_by(here, head).await
+}
+
+/// What the head of `type_` plays, read where `at` stands with each hole
+/// at its head read through and nothing else opened: no definition
+/// unfolded and no call computed (`Reader::holes_read`). So a type whose
+/// head is a definition plays nothing here, whatever it unfolds to, as
+/// Rocq reads the class of a coercion's type (`find_class_type`,
+/// `whd_betaiotazeta`). A head that is a hole waits on it.
+#[waits]
+pub fn played_unopened_at<'w, 'b>(
+    at: Asked,
+    type_: crate::values::Value,
+    world: &'w World<'b>,
+) -> Result<Played, Refusal> {
+    let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
+    let head = here
+        .reader()
+        .holes_read(type_)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    played_by(here, head).await
+}
+
+/// What `head`, a type read at its head, plays.
+#[waits]
+fn played_by<'w, 'b, Read: 'static>(
+    here: crate::features::Here<'w, 'b>,
+    head: crate::values::AtItsHead<Read>,
+) -> Result<Played, Refusal> {
+    use crate::number_values::NumberType;
+    use luminus_terms::{Known, Table};
+    let world = here.world;
     if let Node::Sort { .. } = world.store.node(head) {
         return Ok(Played::Sort);
     }

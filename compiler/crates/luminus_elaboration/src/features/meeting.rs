@@ -27,7 +27,7 @@
 //! term read off its head and one weak head of it; where it is a word, one
 //! weak head of the type expected, and the view.
 
-use luminus_checker::{NumberType, Played, played_at, type_written, value_at};
+use luminus_checker::{NumberType, Played, played_at, played_unopened_at, type_written, value_at};
 use luminus_names::Role;
 use luminus_rules::{
     Acting, Action, ContentOrder, Datum, DecidedHole, Fallback, Feature, Hole, Refusal, Rules,
@@ -147,6 +147,10 @@ fn meets<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Meets, Refusal> {
     let checker = &world.world;
+    let expected = at.mention(world, type_hole)?;
+    let asked = checker.asked_at(at.scope, expected);
+    let expected = value_at(asked, expected, checker).await?;
+    let wanted = played_unopened_at(asked, expected, checker).await?;
     let own = at.standing(world, checker.asked_at(at.scope, term));
     let Ok(Some(found)) = type_written(own, checker).await else {
         return Ok(Meets::Written);
@@ -156,10 +160,7 @@ fn meets<'w, 'b>(
         Played::Number(NumberType::Open) => None,
         _ => return Ok(Meets::Written),
     };
-    let expected = at.mention(world, type_hole)?;
-    let asked = checker.asked_at(at.scope, expected);
-    let expected = value_at(asked, expected, checker).await?;
-    Ok(match (played_at(asked, expected, checker).await?, signed) {
+    Ok(match (wanted, signed) {
         (Played::Number(NumberType::Natural(_)), Some(true)) => Meets::Written,
         (Played::Number(NumberType::Natural(_)), _) => Meets::Natural,
         (Played::Number(NumberType::Integer { .. }), _) => Meets::Integer,
