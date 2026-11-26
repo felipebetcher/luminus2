@@ -356,7 +356,7 @@ fn facts_told<'w, 'b>(
             world,
         )
         .await?;
-        let called = called(side_at, equal, world).await?;
+        let called = called((side_at, acting), equal, world).await?;
         let given = Array::of([("", subject), ("", row)], world);
         let equation = applied_to((side_at, acting), (called, given), world).await?;
         let binder = luminus_terms::Binder {
@@ -1205,7 +1205,8 @@ fn split<'w, 'b>(
                 Some((_, other)) if other != number => continue,
                 Some((test, _)) => Err({
                     let pattern = row.tests.read(world)[test as usize].1;
-                    let fields = fields_placed(at, (pattern, former), scope, world).await?;
+                    let fields =
+                        fields_placed((at, acting), (pattern, former), scope, world).await?;
                     entered_rows(at, (row, test), (fields, depth), world)?
                 }),
             };
@@ -1331,6 +1332,7 @@ fn opened<'w, 'b>(
     let checker = &world.world;
     let asked = checker.asked_at(scope, place_term);
     let type_ = checker.type_found(ask(checker.infer(asked)).await?);
+    let type_ = crate::holes::written_type(acting, (scope, type_), world).await?;
     let mismatch = move |node: Node| {
         let wrong = Wrong::Mismatch {
             found: None,
@@ -1487,7 +1489,7 @@ fn stated<'w, 'b>(
                 Wrong::Unwritten("a hypothesis where no Equal is played"),
             )
         })?;
-        let called = called(stated_at, equal, world).await?;
+        let called = called((stated_at, acting), equal, world).await?;
         let type_ = applied(
             (stated_at, acting),
             (called, Array::new(), 0),
@@ -1507,7 +1509,7 @@ fn stated<'w, 'b>(
 /// constructor; none for a field it leaves out.
 #[waits]
 fn fields_placed<'w, 'b>(
-    at: At<'b>,
+    (at, acting): (At<'b>, Acting),
     (pattern, former): (Node, Former),
     scope: Scope,
     world: &'w Elaborating<'b>,
@@ -1525,7 +1527,7 @@ fn fields_placed<'w, 'b>(
         ..at
     };
     let (mention, parameters, _) = constructor_in(pattern_at, (former.former, name), world)?;
-    let called = called(pattern_at, mention, world).await?;
+    let called = called((pattern_at, acting), mention, world).await?;
     let callee = built(pattern_at, (called, entries), world).await?;
     let Some(type_) = called.type_ else {
         let wrong = Wrong::Entries(EntriesWrong::NotAFunction);

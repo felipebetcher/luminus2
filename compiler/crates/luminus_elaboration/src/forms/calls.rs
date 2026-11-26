@@ -123,7 +123,7 @@ fn operand_written<'w, 'b>(
                     let name = Some(name);
                     with_type((at, acting), (name, entries), (type_, value), world).await?
                 }
-                (whole, Before::Value) => projected(at, (whole, name), world).await?,
+                (whole, Before::Value) => projected((at, acting), (whole, name), world).await?,
             },
             Postfix::UnnamedConstructor(entries) => {
                 match before_step((at, acting), term, world).await? {
@@ -349,7 +349,7 @@ fn call_written<'w, 'b>(
     (callee, entries): (Term, Array<Node>),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
-    let called = called(at, callee, world).await?;
+    let called = called((at, acting), callee, world).await?;
     let Some(type_) = called.type_ else {
         return Err(at.fault(world, Wrong::Entries(EntriesWrong::NotAFunction)));
     };
@@ -409,7 +409,7 @@ fn before_step<'w, 'b>(
 /// projection, through each some-type that does not leave it out.
 #[waits]
 fn projected<'w, 'b>(
-    at: At<'b>,
+    (at, acting): (At<'b>, Acting),
     (whole, name): (Term, Token),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
@@ -421,7 +421,9 @@ fn projected<'w, 'b>(
         let asked = checker.asked_at(at.scope, whole);
         let typed = ask(checker.infer(asked)).await?;
         let value = value_at(asked, whole, checker).await?;
-        let fields = match fielded(asked, (value, checker.type_found(typed)), checker).await? {
+        let type_ = checker.type_found(typed);
+        let type_ = crate::holes::written_type(acting, (at.scope, type_), world).await?;
+        let fields = match fielded(asked, (value, type_), checker).await? {
             Fielded::Fields(fields) => fields,
             Fielded::Address => {
                 let wrong = Wrong::Unwritten("a field through an address");

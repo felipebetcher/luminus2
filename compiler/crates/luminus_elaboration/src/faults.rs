@@ -344,6 +344,7 @@ impl Elaborating<'_> {
                 // its description keeps (`HoleDescription::at`).
                 Stands::Part { .. } => return (stands, None),
                 Stands::TypeOf(of)
+                | Stands::Said(of)
                 | Stands::Unwritten { of, .. }
                 | Stands::PrunedFrom(of)
                 | Stands::Case { of, .. } => *self.stands.get(of),

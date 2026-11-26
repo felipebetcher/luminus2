@@ -41,6 +41,14 @@
 //!     What the source leaves out is a binder a call leaves out or a `_`
 //!     written where a value goes, which the language finds alike
 //!     (`Stands::LeftOut`).
+//! - **What a node's question says its type is** (`Stands::Said`, `Says`)
+//!   is decided into a hole of its own, the value as the question holds
+//!   it: the type asked of a lambda, a tuple, a block with no value and a
+//!   `match`, whose motive stands for it; the type found of the value of a
+//!   binding that writes no type, which a tuple and a function, checked
+//!   and never inferred, say of themselves. A reader of names reads a type
+//!   through it (`written_type`), never through a class, whose values may
+//!   name a type's binders otherwise.
 //! - **The count of a hole** (`Count` of its mention) is asked where the
 //!   hole stands, once its typing holds. A hole that stands for a node is
 //!   counted through the term written there, at the same standing, and a
@@ -146,6 +154,25 @@ pub enum Stands {
         head: SolvedHead,
         index: u32,
     },
+    /// The type the question of the hole that stands for `of`, a node,
+    /// says it is (`Says`), as that type is written: at the scope of the
+    /// node's type hole, interned in the world. Its rule alone decides it
+    /// (`say`), and only a reader of names reads it (`written_type`).
+    Said(Handle<Stands>),
+}
+
+/// Which question of a node says the type its names are read off
+/// (`Stands::Said`): the type asked of it, where its form reads the names
+/// of the type expected (a lambda, a tuple, a block with no value) or a
+/// hole of its own stands for that type (a `match`'s motive); the type
+/// found, where it is the value of a binding that writes no type, whose
+/// name is of that type: the type of its term inferred, and of a tuple,
+/// which is checked and never inferred, the type its form makes
+/// (`forms/tuples.rs`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Says {
+    Asked,
+    Found,
 }
 
 /// What the source leaves out at a node (`Stands::LeftOut`). A binder
@@ -454,6 +481,197 @@ pub(crate) fn give<'w, 'b>(
     )
     .await;
     Ok(())
+}
+
+/// That the hole of what a node's question says its type is
+/// (`Stands::Said`) is decided: an action the question of the node's hole
+/// posts (`Says`), with the node's hole and the type it says, interned in
+/// the world.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
+pub struct Say(pub(crate) Handle<Saying>);
+
+impl Action for Say {}
+
+/// What a `Say` carries.
+#[derive(Clone, Debug, luminus_rules::Identity, ContentOrder)]
+pub struct Saying {
+    pub(crate) hole: Hole,
+    pub(crate) type_: luminus_checker::Value,
+}
+
+/// What a node's question says its type is, decided into the hole that
+/// holds it (`Stands::Said`), made at the scope of the node's type hole:
+/// the value as the question holds it, so the names and the defaults of
+/// its binders are those written where the type is, the same in every
+/// order. O(1).
+#[waits]
+pub(crate) fn say<'w, 'b>(
+    action: Say,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let checker = &world.world;
+    let Saying { hole: cell, type_ } = *world.sayings.get(action.0);
+    let node = entry(cell, world).await;
+    let Some(type_hole) = node.type_ else {
+        return Ok(());
+    };
+    let scope = entry(type_hole, world).await.scope;
+    let said = made_decided(
+        acting,
+        Stands::Said(world.stands.intern(node.stands)),
+        scope,
+        world,
+    )
+    .await?;
+    decide(acting, said, checker.said(type_)).await;
+    Ok(())
+}
+
+impl Elaborating<'_> {
+    /// That the type of the node whose hole is `hole` is said to be
+    /// `type_` (`Say`).
+    pub(crate) fn said(&self, hole: Hole, type_: luminus_checker::Value) -> Say {
+        Say(self.sayings.intern(Saying { hole, type_ }))
+    }
+
+    /// What the hole of the node of `at` stands for.
+    pub(crate) fn at_stands(&self, at: crate::forms::At<'_>) -> Stands {
+        Stands::Node {
+            statement: at.index,
+            node: at.node,
+            reading: at.reading,
+            locals: at.locals,
+        }
+    }
+
+    /// Which question of a hole that stands as `stands` says the type its
+    /// names are read off (`Says`); none for any other hole.
+    pub(crate) fn says(&self, stands: Stands) -> Option<Says> {
+        let Stands::Node {
+            statement,
+            node,
+            reading,
+            ..
+        } = stands
+        else {
+            return None;
+        };
+        let kind = self.syntax.statements[statement as usize].kind(node);
+        match reading {
+            Reading::Inferred => Some(Says::Found),
+            Reading::NoValue => Some(Says::Asked),
+            Reading::Value | Reading::Result(_) | Reading::End(_)
+                if matches!(
+                    kind,
+                    luminus_syntax::NodeKind::Lambda
+                        | luminus_syntax::NodeKind::Tuple
+                        | luminus_syntax::NodeKind::Match
+                ) =>
+            {
+                Some(Says::Asked)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// `type_`, read where `scope` stands, with each hole at its head read
+/// where the type it stands for is written (`language/syntax.md`, Tuple
+/// types: types are one up to the names of their fields, and a default is
+/// no part of a type): a hole its rule decides as the term its rule wrote,
+/// and the type hole of a node whose question says its type (`Says`) as
+/// what the question says, where the hole is mentioned with the variables
+/// of its scope in place. A hole no rule decides holds no name: its value
+/// is read through its class, whose head names no binder and gives none a
+/// default. What a reader of the names and the defaults of a function
+/// type's or a tuple type's binders reads: never a class, whose values
+/// may name them otherwise, so no name follows which value came first.
+/// O(the holes read through, each its term evaluated).
+#[waits]
+pub(crate) fn written_type<'w, 'b>(
+    acting: Acting,
+    (scope, type_): (Scope, luminus_checker::Value),
+    world: &'w Elaborating<'b>,
+) -> Result<luminus_checker::Value, Refusal> {
+    let checker = &world.world;
+    let (under, member) = checker.scope_parts(scope);
+    let reader = luminus_checker::Reader::of(checker, under).in_run(luminus_rules::region().await);
+    let fault = move |wrong| checker.member_fault(member, wrong);
+    let mut value = type_;
+    loop {
+        let luminus_checker::Node::Waits {
+            head: luminus_checker::Waiting::Hole { hole, scope },
+            spine,
+        } = reader.store().node_as_it_stands(value)
+        else {
+            return Ok(value);
+        };
+        let read = match written_of(acting, hole, world).await? {
+            Written::Term(term) => reader
+                .evaluate(Source::Written, luminus_checker::Instance::OWN, scope, term)
+                .await
+                .map_err(fault)?,
+            Written::Said(said) if reader.store().in_place(scope) => said,
+            Written::Said(_) | Written::Class => return Ok(value),
+        };
+        let read = reader.eliminated(read, spine).await.map_err(fault)?;
+        // A type said to be its own hole reads nothing more.
+        if let luminus_checker::Node::Waits {
+            head: luminus_checker::Waiting::Hole { hole: again, .. },
+            ..
+        } = reader.store().node_as_it_stands(read)
+            && again == hole
+        {
+            return Ok(value);
+        }
+        value = read;
+    }
+}
+
+/// Where the type a hole stands for is written (`written_type`).
+enum Written {
+    /// The term its rule decided it at, at its scope.
+    Term(Term),
+    /// The type a question of its node said, read where its scope stands.
+    Said(luminus_checker::Value),
+    /// Nowhere: its class holds it.
+    Class,
+}
+
+/// Where the type `hole` stands for is written (`written_type`): a hole
+/// its rule decides, at the term it was decided at; the type hole of a
+/// node whose question says its type, at what it says; any other hole, in
+/// its class alone.
+#[waits]
+fn written_of<'w, 'b>(
+    acting: Acting,
+    hole: Hole,
+    world: &'w Elaborating<'b>,
+) -> Result<Written, Refusal> {
+    if hole.decided().is_some() {
+        return Ok(match decided_term(hole, world).await {
+            Some((term, _)) => Written::Term(term),
+            None => Written::Class,
+        });
+    }
+    let described = entry(hole, world).await;
+    let of = match described.stands {
+        Stands::TypeOf(of)
+        | Stands::Unwritten {
+            of, told: false, ..
+        } => of,
+        _ => return Ok(Written::Class),
+    };
+    if world.says(*world.stands.get(of)).is_none() {
+        return Ok(Written::Class);
+    }
+    let said = made_decided(acting, Stands::Said(of), described.scope, world).await?;
+    let solved: Solved = bound(said).await;
+    Ok(match world.world.said_type(solved) {
+        Some(type_) => Written::Said(type_),
+        None => Written::Class,
+    })
 }
 
 /// The place of a node of a statement.
@@ -802,8 +1020,28 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
             post(crate::hypothesis::FromHypothesis(cell)).await;
         }
     }
+    let says = world.says(entry.stands);
+    if let (Some(Says::Asked), Some(expected)) = (says, asked.expected()) {
+        post(Say(world.sayings.intern(Saying {
+            hole: cell,
+            type_: expected,
+        })))
+        .await;
+    }
     let answered = match node_of(entry) {
-        Some(place) => written_typed((asked, read), (cell, place, type_), world).await?,
+        Some(place) => {
+            let answered = written_typed((asked, read), (cell, place, type_), world).await?;
+            if says == Some(Says::Found)
+                && let Some(found) = found_type((read, answered), (cell, place), world).await?
+            {
+                post(Say(world.sayings.intern(Saying {
+                    hole: cell,
+                    type_: found,
+                })))
+                .await;
+            }
+            answered
+        }
         None => alone_typed(asked, (entry, type_), world).await?,
     };
     // The value of a binding: what the binding gives its name follows from
@@ -964,6 +1202,34 @@ fn written_typed<'w, 'b>(
         require(checker.converts(asked, fits), ()).await;
     }
     Ok(answered)
+}
+
+/// The type the term written for the node at `place` in the hole `cell`
+/// is found of, read as `read` reads it, whose question answered
+/// `answered` (`Says::Found`): that answer's type where no type was asked,
+/// else the type its own `Infer` finds. None for a tuple and a function,
+/// which are checked and never inferred: a tuple says the type it makes
+/// (`forms/tuples.rs`).
+#[waits]
+fn found_type<'w, 'b>(
+    (read, answered): (Asked, Typed),
+    (cell, place): (Hole, SourcePlace),
+    world: &'w Elaborating<'b>,
+) -> Result<Option<luminus_checker::Value>, Refusal> {
+    let checker = &world.world;
+    let Some((term, _)) = decided_term(cell, world).await else {
+        return Ok(None);
+    };
+    if let Form::Tuple { .. } | Form::Function { .. } = checker.growing().form(term) {
+        return Ok(None);
+    }
+    if read.expected().is_none() {
+        return Ok(Some(checker.type_found(answered)));
+    }
+    let at = checker.standing_for(read.of_term(term, Source::Written), place);
+    let found = ask(checker.infer(at.expecting(None))).await;
+    let found = found.map_err(|refused| checker.placed_at_node(refused, place))?;
+    Ok(Some(checker.type_found(found)))
 }
 
 /// What `asked` of a hole no node gives, described `entry`, of the type
@@ -1157,6 +1423,7 @@ impl Stands {
                     ..
                 }
                 | Stands::Binding { .. }
+                | Stands::Said(_)
         )
     }
 }

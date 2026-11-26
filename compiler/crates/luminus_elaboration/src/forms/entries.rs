@@ -114,10 +114,11 @@ pub(crate) struct Called {
 }
 
 /// `callee`, a term written for the node of `at` at its scope, with its
-/// type: the checker's `Infer` of it where nothing runs.
+/// type: the checker's `Infer` of it where nothing runs, read where it is
+/// written (`holes.rs`, `written_type`), whose binders are named there.
 #[waits]
 pub(crate) fn called<'w, 'b>(
-    at: At<'b>,
+    (at, acting): (At<'b>, Acting),
     callee: Term,
     world: &'w Elaborating<'b>,
 ) -> Result<Called, Refusal> {
@@ -138,6 +139,7 @@ pub(crate) fn called<'w, 'b>(
             checker.type_found(typed)
         }
     };
+    let found = crate::holes::written_type(acting, (at.scope, found), world).await?;
     let type_ = callee_type(asked, found, checker).await?;
     Ok(Called {
         term: callee,
@@ -661,7 +663,9 @@ pub(crate) fn former_applied<'w, 'b>(
         return Ok(None);
     }
     let typed = ask(checker.infer(asked)).await?;
-    let Some(callee) = callee_type(asked, checker.type_found(typed), checker).await? else {
+    let found = checker.type_found(typed);
+    let found = crate::holes::written_type(acting, (at.scope, found), world).await?;
+    let Some(callee) = callee_type(asked, found, checker).await? else {
         return Ok(None);
     };
     let called = Called {
@@ -802,7 +806,7 @@ pub(crate) fn constructor_applied<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let (callee, parameters) = constructor_of(at, (name, type_), world).await?;
-    let called = called(at, callee, world).await?;
+    let called = called((at, acting), callee, world).await?;
     let callee = built(at, (called, entries), world).await?;
     applied(
         (at, acting),
@@ -844,7 +848,7 @@ pub(crate) fn role_applied<'w, 'b>(
 ) -> Result<Term, Refusal> {
     let callee = role_written(at, role, world)
         .ok_or_else(|| at.fault(world, Wrong::Unwritten(missing_role(role))))?;
-    let called = called(at, callee, world).await?;
+    let called = called((at, acting), callee, world).await?;
     applied_to((at, acting), (called, given), world).await
 }
 

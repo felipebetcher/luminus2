@@ -225,7 +225,7 @@ fn instance_applied<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let mention = mention_written(at, instance, world);
-    let callee = called(at, mention, world).await?;
+    let callee = called((at, acting), mention, world).await?;
     match callee.type_ {
         Some(_) => applied_to((at, acting), (callee, Array::new()), world).await,
         None => Ok(mention),

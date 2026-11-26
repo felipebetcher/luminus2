@@ -298,7 +298,7 @@ fn operation_written<'w, 'b>(
     };
     let held = holds(at, (instance, field), world).await?;
     let callee = held_written((at, acting), (instance, held), world).await?;
-    let called = called(at, callee, world).await?;
+    let called = called((at, acting), callee, world).await?;
     Ok(Some(
         applied_to((at, acting), (called, given), world).await?,
     ))

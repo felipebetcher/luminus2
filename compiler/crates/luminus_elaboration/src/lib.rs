@@ -115,6 +115,9 @@ pub struct Elaborating<'b> {
     )>,
     /// What each `Give` carries (`holes.rs`).
     givings: Interned<holes::Giving>,
+    /// What each `Say` carries: a node's hole and the type its question
+    /// says (`holes.rs`).
+    sayings: Interned<holes::Saying>,
     /// What each item of the table of instances carries (`table.rs`).
     table_items: Interned<table::TableItem>,
     /// What each request of the search for tokens carries (`tokens.rs`).
@@ -180,6 +183,7 @@ impl<'b> Elaborating<'b> {
             table_items: Interned::new(),
             requests: Interned::new(),
             givings: Interned::new(),
+            sayings: Interned::new(),
             kinds: Interned::new(),
             members_read: Interned::new(),
             lists: Interned::new(),
@@ -231,7 +235,7 @@ impl AsRef<Kept> for Elaborating<'_> {
 // structure: the elaboration's own stores, and the checker's world for
 // the rest.
 luminus_rules::contents!(Elaborating<'_>:
-    described, stands, patterned, loopings, ends, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, table_items, requests, term_defaults, unproved, lists, instance_slots, holds, placings, symbols;
+    described, stands, patterned, loopings, ends, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, sayings, table_items, requests, term_defaults, unproved, lists, instance_slots, holds, placings, symbols;
     within: world
 );
 
@@ -310,6 +314,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
         .description::<luminus_checker::KindSiteDescribed>()
         .choose(unify::taught)
         .perform(holes::give)
+        .perform(holes::say)
         .perform(block::elaborate_member)
 }
 

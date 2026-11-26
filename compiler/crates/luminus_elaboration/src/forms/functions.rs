@@ -211,6 +211,8 @@ pub(crate) fn lambda<'w, 'b>(
     let Some(expected) = crate::forms::expected(at, world).await? else {
         return Err(at.fault(world, Wrong::Unwritten("a lambda with no type expected")));
     };
+    // Its binders are named where the type expected is written.
+    let expected = crate::holes::written_type(acting, (at.scope, expected), world).await?;
     let asked = checker.asked_at(at.scope, checker.growing().sort_at(None, None));
     let Some(type_) = luminus_checker::callee_type(asked, expected, checker).await? else {
         let wrong = Wrong::Unwritten("a lambda where no function type is expected");
@@ -723,6 +725,11 @@ pub(crate) fn inner<'w, 'b>(
     let declared = value_at(declaring, signature, checker).await?;
     let same = (asked.context(), hole_type, declared, Comparison::Same);
     require(checker.converts(asked, same), ()).await;
+    // Checked and never inferred: its signature is the type it is found
+    // of (`holes.rs`, `Says::Found`).
+    if world.says(world.at_stands(at)) == Some(crate::holes::Says::Found) {
+        post(world.said(at.hole, declared)).await;
+    }
     let body = match calls_itself(at.statement, inner) {
         false => {
             let (_, body) = part(
@@ -830,6 +837,7 @@ pub(crate) fn no_value<'w, 'b>(
     post(world.own_type(at.scope, type_, unit)).await;
     let asked = checker.asked_at(at.scope, type_);
     let expected = value_at(asked, type_, checker).await?;
+    let expected = crate::holes::written_type(acting, (at.scope, expected), world).await?;
     let term = match tuple_expected(asked, expected, checker).await? {
         TupleExpected::Tuple(binders) => {
             let filling = (binders, Array::new(), None, 0);

@@ -76,6 +76,14 @@ nothing.
   where a value goes is no node a form writes: it is what the source
   leaves out there, found as a binder a call leaves out is
   (`Stands::LeftOut`).
+- **Names are read where a type is written.** A class holds a type by
+  its structure, and its head names no binder and gives none a default
+  (`luminus_checker`, `holes.rs`), so a reader of the names, the
+  defaults or the implicit binders of a type (the entries of a call, of a
+  tuple and of a pattern, a lambda's parameters, a field by its name)
+  reads the type through `written_type` (`holes.rs`): a hole its rule
+  decides as the term written, and the type hole of a node as what the
+  node's question says it is (`Stands::Said`), never a class.
 - **The forms of the syntax** are functions for `Elaborate`, each in the
   feature of its form, one layer each: the form, and a new hole for each
   part; the hole is filled with that layer. A hole that stands for a node

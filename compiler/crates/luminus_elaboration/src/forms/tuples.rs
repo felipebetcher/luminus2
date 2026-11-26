@@ -101,17 +101,28 @@ pub(crate) fn tuple<'w, 'b>(
     // nothing else tells it, in the last stage.
     let own = own_type(at, (entries, holes), world).await;
     let alone = matches!(at.reading, Reading::Inferred | Reading::Subject);
-    match (alone, own) {
+    // Its entries are named where its type is written: the type it makes,
+    // alone, else the type expected.
+    let named = match (alone, own) {
         (true, Ok(own)) => {
             let own = value_at(checker.asked_at(at.scope, own), own, checker).await?;
             let same = (asked.context(), expected, own, Comparison::Same);
             require(checker.converts(asked, same), ()).await;
+            // A tuple is checked and never inferred: the type it makes is
+            // the type it is found of (`holes.rs`, `Says::Found`).
+            if world.says(world.at_stands(at)) == Some(crate::holes::Says::Found) {
+                post(world.said(at.hole, own)).await;
+            }
+            own
         }
         (true, Err(unnamed)) => return Err(at.fault_at(world, unnamed, Wrong::Undecided)),
-        (false, Ok(own)) => post(world.own_type(at.scope, type_, own)).await,
-        (false, Err(_)) => {}
-    }
-    let fields = match tuple_expected(asked, expected, checker).await? {
+        (false, Ok(own)) => {
+            post(world.own_type(at.scope, type_, own)).await;
+            crate::holes::written_type(acting, (at.scope, expected), world).await?
+        }
+        (false, Err(_)) => crate::holes::written_type(acting, (at.scope, expected), world).await?,
+    };
+    let fields = match tuple_expected(asked, named, checker).await? {
         TupleExpected::Tuple(binders) => {
             let filling = (binders, entries, Some(holes), 0);
             let naming = (Naming::Built, One::Field, Leaving::Found);

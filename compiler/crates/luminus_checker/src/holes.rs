@@ -34,7 +34,12 @@
 //! - **Its head is read** through `head`, which waits in place until the
 //!   hole's class holds a head, and gives the hole's imitation: the head
 //!   over a hole for each part, the same in every order (`Wanted::Hole`,
-//!   `waiting.rs`). What the holes read of a solution is its shape
+//!   `waiting.rs`). A head holds the structure alone: the head of a
+//!   function type or a tuple type names no binder and gives none a
+//!   default, which are no part of the type, so neither is in the key and
+//!   an imitation has none; a reader of names reads them where the type
+//!   is written (`luminus_elaboration`, `written_type`). What the holes
+//!   read of a solution is its shape
 //!   (`solution_shape`), a function of the solution alone: a term is a
 //!   head over its parts where conversion compares it so, folded so that
 //!   one head stands where conversion sees one value (the `Natural`'s
@@ -123,7 +128,18 @@ pub enum SolutionNode {
     /// reads it by a head: the language's equation compares it, and what
     /// that needs the block's end checks (`convert.rs`, `Need::KindIs`).
     KindAt(luminus_rules::Name),
+    /// A type as a question of a node says it, the value as the question
+    /// holds it, read where the node's type hole stands: what a reader of
+    /// the names of a type's binders reads in place of that hole's class
+    /// (`luminus_elaboration`, `Stands::Said`). It is told to a hole of
+    /// its own, which no rule compares or reads by its head.
+    Said(SaidType),
 }
+
+/// A value a `SolutionNode::Said` holds, by its handle: two are one where
+/// they are one value as it stands.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
+pub struct SaidType(Handle<crate::values::Noted<Node>>);
 
 /// Where a part of a value stands under binders of the value's node: the
 /// value, the part's index among its parts (`Form::parts_as`), and how
@@ -180,10 +196,10 @@ impl World<'_> {
     /// What two values of `head` share (`Solution::key`): the head with
     /// its level site left out, of a sort, of a mention of a member, and
     /// of the member a chain is down to. Two values that differ there
-    /// alone are one where their levels are, which conversion tells. The
-    /// names and the marks of a function type's and a tuple type's
-    /// binders stay in the key: a rule reads them off the head
-    /// (`binders_apart`).
+    /// alone are one where their levels are, which conversion tells. A
+    /// head holds no name and no default of a binder (`solution_shape`),
+    /// so neither is in the key. The marks of a function type's and a
+    /// tuple type's binders are (`binders_apart`).
     pub fn head_key(&self, head: SolvedHead) -> SolvedHead {
         let keyed = match *self.heads.get(head.1) {
             HeadOfSolution::Node { node, depth } => HeadOfSolution::Node {
@@ -206,16 +222,13 @@ impl World<'_> {
     }
 
     /// Whether `one` and `other` are function types or tuple types alike
-    /// but for what their binders hold beside their types: names, marks,
-    /// `constant` and defaults. The language compares two types up to the
-    /// names, a default being no part of a type, and two marks as one
-    /// where they hold the value alike at the binder's type
-    /// (`language/syntax.md`, Tuple types; `tests/equality/marks.lus`).
-    /// But a rule reads them off a type's head: the entries of a tuple and
-    /// the arguments of a call are taken under the names, and a binder is
-    /// held as its mark says. The core takes two such types as two, since
-    /// what a head read gives is of the key alone; to take them as one,
-    /// what the binders hold would stand beside the type.
+    /// but for the marks of their binders and whether each is `constant`.
+    /// The language takes two marks as one where they hold a value of the
+    /// binder's type alike (`language/theory.md`, Where marks are written:
+    /// a mark that changes nothing changes no class; `tests/equality/
+    /// marks.lus`), which the class of the type says, and a head reads no
+    /// class: the key keeps the marks as written, and the core takes two
+    /// such types as two.
     pub(crate) fn binders_apart(&self, one: SolvedHead, other: SolvedHead) -> bool {
         let (HeadOfSolution::Node { node: one, .. }, HeadOfSolution::Node { node: other, .. }) =
             (*self.heads.get(one.1), *self.heads.get(other.1))
@@ -224,11 +237,11 @@ impl World<'_> {
         };
         let bare = |node: Term| {
             let node = self.without_site(node).unwrap_or(node);
-            self.bare_binders(node)
+            self.unmarked(node)
         };
         match (bare(one), bare(other)) {
-            (Some(one_unnamed), Some(other_unnamed)) => {
-                one_unnamed == other_unnamed
+            (Some(one_unmarked), Some(other_unmarked)) => {
+                one_unmarked == other_unmarked
                     && self.without_site(one).unwrap_or(one)
                         != self.without_site(other).unwrap_or(other)
             }
@@ -284,20 +297,40 @@ impl World<'_> {
         }
     }
 
+    /// `node`, a function type or a tuple type, its binders with no name
+    /// and no default: what the language compares of them
+    /// (`language/theory.md`, Conversion and equality: the names of
+    /// binders, their defaults and which are implicit are not compared).
+    /// Any other node as it is.
+    fn unnamed(&self, node: Term) -> Term {
+        self.with_binders(node, |binder| Binder {
+            name: None,
+            default: luminus_terms::Default::Written,
+            ..binder
+        })
+        .unwrap_or(node)
+    }
+
     /// `node`, a function type or a tuple type, its binders holding their
-    /// types alone: no name, no mark, not `constant`, no default; none
-    /// for any other node.
-    fn bare_binders(&self, node: Term) -> Option<Term> {
+    /// types alone: no mark and not `constant` besides no name and no
+    /// default; none for any other node.
+    fn unmarked(&self, node: Term) -> Option<Term> {
+        self.with_binders(node, |binder| Binder {
+            name: None,
+            mark: None,
+            constant: false,
+            default: luminus_terms::Default::Written,
+            ..binder
+        })
+    }
+
+    /// `node`, a function type or a tuple type, each of its binders as
+    /// `each` writes it again; none for any other node.
+    fn with_binders(&self, node: Term, each: impl Fn(Binder) -> Binder) -> Option<Term> {
         let written = self.growing();
-        let unnamed = |binders: luminus_terms::Binders<'_>| -> Vec<Binder> {
+        let again = |binders: luminus_terms::Binders<'_>| -> Vec<Binder> {
             (0..binders.len())
-                .map(|index| Binder {
-                    name: None,
-                    mark: None,
-                    constant: false,
-                    default: luminus_terms::Default::Written,
-                    ..binders.get(index)
-                })
+                .map(|index| each(binders.get(index)))
                 .collect()
         };
         match written.form(node) {
@@ -305,10 +338,29 @@ impl World<'_> {
                 kind,
                 binders,
                 result,
-            } => Some(written.function_type(kind, &unnamed(binders), result)),
-            Form::TupleType { binders } => Some(written.tuple_type(&unnamed(binders))),
+            } => Some(written.function_type(kind, &again(binders), result)),
+            Form::TupleType { binders } => Some(written.tuple_type(&again(binders))),
             _ => None,
         }
+    }
+
+    /// Each part of `term`'s node that is a part of its head, with how many
+    /// binders of the node stand around it, in the order `Form::parts_as`
+    /// lists them: every part but a binder's default `= e` of a function
+    /// type or a tuple type, which is no part of the type
+    /// (`language/syntax.md`, Tuple types).
+    fn head_parts(&self, term: Term, part: &mut dyn FnMut(Term, u32)) {
+        let written = self.growing();
+        let form = written.form(term);
+        let defaults_apart = matches!(form, Form::FunctionType { .. } | Form::TupleType { .. });
+        form.parts_as(
+            |branch| written.branch_form(branch),
+            &mut |each, under, role| {
+                if !(defaults_apart && role == luminus_terms::Role::Read) {
+                    part(each, under);
+                }
+            },
+        );
     }
 
     /// The kind of `node`, a function type, which is a part of its head:
@@ -436,7 +488,8 @@ impl World<'_> {
             SolutionNode::Hole(_)
             | SolutionNode::Whole(..)
             | SolutionNode::Kind(_)
-            | SolutionNode::KindAt(_) => None,
+            | SolutionNode::KindAt(_)
+            | SolutionNode::Said(_) => None,
         };
         let solution = written
             .and_then(|(term, place)| self.mentioned_in_place(term, self.standing_depth(place)))
@@ -653,7 +706,10 @@ impl World<'_> {
     ///   hole, and a part under binders of the node a `Bound` value; a
     ///   function type's kind is its last part (`kind_part`), a kind, the
     ///   hole that stands for one, or a site of the block, which is
-    ///   `Shape::Other`;
+    ///   `Shape::Other`. The head of a function type or a tuple type names
+    ///   no binder and gives none a default, and a default `= e` is no
+    ///   part (`head_parts`): what is no part of the type stays with the
+    ///   value written, and an imitation has none;
     /// - every other term is `Shape::Other`, compared by the language's
     ///   equation alone: an `Equal`, which conversion compares by its row
     ///   (`equality.rs`); a function, which it compares by eta; a proof
@@ -672,7 +728,9 @@ impl World<'_> {
             SolutionNode::Kind(kind) => {
                 return Shape::Head(self.solved_head(HeadOfSolution::Kind(kind)));
             }
-            SolutionNode::Whole(..) | SolutionNode::KindAt(_) => return Shape::Other,
+            SolutionNode::Whole(..) | SolutionNode::KindAt(_) | SolutionNode::Said(_) => {
+                return Shape::Other;
+            }
             SolutionNode::Scoped(term, scope) => (term, Standing::Scope(scope)),
             SolutionNode::Rebuilt(term, depth) => (term, Standing::Depth(depth)),
             SolutionNode::Bound(term, binding) => (term, Standing::Binding(binding)),
@@ -711,16 +769,13 @@ impl World<'_> {
             }
             TermShape::Node => {
                 let mut index = 0;
-                written.form(term).parts(
-                    |branch| written.branch_form(branch),
-                    &mut |part, under| {
-                        parts.push(self.part_value(solved, (place, depth), (part, index, under)));
-                        index += 1;
-                    },
-                );
+                self.head_parts(term, &mut |part, under| {
+                    parts.push(self.part_value(solved, (place, depth), (part, index, under)));
+                    index += 1;
+                });
                 let lowest = written.sort_at(None, None);
                 let mut node = written
-                    .with_parts(term, &vec![lowest; index as usize])
+                    .with_parts(self.unnamed(term), &vec![lowest; index as usize])
                     .expect("a head is a form `with_parts` writes");
                 if let Some(kind) = self.kind_part(term) {
                     parts.push(self.kind_value(kind));
@@ -1120,7 +1175,22 @@ impl World<'_> {
             SolutionNode::Hole(_)
             | SolutionNode::Whole(_)
             | SolutionNode::Kind(_)
-            | SolutionNode::KindAt(_) => None,
+            | SolutionNode::KindAt(_)
+            | SolutionNode::Said(_) => None,
+        }
+    }
+
+    /// The solution that holds `type_` as a question of a node says it
+    /// (`SolutionNode::Said`).
+    pub fn said(&self, type_: Value) -> Solved {
+        self.solved(SolutionNode::Said(SaidType(type_.0)))
+    }
+
+    /// The value `solved` holds as a question said it, where it is one.
+    pub fn said_type(&self, solved: Solved) -> Option<Value> {
+        match self.solution(solved) {
+            SolutionNode::Said(SaidType(value)) => Some(Value(value)),
+            _ => None,
         }
     }
 
@@ -1237,14 +1307,12 @@ impl World<'_> {
         };
         let mut under = 0;
         let mut at = 0;
-        written
-            .form(term)
-            .parts(|branch| written.branch_form(branch), &mut |_, around| {
-                if at == index {
-                    under = around;
-                }
-                at += 1;
-            });
+        self.head_parts(term, &mut |_, around| {
+            if at == index {
+                under = around;
+            }
+            at += 1;
+        });
         luminus_rules::Array::of(
             (0..under as usize).map(|binder| {
                 let binder = binders.get(binder);
