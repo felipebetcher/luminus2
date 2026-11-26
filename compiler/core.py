@@ -33,16 +33,17 @@ else the worktree's count. A session's before is the count of its base:
 
     core.py compare $(git merge-base HEAD origin/explore/engine-rust)
 
-What a batch may take is counted in instructions, not in time
-(`scratchpad/kernel-on-machine/RUST.md`, Checks): the compiler is built
-first, outside the budget, with three jobs; then every run of the batch
-is under one `capped.py --instructions 5e12 --seconds 1800`, the seconds
-only to catch a hang, and each program run on at most four threads. A
-count runs each folder of `tests/` in a process of its own under the
-cap of 4 GB, and a folder the cap stops program by program: a program the
-cap stops is counted `past the cap`, and the rest are counted all the
-same. The whole count with the library kept is about 1.4x10^12
-instructions; the library checked, 0.43x10^12 more.
+What a batch may take is five minutes, whole, and what it costs is read
+in instructions retired, never in time (`scratchpad/kernel-on-machine/
+RUST.md`, Checks): the compiler is built first, with three jobs, then
+every run of the batch is under one `capped.py --seconds 300`, and each
+runs its programs on at most four threads; `run` and `count` say the
+instructions they took. A count runs each folder of `tests/` in a
+process of its own under the cap of 4 GB, and a folder the cap stops
+program by program: a program the cap stops is counted `past the cap`,
+and the rest are counted all the same. The whole count with the library
+kept is about 1.4x10^12 instructions; the library checked, 0.43x10^12
+more.
 """
 
 import json
@@ -56,7 +57,7 @@ COMPILER = Path(__file__).resolve().parent
 ROOT = COMPILER.parent
 TESTS = ROOT / "tests"
 CAPPED = COMPILER / "capped.py"
-BUDGET = ["--instructions", "5e12", "--seconds", "1800"]
+BUDGET = ["--seconds", "300"]
 # The cap of each process of a count, and of the batch around them a
 # little more, so that the process the cap stops is the program's and the
 # batch goes on.
