@@ -77,24 +77,16 @@ pub(crate) struct Census {
 }
 
 impl Census {
-    /// The decision of `at`, a group of the block, where it has one.
-    pub(crate) fn decision(&self, at: At) -> Option<&Decision> {
-        debug_assert_eq!(at.block, self.block, "a group of the census's block");
-        self.groups
-            .get(at.group.0 as usize)
-            .and_then(Option::as_ref)
-            .and_then(|read| read.decision.as_ref())
-    }
-
-    /// The groups of the block with a decision, by their place in the
-    /// store.
-    pub(crate) fn deciding(&self) -> impl Iterator<Item = At> + '_ {
+    /// The groups of the block with a decision, each with it, by their
+    /// place in the store.
+    pub(crate) fn deciding(&self) -> impl Iterator<Item = (At, &Decision)> + '_ {
         self.groups.iter().enumerate().filter_map(|(index, read)| {
-            read.as_ref()?.decision.as_ref()?;
-            Some(At {
+            let decision = read.as_ref()?.decision.as_ref()?;
+            let at = At {
                 block: self.block,
                 group: GroupIndex(u32::try_from(index).expect("fewer than 2^32 groups")),
-            })
+            };
+            Some((at, decision))
         })
     }
 }
@@ -419,20 +411,16 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         }
     }
 
-    /// The decision of `at`, where it has one (`group_decision`).
-    pub(crate) fn group_decision(&self, at: At) -> Option<Decision> {
-        if !self.exists(at) {
-            return None;
-        }
-        self.census(at.block).decision(at).cloned()
-    }
-
-    /// Every group with a decision, block by block (`decision_steps`).
-    pub(crate) fn decisions(&self) -> Vec<At> {
+    /// Every group with a decision, each with it (`group_decision`),
+    /// block by block (`decision_steps`).
+    pub(crate) fn decisions(&self) -> Vec<(At, Decision)> {
         (0..self.state.blocks.len())
             .flat_map(|block| {
                 let block = u32::try_from(block).expect("fewer than 2^32 blocks");
-                self.census(block).deciding().collect::<Vec<_>>()
+                self.census(block)
+                    .deciding()
+                    .map(|(at, decision)| (at, decision.clone()))
+                    .collect::<Vec<_>>()
             })
             .collect()
     }

@@ -83,7 +83,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             .filter(|id| self.plan(*id).is_some())
             .map(Move::Task)
             .collect();
-        moves.extend(self.decisions().into_iter().map(Move::Group));
+        moves.extend(
+            self.decisions()
+                .into_iter()
+                .map(|(at, decision)| Move::Group(at, decision)),
+        );
         moves
     }
 
@@ -273,12 +277,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 let census = self.census(u32::try_from(block).expect("fewer than 2^32 blocks"));
                 let barriers = census
                     .deciding()
-                    .filter(|at| {
-                        matches!(
-                            census.decision(*at),
-                            Some(crate::groups::Decision::Barrier(_))
-                        )
-                    })
+                    .filter(|(_, decision)| matches!(decision, crate::groups::Decision::Barrier(_)))
                     .count();
                 reached.barriers += barriers as u64;
             }

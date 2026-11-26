@@ -724,8 +724,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         }
         self.decisions()
             .into_iter()
-            .min_by(|a, b| self.name_order(&self.work(*a).gid, &self.work(*b).gid))
-            .map(Move::Group)
+            .min_by(|(a, _), (b, _)| self.name_order(&self.work(*a).gid, &self.work(*b).gid))
+            .map(|(at, decision)| Move::Group(at, decision))
     }
 
     /// Whether a block was refused by the engine: its definition fails,

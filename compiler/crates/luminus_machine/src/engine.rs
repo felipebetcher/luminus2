@@ -47,7 +47,7 @@ use luminus_structures::Map;
 
 use crate::Counts;
 use crate::explanation::{Met, Source, Sources, Subject};
-use crate::groups::{Aside, Work};
+use crate::groups::{Aside, Decision, Work};
 use crate::language::Language;
 use crate::reading::Reading;
 use crate::store::{Change, Facts, GroupIndex, Store};
@@ -268,11 +268,11 @@ pub(crate) struct Engine<'w, W: Runs + 'w, R: Rules<'w, W>> {
 }
 
 /// A step the engine may take (`Engine.v`, `steps`): a task's, or a
-/// group's decision.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// group's decision, as the census that found it read it.
+#[derive(Clone, Debug)]
 pub(crate) enum Move {
     Task(u32),
-    Group(At),
+    Group(At, Decision),
     /// The fault the state holds ends the run.
     Fault,
 }
@@ -900,12 +900,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     if pick < tasks.len() {
                         Move::Task(tasks[pick])
                     } else {
-                        Move::Group(decisions[pick - tasks.len()])
+                        let (at, decision) = &decisions[pick - tasks.len()];
+                        Move::Group(*at, decision.clone())
                     }
                 });
-                self.state
-                    .ready
-                    .extend(tasks.iter().filter(|id| chosen != Some(Move::Task(**id))));
+                self.state.ready.extend(
+                    tasks
+                        .iter()
+                        .filter(|id| !matches!(chosen, Some(Move::Task(taken)) if taken == **id)),
+                );
                 chosen
             }
         };
@@ -933,18 +936,19 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             }
             self.wait(id);
         }
-        (0..self.state.blocks.len())
-            .find_map(|block| {
-                let block = u32::try_from(block).expect("fewer than 2^32 blocks");
-                self.census(block).deciding().next()
-            })
-            .map(Move::Group)
+        (0..self.state.blocks.len()).find_map(|block| {
+            let block = u32::try_from(block).expect("fewer than 2^32 blocks");
+            self.census(block)
+                .deciding()
+                .next()
+                .map(|(at, decision)| Move::Group(at, decision.clone()))
+        })
     }
 
     /// `chosen` taken.
     pub(crate) fn take(&mut self, chosen: Move) {
         self.steps += 1;
-        if chosen != Move::Fault {
+        if !matches!(chosen, Move::Fault) {
             self.state.suspects = Suspects::default();
         }
         match chosen {
@@ -960,8 +964,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     self.state.ready.push(id);
                 }
             }
-            Move::Group(at) => {
-                let decision = self.group_decision(at).expect("a group that may decide");
+            Move::Group(at, decision) => {
                 self.check_barrier_order(at, &decision);
                 self.decide_group(at, decision);
             }
