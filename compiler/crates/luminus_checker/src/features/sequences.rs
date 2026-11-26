@@ -11,8 +11,10 @@
 //!   too, to bind the name where it makes holes.
 //! - A statement that opens a value takes a tuple or a value of a `type`
 //!   of one constructor apart: each name is a field, at the type of its
-//!   binder under the fields before it. Where the value is a variable
-//!   and the sequence is checked against a type, the fields are new
+//!   binder under the fields before it. Where the value is a variable,
+//!   a name a binding defines read as its value
+//!   (`Reader::weak_head_through_names`), and the sequence is checked
+//!   against a type, the fields are new
 //!   variables and the variable is the constructor of them to the end of
 //!   the sequence (a refinement, in the context), so that a `match` on a
 //!   field refines what the variable's type reads. Otherwise each name is
@@ -778,7 +780,8 @@ fn opened<'w, 'b>(
         return Err(refuse(Wrong::Malformed));
     }
     let variable = match store.node(
-        here.weak_head(whole)
+        reader
+            .weak_head_through_names(whole)
             .await
             .map_err(|wrong| here.refuse(wrong))?,
     ) {

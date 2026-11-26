@@ -1210,6 +1210,38 @@ impl<'w, 'b> Reader<'w, 'b> {
         self.eliminated(definition, spine).await.map(Some)
     }
 
+    /// The weak head of `value`, a name a binding defines read as the
+    /// value it is (`language/syntax.md`, Blocks: a name bound to a value
+    /// is that value). This is how unification and the opening of a value
+    /// read a scrutinee, so that a local with a definition is no variable
+    /// they solve or refine, whether the context holds the binding's value
+    /// (the checker's sequence) or the name with its definition beside it
+    /// (a hole's scope, `World::scope_given`). A binding that gives a new
+    /// value defines its name as the variable itself, which stands for
+    /// itself. O(the definitions opened), each one weak head.
+    #[waits]
+    pub fn weak_head_through_names(self, value: Value) -> Result<WeakHead, Wrong> {
+        let variable = move |head: WeakHead| match self.store().node(head) {
+            Node::Waits {
+                head: Head::Variable(level),
+                ..
+            } => Some(level),
+            _ => None,
+        };
+        let mut head = self.weak_head(value).await?;
+        while let Some(level) = variable(head) {
+            let Some(definition) = self.definition_through(head.value()).await? else {
+                break;
+            };
+            let opened = self.weak_head(definition).await?;
+            if variable(opened) == Some(level) {
+                break;
+            }
+            head = opened;
+        }
+        Ok(head)
+    }
+
     /// A value that waits, at the first `match` in its spine read as the
     /// branch its scrutinee's type takes (`equality.rs`,
     /// `taken_by_its_type`): none where there is none, or the type takes

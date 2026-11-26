@@ -10,6 +10,10 @@
 //! - **SolutionNode.** One side is a variable the other does not mention,
 //!   nor the type of a variable of it bound after: the variable is solved
 //!   as the other side. Of two variables the one bound later is solved.
+//!   A name a binding defines is no variable here: each side is read with
+//!   such a name as its value (`Reader::weak_head_through_names`), so a
+//!   scope that keeps the name beside its definition reads as one that
+//!   holds the value.
 //! - **Cycle.** The other side holds the variable under constructors
 //!   only: no unifier.
 //! - **Injectivity.** One constructor applied twice, or two tuples: an
@@ -172,8 +176,8 @@ impl<'w, 'b> Unifying<'w, 'b> {
         if self.same(equation.left, equation.right).await? {
             return Ok(Step::Dropped);
         }
-        let left = self.reader.weak_head(equation.left).await?;
-        let right = self.reader.weak_head(equation.right).await?;
+        let left = self.reader.weak_head_through_names(equation.left).await?;
+        let right = self.reader.weak_head_through_names(equation.right).await?;
         let store = self.reader.store();
         let variable = |value: WeakHead| match store.node(value) {
             Node::Waits {
@@ -348,7 +352,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         seen: &'w [u32],
     ) -> Result<(Occurs, &'w [u32]), Wrong> {
         let store = self.reader.store();
-        let value = self.reader.weak_head(value).await?;
+        let value = self.reader.weak_head_through_names(value).await?;
         let mut seen = seen;
         let mut found = Occurs::No;
         match store.node(value) {
