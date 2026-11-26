@@ -113,6 +113,18 @@ cap are checked within it, in 1 to 3×10⁹ instructions and 0.02 GB but
 programs pass, 529 blocks stand, the library takes 721×10⁹ instructions
 where it took 762×10⁹. Where the rest goes is in H.
 
+4. **A, the engine's trials and barriers** (wave 4's task 0, started in
+   the slot task 3 freed): one structure, model and Rust together, so a
+   rule's writer cannot write what the defaults and `FromTable` met
+   (area A).
+
+Task 3 landed at 0c9b2b23: a number literal a leaf to the engine, and a
+read of a class filed under its root. The eight programs past the cap
+end within it; 69 programs pass, the library 529 blocks, in 721×10⁹
+instructions. 82% of the rise since f842e02b is 30 blocks that run to
+the bound; 18 of them were refused early and spend the rest explaining
+(H).
+
 Wave 2 landed: the traits on the head key, `Order` and every operator
 trait (fd1258c4); every refusal said at a member (2ba8494f); the rules of
 computation in force and a default decided in its trial (d71b76ca).
