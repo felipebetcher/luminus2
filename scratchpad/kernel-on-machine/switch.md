@@ -584,7 +584,10 @@ each row's files and a small case:
   `listed` since `update` ends there in place of LUS2001;
 - a code for each fault the language gives one; the faults with none yet
   are listed by the net (`said.rs`, `code_of`);
-- data fields in diagnostics, which marks name (`expected="…"`);
+- data fields in diagnostics, which marks name (`expected="…"`;
+  `call="input()"` of LUS2029 at the call that made a copy,
+  `constants/key_per_copy.lus`, said there since the copies say what
+  stopped a copy);
 - LUS5001 of a mention in a type (`termination/errors` lines 66 to 85,
   `seeing`, `shows`, `alias`, `grows`) and LUS5003 through a record
   nested in itself or a member of a cycle (`loops/may_not_end` lines 92
@@ -640,9 +643,25 @@ each row's files and a small case:
 
 ### G. The switch
 
-- what the core still does not state of its own blocks: `type`s nothing
-  binds, the C symbols of externals (LUS6006), a binder with no layout
-  (LUS6002, `memory/no_layout.lus` lines 7 to 10);
+- the C type of a declared function at each copy a call reaches
+  (`externals/copy_prototypes.lus`, LUS6006 at the second): the copies
+  walk reads the callee's function type at the call's instance values
+  (`copies.rs`, the `External` branch), finds its C type as `Crossed`
+  does, refuses LUS6010 and LUS6013 at the call, and tells each C type
+  with the call as a set fact the try reads whole, for the names; a
+  symbol of an external of another module is read off
+  `Names::external_symbols` by the address of its block;
+- `main` has one of three types (LUS6005, `elaboration/main_wrong.lus`
+  line 4), read off the roles `Effects`, `Event`, `Exited`, `List` and
+  `Result`; with LUS2041 for a call of `main` or its name as a value in
+  code that runs (lines 5 and 7), the program's other marks;
+- the blocks of the `type`s nothing binds (`Elaborated::shapes`), once
+  the core writes a `type` inside a term (E, row 12);
+- an instance binder that grows around a cycle (LUS6004,
+  `termination/instances.rs`, `grows`) is said at its member, with no
+  term to place it at: `constants/key_cycle.lus` line 18 is a local
+  function's call inside `local`, whose start is line 16. It rests on an
+  instance whose type failed first (`<` at `u64`, E);
 - the CLI runs the new pipeline, blocks as the unit of its pool;
 - `luminus_names` stops depending on `luminus_kernel`, and the old
   elaborator's table of operation roles goes;
