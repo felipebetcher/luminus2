@@ -18,7 +18,7 @@ library is checked once for a build and kept, and the count of a commit
 is kept for every worktree. `literals/computed.lus` alone passes 4 GB, so
 a count runs it apart.
 
-At 8a39cddd (`core.py count`): 19 of 389 programs pass, and 241 of the
+At b38c3a96 (`core.py count`): 18 of 389 programs pass, and 241 of the
 library's 1,175 blocks stand. The head key, not yet landed, takes the
 programs to 36.
 
@@ -84,18 +84,10 @@ It ends when these land:
 4. **Tools:** done (8a39cddd): the library checked once and kept, a count
    per commit kept for every worktree, `core.py`.
 
-**Grave, fixed at once: a step's cost follows the run's whole state.**
-Every run of every session pays it, and a fix that lets more stand makes
-every later run slower. A step takes about 10^5 instructions on
-`tests/elaboration/` (`checks.rs`); in the base, `asks` takes 1,832 steps
-and 2.7×10^10 instructions, 1.5×10^7 a step, and `Order`'s `decide_*`
-defaults take over four minutes to reach 2^17 steps. Samples of those
-runs put the time in the census (`stability.rs`): where no task is ready,
-`engine_move` takes a census of every block, each walking every task of
-the engine and allocating a slot for every group, and `group_decision`
-takes a whole census for one group. On the head key, the time is in
-`Store::class_members`, which builds the list of a class's members
-anew at each `waits_on` and each walk of `cycle_through`.
+5. **A step's cost:** done (b38c3a96). On the library a step costs
+   6.1×10^4 instructions where it cost 2.4×10^5, the steps the same; the
+   library takes 1.1×10^11, and the cost per step grows 3.4× from the
+   smallest runs to the largest, where it grew 15×. What is left is in H.
 
 ## The areas and their backlogs
 
@@ -113,6 +105,10 @@ anew at each `waits_on` and each walk of `cycle_through`.
   (`one_action_open_in_two_trials.program`);
 - the engine orders two actions within one kind only, where the model's
   order is total;
+- the index of readers files a task that reads a class under another
+  class too, where a member names a hole whose value lies there; one key
+  for each class moved a block of the library from 16,826 to 16,654
+  steps. Whether the model means those keys is open;
 - proofs stated and checked by the search, not proved:
   `closed_at_barrier`, `rises_at_barrier`, the case of `alike_steps_alike`
   for reads of a freeze; removed to be re-proved: `rises_head_of_holds`.
@@ -216,8 +212,16 @@ each row's files and a small case:
 
 ### H. Cost, after the switch
 
-Except a step's cost that follows the run's whole state, which is fixed
-at once (Wave 1).
+- the census reads the whole block at each step where no task can go
+  on, about one in twenty on `Order` (63 tasks, 25 groups and 725
+  equations each); kept up to date it would read the groups a step
+  changed, which needs a hook at every write it reads and a check
+  against the whole census;
+- `waits_on` builds a class's members anew at each class it reads
+  (`Store::class_members`), which the head key makes larger;
+- the language's rules run in a step (`take_up`): 27% of the library;
+- the checker's conversion in `equality/deep_rows.lus`: 4,715 steps of
+  2.9×10^7 instructions each (`Comparing::plain_*`);
 
 - a question that needs no wait as a call in its asker: about 11% of
   instructions; needs `Engine.v`'s `step_task` first;
@@ -226,6 +230,9 @@ at once (Wave 1).
 
 ### I. Tools
 
+- the net `core` draws no order from a seed: every task's check runs
+  seeds 1 to 8, and only the net `measure`, which runs the old compiler,
+  takes them, so each session switches it in by hand;
 - a push that carries a `.v` change builds the proofs in the hook, heavy
   beside other sessions.
 
