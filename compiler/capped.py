@@ -54,18 +54,23 @@ def usage(pid):
     return info if LIBPROC.proc_pid_rusage(pid, 4, ctypes.byref(info)) == 0 else None
 
 
+def children(pid):
+    """The processes whose parent is `pid`, asked of the kernel."""
+    listed = (ctypes.c_int * 4096)()
+    count = LIBPROC.proc_listchildpids(pid, listed, ctypes.sizeof(listed))
+    return [child for child in listed[:max(count, 0)] if child > 0]
+
+
 def tree(root):
-    """`root` and every process under it, read from `ps`."""
-    listed = subprocess.run(["ps", "-Ao", "pid=,ppid="], capture_output=True, text=True).stdout
-    children = {}
-    for line in listed.splitlines():
-        pid, parent = (int(field) for field in line.split())
-        children.setdefault(parent, []).append(pid)
+    """`root` and every process under it. Each process is asked for its
+    children in place, so a read costs the processes of the tree, where
+    listing every process of the machine (`ps -A`) ten times a second
+    took a sixth of a core."""
     found, left = [], [root]
     while left:
         pid = left.pop()
         found.append(pid)
-        left.extend(children.get(pid, []))
+        left.extend(children(pid))
     return found
 
 
