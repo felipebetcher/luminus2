@@ -116,7 +116,18 @@ where it took 762×10⁹. Where the rest goes is in H.
 4. **A, the engine's trials and barriers** (wave 4's task 0, started in
    the slot task 3 freed): one structure, model and Rust together, so a
    rule's writer cannot write what the defaults and `FromTable` met
-   (area A).
+   (area A). Its design is shown to the user before it is built. The
+   hypotheses it weighs: each choice kind a stage of its own, the listing
+   refusing two at one stage, and two choices the language orders not
+   an ambiguity said, not a pick; a trial ended as a block ends; reads
+   pending at a barrier answered first in a trial, kept where the reader
+   goes on and given back where it fails, then the choices, then the
+   reads answered for good (Lean's order); the first run keeping each
+   given-up trial's cause, so a refused block is not run again to be
+   explained (H); the engine giving a conflict the place of the action
+   that met it; the guard of the head key run to rest. Later, not in it:
+   at a barrier, every choice that touches no hole of a lesser one taken
+   at once, each in its trial.
 
 Task 3 landed at 0c9b2b23: a number literal a leaf to the engine, and a
 read of a class filed under its root. The eight programs past the cap
