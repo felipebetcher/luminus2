@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 
 use luminus_rules::{ContentOrder, Datum};
 use luminus_structures::Contents;
-use luminus_structures::{Id, Name};
+use luminus_structures::{Id, Name, OnDisk};
 
 use crate::store::{Node, StatementKind};
 
@@ -15,7 +15,7 @@ use crate::store::{Node, StatementKind};
 /// zero there, and so it is for a structure that has no site. Two terms
 /// of one store are equal exactly when they are one structure with the
 /// same names and the same sites.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub struct Term(pub(crate) Id<Node>, pub(crate) u32);
 
 impl Term {
@@ -106,7 +106,7 @@ pub struct SiteMark;
 
 /// The site of a mention or of a sort, a number of its block. Reading a
 /// block at a site of another block makes the path of the two.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub struct Site(pub(crate) Id<SiteMark>);
 
 impl Site {
@@ -137,7 +137,7 @@ impl ContentOrder for Site {
 }
 
 /// A member of a block, by its position among the members.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Datum, ContentOrder)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Datum, ContentOrder, OnDisk)]
 pub struct Member(pub(crate) u32);
 
 impl Member {
@@ -155,7 +155,7 @@ impl Member {
 }
 
 /// A slot of the table of imports of a block.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, ContentOrder)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, ContentOrder, OnDisk)]
 pub struct Import(pub(crate) u32);
 
 impl Import {
@@ -167,7 +167,7 @@ impl Import {
 
 /// What a mention names: a member of its own block, which stands at the
 /// block's levels, or a member of another block.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder, OnDisk)]
 pub enum Target {
     Own(Member),
     Imported(Import),
@@ -190,7 +190,7 @@ impl Unknown {
 pub enum Never {}
 
 /// A class, as a mark writes it before a type or before `Type`.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, ContentOrder)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, ContentOrder, OnDisk)]
 pub enum Class {
     Free,
     Linear,
@@ -232,7 +232,7 @@ impl Polarity {
 /// The polarity of each binder of a declared former, by its position,
 /// three bits each. A binder not stated is `Mixed`, so a declaration that
 /// states none holds zero.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, OnDisk)]
 pub struct Polarities(u64);
 
 impl Polarities {
@@ -341,7 +341,7 @@ pub struct Binder {
 /// its own, or mentions where it runs an action of its block of a rank
 /// below `r`. So no definition is an action through itself around a
 /// cycle, and whoever checks a block reads one rank for each mention.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, OnDisk)]
 pub enum Acts {
     #[default]
     No,
@@ -359,7 +359,7 @@ impl Acts {
 
 /// One place of the list a definition is seen to end by
 /// (`language/syntax.md`, Termination).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub enum Measure {
     /// The parameter of that position, counted from zero: a call passes
     /// the parameter itself, or a piece of it.
@@ -372,7 +372,7 @@ pub enum Measure {
 /// whole, on the clock of its block, and the list each call of its cycle
 /// goes down by, in lexicographic order. Whoever writes the block states
 /// it, and the kernel checks each call against it with no search.
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub struct Termination {
     /// The position at which the body of the definition, and the bodies
     /// of all it mentions, were written and seen to end. The definitions
@@ -417,7 +417,7 @@ impl Termination {
 /// `renamed`, which takes each table apart whole: a table added here,
 /// or a member named in one, does not compile until the copy renames
 /// it.
-#[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default, OnDisk)]
 pub struct Stated {
     pub acts: Acts,
     pub termination: Option<Termination>,
@@ -462,7 +462,7 @@ pub type Ending<'a> = (Member, &'a [Measure], Box<[Holds]>);
 /// regular set, written as a grammar whose words are fields: a
 /// recursion that nests a record in a field of itself holds `a.a.b` as
 /// `at = [a]` through itself, with no bound on the depth.
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub struct Holds {
     /// The fields, each counted from the first field of its constructor
     /// or tuple.
@@ -491,7 +491,7 @@ impl Holds {
 
 /// Where a member was written, on the clock of its block: the position
 /// of its type and, for a definition, of its body.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub struct Written {
     pub declared: u32,
     pub defined: u32,
@@ -502,7 +502,7 @@ pub struct Written {
 /// these, each with the members its rule produces, and the kernel checks
 /// that the member has the shape the rule reads: so any type of that
 /// shape may be stated, and a wrong statement is refused.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub enum Known {
     /// The proposition of one constructor and no field.
     Unit,
@@ -811,7 +811,7 @@ impl Known {
 
 /// What an instruction of the target is to an atomic region
 /// (`Known::Instruction`; `language/concurrency.md`, Invariants).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub enum Instruction {
     /// An operation on values that touches no memory and no token. A
     /// member states it by its role: an operation of the machine with no
@@ -825,7 +825,7 @@ pub enum Instruction {
 }
 
 /// The words `rep` gives by a definition of the library (`Known::RepWord`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder, OnDisk)]
 pub enum RepWord {
     /// `rep_cells(T, cells)`: the cells of an array, each value seen
     /// through the layout of the element.
@@ -839,7 +839,7 @@ pub enum RepWord {
 
 /// How the backend's table lays out a declared former
 /// (`language/compilation.md`, Layout; `Known::Former`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub enum Table {
     /// One byte: `Byte`, of no binder.
     Byte,
@@ -856,7 +856,7 @@ pub enum Table {
 
 /// What a declared former of `memory.lus` is to the rules of a record in
 /// a cell (`luminus_kernel`, `cells.rs`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub enum MemoryFormer {
     /// `Pointer(T)`, an address.
     Pointer,
@@ -979,7 +979,7 @@ impl Known {
 }
 
 /// A judgment the checker reads off a type.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder, OnDisk)]
 pub enum Judgment {
     /// `Objective(P)`: a `P` does not depend on what a thread has seen.
     Objective,
@@ -1151,7 +1151,7 @@ impl Known {
 
 /// A law of a fraction type, as its type states it of `top`, `bottom`
 /// and `fraction`.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub enum FractionLaw {
     /// `0 < bottom(x)`.
     BottomPositive,
@@ -1170,7 +1170,7 @@ pub enum FractionLaw {
 /// writes it: the sum the equations of a product are written with, the
 /// `Unit` and the `Empty` an order of the `Natural` computes to, the
 /// `Integer` a signed difference gives.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub enum Operation {
     /// `a + b`.
     Sum,
@@ -1248,7 +1248,7 @@ impl Operation {
 }
 
 /// The number of a literal (`Known::NumberOf`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub enum NumberOf {
     /// The number of an unsigned integer of the fixed former `fixed`.
     Natural { fixed: Target },
@@ -1277,7 +1277,7 @@ impl NumberOf {
 }
 
 /// What a member of a block is. Each term is closed.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub enum Declaration {
     /// A definition whose body is not written yet: it is mentioned by its
     /// type and does not unfold. Only a builder holds one.

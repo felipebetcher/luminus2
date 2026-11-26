@@ -62,7 +62,7 @@
 use std::sync::Arc;
 
 use luminus_rules::Datum;
-use luminus_structures::{Id, Names, Table};
+use luminus_structures::{ByteReader, ByteWriter, Damaged, Id, Names, OnDisk, Table};
 
 use crate::block::Block;
 use crate::form::{
@@ -240,7 +240,7 @@ impl Node {
 }
 
 /// A member of a block with what freezing derives of it.
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub(crate) struct Entry {
     pub(crate) declaration: Declaration,
     pub(crate) constructors: Vec<Member>,
@@ -280,6 +280,95 @@ pub(crate) struct Store {
     /// For each node, by its index, one more than where its offsets
     /// start, or zero for a node with no site below it.
     pub(crate) offset_starts: Vec<u32>,
+}
+
+impl Store {
+    /// Writes a frozen store, each import as the number `import` gives
+    /// the block it names.
+    pub(crate) fn write(&self, out: &mut ByteWriter, import: &dyn Fn(&Arc<Block>) -> u32) {
+        let Self {
+            nodes,
+            extra,
+            imports,
+            names,
+            members,
+            sites,
+            paths,
+            mentioned,
+            rules,
+            unknowns,
+            shared,
+            site_words,
+            offsets,
+            offset_starts,
+        } = self;
+        nodes.write(out);
+        extra.write(out);
+        out.count(imports.len());
+        for (block, member) in imports {
+            import(block).write(out);
+            member.write(out);
+        }
+        names.write(out);
+        members.write(out);
+        sites.write(out);
+        paths.write(out);
+        mentioned.write(out);
+        rules.write(out);
+        unknowns.write(out);
+        shared.write(out);
+        site_words.write(out);
+        offsets.write(out);
+        offset_starts.write(out);
+    }
+
+    /// Reads what `write` wrote, each import from the block of its number
+    /// in `blocks`.
+    pub(crate) fn read(input: &mut ByteReader<'_>, blocks: &[Arc<Block>]) -> Result<Self, Damaged> {
+        let nodes = OnDisk::read(input)?;
+        let extra = OnDisk::read(input)?;
+        let mut imports = Vec::new();
+        for _ in 0..input.count()? {
+            let block = blocks
+                .get(u32::read(input)? as usize)
+                .ok_or(Damaged("an import of a block not read before it"))?;
+            imports.push((Arc::clone(block), Member::read(input)?));
+        }
+        Ok(Self {
+            nodes,
+            extra,
+            imports,
+            names: OnDisk::read(input)?,
+            members: OnDisk::read(input)?,
+            sites: OnDisk::read(input)?,
+            paths: OnDisk::read(input)?,
+            mentioned: OnDisk::read(input)?,
+            rules: OnDisk::read(input)?,
+            unknowns: OnDisk::read(input)?,
+            shared: OnDisk::read(input)?,
+            site_words: OnDisk::read(input)?,
+            offsets: OnDisk::read(input)?,
+            offset_starts: OnDisk::read(input)?,
+        })
+    }
+}
+
+/// A node read back must have a tag a node has.
+impl OnDisk for Node {
+    fn write(&self, out: &mut ByteWriter) {
+        self.head.write(out);
+        self.payload.write(out);
+    }
+    fn read(input: &mut ByteReader<'_>) -> Result<Self, Damaged> {
+        let head = u32::read(input)?;
+        if (head & 0xff) as usize >= Tag::ALL.len() {
+            return Err(Damaged("a node of no tag"));
+        }
+        Ok(Self {
+            head,
+            payload: u32::read(input)?,
+        })
+    }
 }
 
 pub(crate) fn pack_target(target: Target) -> u32 {

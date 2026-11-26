@@ -52,16 +52,18 @@ use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{Block, Known, Member, Read as _, Stating, Target};
 
-use luminus_structures::{Map, Set};
+use luminus_structures::{Map, OnDisk, Set};
 
+mod record;
 mod roles;
 mod rules;
 pub use luminus_kernel::Stood;
+pub use record::{Recorded, Unrecorded, read as read_record, write as write_record};
 pub use roles::{Expected, Role, Roles, declared};
 pub use rules::NoRule;
 
 /// A token or a node of a statement.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub enum At {
     Token(Token),
     Node(Node),
@@ -70,7 +72,7 @@ pub enum At {
 /// A place in a file that does not move when the text before its
 /// statement changes: a statement by its number, and a token or a node
 /// counted from its start.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub struct Place {
     pub statement: u32,
     pub at: At,
@@ -88,7 +90,7 @@ impl Place {
 }
 
 /// A constructor of a `type`, by its name; none for the one with no name.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, OnDisk)]
 pub struct Constructor {
     pub name: Option<String>,
     pub member: Member,
@@ -110,7 +112,7 @@ pub enum Stands {
 
 /// Where a definition failed and left no type: its module and its
 /// statement. A mention of it leads to the error of that statement.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, OnDisk)]
 pub struct Failure {
     pub module: Arc<str>,
     pub statement: u32,
@@ -150,7 +152,7 @@ impl Export {
 
 /// A definition that could not be checked, and the first name it
 /// mentions that has no type.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, OnDisk)]
 pub struct NotChecked {
     pub name: String,
     pub mentions: String,
@@ -169,7 +171,7 @@ pub struct ReadOf {
 }
 
 /// What a lookup of a name in a module found.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub enum Found {
     Public,
     Private,
@@ -271,7 +273,7 @@ pub struct Elaborated {
 /// diagnostic of the language yet (`language/errors.md`): a fault no one
 /// code says, a form it has no rule for, or a run that ended with no
 /// verdict. Today's elaborator says none.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, OnDisk)]
 pub struct Unsaid<P> {
     pub place: P,
     pub why: Unsayable,
@@ -288,7 +290,7 @@ impl<P> Unsaid<P> {
 }
 
 /// Why no diagnostic says what was found, with the name of what it is.
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub enum Unsayable {
     /// A fault of a kind no one code of the language is settled for.
     Uncoded(String),

@@ -228,6 +228,19 @@ impl fmt::Display for Code {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct NoSuchCode;
 
+/// A code is written as its number.
+impl luminus_structures::OnDisk for Code {
+    fn write(&self, out: &mut luminus_structures::ByteWriter) {
+        self.number().write(out);
+    }
+    fn read(
+        input: &mut luminus_structures::ByteReader<'_>,
+    ) -> Result<Self, luminus_structures::Damaged> {
+        Code::from_number(u16::read(input)?)
+            .ok_or(luminus_structures::Damaged("a code no table has"))
+    }
+}
+
 impl FromStr for Code {
     type Err = NoSuchCode;
 

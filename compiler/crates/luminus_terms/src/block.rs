@@ -21,7 +21,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use luminus_structures::{Id, Name};
+use luminus_structures::{ByteReader, ByteWriter, Damaged, Id, Name, OnDisk};
 
 use crate::builder::TermBuilder;
 
@@ -58,6 +58,34 @@ impl Drop for Block {
 }
 
 impl Block {
+    /// Writes the block as bytes, each block it imports as the number
+    /// `import` gives it: whoever writes a block numbers what it imports
+    /// first. O(the words of the block).
+    pub fn write(&self, out: &mut ByteWriter, import: &dyn Fn(&Arc<Block>) -> u32) {
+        let Self {
+            store,
+            levels,
+            path_sites,
+        } = self;
+        store.write(out, import);
+        levels.write(out);
+        path_sites.write(out);
+    }
+
+    /// Reads what `write` wrote, each block it imports by its number in
+    /// `blocks`. O(the words of the block).
+    ///
+    /// # Errors
+    ///
+    /// Where the bytes are not what `write` gives.
+    pub fn read(input: &mut ByteReader<'_>, blocks: &[Arc<Block>]) -> Result<Self, Damaged> {
+        Ok(Self {
+            store: Store::read(input, blocks)?,
+            levels: OnDisk::read(input)?,
+            path_sites: OnDisk::read(input)?,
+        })
+    }
+
     /// The members, in the order they were reserved.
     pub fn members(&self) -> impl Iterator<Item = Member> + use<> {
         (0..self.store.members.len() as u32).map(Member)

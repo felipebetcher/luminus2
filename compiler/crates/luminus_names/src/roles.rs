@@ -39,7 +39,7 @@ macro_rules! roles {
     ($($variant:ident = $name:literal
         $(: $type_:literal $({ $($number:literal : $constructor:literal),* $(,)? })?)?,)*) => {
         /// A role the compiler reads.
-        #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+        #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, luminus_structures::OnDisk)]
         pub enum Role {
             $($variant,)*
         }

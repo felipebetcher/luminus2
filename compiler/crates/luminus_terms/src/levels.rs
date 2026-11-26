@@ -37,11 +37,11 @@
 
 use crate::form::{Member, Site};
 use luminus_rules::ContentOrder;
-use luminus_structures::{Map, Set};
+use luminus_structures::{Map, OnDisk, Set};
 
 /// A fact `lower + steps <= upper`. An end that is none is the lowest
 /// level.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub struct Edge {
     pub lower: Option<Site>,
     pub upper: Option<Site>,
@@ -49,7 +49,7 @@ pub struct Edge {
 }
 
 /// How two mentions of one member are one.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, ContentOrder)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, ContentOrder, OnDisk)]
 pub enum OneKind {
     /// Two calls that give every argument: binder levels are not compared.
     Calls,
@@ -61,7 +61,7 @@ pub enum OneKind {
 }
 
 /// Two mentions of `member` that are one.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub struct One {
     pub left: Site,
     pub right: Site,
@@ -71,7 +71,7 @@ pub struct One {
 
 /// A mention that is one with the mention at `from`, as the table keeps
 /// a pair: once from each of its mentions.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub struct Link {
     pub from: Site,
     pub to: Site,
@@ -82,14 +82,14 @@ pub struct Link {
 }
 
 /// One part of a `max`: a level, or the lowest one, and how far above it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub struct Atom {
     pub level: Option<Site>,
     pub steps: u32,
 }
 
 /// The variance of a level, by where the terms of its block name it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub enum Variance {
     Irrelevant,
     /// Only in the types of the leading binders of this definition.
@@ -99,7 +99,7 @@ pub enum Variance {
 }
 
 /// Where a site stands in its block.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, OnDisk)]
 pub struct Place {
     pub variance: Variance,
     /// For the site of a mention: the mention stands only as the callee of
@@ -115,7 +115,7 @@ impl Place {
     };
 }
 
-#[derive(Default)]
+#[derive(Default, OnDisk)]
 pub struct Levels {
     /// One edge for each pair of levels, those of one lower end side by
     /// side.

@@ -11,7 +11,7 @@
 
 use std::fmt::Write;
 
-use luminus_structures::Id;
+use luminus_structures::{Id, OnDisk};
 
 use crate::Code;
 
@@ -30,7 +30,7 @@ pub struct Location {
 }
 
 /// Something a message names.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, OnDisk)]
 pub enum Value {
     /// A name, a token or a term, written as the source would write it. A
     /// numeral of the program is a text too, since it may pass any width.
@@ -85,7 +85,7 @@ impl Value {
 /// A hole of the template is `{name}`, a name of small letters and `_`
 /// between braces with nothing else, and stands for the value of that
 /// name. Any other brace is itself, so a template writes `{ e }` freely.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, OnDisk)]
 pub struct Message {
     template: &'static str,
     data: Vec<(&'static str, Value)>,
@@ -189,7 +189,7 @@ impl Message {
 }
 
 /// A further place the reader has to see, and what is there.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, OnDisk)]
 pub struct Note<Place> {
     pub place: Place,
     pub message: Message,
@@ -197,14 +197,14 @@ pub struct Note<Place> {
 
 /// One edit of a fix: what stands at the place gives way to the
 /// replacement. An empty place inserts and an empty replacement deletes.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, OnDisk)]
 pub struct Edit<Place> {
     pub place: Place,
     pub replacement: String,
 }
 
 /// One error or one warning. Which of the two is told by its code.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, OnDisk)]
 pub struct Diagnostic<Place> {
     pub code: Code,
     pub place: Place,
