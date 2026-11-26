@@ -266,7 +266,11 @@ pub enum GoalRead {
     /// A judgment read off a type: whether its walk holds with the
     /// hypotheses as its facts, and the places of those it read. The walk
     /// is its decision: it holds with no certificate.
-    Judgment { holds: bool, read: Vec<usize> },
+    Judgment {
+        judgment: Judgment,
+        holds: bool,
+        read: Vec<usize>,
+    },
 }
 
 /// The problem a goal of arithmetic reads.
@@ -305,6 +309,7 @@ pub fn goal_read<'w, 'b>(
     if let Some(judgment) = judgment {
         let judged = judged(here, opened, judgment).await?;
         return Ok(Some(GoalRead::Judgment {
+            judgment: judgment.0,
             holds: judged.holds(),
             read: judged.read().collect(),
         }));

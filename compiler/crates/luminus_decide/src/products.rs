@@ -30,7 +30,7 @@ use luminus_terms::arithmetic::{Certificate, FactRef, Form, Guarded, Problem, Pr
 
 /// Whether values give a product of unknowns another value than the
 /// product of its factors.
-pub(crate) fn broken(problem: &Problem, values: &[Rational]) -> bool {
+pub fn broken(problem: &Problem, values: &[Rational]) -> bool {
     problem.products.iter().any(|(unknown, factors)| {
         let mut product = Rational::whole(Integer::ONE);
         for factor in factors {

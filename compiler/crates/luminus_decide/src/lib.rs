@@ -11,4 +11,5 @@ mod products;
 mod search;
 mod simplex;
 
+pub use products::broken;
 pub use search::{Answer, cut, decide};

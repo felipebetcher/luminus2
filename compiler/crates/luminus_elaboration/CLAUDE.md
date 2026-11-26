@@ -203,8 +203,9 @@ nothing.
   and the checker reads it (`luminus_checker::goal_read`): into a problem,
   which `luminus_decide` searches, or, for a judgment read off a type, by
   the walk that is its decision. The hole is told the `decided` term the
-  checker checks. A goal not refuted is refused only where the hole
-  is settled at no value.
+  checker checks. A goal no decider proves is refused only where the hole
+  is settled at no value, under the code of the procedure its goal asks;
+  one the closure leaves to a procedure not written yet is counted apart.
 - **Decided equality** (`closure.rs`): where the arithmetic does not
   decide a proposition, the congruence closure of the equations and the
   differences in scope does (`luminus_decide`, `closure.rs`), under the
@@ -215,7 +216,13 @@ nothing.
     checks it as any term. A number is a leaf, read through its holes
   alone: the arithmetic reads numbers; the equations of numbers the
   closure proves are given back to the arithmetic, each a hypothesis
-  written with its proof.
+  written with its proof, and the equations of numbers the arithmetic
+  proves, that make two calls one, are given back to the closure.
+- **A fact of function type** (`facts_applied.rs`): where a judgment's
+  walk does not hold, each fact in scope `function (x..) -> J(P)` is
+  matched against the parts of the type judged, its binders as unknowns,
+  and given as the fact applied to what they matched, a hypothesis the
+  walk reads as any fact.
 - **Views** (`views.rs`): the facts the checker states through the view
   the table holds at a type's former, the range of each number read and
   each relation in scope read of the numbers, each a lemma written with

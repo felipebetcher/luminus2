@@ -119,6 +119,7 @@ pub use crate::holes::{Binding, HeadOfSolution, Holes, Scope, SolutionNode, Solv
 pub use crate::instances::{Holds, field_held};
 pub use crate::member_facts::{DeclarationPart, MemberFact, Told};
 pub use crate::number_values::{NumberType, fits as fits_word};
+pub use crate::propositions::judgment_goal;
 pub use crate::questions::{Check, Count, CountAsked, Infer, Typing, TypingQuestion, UnknownForm};
 pub use crate::sources::GrownTerms;
 pub use crate::sources::SourceTerms;
@@ -130,8 +131,8 @@ pub use crate::values::{
 };
 pub use crate::waiting::{Renaming, for_words, passed};
 pub use crate::world::{
-    Asked, Clock, Context, EntriesWrong, Fault, KindSiteDescribed, KindSiteMade, Standing,
-    Statings, TokenPlace, Typed, World, Wrong,
+    Asked, Clock, Context, EntriesWrong, Fault, KindSiteDescribed, KindSiteMade, Procedure,
+    Standing, Statings, TokenPlace, Typed, World, Wrong,
 };
 pub use luminus_terms::GrowingTerms;
 

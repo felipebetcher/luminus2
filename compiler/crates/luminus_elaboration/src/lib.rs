@@ -34,6 +34,7 @@ mod blocked;
 mod cases;
 mod closure;
 mod decided;
+mod facts_applied;
 mod faults;
 mod forms;
 mod frame;

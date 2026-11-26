@@ -30,7 +30,9 @@ into the problem and checks the certificate (`luminus_terms`,
   guard times a divisor is a guarded fact of the problem searched, which
   the search uses by multiplying the fact in hand for the guard. Every
   product is numbered by a `Product` step, and those no step read
-  names are cut with the facts no step read reads.
+  names are cut with the facts no step read reads. Whether a point found
+  still breaks a product (`broken`) is what tells a counterexample
+  (LUS3001) from a goal not decided (LUS3008).
 - `bounded`: where values are not whole, a split on a whole form the
   equalities in force fix at a value that is not whole, where they have
   no whole solution (the omega test's first step); else the split that makes branch

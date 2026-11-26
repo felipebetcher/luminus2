@@ -49,20 +49,34 @@
 //!   with its proof (`decided.rs`, `Hypothesis::Given`); the arithmetic is
 //!   asked again with them. A number is a call only of a member that is no
 //!   operation of a number system, so `size(m)` is congruent to `size(l)`
-//!   where `m` is `l`.
+//!   where `m` is `l`. The other way, where the closure does not decide a
+//!   goal at its scope, two calls of one head that are one but at numbers
+//!   are made one where the arithmetic proves those numbers equal: each
+//!   pair of classes is asked of it once (`decided.rs`, `searched`), each
+//!   equation it proves is given, written with its proof, and the closure
+//!   is taken again, until it asks of no new pair. Each round merges two
+//!   classes at least, so there are fewer rounds than classes.
+//! - **A position** is compared, skipped where its binder is a
+//!   proposition, and fixed where the result or a later binder that is no
+//!   proposition reads it: `nth(items, i, p)` and `nth(items, j, q)` are
+//!   one where `i` and `j` are.
 //! - **A tuple** at a tuple type is a constructor of one case of a kind of
 //!   its own, taken apart field by field.
 //! - **Not written yet**: a value its own part (`Conflict::Cycle`), an
-//!   argument whose type a later argument reads (cast positions), a field
-//!   of a value as a call, and what the arithmetic decides given back to
-//!   the closure.
+//!   argument whose type a later argument reads, cast along the equation
+//!   of the one it reads (cast positions), and a field of a value as a
+//!   call. A goal the closure leaves to one of the first two is counted
+//!   apart under its name (`Closing::Shared`, `unwritten`).
 //! - **What the checker checks** is that term at the hole's type: the
 //!   rules of a call, a projection, a function and a `match`. Nothing of
 //!   the search is trusted.
 //!
 //! Time: the reading, O(the values read), each head's type read once; the
-//! closure, O(n log n) in the nodes; the proof, O(its steps), each a call
-//! over the values it names, written back. Space: the nodes and the proof.
+//! closure, O(n log n) in the nodes, again for each round of the two
+//! procedures, with a search of the arithmetic for each pair it asks; the
+//! pairs, O(the pairs of calls of each head); the proof, O(its steps),
+//! each a call over the values it names, written back. Space: the nodes
+//! and the proof.
 
 use luminus_checker::{
     Closure as ValueClosure, Comparison, Elimination, Global, Head, HolesThrough, Instance, Node,
@@ -351,7 +365,21 @@ pub(crate) enum Closing {
     /// the variables of its scope a value it read waits on a `match` on,
     /// each once in the order read, which cases split (`cases.rs`), with
     /// how many come first from values that are no numbers.
-    Shared(Array<Hypothesis>, (Array<u32>, u32)),
+    Shared {
+        given: Array<Hypothesis>,
+        waits_on: (Array<u32>, u32),
+        /// Whether the goal is one of decided equality, whose error is
+        /// its own: an equation, or under the binders of a goal of
+        /// function type to `Empty` a difference, of values that are no
+        /// numbers the arithmetic reads (`language/proofs.md`, Decided
+        /// equality).
+        of_equality: bool,
+        /// What the closure met that a procedure not written yet decides:
+        /// a value its own part, or two calls one but at arguments a cast
+        /// along an equation, or the arithmetic, would make one. Where it
+        /// does, a goal not decided is no verdict of the language.
+        unwritten: Option<&'static str>,
+    },
 }
 
 /// The proof of the goal `goal` of `hole` by the closure of the equations,
@@ -439,6 +467,8 @@ pub(crate) fn proved<'w, 'b>(
     // The hypotheses: those in scope, then the binders opened.
     let in_scope = crate::hypothesis::in_scope(world, hole).await?;
     let mut empty: Option<Term> = None;
+    // The equation of a binder opened, which a goal to `Empty` refutes.
+    let mut differs: Option<(u32, u32)> = None;
     for at in indices(0..in_scope.len() + opened.len()) {
         let (term, type_) = match at.checked_sub(in_scope.len()) {
             None => {
@@ -472,6 +502,9 @@ pub(crate) fn proved<'w, 'b>(
                 reading.given = reading
                     .given
                     .with(Given::Equation(term, left, right), world);
+                if at >= in_scope.len() {
+                    differs = Some((left, right));
+                }
             }
             Some((Known::Empty, _)) => {
                 empty.get_or_insert(term);
@@ -521,12 +554,88 @@ pub(crate) fn proved<'w, 'b>(
     let waits_on = waited_on(reader, reading, depth, world)
         .await
         .map_err(fault)?;
-    let nothing = Closing::Shared(Array::new(), waits_on);
-    let found = match empty {
-        Some(term) => Some((Found::Empty(term), Array::new(), Array::new())),
+    let of_equality = {
+        let sides = match asks {
+            Asks::Equal(left, right) => Some((left, right)),
+            Asks::Empty => differs,
+            Asks::Other => None,
+        };
+        sides.is_some_and(|(left, right)| {
+            let entries = reading.entries.read(world);
+            !entries[left as usize].number && !entries[right as usize].number
+        })
+    };
+    let mut found = match empty {
+        Some(term) => Ok((Found::Empty(term), Array::new(), Array::new())),
         None => closed(world, reading, (asks, share)).map_err(|Stopped| fault(Wrong::Bound))?,
     };
-    let Some((found, steps, pairs)) = found else {
+    // The two procedures: two numbers whose equation would make two calls
+    // one are asked of the arithmetic, at the hole's scope, and each it
+    // proves is an equation given; the closure is taken again, until it
+    // asks of no two classes, each round merging two at least.
+    while let Err(Left::Numbers(pairs)) = found {
+        if base != depth {
+            found = Err(Left::Nothing);
+            break;
+        }
+        let Some((writing, inversion)) = writer_at(world, reader, (cell, refined)) else {
+            found = Err(Left::Nothing);
+            break;
+        };
+        let Some(lemmas) = Lemmas::of(world, hole) else {
+            found = Err(Left::Nothing);
+            break;
+        };
+        let given = reading.given.len();
+        for at in indices(0..pairs.len()) {
+            let (left, right) = pairs.read(world)[at];
+            let entries = reading.entries.read(world);
+            let (type_, left_value, right_value) = (
+                entries[left as usize].written_type,
+                entries[left as usize].written,
+                entries[right as usize].written,
+            );
+            let mut terms: Array<Term> = Array::new();
+            for value in [type_, left_value, right_value] {
+                match writing.rename(value, inversion).await.map_err(fault)? {
+                    Ok(term) => terms = terms.with(term, world),
+                    Err(_) => break,
+                }
+            }
+            if terms.len() != 3 {
+                continue;
+            }
+            let equation = checker
+                .growing()
+                .application(lemmas.equal, terms.read(world));
+            let equation =
+                value_at(checker.asked_at(hole.scope, equation), equation, checker).await?;
+            let searched =
+                crate::decided::searched(world, (cell, hole, equation), (refined, Array::new()))
+                    .await?;
+            if let crate::decided::Searched::Proved(proof) = searched {
+                reading.given = reading
+                    .given
+                    .with(Given::Equation(proof, left, right), world);
+            }
+        }
+        if reading.given.len() == given {
+            found = Err(Left::Nothing);
+            break;
+        }
+        found = closed(world, reading, (asks, share)).map_err(|Stopped| fault(Wrong::Bound))?;
+    }
+    let unwritten = match found {
+        Err(Left::Unwritten(form)) => Some(form),
+        _ => None,
+    };
+    let nothing = Closing::Shared {
+        given: Array::new(),
+        waits_on,
+        of_equality,
+        unwritten,
+    };
+    let Ok((found, steps, pairs)) = found else {
         return Ok(nothing);
     };
     // The writing of the proof.
@@ -569,7 +678,12 @@ pub(crate) fn proved<'w, 'b>(
             let equation = value_at(asked, equation, checker).await?;
             given = given.with(Hypothesis::Given(proof, equation), world);
         }
-        return Ok(Closing::Shared(given, waits_on));
+        return Ok(Closing::Shared {
+            given,
+            waits_on,
+            of_equality,
+            unwritten: None,
+        });
     }
     let last = |written: Array<Term>| written.read(world).last().copied();
     let body = match (found, asks) {
@@ -1202,8 +1316,11 @@ fn head_read<'w, 'b>(
 }
 
 /// What congruence does at each binder of `closure`, a function type or a
-/// tuple type: a binder the result or a later binder reads is fixed; a
-/// proposition is skipped; any other compared, and taken apart where the
+/// tuple type: a binder the result or a later binder that is no
+/// proposition reads is fixed, as a proposition is skipped whatever it
+/// reads (`language/proofs.md`, Decided equality: `nth(items, i, p)` and
+/// `nth(items, j, q)` are equal where `i` and `j` are); a proposition is
+/// skipped; any other compared, and taken apart where the
 /// head is a constructor (`constructor`, `quotient`), the binder is a
 /// field and its type reads no other field.
 #[waits]
@@ -1237,6 +1354,14 @@ fn places<'w, 'b>(
         Form::FunctionType { .. } => Some(inside.result(closure, all).await.map_err(fault)?),
         _ => None,
     };
+    let mut propositions: Array<bool> = Array::new();
+    for at in indices(0..count) {
+        let proposition = inside
+            .is_proposition(types.read(world)[at])
+            .await
+            .map_err(fault)?;
+        propositions = propositions.with(proposition, world);
+    }
     let mut places: Array<Place> = Array::new();
     for at in indices(0..count) {
         let level = reader.depth + at as u32;
@@ -1248,13 +1373,13 @@ fn places<'w, 'b>(
             if read_after {
                 break;
             }
+            if propositions.read(world)[later] {
+                continue;
+            }
             let later_type = types.read(world)[later];
             read_after = names(inside, later_type, level).await.map_err(fault)?;
         }
-        let proposition = inside
-            .is_proposition(types.read(world)[at])
-            .await
-            .map_err(fault)?;
+        let proposition = propositions.read(world)[at];
         let place = if read_after {
             Place::Fixed
         } else if proposition {
@@ -1320,14 +1445,28 @@ fn tuple_head<'w, 'b>(
 /// as stopped.
 struct Stopped;
 
+/// What the closure leaves of a goal it does not decide.
+#[derive(Clone, Copy, Debug)]
+enum Left {
+    /// Nothing: the goal does not follow from what was read.
+    Nothing,
+    /// What a procedure not written yet would decide.
+    Unwritten(&'static str),
+    /// Two calls of one head that are one but at numbers: each pair of
+    /// entries whose equation, decided by the arithmetic, would make them
+    /// one (`language/proofs.md`, Decided equality, Two procedures).
+    Numbers(Array<(u32, u32)>),
+}
+
 /// What the closure of what was read found of `asks`, with its steps and
-/// the pairs of its congruences. None where it decides nothing.
+/// the pairs of its congruences; or what it leaves where it decides
+/// nothing.
 #[allow(clippy::type_complexity)]
 fn closed(
     world: &Elaborating<'_>,
     reading: Reading,
     (asks, share): (Asks, bool),
-) -> Result<Option<(Found, Array<Step>, Array<(u32, u32)>)>, Stopped> {
+) -> Result<Result<(Found, Array<Step>, Array<(u32, u32)>), Left>, Stopped> {
     let entries = reading.entries.read(world);
     let mut closure = Closure::new();
     let heads: Vec<luminus_decide::closure::Head> = reading
@@ -1423,7 +1562,7 @@ fn closed(
         Closed::Stopped => return Err(Stopped),
         Closed::Contradiction(Conflict::Disjoint(left, right)) => {
             let Some((steps, _)) = explained(left, right) else {
-                return Ok(None);
+                return Ok(Err(Left::Nothing));
             };
             (Found::Disjoint, Some(steps))
         }
@@ -1445,7 +1584,7 @@ fn closed(
                     },
                     None,
                 ),
-                None => return Ok(None),
+                None => return Ok(Err(Left::Nothing)),
             }
         }
         Closed::Contradiction(Conflict::Excluded(place, call)) => {
@@ -1469,10 +1608,12 @@ fn closed(
                     },
                     None,
                 ),
-                None => return Ok(None),
+                None => return Ok(Err(Left::Nothing)),
             }
         }
-        Closed::Contradiction(Conflict::Cycle(_)) => return Ok(None),
+        Closed::Contradiction(Conflict::Cycle(_)) => {
+            return Ok(Err(Left::Unwritten("a value its own part")));
+        }
         Closed::Consistent => {
             let proved = match asks {
                 Asks::Equal(left, right) => {
@@ -1487,7 +1628,13 @@ fn closed(
             };
             match (proved, share) {
                 (Some(proved), _) => proved,
-                (None, false) => return Ok(None),
+                (None, false) => {
+                    return Ok(Err(left_unwritten(
+                        world,
+                        (&closure, reading),
+                        (&node_of, &entry_of),
+                    )));
+                }
                 // Each number of a class, equal to the first of its class,
                 // each explanation after the one before.
                 (None, true) => {
@@ -1515,7 +1662,7 @@ fn closed(
                             kept(world, (steps, pairs), &explanation, (&equations, &entry_of));
                         shares = shares.with((steps.len() as u32 - 1, first, at as u32), world);
                     }
-                    return Ok(Some((Found::Shared(shares), steps, pairs)));
+                    return Ok(Ok((Found::Shared(shares), steps, pairs)));
                 }
             }
         }
@@ -1526,7 +1673,92 @@ fn closed(
         &explanation.unwrap_or_default(),
         (&equations, &entry_of),
     );
-    Ok(Some((found, steps, pairs)))
+    Ok(Ok((found, steps, pairs)))
+}
+
+/// What two calls of one head that the closure does not make one need,
+/// where every argument is one but those at fixed positions, each two of
+/// one class, and numbers: a cast along the equation of the fixed ones,
+/// which is not written, else the arithmetic's equation of each two
+/// numbers, each pair of classes once. O(the pairs of calls of each
+/// head, and their arguments).
+fn left_unwritten(
+    world: &Elaborating<'_>,
+    (closure, reading): (&Closure, Reading),
+    (node_of, entry_of): (&[ClosureNode], &[u32]),
+) -> Left {
+    let entries = reading.entries.read(world);
+    let places = reading.places.read(world);
+    let heads = reading.heads.read(world);
+    let calls: Vec<(u32, ClosureNode)> = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(at, entry)| Some((entry.called?.head, node_of[at])))
+        .collect();
+    let number = |node: ClosureNode| {
+        entry_of
+            .get(node.0 as usize)
+            .filter(|&&entry| entries[entry as usize].number)
+            .copied()
+    };
+    let mut numbers: Vec<(u32, u32)> = Vec::new();
+    let mut classes: Vec<(ClosureNode, ClosureNode)> = Vec::new();
+    for (at, &(head, one)) in calls.iter().enumerate() {
+        for &(other_head, other) in &calls[at + 1..] {
+            if other_head != head || closure.equal(one, other) {
+                continue;
+            }
+            let (Some((_, ones)), Some((_, others))) =
+                (closure.applied(one), closure.applied(other))
+            else {
+                continue;
+            };
+            let read = heads[head as usize];
+            let mut cast = false;
+            let mut pairs: Vec<(u32, u32)> = Vec::new();
+            let mut agrees = true;
+            for (position, (&left, &right)) in ones.iter().zip(others).enumerate() {
+                if closure.equal(left, right) {
+                    continue;
+                }
+                match (
+                    places[read.start as usize + position],
+                    number(left),
+                    number(right),
+                ) {
+                    (Place::Skipped, ..) => {}
+                    // A later argument whose type reads this one is
+                    // compared once cast along their equation.
+                    (Place::Fixed, ..) if closure.class_name(left) == closure.class_name(right) => {
+                        cast = true;
+                    }
+                    (_, Some(left), Some(right)) => pairs.push((left, right)),
+                    _ => agrees = false,
+                }
+            }
+            if cast {
+                return Left::Unwritten("an argument cast along an equation");
+            }
+            if !agrees {
+                continue;
+            }
+            for (left, right) in pairs {
+                let (a, b) = (
+                    closure.class_name(node_of[left as usize]),
+                    closure.class_name(node_of[right as usize]),
+                );
+                let key = if a < b { (a, b) } else { (b, a) };
+                if !classes.contains(&key) {
+                    classes.push(key);
+                    numbers.push((left, right));
+                }
+            }
+        }
+    }
+    match numbers.is_empty() {
+        true => Left::Nothing,
+        false => Left::Numbers(Array::of(numbers, world)),
+    }
 }
 
 /// The steps of `explanation` after `steps`, each naming the steps before

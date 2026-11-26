@@ -24,14 +24,14 @@
 
 use std::sync::Arc;
 
-use luminus_checker::{EntriesWrong, Fault, Wrong};
+use luminus_checker::{EntriesWrong, Fault, Procedure, Wrong};
 use luminus_diagnostics::{Code, Diagnostic, Message, Value};
 use luminus_names::{
     At, Constructor, Elaborated, Export, Gives, Names, NoRule, NotChecked, Place, Program, Unsaid,
     Unsayable,
 };
 use luminus_syntax::{Node, Statement, StatementForm, Token};
-use luminus_terms::{Block, Member};
+use luminus_terms::{Block, Judgment, Member};
 
 use crate::Syntax;
 use crate::frame::{Frame, Laying, name_token};
@@ -465,11 +465,24 @@ pub fn code_of(wrong: &Wrong) -> Result<Code, Unsayable> {
         Wrong::NotSmaller => Code::CannotProveItEnds,
         Wrong::FrameMarkOutOfPlace { .. } => Code::FrameMarkOutOfPlace,
         Wrong::Undecided => Code::CannotInfer,
+        Wrong::NotDecided(procedure) => match procedure {
+            Procedure::Arithmetic => Code::ArithmeticHoleFails,
+            Procedure::Products => Code::ArithmeticHoleNotDecided,
+            Procedure::Equality => Code::EqualityHoleFails,
+            Procedure::Judgment(judgment) => match judgment {
+                Judgment::Objective | Judgment::Capturable => Code::ObjectiveFails,
+                Judgment::Splits => Code::AccessNotWhole,
+                Judgment::NoSize => Code::NoSizeFails,
+                Judgment::Plain => Code::ValidFails,
+                Judgment::NoMask => Code::OfItsThreadStored,
+                Judgment::Depth => Code::DepthNotBelowLevel,
+            },
+        },
         Wrong::Unwritten(form) => return Err(Unsayable::Unwritten((*form).to_owned())),
         Wrong::Unread(tag) => return Err(Unsayable::Unread(format!("{tag:?}"))),
         Wrong::Missing(missing) => return Err(Unsayable::Unread(format!("{missing:?}"))),
-        // A decided hole fails under the code of its procedure: LUS3001,
-        // LUS3002, LUS3005 and the others.
+        // A certificate the checker refuses: what the elaborator wrote
+        // wrong.
         Wrong::Unrefuted
         // What the elaborator wrote wrong, which no program the language
         // allows can make the checker find.
