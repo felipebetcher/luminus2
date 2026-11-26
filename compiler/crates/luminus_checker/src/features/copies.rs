@@ -21,8 +21,9 @@
 //!
 //! **Its own reading.** Each definition of the block in work that runs
 //! is asked at its own binders, each instance binder a variable no
-//! program gives (`Bound::Constant`). There a layout stuck only at
-//! such variables waits for the copies, which give them values. What the
+//! program gives (`Bound::Constant`). There a layout stuck where its
+//! type names such a variable waits for the copies, which give them
+//! values. What the
 //! checker computes is computed there as at any copy, where the block is
 //! whole: a `constant` binding, the argument of a key and a call of a
 //! function the checker runs come to value forms, stopped only at the
@@ -38,8 +39,8 @@
 //!
 //! - a binder in the program, held `linear` or `free` at the copy (of a
 //!   function that runs, a binding of a sequence), has a layout
-//!   (`layout.rs`): laid out, or stuck only at instance binders not given,
-//!   or at a call through one (`NoLayout`, LUS6002);
+//!   (`layout.rs`): laid out, or stuck where its type names an instance
+//!   binder not given (`NoLayout`, LUS6002);
 //! - the argument of a key at a call that runs, at a copy the argument
 //!   of any instance binder, a `constant` binding and a call of a
 //!   function the checker runs come to value forms
@@ -344,32 +345,27 @@ impl Reading {
 fn walked() {}
 
 /// Whether a binder of `type_`, read by `reader` in `context`, with no
-/// layout waits for the copies: a call through an instance binder, or
-/// what names only variables the context says are closed.
+/// layout waits for the copies: what names a variable the context says
+/// is closed, an instance binder, whose value each copy gives. Its class
+/// and its layout are known once the instance binders are, so each copy
+/// reads them (`language/compilation.md`, Layout): `Tree(T, n)` of a
+/// `Type` binder `T` has none at `u64` and is `ghost` at `Natural`.
 #[waits]
 fn waits_for_copies<'w, 'b>(
     reader: Reader<'w, 'b>,
     (context, type_): (Context, Value),
 ) -> Result<bool, Wrong> {
     let world = reader.world;
-    let head = reader.weak_head(type_).await?;
-    let through = match world.store.node(head) {
-        Node::Waits {
-            head: Head::Variable(level),
-            ..
-        } => {
-            world
-                .closed_variable(reader.region, reader.clock, context, level)
-                .await?
-        }
-        _ => false,
-    };
     let names = reader.freeze(&world.named(type_).await?);
-    Ok(through
-        || !names.is_empty()
-            && world
-                .all_closed(reader.region, reader.clock, context, names)
-                .await?)
+    for &name in names {
+        if world
+            .closed_variable(reader.region, reader.clock, context, name)
+            .await?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether `value` names variables, read in `context`, and each is closed.
@@ -521,9 +517,8 @@ fn known_branch(
 
 /// The layout of a type of a binder in the program, read in `context`
 /// where `asked` is, with its C type where `crossing`; none where it waits
-/// for the copies, stuck only at variables the context says are closed.
-/// Refused where it is stuck at anything else. The layout is asked as its
-/// question.
+/// for the copies (`waits_for_copies`). Refused where it is stuck
+/// otherwise. The layout is asked as its question.
 #[waits]
 fn laid_out<'w, 'b>(
     asked: Asked,
@@ -1152,7 +1147,9 @@ fn across(world: &World<'_>, c: luminus_structures::Handle<CType>) -> CType {
 /// The own reading of a declared function: each binder in the program
 /// has a layout (`laid_out`), and its C type crosses (`Prototype`): the
 /// binders with bytes in order, `...` where the declaration writes it,
-/// and the result where it has bytes. What does not cross is refused at
+/// and the result where it has bytes. A result with no layout, or a
+/// binder whose layout waits for the copies, leaves it no C type of its
+/// own. What does not cross is refused at
 /// the binder, or at the result, that holds it, the first in the order of
 /// the source.
 #[waits]
@@ -1259,7 +1256,20 @@ pub(crate) fn crossed<'w, 'b>(
         .evaluate(here, context, result)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
-    let laid = laid_out(here.asked, (context, result_type), true, world).await?;
+    // The result is no binder: where it has no layout the declaration has
+    // no C type of its own, and nothing is refused.
+    let call = world.stated(Stating::Layout, None);
+    let laid = match call {
+        Some(call) => {
+            let reader = here.reader_in(context);
+            let read = (call, Inside::NONE, true, reader.under(result_type));
+            layout_answered(read, world)
+                .await?
+                .map_err(|wrong| here.refuse(wrong))?
+                .ok()
+        }
+        None => None,
+    };
     let result_c = match laid {
         Some(laid) if laid.size() > 0 => {
             Some(laid.c().ok_or_else(|| here.refuse(Wrong::Malformed))?)
