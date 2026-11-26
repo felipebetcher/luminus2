@@ -1594,10 +1594,34 @@ pub enum Wrong {
     /// that holds a hypothesis no step of the certificate reads
     /// (`features/decided.rs`).
     Unrefuted,
+    /// A goal of a decided hole that every decider of its form was asked,
+    /// and none proved: the error of the procedure or the judgment its
+    /// goal asks (`language/proofs.md`, Decided holes, Failure).
+    NotDecided(Procedure),
     /// A hole nothing decides: the work that waits on it cannot go on, or
     /// its only solution would hold itself (LUS2002, `language/syntax.md`,
     /// What is left out). The elaborator's.
     Undecided,
+}
+
+/// The procedure a goal of a decided hole asks, whose error it is where
+/// none proves it (`language/proofs.md`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Procedure {
+    /// Decided arithmetic, with numbers for the atoms that break the goal
+    /// (LUS3001).
+    Arithmetic,
+    /// Decided arithmetic, whose values break a product of two terms
+    /// neither of which is closed (LUS3008).
+    Products,
+    /// Decided equality: an equation, or a difference, of values the
+    /// arithmetic does not read, or the equations of the indices of a
+    /// constructor (LUS3002).
+    Equality,
+    /// A judgment read off a type, whose walk meets a part where it does
+    /// not hold; of `Depth`, a goal of arithmetic that reads what a type
+    /// reaches.
+    Judgment(luminus_terms::Judgment),
 }
 
 /// What a form needs of a feature the checker does not have yet.

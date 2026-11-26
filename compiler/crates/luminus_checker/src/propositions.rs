@@ -446,7 +446,7 @@ impl<R: Copy> Reader<'_, '_, R> {
 /// it a step at a time: a call of a definition stated a judgment
 /// (`NoSize`, `Plain`) is its goal before it unfolds to what it states.
 #[waits]
-pub(crate) fn judgment_goal<'w, 'b>(
+pub fn judgment_goal<'w, 'b>(
     reader: Reader<'w, 'b>,
     goal: Value,
 ) -> Result<Option<(Judgment, Value)>, Wrong> {

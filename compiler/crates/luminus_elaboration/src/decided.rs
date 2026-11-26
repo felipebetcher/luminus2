@@ -5,10 +5,15 @@
 //!
 //! - **An item for each hole asked for at a type.** The question that
 //!   asks for a hole the source leaves out, a binder a call leaves out or
-//!   a `_` (`Stands::LeftOut`), at a type posts its `Decide` (`holes.rs`):
-//!   that question tells the hole's type. An action of the third stage,
-//!   it runs once nothing else in its attempt can move.
-//! - **It reads, and waits.** It reads the hole's type with the checker's
+//!   a `_` (`Stands::LeftOut`), or the branch of a proof by cases, at a
+//!   type posts its `Decide` (`holes.rs`), with the type as that question
+//!   reads it (`tokens.rs`, `Request`). The goal is the hole's own type,
+//!   as unification wrote it where the hole stands, under the refinements
+//!   there; but a judgment a definition states, `NoSize(T)`, which that
+//!   type may hold unfolded at its weak head, is read off the type the
+//!   question asked. An action of the third stage, it runs once nothing
+//!   else in its attempt can move.
+//! - **It reads, and waits.** It reads the goal with the checker's
 //!   reader, which waits on every hole the type holds until it is told.
 //!   Where the type is no goal and has one value a term builds, the hole
 //!   is that value (`one_value.rs`); of a goal, any proof is it. A
@@ -34,31 +39,53 @@
 //!   decided it too, the trial is kept where the two are one, as two
 //!   proofs of one proposition are, and given up where they part, as two
 //!   values of a judgment may.
-//! - **Not proved.** A goal the search does not refute reads the hole's
-//!   settled value: where it leads to no value once nothing is left to
-//!   choose or freeze, it is said at the node it was left out at. Past the
-//!   search's budget, the goal is refused as stopped; one the search
-//!   refutes not is counted apart while the other decisions of a decided
-//!   hole are not written (`UNPROVED`).
+//! - **The deciders, in turn.** The arithmetic, or the walk of a
+//!   judgment; then, of a proposition or a judgment, the closure of the
+//!   equations in scope (`closure.rs`), which decides any goal by a
+//!   contradiction and gives the arithmetic the equations of numbers it
+//!   proves; then the arithmetic again with those and with what the views
+//!   state (`views.rs`), or the judgment again with each fact of function
+//!   type applied at the parts its result matches (`facts_applied.rs`);
+//!   then cases (`cases.rs`).
+//! - **Not proved.** A goal none of them proves reads the hole's settled
+//!   value: where it leads to no value once nothing is left to choose or
+//!   freeze, it is said at the node it was left out at, under the code of
+//!   the procedure its goal asks (`language/proofs.md`, Decided holes,
+//!   Failure; `Procedure`): LUS3001 for arithmetic, with LUS3008 where the
+//!   values found break a product; LUS3002 for an equation or a difference
+//!   of values the arithmetic does not read; the code of a judgment, and
+//!   LUS3006 for a goal of arithmetic that reads a `depth`; and
+//!   LUS2015 for what a number written at an integer type owes, that it
+//!   fits (`language/values.md`, Literals). Past the search's budget, the
+//!   goal is refused as stopped. Where the closure met what a procedure
+//!   not written yet would decide (`Closing::Shared`, `unwritten`), the
+//!   goal is counted apart under its name: no verdict of the language.
 //!
 //! Time: the writing of the goal, the hypotheses and the types of the
 //! locals twice, their reading and the search, again for each round that
-//! drops a hypothesis, each dropping one at least. Space: the goal
-//! written.
+//! drops a hypothesis, each dropping one at least; where that does not
+//! prove it, the closure, the views or the facts applied, the search once
+//! more, and a split. Space: the goal written.
 
 use luminus_checker::certificate::refutes;
-use luminus_checker::{GoalRead, Reader, SolutionNode, Wrong, goal_read, reads_a_goal, value_at};
-use luminus_decide::{Answer, decide};
+use luminus_checker::{
+    GoalRead, Procedure, Reader, SolutionNode, Wrong, goal_read, judgment_goal, reads_a_goal,
+    value_at,
+};
+use luminus_decide::{Answer, broken, decide};
 use luminus_rules::{
     Acting, Action, Array, Choice, ContentOrder, Datum, Hole, Refusal, Stage, ask, attempt,
     indices, region, settled_value, tell, waits,
 };
-use luminus_terms::{Binder, Default, Form, Kind, Term};
+use luminus_terms::{Binder, Default, Form, Judgment, Kind, Term};
 
 use crate::Elaborating;
 use crate::closure::Closing;
-use crate::holes::{HoleDescription, entry};
+use crate::holes::{HoleDescription, Stands, entry};
 use crate::rename::Unifying;
+use crate::tokens::Request;
+use luminus_structures::Handle;
+use luminus_syntax::NodeKind;
 
 /// The stage of decided holes: the third of the language's ways of
 /// finding what the source leaves out.
@@ -69,17 +96,11 @@ pub(crate) const DECIDED: Stage = Stage(2);
 /// default of today's limits: past it, the goal is refused as stopped.
 const OPERATIONS: u64 = 1 << 26;
 
-/// What a goal the search does not refute, or a judgment whose walk does
-/// not hold, is counted apart as: the other decisions of a decided hole
-/// (the closure of equalities, a contradiction, cases) are not written, so
-/// it is no verdict of the language yet.
-const UNPROVED: &str = "a goal not decided where the other decisions are not written";
-
 /// That a hole the source leaves out is decided where its type is a goal:
 /// an action of the third stage, posted by the question that asks for it
 /// at a type.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
-pub struct Decide(pub(crate) Hole);
+pub struct Decide(pub(crate) Handle<Request>);
 
 impl Action for Decide {
     type Owner = crate::forms::Forms;
@@ -87,8 +108,8 @@ impl Action for Decide {
 
 impl<'b> Choice<Elaborating<'b>> for Decide {
     const STAGE: Stage = DECIDED;
-    fn hole(self, _: &Elaborating<'b>) -> Option<Hole> {
-        Some(self.0)
+    fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
+        Some(world.requests.get(self.0).hole)
     }
 }
 
@@ -100,7 +121,10 @@ pub(crate) fn decided<'w, 'b>(
     acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
-    let cell = action.0;
+    let Request {
+        hole: cell,
+        type_: asked_type,
+    } = *world.requests.get(action.0);
     let hole = entry(cell, world).await;
     let Some(type_) = hole.type_ else {
         return Ok(());
@@ -111,7 +135,21 @@ pub(crate) fn decided<'w, 'b>(
     let depth = checker.scope_depth(hole.scope);
     let type_term = mention(world, type_, depth).map_err(fault)?;
     let asked = checker.asked_at(hole.scope, type_term);
-    let goal = value_at(asked, type_term, checker).await?;
+    // The goal is the hole's type, as unification wrote it where the hole
+    // stands; a judgment a definition states, `NoSize(T)`, is read off
+    // the type as its question asked it, before it unfolds.
+    let written = value_at(asked, type_term, checker).await?;
+    let goal = {
+        let (under, _) = checker.scope_parts(hole.scope);
+        let reader = Reader::of(checker, under).in_run(region().await);
+        let judged = move |value| judgment_goal(reader, value);
+        let fault = move |wrong| checker.member_fault(member, wrong);
+        let written_states = judged(written).await.map_err(fault)?.is_some();
+        match written_states || judged(asked_type).await.map_err(fault)?.is_none() {
+            true => written,
+            false => asked_type,
+        }
+    };
     let refined = written_out(world, hole).await?;
     let of_a_goal = reads_a_goal(asked, goal, checker).await?;
     // A type of one value is that value; of a goal, any proof is.
@@ -136,37 +174,62 @@ pub(crate) fn decided<'w, 'b>(
                 Searched::Unproved(wrong) => Some(wrong),
                 _ => None,
             };
-            let closing = match proposition {
+            // A judgment is decided by a contradiction in scope too.
+            let closing = match proposition || of_a_goal {
                 true => {
                     let share = unproved.map(|_| asked);
                     crate::closure::proved(world, (cell, hole), (goal, share), refined).await?
                 }
-                false => Closing::Shared(Array::new(), (Array::new(), 0)),
+                false => Closing::Shared {
+                    given: Array::new(),
+                    waits_on: (Array::new(), 0),
+                    of_equality: false,
+                    unwritten: None,
+                },
             };
-            // The arithmetic again, with the equations of numbers the
-            // closure proves.
             // The arithmetic again, with the facts the checker states: the
             // equations of numbers the closure proves, and what the views
             // say of the numbers read and of the relations in scope.
-            let (again, waits_on) = match closing {
-                Closing::Proof(term) => (Searched::Proved(term), (Array::new(), 0)),
-                Closing::Shared(shared, waits_on) => {
-                    let given = match unproved {
-                        Some(_) => {
+            let (again, waits_on, unproved) = match closing {
+                Closing::Proof(term) => (Searched::Proved(term), (Array::new(), 0), unproved),
+                Closing::Shared {
+                    given: shared,
+                    waits_on,
+                    of_equality,
+                    unwritten,
+                } => {
+                    // A goal the arithmetic does not read is one of decided
+                    // equality where the closure reads it so; one the
+                    // closure leaves to a procedure not written yet is no
+                    // verdict of the language.
+                    let unproved = match (unwritten, unproved, of_equality) {
+                        (Some(form), _, _) => Some(Wrong::Unwritten(form)),
+                        (None, None, true) => Some(Wrong::NotDecided(Procedure::Equality)),
+                        (None, unproved, _) => unproved,
+                    };
+                    let given = match arithmetic {
+                        Searched::Unproved(Wrong::NotDecided(Procedure::Judgment(_))) => {
+                            let applied =
+                                crate::facts_applied::applied(world, (cell, hole), (goal, refined))
+                                    .await?;
+                            shared.extended(applied.read(world).iter().copied(), world)
+                        }
+                        Searched::Unproved(_) => {
                             let in_scope = crate::hypothesis::in_scope(world, hole).await?;
                             let viewed =
                                 crate::views::facts(world, (cell, hole), (goal, refined), in_scope)
                                     .await?;
                             shared.extended(viewed.read(world).iter().copied(), world)
                         }
-                        None => shared,
+                        _ => shared,
                     };
-                    match given.is_empty() {
-                        true => (arithmetic, waits_on),
-                        false => (
+                    match (given.is_empty(), arithmetic) {
+                        (false, Searched::Unproved(_)) => (
                             searched(world, (cell, hole, goal), (refined, given)).await?,
                             waits_on,
+                            unproved,
                         ),
+                        _ => (arithmetic, waits_on, unproved),
                     }
                 }
             };
@@ -185,7 +248,9 @@ pub(crate) fn decided<'w, 'b>(
             }
             match (again, unproved) {
                 (Searched::Proved(term), _) => term,
-                (Searched::Unproved(wrong), _) | (_, Some(wrong)) => {
+                (_, Some(wrong @ Wrong::Unwritten(_)))
+                | (Searched::Unproved(wrong), _)
+                | (_, Some(wrong)) => {
                     return not_proved((cell, hole), wrong, acting, world).await;
                 }
                 (Searched::NoTerm | Searched::NotOfIt, None) => return Ok(()),
@@ -203,7 +268,7 @@ pub(crate) fn decided<'w, 'b>(
 /// What the search of a goal of arithmetic, or the walk of a judgment,
 /// found.
 #[derive(Clone, Copy, Debug)]
-enum Searched {
+pub(crate) enum Searched {
     /// The `decided` term, applied to the locals and the hypotheses.
     Proved(Term),
     /// Not proved, by this wrong.
@@ -218,7 +283,7 @@ enum Searched {
 /// its `decided` term, with the hypotheses the certificate or the walk
 /// names.
 #[waits]
-fn searched<'w, 'b>(
+pub(crate) fn searched<'w, 'b>(
     world: &'w Elaborating<'b>,
     (cell, hole, goal): (Hole, HoleDescription, luminus_checker::Value),
     (refined, given): (Array<bool>, Array<Hypothesis>),
@@ -262,14 +327,24 @@ fn searched<'w, 'b>(
                                 Err(_) => Err(Wrong::Malformed),
                             }
                         }
-                        Answer::Holds(_) => Err(Wrong::Unwritten(UNPROVED)),
+                        Answer::Holds(values) => Err(Wrong::NotDecided(
+                            match (read.reads_depth(), broken(read.problem(), &values)) {
+                                (true, _) => Procedure::Judgment(Judgment::Depth),
+                                (false, true) => Procedure::Products,
+                                (false, false) => Procedure::Arithmetic,
+                            },
+                        )),
                         Answer::Stopped => Err(Wrong::Bound),
                     }
                 }
-                GoalRead::Judgment { holds: true, read } => {
-                    Ok((Array::of(read, world), Array::new()))
-                }
-                GoalRead::Judgment { holds: false, .. } => Err(Wrong::Unwritten(UNPROVED)),
+                GoalRead::Judgment {
+                    holds: true, read, ..
+                } => Ok((Array::of(read, world), Array::new())),
+                GoalRead::Judgment {
+                    judgment,
+                    holds: false,
+                    ..
+                } => Err(Wrong::NotDecided(Procedure::Judgment(judgment))),
             }
         };
         let (named, words) = match searched {
@@ -328,7 +403,18 @@ fn not_proved<'w, 'b>(
     }
     let checker = &world.world;
     let member = checker.scope_member(hole.scope);
-    Err(match world.made_at(hole.stands).1 {
+    let (stands, place) = world.made_at(hole.stands);
+    // What a number written at an integer type owes is that it fits
+    // (`language/values.md`, Literals): LUS2015 where it does not.
+    let wrong = match stands {
+        Stands::LeftOut {
+            statement, node, ..
+        } if world.syntax.statements[statement as usize].kind(node) == NodeKind::Number => {
+            Wrong::DoesNotFit
+        }
+        _ => wrong,
+    };
+    Err(match place {
         Some(place) => checker.node_fault(member, place, wrong),
         None => checker.member_fault(member, wrong),
     })

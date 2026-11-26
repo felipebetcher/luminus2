@@ -81,7 +81,7 @@ pub(crate) fn infer_decided<'w, 'b>(
         // Each place named is a hypothesis's, once: every one is named
         // where as many are.
         let refuted = {
-            let reading = read_goal(here, reader, opened)
+            let (reading, _) = read_goal(here, reader, opened)
                 .await?
                 .ok_or_else(|| here.refuse(Wrong::Unrefuted))?;
             let hypotheses = world.store.list(opened.hypotheses).len();
@@ -192,13 +192,14 @@ fn goal_opened<'w, 'b>(
 /// What the hypotheses and the result of the opened goal read, given
 /// what the types a `depth` reads reach: each is asked where the reading
 /// wants it, and the goal read again, each answer kept in the
-/// order given. None where the goal is no goal form.
+/// order given; and whether it read a `depth`. None where the goal is no
+/// goal form.
 #[waits]
 fn read_goal<'w, 'b>(
     here: Here<'w, 'b>,
     reader: Reader<'w, 'b>,
     opened: Opened,
-) -> Result<Option<Reading>, Refusal> {
+) -> Result<Option<(Reading, bool)>, Refusal> {
     let world = reader.world;
     let mut depths: Array<(Value, Reached)> = Array::new();
     loop {
@@ -206,7 +207,7 @@ fn read_goal<'w, 'b>(
             .await
             .map_err(|wrong| here.refuse(wrong))?
         {
-            Ok(reading) => return Ok(reading),
+            Ok(reading) => return Ok(reading.map(|reading| (reading, !depths.is_empty()))),
             Err(wanted) => wanted,
         };
         let at = |Wanted { of, bound }: Wanted| {
@@ -266,13 +267,23 @@ pub enum GoalRead {
     /// A judgment read off a type: whether its walk holds with the
     /// hypotheses as its facts, and the places of those it read. The walk
     /// is its decision: it holds with no certificate.
-    Judgment { holds: bool, read: Vec<usize> },
+    Judgment {
+        judgment: Judgment,
+        holds: bool,
+        read: Vec<usize>,
+    },
 }
 
-/// The problem a goal of arithmetic reads.
-pub struct Arithmetic(Box<Reading>);
+/// The problem a goal of arithmetic reads, and whether it reads a
+/// `depth`, whose failure is the judgment's (`language/proofs.md`, Depth).
+pub struct Arithmetic(Box<Reading>, bool);
 
 impl Arithmetic {
+    /// Whether the goal or a hypothesis reads what a type reaches.
+    pub fn reads_depth(&self) -> bool {
+        self.1
+    }
+
     pub fn problem(&self) -> &Problem {
         &self.0.problem
     }
@@ -305,13 +316,14 @@ pub fn goal_read<'w, 'b>(
     if let Some(judgment) = judgment {
         let judged = judged(here, opened, judgment).await?;
         return Ok(Some(GoalRead::Judgment {
+            judgment: judgment.0,
             holds: judged.holds(),
             read: judged.read().collect(),
         }));
     }
     Ok(read_goal(here, reader, opened)
         .await?
-        .map(|reading| GoalRead::Arithmetic(Arithmetic(Box::new(reading)))))
+        .map(|(reading, depths)| GoalRead::Arithmetic(Arithmetic(Box::new(reading), depths))))
 }
 
 /// Whether `goal`, a type read where `asked` stands, is a goal a decided
@@ -368,7 +380,7 @@ pub fn atoms_read<'w, 'b>(
         hypotheses: world.store.values(hypotheses.read(world)),
         proved: goal,
     };
-    Ok(read_goal(here, reader, opened)
-        .await?
-        .map(|reading| Array::of(reading.atom_unknowns().iter().map(|&(atom, _)| atom), world)))
+    Ok(read_goal(here, reader, opened).await?.map(|(reading, _)| {
+        Array::of(reading.atom_unknowns().iter().map(|&(atom, _)| atom), world)
+    }))
 }

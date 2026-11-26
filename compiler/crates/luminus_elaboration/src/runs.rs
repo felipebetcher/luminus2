@@ -83,7 +83,7 @@ impl<'b> Placed<Elaborating<'b>> for FindKind {
 
 impl<'b> Placed<Elaborating<'b>> for Decide {
     fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
-        world.hole_place(self.0, descriptions)
+        world.hole_place(world.requests.get(self.0).hole, descriptions)
     }
 }
 

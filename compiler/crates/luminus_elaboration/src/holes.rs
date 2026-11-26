@@ -792,7 +792,13 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
             post(world.token_asked(cell, expected)).await;
         }
         if let Stands::LeftOut { .. } | Stands::Case { .. } = entry.stands {
-            post(crate::decided::Decide(cell)).await;
+            post(crate::decided::Decide(world.requests.intern(
+                crate::tokens::Request {
+                    hole: cell,
+                    type_: expected,
+                },
+            )))
+            .await;
             post(crate::hypothesis::FromHypothesis(cell)).await;
         }
     }
