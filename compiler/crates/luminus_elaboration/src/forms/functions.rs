@@ -211,16 +211,18 @@ pub(crate) fn lambda<'w, 'b>(
     let Some(expected) = crate::forms::expected(at, world).await? else {
         return Err(at.fault(world, Wrong::Unwritten("a lambda with no type expected")));
     };
-    // Its binders are named where the type expected is written.
-    let expected = crate::holes::written_type(acting, (at.scope, expected), world).await?;
     let asked = checker.asked_at(at.scope, checker.growing().sort_at(None, None));
     let Some(type_) = luminus_checker::callee_type(asked, expected, checker).await? else {
         let wrong = Wrong::Unwritten("a lambda where no function type is expected");
         return Err(at.fault(world, wrong));
     };
+    // Its binders are named where the type expected is written.
+    let binders = crate::holes::binders_written(acting, (at.scope, expected), world)
+        .await?
+        .unwrap_or(type_.binders());
     // The parameter of each binder, placed as a call's entries are.
     let (named, filled) = {
-        let binders: Vec<_> = type_.binders().each(checker).collect();
+        let binders: Vec<_> = binders.each(checker).collect();
         let signs: Vec<crate::forms::entries::Sign<'_>> = binders
             .iter()
             .map(|&(binder, name)| crate::forms::entries::Sign {
@@ -837,9 +839,12 @@ pub(crate) fn no_value<'w, 'b>(
     post(world.own_type(at.scope, type_, unit)).await;
     let asked = checker.asked_at(at.scope, type_);
     let expected = value_at(asked, type_, checker).await?;
-    let expected = crate::holes::written_type(acting, (at.scope, expected), world).await?;
     let term = match tuple_expected(asked, expected, checker).await? {
         TupleExpected::Tuple(binders) => {
+            // Its entries are named where the type expected is written.
+            let binders = crate::holes::binders_written(acting, (at.scope, expected), world)
+                .await?
+                .unwrap_or(binders);
             let filling = (binders, Array::new(), None, 0);
             let naming = (Naming::Callee(Callee::Erased), One::ByPlace, Leaving::Found);
             let fields = arguments((at, acting), filling, naming, world).await?;

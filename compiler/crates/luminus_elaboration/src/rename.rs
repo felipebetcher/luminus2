@@ -299,6 +299,18 @@ impl<'w, 'b> Unifying<'w, 'b> {
     }
 }
 
+impl<'w, 'b> Unifying<'w, 'b> {
+    /// The walks for a writer that writes each hole it meets as its
+    /// mention, reading none: a value as it stands, written at a hole's
+    /// scope (`holes.rs`, `say`).
+    pub(crate) fn as_it_stands(reader: Reader<'w, 'b>, world: &'w Elaborating<'b>) -> Self {
+        Unifying {
+            reading: HolesRead::default(),
+            ..Unifying::writing(reader, world)
+        }
+    }
+}
+
 impl Unifying<'_, '_> {
     fn prune(self, pruning: Pruning) -> Prune {
         Prune(self.prunings.intern(pruning))

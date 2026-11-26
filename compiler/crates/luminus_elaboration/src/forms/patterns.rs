@@ -1332,7 +1332,6 @@ fn opened<'w, 'b>(
     let checker = &world.world;
     let asked = checker.asked_at(scope, place_term);
     let type_ = checker.type_found(ask(checker.infer(asked)).await?);
-    let type_ = crate::holes::written_type(acting, (scope, type_), world).await?;
     let mismatch = move |node: Node| {
         let wrong = Wrong::Mismatch {
             found: None,
@@ -1346,7 +1345,12 @@ fn opened<'w, 'b>(
         .map(|&(_, pattern)| pattern)
         .ok_or_else(|| at.fault(world, Wrong::Malformed))?;
     let binders = match tuple_expected(asked, type_, checker).await? {
-        TupleExpected::Tuple(binders) => binders,
+        // Its fields are named where the type is written.
+        TupleExpected::Tuple(binders) => {
+            crate::holes::binders_written(acting, (scope, type_), world)
+                .await?
+                .unwrap_or(binders)
+        }
         TupleExpected::Row => {
             let wrong = Wrong::Unwritten("a tuple pattern on a proof of an equality");
             return Err(at.fault_at(world, blamed, wrong));
@@ -1630,18 +1634,11 @@ pub(crate) fn bound<'w, 'b>(
         world,
     )
     .await?;
-    let of = world.stands.intern(Stands::Node {
-        statement: block.index,
-        node: block.node,
-        reading: block.reading,
-        locals: block.locals,
-    });
     let rest = made(
         acting,
-        Stands::Unwritten {
-            of,
+        Stands::Within {
+            of: block.hole,
             place: at.place(),
-            told: false,
         },
         (scope, TypeOfHole::None),
         world,

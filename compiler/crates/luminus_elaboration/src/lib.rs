@@ -313,6 +313,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
         .description::<holes::DescribedDecided>()
         .description::<luminus_checker::KindSiteDescribed>()
         .choose(unify::taught)
+        .choose(holes::say_value)
         .perform(holes::give)
         .perform(holes::say)
         .perform(block::elaborate_member)

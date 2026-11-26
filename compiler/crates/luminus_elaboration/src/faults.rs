@@ -340,6 +340,7 @@ impl Elaborating<'_> {
                 } => {
                     return (stands, Some(crate::holes::place_of(statement, node)));
                 }
+                Stands::Within { place, .. } => return (stands, Some(place)),
                 // A part stands where the hole it is a part of does, which
                 // its description keeps (`HoleDescription::at`).
                 Stands::Part { .. } => return (stands, None),

@@ -102,8 +102,11 @@ pub(crate) fn tuple<'w, 'b>(
     let own = own_type(at, (entries, holes), world).await;
     let alone = matches!(at.reading, Reading::Inferred | Reading::Subject);
     // Its entries are named where its type is written: the type it makes,
-    // alone, else the type expected.
-    let named = match (alone, own) {
+    // alone, else the type expected, once its class has found it; where
+    // that is written nowhere, its class alone holding it, the names the
+    // tuple writes are the only ones written, and its own type names its
+    // fields.
+    let own_named = match (alone, own) {
         (true, Ok(own)) => {
             let own = value_at(checker.asked_at(at.scope, own), own, checker).await?;
             let same = (asked.context(), expected, own, Comparison::Same);
@@ -113,17 +116,29 @@ pub(crate) fn tuple<'w, 'b>(
             if world.says(world.at_stands(at)) == Some(crate::holes::Says::Found) {
                 post(world.said(at.hole, own)).await;
             }
-            own
+            Some(own)
         }
         (true, Err(unnamed)) => return Err(at.fault_at(world, unnamed, Wrong::Undecided)),
         (false, Ok(own)) => {
             post(world.own_type(at.scope, type_, own)).await;
-            crate::holes::written_type(acting, (at.scope, expected), world).await?
+            Some(value_at(checker.asked_at(at.scope, own), own, checker).await?)
         }
-        (false, Err(_)) => crate::holes::written_type(acting, (at.scope, expected), world).await?,
+        (false, Err(_)) => None,
     };
-    let fields = match tuple_expected(asked, named, checker).await? {
+    let fields = match tuple_expected(asked, expected, checker).await? {
         TupleExpected::Tuple(binders) => {
+            let written = match alone {
+                true => None,
+                false => crate::holes::binders_written(acting, (at.scope, expected), world).await?,
+            };
+            let binders = match (written, own_named) {
+                (Some(written), _) => written,
+                (None, Some(own)) => match tuple_expected(asked, own, checker).await? {
+                    TupleExpected::Tuple(own) => own,
+                    _ => binders,
+                },
+                (None, None) => binders,
+            };
             let filling = (binders, entries, Some(holes), 0);
             let naming = (Naming::Built, One::Field, Leaving::Found);
             arguments((at, acting), filling, naming, world).await?
