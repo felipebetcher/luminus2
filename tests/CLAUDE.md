@@ -304,7 +304,10 @@ python3 -I compiler/core.py count                      # the worktree's count
 python3 -I compiler/core.py compare BASE               # what moved since BASE
 ```
 
-`run` says the instructions it took. With `definition=NAME` the library
+`run` says the instructions it took, and keeps its whole output, whose
+path it says: a run of the same build over the same sources and options
+is answered from it, so another part of what a run said is read from the
+file, never by running again. With `definition=NAME` the library
 block that writes `NAME` is elaborated again beside its record, and what
 it says is written; with no filter no program runs, so the engine's
 traces (`LUMINUS_MEASURE`, `LUMINUS_NUMBERING`,

@@ -20,6 +20,13 @@ the library alone:
     core.py run matching/deep.lus definition=u32 seeds=1,2,3,4,5,6,7,8
                                                 # both again in eight drawn orders
 
+Every run's whole output is kept, its path said at its end, in
+`core-runs` beside the counts. The core says the same in every order, so
+a run of the same build, over the same tests and library, with the same
+options and `LUMINUS_` variables, is answered from what it said: read a
+kept output with `grep` in place of running again to see another part of
+it. A run with `LUMINUS_MEASURE` is always made, for its trace.
+
 `count` is the count of a commit: a line for each program, its name and
 `passes` or each way it fails, and a line `library` with the library's
 blocks and those that stand. A commit's count is made once and kept,
@@ -55,6 +62,7 @@ rest are counted all the same. The whole count with the library kept is
 about 1.4x10^12 instructions; the library checked, 0.43x10^12 more.
 """
 
+import hashlib
 import json
 import os
 import subprocess
@@ -148,18 +156,30 @@ def counted(said):
 
 def once(program, arguments, seconds, threads, quiet):
     """The net run once under its limit of `seconds`: its exit, the seconds
-    it took, its counts, and what it said where `quiet`."""
+    it took, its counts, and what it said where `quiet`. Where `quiet` is
+    "tee", what it says is shown as it says it and given back too."""
     with tempfile.TemporaryDirectory() as directory:
         times = Path(directory) / "times"
         command = [sys.executable, "-I", str(CAPPED), "--cap", CAP, "--seconds", f"{seconds:g}",
                    "/usr/bin/time", "-l", "-o", str(times), program, "net=core", *arguments]
-        output = subprocess.PIPE if quiet else None
+        environment = dict(os.environ, LUMINUS_THREADS=threads)
         started = time.monotonic()
-        done = subprocess.run(command, env=dict(os.environ, LUMINUS_THREADS=threads),
-                              stdout=output, stderr=output, text=True)
+        if quiet == "tee":
+            said = []
+            with subprocess.Popen(command, env=environment, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True) as running:
+                for line in running.stdout:
+                    sys.stderr.write(line)
+                    said.append(line)
+            code, said = running.returncode, "".join(said)
+        else:
+            output = subprocess.PIPE if quiet else None
+            done = subprocess.run(command, env=environment, stdout=output, stderr=output,
+                                  text=True)
+            code, said = done.returncode, (done.stderr or "") if quiet else ""
         took = time.monotonic() - started
         counts = counted(times.read_text()) if times.exists() else {}
-    return done.returncode, took, counts, (done.stderr or "") if quiet else ""
+    return code, took, counts, said
 
 
 def library(program, seconds):
@@ -180,24 +200,68 @@ def library(program, seconds):
     return took if "the library is not kept" in said else 0
 
 
+# How many runs' outputs are kept, the latest.
+OUTPUTS_KEPT = 200
+
+
+def run_key(program, arguments):
+    """What a run's output follows from: the build, the sources of the
+    tests and the library, the arguments and the variables that change how
+    the engine runs. The core says the same in every order, so a run with
+    the same key says the same."""
+    key = hashlib.blake2b(digest_size=16)
+    built = Path(program).stat()
+    key.update(f"{program}\0{built.st_size}\0{built.st_mtime_ns}\0".encode())
+    for folder in (TESTS, ROOT / "library"):
+        for file in sorted(folder.rglob("*")):
+            if file.is_file():
+                key.update(str(file.relative_to(ROOT)).encode() + b"\0" + file.read_bytes())
+    key.update("\0".join(arguments).encode())
+    for variable in sorted(name for name in os.environ if name.startswith("LUMINUS_")):
+        key.update(f"\0{variable}={os.environ[variable]}".encode())
+    return key.hexdigest()
+
+
+def outputs():
+    return cache().parent / "core-runs"
+
+
 def run(arguments):
     """The net over the filters and options, under the run's limit, and
-    what it took."""
+    what it took. Its whole output is kept, and a run with the same key is
+    answered from it: a run that only shows what another already said is
+    never made. A run that traces the engine to a file (`LUMINUS_MEASURE`)
+    is always made, for the file."""
     chosen = [argument for argument in arguments if argument.startswith("seconds=")]
     arguments = [argument for argument in arguments if not argument.startswith("seconds=")]
     program = build()
+    kept = outputs() / run_key(program, arguments)
+    if kept.exists() and "LUMINUS_MEASURE" not in os.environ:
+        code, said = kept.read_text().split("\n", 1)
+        sys.stderr.write(said)
+        print(f"core.py: this build ran this before, with these sources and options; "
+              f"its output, above, is in {kept}", file=sys.stderr)
+        sys.exit(int(code))
     seconds = kept_seconds()
     more = 0 if "library=fresh" in arguments else library(program, seconds)
     name = " ".join(arguments)
     bound = float(chosen[-1].split("=", 1)[1]) if chosen else limit(name, seconds) + more
-    code, took, counts, _ = once(program, arguments, bound, THREADS, quiet=False)
+    code, took, counts, said = once(program, arguments, bound, THREADS, quiet="tee")
     if code == 124:
         print(f"core.py: {name} passed its limit of {bound:g} s", file=sys.stderr)
     else:
         keep_seconds({name: took - more})
     held = counts.get("peak memory footprint", 0)
-    print(f"core.py: {counts.get('instructions retired', 0) / 1e9:,.0f}x10^9 instructions, "
-          f"{held / 2**30:.2f} GB held at most", file=sys.stderr)
+    said += (f"core.py: {counts.get('instructions retired', 0) / 1e9:,.0f}x10^9 instructions, "
+             f"{held / 2**30:.2f} GB held at most\n")
+    print(said.splitlines()[-1], file=sys.stderr)
+    if code not in (124, 137):
+        outputs().mkdir(parents=True, exist_ok=True)
+        kept.write_text(f"{code}\n{said}")
+        for old in sorted(outputs().iterdir(), key=lambda file: file.stat().st_mtime)[:-OUTPUTS_KEPT]:
+            old.unlink(missing_ok=True)
+        print(f"core.py: the whole output is kept in {kept}; read it there rather than "
+              f"run again", file=sys.stderr)
     sys.exit(code)
 
 

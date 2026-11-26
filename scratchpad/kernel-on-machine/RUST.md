@@ -185,6 +185,10 @@ session waits for another:
   under it (a wrapper's alarm stops only the wrapper). No limit is set
   on a batch as a whole: a run meant to take long has a limit to match.
   `core.py` chooses each program's limit itself, from the time it kept;
+- a run is made to answer a question written before it, and what it
+  said is read whole from the output `core.py` keeps; a run is never
+  made again to see another part of what it said, nor to measure what a
+  run already measured (it says its instructions every time);
 - cost is read in counts, never in times: the instructions retired that
   `/usr/bin/time -l` prints for a run, and the engine's steps. Before
   and after are one count each;
