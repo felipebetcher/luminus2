@@ -139,6 +139,17 @@ where it took 762×10⁹. Where the rest goes is in H.
 Slots freed while a wave runs take the next tasks that touch no file of
 the tasks still running.
 
+Task 5 landed (bf392293, 66cf69e4): a fact no fact in scope answers is
+left to the later ways, so the judgments a decided hole reads off a type
+are decided again; a request's argument is open only where the source
+leaves it out; a token none answers is built, or is LUS4018 where nothing
+in scope might answer it. 83 programs pass (81), 582 blocks stand (580),
+the library in 668×10⁹ instructions. Of the 22 that ended at a token no
+candidate answers, 4 still do (`tokens/candidates_indexed`,
+`opening_depth`, `fixed_arguments`, `meetings`); the rest end at the
+deciders (E), at what unification cannot write back (C), or pass. What
+is left of tokens is in E.
+
 Task 3 landed at 0c9b2b23: a number literal a leaf to the engine, and a
 read of a class filed under its root. The eight programs past the cap
 end within it; 69 programs pass, the library 529 blocks, in 721×10⁹
