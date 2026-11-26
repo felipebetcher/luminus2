@@ -74,7 +74,7 @@ pub(crate) fn one_value<'w, 'b>(
     }
     let term = match tuple_expected(asked, type_, checker).await? {
         TupleExpected::Tuple(binders) => {
-            let filling = (binders, Array::new(), None, 0);
+            let filling = (crate::holes::Binders::of(binders), Array::new(), None, 0);
             let naming = (Naming::Callee(Callee::Erased), One::ByPlace, Leaving::Found);
             let fields = arguments((at, acting), filling, naming, world).await?;
             checker.growing().tuple(fields.read(world))

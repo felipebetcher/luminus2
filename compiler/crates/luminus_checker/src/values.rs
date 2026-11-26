@@ -1030,23 +1030,6 @@ impl Store {
         at.0.map(|id| self.environments.get(id).value)
     }
 
-    /// Whether each value of `environment` is the variable at its own
-    /// place, the outermost at level 0, as it stands: the scope of a hole
-    /// mentioned with each variable in place. O(its length).
-    pub(crate) fn in_place(&self, environment: Environment) -> bool {
-        let mut at = environment;
-        let mut level = self.length(environment);
-        while let Some(id) = at.0 {
-            let node = self.environments.get(id);
-            level -= 1;
-            if self.level_as_it_stands(node.value) != Some(level) {
-                return false;
-            }
-            at = node.parent;
-        }
-        true
-    }
-
     /// `environment` with the variable `index`, counted from the innermost,
     /// holding `value`; none where it has no such variable. O(index).
     pub fn replaced(

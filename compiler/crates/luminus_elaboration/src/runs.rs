@@ -33,7 +33,7 @@ use crate::forms::AsWritten;
 use crate::forms::entries::Defaulted;
 use crate::forms::functions::FindKind;
 use crate::forms::roles::{LiteralType, OwnType};
-use crate::holes::{Elaborate, Give, Say, SayValue};
+use crate::holes::{Elaborate, Give, Say};
 use crate::hypothesis::FromHypothesis;
 use crate::table::FromTable;
 use crate::tokens::{FromFacts, FromTokens, TokenAsked};
@@ -73,12 +73,6 @@ impl<'b> Placed<Elaborating<'b>> for FromTable {
 impl<'b> Placed<Elaborating<'b>> for Give {
     fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
         world.hole_place(world.givings.get(self.0).0.hole(), descriptions)
-    }
-}
-
-impl<'b> Placed<Elaborating<'b>> for SayValue {
-    fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
-        world.hole_place(world.sayings.get(self.0).hole, descriptions)
     }
 }
 

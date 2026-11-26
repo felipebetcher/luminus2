@@ -422,7 +422,8 @@ fn projected<'w, 'b>(
         let typed = ask(checker.infer(asked)).await?;
         let value = value_at(asked, whole, checker).await?;
         let type_ = checker.type_found(typed);
-        let type_ = crate::holes::written_type(acting, (at.scope, type_), world).await?;
+        let read = (at.scope, type_);
+        let (type_, said) = crate::holes::written_type(acting, read, at.place(), world).await?;
         let fields = match fielded(asked, (value, type_), checker).await? {
             Fielded::Fields(fields) => fields,
             Fielded::Address => {
@@ -432,7 +433,7 @@ fn projected<'w, 'b>(
             Fielded::Neither => return Err(at.fault_at_token(world, name, Wrong::NoSuchField)),
         };
         let (found, count, some) = {
-            let names: Vec<Option<&str>> = fields.names(checker).collect();
+            let names = crate::holes::field_names(fields.names(checker), said, world);
             let found = names.iter().position(|&field| field == Some(text));
             (found, names.len(), names.last() == Some(&Some("self")))
         };

@@ -662,7 +662,7 @@ fn built<'w, 'b>(
     let asked = checker.asked_at(hole.scope, at.mention(world, type_hole)?);
     let term = match tuple_expected(asked, goal, checker).await? {
         TupleExpected::Tuple(binders) => {
-            let filling = (binders, Array::new(), None, 0);
+            let filling = (crate::holes::Binders::of(binders), Array::new(), None, 0);
             let naming = (Naming::Callee(Callee::Erased), One::ByPlace, Leaving::Found);
             let fields = arguments((at, acting), filling, naming, world).await?;
             checker.growing().tuple(fields.read(world))

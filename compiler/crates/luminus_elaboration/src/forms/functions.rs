@@ -217,12 +217,12 @@ pub(crate) fn lambda<'w, 'b>(
         return Err(at.fault(world, wrong));
     };
     // Its binders are named where the type expected is written.
-    let binders = crate::holes::binders_written(acting, (at.scope, expected), world)
+    let binders = crate::holes::binders_written(acting, (at.scope, expected), at.place(), world)
         .await?
-        .unwrap_or(type_.binders());
+        .unwrap_or(crate::holes::Binders::of(type_.binders()));
     // The parameter of each binder, placed as a call's entries are.
     let (named, filled) = {
-        let binders: Vec<_> = binders.each(checker).collect();
+        let binders: Vec<_> = binders.each(world).collect();
         let signs: Vec<crate::forms::entries::Sign<'_>> = binders
             .iter()
             .map(|&(binder, name)| crate::forms::entries::Sign {
@@ -728,10 +728,8 @@ pub(crate) fn inner<'w, 'b>(
     let same = (asked.context(), hole_type, declared, Comparison::Same);
     require(checker.converts(asked, same), ()).await;
     // Checked and never inferred: its signature is the type it is found
-    // of (`holes.rs`, `Says::Found`).
-    if world.says(world.at_stands(at)) == Some(crate::holes::Says::Found) {
-        post(world.said(at.hole, declared)).await;
-    }
+    // of (`holes.rs`, `found_written`).
+    crate::holes::found_written(acting, (at, Some(signature)), world).await?;
     let body = match calls_itself(at.statement, inner) {
         false => {
             let (_, body) = part(
@@ -842,9 +840,10 @@ pub(crate) fn no_value<'w, 'b>(
     let term = match tuple_expected(asked, expected, checker).await? {
         TupleExpected::Tuple(binders) => {
             // Its entries are named where the type expected is written.
-            let binders = crate::holes::binders_written(acting, (at.scope, expected), world)
+            let read = (at.scope, expected);
+            let binders = crate::holes::binders_written(acting, read, at.place(), world)
                 .await?
-                .unwrap_or(binders);
+                .unwrap_or(crate::holes::Binders::of(binders));
             let filling = (binders, Array::new(), None, 0);
             let naming = (Naming::Callee(Callee::Erased), One::ByPlace, Leaving::Found);
             let fields = arguments((at, acting), filling, naming, world).await?;

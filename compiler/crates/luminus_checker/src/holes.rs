@@ -128,27 +128,49 @@ pub enum SolutionNode {
     /// reads it by a head: the language's equation compares it, and what
     /// that needs the block's end checks (`convert.rs`, `Need::KindIs`).
     KindAt(luminus_rules::Name),
-    /// A type as a question of a node says it, the value as the question
-    /// holds it, read where the node's type hole stands: what a reader of
-    /// the names of a type's binders reads in place of that hole's class
-    /// (`luminus_elaboration`, `Stands::Said`). It is told to a hole of
-    /// its own, which no rule compares or reads by its head.
-    Said(SaidType),
+    /// The names of the binders of the type a node stands at, as the
+    /// node's questions say them, or none where its type is written
+    /// nowhere but in its class (`luminus_elaboration`, `Stands::Said`):
+    /// what stands beside a function type's or a tuple type's structure,
+    /// with no scope and no levels, so every question of the node says
+    /// the same. It is told to a hole of its own, which no rule compares
+    /// or reads by its head.
+    Named(Option<BinderNames>),
 }
 
-/// Where the type a hole stands for is written, as a reader of names
-/// reads it (`Reader::read_as_written`): a term at the hole's scope, or a
-/// value a question of the hole's node said.
-#[derive(Clone, Copy, Debug)]
-pub enum WrittenAs {
-    Term(Term),
-    Said(Value),
-}
-
-/// A value a `SolutionNode::Said` holds, by its handle: two are one where
-/// they are one value as it stands.
+/// The name of each binder of a function type or a tuple type, in order,
+/// and how a call that leaves it out finds it (`SolutionNode::Named`).
+/// Interned in the world.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
-pub struct SaidType(Handle<crate::values::Noted<Node>>);
+pub struct BinderNames(Handle<Box<[NamedBinder]>>);
+
+/// A binder as it stands beside its type's structure: the text of its
+/// name, and its default.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, ContentOrder)]
+pub struct NamedBinder {
+    pub name: Option<Box<str>>,
+    pub default: BinderDefault,
+}
+
+/// Which default a binder writes (`luminus_terms::Default`), with no term:
+/// none, `= _`, or `= e`, whose term only its type's closure reads.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
+pub enum BinderDefault {
+    Written,
+    Found,
+    Given,
+}
+
+impl BinderDefault {
+    /// The default `default` writes.
+    pub fn of(default: luminus_terms::Default) -> BinderDefault {
+        match default {
+            luminus_terms::Default::Written => BinderDefault::Written,
+            luminus_terms::Default::Found => BinderDefault::Found,
+            luminus_terms::Default::Given(_) => BinderDefault::Given,
+        }
+    }
+}
 
 /// Where a part of a value stands under binders of the value's node: the
 /// value, the part's index among its parts (`Form::parts_as`), and how
@@ -498,7 +520,7 @@ impl World<'_> {
             | SolutionNode::Whole(..)
             | SolutionNode::Kind(_)
             | SolutionNode::KindAt(_)
-            | SolutionNode::Said(_) => None,
+            | SolutionNode::Named(_) => None,
         };
         let solution = written
             .and_then(|(term, place)| self.mentioned_in_place(term, self.standing_depth(place)))
@@ -542,6 +564,12 @@ impl World<'_> {
             depth: self.depth(context),
         };
         Scope(self.scopes.intern((under, member)))
+    }
+
+    /// The root of `scope`'s member, under no binder and no refinement:
+    /// where a hole whose value has no scope is made.
+    pub fn scope_root(&self, scope: Scope) -> Scope {
+        self.scope_under(scope, Context::EMPTY)
     }
 
     /// The scope `scope` is, at `context` in place of its own: where a
@@ -737,7 +765,7 @@ impl World<'_> {
             SolutionNode::Kind(kind) => {
                 return Shape::Head(self.solved_head(HeadOfSolution::Kind(kind)));
             }
-            SolutionNode::Whole(..) | SolutionNode::KindAt(_) | SolutionNode::Said(_) => {
+            SolutionNode::Whole(..) | SolutionNode::KindAt(_) | SolutionNode::Named(_) => {
                 return Shape::Other;
             }
             SolutionNode::Scoped(term, scope) => (term, Standing::Scope(scope)),
@@ -1185,20 +1213,24 @@ impl World<'_> {
             | SolutionNode::Whole(_)
             | SolutionNode::Kind(_)
             | SolutionNode::KindAt(_)
-            | SolutionNode::Said(_) => None,
+            | SolutionNode::Named(_) => None,
         }
     }
 
-    /// The solution that holds `type_` as a question of a node says it
-    /// (`SolutionNode::Said`).
-    pub fn said(&self, type_: Value) -> Solved {
-        self.solved(SolutionNode::Said(SaidType(type_.0)))
+    /// The solution that holds the names `named` of a type's binders, or
+    /// none where the type is written nowhere (`SolutionNode::Named`).
+    pub fn names_said(&self, named: Option<&[NamedBinder]>) -> Solved {
+        let names = named.map(|named| BinderNames(self.binder_names.intern(named.into())));
+        self.solved(SolutionNode::Named(names))
     }
 
-    /// The value `solved` holds as a question said it, where it is one.
-    pub fn said_type(&self, solved: Solved) -> Option<Value> {
+    /// The names `solved` holds, where it holds names: none within where
+    /// they are written nowhere.
+    pub fn said_names(&self, solved: Solved) -> Option<Option<&[NamedBinder]>> {
         match self.solution(solved) {
-            SolutionNode::Said(SaidType(value)) => Some(Value(value)),
+            SolutionNode::Named(names) => {
+                Some(names.map(|BinderNames(handle)| &**self.binder_names.get(handle)))
+            }
             _ => None,
         }
     }
@@ -1946,15 +1978,12 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// `value`, whose head as it stands is a hole, with that hole read as
-    /// `written` says it is written (`luminus_elaboration`,
-    /// `written_type`): a term read at the scope its mention gives, or a
-    /// value a question of the hole's node said, where the mention keeps
-    /// each variable of the hole's scope in place, under the eliminations
-    /// applied to it. None where no hole stands at its head, and for a
-    /// value said where the mention renames the scope. O(the term read, or
-    /// the scope).
+    /// the term `written` its rule decided it at (`luminus_elaboration`,
+    /// `written_type`), at the scope its mention gives, under the
+    /// eliminations applied to it. None where no hole stands at its head.
+    /// O(the term read).
     #[waits]
-    pub fn read_as_written(self, value: Value, written: WrittenAs) -> Result<Option<Value>, Wrong> {
+    pub fn read_as_written(self, value: Value, written: Term) -> Result<Option<Value>, Wrong> {
         let store = self.store();
         let Node::Waits {
             head: Waiting::Hole { scope, .. },
@@ -1963,14 +1992,9 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Ok(None);
         };
-        let read = match written {
-            WrittenAs::Term(term) => {
-                self.evaluate(Source::Written, Instance::OWN, scope, term)
-                    .await?
-            }
-            WrittenAs::Said(said) if store.in_place(scope) => said,
-            WrittenAs::Said(_) => return Ok(None),
-        };
+        let read = self
+            .evaluate(Source::Written, Instance::OWN, scope, written)
+            .await?;
         self.eliminated(read, spine).await.map(Some)
     }
 

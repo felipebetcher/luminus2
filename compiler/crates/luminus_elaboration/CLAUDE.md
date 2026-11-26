@@ -81,9 +81,13 @@ nothing.
   (`luminus_checker`, `holes.rs`), so a reader of the names, the
   defaults or the implicit binders of a type (the entries of a call, of a
   tuple and of a pattern, a lambda's parameters, a field by its name)
-  reads the type through `written_type` (`holes.rs`): a hole its rule
-  decides as the term written, and the type hole of a node as what the
-  node's question says it is (`Stands::Said`), never a class.
+  reads the type through `written_type` (`holes.rs`), never a class: a
+  hole its rule decides as the term written; the type hole of a function
+  or a tuple, read from outside, as the term its form writes; any other
+  node's type hole as the names its questions say, with no scope and no
+  levels (`Stands::Said`), on the side of the node the reader stands
+  (`Side`). A default `= e` needs the term and its scope, so one only
+  such names give is refused as unwritten.
 - **The forms of the syntax** are functions for `Elaborate`, each in the
   feature of its form, one layer each: the form, and a new hole for each
   part; the hole is filled with that layer. A hole that stands for a node

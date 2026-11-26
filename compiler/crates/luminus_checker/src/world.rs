@@ -90,6 +90,9 @@ pub struct World<'b> {
     pub(crate) unifies: Interned<crate::features::conversion::Unifying>,
     /// What holes are told, and the scopes they are told at (`holes.rs`).
     pub(crate) solutions: Interned<crate::holes::SolutionNode>,
+    /// The names of binders a node's questions say (`holes.rs`,
+    /// `BinderNames`).
+    pub(crate) binder_names: Interned<Box<[crate::holes::NamedBinder]>>,
     /// The heads of solutions (`holes.rs`, `SolvedHead`).
     pub(crate) heads: Interned<crate::holes::HeadOfSolution>,
     /// Where the parts of values under binders stand (`holes.rs`,
@@ -439,6 +442,7 @@ impl<'b> World<'b> {
             compared: Interned::new(),
             unifies: Interned::new(),
             solutions: Interned::new(),
+            binder_names: Interned::new(),
             heads: Interned::new(),
             bindings: Interned::new(),
             scopes: Interned::new(),

@@ -55,7 +55,7 @@ use luminus_terms::{Default, Kind, Term};
 
 use crate::forms::names::{is_former, missing_role, role_written};
 use crate::forms::{At, left_out, part};
-use crate::holes::{Reading, TypeOfHole};
+use crate::holes::{Binders, Reading, TypeOfHole};
 use crate::{Elaborating, Syntax};
 
 /// The stage of a default: the last of the language's ways of finding
@@ -106,11 +106,21 @@ pub(crate) struct Sign<'t> {
 }
 
 /// The callee of a call, read: its term and its type, none where its type
-/// is no function type.
+/// is no function type, with the names a node says of that type where it
+/// is written there (`holes.rs`, `written_type`).
 #[derive(Clone, Copy)]
 pub(crate) struct Called {
     pub term: Term,
     pub type_: Option<CalleeType>,
+    pub said: Option<luminus_checker::Solved>,
+}
+
+impl Called {
+    /// The binders of the callee's type, named where it is written.
+    pub(crate) fn binders(self) -> Option<Binders> {
+        let type_ = self.type_?;
+        Some(Binders::named_by(type_.binders(), self.said))
+    }
 }
 
 /// `callee`, a term written for the node of `at` at its scope, with its
@@ -139,11 +149,13 @@ pub(crate) fn called<'w, 'b>(
             checker.type_found(typed)
         }
     };
-    let found = crate::holes::written_type(acting, (at.scope, found), world).await?;
+    let read = (at.scope, found);
+    let (found, said) = crate::holes::written_type(acting, read, at.place(), world).await?;
     let type_ = callee_type(asked, found, checker).await?;
     Ok(Called {
         term: callee,
         type_,
+        said,
     })
 }
 
@@ -261,13 +273,13 @@ pub(crate) fn applied<'w, 'b>(
     (callee, one, leaving): (Callee, One, Leaving),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
-    let Some(type_) = called.type_ else {
+    let Some(binders) = called.binders() else {
         return match entries.is_empty() {
             true => Ok(called.term),
             false => Err(at.fault(world, Wrong::Entries(EntriesWrong::Count))),
         };
     };
-    let filling = (type_.binders(), entries, None, reached);
+    let filling = (binders, entries, None, reached);
     let naming = (Naming::Callee(callee), one, leaving);
     let arguments = arguments((at, acting), filling, naming, world).await?;
     // The callee's type is a function type: a call of one with no binder
@@ -292,11 +304,11 @@ pub(crate) fn applied_to<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
     let checker = &world.world;
-    let Some(type_) = called.type_ else {
+    let Some(callee) = called.binders() else {
         return Err(at.fault(world, Wrong::Entries(EntriesWrong::Count)));
     };
     let given = {
-        let binders: Vec<_> = type_.binders().each(checker).collect();
+        let binders: Vec<_> = callee.each(world).collect();
         let mut filled: Vec<Option<Given>> = vec![None; binders.len()];
         let mut by_place = Vec::new();
         for &(name, term) in given.read(world) {
@@ -318,7 +330,7 @@ pub(crate) fn applied_to<'w, 'b>(
         }
         Array::of(filled, world)
     };
-    let written = (type_.binders(), given, Leaving::Found);
+    let written = (callee, given, Leaving::Found);
     let arguments = arguments_written((at, acting), written, world).await?;
     Ok(checker
         .growing()
@@ -365,7 +377,7 @@ pub(crate) fn entry_holes<'w, 'b>(
 pub(crate) fn arguments<'w, 'b>(
     (at, acting): (At<'b>, Acting),
     (binders, entries, holes, reached): (
-        CalleeBinders,
+        Binders,
         Array<Node>,
         Option<Array<Option<EntryHole>>>,
         u32,
@@ -377,7 +389,7 @@ pub(crate) fn arguments<'w, 'b>(
     // are made.
     let (filled, unnamed) = {
         let signs: Vec<Sign<'_>> = binders
-            .each(&world.world)
+            .each(world)
             .skip(reached as usize)
             .map(|(binder, name)| Sign {
                 name,
@@ -400,7 +412,7 @@ pub(crate) fn arguments<'w, 'b>(
             Naming::Built => {
                 let checker = &world.world;
                 let asked = checker.asked_at(at.scope, checker.growing().sort_at(None, None));
-                match builds_erased(asked, binders, checker).await? {
+                match builds_erased(asked, binders.of, checker).await? {
                     true => Callee::Erased,
                     false => Callee::Counted,
                 }
@@ -439,12 +451,12 @@ pub(crate) fn arguments<'w, 'b>(
 #[waits]
 fn arguments_written<'w, 'b>(
     (at, acting): (At<'b>, Acting),
-    (binders, given, leaving): (CalleeBinders, Array<Option<Given>>, Leaving),
+    (binders, given, leaving): (Binders, Array<Option<Given>>, Leaving),
     world: &'w Elaborating<'b>,
 ) -> Result<Array<Term>, Refusal> {
     let defaults = Array::of(
         binders
-            .each(&world.world)
+            .each(world)
             .map(|(binder, _)| matches!(binder.default, Default::Given(_))),
         world,
     );
@@ -452,8 +464,8 @@ fn arguments_written<'w, 'b>(
     // field of the some-type they make.
     let packed = Array::of(
         binders
-            .each(&world.world)
-            .zip(binders.declared_types(&world.world))
+            .each(world)
+            .zip(binders.of.declared_types(&world.world))
             .map(|((binder, _), a_type)| {
                 leaving == Leaving::Packed && binder.default == Default::Written && !a_type
             }),
@@ -461,11 +473,13 @@ fn arguments_written<'w, 'b>(
     );
     // A binder written `Content` of a type takes a value of that type as
     // its `.Initialized` (`content_argument`).
-    let contents = Array::of(binders.contents(&world.world), world);
+    let contents = Array::of(binders.of.contents(&world.world), world);
+    // A default `= e` only a question's names give has no term to read.
+    let unread = Array::of(binders.unread(world), world);
     // A key left out is one: the checker computes it.
     let lefts = Array::of(
         binders
-            .each(&world.world)
+            .each(world)
             .enumerate()
             .map(|(index, (binder, _))| match binder.constant {
                 true => crate::holes::Left::Key {
@@ -495,7 +509,7 @@ fn arguments_written<'w, 'b>(
                 };
                 let hole = left_out((at, acting), left, (at.scope, at.locals), world).await?;
                 let arguments = arguments.with(hole, world);
-                post(world.table_item(at, binders, arguments.read(world))).await;
+                post(world.table_item(at, binders.of, arguments.read(world))).await;
                 hole
             }
             Some(Given::Node(node)) if contents.read(world)[index] => {
@@ -514,6 +528,10 @@ fn arguments_written<'w, 'b>(
             None if packed.read(world)[index] => {
                 return Err(at.fault(world, Wrong::Unwritten("a some-type")));
             }
+            None if unread.read(world)[index] => {
+                let wrong = Wrong::Unwritten("a default of a type only a question names");
+                return Err(at.fault(world, wrong));
+            }
             None => {
                 let hole = left_out(
                     (at, acting),
@@ -523,9 +541,9 @@ fn arguments_written<'w, 'b>(
                 )
                 .await?;
                 let arguments = arguments.with(hole, world);
-                post(world.table_item(at, binders, arguments.read(world))).await;
+                post(world.table_item(at, binders.of, arguments.read(world))).await;
                 if defaults.read(world)[index] {
-                    post(world.defaulted(at.scope, binders, arguments.read(world))).await;
+                    post(world.defaulted(at.scope, binders.of, arguments.read(world))).await;
                 }
                 hole
             }
@@ -664,13 +682,15 @@ pub(crate) fn former_applied<'w, 'b>(
     }
     let typed = ask(checker.infer(asked)).await?;
     let found = checker.type_found(typed);
-    let found = crate::holes::written_type(acting, (at.scope, found), world).await?;
+    let read = (at.scope, found);
+    let (found, said) = crate::holes::written_type(acting, read, at.place(), world).await?;
     let Some(callee) = callee_type(asked, found, checker).await? else {
         return Ok(None);
     };
     let called = Called {
         term,
         type_: Some(callee),
+        said,
     };
     let entries = Array::new();
     let applied = applied(

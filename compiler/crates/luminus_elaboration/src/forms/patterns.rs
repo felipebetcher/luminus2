@@ -83,8 +83,8 @@
 //! for each constructor with rows. Space: the steps of the tree.
 
 use luminus_checker::{
-    Branching, CalleeBinders, EntriesWrong, Former, Scope, TupleExpected, Wrong, branching,
-    builds_erased, opening, taken_former, tuple_expected, value_at,
+    Branching, EntriesWrong, Former, Scope, TupleExpected, Wrong, branching, builds_erased,
+    opening, taken_former, tuple_expected, value_at,
 };
 use luminus_names::Role;
 use luminus_rules::{Acting, Array, Hole, Refusal, ask, indices, waits};
@@ -1347,9 +1347,9 @@ fn opened<'w, 'b>(
     let binders = match tuple_expected(asked, type_, checker).await? {
         // Its fields are named where the type is written.
         TupleExpected::Tuple(binders) => {
-            crate::holes::binders_written(acting, (scope, type_), world)
+            crate::holes::binders_written(acting, (scope, type_), at.place(), world)
                 .await?
-                .unwrap_or(binders)
+                .unwrap_or(crate::holes::Binders::of(binders))
         }
         TupleExpected::Row => {
             let wrong = Wrong::Unwritten("a tuple pattern on a proof of an equality");
@@ -1357,7 +1357,7 @@ fn opened<'w, 'b>(
         }
         TupleExpected::Neither => return Err(mismatch(blamed)),
     };
-    let count = binders.each(checker).count() as u32;
+    let count = binders.each(world).count() as u32;
     let context = opening(asked, (type_, count), checker).await?;
     let inside = checker.scope_under(scope, context);
     let depth = checker.scope_depth(scope);
@@ -1409,7 +1409,7 @@ fn opened<'w, 'b>(
 fn tuple_fields_placed<'w, 'b>(
     (at, _): (At<'b>, Acting),
     (pattern, entries): (Node, Array<Node>),
-    (asked, binders): (luminus_checker::Asked, CalleeBinders),
+    (asked, binders): (luminus_checker::Asked, crate::holes::Binders),
     world: &'w Elaborating<'b>,
 ) -> Result<Array<Option<Node>>, Refusal> {
     let checker = &world.world;
@@ -1418,12 +1418,12 @@ fn tuple_fields_placed<'w, 'b>(
         .read(world)
         .iter()
         .any(|&entry| statement.entry(entry).name.is_none());
-    let callee = match by_place && !builds_erased(asked, binders, checker).await? {
+    let callee = match by_place && !builds_erased(asked, binders.of, checker).await? {
         true => Callee::Counted,
         false => Callee::Erased,
     };
     let signs: Vec<Sign<'_>> = binders
-        .each(checker)
+        .each(world)
         .map(|(binder, name)| Sign {
             name,
             implicit: binder.default != Default::Written,
@@ -1634,11 +1634,17 @@ pub(crate) fn bound<'w, 'b>(
         world,
     )
     .await?;
+    // The type of the rest of the block, a type no statement writes that
+    // stands within the block: the type asked of the block where one is.
+    let of = world
+        .stands
+        .intern(crate::holes::entry(block.hole, world).await.stands);
     let rest = made(
         acting,
-        Stands::Within {
-            of: block.hole,
+        Stands::Unwritten {
+            of,
             place: at.place(),
+            told: false,
         },
         (scope, TypeOfHole::None),
         world,
