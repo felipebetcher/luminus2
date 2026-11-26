@@ -117,7 +117,7 @@ pub use crate::features::typing::{
 };
 pub use crate::features::uses::Uses;
 pub use crate::holes::{
-    BinderDefault, Binding, HeadOfSolution, Holes, NamedBinder, Scope, SolutionNode, Solved,
+    BinderDefault, Binding, HeadOfSolution, Holes, NamedBinder, Said, Scope, SolutionNode, Solved,
     SolvedHead,
 };
 pub use crate::instances::{Holds, field_held};

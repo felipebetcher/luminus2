@@ -128,18 +128,28 @@ pub enum SolutionNode {
     /// reads it by a head: the language's equation compares it, and what
     /// that needs the block's end checks (`convert.rs`, `Need::KindIs`).
     KindAt(luminus_rules::Name),
-    /// The names of the binders of the type a node stands at, as the
-    /// node's questions say them, or none where its type is written
-    /// nowhere but in its class (`luminus_elaboration`, `Stands::Said`):
-    /// what stands beside a function type's or a tuple type's structure,
-    /// with no scope and no levels, so every question of the node says
-    /// the same. It is told to a hole of its own, which no rule compares
-    /// or reads by its head.
-    Named(Option<BinderNames>),
+    /// Where the type a node stands at is written, as the node's
+    /// questions or its form say it (`luminus_elaboration`,
+    /// `Stands::Said`). It is told to a hole of its own, which no rule
+    /// compares or reads by its head, and holds no value: no class meets
+    /// what it holds.
+    Said(Said),
+}
+
+/// What a `SolutionNode::Said` holds: a term of the store that grows,
+/// as deep as the number, which a reader of names reads as written under
+/// the outermost variables of where it reads; or the names
+/// of the type's binders, what stands beside a function type's or a tuple
+/// type's structure, with no scope and no levels, none where the type is
+/// written nowhere but in its class.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
+pub enum Said {
+    Written(Term, u32),
+    Names(Option<BinderNames>),
 }
 
 /// The name of each binder of a function type or a tuple type, in order,
-/// and how a call that leaves it out finds it (`SolutionNode::Named`).
+/// and how a call that leaves it out finds it (`Said::Names`).
 /// Interned in the world.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub struct BinderNames(Handle<Box<[NamedBinder]>>);
@@ -520,7 +530,7 @@ impl World<'_> {
             | SolutionNode::Whole(..)
             | SolutionNode::Kind(_)
             | SolutionNode::KindAt(_)
-            | SolutionNode::Named(_) => None,
+            | SolutionNode::Said(_) => None,
         };
         let solution = written
             .and_then(|(term, place)| self.mentioned_in_place(term, self.standing_depth(place)))
@@ -765,7 +775,7 @@ impl World<'_> {
             SolutionNode::Kind(kind) => {
                 return Shape::Head(self.solved_head(HeadOfSolution::Kind(kind)));
             }
-            SolutionNode::Whole(..) | SolutionNode::KindAt(_) | SolutionNode::Named(_) => {
+            SolutionNode::Whole(..) | SolutionNode::KindAt(_) | SolutionNode::Said(_) => {
                 return Shape::Other;
             }
             SolutionNode::Scoped(term, scope) => (term, Standing::Scope(scope)),
@@ -1213,24 +1223,39 @@ impl World<'_> {
             | SolutionNode::Whole(_)
             | SolutionNode::Kind(_)
             | SolutionNode::KindAt(_)
-            | SolutionNode::Named(_) => None,
+            | SolutionNode::Said(_) => None,
         }
     }
 
     /// The solution that holds the names `named` of a type's binders, or
-    /// none where the type is written nowhere (`SolutionNode::Named`).
+    /// none where the type is written nowhere (`SolutionNode::Said`).
     pub fn names_said(&self, named: Option<&[NamedBinder]>) -> Solved {
         let names = named.map(|named| BinderNames(self.binder_names.intern(named.into())));
-        self.solved(SolutionNode::Named(names))
+        self.solved(SolutionNode::Said(Said::Names(names)))
+    }
+
+    /// The solution that holds the term `term`, as deep as `depth`, where
+    /// a type is written (`SolutionNode::Said`).
+    pub fn written_said(&self, term: Term, depth: u32) -> Solved {
+        self.solved(SolutionNode::Said(Said::Written(term, depth)))
     }
 
     /// The names `solved` holds, where it holds names: none within where
     /// they are written nowhere.
     pub fn said_names(&self, solved: Solved) -> Option<Option<&[NamedBinder]>> {
         match self.solution(solved) {
-            SolutionNode::Named(names) => {
+            SolutionNode::Said(Said::Names(names)) => {
                 Some(names.map(|BinderNames(handle)| &**self.binder_names.get(handle)))
             }
+            _ => None,
+        }
+    }
+
+    /// The term and how deep it is written `solved` holds, where it holds
+    /// where a type is written.
+    pub fn said_written(&self, solved: Solved) -> Option<(Term, u32)> {
+        match self.solution(solved) {
+            SolutionNode::Said(Said::Written(term, depth)) => Some((term, depth)),
             _ => None,
         }
     }
@@ -1978,12 +2003,17 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// `value`, whose head as it stands is a hole, with that hole read as
-    /// the term `written` its rule decided it at (`luminus_elaboration`,
-    /// `written_type`), at the scope its mention gives, under the
-    /// eliminations applied to it. None where no hole stands at its head.
-    /// O(the term read).
+    /// the term `written` (`luminus_elaboration`, `written_type`), written
+    /// under the outermost `depth` variables of the hole's scope, read at
+    /// the values its mention gives them, under the eliminations applied
+    /// to it. None where no hole stands at its head, or its scope is not
+    /// so deep. O(the term read, and the scope).
     #[waits]
-    pub fn read_as_written(self, value: Value, written: Term) -> Result<Option<Value>, Wrong> {
+    pub fn read_as_written(
+        self,
+        value: Value,
+        (written, depth): (Term, u32),
+    ) -> Result<Option<Value>, Wrong> {
         let store = self.store();
         let Node::Waits {
             head: Waiting::Hole { scope, .. },
@@ -1992,8 +2022,11 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Ok(None);
         };
+        let Some(outer) = store.environment_outer(scope, depth) else {
+            return Ok(None);
+        };
         let read = self
-            .evaluate(Source::Written, Instance::OWN, scope, written)
+            .evaluate(Source::Written, Instance::OWN, outer, written)
             .await?;
         self.eliminated(read, spine).await.map(Some)
     }

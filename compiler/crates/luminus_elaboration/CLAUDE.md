@@ -84,10 +84,11 @@ nothing.
   reads the type through `written_type` (`holes.rs`), never a class: a
   hole its rule decides as the term written; the type hole of a function
   or a tuple, read from outside, as the term its form writes; any other
-  node's type hole as the names its questions say, with no scope and no
-  levels (`Stands::Said`), on the side of the node the reader stands
-  (`Side`). A default `= e` needs the term and its scope, so one only
-  such names give is refused as unwritten.
+  node's type hole as what its questions say on the side of the node the
+  reader stands (`Stands::Said`, `Side`): the names, with no scope and no
+  levels, or where a binder writes `= e`, which names cannot carry, the
+  term of this member the type is written at. A default `= e` only names
+  give is refused as unwritten.
 - **The forms of the syntax** are functions for `Elaborate`, each in the
   feature of its form, one layer each: the form, and a new hole for each
   part; the hole is filled with that layer. A hole that stands for a node

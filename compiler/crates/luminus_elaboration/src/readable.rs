@@ -93,8 +93,8 @@ impl Elaborating<'_> {
             SolutionNode::Kind(kind) => {
                 let _ = write!(writer.out, "{kind:?}");
             }
-            SolutionNode::Named(named) => {
-                let _ = write!(writer.out, "the names a question said, {named:?}");
+            SolutionNode::Said(said) => {
+                let _ = write!(writer.out, "where a type is written, as said: {said:?}");
             }
             SolutionNode::KindAt(name) => {
                 let _ = write!(writer.out, "the kind at {name:?}");

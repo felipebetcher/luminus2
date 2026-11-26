@@ -499,8 +499,8 @@ computation in force and a default decided in its trial (d71b76ca).
 
 ### B. Heads and equality (`luminus_checker/src/holes.rs`)
 
-**Names beside the type, the design being built** (the review of
-7b95c5bb..e3f122d2, approved as the next slot):
+**Names beside the type** (the review of 7b95c5bb..e3f122d2, built as
+the next slot):
 
 - *What stands beside the structure.* Of each binder of a function type
   or a tuple type: its name, and whether it is written, `= _` or `= e`.
@@ -510,54 +510,65 @@ computation in force and a default decided in its trial (d71b76ca).
   keeps names, binder info and `optParam` inside the type and lets the
   term unification keeps carry them, which is right only where one
   order is fixed.
-- *The datum.* A node's hole `Said(node, side)` holds the list of
-  (name, written or `= _` or `= e`) of the type it stands at: no scope,
-  no levels, no value. Every question of the node says the same list, so
-  a second decision is the same word (`tell.rs`, `decide`: two
-  decisions conflict only where they differ). Nothing is written back,
-  and no choice of a stage decides it.
-- *Two sides of a node.* Inside a node, what stands there reads the
-  **asked** side: the names of the type its question asks, or none where
-  it asks none (then the class is read, as a type written nowhere is).
-  Outside, the **found** side: the names of the type it is asked, or
-  where none is asked, of what it is found: a tuple's own fields, a
-  function's signature, a block's result (the found side of the hole
-  its type is), any other node the type its question finds. Inside
-  never waits on the found side, which would wait on the node's answer,
-  which waits on what is inside. One rule says which side a hole reads
-  (`holes.rs`, `written_of`): a node's type hole read by its own form,
-  or a hole of the node's type standing at the node or within it (a
-  `match`'s motive, the rest of a block after a binding by a pattern,
-  which `Within` copied), reads the asked side; any other reader the
-  found side.
+- *The datum.* A node's hole `Said { of, side }` holds the list of
+  (name, written or `= _` or `= e`) of the type it stands at, as text:
+  no scope, no levels, no value (`Said::Names`); or the term a default
+  needs (below). Every question of the node says the same, so a second
+  decision is the same word (`tell.rs`, `decide`: two decisions
+  conflict only where they differ), and no class meets what it holds.
+  Nothing is written back, and no choice of a stage decides it.
+- *Two sides of a node.* Within it, its form and a hole of its type
+  standing within it (a `match`'s motive, the rest of a block from a
+  binding by a pattern on, which `Within` copied) read the **asked**
+  side: the names of the type its question asks, or none where it asks
+  none (then the class is read, as a type written nowhere is). Outside,
+  the **found** side: the type asked, or where none is asked (or the
+  node is read with no type expected), the type found. Within never
+  waits on the found side, which waits on the node's answer, which
+  waits on what is within. One rule says the side (`holes.rs`,
+  `written_of`): the place the hole stands at (for a node's own type
+  hole, its reader's) within the node's, or not.
+- *A function and a tuple*, checked and never inferred, decide their
+  found side with the term their form writes, the signature or the type
+  made of the fields (`found_written`), which a reader reads as any term
+  a rule decided, names and defaults as written. So `g = function (x:
+  Natural = k) -> Natural { x }; g()` takes `k`.
 - *What a reader takes from where.* The structure (the binders' types,
   marks, keys, their count) from the type as its class holds it; the
-  names and which binders are implicit from the datum where a node says
-  one, else from where the type is written (a hole its rule decides, at
-  its term; a type that is no hole, as it is). A default `= e` is read
-  off the type its class holds, where that type writes `= e` at the
-  binder and the datum says `= e` too.
-- *Defaults need more than a place* (checked before building). A
-  default is a term under its closure: the scope it is written in and
-  that scope's levels, then the binders before it (`evaluate.rs`,
-  `binder_default`; `syntax.md`, Defaults: it is "read at the arguments
-  of the call" where it is declared). `g = make(k); g()` with `make:
-  function (k: Natural) -> Maker(k)` and `Maker(k)` a function type
-  whose binder is `x: Natural = k` reads `k` from the closure of the
-  type found of `make(k)`; a tuple given at `p: (a: Natural, b: Natural
-  = n)` of `take(n: Natural, p: …)` reads the `n` of the call. Neither
-  is a datum with no scope, so a default is read off the class's
-  value, which holds that closure where one declaration reached the
-  class. Over the whole net, no program and no block of the library
-  reads `= e` through a node's type hole (traced once, at 0807aba5);
-  the three shapes above pass at the base, and the test
-  `elaboration/defaults_where_written` keeps them.
-- *Invariants it rests on.* (1) The questions of one node agree on
-  whether they ask a type and on the declaration of what they ask (they
-  differ in levels and clock only), else the datum is decided twice
-  apart and the block is refused. (2) A class that two declarations
-  writing different `= e` at one binder reach gives the default of the
-  one its value is: the one gap left, by order, with no test.
+  names and which binders are implicit from the names said, where a
+  node says them, else from where the type is written.
+- *A default `= e`* is a term under its closure: the scope it is written
+  in and that scope's levels, then the binders before it (`evaluate.rs`,
+  `binder_default`; `syntax.md`, Defaults), and a class writes none (a
+  head gives none). So where a binder of the type said writes `= e`, the
+  question says, in place of names, the term of this member the type is
+  written at and how deep (`Said::Written`): a hole a rule decided,
+  followed down to its term, or a function type or a tuple type of the
+  store that grows read under its scope in place. Both depend on the
+  declaration alone, not on what a question has read by then (a question
+  inside a trial reads the same type opened where another reads its
+  hole: saying the form it was read in decided the hole twice apart, in
+  `matching/refined_then_lifted`), and a reader reads the term under the
+  outermost variables of its own mention, at the member's levels. So a
+  body with no value takes its function's result's `= zero`
+  (`elaboration/signatures` line 46). Where the type said is written in
+  another member or under values that are not variables in place, only
+  names stand, and a call that leaves such a binder out is refused
+  "unwritten: a default of a type only a question names", the same in
+  every order: `take(zero, (a = zero))` with `take: function (n:
+  Natural, p: (a: Natural, b: Natural = n))` (the type asked of the tuple
+  is `take`'s, under the call's `n`), and `g = make(k); g()` with `make:
+  function (k: Natural) -> Maker(k)` and `Maker(k)` a function type whose
+  binder is `x: Natural = k`. Both pass at the base, through the whole
+  type written back; no program and no block of the library reads one
+  (traced over the whole net at 0807aba5). What would hold them: a found
+  type read again where it is used, at the reader's own levels (Lean's
+  type of a `let`), and the type asked of an entry told by its parent's
+  form as a term.
+- *Invariant it rests on.* The questions of one node agree on whether
+  they ask a type and on the declaration of what they ask (they differ
+  in levels and clock only); else the datum is decided twice apart and
+  the block is refused.
 
 - two marks one where they hold a value alike (`equality/marks`
   `no_change`, `free u64` and `u64`; `usage/marks_inside` `token`,

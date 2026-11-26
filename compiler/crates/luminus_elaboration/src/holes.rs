@@ -517,12 +517,14 @@ pub struct Saying {
 }
 
 /// The names of the type a node stands at, on one side of it, decided
-/// into the hole that holds them (`Stands::Said`): the names of the type
-/// said, read where that type is written (`type_written`), from the
-/// node's place; none where the type is written nowhere but in its
-/// class. They have no scope and no levels, so every question of the
-/// node says the same list. O(the binders, besides the holes read
-/// through).
+/// into the hole that holds them (`Stands::Said`): where the type said is
+/// written in this member (`written_here`), that term, which a reader
+/// reads as any term a rule decided, names and defaults as written (a
+/// function's result asked of its body); else the names of the type,
+/// read where it is written (`type_written`), from the node's place, none
+/// where it is written nowhere but in its class. Neither has levels, so
+/// every question of the node says the same. O(the binders, or the
+/// scope, besides the holes read through).
 #[waits]
 pub(crate) fn say<'w, 'b>(
     action: Say,
@@ -543,14 +545,88 @@ pub(crate) fn say<'w, 'b>(
         Some(type_) => binders_written(acting, (node.scope, type_), place, world).await?,
         None => None,
     };
-    let solved = {
-        let names = binders.map(|binders| binders.named(world));
-        checker.names_said(names.as_deref())
+    // A default `= e` names alone cannot carry: the term the type is
+    // written at, where it is written in this member.
+    let given = binders.is_some_and(|binders| {
+        binders
+            .each(world)
+            .any(|(binder, _)| matches!(binder.default, luminus_terms::Default::Given(_)))
+    });
+    let here = match (type_, given) {
+        (Some(type_), true) => written_here(type_, node.scope, world).await,
+        _ => None,
+    };
+    let solved = match here {
+        Some((term, depth)) => checker.written_said(term, depth),
+        None => {
+            let names = binders.map(|binders| binders.named(world));
+            checker.names_said(names.as_deref())
+        }
     };
     let of = world.stands.intern(node.stands);
     let said = said_hole(acting, (of, side), node.scope, world).await?;
     decide(acting, said, solved).await;
     Ok(())
+}
+
+/// Where `type_` is written in this member: a hole a rule decided, at
+/// the term its rule wrote, down a chain of such holes each mentioned in
+/// place; or a function type or a tuple type of a term of the store that
+/// grows, read under the values of a scope each in place, under no
+/// elimination. The term and how deep it is written, which depend on the
+/// declaration alone, whatever a question has read of the holes by then,
+/// and whose levels are the member's own, whatever the question's. None
+/// where it is written elsewhere. O(the scope, and the chain).
+#[waits]
+fn written_here<'w, 'b>(
+    type_: luminus_checker::Value,
+    scope: Scope,
+    world: &'w Elaborating<'b>,
+) -> Option<(Term, u32)> {
+    use luminus_checker::{Node, Source, Spine, Waiting};
+    let checker = &world.world;
+    let (under, _) = checker.scope_parts(scope);
+    let reader = luminus_checker::Reader::of(checker, under).in_run(luminus_rules::region().await);
+    let store = reader.store();
+    let in_place = |values: luminus_checker::Environment| {
+        store
+            .environment_values(values)
+            .iter()
+            .enumerate()
+            .all(|(level, &value)| store.level_as_it_stands(value) == Some(level as u32))
+    };
+    let (mut term, depth) = match store.node_as_it_stands(type_) {
+        Node::Waits {
+            head: Waiting::Hole {
+                hole,
+                scope: values,
+            },
+            spine,
+        } if hole.decided().is_some() && spine == Spine::NONE && in_place(values) => {
+            let (term, scope) = decided_term(hole, world).await?;
+            (term, checker.scope_depth(scope))
+        }
+        Node::FunctionType { closure, .. } | Node::TupleType(closure)
+            if matches!(closure.source, Source::Written) && in_place(closure.environment) =>
+        {
+            (closure.term, store.length(closure.environment))
+        }
+        _ => return None,
+    };
+    // A hole mentioned in place is held as that hole (`World::solved`):
+    // the term it stands for, as deep.
+    while let Form::Unknown { unknown, renaming } = checker.growing().form(term) {
+        let identity = renaming.len() == depth
+            && renaming
+                .iter()
+                .enumerate()
+                .all(|(level, index)| index == depth - 1 - level as u32);
+        if unknown.decided().is_none() || !identity {
+            return None;
+        }
+        term = decided_term(unknown, world).await?.0;
+    }
+    Some((term, depth))
 }
 
 /// The hole of the names of the type the node that `of` stands for stands
@@ -588,7 +664,7 @@ pub(crate) fn found_written<'w, 'b>(
     let of = world.stands.intern(stands);
     let said = said_hole(acting, (of, Side::Found), at.scope, world).await?;
     let solved = match type_ {
-        Some(term) => checker.solved(SolutionNode::Scoped(term, at.scope)),
+        Some(term) => checker.written_said(term, checker.scope_depth(at.scope)),
         None => checker.names_said(None),
     };
     decide(acting, said, solved).await;
@@ -654,22 +730,6 @@ impl Elaborating<'_> {
                     || valued && matches!(kind, NodeKind::Tuple | NodeKind::Match | NodeKind::Block)
             }
         }
-    }
-
-    /// Whether the type a hole that stands as `stands` is found of is the
-    /// term its form writes (`found_written`): a function's and a
-    /// tuple's, which are checked and never inferred.
-    pub(crate) fn found_by_form(&self, stands: Stands) -> bool {
-        let Stands::Node {
-            statement, node, ..
-        } = stands
-        else {
-            return false;
-        };
-        matches!(
-            self.syntax.statements[statement as usize].kind(node),
-            luminus_syntax::NodeKind::Function | luminus_syntax::NodeKind::Tuple
-        )
     }
 
     /// Whether `place` is the node of `of` or stands inside it, both of
@@ -885,7 +945,7 @@ fn type_written<'w, 'b>(
             return Ok((value, Naming::InValue));
         };
         let term = match written_of(acting, (hole, reader), world).await? {
-            Written::Term(term) => term,
+            Written::Term(term, depth) => (term, depth),
             Written::Said(said) => return Ok((value, Naming::Said(said))),
             Written::Class => return Ok((value, Naming::Nowhere)),
         };
@@ -906,8 +966,9 @@ fn type_written<'w, 'b>(
 
 /// Where the type a hole stands for is written (`written_type`).
 enum Written {
-    /// The term its rule decided it at, at its scope.
-    Term(Term),
+    /// A term, as deep as the number: the term its rule decided it at, at
+    /// its scope, or the term a node's question or form said.
+    Term(Term, u32),
     /// The names a node's questions say, the solution of their hole.
     Said(Solved),
     /// Nowhere: its class holds it.
@@ -926,7 +987,7 @@ fn written_of<'w, 'b>(
 ) -> Result<Written, Refusal> {
     if hole.decided().is_some() {
         return Ok(match decided_term(hole, world).await {
-            Some((term, _)) => Written::Term(term),
+            Some((term, scope)) => Written::Term(term, world.world.scope_depth(scope)),
             None => Written::Class,
         });
     }
@@ -959,9 +1020,10 @@ fn written_of<'w, 'b>(
     }
     let said = said_hole(acting, (of, side), described.scope, world).await?;
     let solved: Solved = bound(said).await;
-    Ok(match world.world.solution(solved) {
-        SolutionNode::Scoped(term, _) => Written::Term(term),
-        _ => Written::Said(solved),
+    let checker = &world.world;
+    Ok(match checker.said_written(solved) {
+        Some((term, depth)) => Written::Term(term, depth),
+        None => Written::Said(solved),
     })
 }
 
@@ -1330,7 +1392,17 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
                     ..
                 }
             );
-            if world.says(entry.stands, Side::Found) && !world.found_by_form(entry.stands) {
+            // A function and a tuple, checked and never inferred, are found
+            // of the term their form writes, which it says
+            // (`found_written`), whatever the node's form.
+            let by_form = match decided_term(cell, world).await {
+                Some((term, _)) => matches!(
+                    world.world.growing().form(term),
+                    Form::Tuple { .. } | Form::Function { .. }
+                ),
+                None => false,
+            };
+            if world.says(entry.stands, Side::Found) && !by_form {
                 let stood = match asked.expected().filter(|_| !inferred) {
                     Some(expected) => Some(expected),
                     None => found_type((read, answered), (cell, place), world).await?,

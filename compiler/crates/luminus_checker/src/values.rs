@@ -1020,6 +1020,16 @@ impl Store {
             .map_or(0, |id| self.environments.get(id).length)
     }
 
+    /// The outermost `depth` values of `environment`: none where it holds
+    /// fewer. O(its length).
+    pub fn environment_outer(&self, environment: Environment, depth: u32) -> Option<Environment> {
+        let mut at = environment;
+        for _ in 0..self.length(environment).checked_sub(depth)? {
+            at = self.environments.get(at.0?).parent;
+        }
+        Some(at)
+    }
+
     /// The value of the variable `index`, counted from the innermost.
     /// O(index).
     pub fn lookup(&self, environment: Environment, index: u32) -> Option<Value> {
