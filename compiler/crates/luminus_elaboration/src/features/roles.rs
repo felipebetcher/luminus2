@@ -47,9 +47,9 @@ use luminus_syntax::Expression;
 use luminus_terms::Term;
 
 use crate::Elaborating;
-use crate::forms::entries::{Named, role_applied};
-use crate::forms::names::{constructor_written, missing_role, role_written};
-use crate::forms::{At, at, node_kinds, part, written};
+use crate::features::entries::{Named, role_applied};
+use crate::features::names::{constructor_written, missing_role, role_written};
+use crate::features::{At, at, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole};
 
 pub struct Roles;
@@ -136,7 +136,7 @@ fn number_written(
         // or the successor it is, as conversion takes it, by its term
         // alone (`luminus_checker`, `solution_shape`).
         NumberType::Natural(natural) => writer.number(
-            crate::table::mention_written(at, natural, world),
+            crate::features::table::mention_written(at, natural, world),
             negative,
             &magnitude,
         ),
@@ -159,7 +159,7 @@ fn number_written(
                 return Err(at.fault(world, Wrong::Unwritten("a number of the block's Integer")));
             };
             let field = writer.number(
-                crate::table::mention_written(at, natural, world),
+                crate::features::table::mention_written(at, natural, world),
                 false,
                 &field,
             );

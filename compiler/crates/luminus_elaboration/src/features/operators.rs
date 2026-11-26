@@ -9,7 +9,7 @@
 //!   type of its own, read with no type expected (`Reading::Subject`) and
 //!   inferred where nothing runs; each other operand is checked against it,
 //!   and meets it as any value meets the type expected of it, a word by its
-//!   view (`forms/mod.rs`, `met`); an operand with none takes the type of
+//!   view (`features/mod.rs`, `met`); an operand with none takes the type of
 //!   the other. An operator of arithmetic with none takes
 //!   the type expected of it, and where nothing tells it, the `Natural`, or
 //!   the `Integer` below zero, in the first of the defaults, as a number
@@ -62,14 +62,14 @@ use luminus_terms::Term;
 use crate::holes::{decided_term, entry};
 
 use crate::Elaborating;
-use crate::forms::entries::role_applied;
-use crate::forms::entries::{Named, applied_to, called};
-use crate::forms::names::{constructor_written, missing_role, role_written};
-use crate::forms::{
+use crate::features::entries::role_applied;
+use crate::features::entries::{Named, applied_to, called};
+use crate::features::names::{constructor_written, missing_role, role_written};
+use crate::features::table::{held_written, holds, instance_at};
+use crate::features::{
     At, at, expected, has_a_type_of_its_own, node_kinds, part, view_written, written, written_by,
 };
 use crate::holes::{Elaborate, Reading, TypeOfHole, place_of};
-use crate::table::{held_written, holds, instance_at};
 
 pub struct Operators;
 impl Feature for Operators {}
@@ -132,7 +132,7 @@ pub(crate) fn arithmetic<'w, 'b>(
         }
         // The first is read with no type expected, its type read here; each
         // other is checked against it, which it meets as any value meets the
-        // type expected of it (`forms/mod.rs`, `met`). Over numbers each is
+        // type expected of it (`features/mod.rs`, `met`). Over numbers each is
         // read first, an operator of arithmetic by its leaves too.
         let reading = match (over_numbers, found) {
             (true, _) if is_arithmetic(at, node) => Reading::OverNumbers,

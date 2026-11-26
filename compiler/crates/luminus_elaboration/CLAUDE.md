@@ -11,7 +11,7 @@ nothing.
   `Unify` (`unify.rs`), the block and the action of each member
   (`block.rs`), the language's equation of two values of one hole
   (`Solution` for `Solved`, `unify.rs`), and the action
-  `Elaborate` of each form (`forms`). No rule of typing is written here: what the
+  `Elaborate` of each form (`features`). No rule of typing is written here: what the
   elaborator adds is the reading of the source, the holes it opens and
   its searches.
 - **The names** are the tables both elaborators read (`luminus_names`):
@@ -94,7 +94,7 @@ nothing.
   part; the hole is filled with that layer. A hole that stands for a node
   is decided by its form alone: unification waits on it (`unify.rs`).
 - **A value meets the type expected of it** where every form ends
-  (`forms/mod.rs`, `written`, `met`): a node with a type of its own, read
+  (`features/mod.rs`, `written`, `met`): a node with a type of its own, read
   where a type is expected, is written as its form wrote it, but a word
   where the `Natural` or the `Integer` is expected, which is written read
   by `natural` or `integer` (`language/values.md`, Numbers). Its own type
@@ -105,13 +105,13 @@ nothing.
   is answered "not known" there, and the node is written as it is, as
   unification would have.
 - **An operand** is its primary, then each postfix taking what stands
-  before it, in one loop (`forms/calls.rs`): a call applies it, a field
+  before it, in one loop (`features/calls.rs`): a call applies it, a field
   projects it by the name the checker's reading of its fields gives
   (`luminus_checker::fielded`), or names a constructor where it stands for
   a type. What reads memory (a field through an address, an index,
   `.dereference`, `.pointer`) waits on the search for tokens and is
   counted apart.
-- **The entries of a call** (`forms/entries.rs`) are placed on the
+- **The entries of a call** (`features/entries.rs`) are placed on the
   binders of its callee, each binder they do not fill left out and found
   as the language finds it; a constructor, a tuple and a former where a
   type is written are the same loop. What the source leaves out is that
@@ -125,7 +125,7 @@ nothing.
   its type read with none expected. A former of a `type`
   whose entries leave out a value parameter with no default, where a type
   is written, is a some-type, counted apart.
-- **A form chosen by the role of the head of a type** (`forms/roles.rs`)
+- **A form chosen by the role of the head of a type** (`features/roles.rs`)
   makes the holes of its parts, then reads that head with `Final`
   through the checker's one reading of what it plays (`played_at`), and
   writes the member that plays the role there: a number, a fraction, a
@@ -133,11 +133,11 @@ nothing.
   out, found by unification from the type expected. Where nothing tells
   the type of a number, its default is an action of the last stage
   (`DefaultTerm`).
-- **An operator and a comparison** (`forms/operators.rs`) read the head of
+- **An operator and a comparison** (`features/operators.rs`) read the head of
   the type of their operands the same way, and write the member the field
   of the instance the table gives there holds (`table.rs`), applied to the
   operands by the one loop that writes a call's arguments
-  (`forms/entries.rs`); the checker checks that call as any call.
+  (`features/entries.rs`); the checker checks that call as any call.
 - **The table of instances** (`table.rs`) is a lookup by slot, the trait
   and the former at the head of the type it is at, over the names
   (`Names::instance_at`), and what a field of an instance holds is the
@@ -152,27 +152,27 @@ nothing.
   Freezing states what the rules know of an instance of a judgment or of
   `View`; of a block not admitted, each instance keeps its place by its
   name (`said.rs`).
-- **A tuple type and a tuple** (`forms/tuples.rs`): a tuple type is written
+- **A tuple type and a tuple** (`features/tuples.rs`): a tuple type is written
   over its binders as a function type is; a tuple is a callee whose
   binders are those of the tuple type it is of, its entries placed on them
   as a call's are. Where it has no type to take it makes its own of its
   fields, from the source and the scope alone: at once where no type is
   expected of it, else as its default in the last stage.
 - **A function bound by a statement and called at each end**, a join
-  point, is written by one module (`forms/joins.rs`), which the forms
+  point, is written by one module (`features/joins.rs`), which the forms
   that bind one share: its binders are the
   type holes the source's binders made, mentioned again under a renaming,
   and its name is a variable of the scopes inside it (`Local::Join`),
   which a name, `self` or a label finds and a call reads the type of off
   the scope. A function inside a body is a function of its signature,
   checked and never inferred; one that calls itself is a function over a
-  join point of its body (`forms/functions.rs`). A row two leaves that
+  join point of its body (`features/functions.rs`). A row two leaves that
   are code take is a join point bound around its `match`, or in front of
   the statements of its binding, of the type of the form's hole, and the
-  tree is walked again under it (`forms/patterns.rs`); that the subject is
+  tree is walked again under it (`features/patterns.rs`); that the subject is
   none of each earlier row made only of constructors is a binder of it,
   `= _`, which each leaf's call leaves out to be found where it stands. A `loop` is a join point
-  of its written variables (`forms/loops.rs`),
+  of its written variables (`features/loops.rs`),
   its body read with its ends as ends (`Reading::End`); a write binds its
   name again at the type of the variable it hides, which a scope's value
   keeps, a key where that variable is one. A `loop`, and a block or a
@@ -189,7 +189,7 @@ nothing.
   function's kind is while the block states no order, and written in where
   its member's work settles the term (`block.rs`, `join_orders`).
 - **A `match`, a binding by a pattern and a lambda's parameter that is a
-  pattern** are written by one decision tree of rows (`forms/patterns.rs`),
+  pattern** are written by one decision tree of rows (`features/patterns.rs`),
   walked whole as one decision before a term is written; a binding is
   statements that take a value apart along its row's path, the trees of
   the rows after `else` their other branches. A part such a form takes

@@ -46,11 +46,11 @@ use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, ask, require
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 use luminus_terms::{Target, Term};
 
-use crate::forms::entries::{
+use crate::features::entries::{
     Leaving, One, applied, called, callee_of_kind, constructor_applied, former_applied, leaving,
 };
-use crate::forms::names::Named;
-use crate::forms::{At, at, expected, node_kinds, part, written};
+use crate::features::names::Named;
+use crate::features::{At, at, expected, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole};
 use crate::paths::OfFile;
 use crate::{Elaborating, Syntax};
@@ -202,7 +202,7 @@ fn primary_written<'w, 'b>(
         {
             let term = joined_name(at, primary, world)
                 .ok_or_else(|| at.fault(world, Wrong::Malformed))??;
-            if crate::forms::entries::of_a_loop(at, term, world) {
+            if crate::features::entries::of_a_loop(at, term, world) {
                 let wrong = Wrong::Unwritten("a call of a loop that is no end of its body");
                 return Err(at.fault(world, wrong));
             }

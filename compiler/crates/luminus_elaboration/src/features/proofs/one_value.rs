@@ -16,7 +16,7 @@
 //! - **What it writes.** Where the checker reads the type as one of one
 //!   value a term builds (`luminus_checker::one_value_built`): a tuple of
 //!   the tuple type, or the one constructor of the `type`, each binder
-//!   left out (`forms/entries.rs`), as a block with no value writes its
+//!   left out (`features/entries.rs`), as a block with no value writes its
 //!   value. The parameters are found from the type the checker checks the
 //!   term at; each field is a hole the source leaves out, decided in turn,
 //!   since the field's type has one value built too. The hole is required
@@ -31,9 +31,9 @@ use luminus_checker::{
 use luminus_rules::{Acting, Array, Hole, Refusal, ask, require, waits};
 
 use crate::Elaborating;
-use crate::forms::At;
-use crate::forms::entries::{Callee, Leaving, Naming, One, arguments, constructor_applied};
-use crate::forms::names::only_constructor;
+use crate::features::At;
+use crate::features::entries::{Callee, Leaving, Naming, One, arguments, constructor_applied};
+use crate::features::names::only_constructor;
 use crate::holes::{HoleDescription, Reading, Stands};
 
 /// The hole `cell`, `hole` what it is, of the type `type_`, required to be

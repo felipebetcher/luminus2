@@ -9,7 +9,7 @@ use luminus_rules::{Acting, Array, Feature, Refusal, Rules, Within, waits};
 use luminus_syntax::Expression;
 
 use crate::Elaborating;
-use crate::forms::{at, node_kinds, part, written};
+use crate::features::{at, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole};
 
 pub struct Matches;
@@ -59,6 +59,6 @@ pub(crate) fn match_form<'w, 'b>(
     )
     .await?;
     let subject = (subject, scrutinee);
-    let term = crate::forms::patterns::tree((at, acting), subject, rows, world).await?;
+    let term = crate::features::patterns::tree((at, acting), subject, rows, world).await?;
     written(at, term, acting, world).await
 }

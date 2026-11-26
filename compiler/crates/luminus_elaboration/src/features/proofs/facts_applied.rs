@@ -32,9 +32,9 @@ use luminus_structures::Identity;
 use luminus_terms::Term;
 
 use crate::Elaborating;
-use crate::decided::Hypothesis;
+use crate::features::proofs::decided::Hypothesis;
+use crate::features::proofs::hypothesis::{Met, met_in_scope};
 use crate::holes::HoleDescription;
-use crate::hypothesis::{Met, met_in_scope};
 
 /// The facts of function type in scope where `hole` stands, applied at
 /// each part of the type `goal` judges that their result matches, each a
@@ -58,7 +58,8 @@ pub(crate) fn applied<'w, 'b>(
     };
     let met = met_in_scope(world, (hole, Met::Everything)).await?;
     let parts = parts(world, reader, judged).await.map_err(fault)?;
-    let Some((writing, inversion)) = crate::closure::writer_at(world, reader, (cell, refined))
+    let Some((writing, inversion)) =
+        crate::features::proofs::closure::writer_at(world, reader, (cell, refined))
     else {
         return Ok(found);
     };

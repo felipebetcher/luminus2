@@ -409,7 +409,7 @@ pub(crate) fn slot_of<'w, 'b>(
 /// Operators): a number of a system, the `List`, the `Array`, an address,
 /// a sort, or nothing a form reads. The one read every form chosen by the
 /// role of the head of its type expected makes
-/// (`luminus_elaboration`, `forms/roles.rs`).
+/// (`luminus_elaboration`, `features/roles.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Played {
     Number(crate::number_values::NumberType),
@@ -461,7 +461,7 @@ pub fn played_at<'w, 'b>(
 }
 
 /// A callee's type read as a function type, as the entries of its call
-/// read it (`luminus_elaboration`, `forms/entries.rs`): its kind, and its
+/// read it (`luminus_elaboration`, `features/entries.rs`): its kind, and its
 /// binders as written.
 #[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub struct CalleeType {

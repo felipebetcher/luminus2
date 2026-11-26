@@ -74,12 +74,12 @@ use luminus_syntax::{Expression, Node, Pattern, StatementForm};
 use luminus_terms::{Bound, Class, Kind, Kinded, Name, SourcePlace, Term};
 
 use crate::Elaborating;
-use crate::forms::entries::{Callee, Leaving, Naming, One, arguments, constructor_applied};
-use crate::forms::joins::{
+use crate::features::entries::{Callee, Leaving, Naming, One, arguments, constructor_applied};
+use crate::features::joins::{
     Entry, Inner, Kept, Written, calls_itself, ended, joined, labelled, labels,
 };
-use crate::forms::names::{only_constructor, unit_written};
-use crate::forms::{
+use crate::features::names::{only_constructor, unit_written};
+use crate::features::{
     At, BinderHoles, at, binders, binders_holed, function_type_kind_hole, kind_hole, left_out,
     node_kinds, part, patterns, written,
 };
@@ -208,7 +208,7 @@ pub(crate) fn lambda<'w, 'b>(
     };
     let parameters = Array::of(parameters, world);
     let checker = &world.world;
-    let Some(expected) = crate::forms::expected(at, world).await? else {
+    let Some(expected) = crate::features::expected(at, world).await? else {
         return Err(at.fault(world, Wrong::Unwritten("a lambda with no type expected")));
     };
     let asked = checker.asked_at(at.scope, checker.growing().sort_at(None, None));
@@ -223,18 +223,18 @@ pub(crate) fn lambda<'w, 'b>(
     // The parameter of each binder, placed as a call's entries are.
     let (named, filled) = {
         let binders: Vec<_> = binders.each(world).collect();
-        let signs: Vec<crate::forms::entries::Sign<'_>> = binders
+        let signs: Vec<crate::features::entries::Sign<'_>> = binders
             .iter()
-            .map(|&(binder, name)| crate::forms::entries::Sign {
+            .map(|&(binder, name)| crate::features::entries::Sign {
                 name,
                 implicit: binder.default != luminus_terms::Default::Written,
             })
             .collect();
         let callee = (
-            crate::forms::entries::Callee::Erased,
-            crate::forms::entries::One::ByPlace,
+            crate::features::entries::Callee::Erased,
+            crate::features::entries::One::ByPlace,
         );
-        let filled = crate::forms::entries::placed(at, parameters.read(world), &signs, callee)
+        let filled = crate::features::entries::placed(at, parameters.read(world), &signs, callee)
             .map_err(|(wrong, _)| at.fault(world, Wrong::Entries(wrong)))?;
         let named: Vec<_> = binders
             .iter()
@@ -314,7 +314,7 @@ pub(crate) fn lambda<'w, 'b>(
     .await?;
     let written = checker.growing();
     let term = written.function(type_.kind.written(), written_binders.read(world), body);
-    crate::forms::written(at, term, acting, world).await
+    crate::features::written(at, term, acting, world).await
 }
 
 /// A lambda's body after its parameters that are patterns: each a binding
@@ -373,7 +373,7 @@ pub(crate) fn lambda_body<'w, 'b>(
     .await?;
     let written = world.world.growing();
     let term = written.sequence(&bounds(statements, world), names.read(world), body);
-    crate::forms::written(at, term, acting, world).await
+    crate::features::written(at, term, acting, world).await
 }
 
 /// The statements of a sequence `statements` are, as the store writes
@@ -470,7 +470,7 @@ pub(crate) fn marked_value<'w, 'b>(
             written(at, term, acting, world).await
         }
         Marking::Sort { class, lowest, .. } => {
-            let term = crate::forms::sort_written(at, class, lowest, world);
+            let term = crate::features::sort_written(at, class, lowest, world);
             written(at, term, acting, world).await
         }
         // A mark on a `_` states the class of a hole, which the checker's

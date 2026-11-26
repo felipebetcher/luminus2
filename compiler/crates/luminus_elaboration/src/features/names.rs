@@ -28,7 +28,7 @@ use luminus_rules::Refusal;
 use luminus_syntax::Token;
 use luminus_terms::{Declaration, Member, Read as _, Target, Term};
 
-use crate::forms::At;
+use crate::features::At;
 use crate::holes::Local;
 use crate::paths::{FileScope, OfFile};
 use crate::{Elaborating, Laying, Syntax};

@@ -14,7 +14,7 @@
 //!   hole made before it. A term mentions it as `Form::Unknown`; the
 //!   questions the checker asks of such a term are answered here, with no
 //!   effect (`holes.rs`). A hole that stands for a node has an action,
-//!   `Elaborate`, which writes the node (`forms`).
+//!   `Elaborate`, which writes the node (`features`).
 //! - **Unification** is the function of the action `Unify` and the
 //!   language's equation of two values of one hole, `Solution` for
 //!   `Solved` (`unify.rs`): what a pair needs is read over the
@@ -31,18 +31,12 @@
 mod attributes;
 mod block;
 mod blocked;
-mod cases;
-mod closure;
-mod decided;
-mod facts_applied;
 mod faults;
-mod forms;
+mod features;
 mod frame;
 mod holes;
-mod hypothesis;
 mod marks;
 mod measure;
-mod one_value;
 mod paths;
 mod proposed;
 mod readable;
@@ -50,11 +44,8 @@ mod rename;
 mod runs;
 mod said;
 mod stated;
-mod table;
 mod termination;
-mod tokens;
 mod unify;
-mod views;
 
 use luminus_checker::{Blocks, Conversion, Solved, Typing, UnknownForm, World};
 use luminus_names::{Names, Program};
@@ -63,7 +54,7 @@ use luminus_structures::Interned;
 use luminus_syntax::Statement;
 
 pub use crate::block::block_question;
-pub use crate::forms::NodeForm;
+pub use crate::features::NodeForm;
 pub use crate::frame::{Frame, Laid, Laying};
 pub use crate::holes::{Elaborate, HoleDescription, Reading, Stands};
 pub use crate::measure::{CoreSaid, Measured, Unadmitted, measure};
@@ -84,11 +75,11 @@ pub struct Elaborating<'b> {
     /// its binder (`Reading::Patterned`).
     patterned: Interned<Box<[(u32, luminus_syntax::Node)]>>,
     /// The loops whose bodies are read, the ends of the parts read as
-    /// ends, and the names each writes (`Reading::End`, `forms/joins.rs`).
+    /// ends, and the names each writes (`Reading::End`, `features/joins.rs`).
     loopings: Interned<holes::Looping>,
     ends: Interned<holes::Ends>,
     written: Interned<Box<[luminus_syntax::Token]>>,
-    /// The names of the variables of the scopes of holes (`forms`).
+    /// The names of the variables of the scopes of holes (`features`).
     locals: Interned<Box<[holes::Local]>>,
     /// What each prune keeps (`rename.rs`).
     prunings: Interned<rename::Pruning>,
@@ -105,10 +96,10 @@ pub struct Elaborating<'b> {
     /// What each member's work read (`block.rs`).
     members_read: Interned<block::MemberRead>,
     /// What each default carries: the scope of its call, the callee's
-    /// binders and the arguments up to its hole (`forms/entries.rs`).
-    defaults: Interned<forms::entries::Defaulting>,
+    /// binders and the arguments up to its hole (`features/entries.rs`).
+    defaults: Interned<features::entries::Defaulting>,
     /// What each kind found reads: the scope of a function type, the
-    /// function type, and its kind hole (`forms/functions.rs`).
+    /// function type, and its kind hole (`features/functions.rs`).
     kinds: Interned<(
         luminus_checker::Scope,
         luminus_terms::Term,
@@ -120,15 +111,15 @@ pub struct Elaborating<'b> {
     /// says (`holes.rs`).
     sayings: Interned<holes::Saying>,
     /// What each item of the table of instances carries (`table.rs`).
-    table_items: Interned<table::TableItem>,
+    table_items: Interned<features::table::TableItem>,
     /// What each request of the search for tokens carries (`tokens.rs`).
-    requests: Interned<tokens::Request>,
+    requests: Interned<features::tokens::Request>,
     /// What each default of a term carries: its scope, the term and its
-    /// default (`forms/roles.rs`).
-    term_defaults: Interned<forms::roles::TermDefault>,
+    /// default (`features/roles.rs`).
+    term_defaults: Interned<features::roles::TermDefault>,
     /// What each goal no decider proved carries: its hole and why
     /// (`decided.rs`, `NotProved`).
-    unproved: Interned<decided::Unproved>,
+    unproved: Interned<features::proofs::decided::Unproved>,
     /// The lists the block's members go down by, as its try found them
     /// (`block.rs`, `ListsFound`).
     lists: Interned<block::Lists>,
@@ -295,7 +286,7 @@ impl<'b> Runs for Elaborating<'b> {
 /// questions of a term that is a hole, `Unify`, the block and its members,
 /// the equation of two values of one hole, and the forms.
 pub fn language<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
-    forms::listed(core())
+    features::listed(core())
 }
 
 /// The language with no rule for a form of the syntax.
@@ -307,7 +298,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
                 .answer_for::<UnknownForm, _, _, _>(holes::infer_hole)
                 .answer_for::<UnknownForm, _, _, _>(holes::check_hole)
                 .answer_for::<UnknownForm, _, _, _>(holes::count_hole)
-                .answer(forms::functions::kind_at)
+                .answer(features::functions::kind_at)
         })
         .feature::<Conversion, _>(|conversion| conversion.perform(unify::unify))
         .feature::<Blocks, _>(|blocks| blocks.block(block::elaborate_block));

@@ -54,7 +54,7 @@ use luminus_syntax::{Node, NodeKind, Statement, Token};
 use luminus_terms::{Binder, Bound, Default, JoinEnds, Kind, Kinded, Term};
 
 use crate::Elaborating;
-use crate::forms::{At, BinderHoles, kind_hole, part};
+use crate::features::{At, BinderHoles, kind_hole, part};
 use crate::holes::{KindOf, Local, Locals, Reading, TypeOfHole};
 
 /// A function written inside a body, `function`, a node of `at`'s

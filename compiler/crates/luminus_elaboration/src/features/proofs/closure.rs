@@ -91,7 +91,7 @@ use luminus_structures::{Identified, Map};
 use luminus_terms::{Binder, Declaration, Default, Form, Known, Target, Term};
 
 use crate::Elaborating;
-use crate::decided::Hypothesis;
+use crate::features::proofs::decided::Hypothesis;
 use crate::holes::HoleDescription;
 use crate::rename::{Inversion, Unifying};
 
@@ -465,7 +465,7 @@ pub(crate) fn proved<'w, 'b>(
         _ => Asks::Other,
     };
     // The hypotheses: those in scope, then the binders opened.
-    let in_scope = crate::hypothesis::in_scope(world, hole).await?;
+    let in_scope = crate::features::proofs::hypothesis::in_scope(world, hole).await?;
     let mut empty: Option<Term> = None;
     // The equation of a binder opened, which a goal to `Empty` refutes.
     let mut differs: Option<(u32, u32)> = None;
@@ -610,10 +610,13 @@ pub(crate) fn proved<'w, 'b>(
                 .application(lemmas.equal, terms.read(world));
             let equation =
                 value_at(checker.asked_at(hole.scope, equation), equation, checker).await?;
-            let searched =
-                crate::decided::searched(world, (cell, hole, equation), (refined, Array::new()))
-                    .await?;
-            if let crate::decided::Searched::Proved(proof) = searched {
+            let searched = crate::features::proofs::decided::searched(
+                world,
+                (cell, hole, equation),
+                (refined, Array::new()),
+            )
+            .await?;
+            if let crate::features::proofs::decided::Searched::Proved(proof) = searched {
                 reading.given = reading
                     .given
                     .with(Given::Equation(proof, left, right), world);

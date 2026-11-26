@@ -92,12 +92,12 @@ use luminus_syntax::{Node, Pattern, StatementForm, Token};
 use luminus_terms::{Branch, Default, Name, Term};
 
 use crate::Elaborating;
-use crate::forms::entries::{
+use crate::features::entries::{
     Callee, Leaving, One, Place as EntryPlace, Sign, applied, applied_to, built, called, placed,
 };
-use crate::forms::functions::{Sequenced, Taking};
-use crate::forms::names::{constructor_in, role_written};
-use crate::forms::{At, joins, left_out, part};
+use crate::features::functions::{Sequenced, Taking};
+use crate::features::names::{constructor_in, role_written};
+use crate::features::{At, joins, left_out, part};
 use crate::holes::{Locals, Reading, Stands, TypeOfHole, made, place_of};
 
 /// A value a pattern looks at: the subject, or a field a split bound, by

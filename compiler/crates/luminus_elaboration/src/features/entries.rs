@@ -5,7 +5,7 @@
 //! - **The binders** are those of the callee's type: the form asks the
 //!   checker's `Infer` of the callee where nothing runs, and reads the
 //!   function type it answers with `Final` where it waits on a hole. A
-//!   tuple's are those of the tuple type it is of (`forms/tuples.rs`):
+//!   tuple's are those of the tuple type it is of (`features/tuples.rs`):
 //!   either is the checker's `CalleeBinders`.
 //! - **One order.** The entries stand in the order of the declaration and
 //!   each is read by its place: one walk over the entries with a cursor
@@ -53,8 +53,8 @@ use luminus_structures::Handle;
 use luminus_syntax::{Expression, Node, Statement, Token};
 use luminus_terms::{Default, Kind, Term};
 
-use crate::forms::names::{is_former, missing_role, role_written};
-use crate::forms::{At, left_out, part};
+use crate::features::names::{is_former, missing_role, role_written};
+use crate::features::{At, left_out, part};
 use crate::holes::{Binders, Reading, TypeOfHole};
 use crate::{Elaborating, Syntax};
 
@@ -342,7 +342,7 @@ pub(crate) type EntryHole = (Hole, Term);
 
 /// A hole for the value of each of `entries`, of the node of `at`, where
 /// it stands, of a type hole of the sort written at the entry, where a
-/// tuple that makes its own type writes it (`forms/tuples.rs`); none for
+/// tuple that makes its own type writes it (`features/tuples.rs`); none for
 /// `_`, which asks for its binder at the call, as `= _` would.
 #[waits]
 pub(crate) fn entry_holes<'w, 'b>(
@@ -818,7 +818,8 @@ fn content_argument<'w, 'b>(
     let checker = &world.world;
     let former = checker.imported_global(block, content);
     // `.Initialized` is the constructor of `Content` that holds a value.
-    let Some(constructor) = crate::forms::names::constructor_written(at, former, 1, world) else {
+    let Some(constructor) = crate::features::names::constructor_written(at, former, 1, world)
+    else {
         return Err(at.fault(world, Wrong::Unwritten("a content of the block in work")));
     };
     let Some(type_hole) = crate::holes::entry(cell, world).await.type_ else {
@@ -866,7 +867,7 @@ fn constructor_of<'w, 'b>(
         return Err(at.fault(world, Wrong::Unwritten("a constructor of what is no type")));
     };
     let (mention, parameters, _) =
-        crate::forms::names::constructor_named(at, (former, name), world)?;
+        crate::features::names::constructor_named(at, (former, name), world)?;
     Ok((mention, parameters))
 }
 
@@ -905,7 +906,7 @@ pub struct Defaulting {
 }
 
 impl Action for Defaulted {
-    type Owner = crate::forms::Forms;
+    type Owner = crate::features::Forms;
 }
 
 impl<'b> Choice<Elaborating<'b>> for Defaulted {

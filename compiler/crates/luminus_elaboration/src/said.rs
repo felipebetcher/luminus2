@@ -541,7 +541,7 @@ fn say_erred(syntax: Syntax<'_>, erred: &Erred, member: Place, said: &mut Said) 
 /// Whether a fault is a mention of a definition that failed and left no
 /// type, on which its block rests.
 fn rests_on_failure(fault: &Fault) -> bool {
-    matches!(fault.wrong, Wrong::Unwritten(form) if form == crate::forms::names::FAILED_NAME)
+    matches!(fault.wrong, Wrong::Unwritten(form) if form == crate::features::names::FAILED_NAME)
         || matches!(fault.wrong, Wrong::RestsOnInstance(..))
 }
 

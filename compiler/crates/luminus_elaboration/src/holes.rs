@@ -20,7 +20,7 @@
 //!   value runs.
 //! - **A hole that stands for a node** is made by `made`, which posts
 //!   `Elaborate` of it: so its node is read once, by the function of its
-//!   form (`forms`), which writes one layer and fills the hole with it.
+//!   form (`features`), which writes one layer and fills the hole with it.
 //! - **A question of a hole** (`Check` or `Infer` of its mention) reads
 //!   its description, and first says what it knows: where a type is
 //!   asked, the hole's type must fit it, a requirement that tells the
@@ -80,7 +80,7 @@ use luminus_structures::Handle;
 use luminus_terms::{Form, SourcePlace, Term};
 
 use crate::Elaborating;
-use crate::forms::NodeForm;
+use crate::features::NodeForm;
 
 /// What a hole stands for.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
@@ -204,7 +204,7 @@ pub enum Left {
 
 /// What a kind hole is the kind of, which says what decides it: the
 /// language's rule of a function type that writes no mark (`FindKind`,
-/// `forms/functions.rs`), or the type expected of a function, through
+/// `features/functions.rs`), or the type expected of a function, through
 /// unification.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum KindOf {
@@ -236,12 +236,12 @@ pub enum KindOf {
 ///
 /// A block with no value has a value still, read off its node
 /// (`NoValue`): the value of the type expected with every entry left out
-/// (`language/syntax.md`, Blocks; `forms/entries.rs`).
+/// (`language/syntax.md`, Blocks; `features/entries.rs`).
 ///
 /// An operator of arithmetic that is an operand of a proposition over
 /// numbers is read as a subject whose type is the meeting of its leaves
 /// (`OverNumbers`; `language/values.md`, Propositions over numbers;
-/// `forms/operators.rs`).
+/// `features/operators.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum Reading {
     Value,
@@ -253,7 +253,7 @@ pub enum Reading {
     OverNumbers,
     Rest(u32, Option<Handle<Ends>>),
     Patterned(Handle<Box<[(u32, luminus_syntax::Node)]>>),
-    /// An end of a part whose value goes on elsewhere (`forms/joins.rs`,
+    /// An end of a part whose value goes on elsewhere (`features/joins.rs`,
     /// `ended`): the body of a loop, or a part a label follows, and each
     /// end inside it. A call of the innermost loop is the call of its join
     /// point, `name.break(e)` its exit with `e`, and any other value is
@@ -285,7 +285,7 @@ pub struct Ends {
 /// writes; or it goes to the label of the level `level`, called with the
 /// current values of the names `written`, interned in the world, in the
 /// order of the scope, and the value where the statement it follows binds
-/// it (`forms/joins.rs`, `labelled`): a statement that drops its value
+/// it (`features/joins.rs`, `labelled`): a statement that drops its value
 /// hands on none.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum To {
@@ -339,7 +339,7 @@ pub enum Local {
         key: bool,
         value: Option<Hole>,
     },
-    /// A join point (`forms/joins.rs`): the node of the function or the
+    /// A join point (`features/joins.rs`): the node of the function or the
     /// `loop` whose join point it is, and the name it goes by there, a
     /// label or a loop's name. The join point of a function is what `self`
     /// names in its body.
@@ -412,7 +412,7 @@ impl<'b> Description<Elaborating<'b>> for DescribedDecided {
 }
 
 /// That the node a hole stands for is written: an action, posted where
-/// the hole is made, whose function is its form's (`forms`). It carries
+/// the hole is made, whose function is its form's (`features`). It carries
 /// the hole, the node's place and the member whose work it is, interned in
 /// the world, so a conflict met under it is placed at the node by the log
 /// alone, whether or not the hole's space still stands.
@@ -442,7 +442,7 @@ impl Elaborating<'_> {
 }
 
 impl Action for Elaborate {
-    type Owner = crate::forms::Forms;
+    type Owner = crate::features::Forms;
     fn subject(self) -> Option<std::any::TypeId> {
         Some(self.form.kind())
     }
@@ -631,7 +631,7 @@ pub(crate) fn said_hole<'w, 'b>(
 #[waits]
 pub(crate) fn found_written<'w, 'b>(
     acting: Acting,
-    (at, type_): (crate::forms::At<'b>, Option<Term>),
+    (at, type_): (crate::features::At<'b>, Option<Term>),
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let checker = &world.world;
@@ -662,7 +662,7 @@ impl Elaborating<'_> {
     }
 
     /// What the hole of the node of `at` stands for.
-    pub(crate) fn at_stands(&self, at: crate::forms::At<'_>) -> Stands {
+    pub(crate) fn at_stands(&self, at: crate::features::At<'_>) -> Stands {
         Stands::Node {
             statement: at.index,
             node: at.node,
@@ -1119,7 +1119,7 @@ pub(crate) fn made_under<'w, 'b>(
 
 /// A hole of `scope` told `term`, a term written there, that stands for
 /// the type of `of`, at `place`: what a scope keeps of a variable's type
-/// and a join point mentions again under a renaming (`forms/joins.rs`),
+/// and a join point mentions again under a renaming (`features/joins.rs`),
 /// where the term is a node's hole, which stands only where it is
 /// mentioned in place, or a binder of a loop's telescope.
 #[waits]
@@ -1363,14 +1363,14 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
             post(world.token_asked(cell, expected)).await;
         }
         if let Stands::LeftOut { .. } | Stands::Case { .. } = entry.stands {
-            post(crate::decided::Decide(world.requests.intern(
-                crate::tokens::Request {
+            post(crate::features::proofs::decided::Decide(
+                world.requests.intern(crate::features::tokens::Request {
                     hole: cell,
                     type_: expected,
-                },
-            )))
+                }),
+            ))
             .await;
-            post(crate::hypothesis::FromHypothesis(cell)).await;
+            post(crate::features::proofs::hypothesis::FromHypothesis(cell)).await;
         }
     }
     // The names of the type asked, said before the node is answered, since
@@ -1529,8 +1529,8 @@ fn written_question<'w, 'b>(
     let at = checker.standing_for(read.of_term(term, Source::Written), place);
     // A tuple and a function are checked, never inferred: the type of a
     // tuple is the type expected or the one its form makes
-    // (`forms/tuples.rs`), and a function's its signature
-    // (`forms/joins.rs`), the hole's type.
+    // (`features/tuples.rs`), and a function's its signature
+    // (`features/joins.rs`), the hole's type.
     let expected = match (asked.expected(), checker.growing().form(term)) {
         (None, Form::Tuple { .. } | Form::Function { .. }) => type_,
         (expected, _) => expected,
@@ -1610,7 +1610,7 @@ fn alone_typed<'w, 'b>(
         // definition, where no sort of its value stands, so the sort is no
         // level its value holds; a `_` where a type goes, of the sort
         // written at it; the type of a node, which a join point's type
-        // names (`forms/joins.rs`), of the sort written at the node.
+        // names (`features/joins.rs`), of the sort written at the node.
         (None, None, stands) => {
             let place = match stands {
                 Stands::Unwritten { place, .. } => place,
@@ -1756,7 +1756,7 @@ fn mention<'w, 'b>(
 /// Where a hole is mentioned, against its scope: where it stands, its
 /// mention the variables of its scope in order; under variables after
 /// its scope that it does not see, which a form binds around a part
-/// written before it (`forms/patterns.rs`, a join point bound around a
+/// written before it (`features/patterns.rs`, a join point bound around a
 /// `match` whose scrutinee is written first); or elsewhere.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Placed {

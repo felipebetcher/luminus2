@@ -531,8 +531,8 @@ fn instance_stated<'w, 'b>(
     };
     let names = world.syntax.names;
     let slot = (
-        crate::table::slot_key(world, trait_),
-        crate::table::slot_key(world, former),
+        crate::features::table::slot_key(world, trait_),
+        crate::features::table::slot_key(world, former),
     );
     let own = |(address, _): luminus_names::Key| address == 0 || names.holds(address);
     if !own(slot.0) && !own(slot.1) {
