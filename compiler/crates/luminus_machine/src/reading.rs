@@ -215,7 +215,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Reading<'w, W, R> {
         };
         let decision = decision(decided)?;
         Some(match self.shape(decision, &mut Vec::new()) {
-            Shape::Head(_) => HeadRead::Decision(decision),
+            Shape::Head(_) | Shape::Leaf(_) => HeadRead::Decision(decision),
             _ => HeadRead::Class(Imitated(hole)),
         })
     }
@@ -454,6 +454,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Language for Reading<'w, W, R> {
         let shape = match self.rules.shape(value, self.world, parts) {
             luminus_rules::Shape::Hole(hole) => Shape::Hole(hole),
             luminus_rules::Shape::Head(head) => Shape::Head(head),
+            luminus_rules::Shape::Leaf(head) => Shape::Leaf(head),
             luminus_rules::Shape::Other => Shape::Other,
             luminus_rules::Shape::Waits => Shape::Waits,
         };

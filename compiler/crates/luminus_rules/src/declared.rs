@@ -258,6 +258,15 @@ pub enum Shape<H> {
     /// exactly where their parts are one and the equation holds of them;
     /// of two keys, never.
     Head(H),
+    /// A head whose parts are made from the value where they are read,
+    /// such as a number written in digits, the successor of the number
+    /// one less: no hole is under it, and each of its parts is a leaf or a
+    /// head of no part that the language keeps one value for, so two
+    /// leaves are one exactly where their parts are the same values. Its
+    /// parts are pushed as a head's are, and it is taken apart against a
+    /// head of its key; no walk of the engine goes down them, which no
+    /// cycle and no hole lie in.
+    Leaf(H),
     /// A value the conversion does not take apart, such as a call that
     /// opens to a `match` stuck on a variable: only the language's
     /// equation compares it.

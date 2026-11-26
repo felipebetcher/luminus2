@@ -9,6 +9,9 @@
 //! the same tell, part by part (`meet_one`); two heads are unequal there
 //! and then, since the language's equation of two heads refuses reading
 //! nothing; any other pair is the language's equation, posted as a task.
+//! A leaf is met as a head, and two leaves are one exactly where their
+//! parts are the same values, so they are never taken apart further: a
+//! number meets another in the steps of its digits.
 //! A class left with a value that waits and no head meets its least hole
 //! so. So a class meets each value told it once, never one for each pair,
 //! and a class at rest holds one head at most.
@@ -86,14 +89,21 @@ enum Step<L: Language> {
     },
 }
 
-/// Two values of two keys, or of one key at two numbers of parts.
+/// Two values of two keys, or of one key at two numbers of parts, or two
+/// leaves whose parts are not the same values.
 fn unmatched<L: Language>(language: &L, one: L::Value, other: L::Value) -> bool {
     let (mut one_parts, mut other_parts) = (Vec::new(), Vec::new());
     match (
         language.shape(one, &mut one_parts),
         language.shape(other, &mut other_parts),
     ) {
-        (Shape::Head(one_head), Shape::Head(other_head)) => {
+        (Shape::Leaf(one_head), Shape::Leaf(other_head)) => {
+            language.head_key(one_head) != language.head_key(other_head) || one_parts != other_parts
+        }
+        (
+            Shape::Head(one_head) | Shape::Leaf(one_head),
+            Shape::Head(other_head) | Shape::Leaf(other_head),
+        ) => {
             language.head_key(one_head) != language.head_key(other_head)
                 || one_parts.len() != other_parts.len()
         }
@@ -307,7 +317,8 @@ impl<L: Language> Store<L> {
     }
 
     /// Two values met in `group` (`meet_one`): one head over as many parts,
-    /// taken apart here; else the language's equation.
+    /// taken apart here, two leaves only where their parts are the same
+    /// values; else the language's equation.
     fn meet_one(
         &mut self,
         language: &L,
@@ -322,13 +333,18 @@ impl<L: Language> Store<L> {
             return;
         }
         let (mut one_parts, mut other_parts) = (Vec::new(), Vec::new());
-        match (
+        let shapes = (
             language.shape(one, &mut one_parts),
             language.shape(other, &mut other_parts),
-        ) {
-            (Shape::Head(one_head), Shape::Head(other_head))
-                if language.head_key(one_head) == language.head_key(other_head)
-                    && one_parts.len() == other_parts.len() =>
+        );
+        let leaves = matches!(shapes, (Shape::Leaf(_), Shape::Leaf(_)));
+        match shapes {
+            (
+                Shape::Head(one_head) | Shape::Leaf(one_head),
+                Shape::Head(other_head) | Shape::Leaf(other_head),
+            ) if language.head_key(one_head) == language.head_key(other_head)
+                && one_parts.len() == other_parts.len()
+                && (!leaves || one_parts == other_parts) =>
             {
                 self.work.taken_apart += 1;
                 self.layer_mut(group).equated.insert((one, other));

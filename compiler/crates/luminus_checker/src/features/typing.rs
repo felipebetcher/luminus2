@@ -3,7 +3,7 @@
 //! by inferring its type and fitting it where the type asked is. A type
 //! given for a marked sort belongs to it by its class (`properties`).
 
-use luminus_rules::{ContentOrder, Refusal, ask, require, waits};
+use luminus_rules::{ContentOrder, Refusal, Shape, ask, require, waits};
 
 use crate::World;
 use crate::convert::Comparison;
@@ -144,20 +144,22 @@ pub fn same_solutions<'w, 'b>(
             world.solution_shape(first, &mut one_parts),
             world.solution_shape(second, &mut other_parts),
         ) {
+            // Two leaves are not taken apart: conversion compares them.
+            (Shape::Leaf(_), Shape::Leaf(_)) => (None, false),
             // One head: nothing is left beside the parts, whatever scope
             // each value is written at.
-            (luminus_rules::Shape::Head(one), luminus_rules::Shape::Head(other))
+            (Shape::Head(one) | Shape::Leaf(one), Shape::Head(other) | Shape::Leaf(other))
                 if one == other && one_parts.len() == other_parts.len() =>
             {
                 return Ok(());
             }
-            (luminus_rules::Shape::Head(one), luminus_rules::Shape::Head(other))
+            (Shape::Head(one) | Shape::Leaf(one), Shape::Head(other) | Shape::Leaf(other))
                 if world.head_key(one) == world.head_key(other)
                     && one_parts.len() == other_parts.len() =>
             {
                 (world.head_term(one).zip(world.head_term(other)), false)
             }
-            (luminus_rules::Shape::Head(one), luminus_rules::Shape::Head(other)) => {
+            (Shape::Head(one) | Shape::Leaf(one), Shape::Head(other) | Shape::Leaf(other)) => {
                 (None, world.binders_apart(one, other))
             }
             _ => (None, false),

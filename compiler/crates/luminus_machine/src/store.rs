@@ -29,6 +29,10 @@
 //! either (`join_view`), from the outside in, and in no other: a group that
 //! holds none sees the merge through the view around.
 //!
+//! No walk goes down the parts of a leaf (`Shape::Leaf`): no hole and no
+//! cycle lie there, so a walk costs what the values written hold, not
+//! the numbers they name.
+//!
 //! Time: a find, one lookup per group of the chain that holds the class,
 //! each O(log n) of its forest; a merge, its finds and one summary merge in
 //! the group and in each group inside holding an entry on either class; a
@@ -1548,7 +1552,7 @@ impl<L: Language> Store<L> {
                 Some(canonical) => {
                     let mut parts = Vec::new();
                     // rebuilt over the canonical member's own head, of the
-                    // class's key
+                    // class's key; a leaf, no hole under it, is its own
                     match (summary.the_head(), language.shape(canonical, &mut parts)) {
                         (Some(_), Shape::Head(head))
                             if !roots.contains(&root) && !parts.is_empty() =>
@@ -1723,7 +1727,7 @@ pub(crate) fn holes_in<L: Language>(language: &L, value: L::Value) -> Option<Vec
                 }
                 todo.extend(parts.iter().rev());
             }
-            Shape::Other | Shape::Waits => {}
+            Shape::Leaf(_) | Shape::Other | Shape::Waits => {}
         }
     }
     Some(holes)

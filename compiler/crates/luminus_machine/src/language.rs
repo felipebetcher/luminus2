@@ -23,6 +23,15 @@ pub(crate) enum Shape<H, X> {
     /// A head over the parts pushed: two values of one head over as many
     /// parts are one exactly where their parts are one.
     Head(H),
+    /// A head over the parts pushed that the language makes from the
+    /// value, under which no hole is (`luminus_rules::Shape::Leaf`): it is
+    /// met as a head, and two leaves are one exactly where their parts
+    /// are the same values, each a leaf or a head of no part that the
+    /// language keeps one value for. No walk goes down its parts: no hole
+    /// lies there, and no cycle, since a class at rest that holds a leaf
+    /// moves only to the classes of the leaf's parts, each a leaf lower or
+    /// a head of no part.
+    Leaf(H),
     /// A value only the language's equation compares.
     Other,
     /// A value whose head waits on a hole: the language's equation tells

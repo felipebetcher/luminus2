@@ -622,7 +622,11 @@ impl World<'_> {
     /// - a mention of a hole any other way is `Shape::Waits`, and so is a
     ///   chain of eliminations down to one, and a call that may open to one;
     /// - a number of the `Natural`, an offset of it, and its constructors
-    ///   are `Zero`, or the `Successor` of one part, the number one less;
+    ///   are `Zero`, or the `Successor` of one part, the value one less; a
+    ///   number above zero is a leaf (`Shape::Leaf`), its part the number
+    ///   one less written at no scope, one value for each number and
+    ///   depth, so that no walk of the engine goes down its digits one at
+    ///   a time;
     /// - a chain of applications and projections down to a variable, or
     ///   to a member whose call conversion does not open (of a `type`, a
     ///   constructor, an external, a definition held shut), is a head
@@ -648,7 +652,8 @@ impl World<'_> {
     ///   (`computed_at`: `layout` and `rep`), `Waits` where it
     ///   mentions a hole; a `match` and a sequence.
     ///
-    /// O(the parts of one node, and the nodes of a chain of eliminations).
+    /// O(the parts of one node, the nodes of a chain of eliminations, and
+    /// the digits of a number).
     pub fn solution_shape(&self, solved: Solved, parts: &mut Vec<Solved>) -> Shape<SolvedHead> {
         let (term, place) = match self.solution(solved) {
             SolutionNode::Hole(hole) => return Shape::Hole(hole),
@@ -669,6 +674,13 @@ impl World<'_> {
             TermShape::Successor(natural, predecessor) => {
                 parts.push(self.part_value(solved, (place, depth), (predecessor, 0, 0)));
                 HeadOfSolution::Successor { natural, depth }
+            }
+            TermShape::Number(natural, predecessor) => {
+                // The number one less reads nothing of where it stands:
+                // one value for each number and depth.
+                parts.push(self.solved(SolutionNode::Rebuilt(predecessor, depth)));
+                let head = HeadOfSolution::Successor { natural, depth };
+                return Shape::Leaf(self.solved_head(head));
             }
             TermShape::Chain => {
                 let arguments = self.chain_arguments(term);
@@ -1022,7 +1034,15 @@ impl World<'_> {
             HeadOfSolution::Successor { natural, depth } => {
                 let natural = written.mention_at(natural, None);
                 let predecessor = term_of(parts[0], depth);
-                let term = written.offset(natural, &[1], predecessor);
+                // The successor of a number is the number one more.
+                let term = match written.form(predecessor) {
+                    Form::Number {
+                        negative: false,
+                        magnitude,
+                        ..
+                    } => written.number(natural, false, &magnitude_more(magnitude)),
+                    _ => written.offset(natural, &[1], predecessor),
+                };
                 self.solved(SolutionNode::Rebuilt(term, depth))
             }
             HeadOfSolution::Chain { chain, depth } => {
@@ -1430,7 +1450,8 @@ impl World<'_> {
                         [] => TermShape::Zero(natural),
                         _ => {
                             let less = magnitude_less(magnitude);
-                            TermShape::Successor(natural, written.number(type_, false, &less))
+                            let natural_type = written.mention_at(natural, None);
+                            TermShape::Number(natural, written.number(natural_type, false, &less))
                         }
                     };
                 }
@@ -1656,6 +1677,10 @@ enum TermShape {
     Zero(Target),
     /// The successor of the term, of the `Natural`.
     Successor(Target, Term),
+    /// A number of the `Natural` above zero, written in digits: the
+    /// successor of the number one less, written at the `Natural`'s
+    /// mention with no level, made where it is read (`Shape::Leaf`).
+    Number(Target, Term),
     Waits,
     Other,
 }
@@ -1696,6 +1721,21 @@ enum Standing {
 
 /// One less than a magnitude above zero, the words of 32 bits lowest
 /// first, with no zero word at its high end.
+/// The digits of a magnitude one more, in words of 32 bits, the lowest
+/// first.
+fn magnitude_more(magnitude: &[u32]) -> Vec<u32> {
+    let mut more = magnitude.to_vec();
+    for word in &mut more {
+        let (value, carried) = word.overflowing_add(1);
+        *word = value;
+        if !carried {
+            return more;
+        }
+    }
+    more.push(1);
+    more
+}
+
 fn magnitude_less(magnitude: &[u32]) -> Vec<u32> {
     let mut less = magnitude.to_vec();
     for word in &mut less {

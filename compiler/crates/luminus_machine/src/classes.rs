@@ -112,7 +112,7 @@ impl<L: Language> Summary<L> {
                 summary.least = None;
                 summary.least_hole = Some(value);
             }
-            Shape::Head(head) => {
+            Shape::Head(head) | Shape::Leaf(head) => {
                 summary.least_headed = Some(value);
                 summary.heads[0] = Some((
                     language.head_key(head),

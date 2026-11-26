@@ -2073,6 +2073,7 @@ where
         match shape {
             Shape::Hole(hole) => Shape::Hole(hole),
             Shape::Head(head) => Shape::Head(word_of(head)),
+            Shape::Leaf(head) => Shape::Leaf(word_of(head)),
             Shape::Other => Shape::Other,
             Shape::Waits => Shape::Waits,
         }
