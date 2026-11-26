@@ -66,6 +66,9 @@ pub struct Answer {
     /// The rules of computation the lemmas of the block admitted state,
     /// in force in the blocks after it.
     pub rules: Vec<luminus_names::Stood>,
+    /// Each declared function that stood and has a C type of its own,
+    /// with that type (`block::SymbolsFound`).
+    pub symbols: Vec<(Member, luminus_terms::crossing::Prototype)>,
 }
 
 /// A member's error.
@@ -156,6 +159,7 @@ pub fn propose(syntax: Syntax<'_>, block: &[u32], seed: Option<u64>, steps: u64)
         .map(|said| said.map(|refused| erred(&world, refused)))
         .collect();
     let kinds = kinds_found(&machine);
+    let symbols = symbols_found(&machine, &world);
     let bodies = bodies(&machine, &world);
     let ends = ends_found(&machine, &world);
     drop(machine);
@@ -206,7 +210,32 @@ pub fn propose(syntax: Syntax<'_>, block: &[u32], seed: Option<u64>, steps: u64)
         block: frozen,
         admitted,
         rules,
+        symbols,
     }))
+}
+
+/// Each declared function the block's try found crossing to C with a C
+/// type of its own (`block::SymbolsFound`), with that type.
+fn symbols_found<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
+    machine: &Machine<'w, Elaborating<'w>, R>,
+    world: &'w Elaborating<'w>,
+) -> Vec<(Member, luminus_terms::crossing::Prototype)> {
+    let checker = world.world();
+    let mut symbols = Vec::new();
+    for (fact, value) in machine.facts() {
+        if fact.form::<crate::block::SymbolsFound>().is_none() {
+            continue;
+        }
+        let Some(luminus_rules::Single(crate::block::FoundSymbols(found))) = value.read() else {
+            continue;
+        };
+        for &(member, crosses) in world.symbols.get(found).iter() {
+            if let Some(prototype) = checker.prototype(crosses) {
+                symbols.push((member, prototype.clone()));
+            }
+        }
+    }
+    symbols
 }
 
 /// The error a refusal of a member is: its fault, read off its work

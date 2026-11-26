@@ -134,6 +134,9 @@ pub struct Elaborating<'b> {
     /// Where each term a member's body was written as stands in the
     /// source (`block.rs`, `Placings`).
     placings: Interned<block::Placings>,
+    /// How the block's declared functions cross to C (`block.rs`,
+    /// `SymbolsFound`).
+    symbols: Interned<block::Symbols>,
 }
 
 /// The statements of the block in work: the statements of its file, and
@@ -178,6 +181,7 @@ impl<'b> Elaborating<'b> {
             lists: Interned::new(),
             holds: Interned::new(),
             placings: Interned::new(),
+            symbols: Interned::new(),
         }
     }
 
@@ -223,7 +227,7 @@ impl AsRef<Kept> for Elaborating<'_> {
 // structure: the elaboration's own stores, and the checker's world for
 // the rest.
 luminus_rules::contents!(Elaborating<'_>:
-    described, stands, patterned, loopings, ends, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, table_items, requests, term_defaults, lists, instance_slots, holds, placings;
+    described, stands, patterned, loopings, ends, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, table_items, requests, term_defaults, lists, instance_slots, holds, placings, symbols;
     within: world
 );
 
@@ -295,7 +299,8 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
         .fact::<block::ListsFound>()
         .fact::<block::HoldsFound>()
         .fact::<block::InstanceFound>()
-        .fact::<block::BodyPlaced>()
+        .fact::<block::MemberPlaced>()
+        .fact::<block::SymbolsFound>()
         .equation::<Solved, _, _>(unify::equate)
         .description::<holes::DescribedDecided>()
         .description::<luminus_checker::KindSiteDescribed>()

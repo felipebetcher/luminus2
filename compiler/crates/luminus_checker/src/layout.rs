@@ -60,6 +60,16 @@
 //! run of the others, the lowest of equals. A record takes the niche of
 //! its field that leaves out the most, the first of equals.
 //!
+//! **Crossing to C.** A layout asked for a value that crosses to C
+//! (`crossing`, `features/crossing.rs`) is found with its C type
+//! (`luminus_terms::crossing::CType`), read in the same walk, so each shape
+//! is read in one place: a scalar as its kind, a float apart from an
+//! integer of its width, an array and `Unaligned` around their element, a
+//! record as the C struct of its fields with bytes, and several
+//! constructors as the struct of their layout, but the niche shape whose
+//! record is one address alone, the address that may be null. Only such a
+//! question finds one: what no declaration crosses is not written.
+//!
 //! It is stuck at a type variable, a sign or width not closed, a count of
 //! an array inside a record that is not closed, a declared type the table
 //! does not hold, a size of `2^64` bytes or more, a field that is stuck,
@@ -90,6 +100,7 @@ use luminus_structures::Identity as _;
 
 use crate::features::properties::Answered;
 use luminus_structures::{Handle, Integer, Interned, natural};
+use luminus_terms::crossing::CType;
 use luminus_terms::{Class, Declaration, Kind, Known, Member, Table};
 
 use crate::World;
@@ -130,6 +141,8 @@ pub(crate) struct Stuck;
 pub struct LayoutAsked {
     call: (Global, Instance),
     inside: Inside,
+    /// Whether its C type is found too (`Laid::c`).
+    crossing: bool,
     read: ReadUnder<Value>,
 }
 
@@ -166,13 +179,27 @@ impl Question for Laying {
     }
 }
 
-/// A layout found: its value, its size and alignment, and its niche.
+/// A layout found: its value, its size and alignment, its niche, and
+/// its C type where its question crosses (`LayoutAsked::crossing`).
 #[derive(Clone, Copy, Debug, luminus_rules::Identity)]
 pub struct Laid {
     value: Value,
     size: u64,
     align: u64,
     niche: Option<Niche>,
+    c: Option<Handle<CType>>,
+}
+
+impl Laid {
+    /// Its size in bytes.
+    pub(crate) fn size(self) -> u64 {
+        self.size
+    }
+
+    /// Its C type, where its question crossed.
+    pub(crate) fn c(self) -> Option<Handle<CType>> {
+        self.c
+    }
 }
 
 /// The values a scalar of `width` bytes at `offset` holds: from `low` to
@@ -287,6 +314,7 @@ pub(crate) struct Tables {
     pub(crate) asked: Interned<LayoutAsked>,
     pub(crate) laid: Interned<Laid>,
     pub(crate) inside: Interned<Box<[Global]>>,
+    pub(crate) c_types: Interned<CType>,
 }
 
 impl Tables {
@@ -295,6 +323,7 @@ impl Tables {
             asked: Interned::new(),
             laid: Interned::new(),
             inside: Interned::new(),
+            c_types: Interned::new(),
         }
     }
 }
@@ -306,6 +335,7 @@ impl Tables {
 struct Words<'a> {
     call: (Global, Instance),
     inside: Inside,
+    crossing: bool,
     layout: (Global, Instance, &'a [Member]),
     kind: (Global, Instance, &'a [Member]),
     flag: (Global, Instance, &'a [Member]),
@@ -317,8 +347,7 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
     /// found, each with its constructors.
     fn words(
         self,
-        call: (Global, Instance),
-        inside: Inside,
+        (call, inside, crossing): ((Global, Instance), Inside, bool),
         (formers, natural): ([(Global, Instance); 3], Global),
     ) -> Words<'w> {
         let with_constructors = |(global, instance): (Global, Instance)| {
@@ -328,6 +357,7 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
         Words {
             call,
             inside,
+            crossing,
             layout: with_constructors(formers[0]),
             kind: with_constructors(formers[1]),
             flag: with_constructors(formers[2]),
@@ -378,10 +408,11 @@ pub(crate) fn laid_out<'w, 'b>(question: Laying, world: &'w World<'b>) -> Result
 }
 
 /// The layout of the type `read` reads, inside a record, as its question
-/// answers it: the type's weak head read, then its question asked.
+/// answers it: the type's weak head read, then its question asked, with
+/// its C type where `crossing`.
 #[waits]
 pub(crate) fn layout_answered<'w, 'b>(
-    (call, inside, read): ((Global, Instance), Inside, ReadUnder<Value>),
+    (call, inside, crossing, read): ((Global, Instance), Inside, bool, ReadUnder<Value>),
     world: &'w World<'b>,
 ) -> Result<Result<Found, Wrong>, Refusal> {
     let region = region().await;
@@ -391,7 +422,7 @@ pub(crate) fn layout_answered<'w, 'b>(
         Err(wrong) => return Ok(Err(wrong)),
     };
     let at = region.state(|computing: &mut Computing| computing.at);
-    let laying = reader.laying(call, inside, type_.value());
+    let laying = reader.laying((call, inside, crossing), type_.value());
     let answer = answer_of(at, Wanted::Layout(laying), world).await?;
     Ok(Ok(world.laid(read_as(answer))))
 }
@@ -406,7 +437,7 @@ fn level<'w, 'b>(asked: LayoutAsked, world: &'w World<'b>) -> Result<Found, Refu
     let Some(found) = words.map_err(fault)? else {
         return Ok(Err(Stuck));
     };
-    let words = reader.words(call, asked.inside, found);
+    let words = reader.words((call, asked.inside, asked.crossing), found);
     let type_ = passed(reader.weak_head(asked.read.subject).await)?.map_err(fault)?;
     let store = &world.store;
     if let Node::Sort { .. } = store.node(type_) {
@@ -570,12 +601,15 @@ fn table_row<'w, 'b>(
             let Some(count_word) = natural::to_word(store.words(magnitude)) else {
                 return Ok(Err(Stuck));
             };
-            let read = (words.call, words.inside, reader.under(held));
+            let read = (words.call, words.inside, words.crossing, reader.under(held));
             let element = layout_answered(read, world).await?;
             let element = match element.map_err(fault)? {
                 Ok(element) => element,
                 Err(Stuck) => return Ok(Err(Stuck)),
             };
+            let c = reader.c_of(element.c, |element| {
+                CType::Array(Box::new(element), count_word)
+            });
             let laid = match element.size.checked_mul(count_word) {
                 Some(size) => Ok(Laid {
                     value: reader.node(
@@ -586,34 +620,47 @@ fn table_row<'w, 'b>(
                     size,
                     align: element.align,
                     niche: None,
+                    c,
                 }),
                 None => Err(Stuck),
             };
             return Ok(laid);
         }
         (Some(Table::Unaligned), 1) => {
-            let read = (words.call, words.inside, reader.under(arguments[0]));
+            let read = (
+                words.call,
+                words.inside,
+                words.crossing,
+                reader.under(arguments[0]),
+            );
             let inner = layout_answered(read, world).await?;
             let laid = inner.map_err(fault)?.map(|inner| Laid {
                 value: reader.node(words.layout, LayoutLink::Unaligned as usize, &[inner.value]),
                 size: inner.size,
                 align: 1,
                 niche: inner.niche,
+                c: reader.c_of(inner.c, |inner| CType::Unaligned(Box::new(inner))),
             });
             return Ok(laid);
         }
         (Some(Table::Float), 1) => {
             let precision = arguments[0];
             let number = reader.head_constructor_number(precision).await;
-            let laid = match number.map_err(fault)? {
-                Some(0) => {
-                    Ok(reader.scalar(words, ScalarKind::Number as usize, Some(false), 4, None))
-                }
-                Some(1) => {
-                    Ok(reader.scalar(words, ScalarKind::Number as usize, Some(false), WORD, None))
-                }
-                _ => Err(Stuck),
+            let bytes = match number.map_err(fault)? {
+                Some(0) => 4,
+                Some(1) => WORD,
+                _ => return Ok(Err(Stuck)),
             };
+            // A float is laid out as the unsigned integer of its width,
+            // and crosses to C as a float.
+            let laid = reader.scalar(words, ScalarKind::Number as usize, Some(false), bytes, None);
+            let c = words.crossing.then(|| {
+                world
+                    .layouts
+                    .c_types
+                    .intern(CType::Float { bytes: bytes as u8 })
+            });
+            let laid = Ok(Laid { c, ..laid });
             return Ok(laid);
         }
         _ => Err(Stuck),
@@ -750,7 +797,7 @@ fn record<'w, 'b>(
             unsigned = unsigned.with(None, world);
             facts = facts.with(type_, world);
         } else {
-            let read = (words.call, words.inside, inner.under(type_));
+            let read = (words.call, words.inside, words.crossing, inner.under(type_));
             let laid = layout_answered(read, world).await?;
             match laid.map_err(fault)? {
                 Ok(laid) => fields = fields.with(Some(laid), world),
@@ -864,7 +911,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(found) = self.layout_words(call).await? else {
             return Ok(None);
         };
-        let words = self.words(call, Inside::NONE, found);
+        let words = self.words((call, Inside::NONE, false), found);
         let type_ = self.weak_head(type_).await?;
         // An array and `Unaligned` hold the call at what they hold.
         let held = self
@@ -925,7 +972,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         type_: Value,
     ) -> Result<Found, Wrong> {
         let type_ = self.weak_head(type_).await?;
-        let question = self.laying(call, inside, type_.value());
+        let question = self.laying((call, inside, false), type_.value());
         let answer = self.reply(Wanted::Layout(question)).await?;
         Ok(self.world.laid(answer))
     }
@@ -1188,6 +1235,17 @@ impl<'w, 'b> Reader<'w, 'b> {
             self.number(words, u128::from(size)),
             self.number(words, u128::from(align)),
         );
+        // A C struct has the fields with bytes, in order.
+        let c = match words.crossing {
+            true => fields
+                .iter()
+                .flatten()
+                .filter(|field| field.size > 0)
+                .map(|field| field.c.map(|c| self.world.layouts.c_types.get(c).clone()))
+                .collect::<Option<Vec<CType>>>()
+                .map(|fields| self.world.layouts.c_types.intern(CType::Record(fields))),
+            false => None,
+        };
         Ok(Ok(Laid {
             value: self.node(
                 words.layout,
@@ -1197,6 +1255,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             size,
             align,
             niche,
+            c,
         }))
     }
 
@@ -1685,6 +1744,7 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
                 size,
                 align,
                 niche: None,
+                c: self.variant(words, records, (size, align), 0),
             });
         }
         let others = (records.len() - 1) as u128;
@@ -1713,11 +1773,21 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
                     self.number(words, u128::from(align)),
                 ],
             );
+            // The values left out of the niche are the other constructors,
+            // so a record of one address alone crosses as the address that
+            // may be null (`language/compilation.md`, Declared functions).
+            let c = match records[held].c.map(|c| self.world.layouts.c_types.get(c)) {
+                Some(CType::Record(fields)) if fields[..] == [CType::Address] => {
+                    Some(self.world.layouts.c_types.intern(CType::Address))
+                }
+                _ => self.variant(words, records, (size, align), 0),
+            };
             return Ok(Laid {
                 value,
                 size,
                 align,
                 niche: Some(Niche { low, ..niche }),
+                c,
             });
         }
         let last = others;
@@ -1758,7 +1828,44 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
                 low: 0,
                 high: last,
             }),
+            c: self.variant(words, records, (size, align), tag),
         })
+    }
+
+    /// How a value of several constructors crosses to C, where `words`
+    /// asks: the C struct of its layout, read off the records, the bytes
+    /// and the tag that fix it.
+    fn variant(
+        self,
+        words: Words<'_>,
+        records: &[Laid],
+        (size, align): (u64, u64),
+        tag: u32,
+    ) -> Option<Handle<CType>> {
+        if !words.crossing {
+            return None;
+        }
+        let c_types = &self.world.layouts.c_types;
+        let records = records
+            .iter()
+            .map(|record| record.c.map(|c| c_types.get(c).clone()))
+            .collect::<Option<Vec<CType>>>()?;
+        Some(c_types.intern(CType::Variant {
+            records,
+            size,
+            align,
+            tag: tag as u8,
+        }))
+    }
+
+    /// The C type `around` makes of the C type `inner`, where it has one.
+    fn c_of(
+        self,
+        inner: Option<Handle<CType>>,
+        around: impl FnOnce(CType) -> CType,
+    ) -> Option<Handle<CType>> {
+        let c_types = &self.world.layouts.c_types;
+        inner.map(|inner| c_types.intern(around(c_types.get(inner).clone())))
     }
 }
 
@@ -1815,10 +1922,15 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
 impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
     /// The question of the layout of `type_` inside a record, read where
     /// this reader reads.
-    pub(crate) fn laying(self, call: (Global, Instance), inside: Inside, type_: Value) -> Laying {
+    pub(crate) fn laying(
+        self,
+        (call, inside, crossing): ((Global, Instance), Inside, bool),
+        type_: Value,
+    ) -> Laying {
         Laying(self.world.layouts.asked.intern(LayoutAsked {
             call,
             inside,
+            crossing,
             read: ReadUnder {
                 subject: type_,
                 clock: self.clock,
@@ -1842,6 +1954,18 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
             .map(|signed| self.node(words.flag, usize::from(!signed), &[]))
             .into_iter()
             .collect();
+        let c = words.crossing.then(|| {
+            let c = match kind {
+                kind if kind == ScalarKind::Byte as usize => CType::Byte,
+                kind if kind == ScalarKind::Number as usize => CType::Number {
+                    bytes: size as u8,
+                    signed: signed == Some(true),
+                },
+                // An address, of data or of code.
+                _ => CType::Address,
+            };
+            self.world.layouts.c_types.intern(c)
+        });
         let kind = self.node(words.kind, kind, &fields);
         let bytes = self.number(words, u128::from(size));
         Laid {
@@ -1853,6 +1977,7 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
             size,
             align: size,
             niche,
+            c,
         }
     }
 
@@ -1873,6 +1998,9 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
             size: 0,
             align: 1,
             niche: None,
+            c: words
+                .crossing
+                .then(|| self.world.layouts.c_types.intern(CType::Record(Vec::new()))),
         }
     }
 }

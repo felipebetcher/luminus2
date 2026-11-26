@@ -155,9 +155,48 @@ pub fn elaborate(
         roles_read: Vec::new(),
         instances,
         instances_failed,
-        symbols: Vec::new(),
+        symbols: symbols_of(syntax, &said.symbols),
         unsaid: said.unsaid,
     }
+}
+
+/// The externals of the block that cross to C with a C type of their
+/// own, each with its symbol: the string after `=` where one is written,
+/// else the name, said at that token. A declared function of the library
+/// is an instruction of the backend's table, and no symbol of C
+/// (`language/compilation.md`, Declared functions).
+fn symbols_of(
+    syntax: Syntax<'_>,
+    found: &[(Member, luminus_terms::crossing::Prototype)],
+) -> Vec<luminus_names::ExternalSymbol> {
+    if syntax.names.header.library {
+        return Vec::new();
+    }
+    found
+        .iter()
+        .filter_map(|(member, prototype)| {
+            let laid = syntax.frame.members[member.index()];
+            let statement = syntax.statements[laid.statement as usize];
+            let StatementForm::External { name, symbol, .. } =
+                statement.statement(statement.root())
+            else {
+                return None;
+            };
+            let written = match symbol {
+                Some(symbol) => luminus_syntax::string_bytes(statement.token_text(symbol)),
+                None => statement.token_text(name).as_bytes().to_vec(),
+            };
+            Some(luminus_names::ExternalSymbol {
+                symbol: written,
+                prototype: Some(prototype.clone()),
+                member: Some(*member),
+                place: Place {
+                    statement: laid.statement,
+                    at: At::Token(symbol.unwrap_or(name)),
+                },
+            })
+        })
+        .collect()
 }
 
 /// What the block says as it is written.
@@ -169,6 +208,8 @@ struct Said {
     not_checked: Vec<NotChecked>,
     rules: Vec<luminus_names::Stood>,
     instances: Vec<(luminus_names::Slot, Member)>,
+    /// The declared functions of the block admitted that cross to C.
+    symbols: Vec<(Member, luminus_terms::crossing::Prototype)>,
 }
 
 impl Said {
@@ -276,6 +317,7 @@ fn proposed(
         }
     }
     said.rules = answer.rules;
+    said.symbols = answer.symbols;
     Some(frozen)
 }
 
@@ -457,6 +499,8 @@ pub fn code_of(wrong: &Wrong) -> Result<Code, Unsayable> {
         Wrong::CheckerMemoryEscapes => Code::ComputedValueCannotReachRuntime,
         Wrong::InstanceGrows => Code::InstanceGrows,
         Wrong::NoLayout => Code::NoLayout,
+        Wrong::ArrayCrosses => Code::ArrayCrossesByValue,
+        Wrong::Promoted => Code::PromotedArgument,
         Wrong::ErasesRead => Code::InstanceErasesBinderRead,
         Wrong::SeveralAnswer => Code::SeveralTokensAnswer,
         Wrong::NoToken => Code::NoAccessHere,

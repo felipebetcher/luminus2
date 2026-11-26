@@ -38,7 +38,11 @@
 //!   asked by the try in rounds: a refusal there that names a member is
 //!   the one error of its statement, and the ends are asked again over the
 //!   members of the other statements; one that names none is each
-//!   member's. Then its levels, read whole: a refusal of them is each
+//!   member's. A refusal of the ends reads members as written through,
+//!   which names no node, and is said where the term it refused was
+//!   written (`Placings`). Then how each declared function that stood
+//!   crosses to C, where it is a C symbol (`symbols_found`), told for the
+//!   names. Then its levels, read whole: a refusal of them is each
 //!   member's that has none.
 //!
 //! The answer says, for each member, that it stands or the refusal its
@@ -169,6 +173,22 @@ pub(crate) fn elaborate_block<'w, 'b>(
             .collect();
         stood = Array::of(left, checker);
     }
+    let (found, refused) = symbols_found(stood, world).await;
+    for index in indices(0..refused.len()) {
+        let (member, refusal) = refused.read(checker)[index];
+        let refusal = placed_where_written(question, refusal, world).await;
+        said = refused_where(said, &stood, &|other| *other == member, refusal, world);
+        let left: Vec<Member> = stood
+            .read(checker)
+            .iter()
+            .copied()
+            .filter(|other| *other != member)
+            .collect();
+        stood = Array::of(left, checker);
+    }
+    luminus_rules::tells::<SymbolsFound>()
+        .tell(question, SymbolsFound, Single(found))
+        .await;
     kinds_found(question, members, world).await;
     // The levels of the block, read whole: where they do not settle, the
     // refusal is each member's that stood.
@@ -363,6 +383,54 @@ impl Fact for ListsFound {
     type Holds = Single<FoundLists>;
 }
 
+/// How each declared function of the block that stood crosses to C
+/// (`luminus_checker::Crossed`), asked where the block is whole, and the
+/// refusal of each that does not. A declared function of the library is
+/// an instruction of the backend's table, no symbol of C, and is not
+/// asked (`language/compilation.md`, Declared functions). Time: one
+/// question for each member declared so.
+#[waits]
+fn symbols_found<'w, 'b>(
+    stood: Array<Member>,
+    world: &'w Elaborating<'b>,
+) -> (FoundSymbols, Array<(Member, Refusal)>) {
+    let checker = &world.world;
+    let mut found = Array::new();
+    let mut refused = Array::new();
+    if !world.syntax.names.header.library {
+        for index in indices(0..stood.len()) {
+            let member = stood.read(checker)[index];
+            if world.syntax.frame.members[member.index()].kind != Laying::External {
+                continue;
+            }
+            match ask(luminus_checker::Crossed { member }).await {
+                Ok(crosses) => found = found.with((member, crosses), checker),
+                Err(refusal) => refused = refused.with((member, refusal), checker),
+            }
+        }
+    }
+    let found: Symbols = found.read(checker).into();
+    (FoundSymbols(world.symbols.intern(found)), refused)
+}
+
+/// How the block's declared functions that stood cross to C
+/// (`symbols_found`), told once.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, luminus_rules::ContentOrder)]
+pub struct SymbolsFound;
+
+/// What `SymbolsFound` holds: each declared function that stood, with
+/// how it crosses.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct FoundSymbols(pub(crate) Handle<Symbols>);
+
+/// Each declared function of a block that stood, with how it crosses.
+pub(crate) type Symbols = Box<[(Member, luminus_checker::CrossesAs)]>;
+
+/// Told once.
+impl Fact for SymbolsFound {
+    type Holds = Single<FoundSymbols>;
+}
+
 /// Each kind nobody wrote in a member, a site of the block (`KindAt`),
 /// asked once the members are told, and told as `KindFound`, which
 /// freezing writes. It runs before the levels are read whole, which the
@@ -497,8 +565,8 @@ impl Fact for InstanceFound {
     type Holds = Single<Slotted>;
 }
 
-/// Where each term a member's body was written as stands in the source:
-/// for each hole the walk read through (`settled_placed`), the term
+/// Where each term a member's type and body were written as stands in
+/// the source: for each hole the walk read through (`settled_placed`), the term
 /// written in its place, how many holes read through stand around it,
 /// and the place its maker made it for, in the order the walk wrote
 /// them. A place stays beside the term, as the root `CLAUDE.md` asks: a
@@ -506,26 +574,26 @@ impl Fact for InstanceFound {
 /// the node of what it refuses here.
 pub(crate) type Placings = Box<[(Term, u32, SourcePlace)]>;
 
-/// Where the terms of a member's body stand (`Placings`), told once by
-/// its work, empty where it has no body.
+/// Where the terms of a member's type, then of its body, stand
+/// (`Placings`), told once by its work.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, luminus_rules::ContentOrder)]
-pub struct BodyPlaced {
+pub struct MemberPlaced {
     pub member: Member,
 }
 
-/// What `BodyPlaced` holds, interned in the world.
+/// What `MemberPlaced` holds, interned in the world.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
 pub struct PlacedIn(pub(crate) Handle<Placings>);
 
 /// Told once.
-impl Fact for BodyPlaced {
+impl Fact for MemberPlaced {
     type Holds = Single<PlacedIn>;
 }
 
 /// `refusal`, a refusal of what the block asks at its end, placed at the
 /// node of the source its term was written for where it was placed at
-/// none: those questions read a member's body as written through, which
-/// names no node. Of the holes written as that term, the outermost, then
+/// none: those questions read a member as written through, which names
+/// no node. Of the holes written as that term, the outermost, then
 /// the first the walk wrote. Time: O(the holes the member's body read
 /// through).
 #[waits]
@@ -544,7 +612,7 @@ fn placed_where_written<'w, 'b>(
     if fault.node().is_some() || fault.token().is_some() {
         return refusal;
     }
-    let Single(PlacedIn(placed)) = final_value(owned(question, BodyPlaced { member })).await;
+    let Single(PlacedIn(placed)) = final_value(owned(question, MemberPlaced { member })).await;
     let place = world
         .placings
         .get(placed)
@@ -622,7 +690,7 @@ pub(crate) fn elaborate_member<'w, 'b>(
         let written = (laid.statement, attribute);
         instance_stated(member, written, signature.declared().type_(), world).await?;
     }
-    let mut placed = signature.placed();
+    let mut placed = Array::of(signature.placed(), checker);
     let declaration = match (signature, laid.kind) {
         // Its body was read with its type, which it gave.
         (
@@ -651,7 +719,7 @@ pub(crate) fn elaborate_member<'w, 'b>(
                 signature: term,
             };
             let read = read_member((member, acting), run, world).await?;
-            placed = read.placed();
+            placed = placed.extended(read.placed(), checker);
             Declaration::Definition {
                 type_: term,
                 body: read.term(),
@@ -659,11 +727,16 @@ pub(crate) fn elaborate_member<'w, 'b>(
         }
         (read, _) => read.declared(),
     };
-    let placed = placed.unwrap_or_else(|| world.placings.intern(Box::default()));
-    luminus_rules::tells::<BodyPlaced>()
+    let placed: Placings = placed
+        .read(checker)
+        .iter()
+        .flat_map(|placed| world.placings.get(*placed).iter().copied())
+        .collect();
+    let placed = world.placings.intern(placed);
+    luminus_rules::tells::<MemberPlaced>()
         .tell(
             block_question(),
-            BodyPlaced { member },
+            MemberPlaced { member },
             Single(PlacedIn(placed)),
         )
         .await;
@@ -870,12 +943,13 @@ fn read_member<'w, 'b>(
 /// (`run_of`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum MemberRead {
-    /// A type written: the hole of its node, its term, and what the
-    /// statement declares besides.
+    /// A type written: the hole of its node, its term, what the
+    /// statement declares besides, and where its terms stand.
     Signature {
         hole: Hole,
         type_: Term,
         declaring: Declaring,
+        placed: Handle<Placings>,
     },
     /// A type found from the body: the type, and the body with where its
     /// terms stand.
@@ -905,8 +979,10 @@ impl MemberRead {
     /// Where the terms of the body it read stand, where it read one.
     fn placed(self) -> Option<Handle<Placings>> {
         match self {
-            MemberRead::Inferred { placed, .. } | MemberRead::Body { placed, .. } => Some(placed),
-            MemberRead::Signature { .. } | MemberRead::Defined(_) => None,
+            MemberRead::Signature { placed, .. }
+            | MemberRead::Inferred { placed, .. }
+            | MemberRead::Body { placed, .. } => Some(placed),
+            MemberRead::Defined(_) => None,
         }
     }
 
@@ -1283,7 +1359,7 @@ fn run_of<'w, 'b>(
             ask(checker.declare_question(member, declared))
                 .await
                 .map_err(|refused| checker.placed_at_node(refused, place))?;
-            let type_ = settled_through((member, acting), (0, mention(hole)), world).await?;
+            let (type_, placed) = settled_placed((member, acting), mention(hole), world).await?;
             // What a member declared ahead writes of its type again
             // converts with it, a fault of its node.
             if let Some((at, node)) = again {
@@ -1316,6 +1392,7 @@ fn run_of<'w, 'b>(
                 hole,
                 type_,
                 declaring,
+                placed,
             }))
         }
         (Run::Signature, None) => {

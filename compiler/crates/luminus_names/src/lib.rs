@@ -337,7 +337,7 @@ pub struct ExternalSymbol {
     pub symbol: Vec<u8>,
     /// Its C type, none where the declaration has none of its own: its
     /// `Type` binders or its keys are known only at each copy.
-    pub prototype: Option<luminus_kernel::Prototype>,
+    pub prototype: Option<luminus_terms::crossing::Prototype>,
     /// The declared function, where this is its declaration: its member,
     /// of the block in work while it is elaborated and of the frozen
     /// block after. None for a call at a copy.

@@ -72,6 +72,7 @@ use luminus_rules::{
 };
 
 use luminus_terms::Terms;
+use luminus_terms::crossing::{CType, CrossingRefused, Place as CrossingPlace, Prototype};
 use luminus_terms::{
     BranchForm, Class, Declaration, Ends, Form, Kind, Kinded, Member, Role, SequenceStatement,
     Stating, Term,
@@ -81,7 +82,7 @@ use crate::World;
 use crate::compile_time::{chosen_type, value_form};
 use crate::features::Here;
 use crate::features::answers::{Hold, hold_of};
-use crate::layout::{Inside, layout_answered};
+use crate::layout::{Inside, Laid, layout_answered};
 use crate::values::{
     Closure, Elimination, Global, Head, HolesThrough, Instance, Node, Source, Spine, Value,
     WeakHead,
@@ -518,25 +519,28 @@ fn known_branch(
     bind_names(world, context, form.names.len(), given, false)
 }
 
-/// Refuses a type of a binder in the program, read in `context` where
-/// `asked` is, with no layout: stuck at anything but variables the
-/// context says are closed. The layout is asked as its question.
+/// The layout of a type of a binder in the program, read in `context`
+/// where `asked` is, with its C type where `crossing`; none where it waits
+/// for the copies, stuck only at variables the context says are closed.
+/// Refused where it is stuck at anything else. The layout is asked as its
+/// question.
 #[waits]
 fn laid_out<'w, 'b>(
     asked: Asked,
     (context, type_): (Context, Value),
+    crossing: bool,
     world: &'w World<'b>,
-) -> Result<(), Refusal> {
+) -> Result<Option<Laid>, Refusal> {
     let here = Here::new(world, asked).in_run(region().await);
     let refuse = move |wrong| here.refuse(wrong);
     let Some(call) = world.stated(Stating::Layout, None) else {
-        return Ok(());
+        return Ok(None);
     };
     let reader = here.reader_in(context);
-    let read = (call, Inside::NONE, reader.under(type_));
+    let read = (call, Inside::NONE, crossing, reader.under(type_));
     let laid = layout_answered(read, world).await?;
-    if laid.map_err(refuse)?.is_ok() {
-        return Ok(());
+    if let Ok(laid) = laid.map_err(refuse)? {
+        return Ok(Some(laid));
     }
     // A call through an instance binder, as `F(n)`, is read again in each
     // copy, where `F` is known.
@@ -544,7 +548,7 @@ fn laid_out<'w, 'b>(
         .await
         .map_err(refuse)?;
     match waits {
-        true => Ok(()),
+        true => Ok(None),
         false => Err(refuse(Wrong::NoLayout)),
     }
 }
@@ -635,7 +639,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
         )
         .await?;
         if in_program(hold) {
-            laid_out(here.asked, (context, type_), world).await?;
+            laid_out(here.asked, (context, type_), false, world).await?;
         } else if !own {
             let as_declared = hold_of(
                 here.asked,
@@ -680,7 +684,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                     )
                     .await?;
                     if in_program(hold) {
-                        laid_out(here.asked, (inner, type_), world).await?;
+                        laid_out(here.asked, (inner, type_), false, world).await?;
                     }
                     inner = world.bind(inner, type_, None);
                 }
@@ -946,7 +950,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                                 hold_of(here.asked, (declared, inner, mark, Standing::Runs), world)
                                     .await?;
                             if in_program(hold) {
-                                laid_out(here.asked, (inner, declared), world).await?;
+                                laid_out(here.asked, (inner, declared), false, world).await?;
                                 parts = parts.with((value, inner), world);
                             }
                             inner = world.bind(inner, declared, Some(bound));
@@ -1104,4 +1108,190 @@ pub(crate) fn own_copy<'w, 'b>(
         (global, Instance::OWN),
         &arguments,
     ))))
+}
+
+/// The C type of a declared function of the block in work that runs, at
+/// its own binders (`language/compilation.md`, Declared functions): asked
+/// where the block is whole, as a copy is, by whoever knows the
+/// declaration is a C symbol, not an instruction of the backend's table.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
+pub struct Crossed {
+    pub member: Member,
+}
+
+impl crate::features::block::AtTheEnd for Crossed {}
+
+impl Question for Crossed {
+    type Answer = CrossesAs;
+    type Owner = Copies;
+}
+
+/// The C type a declared function crosses as: none where it is no
+/// function that runs, or where a binder's layout waits for the copies,
+/// which give each its own.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct CrossesAs(Option<luminus_structures::Handle<Prototype>>);
+
+impl World<'_> {
+    /// The C type `crosses` holds, where it holds one.
+    pub fn prototype(&self, crosses: CrossesAs) -> Option<&Prototype> {
+        crosses.0.map(|prototype| self.prototypes.get(prototype))
+    }
+}
+
+/// A value that crosses alone: an `Unaligned(T)` is `T`, since only a
+/// struct is packed.
+fn across(world: &World<'_>, c: luminus_structures::Handle<CType>) -> CType {
+    let mut c = world.layouts.c_types.get(c).clone();
+    while let CType::Unaligned(inner) = c {
+        c = *inner;
+    }
+    c
+}
+
+/// The own reading of a declared function: each binder in the program
+/// has a layout (`laid_out`), and its C type crosses (`Prototype`): the
+/// binders with bytes in order, `...` where the declaration writes it,
+/// and the result where it has bytes. What does not cross is refused at
+/// the binder, or at the result, that holds it, the first in the order of
+/// the source.
+#[waits]
+pub(crate) fn crossed<'w, 'b>(
+    question: Crossed,
+    world: &'w World<'b>,
+) -> Result<CrossesAs, Refusal> {
+    let region = region().await;
+    let member = question.member;
+    let clock = Clock::whole(crate::features::block::Ends::of(question));
+    let global = Global {
+        source: Source::Work,
+        member,
+    };
+    let declared = whole_declaration_of(clock, global, DeclarationPart::Signature, world)
+        .await?
+        .map_err(|wrong| world.member_fault(member, wrong))?;
+    let Some((
+        Declaration::External {
+            type_, variadic, ..
+        },
+        source,
+    )) = declared
+    else {
+        return Ok(CrossesAs(None));
+    };
+    let block = world.source(source);
+    let Form::FunctionType {
+        binders, result, ..
+    } = block.form(type_)
+    else {
+        return Ok(CrossesAs(None));
+    };
+    let reading = Reading {
+        source,
+        instance: Instance::OWN,
+        member,
+        clock,
+    };
+    // A declared value, or a function that does not run, crosses as none.
+    let here = Here::new(world, reading.at(type_, Context::EMPTY)).in_run(region);
+    let head = reading
+        .head_of((here, here.reader()), Context::EMPTY, type_)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    let Node::FunctionType { kind, .. } = world.store.node(head) else {
+        return Ok(CrossesAs(None));
+    };
+    let kind = here
+        .reader()
+        .kind(kind)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    if kind != Kind::Runs {
+        return Ok(CrossesAs(None));
+    }
+    // Each parameter's C type, with where its binder's type is written.
+    let mut parameters: Array<(luminus_structures::Handle<CType>, Term, Context)> = Array::new();
+    let mut before = None;
+    let mut own = true;
+    let mut context = Context::EMPTY;
+    for index in indices(0..binders.len()) {
+        let binder = binders.get(index);
+        if variadic == Some(index as u32) {
+            before = Some(parameters.len());
+        }
+        let here = Here::new(world, reading.at(binder.type_, context)).in_run(region);
+        let type_ = reading
+            .evaluate(here, context, binder.type_)
+            .await
+            .map_err(|wrong| here.refuse(wrong))?;
+        let chosen = chosen_type(here.reader_in(context), type_)
+            .await
+            .map_err(|wrong| here.refuse(wrong))?;
+        // A key and a binder chosen at compile time have no bytes: each
+        // copy gives them values.
+        if binder.constant || chosen {
+            context = world.bind_variable(context, (type_, None), Variable::CONSTANT);
+            continue;
+        }
+        let hold = hold_of(
+            here.asked,
+            (type_, context, binder.mark, Standing::Runs),
+            world,
+        )
+        .await?;
+        if in_program(hold) {
+            match laid_out(here.asked, (context, type_), true, world).await? {
+                Some(laid) if laid.size() > 0 => {
+                    let c = laid.c().ok_or_else(|| here.refuse(Wrong::Malformed))?;
+                    parameters = parameters.with((c, binder.type_, context), world);
+                }
+                Some(_) => {}
+                None => own = false,
+            }
+        }
+        context = world.bind(context, type_, None);
+    }
+    if variadic == Some(binders.len() as u32) {
+        before = Some(parameters.len());
+    }
+    let here = Here::new(world, reading.at(result, context)).in_run(region);
+    let result_type = reading
+        .evaluate(here, context, result)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    let laid = laid_out(here.asked, (context, result_type), true, world).await?;
+    let result_c = match laid {
+        Some(laid) if laid.size() > 0 => {
+            Some(laid.c().ok_or_else(|| here.refuse(Wrong::Malformed))?)
+        }
+        Some(_) => None,
+        None => {
+            own = false;
+            None
+        }
+    };
+    if !own {
+        return Ok(CrossesAs(None));
+    }
+    let parameters = parameters.read(world);
+    let prototype = Prototype {
+        parameters: parameters.iter().map(|&(c, ..)| across(world, c)).collect(),
+        variadic: before,
+        result: result_c.map(|c| across(world, c)),
+    };
+    if let Some(&(place, refused)) = prototype.refusals().first() {
+        let wrong = match refused {
+            CrossingRefused::Array => Wrong::ArrayCrosses,
+            CrossingRefused::Promoted => Wrong::Promoted,
+        };
+        let at = match place {
+            CrossingPlace::Parameter(number) => {
+                let (_, term, context) = parameters[number];
+                reading.at(term, context)
+            }
+            CrossingPlace::Result => reading.at(result, context),
+        };
+        return Err(world.fault(at, wrong));
+    }
+    Ok(CrossesAs(Some(world.prototypes.intern(prototype))))
 }

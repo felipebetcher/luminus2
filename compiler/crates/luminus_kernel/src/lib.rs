@@ -12,6 +12,7 @@ mod writer;
 pub use luminus_structures::Stacks;
 
 pub use luminus_checker::certificate::{Reach, Read, Unrefuted, reach, refutes};
+pub use luminus_terms::crossing::{CType, CrossingRefused, Place, Prototype};
 pub use oracle::admit::{Admitted, AdmittedBlocks, Declared, Kernel, Refused, Shown};
 pub use oracle::facts::{Facts, Node, Ranks, SearchesRanks};
 pub use oracle::tries::Tried;
@@ -38,7 +39,7 @@ pub use rules::matching::{
     BranchPart, Exclusion, Hypothesis, Motive, Offer, Respects, RespectsPart, Stated, Taking,
 };
 pub use rules::memory::cells::{FieldCell, Piece};
-pub use rules::memory::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
+pub use rules::memory::crossing::Crossing;
 pub use rules::memory::layout_node::{LayoutNode, ScalarKind};
 pub use rules::numbers::Numeric;
 pub use rules::numbers::integer_spelling;

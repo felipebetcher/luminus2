@@ -158,6 +158,9 @@ pub struct World<'b> {
     pub(crate) statements: Interned<Box<[luminus_terms::Acts]>>,
     /// The table of the block's levels, once found (`table.rs`).
     pub(crate) tables: Interned<crate::table::Table>,
+    /// The C type of each declared function of the block in work that has
+    /// one of its own (`features/copies.rs`, `Crossed`).
+    pub(crate) prototypes: Interned<luminus_terms::crossing::Prototype>,
     /// The layouts asked and found (`layout.rs`).
     pub(crate) layouts: crate::layout::Tables,
     /// The properties of types asked (`features/properties`).
@@ -467,6 +470,7 @@ impl<'b> World<'b> {
             hold_sets: InternedSets::new(),
             statements: Interned::new(),
             tables: Interned::new(),
+            prototypes: Interned::new(),
             layouts: crate::layout::Tables::new(),
             properties: crate::features::properties::Tables::new(),
             rules: Ok(Rules::default()),
@@ -1543,6 +1547,12 @@ pub enum Wrong {
     /// A binder in the program whose type has no layout once the
     /// instance binders are known (`features/copies.rs`; LUS6002).
     NoLayout,
+    /// An array by value as a binder or the result of a declared function
+    /// that crosses to C (`features/copies.rs`; LUS6010).
+    ArrayCrosses,
+    /// A binder after `...` of a declared function of a type C promotes
+    /// there (`features/copies.rs`; LUS6013).
+    Promoted,
     /// A copy that erases a binder its body reads: hands to a declared
     /// function at a binder in the program, or matches on with more than
     /// one branch (`features/copies.rs`; LUS6008).

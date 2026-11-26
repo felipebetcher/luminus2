@@ -57,10 +57,10 @@ use luminus_terms::{Class, Declaration, Form, Kind, Kinded, SequenceStatement, T
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::StuckAt;
-use crate::rules::memory::crossing::Prototype;
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::value::{ClosureNode, Environment, Head, Instance, Mention, RigidNode, Value};
 use luminus_structures::Map;
+use luminus_terms::crossing::Prototype;
 
 /// A copy: a definition that runs, and the value of each of its instance
 /// binders, by position; none for a binder that is not one.

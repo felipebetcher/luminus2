@@ -61,9 +61,10 @@ use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, V
 use luminus_elaborator::{
     Below, Failure, Gives, Header, Module, Names, Program, Stands, blocks, elaborate, written,
 };
-use luminus_kernel::{AdmittedBlocks, Kernel, Limits, Prototype, Region, Rule};
+use luminus_kernel::{AdmittedBlocks, Kernel, Limits, Region, Rule};
 use luminus_names::{Recorded, Unrecorded, Unsaid};
 use luminus_structures::{ByteReader, Damaged};
+use luminus_terms::crossing::Prototype;
 use std::ops::Range;
 use std::sync::Arc;
 

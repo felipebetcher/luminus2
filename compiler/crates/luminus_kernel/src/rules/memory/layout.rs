@@ -67,13 +67,13 @@ use luminus_terms::{Class, Declaration, Kind, Known, Table};
 use crate::rules::built::Built;
 use crate::rules::check::Check;
 use crate::rules::class::Answer;
-use crate::rules::memory::crossing::CType;
 use crate::rules::memory::layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, flag};
 use crate::rules::numbers::Numeric;
 use crate::rules::reading::{Relation, StandsFor};
 use crate::rules::run::{Part, Refusal, Run, Wrong};
 use crate::rules::typing::Telescope;
 use crate::rules::value::{Arguments, Elimination, Global, LiteralNode, Rigid, RigidNode, Value};
+use luminus_terms::crossing::CType;
 
 /// The bytes of a word of the target.
 const WORD: u64 = 8;

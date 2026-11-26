@@ -97,6 +97,7 @@ pub use crate::features::block::{
     levels_settled,
 };
 pub use crate::features::conversion::{Conversion, Converts, Unify, unify_rigid};
+pub use crate::features::copies::{Crossed, CrossesAs};
 pub use crate::features::decided::{Arithmetic, GoalRead, atoms_read, goal_read, reads_a_goal};
 pub use crate::features::functions::{FoundKind, KindAt, KindRead, kind_read};
 pub use crate::features::one_value_built;
@@ -276,7 +277,9 @@ pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
                 .answer(block::define)
                 .answer(block::block_ends)
         })
-        .feature::<copies::Copies, _>(|feature| feature.answer(copies::copied))
+        .feature::<copies::Copies, _>(|feature| {
+            feature.answer(copies::copied).answer(copies::crossed)
+        })
         .feature::<constants::Constants, _>(|feature| feature.answer(constants::computed))
         .feature::<layout::Layouts, _>(|feature| feature.answer(layout::laid_out))
         .feature::<levels::Levels, _>(|feature| feature.answer(levels::fields_fit))

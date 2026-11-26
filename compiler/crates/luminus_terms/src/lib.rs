@@ -4,6 +4,7 @@ pub mod arithmetic;
 mod block;
 mod builder;
 mod compared;
+pub mod crossing;
 mod encode;
 mod form;
 mod growing;
