@@ -376,22 +376,37 @@ impl World<'_> {
     }
 
     /// `chain` down to `base` in place of its own, its eliminations and
-    /// arguments as they are.
+    /// arguments as they are: the eliminations read down to the base, then
+    /// written again over `base` from the innermost out, a loop over them.
     fn chain_on(&self, chain: Term, base: Term) -> Term {
         let written = self.growing();
-        match written.form(chain) {
-            Form::Application {
-                function,
-                arguments,
-            } => {
-                let arguments: Vec<Term> = arguments.iter().collect();
-                written.application(self.chain_on(function, base), &arguments)
+        let mut eliminations = Vec::new();
+        let mut at = chain;
+        loop {
+            match written.form(at) {
+                Form::Application { function, .. } => {
+                    eliminations.push(at);
+                    at = function;
+                }
+                Form::Projection { value, .. } => {
+                    eliminations.push(at);
+                    at = value;
+                }
+                _ => break,
             }
-            Form::Projection { value, field } => {
-                written.projection(self.chain_on(value, base), field)
-            }
-            _ => base,
         }
+        let mut on = base;
+        for &elimination in eliminations.iter().rev() {
+            on = match written.form(elimination) {
+                Form::Application { arguments, .. } => {
+                    let arguments: Vec<Term> = arguments.iter().collect();
+                    written.application(on, &arguments)
+                }
+                Form::Projection { field, .. } => written.projection(on, field),
+                _ => unreachable!("an elimination read on the way down"),
+            };
+        }
+        on
     }
 
     /// The handle of `solution`.
