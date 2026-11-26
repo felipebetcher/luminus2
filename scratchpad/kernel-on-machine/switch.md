@@ -166,6 +166,15 @@ where it took 762×10⁹. Where the rest goes is in H.
   leaks. Each wave starts by tracing the largest ways to the causes in
   the code, read-only, before its tasks are written.
 
+**Tasks from `causes.md`** (ranked by what each cause holds). Cause 2,
+a `match` on a local with a definition, is running. Then, as slots free:
+cause 1, the head key's guard in `decide_order_of_integer` (after the
+names session, which changes the head key); cause 6, a word read as its
+number outside a comparison; cause 3, the instance table's "rests on";
+every root error of a definition, with cause 5 (after the engine's
+follow-ups, which change the explanation); cause 4, casts along an
+`Equal`; causes 7, 9, 11 and 12.
+
 Slots freed while a wave runs take the next tasks that touch no file of
 the tasks still running.
 
