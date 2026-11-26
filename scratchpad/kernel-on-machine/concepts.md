@@ -192,11 +192,10 @@ the language attaches to it are these:
 
   **V**
 - **Refinement** says a scrutinee that is no name is first a binding with
-  no name. It is not in the checker's rule. It is rebuilt in the read-back
-  (`rename.rs`, `MATCH_RESHAPED` `:460`, `MATCH_REFINED` `:466`; commit
-  9c390bfc). **V** for where it is. Task 4 read the checker's rule: it
-  has Refinement already, and what the read-back rebuilds is a `match`
-  checked on a name, written where the name is a value (R, the design).
+  no name. The checker's rule has it: in the core the motive's name is
+  that binding (`enter_in`). **V**, task 4. A `match` checked on a name
+  and met where the name is a value is the read-back's, which writes it
+  on that binding (R, the design).
 
 ### S6 Blocks, and the binding in front of a statement
 
@@ -407,7 +406,35 @@ as):
   or a step is written at a site of the solved hole's own, defined the
   same way, so the pair reads it as that `max`. Not built: every line is
   a `Say`, which N removes.
-- **A proof with no term** (`Node::Proof`): below, once traced.
+- **A proof with no term** (`Node::Proof`). Traced with prints at the
+  walk (`propositions/classical`, `arithmetic/in_a_loop`,
+  `equality/quotients_errors`), then removed. Two shapes:
+  - *The whole side is a proof* (`classical.lus` 94, 102). Two proofs of
+    one proposition are one value (`theory.md`, Propositions), so the
+    pair holds whatever the hole is told, and tells nothing: the hole is
+    found by its own way, as a proposition left out is. Rocq accepts such
+    a pair without assigning (`evar_conv_x`, `is_term_irrelevant`), and
+    Agda compares it by nothing (`compareIrrelevant`). Built: `solve`
+    answers `Same` where the value is a proof or `ap`.
+  - *A proof inside the solution*, at no binder of it (every one met):
+    `classical.lus` 54 and 73, `in_a_loop.lus` 7, 12 and 18,
+    `quotients_errors.lus` 11. In `in_a_loop` it is the proof binder of
+    `n / d`, a decided `_` of the block, read opened before the walk had
+    the value (C's finding). The term is needed, and the value keeps
+    none. Two ways give one: the reading keeps the term (each source of a
+    `Proof`: a branch's hypothesis computation took, which is
+    `.Reflexivity` where it is an `Equal`; a `match` on a proof; an
+    external's result; a told decided hole read opened), as P did for a
+    decided term; or the rule makes a hole of the proposition at the
+    solved hole's scope, as it makes a pruned hole, which the deciders
+    decide, and the walk writes its mention. Not built.
+- **What is left of the `match`.** `loops/measure.lus` 40 ends "a
+  `match` whose locals depend on its scrutinee": a local of the closure
+  holds the value bound deeper than an entry, or than an entry of the
+  scope of a hole that is one (traced: a hole whose scope holds it
+  inside a value). Lean generalizes such a local. And
+  `matching/two_stopped_sequences` ends at a statement that takes a
+  value apart, not built.
 
 ## 3. Mechanisms that stand for no concept
 
@@ -416,7 +443,7 @@ as):
 | `AsWritten`, stage 1 `MEETING` | `forms/mod.rs:501`, `:517`, `:547` | `met` posts a choice for every node with a type of its own, so a node whose types never come is written as it stands. The language has no such step. Lean returns `.undef` and postpones the coercion (`mkCoe`). | S3 done once, with the read with a default (in flight): `met` reads both heads with a default "as it stands", and no choice is posted. |
 | `SayValue`, stage 11 `SAID`; `Stands::Said` | `holes.rs:166`, `:534`–`:640` | Interned values keep no binder names, so a node's type as written is kept in a second hole, decided by a trial. | Names beside the type (in flight). |
 | `Stands::Within` | `holes.rs:171`; `patterns.rs:1639` | The type of the rest of a block after a binding by a pattern, where no type is expected. | S4: a node read with no type expected has its type hole, told from inside, as the motive is. |
-| `MATCH_RESHAPED`, `MATCH_REFINED` | `rename.rs:460`, `:466`, `:1069`, `:1207` | A `match` checked on a name is written back on the value the name stood for, and the checker's rule then reads other equations. The read-back rebuilds the language's Refinement rule for that case. | S5's Refinement in the checker's rule: a scrutinee that is no name is a binding with no name, whose branches state `Equal(e, .C(fields))`. Then the read-back writes the binding and the `match` on its name, which checks as it was checked. `MATCH_REFINED` (needs a cast) goes too. |
+| `MATCH_RESHAPED` | `rename.rs`, `match_written` | A `match` whose rule on the scrutinee written leaves another number of equations than a branch states: an index of its type that is no variable where the name checked had one. `MATCH_REFINED` went with task 4: a `match` checked on a name is written on the binding the rule makes of the value (R, the design). | The binding over the indices too: each index of `T` that is no variable bound as the scrutinee is, Lean's generalization of indices (`cases`). |
 | `read_at_the_barrier` | removed at f7f9dafc | A settled read waited for every later choice, so defaults nested trials two deep. | The engine's order of settled reads. Ended by the read with a default. |
 | Settled reads in rules | `forms/mod.rs:555` (`AsWritten`); `unify.rs:292`, `:464` (`Taught`); `decided.rs:454` (`not_proved`); `table.rs:357` (an instance that failed); `block.rs:836` (a hole read at freezing) | Each asks "did anything decide this hole?", a read of an absence. Two are the language's own absences: a default "where nothing fixes the binder" and LUS2002 "what is still open". The others are guesses. | The read with a default for the language's two. S3 for `AsWritten`. S2's order of stages for `Taught`. |
 | `content_argument`'s test of the entry's syntax | `entries.rs:706`–`:760` | Whether a node is "taken at `T`" is decided by its `Expression` kind and by the binder's declared head, at calls only. | S3: the entry side gives a checking form `T` where `Content(T)` is expected. The exit side wraps a node whose own type is `T`. |

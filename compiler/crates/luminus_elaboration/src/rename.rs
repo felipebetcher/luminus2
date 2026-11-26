@@ -1079,15 +1079,16 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// `closure` holds, `inner` binders inside the solution: its motive,
     /// each branch, its default and what it respects written as `binding`
     /// writes a closure, each name a new variable. A `match` checked on a
-    /// name that stands here for a value that is none is written on the
-    /// binding the language's rule makes of that value (`bound_written`).
+    /// name that stands here for a value the rule reads another way is
+    /// written on the binding the language's rule makes of that value
+    /// (`bound_written`); `bound` says it is that binding's `match`.
     #[waits]
     fn match_written(
         self,
         (scrutinee, scrutinee_value): (Term, Value),
         closure: Closure,
         inversion: Inversion<'w>,
-        inner: u32,
+        (inner, bound): (u32, bool),
     ) -> Result<Renamed, Wrong> {
         let source = self.world.source(closure.source);
         let Form::Match {
@@ -1107,9 +1108,17 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let Some((scrutinee_type, branchings)) = branchings(reader, scrutinee_value).await? else {
             return Ok(Err(Unrenamed::Unwritable(MATCH_UNTYPED)));
         };
-        if matches!(source.form(checked_on), Form::Variable(_))
-            && self.store().level_as_it_stands(scrutinee_value).is_none()
-        {
+        // The language's rule read on the scrutinee as it is written: each
+        // branch states the equations it leaves, as its form does. Where
+        // it does not, and the `match` was checked on a name, the name
+        // stands here for a value the rule reads another way, as no name:
+        // it is written on the binding of that value.
+        let stated_all = branches.iter().all(|(number, branch)| {
+            branchings
+                .get(number as usize)
+                .is_some_and(|branching| stated(source.branch_form(branch), *branching))
+        });
+        if !stated_all && !bound && matches!(source.form(checked_on), Form::Variable(_)) {
             return self
                 .bound_written(
                     (scrutinee, scrutinee_value, scrutinee_type),
@@ -1119,16 +1128,8 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 )
                 .await;
         }
-        // The language's rule read on the scrutinee as it is written: each
-        // branch states the equations it leaves, as its form does.
-        for (number, branch) in branches.iter() {
-            let form = source.branch_form(branch);
-            if !branchings
-                .get(number as usize)
-                .is_some_and(|branching| stated(form, *branching))
-            {
-                return Ok(Err(Unrenamed::Unwritable(MATCH_RESHAPED)));
-            }
+        if !stated_all {
+            return Ok(Err(Unrenamed::Unwritable(MATCH_RESHAPED)));
         }
         let motive_walked = (source.branch_form(motive).names.len() == 1)
             .then(|| self.world.bind(context, scrutinee_type, None));
@@ -1176,7 +1177,8 @@ impl<'w, 'b> Unifying<'w, 'b> {
     }
 
     /// A `match` checked on a name, met where the name stands for
-    /// `scrutinee`, a value that is none, of the type `type_`, `inner`
+    /// `scrutinee`, a value the rule reads another way (one that is no
+    /// variable, or a name a binding defines), of the type `type_`, `inner`
     /// binders inside the solution: the binding with no name the
     /// language's rule makes of a scrutinee that is no name, whose value
     /// is `scrutinee` and which a branch reads as its constructor
@@ -1210,7 +1212,12 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let bound = written(growing.variable(depth, 0))?;
         let matched = match self
             .bound(type_)
-            .match_written((bound, bound_value), abstracted, inversion, inner + 1)
+            .match_written(
+                (bound, bound_value),
+                abstracted,
+                inversion,
+                (inner + 1, true),
+            )
             .await?
         {
             Ok(matched) => matched,
@@ -1396,7 +1403,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                         ..self
                     };
                     match writing
-                        .match_written((at, value), closure, inversion, inner)
+                        .match_written((at, value), closure, inversion, (inner, false))
                         .await?
                     {
                         Ok(taken) => taken,
