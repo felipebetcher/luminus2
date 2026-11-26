@@ -82,6 +82,10 @@ uses it. Nothing here knows a term or a rule.
   store a field before it names (`LocalStore`, `NamesLocalStore`). A
   world over another names its own stores and asks the other for the
   rest (`contents!`, `within:`).
+- `OnDisk` (`disk.rs`): a value written as bytes and read back as the
+  same value, its parts in order; a map is read back in its order. Its
+  derive is `luminus_rule`'s, which this crate gives on with the trait.
+  A reading of bytes no writing gives is `Damaged`, never a value.
 - `strongly_connected`: the strongly connected parts of a graph, each
   after those it reaches, with a stack of its own.
 - `GrowingStack` and `deeper`: a recursion that goes on to a new stack

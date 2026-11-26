@@ -140,6 +140,9 @@ only way to make one, and the block a finished one is frozen into.
   field of 24 bits, so a block of more members or imports, or a term
   under more binders, is refused at freeze (`FreezeError::TooLarge`):
   the builder writes on and records it, and no node is made past it.
+  `Block::write` writes a frozen block as its words, each block it
+  imports by a number its writer gives, and `Block::read` reads it back
+  over the blocks of those numbers, for a record kept on disk.
 - A block holds no number of the run. A mention names a member of its own
   block, or a slot of the block's imports, which holds the other block. So
   there is no signature here: a block reaches all it mentions, and which

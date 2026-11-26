@@ -36,6 +36,15 @@ The program `luminus`, and the library it is made of.
   kept, in the order it reports, and a symbol whose C type differs
   from its first declaration is LUS6006 (`symbols_agree`): a symbol is
   of the program, so no module's answer holds it.
+- `record`: the record of a base checked by the elaborator's core: its
+  blocks, each once and after those it imports, and the record of each
+  block of each module (`luminus_names`, `record.rs`).
+  `Base::new_recorded` writes it; `Base::from_record` takes each module
+  from it where the run would elaborate it, so what follows is made by
+  the code that follows an elaboration, and elaborates again beside its
+  record a block it is asked to (`Again`). The net `core` keeps the
+  record of the library, so the library is checked once for a compiler
+  and a library.
 - `arguments`: the command line, read by hand. A command is a variant of
   `Command` and a line of `USAGE`.
 - `command`: `run`, from the arguments to what is written and the exit
@@ -61,6 +70,10 @@ is to a run, one check of it, the tunings each is checked again
 under, and the base of the library for each set of limits, made once
 a run, which every program is checked over: what every run loads of
 `library/`, the modules bare in every file and the modules of roles.
+`tests/elaboration/` is the net `core`, which runs alone: what the
+elaborator's core says of each program against its marks, over the
+library taken from its record in the cache every worktree shares
+(`luminus_cache`), and `compiler/core.py` its runner.
 `tests/measure/` is the net `measure`, which runs alone: the
 elaborator's core measured against today's, the base of the library
 once and each program over it (`Base::measure`).

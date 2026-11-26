@@ -268,16 +268,18 @@ itself:
 ## The core against the marks
 
 The elaborator's core is checked against the same marks, with nothing of
-today's elaborator or kernel run: the library is checked once by the core,
+today's elaborator or kernel run: the library is checked by the core,
 each program over it, each block proposed by the core and admitted by the
 checker, and each block given the names the core gave the blocks before
 it (`luminus_cli::Elaborator::Core`, `luminus_elaboration::elaborate`).
 
-```text
-cd compiler
-cargo test -p luminus_cli --test programs -- net=core
-cargo test -p luminus_cli --test programs -- net=core matching/
-```
+The library is checked once for a build of the compiler and a library,
+and kept: the record of its blocks and of what the core said of each is
+kept in `~/.cache/luminus/core-library/`, under the key of the test
+program and the library's files, and every later run of that build takes
+the library from it in about a tenth of a second, the library that was
+checked (`luminus_cli`, `record`). A change to the compiler or to the
+library checks it again. `library=fresh` checks it and reads no record.
 
 A program passes where the core reports exactly what its marks say. A
 fault is said under the code the language gives its kind
@@ -289,6 +291,33 @@ code reported and not marked, marked and not reported, or with other
 data, and what is said apart, `library:` where it is a definition of the
 library the program rests on. Its fixes and tunings are not checked. The
 count is how far the core is from the compiler.
+
+`compiler/core.py` runs it, within the limits of a batch, and keeps one
+count for each commit in `~/.cache/luminus/core-counts/`, which every
+worktree reads:
+
+```text
+python3 -I compiler/core.py run matching/              # a folder, or a program
+python3 -I compiler/core.py run definition=u32         # a block of the library alone
+python3 -I compiler/core.py count                      # the worktree's count
+python3 -I compiler/core.py compare BASE               # what moved since BASE
+```
+
+`run` says the instructions it took. With `definition=NAME` the library
+block that writes `NAME` is elaborated again beside its record, and what
+it says is written; with no filter no program runs, so the engine's
+traces (`LUMINUS_MEASURE`, `LUMINUS_NUMBERING`,
+`LUMINUS_CHECK_EVERY_STEP`) are of that block alone. `count` makes the
+count of the worktree's head once and keeps it, or reads it where it is
+kept; a worktree that differs from its head is counted and not kept. A
+task's before is the kept count of its base, and its after the count of
+its commit: `compare` says how many programs pass and how many of the
+library's blocks stand in each, and every program whose line moved.
+
+A count runs each folder in a process of its own. `literals/computed.lus`
+alone passes 4 GB, so its folder is run program by program and it is
+counted `past the cap`; the whole net but it holds about 1 GB in one
+process.
 
 ## The run that closes a phase
 

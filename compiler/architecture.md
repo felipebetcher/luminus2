@@ -5,8 +5,8 @@ crate depends on one below it.
 
 | Crate | Holds | Depends on |
 |---|---|---|
-| `luminus_structures` | the structures every crate uses | nothing |
-| `luminus_rule` | `#[waits]`: a function with `.await` as a call that waits in place on the frame stack of its run; a listed one is a rule, which the engine runs as a run of its own | nothing |
+| `luminus_rule` | `#[waits]`: a function with `.await` as a call that waits in place on the frame stack of its run; a listed one is a rule, which the engine runs as a run of its own; and the derives | nothing |
+| `luminus_structures` | the structures every crate uses, and a value written as bytes and read back | rule |
 | `luminus_rules` | what a rule is written against: data, questions, actions and choices, facts and their lattices, the holes' values, the verbs, the listing of a language, the runs computations wait in; and the engine's crossing (`engine`) | rule, structures |
 | `luminus_machine` | the engine that runs any listing of rules (`scratchpad/proof/Engine.v`) | rules, structures |
 | `luminus_terms` | core terms, their constructors, the frozen block, the store of terms that grows | rules, structures |
@@ -16,7 +16,7 @@ crate depends on one below it.
 | `luminus_decide` | the search that decides a hole | terms, kernel, structures |
 | `luminus_names` | the names of a run: what a name of a file stands for, the modules of a run, the roles | syntax, terms, kernel, diagnostics, structures |
 | `luminus_elaborator` | the source into terms | names, syntax, terms, kernel, decide, diagnostics, structures |
-| `luminus_cache` | what a run keeps for the next | nothing |
+| `luminus_cache` | what a run keeps for the next: bytes on disk under a BLAKE3 key | BLAKE3 |
 | `luminus_backend` | erasure and code | nothing |
 | `luminus_cli` | the program `luminus` | elaborator, decide, kernel, syntax, diagnostics, terms, structures |
 

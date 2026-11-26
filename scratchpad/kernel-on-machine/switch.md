@@ -10,11 +10,13 @@ stands; and `check.sh` passes with the old crates gone.
 
 ## Where it stands
 
-The net `core` (`cargo test -p luminus_cli --test programs -- net=core
-[folder/]`) runs the new pipeline alone against the tests' marks, and
-prints how many of the library's blocks stand. It is the one measure of
-what is left; a wave starts and ends with it. The whole net passes 4 GB in
-one process, so it runs a few folders at a time.
+The net `core` (`python3 -I compiler/core.py run [folder/]`) runs the new
+pipeline alone against the tests' marks, and prints how many of the
+library's blocks stand. It is the one measure of what is left; a wave
+starts and ends with it, by `core.py count` and `core.py compare`. The
+library is checked once for a build and kept, and the count of a commit
+is kept for every worktree. `literals/computed.lus` alone passes 4 GB, so
+a count runs it apart.
 
 At 9c749274: 18 of 389 programs pass, and 241 of the library's 1,175
 blocks stand. The head key, not yet landed, takes the programs to 30 and
@@ -43,8 +45,9 @@ here. It does not become work at once, but where:
   program: it is fixed at once.
 
 **Every task is checked the same way:**
-- the net `core` per folder and the library's blocks that stand, before
-  and after;
+- the net `core` and the library's blocks that stand, before and after:
+  the kept count of the base and the count of the commit (`core.py
+  compare`);
 - every moved verdict, either way, read against `language/`;
 - the engine's two order checks on, with seeds 1 to 8 on the definitions
   concerned;
@@ -170,9 +173,9 @@ each row's files and a small case:
 
 ### G. The switch
 
-- the library checked within the cap: the net over the whole suite passes
-  4 GB in one process, `literals/computed.lus` alone does, and a number
-  whose operation's role is not known is computed in unary;
+- `literals/computed.lus` passes 4 GB alone: a number whose operation's
+  role is not known is computed in unary. The rest of the net holds about
+  1 GB in one process;
 - what the core still does not state of its own blocks: `type`s nothing
   binds, the C symbols of externals (LUS6006);
 - the CLI runs the new pipeline, blocks as the unit of its pool;
@@ -191,9 +194,6 @@ each row's files and a small case:
 
 ### I. Tools
 
-- running now: the library checked once and kept, one count per
-  commit, one program run alone, and one runner in the repository in
-  place of each session's own in `/tmp`;
 - a push that carries a `.v` change builds the proofs in the hook, heavy
   beside other sessions.
 

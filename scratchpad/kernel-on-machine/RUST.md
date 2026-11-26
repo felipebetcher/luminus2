@@ -192,6 +192,16 @@ session waits for another:
 - a build on at most three cores (`CARGO_BUILD_JOBS=3`): the Mac has
   ten, and three sessions build at once at most.
 
+The net `core` is run and counted through `compiler/core.py`, which
+keeps these limits itself (`tests/CLAUDE.md`, The core against the
+marks): `core.py run FILTER` for a folder or a program, `core.py run
+definition=NAME` for a block of the library alone with the engine's
+traces, and `core.py count` for the count of a commit, made once and
+kept for every worktree. A task's before is the kept count of its base,
+its after the count of its commit, and `core.py compare BASE` says what
+moved; no session counts its base again, and no session keeps a runner
+of its own.
+
 **What a change is checked against.** The language. The aim is to accept
 the programs `language/` says are right and refuse the others, with the
 error it says. Neither today's compiler nor the new one before a change

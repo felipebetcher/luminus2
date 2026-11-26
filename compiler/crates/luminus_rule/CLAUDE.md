@@ -1,4 +1,4 @@
-# `#[waits]` and the derives `Identity`, `ContentOrder`, `Datum` and `PlacedNowhere`
+# `#[waits]` and the derives `Identity`, `ContentOrder`, `Datum`, `OnDisk` and `PlacedNowhere`
 
 The attribute every function that may wait is written with. It makes a
 function written with `.await` a call that runs where it is awaited, on
@@ -41,6 +41,12 @@ is made (`luminus_rules`, `datum.rs`). Any other type is refused at its
 name. It writes no word and no id, so only
 `luminus_rules` makes a datum from a number. The expansion names
 `::luminus_rules`.
+
+`#[derive(OnDisk)]` (`on_disk.rs`) writes a type as bytes and reads it
+back (`luminus_structures`, `disk.rs`): a structure its fields in the
+order written, an enum the position of its variant and then its fields.
+A type parameter is bound by `OnDisk`, a field type never is. The
+expansion names `::luminus_structures`, which gives the derive on.
 
 `#[derive(PlacedNowhere)]` (`placed_nowhere.rs`) gives a question or an
 action `luminus_rules::Placed` in every world, with no place: one line on

@@ -14,3 +14,9 @@ the symbols of declared functions and the roles a block states are
 held here too. Whether a lemma of a frozen block states a rule of
 computation (LUS2051) is one loop, which whoever elaborates a block
 runs (`rules.rs`).
+
+The record of a block (`record.rs`) is its `Elaborated` written as
+bytes, each block it names by a number its writer gives, and read back
+in place of elaborating it, with the names and the modules an
+elaboration of it is given; the rules its lemmas state are asked again
+then, since a rule is derived from its block.
