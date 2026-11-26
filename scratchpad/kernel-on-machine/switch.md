@@ -722,6 +722,12 @@ each row's files and a small case:
 
 ### I. Tools
 
+- no tool lists which of the library's blocks fail and why: the count
+  keeps only how many stand, so a session that needs them checks the
+  library again under `LUMINUS_MEASURE` (layouts, deciders, the trace of
+  causes). The record of the library could keep each block's verdict, and
+  the net print those that fail;
+
 - a filter of the net is a prefix of names, so `traits/` also takes
   `zz_traits/`;
 - a push that carries a `.v` change builds the proofs in the hook, heavy
