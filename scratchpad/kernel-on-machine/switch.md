@@ -60,21 +60,19 @@ here. It does not become work at once, but where:
 ## Wave 1, running
 
 It ends when these land:
-1. **Heads:** the head key, with names in the key, on
-   `fix/heads-hold-structure` (d0a625c0, ten commits): programs that pass
-   go from 14 to 36, none newly fails, the guard panics of
-   `memory/layouts.lus`, `equality/marks.lus` and
-   `propositions/classical.lus` and `meet`'s order dependence are fixed.
-   Two things are left before it lands:
-   - `asks` (`traits/instance_errors.lus`) no longer ends. A hole's own
-     head carries a level site of its own (`told_site(hole)`), so the goal
-     an instance search asks again is a new question each time, and the
-     cycle the language refuses (LUS2001) never closes. Which level site
-     a hole's own head carries is the open design.
-   - `memory/address_laws.lus` line 3: a `10` whose type is still a hole
-     reads as a number head, the `Natural` `10` as a successor.
-
-   The session that built it ended at eleven hours; a new one lands it.
+1. **Heads:** landing now. `fix/heads-hold-structure`, rebased on
+   a6b4016b as 53f01b08: programs that pass go from 18 to 44, none that
+   passed fails, and the library's blocks from 241 to 345. A hole's own
+   head keeps a level site of its own (`theory.md`, Universes); `asks`
+   ended once the rule of `tokens.md` was written: a premise whose goal
+   is one before it on its path is LUS2001 (`repeats_a_goal`, goals
+   compared with level facts set aside). A `Natural` literal is written
+   at the `Natural`'s mention, so the engine reads it as successors:
+   seven programs that failed before now reach the cap or their limit
+   (`arithmetic/views`, `literals/{contradiction,
+   float_keyed_precision, floats, numbers}`, `memory/no_layout`,
+   `computation/numbers`). A literal as a leaf to the engine is a task
+   of wave 2.
 2. **Termination:** done (753b730b). Measures inferred moved to D: they
    wait on `Less` (E, row 16).
 3. **Trait blocks:** the cause found and fixed, not landed. A term that
@@ -147,6 +145,13 @@ It ends when these land:
 - a block after a statement (`y = t; { y.b }`) is stuck;
 - a left-out binder stuck in unification (`loops/carried` `read_after`);
 - a written variable read at a loop's end after a write in its body;
+- 49 programs report a LUS2001 no mark asks for, since the head key let
+  them past the library: conversions the language accepts (`i: u64 =
+  0` in `computation/pairs`, `loops/measure`, `memory/arrays`);
+- `repeats_a_goal` compares a goal with those up its path, and waits on
+  any hole they hold: a hole only the goal's own application tells would
+  wait for ever. Believed to arise only in chains that never end, not
+  shown;
 - the families the net shows after the fixes above: `Mismatch`, refused
   at no member, past the step bound, `NewValueInside`. Traced from the
   net's count, not the census's.
@@ -177,8 +182,10 @@ each row's files and a small case:
 - the machine operators (row 8), once the word types stand: in place
   where nothing runs; bound in front of their statement where code runs
   needs a design first;
-- a rule of computation of another module, in force where its head is
-  seen (`modules/rules`);
+- rules of computation: the core's frame states none, so none is in
+  force (`memory/address_laws.lus` line 3, `at_offset(a, 0, count = n)
+  = a`), nor one of another module where its head is seen
+  (`modules/rules`);
 - `decide` (4) with the goal not decided (17);
 - arrays (7) with `constant` values (9);
 - a sort at a level no site writes (11) with what unification cannot
@@ -200,6 +207,8 @@ each row's files and a small case:
   (`termination/fuel.lus`), LUS5001 at the member where the mark names the
   mention, LUS2014 and LUS2006 at the enclosing definition, LUS2034 at
   the branch where the tests mark the `match`;
+- a choice's refusal inside a nested trial is lost, and the block ends
+  stuck, said at no member (`asks`);
 - stuck holes said at no member where they have a node (LUS2002,
   `faults.rs` `refusal_of`);
 - a binder resting on an instance whose type failed, said as unwritten
@@ -212,8 +221,12 @@ each row's files and a small case:
 
 ### G. The switch
 
-- `literals/computed.lus` passes 4 GB alone: a number whose operation's
-  role is not known is computed in unary. The rest of the net holds about
+- a literal is unary to the engine: `literals/computed.lus` passes 4 GB
+  alone, and since the head key six more programs do or pass their
+  limit (`memory/no_layout.lus` writes `Array(u64, 2^62)`, and the
+  store's `reaches` walks its successors). `costs.md` has the plan: a
+  literal a leaf to the engine, the successor view in the unifier
+  alone, as Lean's offset rule; The rest of the net holds about
   1 GB in one process;
 - what the core still does not state of its own blocks: `type`s nothing
   binds, the C symbols of externals (LUS6006);
