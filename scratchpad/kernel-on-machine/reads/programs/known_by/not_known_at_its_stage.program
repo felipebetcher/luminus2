@@ -1,0 +1,3 @@
+; a body read until the first stage, whose hole nothing tells: the barrier answers "not known" at that stage, and the run goes on from the frame and tells Bool: 4
+;~ ANSWER 4
+(rule 10 _ (holes 0 (list) (a) (known-by 51 (head a h (ret h)) v (ret v) (tell a Bool (head a h (ret h))))))

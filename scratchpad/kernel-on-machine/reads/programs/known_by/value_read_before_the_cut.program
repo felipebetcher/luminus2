@@ -1,0 +1,4 @@
+; a body reads the head of a hole whose class holds a value no head takes apart: the barrier answers that read before any stage, so the frame gives it and is never answered "not known": (next 3)
+;~ ANSWER (next 3)
+(rule 10 _ (giving (a) (60) (known-by 51 (head a h (ret h)) v (ret v) (ret 0))))
+(rule 60 (a) (tell a (next 3) (ret 0)))
