@@ -42,7 +42,7 @@ landed since.
 | 8 | A hole left open is counted apart where LUS2002 is due | 10 | 4 | 0 | e | F |
 | 9 | A value of a `Content` type at a `Content(T)` binder is wrapped in `.Initialized` | 7 | not shown | 15 | b | C |
 | 10 | Names and marks in the head key | 6 | 2 | likely 4 | b | B |
-| 11 | A `_` as a block's value after a statement is `Malformed` | 5 | 0 | 33 | a or b, open | C |
+| 11 | A `_` as a block's value after a statement is `Malformed`, landed | 5 | 1 | 33 | b | C |
 | 12 | An entry that waits is not taken up when a later entry tells its hole | 5 | not shown | 0 | b or d, open | C |
 | 13 | The engine stops: refused and explained to the bound, or bounded | 0 | — | 42 | d | A, H |
 | 14 | Smaller causes, one to six programs each (below) | 51 | — | 32 | — | — |
@@ -363,32 +363,37 @@ say nothing more. What is left of the eleven programs rests elsewhere:
 
 ## 11. A `_` as a block's value after a statement is `Malformed`
 
-- **Holds.** 33 blocks: prelude `product_by_successor_adds_factor`
-  (1099, 12), `natural_product_keeps_less_or_equal` (1163, 8, which holds
-  `order_of_part`), `natural_product_distributes_over_left_sum`,
-  `rep_objective`, `ones_are_at_most_width`; memory
-  `part_top_is_positive`, `part_bottom_is_positive`; logical
-  `option_join_is_commutative`, `option_join_is_associative`. Possibly 15
-  more: five logical roots that end "a binder left out" have the same
-  shape (not shown). 5 programs: `arithmetic/waits_before_cases` through
-  the library, `arithmetic/of_the_closure` 56, `equality/decided` 158,
-  `termination/decided_over_calls` 10, `levels/stated_reads` 170, 190.
-- **What fails.** A block whose value is `_` after any statement is
-  `Malformed`, whatever the goal; `.Reflexivity` in place of `_`, `p: … =
-  _; p`, or no statement before it passes. The fault is a member's, with
-  no node. The site is in `luminus_elaboration`: `decided.rs`
-  (`decided`, `mention`) or `holes.rs` (`hole_read`, `alone_typed`); which
-  one is not traced. A breakpoint on `World::member_fault` with
-  `Wrong::Malformed` would tell.
-- **Class.** Not settled between (a) and (b). Not in `switch.md`.
-- **Smallest.**
-  ```
-  f = function (a: Natural) -> a == a {
-      rest = 3;
-      _
-  };
-  ```
-  says `line 1: uncoded: Malformed`.
+Landed at 9f2f8613 (`switch.md`). The site was neither `decided.rs` nor
+`holes.rs`: it was the language's equation (`unify.rs`, `equate`), and
+the `Malformed` was the member's write-through meeting a value that holds
+itself (`block.rs`, `written_settled`).
+
+- **What happened.** In `{ rest = self(a1, b); _ }` the block's node hole
+  `?39` is decided `{ let rest = ?42; ?44 }`, `?44` the `_`'s hole, made
+  under `rest`. That decision is a value that waits: its weak head is
+  `?44` with `rest` given `?42`. A class with a value that waits and no
+  head meets its least hole so (`tell.rs`, `Meet`), here `?39` with its
+  own decision, by the language's equation. The equation compared `?39`
+  as a mention, an open hole, so its `Unify` met two holes: `?39`, which
+  its rule decides and no `Unify` solves, and `?44`, deeper, which it
+  solved as `?39`. Then `?39` holds `?44` and `?44` holds `?39`; the
+  write-through of the member follows both and refuses. With no statement
+  the decision is `?44` itself, a hole, and the class meets two holes with
+  no equation; with `p: T = _; p` the `_` is made before the binding, so
+  the decision's weak head is that hole with no value given.
+- **What the trace showed.** `make ?44`, `decide ?39 = { let rest = ?42;
+  ?44 }`, `tell ?44 = ?39` from a `Unify` the equation posted, and at the
+  member's end `read ?44 as g1 froze it: ?39`. Three runs.
+- **The rule now.** The language's equation reads a hole its rule decides
+  as what the rule decided (`luminus_rules::bound`), hole after hole, and
+  compares that: a hole met with its own decision is one value, and no
+  `Unify` is posted. What it keeps true: a hole its rule decides is never
+  taken as open by the equation, so no solution names it where its
+  decision names the hole solved. The equation waits for the decision,
+  which its rule gives once, the same in every order.
+- **What it moved.** See `switch.md`. The five logical roots that end "a
+  binder left out" were not this cause: `left_of_join_is_join_of_lefts`
+  is stuck on `K` and `F` of the lemma it calls, with no cycle (C).
 
 ## 12. An entry that waits is not taken up when a later entry tells its hole
 

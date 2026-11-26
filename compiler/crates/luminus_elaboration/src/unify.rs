@@ -73,7 +73,12 @@
 //!   meets two values of one hole and takes apart two of one head; a pair
 //!   it cannot take apart, two heads that differ or a value that is
 //!   `Other` or `Waits`, is the same value at the hole's one scope
-//!   (`luminus_checker::same_solutions`, which requires `Converts`).
+//!   (`luminus_checker::same_solutions`, which requires `Converts`). A
+//!   hole its rule decides is there what its rule decided: the engine
+//!   meets such a hole with its own decision where that waits, as a
+//!   block's value does after a statement, and the hole taken as open
+//!   would have the `Unify` solve a hole of the decision as the decided
+//!   hole, a value that holds itself.
 //!
 //! Time: each reading O(the nodes written, and the values read to write
 //! them); one reading more for each prune, and for each hole read by its
@@ -162,11 +167,8 @@ impl<'b> Solution<Elaborating<'b>> for Solved {
 /// That two values of one hole are one, where the engine cannot take the
 /// pair apart: two heads that differ, or a value that is `Other` or
 /// `Waits` (`luminus_checker::same_solutions`, which requires
-/// `Converts`). A hole its rule decides is what its rule decided
-/// (`decision`): the equation waits for that and compares it, so a hole is
-/// never compared with its own decision as an open hole, whose `Unify`
-/// would solve a hole of the decision as the decided hole, a value that
-/// holds itself.
+/// `Converts`), each hole its rule decides read as what the rule decided
+/// (`decision`).
 #[waits]
 pub(crate) fn equate<'w, 'b>(
     first: Solved,

@@ -197,7 +197,18 @@ and the `in_place` refusal go; `Within` joins the rule it copies
 that a default read where it is written needs no whole type.
 
 **Tasks from `causes.md`** (ranked by what each cause holds). As slots
-free: cause 4, casts along an `Equal`; causes 7, 9, 11 and 12.
+free: cause 4, casts along an `Equal`; causes 7, 9 and 12.
+
+Cause 11 of `causes.md` landed (9f2f8613): a block's node hole after a
+statement is decided as a sequence whose weak head is its value's hole,
+a value that waits, and the engine met the node hole with that decision
+by the language's equation, whose `Unify` solved the value's hole as the
+node hole, a value that holds itself. The equation now reads a hole its
+rule decides as what the rule decided (`unify.rs`, `equate`). 110
+programs pass (109 at 7afb45d8), 765 blocks stand (752);
+`termination/decided_over_calls` passes, and 14 blocks that rested on
+the ones refused are checked: they end at the deciders (E) or at a binder
+left out (C).
 
 Cause 1 of `causes.md` landed (556f038c): the guard of a pair of two
 keys ran the language's equation and read an empty list of tasks as
@@ -510,6 +521,19 @@ computation in force and a default decided in its trial (d71b76ca).
 
 ### C. The elaborator's mechanics: holes that stay open
 
+- `every_natural_below_is_accessible` (`prelude.lus` line 2024) is
+  `Malformed`: the `Decide` of the `_` in `self(n1, _)`, inside a lambda,
+  infers its goal and the `Infer` of an application refuses `Malformed`.
+  Not traced further;
+- `plain_of_bits8` to `plain_of_bits64` (`bytes.lus` lines 2226 to 2238,
+  `match sign { .Unsigned { function (values, long) { _ } } … }`) are
+  `Malformed`: the language's equation refuses two values of the class
+  of `FixedInteger(?85, ?86)` as apart (`same_solutions`), two values it
+  does not read at one scope. Not traced further;
+- the roots of `logical.lus` that end "a binder left out"
+  (`left_of_join_is_join_of_lefts`, line 1287, and those beside it) are
+  stuck on the binders `K` and `F` left out of the lemma each calls, whose
+  arguments' types name them; not cause 11, not traced further;
 - `order_of_integer` (prelude 1567) ends "unwritten: a `match` whose
   scrutinee leaves other equations than its branches state"
   (`rename.rs`, `MATCH_RESHAPED`): a solution holds a `match` an
@@ -653,6 +677,15 @@ computation in force and a default decided in its trial (d71b76ca).
 
 ### E. Constructions not written
 
+- `part_top_is_positive` and `part_bottom_is_positive` (`memory.lus`
+  lines 288 and 299, LUS3001), reached since cause 11 landed: `0 <
+  above_fraction(rest).top` from `inner =
+  above_fraction_is_above_one(rest)`, whose two fields say `0 < b` and `b
+  < t` of the fields of that call. `proofs.md` (Hypotheses) makes the
+  erased fields of a tuple in scope hypotheses; whether the fields are
+  read, or the field of a stuck call is not one atom, is not traced. They
+  stop `arithmetic/waits_before_cases`, `operators/parts` and
+  `tokens/fixed_part` through the library;
 - a decider's trial whose proof fails the check keeps its cause, said
   LUS2001 at the proof's part: `equality/decided` `same_index` (line 116,
   congruence over `(i, p)` and `(j, q)` needs `p` cast along `same`),
@@ -984,6 +1017,10 @@ each row's files and a small case:
 
 ### I. Tools
 
+- a member's write-through that meets a hole whose value leads back to
+  it says `Malformed` with no place and no hole (`block.rs`,
+  `written_settled`): cause 11 was read off the trace's `froze it` lines,
+  where a fault that named the hole would have said it;
 - the trace (`LUMINUS_TRACE`, `tests/CLAUDE.md`, A trace of a run) writes
   a question or an action by `Debug`, so what it holds in the world is a
   handle (`Handle<Asked>`, `Decide(Handle<Request>)`): a writer of the
