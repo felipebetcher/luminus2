@@ -732,6 +732,28 @@ impl Elaborating<'_> {
         }
     }
 
+    /// Whether the type a node that stands as `stands` is found of is
+    /// the term its form writes (`found_written`): a function's, also
+    /// under the mark of its kind, and a tuple's, checked and never
+    /// inferred.
+    pub(crate) fn found_by_form(&self, stands: Stands) -> bool {
+        let Stands::Node {
+            statement, node, ..
+        } = stands
+        else {
+            return false;
+        };
+        let statement = self.syntax.statements[statement as usize];
+        match statement.kind(node) {
+            luminus_syntax::NodeKind::Function | luminus_syntax::NodeKind::Tuple => true,
+            luminus_syntax::NodeKind::Marked => matches!(
+                crate::marks::marking(statement, node),
+                crate::marks::Marking::Kind(..)
+            ),
+            _ => false,
+        }
+    }
+
     /// Whether `place` is the node of `of` or stands inside it, both of
     /// one statement. O(1).
     fn within(&self, place: SourcePlace, of: SourcePlace) -> bool {
@@ -1393,16 +1415,8 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
                 }
             );
             // A function and a tuple, checked and never inferred, are found
-            // of the term their form writes, which it says
-            // (`found_written`), whatever the node's form.
-            let by_form = match decided_term(cell, world).await {
-                Some((term, _)) => matches!(
-                    world.world.growing().form(term),
-                    Form::Tuple { .. } | Form::Function { .. }
-                ),
-                None => false,
-            };
-            if world.says(entry.stands, Side::Found) && !by_form {
+            // of the term their form writes, which it says (`found_written`).
+            if world.says(entry.stands, Side::Found) && !world.found_by_form(entry.stands) {
                 let stood = match asked.expected().filter(|_| !inferred) {
                     Some(expected) => Some(expected),
                     None => found_type((read, answered), (cell, place), world).await?,
