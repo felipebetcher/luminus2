@@ -387,7 +387,7 @@ Record group := Group {
   met_here : list (conflict * option subject);  (* in the explanation: the conflicts of a block's own work, with what each met *)
   kept_makers : list hole;                  (* holes a maker described that a group kept into this one made *)
   trials_given_up : list (hole * conflict);        (* in the explanation: the cause of each choice's trial given up inside it, with the hole the choice was for *)
-  for_hole : option hole;                   (* of a choice's trial, the hole the choice is for *)
+  for_hole : option hole;                   (* of a choice's trial, the hole its cause is for (`cause_hole`) *)
 }.
 
 Definition waiter := (list nat * (result -> prog) * task)%type.
@@ -2125,6 +2125,16 @@ Definition again (s : state) g (q : question) (y : value) (start : task) :=
 
 (* ------------------------------------------------------------ trials *)
 
+(* The hole a trial of the choice [a] given up leaves its cause for: the
+   hole the choice is for, but where the choice holds to the end. Such a
+   choice is a search whose candidates the language passes over where one
+   does not fit or a later choice is then left with no answer (`syntax.md`,
+   A proposition left out): a candidate given up is no error of the
+   program, and what is said is the hole the search leaves open, by its own
+   rule or as stuck. *)
+Definition cause_hole (a : action) : option hole :=
+  if holds_to_end L a then None else choice_hole L a.
+
 (* A trial [n] opened in [g] for the choice [a]: it takes what is inside
    [g], sets a copy aside to give back where it fails, and runs [body].
    Nothing of [g] runs beside it (Oz's search runs a clone). *)
@@ -2138,7 +2148,7 @@ Definition opened_trial (s : state) g n (a : action) (body : task) (waiting : op
                      (filter (fun e => x (trial_of e) g) (aside s)) in
   let s1 := rehomed s g n in
   State (body :: tasks s1)
-        (Group n g (Trial a) (place_of_action L a) [] [] [] [] None [] [] [] [] [] (choice_hole L a) :: groups s1)
+        (Group n g (Trial a) (place_of_action L a) [] [] [] [] None [] [] [] [] [] (cause_hole a) :: groups s1)
         (match waiting with Some w => w :: awaiting s1 | None => awaiting s1 end)
         (choices s1) (Aside n saved :: aside s1) (verdicts s1) (conflicts s1) (faulted s1) (mode_of s1).
 

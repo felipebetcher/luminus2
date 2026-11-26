@@ -1,0 +1,6 @@
+; as `trials/inner_refusal_reaches_the_root`, with the choice held to the end: 52 for ?x makes ?y and posts 51 for it, and its run waits on ?y; 51 refuses, so 52's candidate is given up. A choice held to the end passes over a candidate that fails, so its trial leaves no cause: ?x is left open, and the root is the stuck read of ?x, not 51's refusal
+;~ REFUSED
+;~ ROOT (stuck (-))
+(rule 10 _ (giving (x) (52) (head x h (ret h))))
+(rule 52 (x) (holes 600 (list) (y) (check 51 (list y) (head y h (tell x h (ret 0))))))
+(rule 51 (y) (refuse 7))

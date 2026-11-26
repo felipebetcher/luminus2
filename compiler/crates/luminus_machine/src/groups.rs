@@ -761,7 +761,19 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             Kind::Trial,
             Work::new(gid, GroupKind::Trial(action), place),
         );
-        let for_hole = self.reading.choice_hole(action);
+        // a choice held to the end is a search whose candidates the
+        // language passes over: its trial leaves no cause (`cause_hole`)
+        let holds_to_end = matches!(
+            self.posing(action),
+            Some(Posing::Choice {
+                holds_to_end: true,
+                ..
+            })
+        );
+        let for_hole = match holds_to_end {
+            true => None,
+            false => self.reading.choice_hole(action),
+        };
         self.state.blocks[at.block as usize]
             .store
             .group_mut(trial.group)

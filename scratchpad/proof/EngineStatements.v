@@ -414,6 +414,13 @@ Definition trial_kept_after_its_reads : Prop :=
   forall s n a v, laws L -> reached s -> kind_at s n = Trial a -> own_step L s n = Some (keep L s n v) ->
     reads_first L s n = false.
 
+(* A trial of a choice held to the end names no hole for its cause: the
+   language passes over a candidate given up, so neither the trial nor
+   what it hands up is a root a stuck read rests on (`cause_hole`). *)
+Definition held_trial_leaves_no_cause : Prop :=
+  forall s h a, laws L -> reached s -> In h (groups s) -> kind_of_group h = Trial a ->
+    holds_to_end L a = true -> for_hole h = None.
+
 (* ------------------------------------------------------------ layer 4: the explanation *)
 
 Definition places_of (l : list source) : list (option place) :=
@@ -426,8 +433,11 @@ Definition is_root (c : conflict) : bool := negb (rests_on_a_conflict (from_of c
 Definition roots (s : state) : list conflict := filter is_root (explanation L s).
 Definition first_place (c : conflict) : option place :=
   match least placed_lt (places_of (from_of c)) with Some p => p | None => None end.
-(* The roots at the least first place: the definition's error is one of
-   them, by the order by structure of what met. *)
+(* The roots at the least first place: the first of the definition's
+   errors, by the order by structure of what met. A definition says every
+   root, each at its place, in the order of the source
+   (`language/errors.md`); the set of them is the same in every order by
+   `roots_order_free`. *)
 Definition least_roots (s : state) : list conflict :=
   match least (fun a b => placed_lt (first_place a) (first_place b)) (roots s) with
   | Some c => filter (fun d => placed_eqb (first_place d) (first_place c)) (roots s)

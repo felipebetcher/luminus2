@@ -318,6 +318,10 @@ rests on the search (the table of what the set rests on, above).
 - `reads_of_a_value_first`: it holds by the definition of `barrier_step`,
   which answers every read of a class that holds a value before it
   takes a choice; the search checks it (`reads_of_a_value_first`).
+- `held_trial_leaves_no_cause`: it holds by the definition of
+  `opened_trial`, whose trial names its cause's hole by `cause_hole`, and
+  no step writes `for_hole` after; the search checks it
+  (`held_trial_leaves_no_cause`).
 
 ## Layer 4, the explanation
 

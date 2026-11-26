@@ -56,6 +56,17 @@ let () = add_state_check (fun s _ ->
              | _ -> ())
         | _ -> ()) s.groups)
 
+(* Layer 3: a trial of a choice held to the end names no hole for its
+   cause (`held_trial_leaves_no_cause`). *)
+let held_trial_leaves_no_cause = tally "held_trial_leaves_no_cause"
+let () = add_state_check (fun s _ ->
+  List.iter (fun h ->
+      match h.kind_of_group with
+      | Trial a when language.holds_to_end a ->
+          note held_trial_leaves_no_cause (h.for_hole = None) (fun () ->
+              Printf.printf "  trial %s, held to the end, names a hole for its cause:\n" (ints h.gid); show_state s)
+      | _ -> ()) s.groups)
+
 (* Layer 4: a stuck group and a choice that found no answer carry the
    place of what met them (`conflicts_placed`). *)
 let conflicts_placed = tally "conflicts_placed"

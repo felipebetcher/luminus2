@@ -177,8 +177,9 @@ pub(crate) struct Group<L: Language> {
     /// The group around; none for the block's group, under Root.
     pub(crate) up: Option<GroupIndex>,
     pub(crate) kind: Kind,
-    /// Of a choice's trial, the hole the choice is for, where it names one
-    /// (`Engine.v`, `choice_hole`).
+    /// Of a choice's trial, the hole its cause is for where it is given
+    /// up: the hole the choice names, but for a choice held to the end
+    /// (`Engine.v`, `cause_hole`).
     pub(crate) for_hole: Option<L::Hole>,
     /// The groups around it and itself, the block's group first.
     pub(crate) chain: Box<[GroupIndex]>,
