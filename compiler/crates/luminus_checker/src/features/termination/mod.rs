@@ -903,13 +903,16 @@ pub(crate) fn member_ends(
                     let Callee::Member(callee) = callee else {
                         return Ok(());
                     };
-                    let other = block.termination(callee).ok_or(Wrong::Recursion)?;
+                    let other = block.termination(callee).ok_or(Wrong::NotSmaller)?;
                     if other.closed < own.closed {
                         return Ok(());
                     }
-                    let (Some(passed), true) = (arguments, other.closed == own.closed) else {
-                        return Err(Wrong::Recursion);
+                    let Some(passed) = arguments else {
+                        return Err(Wrong::NotACall);
                     };
+                    if other.closed != own.closed {
+                        return Err(Wrong::NotSmaller);
+                    }
                     if unstated {
                         told.push(CallTold::of(member, callee, passed, parameters));
                         return Ok(());
@@ -919,7 +922,7 @@ pub(crate) fn member_ends(
                     });
                     match smaller {
                         true => Ok(()),
-                        false => Err(Wrong::Recursion),
+                        false => Err(Wrong::NotSmaller),
                     }
                 },
             )
@@ -1094,7 +1097,7 @@ pub(crate) fn join_ends<R: Copy>(
                 });
                 match smaller {
                     true => Ok(()),
-                    false => Err(Wrong::Recursion),
+                    false => Err(Wrong::NotSmaller),
                 }
             },
         )
@@ -1128,7 +1131,7 @@ impl Labels {
         let levels = self.levels.read(world);
         world
             .each_call(reached, true, |callee, _, _| match callee {
-                Callee::Join(level) if levels.contains(&level) => Err(Wrong::Recursion),
+                Callee::Join(level) if levels.contains(&level) => Err(Wrong::NotSmaller),
                 _ => Ok(()),
             })
             .map_err(|wrong| here.refuse(wrong))

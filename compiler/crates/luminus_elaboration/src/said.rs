@@ -388,17 +388,16 @@ pub fn code_of(wrong: &Wrong) -> Result<Code, Unsayable> {
         Wrong::CapturedFact { .. } => Code::CaptureOfFactNotObjective,
         Wrong::ErasedRuns => Code::ErasedDefinitionUsedAtRuntime,
         Wrong::NothingToLookAt => Code::MatchWithNothingToLookAt,
+        Wrong::NotACall => Code::RecursionNotStructural,
+        Wrong::NotSmaller => Code::CannotProveItEnds,
         Wrong::FrameMarkOutOfPlace { .. } => Code::FrameMarkOutOfPlace,
         Wrong::Undecided => Code::CannotInfer,
         Wrong::Unwritten(form) => return Err(Unsayable::Unwritten((*form).to_owned())),
         Wrong::Unread(tag) => return Err(Unsayable::Unread(format!("{tag:?}"))),
         Wrong::Missing(missing) => return Err(Unsayable::Unread(format!("{missing:?}"))),
-        // A mention that is no call is LUS5001, and a call no list goes
-        // down by LUS5005: the kind does not tell them apart.
-        Wrong::Recursion
         // A decided hole fails under the code of its procedure: LUS3001,
         // LUS3002, LUS3005 and the others.
-        | Wrong::Unrefuted
+        Wrong::Unrefuted
         // What the elaborator wrote wrong, which no program the language
         // allows can make the checker find.
         | Wrong::FormerType

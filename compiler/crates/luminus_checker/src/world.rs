@@ -1313,12 +1313,17 @@ pub enum Wrong {
     /// where it stands in an index of the result (LUS5004,
     /// `language/syntax.md`, Inductive types, Positivity).
     NotPositive { field: Option<u32> },
-    /// A mention of a member of its own cycle that is no call smaller
-    /// by the lists the block states, or of a member whose cycle closes
-    /// after its own; a call of a join point inside its function that is
+    /// A mention of a member of its own cycle that is no call: its name
+    /// is no value there (`language/syntax.md`, Termination; LUS5001).
+    NotACall,
+    /// A call of a member of its own cycle that is not smaller by the
+    /// lists the block states, or that it goes down by none; a mention of
+    /// a member whose cycle closes after its own, or that states no
+    /// termination; a call of a join point inside its function that is
     /// not smaller by its order, or of a label inside its body
-    /// (`language/syntax.md`, Termination; LUS5001, LUS5005).
-    Recursion,
+    /// (`language/syntax.md`, Termination; `language/values.md`, How it
+    /// ends; LUS5005).
+    NotSmaller,
     /// A definition whose body is written after the position its cycle
     /// is stated to close at, or that states no termination.
     Position,

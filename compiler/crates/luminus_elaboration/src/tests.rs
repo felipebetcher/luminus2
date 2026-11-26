@@ -864,8 +864,8 @@ fn two_members_that_mention_each_other_read_each_others_signature() {
     assert_eq!(
         found,
         [
-            Some((Some(Member::of_index(0)), Wrong::Recursion)),
-            Some((Some(Member::of_index(1)), Wrong::Recursion)),
+            Some((Some(Member::of_index(0)), Wrong::NotACall)),
+            Some((Some(Member::of_index(1)), Wrong::NotACall)),
         ]
     );
 }

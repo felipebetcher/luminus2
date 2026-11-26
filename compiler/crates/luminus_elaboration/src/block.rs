@@ -115,7 +115,7 @@ pub(crate) fn elaborate_block<'w, 'b>(
     let statement_of = |member: Member| world.syntax.frame.members[member.index()].statement;
     for index in indices(0..refused.len()) {
         let member = refused.read(checker)[index];
-        let refusal = checker.member_fault(member, Wrong::Recursion);
+        let refusal = checker.member_fault(member, Wrong::NotSmaller);
         said = refused_where(said, &members, &|other| *other == member, refusal, world);
     }
     let mut stood = Array::of(
