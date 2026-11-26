@@ -1395,6 +1395,14 @@ pub enum Wrong {
     /// The name of a join point stands where it is not called
     /// (`language/values.md`, `loop`).
     JoinPoint,
+    /// A slot of the table of instances that an instance that failed is
+    /// at, by the keys of its trait and its former (`luminus_names::Slot`):
+    /// what reads the slot rests on that failure, assumed, and says
+    /// nothing of its own (`language/tokens.md`, The table of instances).
+    RestsOnInstance(
+        (usize, luminus_terms::Member),
+        (usize, luminus_terms::Member),
+    ),
     /// A computation went past its budget.
     Bound,
     /// A computation waited for an answer, and the question was refused:

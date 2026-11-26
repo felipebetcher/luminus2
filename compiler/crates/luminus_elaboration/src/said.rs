@@ -483,14 +483,21 @@ fn say_erred(syntax: Syntax<'_>, erred: &Erred, member: Place, said: &mut Said) 
             // where it failed.
             let place = fault_place(syntax, fault).unwrap_or(member);
             let statement = syntax.statements[place.statement as usize];
-            let failure = match place.at {
-                At::Node(node) => crate::paths::failure_at(
+            let failure = match (fault.wrong, place.at) {
+                // The instance that failed at the slot the table read.
+                (Wrong::RestsOnInstance(trait_, former), _) => {
+                    match syntax.names.instance_at(syntax.program, (trait_, former)) {
+                        luminus_names::InstanceAt::RestsOn(_, failure) => Some(failure.clone()),
+                        _ => None,
+                    }
+                }
+                (_, At::Node(node)) => crate::paths::failure_at(
                     statement,
                     place.statement,
                     node,
                     (syntax.names, syntax.program),
                 ),
-                At::Token(_) => None,
+                (_, At::Token(_)) => None,
             };
             let written = syntax.statements[member.statement as usize];
             said.not_checked.push(NotChecked {
@@ -535,6 +542,7 @@ fn say_erred(syntax: Syntax<'_>, erred: &Erred, member: Place, said: &mut Said) 
 /// type, on which its block rests.
 fn rests_on_failure(fault: &Fault) -> bool {
     matches!(fault.wrong, Wrong::Unwritten(form) if form == crate::forms::names::FAILED_NAME)
+        || matches!(fault.wrong, Wrong::RestsOnInstance(..))
 }
 
 /// The code the language says a fault kind under, or why none is said
@@ -618,6 +626,11 @@ pub fn code_of(wrong: &Wrong) -> Result<Code, Unsayable> {
             },
         },
         Wrong::Unwritten(form) => return Err(Unsayable::Unwritten((*form).to_owned())),
+        // No error of its own: it rests on the instance that failed
+        // (`rests_on_failure`).
+        Wrong::RestsOnInstance(..) => {
+            return Err(Unsayable::Unwritten("a slot an instance that failed is at".to_owned()));
+        }
         Wrong::Unread(tag) => return Err(Unsayable::Unread(format!("{tag:?}"))),
         Wrong::Missing(missing) => return Err(Unsayable::Unread(format!("{missing:?}"))),
         // A certificate the checker refuses: what the elaborator wrote

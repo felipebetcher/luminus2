@@ -55,7 +55,10 @@ crate, `engine`, and a language never names it.
   acts); the reads of a hole: `head` (its imitation, the same in every
   order, once its class holds a head), `bound` (what its rule decided)
   and `settled_value` (read through, at a barrier: it reads an absence,
-  so it takes what acts); and what
+  so it takes what acts; "not proved" says no choice before the reader
+  decided the hole, a choice's run reading after the choices before its
+  own and any other run after every choice, so a choice of
+  `Stage::LAST` asks whether anything did); and what
   acts: `hole`, `tell`, `decide`, `Tells::tell` (the capability to tell
   one kind of fact) and `attempt`, which runs a body in a group of its
   own and brackets it with the engine's verbs. Two reads are of content
