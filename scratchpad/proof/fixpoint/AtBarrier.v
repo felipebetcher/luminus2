@@ -18,7 +18,7 @@ Definition is_at_barrier (p : prog) : Prop :=
 Lemma at_barrier_step s i t s' : is_at_barrier (program t) -> step_task L s i t = Some s' ->
   exists p from, frozen_read s t = Some (p, from) /\ s' = replace s i [reading s t p from].
 Proof.
-  intros Hp Hs. unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|].
+  intros Hp Hs. unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (ready_choice _ _); [discriminate|].
   destruct (failed_at s (group_of t)); [discriminate|].
   destruct Hp as [(x & k & Hp)|(f & k & Hp)]; rewrite Hp in Hs;
     destruct (frozen_read s t) as [[p from]|]; try discriminate; injection Hs as <-; eauto.
@@ -38,8 +38,10 @@ Proof.
   split.
   { unfold step_task. destruct (waits_for_ever t) eqn:W.
     { unfold step_task in Hs. rewrite W in Hs. discriminate. }
+    destruct (ready_choice L t) eqn:Rc.
+    { unfold step_task in Hs. rewrite W, Rc in Hs. discriminate. }
     rewrite (failed_alike s A _ HA). destruct (failed_at s (group_of t)) eqn:F.
-    { unfold step_task in Hs. rewrite W, F in Hs. discriminate. }
+    { unfold step_task in Hs. rewrite W, Rc, F in Hs. discriminate. }
     rewrite (frozen_read_alike s A t HA).
     destruct Hp as [(x & k & Hp)|(f & k & Hp)]; rewrite Hp; rewrite Hr, (reading_alike s A t p from HA); reflexivity. }
   split; [now apply replace_alike|]. split; [reflexivity|exact (tasks_replace_alone A t 0 _ TA eq_refl)].

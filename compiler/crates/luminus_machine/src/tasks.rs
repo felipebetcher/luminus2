@@ -112,6 +112,10 @@ pub(crate) enum Frame {
     Action,
     /// A block's question.
     Block(u32),
+    /// A choice's run that has written nothing yet: it reads and waits in
+    /// the group the choice was posted in, and its trial is opened at its
+    /// first write (`Engine.v`, `ChoiceOf`).
+    Choice(Posed),
 }
 
 /// What started a task's run (`Engine.v`, `origin`).
@@ -192,6 +196,15 @@ pub(crate) enum Plan {
 pub(crate) enum RoundEnd {
     Settles(Answer),
     Again(ValueId),
+}
+
+/// The choice whose run `task` is, where it has written nothing yet
+/// (`choice_run`).
+pub(crate) fn choice_run(task: &Task) -> Option<Posed> {
+    match task.stack.first() {
+        Some(Frame::Choice(action)) => Some(*action),
+        _ => None,
+    }
 }
 
 /// What a read at a barrier reads (`barrier_target`): a fact read whole, a
@@ -288,7 +301,43 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// An attempt of a choice's run, which its group's own step opens
     /// (`opener`).
     pub(crate) fn opener(&self, task: &Task) -> bool {
-        matches!(task.program, Program::Verb(Verb::Open(_))) && self.choosing(task)
+        matches!(task.program, Program::Verb(Verb::Open(_)))
+            && self.choosing(task)
+            && choice_run(task).is_none()
+    }
+
+    /// A choice's run that has written nothing and whose next step writes:
+    /// it waits for the barrier to open its trial (`ready_choice`). A read
+    /// writes nothing, nor a question asked as a call; a question that
+    /// opens a round, a requirement, a post, a hole made, a tell, a fact
+    /// told, a decision and an attempt each write.
+    pub(crate) fn ready_choice(&self, task: &Task) -> bool {
+        if choice_run(task).is_none() {
+            return false;
+        }
+        match task.program {
+            Program::Ret(_) => false,
+            Program::Verb(Verb::Ask(question)) => {
+                let answered = task.asked.iter().any(|(asked, _)| *asked == question);
+                let round = matches!(
+                    self.posing(question),
+                    Some(Posing::Question {
+                        assumption: Some(_),
+                        ..
+                    })
+                );
+                !answered && round
+            }
+            Program::Verb(
+                Verb::Head(_)
+                | Verb::AtLeast(..)
+                | Verb::FinalValue(_)
+                | Verb::Bound(_)
+                | Verb::SettledValue(..)
+                | Verb::WholeValue(..),
+            ) => false,
+            Program::Verb(_) => true,
+        }
     }
 
     /// A body that answered, which its group takes (`answering`).
@@ -477,7 +526,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     pub(crate) fn plan(&self, id: u32) -> Option<Plan> {
         let task = self.task(id);
         let at = task.group;
-        if Self::waits_for_ever(task) || self.failed_at(at) {
+        if Self::waits_for_ever(task) || self.failed_at(at) || self.ready_choice(task) {
             return None;
         }
         let store = self.store(at.block);
@@ -1115,6 +1164,19 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 self.drop_task(task);
                 self.given_up(at, from, answer);
                 self.leave(at, block, answer);
+            }
+            // a choice's run that answers having written nothing: taken
+            // with nothing to keep, or its refusal met where it was posted,
+            // as its trial's would be met around the trial
+            Frame::Choice(action) => {
+                self.drop_task(task);
+                if let Err(refused) = answer {
+                    let place = self.place_of(action);
+                    let from = self.state.blocks[at.block as usize]
+                        .store
+                        .kept(crate::explanation::Source::Run(place), Sources::NONE);
+                    self.met_conflict(at, Met::Unanswered { action, refused }, from, None);
+                }
             }
         }
     }

@@ -1,0 +1,5 @@
+; a choice's run waits for ever on ?b's head, which nothing tells, beside a later choice that tells ?a: given up at the end as its trial was, with nothing to give back, and the block answers Nat
+;~ ANSWER Nat
+(rule 10 _ (giving (a b) (50 58) (head a h (ret h))))
+(rule 50 (_ b) (head b h (ret 0)))
+(rule 58 (a _) (attempt (tell a Nat (ret 0)) _ (ret 0) _ (ret 0)))

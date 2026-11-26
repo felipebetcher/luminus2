@@ -19,7 +19,7 @@ Proof. intros H. destruct (value_eqb a b) eqn:E; [now apply value_eqb_true in E 
    a freeze. *)
 Theorem barrier_reads_wait_for_a_barrier L : EngineStatements.barrier_reads_wait_for_a_barrier L.
 Proof.
-  intros s i t Hp Hs. unfold step_task in Hs. destruct (waits_for_ever t); [contradiction|].
+  intros s i t Hp Hs. unfold step_task in Hs. destruct (waits_for_ever t); [contradiction|]. destruct (ready_choice L t); [contradiction|].
   destruct (failed_at _ _); [contradiction|].
   destruct Hp as [[x [k H]] | [f [k H]]]; rewrite H in Hs; unfold frozen_read in Hs; rewrite H in Hs; cbn [barrier_target] in Hs |- *;
     rewrite H; cbn [barrier_target]; eexists; split; try reflexivity;

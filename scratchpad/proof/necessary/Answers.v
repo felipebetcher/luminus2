@@ -41,7 +41,7 @@ Definition is_refusal (r : result) : bool := match r with Ok _ => false | _ => t
    refusal, a required answer answered otherwise, an equation refused. *)
 Definition refused_return (t : task) : bool :=
   match program t, stack t with
-  | Ret r, ActionOf _ :: _ | Ret r, EquationOf _ _ _ _ :: _ => is_refusal r
+  | Ret r, ActionOf _ :: _ | Ret r, EquationOf _ _ _ _ :: _ | Ret r, ChoiceOf _ :: _ => is_refusal r
   | Ret r, RequireOf q a :: _ => negb (agrees L q a r)
   | _, _ => false
   end.
@@ -172,14 +172,15 @@ Qed.
 Theorem refusal_reaches_its_work_holds : refusal_reaches_its_work.
 Proof.
   intros s i t s' _ Hr Hx Hs. unfold step_task in Hs. cbv zeta in Hs.
-  destruct (waits_for_ever t); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|].
+  destruct (waits_for_ever t); [discriminate|]. destruct (ready_choice L t); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|].
   unfold refused_return in Hr. destruct (program t) as [r| | | | | | | | | | | | | | |]; try discriminate.
   destruct (stack t) as [|fr rest] eqn:St; [discriminate|].
   assert (E : back_to L s i t r = s') by (destruct fr; congruence).
   subst s'. unfold back_to. rewrite St.
-  destruct fr as [| | |q a|a b about kept|a|]; try discriminate.
+  destruct fr as [| | |q a|a b about kept|a| |a]; try discriminate.
   - apply Bool.negb_true_iff in Hr. rewrite Hr. right. now apply met_conflict_replaced.
   - destruct r as [v|d|]; [discriminate| |]; (destruct about as [x|]; [left; cbn; discriminate|right; now apply met_conflict_replaced]).
+  - destruct r as [v|d|]; [discriminate| |]; right; now apply met_conflict_replaced.
   - destruct r as [v|d|]; [discriminate| |]; right; now apply met_conflict_replaced.
 Qed.
 

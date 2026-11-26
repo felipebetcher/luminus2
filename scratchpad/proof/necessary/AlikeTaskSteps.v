@@ -161,7 +161,7 @@ Lemma alike_steps_alike_read (P : prog -> Prop) :
   alike_steps_alike_by_given L P.
 Proof.
   intros HP s1 s2 i t r _ _ M A F1 W1 W2 F2 Qt Ht Pt Hs. pose proof (HP _ Pt) as Hp.
-  pose proof (plain_joined t Qt) as Jt. pose proof (unfailed_step L _ _ _ _ Hs) as U.
+  pose proof (plain_joined t Qt) as Jt. pose proof (unfailed_step L _ _ _ _ Hs) as U. pose proof (fixpoint.lemmas.Reads.step_not_ready L _ _ _ _ Hs) as Rt.
   destruct (partner_task L _ _ _ _ A Ht U Jt) as (j & u & Hu & Tu).
   pose proof Tu as (Pu & Su & Au & Gu & Nu & Wu & Ou & Du).
   assert (Qu : in_equation (stack u) = false) by (rewrite <- Su; exact Qt).
@@ -172,8 +172,9 @@ Proof.
   assert (Sp : forall s k j, in_equation (stack k) = false -> failed_at s (group_of k) = false ->
              (exists f v k', program k = AtLeast f v k') \/ (exists f k', program k = FinalValue f k') \/ (exists x k', program k = Bound x k') ->
              step_task L s j k = match read L s k with Some (p, from) => Some (replace s j [reading s k p from]) | None => None end).
-  { intros s k j' Qk Uk Hk. unfold step_task. cbv zeta. rewrite (waits_plain k Qk), Uk.
-    destruct Hk as [(f & v & k' & ->)|[(f & k' & ->)|(x & k' & ->)]]; reflexivity. }
+  { intros s k j' Qk Uk Hk. unfold step_task. cbv zeta. rewrite (waits_plain k Qk).
+    destruct Hk as [(f & v & k' & Pk)|[(f & k' & Pk)|(x & k' & Pk)]];
+      unfold ready_choice; rewrite Pk; cbn [writes]; rewrite Bool.andb_false_r, Uk; reflexivity. }
   rewrite (Sp s1 t i Qt U Hp) in Hs. destruct (read L s1 t) as [[p from]|] eqn:R1; [|discriminate Hs].
   injection Hs as <-.
   assert (S2 : step_task L s2 j u = Some (replace s2 j [reading s2 u p from])).
@@ -213,17 +214,17 @@ Definition alike_steps_alike_round : Prop :=
 Theorem alike_steps_alike_ask_given_holds : alike_steps_alike_round -> alike_steps_alike_by_given L is_ask.
 Proof.
   intros Round s1 s2 i t r La R1 M A F1 W1 W2 F2 Qt Ht (q & k & Hp) Hs.
-  pose proof Hs as Hs0. pose proof (plain_joined t Qt) as Jt. pose proof (unfailed_step L _ _ _ _ Hs) as U.
+  pose proof Hs as Hs0. pose proof (plain_joined t Qt) as Jt. pose proof (unfailed_step L _ _ _ _ Hs) as U. pose proof (fixpoint.lemmas.Reads.step_not_ready L _ _ _ _ Hs) as Rt.
   destruct (partner_task L _ _ _ _ A Ht U Jt) as (j & u & Hu & Tu).
   pose proof Tu as (Pu & Su & Au & Gu & Nu & Wu & Ou & Du).
   assert (Qu : in_equation (stack u) = false) by (rewrite <- Su; exact Qt).
   pose proof (group_found L s1 t W1 (nth_error_In _ _ Ht)) as G1.
   assert (U2 : failed_at s2 (group_of u) = false) by (rewrite <- Gu; exact (failed_same L s1 s2 W1 W2 A _ G1 U)).
-  assert (St : forall s v j', in_equation (stack v) = false -> failed_at s (group_of v) = false -> program v = Ask q k ->
-             step_task L s j' v = Some (enter_rule L s j' v q k)).
-  { intros s v j' Qv Uv Pv. unfold step_task. cbv zeta. rewrite (waits_plain v Qv), Uv, Pv. reflexivity. }
-  rewrite (St s1 t i Qt U Hp) in Hs. injection Hs as <-.
-  pose proof (St s2 u j Qu U2 (eq_trans (eq_sym Pu) Hp)) as S2.
+  assert (St : forall s v j', in_equation (stack v) = false -> ready_choice L v = false -> failed_at s (group_of v) = false ->
+             program v = Ask q k -> step_task L s j' v = Some (enter_rule L s j' v q k)).
+  { intros s v j' Qv Rv Uv Pv. unfold step_task. cbv zeta. rewrite (waits_plain v Qv), Rv, Uv, Pv. reflexivity. }
+  rewrite (St s1 t i Qt Rt U Hp) in Hs. injection Hs as <-.
+  pose proof (St s2 u j Qu (eq_trans (ready_alike L t u Tu) Rt) U2 (eq_trans (eq_sym Pu) Hp)) as S2.
   assert (Go : forall p, Forall2 task_alike [goes_on t p] [goes_on u p] /\ (forall w, In w [goes_on t p] -> joined_by w = None)).
   { intros p. split; [constructor; [now apply goes_on_alike|constructor]|]. intros w [<-|[]]. unfold joined_by, goes_on. cbn. exact Jt. }
   assert (Un : forall z, enter_rule L s2 j u q k = z -> step_task L s2 j u = Some z) by (intros z <-; exact S2).

@@ -1,0 +1,5 @@
+; a choice's run waits on ?b's head before it writes: no trial opens for it until a later choice tells ?b, and then its trial opens and it tells ?a from ?b: Nat
+;~ ANSWER Nat
+(rule 10 _ (giving (a b) (50 58) (head a h (ret h))))
+(rule 50 (a b) (head b h (tell a h (ret 0))))
+(rule 58 (_ b) (attempt (tell b Nat (ret 0)) _ (ret 0) _ (ret 0)))

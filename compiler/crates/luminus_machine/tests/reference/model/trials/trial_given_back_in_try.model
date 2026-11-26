@@ -2,7 +2,7 @@
 (block 0 (answer 99))
 (left 0 (settled (hole 0 (0 0)) open) (settled (hole 0 (0 1)) (node 7 (node 7 3))) (settled (hole 0 (0 2)) 3))
 (explanation 0)
-(states 126)
+(states 124)
 (meetings 7)
 (equations 3)
 (parts 0)

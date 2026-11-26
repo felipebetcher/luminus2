@@ -198,7 +198,20 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 }
             }
         }
-        for (group, _) in &self.state.choices {
+        let started = self
+            .state
+            .tasks
+            .iter()
+            .flatten()
+            .filter(|task| crate::tasks::choice_run(task).is_some())
+            .map(|task| task.group);
+        for group in self
+            .state
+            .choices
+            .iter()
+            .map(|(group, _)| *group)
+            .chain(started)
+        {
             if group.block == block {
                 for level in store.group(group.group).chain.iter() {
                     groups.get_mut(*level).choices_inside = true;
@@ -281,7 +294,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         if self.failed_at(task.group) {
             return ALWAYS;
         }
-        if Self::answering(task) || self.opener(task) || Self::waits_for_ever(task) {
+        if Self::answering(task)
+            || self.opener(task)
+            || Self::waits_for_ever(task)
+            || self.ready_choice(task)
+        {
             return ALWAYS;
         }
         let targets = self.waits_on(task);
@@ -440,7 +457,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                             ..
                         })
                     );
-                    (!(holds && choices_left) && !read.reads_first).then_some(OwnStep::Keep(value))
+                    (!(holds && choices_left && self.wrote(at)) && !read.reads_first)
+                        .then_some(OwnStep::Keep(value))
                 }
                 Err(_) if self.state.awaiting.iter().any(|w| w.group == at) => {
                     Some(OwnStep::End(answer))
@@ -462,6 +480,18 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 Err(_) => Some(OwnStep::End(answer)),
             },
         }
+    }
+
+    /// Whether `at` holds anything of its own: a tell, a fact, a hole made
+    /// or decided, or an action posted (`wrote`).
+    pub(crate) fn wrote(&self, at: At) -> bool {
+        let layer = self.store(at.block).layer(at.group);
+        !(layer.equations.is_empty()
+            && layer.facts.is_empty()
+            && layer.made.is_empty()
+            && layer.decisions.is_empty()
+            && layer.kept_makers.is_empty()
+            && self.work(at).posted.is_empty())
     }
 
     /// Every group with a decision, each with it (`group_decision`),

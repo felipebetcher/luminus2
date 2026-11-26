@@ -72,7 +72,7 @@ Proof.
 Qed.
 
 Lemma unfailed_step s i t r : step_task L s i t = Some r -> failed_at s (group_of t) = false.
-Proof. unfold step_task. cbv zeta. destruct (waits_for_ever t); [intros E; discriminate E|]. destruct (failed_at s (group_of t)); [intros E; discriminate E|reflexivity]. Qed.
+Proof. unfold step_task. cbv zeta. destruct (waits_for_ever t); [intros E; discriminate E|]. destruct (ready_choice L t); [intros E; discriminate E|]. destruct (failed_at s (group_of t)); [intros E; discriminate E|reflexivity]. Qed.
 
 Lemma group_found s t : wf L s -> In t (tasks s) -> find_group s (group_of t) <> None.
 Proof.
@@ -92,6 +92,11 @@ Proof. induction st as [|[] st IH]; intros J; try discriminate; try reflexivity;
 
 Lemma waits_plain t : in_equation (stack t) = false -> waits_for_ever t = false.
 Proof. intros J. unfold waits_for_ever. now rewrite J. Qed.
+
+(* Two tasks alike are alike ready to open a choice's trial: it reads the
+   task's program, its frames and what it asked. *)
+Lemma ready_alike t u : task_alike t u -> ready_choice L u = ready_choice L t.
+Proof. intros (P & S & A & _). unfold ready_choice, is_choice_run. now rewrite P, S, A. Qed.
 
 Lemma made_by_plain s i t x p : in_equation (stack t) = false -> made_by s i t x p = replace (made_in s (group_of t) x) i [goes_on t p].
 Proof. intros J. unfold made_by. now rewrite plain_keeping. Qed.
@@ -156,6 +161,7 @@ Ltac routine := first [ unfold replace, with_choices, posting; cbn [tasks with_t
 Ltac frame Hs Ht A W1 W2 Jt :=
   let U := fresh "U" in let j := fresh "j" in let u := fresh "u" in let Hu := fresh "Hu" in let Tu := fresh "Tu" in
   pose proof (unfailed_step _ _ _ _ Hs) as U;
+  pose proof (fixpoint.lemmas.Reads.step_not_ready L _ _ _ _ Hs) as Rt;
   destruct (partner_task _ _ _ _ A Ht U Jt) as (j & u & Hu & Tu).
 
 Theorem alike_steps_alike_make_hole_given_holds : alike_steps_alike_by_given is_make_hole.
@@ -168,9 +174,9 @@ Proof.
     by (rewrite <- Gu; exact (failed_same L s1 s2 W1 W2 A _ (group_found s1 t W1 (nth_error_In _ _ Ht)) U)).
   set (x := Described (works_for t) (Opened w)).
   assert (S1 : r = replace (made_in s1 (group_of t) x) i [goes_on t (k x)]).
-  { unfold step_task in Hs. cbv zeta in Hs. rewrite (waits_plain t Qt), U, Hp in Hs. cbv beta iota zeta in Hs. rewrite made_by_plain in Hs by exact Qt. unfold x. congruence. }
+  { unfold step_task in Hs. cbv zeta in Hs. rewrite (waits_plain t Qt), Rt, U, Hp in Hs. cbv beta iota zeta in Hs. rewrite made_by_plain in Hs by exact Qt. unfold x. congruence. }
   assert (S2 : step_task L s2 j u = Some (replace (made_in s2 (group_of u) x) j [goes_on u (k x)])).
-  { unfold step_task. cbv zeta. rewrite (waits_plain u Qu), U2, <- Pu, Hp. cbv beta iota zeta. rewrite made_by_plain by exact Qu. unfold x. now rewrite Wu. }
+  { unfold step_task. cbv zeta. rewrite (waits_plain u Qu), (eq_trans (ready_alike t u Tu) Rt), U2, <- Pu, Hp. cbv beta iota zeta. rewrite made_by_plain by exact Qu. unfold x. now rewrite Wu. }
   subst r. apply (finish s2 j u _ _ F2 (eq_trans (eq_sym (alike_mode s1 s2 A)) M) Hu S2).
   - exact (alike_made s1 s2 i j t u x (k x) W1 W2 A Ht Hu Tu Jt U).
   - apply (fun E => proj2 (step_ends_edit L (fun _ => []) s1 _ E (wf_refuted_failed L s1 W1))); exact (made_in_edits s1 _ x (wf_names_apart L s1 W1)).
@@ -187,9 +193,9 @@ Proof.
     by (rewrite <- Gu; exact (failed_same L s1 s2 W1 W2 A _ (group_found s1 t W1 (nth_error_In _ _ Ht)) U)).
   set (d := DecidedHole (works_for t) w). set (x := decided_hole d).
   assert (S1 : r = replace (made_in s1 (group_of t) x) i [goes_on t (k d)]).
-  { unfold step_task in Hs. cbv zeta in Hs. rewrite (waits_plain t Qt), U, Hp in Hs. cbv beta iota zeta in Hs. rewrite made_by_plain in Hs by exact Qt. unfold x, d. congruence. }
+  { unfold step_task in Hs. cbv zeta in Hs. rewrite (waits_plain t Qt), Rt, U, Hp in Hs. cbv beta iota zeta in Hs. rewrite made_by_plain in Hs by exact Qt. unfold x, d. congruence. }
   assert (S2 : step_task L s2 j u = Some (replace (made_in s2 (group_of u) x) j [goes_on u (k d)])).
-  { unfold step_task. cbv zeta. rewrite (waits_plain u Qu), U2, <- Pu, Hp. cbv beta iota zeta. rewrite made_by_plain by exact Qu. unfold x, d. now rewrite Wu. }
+  { unfold step_task. cbv zeta. rewrite (waits_plain u Qu), (eq_trans (ready_alike t u Tu) Rt), U2, <- Pu, Hp. cbv beta iota zeta. rewrite made_by_plain by exact Qu. unfold x, d. now rewrite Wu. }
   subst r. apply (finish s2 j u _ _ F2 (eq_trans (eq_sym (alike_mode s1 s2 A)) M) Hu S2).
   - exact (alike_made s1 s2 i j t u x (k d) W1 W2 A Ht Hu Tu Jt U).
   - apply (fun E => proj2 (step_ends_edit L (fun _ => []) s1 _ E (wf_refuted_failed L s1 W1))); exact (made_in_edits s1 _ x (wf_names_apart L s1 W1)).
@@ -206,9 +212,9 @@ Proof.
     by (rewrite <- Gu; exact (failed_same L s1 s2 W1 W2 A _ (group_found s1 t W1 (nth_error_In _ _ Ht)) U)).
   set (ask t := Task (Ask q (fun r => Ret r)) [RequireOf q a] (asked t) (group_of t) (0 :: name t) (works_for t) (origin_of t) (depends t)).
   assert (S1 : r = replace s1 i [goes_on t k; ask t]).
-  { unfold step_task in Hs. cbv zeta in Hs. rewrite (waits_plain t Qt), U, Hp in Hs. cbv beta iota zeta in Hs. unfold ask. congruence. }
+  { unfold step_task in Hs. cbv zeta in Hs. rewrite (waits_plain t Qt), Rt, U, Hp in Hs. cbv beta iota zeta in Hs. unfold ask. congruence. }
   assert (S2 : step_task L s2 j u = Some (replace s2 j [goes_on u k; ask u])).
-  { unfold step_task. cbv zeta. rewrite (waits_plain u Qu), U2, <- Pu, Hp. reflexivity. }
+  { unfold step_task. cbv zeta. rewrite (waits_plain u Qu), (eq_trans (ready_alike t u Tu) Rt), U2, <- Pu, Hp. reflexivity. }
   subst r. apply (finish s2 j u _ _ F2 (eq_trans (eq_sym (alike_mode s1 s2 A)) M) Hu S2).
   - apply (alike_after L s1 s2 (replace s1 i [goes_on t k; ask t]) (replace s2 j [goes_on u k; ask u])
              (fun _ => []) i j t u [goes_on t k; ask t] [goes_on u k; ask u] W1 W2 A (edits_same s1) (edits_same s2) Ht Hu Tu Jt);
@@ -250,10 +256,10 @@ Proof.
   set (x1 := replace s1 i [goes_on t k]). set (x2 := replace s2 j [goes_on u k]).
   assert (Mx : forall x s h y, x = replace s i [goes_on t k] \/ x = replace s j [goes_on u k] -> made_around x h y = made_around s h y)
     by (intros x s h y [->| ->]; apply made_around_with_tasks).
-  unfold step_task in Hs. cbv zeta in Hs. fold g in Hs. rewrite (waits_plain t Qt), U, Hp in Hs. cbv beta iota zeta in Hs.
+  unfold step_task in Hs. cbv zeta in Hs. fold g in Hs. rewrite (waits_plain t Qt), Rt, U, Hp in Hs. cbv beta iota zeta in Hs.
   rewrite plain_keeping in Hs by exact Qt. fold g in Hs.
   assert (Step2 : step_task L s2 j u = Some (post_in L x2 g a (works_for u) (depends u))).
-  { unfold step_task. cbv zeta. rewrite (waits_plain u Qu), Gt, U2, <- Pu, Hp. cbv beta iota zeta.
+  { unfold step_task. cbv zeta. rewrite (waits_plain u Qu), (eq_trans (ready_alike t u Tu) Rt), Gt, U2, <- Pu, Hp. cbv beta iota zeta.
     rewrite plain_keeping by exact Qu. reflexivity. }
   unfold post_in in Hs, Step2.
   replace (posted_here x2 g (Performed a)) with (posted_here s1 g (Performed a)) in Step2 by (symmetry; exact Ps).

@@ -54,7 +54,7 @@ Lemma attempt_step s i t body k s' :
   program t = Attempt body k -> step_task L s i t = Some s' ->
   failed_at s (group_of t) = false /\ choosing L t = false /\ s' = attempted L s i t body k.
 Proof.
-  intros Hp Hs. unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. rewrite Hp in Hs.
+  intros Hp Hs. unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (ready_choice _ _); [discriminate|]. rewrite Hp in Hs.
   destruct (failed_at s (group_of t)); [discriminate|].
   destruct (choosing L t); [discriminate|]. now injection Hs as <-.
 Qed.
@@ -90,7 +90,7 @@ Proof.
   destruct (attempt_step s i t body k s' Hp Hs) as (Hf & Hc & ->).
   exists (attempted L A 0 t body k), [Task body [MainOf (advance (name t))] (asked t) (advance (name t)) (0 :: advance (name t))
                                            (works_for t) (origin_of t) (depends t)]. split.
-  - unfold step_task. rewrite (step_not_waiting L _ _ _ _ Hs), (failed_alike s A _ HA), Hf, Hp, Hc. reflexivity.
+  - unfold step_task. rewrite (step_not_waiting L _ _ _ _ Hs), (step_not_ready L _ _ _ _ Hs), (failed_alike s A _ HA), Hf, Hp, Hc. reflexivity.
   - unfold attempted. cbv zeta. rewrite (frame_kind_groups s A _ (proj1 HA)).
     destruct HA as (G & W & C & X & V & K & M).
     split; [unfold same_but_tasks; cbn; repeat split; first [f_equal; assumption | assumption]|].
@@ -280,7 +280,7 @@ Lemma decide_beside s i t s' A : (exists x v k, program t = Decide x v k) ->
   exists s'', step_task L A 0 t = Some s'' /\ beside s s' s''.
 Proof.
   intros (x & v & k & Hp) HA TA Hs.
-  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. rewrite (failed_alike s A _ HA).
+  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. destruct (ready_choice _ _); [discriminate|]. rewrite (failed_alike s A _ HA).
   destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.
   destruct (keeping (stack t) (KeptDecide x v)).
   { apply some_inj in Hs. subst s'. eexists; split; [reflexivity|]. unfold kept_step. exact (beside_start s i t A _ HA TA). }
@@ -296,7 +296,7 @@ Lemma head_of_beside s i t s' A : (exists x k, program t = HeadOf x k) ->
   exists s'', step_task L A 0 t = Some s'' /\ beside s s' s''.
 Proof.
   intros (x & k & Hp) HA TA Hs. pose proof (proj1 HA) as G.
-  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. rewrite (failed_alike s A _ HA).
+  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. destruct (ready_choice _ _); [discriminate|]. rewrite (failed_alike s A _ HA).
   destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.
   rewrite (frozen_read_alike s A t HA). destruct (frozen_read s t) as [[p0 from0]|].
   { rewrite (reading_alike s A t p0 from0 HA). apply some_inj in Hs. subst s'.
@@ -458,7 +458,7 @@ Lemma tell_fact_beside s i t s' A : (exists f v k, program t = TellFact f v k) -
   exists s'', step_task L A 0 t = Some s'' /\ beside s s' s''.
 Proof.
   intros (f & v & k & Hp) Ht HA TA Hs. pose proof (proj1 HA) as G.
-  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. rewrite (failed_alike s A _ HA).
+  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. destruct (ready_choice _ _); [discriminate|]. rewrite (failed_alike s A _ HA).
   destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.
   rewrite (sources_alike s A t HA).
   assert (H0 : beside s s A) by (split; [exact HA|intros u Hu; now left]).
@@ -544,7 +544,7 @@ Proof. intros HF. revert x. induction l as [|z l IH]; intros x H; [exact H|]. cb
 Lemma decide_grows : ends_grow L -> wf_clash_free L -> grows L (fun p => exists x v k, p = Decide x v k).
 Proof.
   intros Hends Hcf s i t s' Hl Hm Hwf Ht (x & v & k & Hp) Hs Hf j Hj Hne.
-  unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
+  unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (ready_choice _ _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
   assert (Ends : forall r, kept_or_faulted j r -> faulted (step_ends L r) = None -> covered L (step_ends L r) j).
   { intros r (D & C) F. apply Hends; [exact Hl|exact D|]. apply C.
     rewrite <- F. symmetry. exact (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (ends_read_groups_holds L r r eq_refl eq_refl eq_refl)))))))). }
@@ -642,7 +642,7 @@ Qed.
 Lemma head_of_grows : ends_grow L -> wf_clash_free L -> grows L (fun p => exists x k, p = HeadOf x k).
 Proof.
   intros Hends Hcf s i t s' Hl Hm Hwf Ht (x & k & Hp) Hs Hf j Hj Hne.
-  unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
+  unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (ready_choice _ _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
   assert (Rep : forall u, kept_apart j (replace s i [u])).
   { intros u. split; [exact (wf_names_apart L s Hwf)|]. destruct j;
       try (apply covered_with_tasks; [intros ? E; discriminate E|]; apply (covered_running L s); [exact Hl|exact Hwf|exact Hm|now apply Hcf|exact Hj]).
@@ -975,7 +975,7 @@ Proof.
     split; [intros u Hu Ne; rewrite Tq; now apply T|]. intros j' Nt Nf Cs. apply covered_met_conflict; [exact D|]. now apply C. }
   assert (W0 : on_way s s) by (split; [exact D0|split; [exact Hm|split; [exact (rises_to_refl Hl s)|split; [reflexivity|auto]]]]).
   assert (M0 : mode_of (replace s i [goes_on t k]) = Running) by exact Hm.
-  unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
+  unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (ready_choice _ _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
   destruct (fact_told L s (group_of t) _ _ f v) as [s1|] eqn:E; [|discriminate].
   destruct (keeping (stack t) (KeptFact f v)).
   { apply some_inj in Hs. subst s'. unfold kept_step. apply Key, Rep, W0. }

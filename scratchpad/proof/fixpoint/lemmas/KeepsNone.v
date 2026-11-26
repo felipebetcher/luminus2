@@ -327,8 +327,11 @@ Proof.
     + intros e' He'. apply filter_In in He' as [He' _]. exact (proj2 (proj2 C) e' He').
 Qed.
 
-Lemma calm_open_trial s c a : calm s -> calm (open_trial L s c a).
-Proof. intros C. apply calm_opened_trial, C. Qed.
+Lemma calm_open_trial s i t a : calm s -> calm (open_trial L s i t a).
+Proof. intros C. apply calm_opened_trial, calm_replace, C. Qed.
+
+Lemma calm_start_choice s c a : calm s -> calm (start_choice L s c a).
+Proof. intros C. apply calm_tasks, C. Qed.
 
 Lemma calm_open_candidate s i t body k a : calm s -> calm (open_candidate L s i t body k a).
 Proof. intros C. apply calm_opened_trial, calm_replace, C. Qed.
@@ -396,13 +399,14 @@ Proof.
     now apply calm_tell.
   - destruct r; [exact C|now apply calm_met_conflict..].
   - now apply calm_leave, calm_given_up.
+  - destruct r; [exact C|now apply calm_met_conflict..].
 Qed.
 
 
 
 Lemma calm_step_task s i t s' : calm s -> step_task L s i t = Some s' -> calm s'.
 Proof.
-  intros C E. unfold step_task in E. destruct (waits_for_ever _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|].
+  intros C E. unfold step_task in E. destruct (waits_for_ever _); [discriminate|]. destruct (ready_choice _ _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|].
   destruct (program t) eqn:P; cbn zeta in E.
   - destruct (stack t) as [|[] rest]; try (take E; now apply calm_back_to); try discriminate.
     destruct (same_path _ _); [take E; now apply calm_back_to|discriminate].
@@ -437,24 +441,23 @@ Proof.
   exact (proj1 (proj2 C) h (proj1 (find_group_some s y h E))).
 Qed.
 
-Lemma calm_refuse_stuck s gs : calm s -> calm (refuse_stuck L s gs).
+Lemma calm_refuse_stuck s g gs : calm s -> calm (refuse_stuck L s g gs).
 Proof.
-  intros C. unfold refuse_stuck. destruct (least _ gs); [|exact C].
-  apply calm_fold; [|exact C]. intros s' c C'. cbv zeta. rewrite (calm_explained s' c C'). now apply calm_drop.
+  intros C. unfold refuse_stuck. cbv zeta. destruct (least _ _); [|exact C].
+  apply calm_fold; [|now apply calm_tasks]. intros s' c C'. rewrite (calm_explained s' c C'). now apply calm_drop.
 Qed.
 
 Lemma calm_barrier_step s g s' : calm s -> barrier_step L s g = Some s' -> calm s'.
 Proof.
   intros C E. unfold barrier_step in E. cbv zeta in E.
-  destruct (filter _ _) as [|e0 es0].
-  2: { take E. apply calm_fold; [intros; now apply calm_freeze|exact C]. }
-  destruct (least _ _) as [[c a]|].
-  - take E. now apply calm_open_trial, calm_choices.
-  - destruct (flat_map _ _) as [|e es].
-    + destruct (least_at _ _ _) as [i|]; [|take E; now apply calm_refuse_stuck].
-      destruct (nth_error _ i) as [t|]; [|discriminate]. destruct (program t); try discriminate.
-      take E. exact C.
-    + take E. apply calm_fold; [intros; now apply calm_freeze|exact C].
+  repeat match type of E with
+         | (match ?x with _ => _ end) = Some _ => destruct x
+         | (if ?b then _ else _) = Some _ => destruct b
+         | None = Some _ => discriminate E
+         end;
+    take E;
+    first [ now apply calm_open_trial | now apply calm_start_choice, calm_choices | exact C
+          | now apply calm_refuse_stuck | (apply calm_fold; [intros; now apply calm_freeze|exact C]) ].
 Qed.
 
 Lemma calm_handed_up s g : calm s -> calm (handed_up s g).

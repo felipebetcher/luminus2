@@ -359,9 +359,11 @@ Definition settled_through_the_imitation : Prop :=
 
 (* ------------------------------------------------------------ layer 3: trials *)
 
-Definition without_choice (s : state) (c : list nat) (a : action) : state :=
-  with_choices s (filter (fun e => negb (same_path (fst e) c && action_eqb (snd e) a)) (choices s)).
-Definition opened (s : state) (c : list nat) (a : action) : state := open_trial L (without_choice s c a) c a.
+(* The run at [i] of the choice [a], ready to write, and its trial
+   opened: the trial is named [advance (name t)]. *)
+Definition ready_at (s : state) (i : nat) (t : task) (a : action) : Prop :=
+  nth_error (tasks s) i = Some t /\ ready_choice L t = true /\ choice_run (stack t) = Some a.
+Definition opened (s : state) (i : nat) (t : task) (a : action) : state := open_trial L s i t a.
 (* The trial [n] ends at the step from [s] to [r]. *)
 Definition trial_ends (n : list nat) (s r : state) : Prop :=
   step s r /\ find_group s n <> None /\ find_group r n = None.
@@ -375,25 +377,28 @@ Definition trial_holds_its_frame : Prop :=
 (* A trial given up leaves its frame as it was before it opened; a trial
    kept leaves it its layer joined. *)
 Definition trial_given_back_or_kept : Prop :=
-  forall s c a s' r, laws L -> reached s -> In (c, a) (choices s) ->
-    runs (opened s c a) s' -> trial_ends (0 :: c) s' r -> fault_free r ->
-    alike_inside c r (without_choice s c a) \/
-    exists v, alike_inside c r (step_ends L (keep L s' (0 :: c) v)).
+  forall s i t a s' r, laws L -> reached s -> ready_at s i t a ->
+    runs (opened s i t a) s' -> trial_ends (advance (name t)) s' r -> fault_free r ->
+    alike_inside (group_of t) r (replace s i []) \/
+    exists v, alike_inside (group_of t) r (step_ends L (keep L s' (advance (name t)) v)).
 
 (* A trial ends alike in every order. *)
 Definition trial_ends_alike : Prop :=
-  forall s c a s1 s2 r1 r2, laws L -> reached s -> In (c, a) (choices s) ->
-    runs (opened s c a) s1 -> trial_ends (0 :: c) s1 r1 -> fault_free r1 ->
-    runs (opened s c a) s2 -> trial_ends (0 :: c) s2 r2 -> fault_free r2 ->
-    alike_inside c r1 r2.
+  forall s i t a s1 s2 r1 r2, laws L -> reached s -> ready_at s i t a ->
+    runs (opened s i t a) s1 -> trial_ends (advance (name t)) s1 r1 -> fault_free r1 ->
+    runs (opened s i t a) s2 -> trial_ends (advance (name t)) s2 r2 -> fault_free r2 ->
+    alike_inside (group_of t) r1 r2.
 
-(* A trial that holds to the end is kept only once no choice is left
-   inside it: a later choice with no answer fails it, and its opener
-   tries the next candidate. *)
+(* A trial that holds to the end and wrote something is kept only once
+   no choice is left inside it, posted or running: a later choice with no
+   answer fails it, and its opener tries the next candidate. A trial that
+   wrote nothing holds nothing: no later failure rests on it. *)
 Definition holds_to_end_kept_last : Prop :=
-  forall s n a v, reached s -> kind_at s n = Trial a -> holds_to_end L a = true ->
+  forall s n a v h, reached s -> kind_at s n = Trial a -> holds_to_end L a = true ->
+    find_group s n = Some h -> wrote h = true ->
     In (step_ends L (keep L s n v)) (steps L s) ->
-    forall e, In e (choices s) -> within s (fst e) n = false.
+    (forall e, In e (choices s) -> within s (fst e) n = false) /\
+    (forall t, In t (tasks s) -> is_choice_run t = true -> within s (group_of t) n = false).
 
 (* A barrier with a read of a class that holds a value inside it answers
    that read before it takes a choice: the program's own values are read

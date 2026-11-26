@@ -241,7 +241,7 @@ Theorem step_reads_its_view s s2 i i2 t : wf L s -> wf L s2 -> view_same s s2 t 
   (step_task L s i t = None <-> step_task L s2 i2 t = None).
 Proof.
   intros W W2 V. pose proof (view_failed s s2 t W W2 V _ (chain_has _ _)) as F.
-  unfold step_task. destruct (waits_for_ever t); [tauto|]. rewrite F. destruct (failed_at s (group_of t)); [tauto|].
+  unfold step_task. destruct (waits_for_ever t); [tauto|]. destruct (ready_choice L t); [tauto|]. rewrite F. destruct (failed_at s (group_of t)); [tauto|].
   rewrite (view_read s s2 t W W2 V), (view_frozen_read s s2 t W W2 V).
   Ltac both := repeat (match goal with |- context [match ?x with _ => _ end] =>
                         lazymatch x with context [match _ with _ => _ end] => fail | _ => destruct x end end; cbv iota beta);

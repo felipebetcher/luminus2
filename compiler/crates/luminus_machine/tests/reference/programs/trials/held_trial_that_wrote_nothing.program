@@ -1,0 +1,5 @@
+; a choice held to the end whose only candidate fails writes nothing, and holds nothing: a later choice left with no answer is met in the block at once, not by the held trial given back and its later choices run again: refused
+;~ REFUSED
+(rule 10 _ (giving (a) (52 58) (head a h (ret h))))
+(rule 52 (a) (attempt (tell a Bool (refuse 1)) _ (ret 0) _ (ret 0)))
+(rule 58 (a) (refuse 2))

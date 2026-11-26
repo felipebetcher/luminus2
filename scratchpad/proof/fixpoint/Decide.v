@@ -17,7 +17,7 @@ Proof. generalize (ends_grow_holds L) (wf_clash_free_holds L). apply decide_grow
 Theorem rises_decide_holds : rises_decide.
 Proof.
   intros I J t s' Hl (x & v & k & Hp) Hcov Hun WI WJ Hq _ Hs. pose proof (unfailed_here _ _ _ Hun) as Hf.
-  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. rewrite (failed_SJ I J t Hun).
+  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. destruct (ready_choice _ _); [discriminate|]. rewrite (failed_SJ I J t Hun).
   destruct (failed_at (with_tasks (state_of I) (t :: nil)) (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.
   destruct (keeping (stack t) (KeptDecide x v)); [eexists; reflexivity|].
   destruct (made_around (with_tasks (state_of I) (t :: nil)) (group_of t) (decided_hole x)) eqn:E; [|discriminate].

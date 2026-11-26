@@ -21,7 +21,7 @@ Proof.
   intros I J t s' _ [r Hr] _ Hun _ Hs. pose proof (unfailed_here _ _ _ Hun) as HJ.
   assert (Hf : failed_at (with_tasks (state_of J) [t]) (group_of t) = false)
     by (rewrite <- HJ; now apply failed_at_groups).
-  revert Hs. unfold step_task. destruct (waits_for_ever t); [intros; discriminate|]. rewrite Hf, Hr.
+  revert Hs. unfold step_task. destruct (waits_for_ever t); [intros; discriminate|]. destruct (ready_choice L t); [intros; discriminate|]. rewrite Hf, Hr.
   destruct (failed_at (with_tasks (state_of I) [t]) (group_of t)); [discriminate|].
   destruct (stack t) as [|[] ?]; try destruct (same_path (group_of t) _); try destruct l;
     intros H; try discriminate; eexists; reflexivity.
@@ -101,7 +101,7 @@ Proof.
   intros HA TA NB. pose proof (proj1 HA) as G.
   pose proof (beside_start s i t A [] HA TA) as R.
   unfold back_to. rewrite (sources_alike L s A t HA). destruct (stack t) as [|fr rest] eqn:St; [exact (beside_start s i t A _ HA TA)|].
-  destruct fr as [k op nm|q0 x0 k op nm m|g|q a|a b about kept|a|b]; try exact (beside_start s i t A _ HA TA).
+  destruct fr as [k op nm|q0 x0 k op nm m|g|q a|a b about kept|a|b|a]; try exact (beside_start s i t A _ HA TA).
   - destruct (round_end_of L q0 x0 r); exact (beside_start s i t A _ HA TA).
   - replace (find_group A g) with (find_group s g) by (unfold find_group; now rewrite G).
     destruct (find_group s g) as [h|]; [|exact R]. destruct (is_failed h); [exact R|].
@@ -113,6 +113,9 @@ Proof.
     + unfold tell. now apply beside_equated.
   - rewrite (passed_on_groups A s _ _ _ (eq_sym G)). destruct r; [exact R|now apply beside_conflict..].
   - exfalso. exact (NB b rest eq_refl).
+  - assert (Ks : kept_sources A [FromRun (place_of_action L a)] = kept_sources s [FromRun (place_of_action L a)])
+      by (destruct HA as (_ & _ & _ & _ & _ & _ & M); unfold kept_sources; now rewrite M).
+    rewrite Ks. destruct r; [exact R|now apply beside_conflict..].
 Qed.
 
 Lemma ret_beside s i t s' A : (exists r, program t = Ret r) ->
@@ -120,7 +123,7 @@ Lemma ret_beside s i t s' A : (exists r, program t = Ret r) ->
   exists s'', step_task L A 0 t = Some s'' /\ beside s s' s''.
 Proof.
   intros (r & Hp) HA TA Hs.
-  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. rewrite (failed_alike s A _ HA).
+  unfold step_task in Hs |- *. destruct (waits_for_ever _); [discriminate|]. destruct (ready_choice _ _); [discriminate|]. rewrite (failed_alike s A _ HA).
   destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs |- *.
   assert (Go : (forall b rest, stack t <> BlockOf b :: rest) -> Some (back_to L s i t r) = Some s' ->
                exists s'', Some (back_to L A 0 t r) = Some s'' /\ beside s s' s'').
@@ -330,12 +333,12 @@ Proof.
   (* the end of a step from a state whose names are apart and covers [j] *)
   assert (End : forall x, names_apart x -> covered L x j -> s' = x -> covered L (step_ends L s') j).
   { intros x Dx Cx ->. now apply Hends. }
-  unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
+  unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (ready_choice _ _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|]. rewrite Hp in Hs.
   assert (Back : (forall b rest, stack t <> BlockOf b :: rest) -> Some (back_to L s i t r) = Some s' ->
                  covered L (step_ends L s') j).
   { intros NB E. assert (E' : s' = back_to L s i t r) by congruence. clear E.
     unfold back_to in E'. destruct (stack t) as [|fr rest] eqn:St; [exact (End (replace s i _) D (Rep _) E')|].
-    destruct fr as [k op nm|q0 x0 k op nm m|g|q a|a b about kept|a|b].
+    destruct fr as [k op nm|q0 x0 k op nm m|g|q a|a b about kept|a|b|a].
     - exact (End (replace s i _) D (Rep _) E').
     - destruct (round_end_of L q0 x0 r); exact (End (replace s i _) D (Rep _) E').
     - destruct (find_group s g) as [h|] eqn:F; [|exact (End (replace s i _) D (Rep _) E')].
@@ -380,7 +383,10 @@ Proof.
     - destruct r as [v|d|]; [exact (End (replace s i _) D (Rep _) E')|..];
         (match type of E' with _ = met_conflict _ ?g ?c ?o =>
            destruct (grown_covers _ _ j D0 (met_conflict_grown _ _ g c o D0) (Rep _)) as [Dr Cr]; exact (End _ Dr Cr E') end).
-    - exfalso. exact (NB b rest eq_refl). }
+    - exfalso. exact (NB b rest eq_refl).
+    - destruct r as [v|d|]; [exact (End (replace s i _) D (Rep _) E')|..];
+        (match type of E' with _ = met_conflict _ ?g ?c ?o =>
+           destruct (grown_covers _ _ j D0 (met_conflict_grown _ _ g c o D0) (Rep _)) as [Dr Cr]; exact (End _ Dr Cr E') end). }
   destruct (stack t) as [|fr rest] eqn:St; [apply Back; [intros b rest E; discriminate E|exact Hs]|].
   destruct fr; try (apply Back; [intros b' rest' E; injection E as E; discriminate E|exact Hs]).
   - destruct (same_path (group_of t) g); [|discriminate]. apply Back; [intros b' rest' E; injection E as E; discriminate E|exact Hs].

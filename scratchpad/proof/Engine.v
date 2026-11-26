@@ -334,7 +334,11 @@ Inductive frame :=
   | RequireOf (q : question) (a : value)
   | EquationOf (a b : value) (about : option hole) (kept : list kept_write)
   | ActionOf (a : action)
-  | BlockOf (b : block).
+  | BlockOf (b : block)
+  (* a choice's run that has written nothing yet: it reads and waits in
+     the group the choice was posted in, and its trial is opened where it
+     first writes *)
+  | ChoiceOf (a : action).
 
 Record task := Task {
   program : prog;
@@ -1647,6 +1651,14 @@ Definition back_to (s : state) (i : nat) (t : task) (r : result) : state :=
       | _ => met_conflict (replace s i []) (group_of t) (Conflict (Unanswered a) (passed_on s (group_of t) (sources_of s t) r)) None
       end
   | BlockOf b :: _ => leave (given_up (replace s i []) (group_of t) (sources_of s t) r) (group_of t) b r
+  (* a choice's run that answers having written nothing: taken with
+     nothing to keep, or its refusal met where it was posted, as its
+     trial's would be met around the trial *)
+  | ChoiceOf a :: _ =>
+      match r with
+      | Ok _ => replace s i []
+      | _ => met_conflict (replace s i []) (group_of t) (Conflict (Unanswered a) (kept_sources s [FromRun (place_of_action L a)])) None
+      end
   end.
 
 (* [t] at [i] asks [q]: answered at once where [q] is open above it, else
@@ -1708,8 +1720,27 @@ Definition waits_for_ever (t : task) : bool := in_equation (stack t) && opens_ou
 (* A read by threshold, or of a head. *)
 Definition is_read (p : prog) : bool :=
   match p with AtLeast _ _ _ | FinalValue _ _ | Bound _ _ | HeadOf _ _ => true | _ => false end.
+(* The choice whose run [st] is, where it has written nothing yet: its
+   bottom frame. *)
+Fixpoint choice_run (st : list frame) : option action :=
+  match st with [] => None | [ChoiceOf a] => Some a | _ :: rest => choice_run rest end.
+Definition is_choice_run (t : task) : bool := match choice_run (stack t) with Some _ => true | None => false end.
+(* A step that writes: anything but a read, a return, and a question
+   asked as a call. A question that runs in a round opens a group. *)
+Definition writes (asked : list (question * option value)) (p : prog) : bool :=
+  match p with
+  | Ret _ | AtLeast _ _ _ | FinalValue _ _ | Bound _ _ | HeadOf _ _ | SettledValue _ _ | WholeValue _ _ => false
+  | Ask q _ => match assoc question_eqb asked q with
+               | Some _ => false
+               | None => match assumption L q with Some _ => true | None => false end
+               end
+  | _ => true
+  end.
+(* A choice's run whose next step writes: it waits for a barrier to open
+   its trial (`barrier_step`). *)
+Definition ready_choice (t : task) : bool := is_choice_run t && writes (asked t) (program t).
 Definition opener (t : task) : bool :=
-  match program t with Attempt _ _ => choosing t | _ => false end.
+  match program t with Attempt _ _ => choosing t && negb (is_choice_run t) | _ => false end.
 
 Definition answering (t : task) : bool :=
   match program t, stack t with
@@ -1949,6 +1980,7 @@ Definition equation_law : Prop :=
 Definition step_task (s : state) (i : nat) (t : task) : option state :=
   let g := group_of t in
   if waits_for_ever t then None else
+  if ready_choice t then None else
   if failed_at s g then None else
   match program t with
   | Ret r =>
@@ -2054,7 +2086,7 @@ Definition stable_in (s : state) g home : bool :=
   forallb (fun e => let '(i, t) := e in
                     negb (within s (group_of t) g) || failed_at s (group_of t) ||
                     (negb (can_step s i t) &&
-                     (answering t || opener t || waits_for_ever t ||
+                     (answering t || opener t || waits_for_ever t || ready_choice t ||
                       let unwritten x := made_inside s home x || has_left s x || conflicting_in s (group_of t) x in
                       match waits_on s t with
                       | [] => false
@@ -2110,11 +2142,21 @@ Definition opened_trial (s : state) g n (a : action) (body : task) (waiting : op
         (match waiting with Some w => w :: awaiting s1 | None => awaiting s1 end)
         (choices s1) (Aside n saved :: aside s1) (verdicts s1) (conflicts s1) (faulted s1) (mode_of s1).
 
-(* The trial of the choice [a] posted in [c]: the choice's run is its
-   body. *)
-Definition open_trial (s : state) (c : list nat) (a : action) : state :=
-  let n := 5 :: c in
-  opened_trial s c n a (Task (perform L a) [MainOf n] [] n (0 :: n) (block_around s c) (Performing a) (kept_sources s (after_conflicts s c))) None.
+(* The choice [a] posted in [c] taken: its run starts there, named as an
+   action's run is, and reads and waits there until it first writes. *)
+Definition start_choice (s : state) (c : list nat) (a : action) : state :=
+  with_tasks s (Task (perform L a) [ChoiceOf a] [] c (0 :: word_of_action a :: 1 :: c) (block_around s c) (Performing a)
+                     (kept_sources s (after_conflicts s c)) :: tasks s).
+
+(* The trial of the choice whose run, at [i], is ready to write: it takes
+   what is inside the run's group, and the run goes on as its body, named
+   as an attempt's body is. *)
+Fixpoint main_at_bottom (st : list frame) (n : list nat) : list frame :=
+  match st with [] => [] | [ChoiceOf _] => [MainOf n] | fr :: rest => fr :: main_at_bottom rest n end.
+Definition open_trial (s : state) (i : nat) (t : task) (a : action) : state :=
+  let n := advance (name t) in
+  opened_trial (replace s i []) (group_of t) n a
+               (Task (program t) (main_at_bottom (stack t) n) (asked t) n (0 :: n) (works_for t) (origin_of t) (depends t)) None.
 
 (* An attempt of a choice's run, at [i]: a trial in the attempt's group,
    which the attempt waits for. A candidate a choice tries is kept or
@@ -2182,13 +2224,22 @@ Definition handed_up (s : state) g : state :=
    end only once no choice is left in it); start a round again whose
    answer moved; keep a group whose body answered with nothing left in
    it. *)
+(* Whether a group holds anything of its own: a fact, a tell, a hole made,
+   an action posted. *)
+Definition wrote (h : group) : bool :=
+  match facts h, equations h, made h, posted h, kept_makers h with
+  | [], [], [], [], [] => false
+  | _, _, _, _, _ => true
+  end.
+
 Definition own_step (s : state) g : option state :=
   match find_group s g with
   | None => None
   | Some h => if deferring s h || failed_above s g then None else
       let busy := existsb (fun t => within s (group_of t) g) (tasks s)
                   || existsb (fun x => strictly s (gid x) g) (groups s) in
-      let choices_left := existsb (fun e => within s (fst e) g) (choices s) in
+      let choices_left := existsb (fun e => within s (fst e) g) (choices s)
+                          || existsb (fun t => within s (group_of t) g && is_choice_run t) (tasks s) in
       let waited_for := existsb (fun e => same_path (fst (fst e)) g) (awaiting s) in
       (* explaining, a group that kept a conflict ends refused once its
          work settles, as running fails it at the conflict: its waiter, and
@@ -2223,7 +2274,9 @@ Definition own_step (s : state) g : option state :=
       match main h, kind_of_group h with
       | Some Failed, _ => Some (ended (handed_up s g) g TakenBack)
       (* a choice's run that found no answer fails the attempt around it *)
-      | Some (Answered (Ok v)), Trial a => if (holds_to_end L a && choices_left) || reads_first s g then None else Some (keep s g v)
+      (* a trial that wrote nothing holds nothing to the end: no later
+         failure can rest on it *)
+      | Some (Answered (Ok v)), Trial a => if (holds_to_end L a && choices_left && wrote h) || reads_first s g then None else Some (keep s g v)
       | Some (Answered r), Trial a =>
           if waited_for then Some (ended s g r)
           else Some (met_conflict (ended s g r) (up_of s g) (Conflict (Unanswered a) (kept_sources s [FromRun (place_of_action L a)])) None)
@@ -2299,14 +2352,22 @@ Definition run_before (a b : task) : bool :=
    | None, Some _ => false
    | None, None => earlier (name a) (name b)
    end).
+(* Two choices' runs ready to write: by their choices, then as runs. *)
+Definition ready_before (t u : task) : bool :=
+  match choice_run (stack t), choice_run (stack u) with
+  | Some a, Some b => choice_before a b || negb (choice_before b a) && run_before t u
+  | _, _ => false
+  end.
 (* The groups a stuck [g] refuses: those inside it with nothing open
    inside, a trial counted whole; or [g] itself. *)
 Definition stuck_inside (s : state) g : list (list nat) :=
   if through s g then [g] else
+  (* a choice's run that has written nothing counts as its trial would *)
+  let holds_run h := existsb (fun t => is_choice_run t && within s (group_of t) h) (tasks s) in
   let inner := filter (fun h => strictly s (gid h) g) (groups s) in
   let hidden h := existsb (fun x => through s (gid x) && strictly s h (gid x)) inner in
-  let leaf h := through s h || negb (existsb (fun x => strictly s (gid x) h) inner) in
-  match filter (fun h => leaf h && negb (hidden h)) (map gid inner) with [] => [g] | l => l end.
+  let leaf h := through s h || negb (existsb (fun x => strictly s (gid x) h) inner) && negb (holds_run h) in
+  match filter (fun h => leaf h && negb (hidden h)) (map gid inner) with [] => if holds_run g then [] else [g] | l => l end.
 Definition opened_at_of (s : state) g := match find_group s g with Some h => opened_at h | None => None end.
 Definition waited (s : state) g : list target :=
   as_set target_before (flat_map (waits_on s) (filter (fun t => within s (group_of t) g) (tasks s))).
@@ -2321,23 +2382,32 @@ Definition causes_of (s : state) g : list conflict :=
    explanation a stuck group is listed as a conflict is (`explained`):
    where it is the block's own work, not an attempt or a trial the run
    gives up on. *)
-Definition refuse_stuck (s : state) (gs : list (list nat)) : state :=
-  match least (fun a b => placed_lt (opened_at_of s a) (opened_at_of s b)) gs with
+Definition choice_place (t : task) : option place :=
+  match choice_run (stack t) with Some a => place_of_action L a | None => None end.
+Definition refuse_stuck (s : state) g (gs : list (list nat)) : state :=
+  let waiting t := within s (group_of t) g && is_choice_run t in
+  let places := map (opened_at_of s) gs ++ map choice_place (filter waiting (tasks s)) in
+  match least placed_lt places with
   | None => s
-  | Some first =>
-      let at_least := filter (fun c => placed_eqb (opened_at_of s c) (opened_at_of s first)) gs in
+  | Some p =>
+      (* a choice's run that waits for ever is given up as its trial
+         would be: it wrote nothing, so nothing is given back *)
+      let s0 := with_tasks s (filter (fun t => negb (waiting t && placed_eqb (choice_place t) p)) (tasks s)) in
+      let at_least := filter (fun c => placed_eqb (opened_at_of s c) p) gs in
       fold_left (fun s' c => let s'' := if explained s' c
                                         then let s1 := fold_left (fun s0 k => met_conflict s0 c k None) (causes_of s' c) s' in
                                              met_conflict s1 c (Conflict (Stuck (waited s1 c))
                                                                          (FromRun (opened_at_of s1 c) :: after_conflicts s1 c)) None
                                         else s' in
-                             drop s'' c) at_least s
+                             drop s'' c) at_least s0
   end.
 
 (* The decision of a settled barrier: the first that applies. Each reads
    an absence. First every read no choice can move, so the program's own
    values are read before a choice may add to them; then the least
-   choice; then the reads a choice could still move, a fact read whole
+   choice, a choice posted, whose run starts, or a choice's run ready to
+   write, whose trial opens: a trial is a level of the search, a choice
+   that wrote, and a run that only reads opens none; then the reads a choice could still move, a fact read whole
    and a settled read of an open hole, which wait for every choice; then
    the stuck groups. *)
 Definition barrier_step (s : state) g : option state :=
@@ -2345,9 +2415,21 @@ Definition barrier_step (s : state) g : option state :=
   match filter (fun e => match snd e with OnHole _ => true | OnFact _ => false end) reads with
   | e :: es => Some (fold_left freeze (e :: es) s)
   | [] =>
-  match least (fun a b => choice_before (snd a) (snd b)) (filter (fun e => within s (fst e) g) (choices s)) with
-  | Some (c, a) => Some (open_trial (with_choices s (filter (fun e => negb (same_path (fst e) c && action_eqb (snd e) a)) (choices s))) c a)
-  | None =>
+  (* the least choice: a choice posted, whose run is started, or a
+     choice's run ready to write, whose trial is opened *)
+  let take c a := Some (start_choice (with_choices s (filter (fun e => negb (same_path (fst e) c && action_eqb (snd e) a)) (choices s))) c a) in
+  let ready := match least_at (fun t => within s (group_of t) g && ready_choice t) ready_before (tasks s) with
+               | Some i => match nth_error (tasks s) i with
+                           | Some t => match choice_run (stack t) with Some b => Some (i, t, b) | None => None end
+                           | None => None
+                           end
+               | None => None
+               end in
+  match least (fun a b => choice_before (snd a) (snd b)) (filter (fun e => within s (fst e) g) (choices s)), ready with
+  | Some (c, a), Some (i, t, b) => if choice_before b a then Some (open_trial s i t b) else take c a
+  | Some (c, a), None => take c a
+  | None, Some (i, t, b) => Some (open_trial s i t b)
+  | None, None =>
       match reads with
       | e :: es => Some (fold_left freeze (e :: es) s)
       | [] =>
@@ -2358,7 +2440,7 @@ Definition barrier_step (s : state) g : option state :=
                                   | _ => None end
                       | None => None
                       end
-          | None => Some (refuse_stuck s (stuck_inside s g))
+          | None => Some (refuse_stuck s g (stuck_inside s g))
           end
       end
   end

@@ -8,21 +8,50 @@
 //!
 //! **A barrier's decision.** A settled group (`stability.rs`) takes its
 //! own step, else, where it is a barrier, one decision (`barrier_step`):
-//! the least choice opens its trial; else what each read at a barrier
-//! waits on is frozen; else the least settled read of an open hole
-//! answers "not proved"; else the stuck groups at the least place are
-//! refused, at once.
+//! first every read of a class that holds a value is frozen; else the
+//! least choice is taken, a choice posted, whose run starts, or a choice's
+//! run ready to write, whose trial opens; else what each other read at a
+//! barrier waits on is frozen; else the least settled read of an open
+//! hole answers "not proved"; else the stuck groups and the choices' runs
+//! still waiting at the least place are refused or given up, at once.
 //!
-//! **Trials.** A trial takes everything inside its frame and sets a copy
-//! aside (`Aside`): the tasks with their frames copied, the groups of the
-//! store with their layers, the waiters, the choices and the copies set
-//! aside inside. Failed, it is cleared and the copy given back, each group
-//! of it told its layer again over the store as it is (`given_back`).
+//! **Trials.** A trial is a level of the search: a choice that wrote. A
+//! choice's run starts in the group the choice was posted in and reads
+//! and waits there (`Frame::Choice`); its trial opens at its first write,
+//! in the order of choices. A run that only reads changes nothing a later
+//! choice or a later failure can rest on, so it takes no trial: a later
+//! choice is not opened inside it, and a later failure does not give it
+//! back. A run that answers having written nothing is taken with nothing
+//! to keep; one that waits for ever is given up where its trial would have
+//! been refused as stuck, with nothing to give back. A trial held to the
+//! end holds only where it wrote (`own_step`).
+//!
+//! This is conflict-directed backjumping restricted to what the store
+//! records without dependencies: a failure gives back the latest choice it
+//! can rest on, and a choice that wrote nothing is in no failure's
+//! conflict set. Prosser, "Hybrid algorithms for the constraint
+//! satisfaction problem" (1993), as restated by Chen and van Beek,
+//! "Conflict-directed backjumping revisited" (JAIR 14, 2001, section 2):
+//! a dead end returns to the deepest variable in its conflict set.
+//! Ginsberg, "Dynamic backtracking" (JAIR 1, 1993, sections 3 and 4):
+//! the work after the culprit that does not rest on it need not be
+//! erased, and (7.2.1) the culprit must be the latest of the set for the
+//! search to stay complete. Marques-Silva and Sakallah, GRASP (CSE-TR-292-96,
+//! section 3): the backtrack level is the deepest decision level among the
+//! assignments the conflict rests on. A conflict set finer than "the
+//! latest choice that wrote" needs what each write read, which only the
+//! explanation keeps.
+//!
+//! A trial takes everything inside its frame and sets a copy aside
+//! (`Aside`): the tasks with their frames copied, the groups of the store
+//! with their layers, the waiters, the choices and the copies set aside
+//! inside. Failed, it is cleared and the copy given back, each group of it
+//! told its layer again over the store as it is (`given_back`).
 //!
 //! Time: keeping a group, what its layer holds told into the group around,
 //! and the views of what moves built again; ending one, what is inside it;
-//! a trial, a copy of what is inside its frame. A barrier's decision reads
-//! the choices and the tasks inside it.
+//! a trial, a copy of what is inside its frame, once for each choice that
+//! writes. A barrier's decision reads the choices and the tasks inside it.
 //!
 //! **A freeze is a fact of the view.** What a group froze is what every
 //! read of it inside the group reads, whenever the read comes, before the
@@ -174,10 +203,14 @@ pub(crate) enum OwnStep {
 /// A barrier's decision (`barrier_step`).
 #[derive(Clone, Debug)]
 pub(crate) enum BarrierStep {
-    Trial(At, Posed),
+    /// The least choice posted, whose run starts.
+    Start(At, Posed),
+    /// The least choice whose run is ready to write, whose trial opens.
+    Open(u32),
     Freeze(Vec<(At, Target)>),
     NotProved(u32),
-    Refuse(Vec<At>),
+    /// The stuck groups and the waiting choices at the least place.
+    Refuse(Vec<At>, Vec<u32>),
 }
 
 /// A group's decision (`group_decision`).
@@ -755,9 +788,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         trial
     }
 
-    /// The trial of the choice `action` posted in `at`: the choice's run is
-    /// its body (`open_trial`).
-    fn open_trial(&mut self, at: At, action: Posed) {
+    /// The choice `action` posted in `at` taken: its run starts there, and
+    /// reads and waits there until its first write, where its trial is
+    /// opened (`start_choice`).
+    fn start_choice(&mut self, at: At, action: Posed) {
         if let Some(found) = self
             .state
             .choices
@@ -766,23 +800,38 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         {
             self.state.choices.remove(found);
         }
-        let gid = self.work(at).gid.under(5);
+        let name = self.work(at).gid.under(1).under_action(action).under(0);
         let depends = self.state.blocks[at.block as usize]
             .store
             .after_conflicts(at.group);
-        let trial = self.opened_trial(at, gid.clone(), action);
         let (program, run) = self.start_rule(action);
         self.add_task(Task {
             program,
             run,
-            stack: vec![Frame::Main(trial)],
+            stack: vec![Frame::Choice(action)],
             asked: Vec::new(),
-            group: trial,
-            name: gid.under(0),
+            group: at,
+            name,
             works_for: at.block,
             origin: Origin::Performing(action),
             depends,
         });
+    }
+
+    /// The trial of the choice whose run, at `id`, is ready to write: it
+    /// takes what is inside the group the run is in, and the run goes on
+    /// as its body (`open_trial`).
+    fn open_trial(&mut self, id: u32) {
+        let mut task = self.take_task(id);
+        let Some(Frame::Choice(action)) = task.stack.first().cloned() else {
+            unreachable!("a choice's run that has written nothing")
+        };
+        let gid = task.name.advance();
+        let trial = self.opened_trial(task.group, gid.clone(), action);
+        task.stack[0] = Frame::Main(trial);
+        task.group = trial;
+        task.name = gid.under(0);
+        self.add_task(task);
     }
 
     /// An attempt of a choice's run, at `id`: a trial in the attempt's
@@ -990,10 +1039,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
 
     /// The groups a stuck `at` refuses: those inside it with nothing open
     /// inside, a trial counted whole; or `at` itself (`stuck_inside`).
-    fn stuck_inside(&self, at: At) -> Vec<At> {
+    fn stuck_inside(&self, at: At, waiting: &[u32]) -> Vec<At> {
         if self.through(at) {
             return vec![at];
         }
+        let holds_choice = |h: At| {
+            waiting
+                .iter()
+                .any(|id| self.within(self.task(*id).group, h))
+        };
         let inner: Vec<At> = self
             .groups()
             .into_iter()
@@ -1006,27 +1060,49 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 let hidden = inner
                     .iter()
                     .any(|x| self.through(*x) && self.strictly(*h, *x));
-                let leaf = self.through(*h) || !inner.iter().any(|x| self.strictly(*x, *h));
+                let leaf = self.through(*h)
+                    || (!inner.iter().any(|x| self.strictly(*x, *h)) && !holds_choice(*h));
                 leaf && !hidden
             })
             .collect();
-        if found.is_empty() { vec![at] } else { found }
+        if found.is_empty() && !holds_choice(at) {
+            vec![at]
+        } else {
+            found
+        }
     }
 
     /// Every stuck group at the least place, refused at once
     /// (`refuse_stuck`).
-    fn refuse_stuck(&mut self, groups: Vec<At>) {
+    fn refuse_stuck(&mut self, groups: Vec<At>, waiting: Vec<u32>) {
         let opened = |at: At| self.work(at).opened_at;
-        let Some(first) = groups.iter().copied().reduce(|least, at| {
-            if placed_lt(opened(at), opened(least)) {
-                at
+        let placed = |id: u32| {
+            crate::tasks::choice_run(self.task(id)).and_then(|action| self.place_of(action))
+        };
+        let places: Vec<Option<Place>> = groups
+            .iter()
+            .map(|at| opened(*at))
+            .chain(waiting.iter().map(|id| placed(*id)))
+            .collect();
+        let Some(place) = places.into_iter().reduce(|least, place| {
+            if placed_lt(place, least) {
+                place
             } else {
                 least
             }
         }) else {
             return;
         };
-        let place = opened(first);
+        // a waiting choice is given up as its trial would be: nothing it
+        // wrote, nothing to give back
+        let given_up: Vec<u32> = waiting
+            .into_iter()
+            .filter(|id| placed_eq(placed(*id), place))
+            .collect();
+        for id in given_up {
+            self.end_task(id);
+        }
+        let opened = |at: At| self.work(at).opened_at;
         let at_least: Vec<At> = groups
             .into_iter()
             .filter(|at| placed_eq(opened(*at), place))
@@ -1157,8 +1233,28 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     least
                 }
             });
-        if let Some((group, action)) = least {
-            return Some(BarrierStep::Trial(group, action));
+        let ready = inside
+            .iter()
+            .copied()
+            .filter(|id| self.ready_choice(self.task(*id)))
+            .filter_map(|id| crate::tasks::choice_run(self.task(id)).map(|action| (id, action)))
+            .reduce(|least, choice| {
+                let before = self.choice_before(choice.1, least.1)
+                    || (!self.choice_before(least.1, choice.1)
+                        && self.run_before(self.task(choice.0), self.task(least.0)));
+                if before { choice } else { least }
+            });
+        match (least, ready) {
+            (Some((group, action)), Some((id, ready))) => {
+                return Some(if self.choice_before(ready, action) {
+                    BarrierStep::Open(id)
+                } else {
+                    BarrierStep::Start(group, action)
+                });
+            }
+            (Some((group, action)), None) => return Some(BarrierStep::Start(group, action)),
+            (None, Some((id, _))) => return Some(BarrierStep::Open(id)),
+            (None, None) => {}
         }
         // then the reads a choice could still move: a fact read whole
         if !reads.is_empty() {
@@ -1178,7 +1274,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         if let Some(id) = open {
             return Some(BarrierStep::NotProved(id));
         }
-        Some(BarrierStep::Refuse(self.stuck_inside(at)))
+        let waiting: Vec<u32> = inside
+            .iter()
+            .copied()
+            .filter(|id| crate::tasks::choice_run(self.task(*id)).is_some())
+            .collect();
+        Some(BarrierStep::Refuse(
+            self.stuck_inside(at, &waiting),
+            waiting,
+        ))
     }
 
     /// `decision` of `at` taken.
@@ -1208,7 +1312,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             Decision::Barrier(step) => {
                 self.counts.barriers += 1;
                 match step {
-                    BarrierStep::Trial(group, action) => self.open_trial(group, action),
+                    BarrierStep::Open(id) => self.open_trial(id),
+                    BarrierStep::Start(group, action) => self.start_choice(group, action),
                     BarrierStep::Freeze(frozen) => {
                         for (group, target) in frozen {
                             if self.exists(group) {
@@ -1222,7 +1327,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                         self.goes_on(id, Reply::Settled(None));
                         self.wake_task(id);
                     }
-                    BarrierStep::Refuse(groups) => self.refuse_stuck(groups),
+                    BarrierStep::Refuse(groups, waiting) => self.refuse_stuck(groups, waiting),
                 }
             }
         }

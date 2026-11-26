@@ -13,11 +13,11 @@ Definition rises_require : Prop := rises L is_require.
 Theorem grows_require_holds : grows_require.
 Proof. generalize (ends_grow_holds L) (wf_clash_free_holds L).
   apply grows_of_replace. intros s i t s' (q & a & k & Hp) Hs.
-  unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|].
+  unfold step_task in Hs. destruct (waits_for_ever _); [discriminate|]. destruct (ready_choice _ _); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|].
   rewrite Hp in Hs. injection Hs as <-. eauto.
 Qed.
 Theorem rises_require_holds : rises_require.
-Proof. apply rises_of_unread. intros s i t (q & a & k & Hp) Hf Hw. taken Hp Hf. Qed.
+Proof. apply rises_of_unread. intros s i t (q & a & k & Hp) Hf Hw Hr. taken Hp Hf. Qed.
 Theorem sound_require_holds : sound_require.
 Proof. apply local_of_alike, require_alike. Qed.
 End Require.

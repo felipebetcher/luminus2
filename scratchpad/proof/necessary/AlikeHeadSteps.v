@@ -506,7 +506,7 @@ Proof. reflexivity. Qed.
 Theorem alike_steps_alike_attempt_given_holds : running_sources_none -> alike_steps_alike_by_given L is_attempt.
 Proof.
   intros Hd s1 s2 i t r Hl Hr M A F1 W1 W2 F2 Qt Ht (body & k & Hp) Hs. pose proof (plain_joined t Qt) as Jt.
-  pose proof (unfailed_step L _ _ _ _ Hs) as U.
+  pose proof (unfailed_step L _ _ _ _ Hs) as U. pose proof (fixpoint.lemmas.Reads.step_not_ready L _ _ _ _ Hs) as Rt.
   destruct (partner_task L _ _ _ _ A Ht U Jt) as (j & u & Hu & Tu).
   assert (Dt : depends t = []) by exact (Hd s1 t Hl Hr M (nth_error_In _ _ Ht)).
   assert (Du : depends u = []) by (destruct (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 Tu))))))) as [_ D2];
@@ -515,11 +515,11 @@ Proof.
   pose proof (group_found L s1 t W1 (nth_error_In _ _ Ht)) as G1.
   assert (U2 : failed_at s2 (group_of t) = false) by exact (failed_same L s1 s2 W1 W2 A _ G1 U).
   assert (Cs : choosing L t = false).
-  { unfold step_task in Hs. cbv zeta in Hs. rewrite (waits_plain t Qt), U, Hp in Hs. destruct (choosing L t); [discriminate|reflexivity]. }
+  { unfold step_task in Hs. cbv zeta in Hs. rewrite (waits_plain t Qt), Rt, U, Hp in Hs. destruct (choosing L t); [discriminate|reflexivity]. }
   assert (S1 : r = attempted L s1 i t body k).
-  { unfold step_task in Hs. cbv zeta in Hs. rewrite (waits_plain t Qt), U, Hp, Cs in Hs. congruence. }
+  { unfold step_task in Hs. cbv zeta in Hs. rewrite (waits_plain t Qt), Rt, U, Hp, Cs in Hs. congruence. }
   assert (S2 : step_task L s2 j t = Some (attempted L s2 j t body k)).
-  { unfold step_task. cbv zeta. rewrite (waits_plain t Qt), U2, Hp, Cs. reflexivity. }
+  { unfold step_task. cbv zeta. rewrite (waits_plain t Qt), Rt, U2, Hp, Cs. reflexivity. }
   assert (Kf : kind_at s1 (frame_of s1 (group_of t)) = kind_at s2 (frame_of s2 (group_of t)))
     by exact (frame_kind_same s1 s2 _ W1 W2 A G1 U).
   subst r. rewrite attempted_opened in S2 |- *. rewrite <- Kf in S2.
