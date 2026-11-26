@@ -884,7 +884,7 @@ impl<L: Language> Store<L> {
                 }
             }
         }
-        read += u64::from(components.next);
+        read += u64::from(components.next) + components.moves;
         let found = cyclic.and_then(|value| self.cycle_of(language, group, value));
         (found, read)
     }
@@ -1409,6 +1409,8 @@ struct Components<V> {
     next: u32,
     /// The classes of each component found, by its number.
     classes: Vec<Vec<V>>,
+    /// The moves read from the classes reached.
+    moves: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -1424,6 +1426,7 @@ impl<V: Copy + Eq + std::hash::Hash> Components<V> {
             open: Vec::new(),
             next: 0,
             classes: Vec::new(),
+            moves: 0,
         }
     }
 
@@ -1446,7 +1449,9 @@ impl<V: Copy + Eq + std::hash::Hash> Components<V> {
         // Each frame: a class, the classes it moves to, how many are read.
         let mut walk: Vec<(V, Vec<V>, usize)> = Vec::new();
         self.enter(root);
-        walk.push((root, store.next_classes(language, group, root), 0));
+        let next = store.next_classes(language, group, root);
+        self.moves += next.len() as u64;
+        walk.push((root, next, 0));
         while let Some((class, next, read)) = walk.last_mut() {
             let class = *class;
             if let Some(to) = next.get(*read).copied() {
@@ -1454,7 +1459,9 @@ impl<V: Copy + Eq + std::hash::Hash> Components<V> {
                 match self.reached.get(&to).copied() {
                     None => {
                         self.enter(to);
-                        walk.push((to, store.next_classes(language, group, to), 0));
+                        let next = store.next_classes(language, group, to);
+                        self.moves += next.len() as u64;
+                        walk.push((to, next, 0));
                     }
                     Some(Reached::Open { order, .. }) => self.lower(class, order),
                     Some(Reached::Found(_)) => {}

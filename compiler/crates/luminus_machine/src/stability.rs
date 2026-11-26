@@ -158,14 +158,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             };
             let mut read = groups[group.0 as usize].take().expect("a group");
             // a task that can step leaves its group and every group around
-            // it unstable: what the others wait on is not read
-            let mut steady = None;
-            if !read.moving {
-                steady = self.script_steady(at);
-                for id in &read.tasks {
-                    steady = steady.min(self.task_steady(*id, &tries));
-                }
-            }
+            // it unstable: what the others wait on is not read. Steadiness
+            // is a least, and none is the least of all: once it is none,
+            // nothing more is read for it
+            let mut steady = if read.moving { None } else { ALWAYS };
             read.tasks_inside = read.tasks.len();
             for child in &store.group(*group).children {
                 let inner = groups[child.0 as usize].as_ref().expect("a group inside");
@@ -173,6 +169,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 read.tasks_inside += inner.tasks_inside;
                 read.stable_inside |= inner.stable || inner.stable_inside;
                 read.ready_inside |= inner.ready || inner.ready_inside;
+            }
+            for id in &read.tasks {
+                if steady.is_none() {
+                    break;
+                }
+                steady = steady.min(self.task_steady(*id, &tries));
+            }
+            if steady.is_some() {
+                steady = steady.min(self.script_steady(at));
             }
             read.steady = steady;
             read.stable = steady >= Some(store.depth(self.frame_of(at).group) - 1);
@@ -294,6 +299,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     };
                     if open_around && !self.made_inside_hole(at, hole) {
                         steady = steady.min(self.written_inside(at, Target::Hole(hole), &[]));
+                        steady?;
                     }
                 }
             }
