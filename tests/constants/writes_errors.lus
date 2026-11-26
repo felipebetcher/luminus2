@@ -1,6 +1,6 @@
 // A write to a constant on a path the checker does not decide: where the
 // paths meet, the constant stops at the branch (LUS2034), said once, at
-// the part that wrote it.
+// the `match` or the loop (`language/values.md`, Constants that change).
 
 Flag = free type { Yes, No };
 Three = free type { A, B, C };

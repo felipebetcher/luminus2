@@ -89,7 +89,7 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     // does not decide (`constants.rs`).
     let asked = match undecided {
         true => Asked {
-            context: world.branching(asked.context),
+            context: world.branching(asked.context, world.node_asked(asked)),
             ..asked
         },
         false => asked,

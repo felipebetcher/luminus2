@@ -100,6 +100,17 @@ impl<'w, 'b, R: Copy> Here<'w, 'b, R> {
         self.world.fault(self.asked, wrong)
     }
 
+    /// What the question refuses of what it met at the node `at` of the
+    /// source: said there, else where the question stands.
+    pub(crate) fn refuse_at(self, at: Option<luminus_terms::SourcePlace>, wrong: Wrong) -> Refusal {
+        match at {
+            Some(place) => self
+                .world
+                .fault(self.world.standing_for(self.asked, place), wrong),
+            None => self.refuse(wrong),
+        }
+    }
+
     /// The question about `term`, a part of this one, in `context`.
     pub(crate) fn part(self, term: Term, context: Context, expected: Option<Value>) -> Asked {
         Asked {
@@ -270,7 +281,7 @@ impl<R: Copy> Here<'_, '_, R> {
     /// (`constants.rs`).
     pub(crate) fn decided_since(self, level: u32) -> Result<(), Refusal> {
         match self.world.undecided(self.asked.context) {
-            Some(depth) if depth > level => Err(self.refuse(Wrong::UndecidedPath)),
+            Some((depth, at)) if depth > level => Err(self.refuse_at(at, Wrong::UndecidedPath)),
             _ => Ok(()),
         }
     }

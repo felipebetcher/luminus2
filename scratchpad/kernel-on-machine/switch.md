@@ -431,6 +431,11 @@ each row's files and a small case:
     cast along the proof (`tokens/fixed_arguments` `by_equal`,
     `by_bounds`, `tokens/facts` `proved`); LUS3002 for a content the
     address chose;
+  - a token one path leaves and another does not, LUS4023 (`syntax.md`,
+    Where paths meet): the count of uses says a token two branches
+    disagree on as LUS4001 at the meeting (`usage/count_errors` line 36,
+    `usage/path_errors` line 51), since nothing matches the tokens each
+    path leaves by their former;
   - one call's ordering (`tokens/order`), and a candidate whose open
     argument cannot be one with the request's (`tokens/open_pattern`
     `one_unifies`, `.Nil` against `.Prepend(item, _)`);
@@ -498,25 +503,23 @@ each row's files and a small case:
 - a code for each fault the language gives one; the faults with none yet
   are listed by the net (`said.rs`, `code_of`);
 - data fields in diagnostics, which marks name (`expected="…"`);
-- LUS5001, LUS5003 and LUS5005 at the function or the member where the
-  marks name the mention, the loop or the call (`loops/may_not_end`,
-  `termination/errors`): they are found where a member or a function
-  reads what its body reached (`termination/mod.rs`, `member_ends`,
-  `ends_here`), and a leaf of `Reached` carries no place. A leaf would
-  carry the node its question stands for (`Asked::node`), and the refusal
-  stand at the first leaf in the order of the source; what a value holds
-  taken where it stands (`taken`, `standing`) reads no question yet;
-- LUS4001 where the counting places it (`features/uses.rs`): a path two
-  branches disagree on at its first use (`count.first`), where the step
-  that meets it is the branch that leaves it (`usage/count_errors`
-  `uneven` line 25); a local never used at its binder's term, which the
-  core says at the body's `{`, where the marks name the binding (`leak`
-  line 44). The join of two counts would keep the site of the branch
-  that lacks the path, and a binder the node of its binding;
-- LUS2034 at the branch, where `values.md` (Constants that change) says
-  once, at the `match` or the loop (`constants/writes_errors`);
+- LUS5001 of a mention in a type (`termination/errors` lines 66 to 85,
+  `seeing`, `shows`, `alias`, `grows`) and LUS5003 through a record
+  nested in itself or a member of a cycle (`loops/may_not_end` lines 92
+  and 122) are not reported at all; cause not read;
 - LUS2006 at the definition where the mark names the `T = Type;` inside
-  it (`levels/cycles` line 7);
+  it (`levels/cycles` line 7): the level that goes up is a site the
+  elaborator told through a hole (`SiteMade::Told`), whose place only
+  the hole's description holds, and the checker reads none
+  (`World::levels_refused` places a cycle at a site written at a place
+  only);
+- a value used twice in a branch no value reaches is not refused
+  (`matching/unreached` `twice` line 39): the join of two counts takes
+  the other branch whole where one diverges (`Counting::join`);
+- a `linear` value given to a binder held `free` is not refused
+  (`usage/path_errors` `copy` line 65), nor a `ghost` value given where a
+  value must exist to a declaration that failed (`usage/ghost_bytes`
+  line 5); cause not read;
 - a leaf of a row reached on two paths is checked inside the row's join
   point, by questions that stand for no node of the body: its conflict is
   said at the signature's result type (`matching/rows_errors` `learned`,

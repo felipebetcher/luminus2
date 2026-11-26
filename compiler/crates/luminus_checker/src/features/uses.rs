@@ -11,12 +11,14 @@
 //! it: a use of `v` alone is a use of each of its fields.
 //!
 //! **A count** is one use, many, or a disagreement of two branches
-//! (`Times`), with the first two places used and the first place of each
-//! kind of position that a class may refuse: where the path flowed into
-//! a binder held `free`, where a value of the program runs, where a
-//! value must exist. Counts add (one and one is many, a disagreement
-//! stays one) and branches join path by path (equal counts stay, others
-//! disagree, a path one branch leaves is a disagreement). What flows out
+//! (`Times`), with the first two places used, the branch where branches
+//! first disagreed on it, and the first place of each kind of position
+//! that a class may refuse: where the path flowed into a binder held
+//! `free`, where a value of the program runs, where a value must exist.
+//! Counts add (one and one is many, a disagreement stays one) and
+//! branches join path by path (many in a branch stays many, a path one
+//! branch leaves is a disagreement, met at the later branch, which is
+//! said at its body, the part it placed last). What flows out
 //! of the parts of one rule adds too: a path that flows out twice, as two
 //! fields of a tuple, is placed twice. Of two branches, a path that flows
 //! out of both flows out of the join as it flows out of the first, unless
@@ -64,7 +66,13 @@
 //! `linear` or `tracked` one exactly one, and no `ghost` one stands
 //! where a value must exist (LUS4001). A path used once that flows into
 //! a binder held `free` is copied, and a token stands nowhere a value of
-//! the program runs. A path used once that no use reaches is never
+//! the program runs. Each fault is said at the step that meets it
+//! (`language/errors.md`): a second use where it is; a token two
+//! branches disagree on where they meet, since a token one path leaves
+//! leaves the meeting (`language/syntax.md`, Where paths meet); a value
+//! a path ends without using at its binder, the value of a binding, the
+//! body of the branch whose fields it is, else the rule that binds it. A
+//! path used once that no use reaches is never
 //! used, unless the end is never reached, but the binder that ended the
 //! path, which holds a value none of which can be built; a record used field by field
 //! is read for the fields it holds once. The fields a pattern opens of a
@@ -126,7 +134,7 @@ use luminus_rules::{Datum, InRun, Refusal, Region, ask, indices, region, require
 use std::collections::BTreeMap;
 
 use luminus_structures::{Array, Dictionary, Handle};
-use luminus_terms::{Class, Form, Judgment, Kind, Known, Term};
+use luminus_terms::{Class, Form, Judgment, Kind, Known, SourcePlace, Term};
 
 use crate::World;
 use crate::features::answers::{
@@ -186,6 +194,9 @@ pub struct Count {
     /// end of a cell: a value that holds a mark may be taken nowhere
     /// else (LUS4031).
     misplaced: Option<Site>,
+    /// Where two branches first disagreed on it: the branch, the later
+    /// of the two, whose meeting with the ones before it met it.
+    left: Option<Site>,
 }
 
 impl Count {
@@ -198,14 +209,17 @@ impl Count {
             runs: None,
             valued: None,
             misplaced: Some(site),
+            left: None,
         }
     }
 
-    /// Two uses, `self` first.
+    /// Two uses, `self` first. A disagreement met before stays the first
+    /// fault in the source; after one use, a path that uses it again uses
+    /// it twice.
     fn sum(self, other: Count) -> Count {
         Count {
-            times: match (self.times, other.times) {
-                (Times::Disagree, _) | (_, Times::Disagree) => Times::Disagree,
+            times: match self.times {
+                Times::Disagree => Times::Disagree,
                 _ => Times::Many,
             },
             first: self.first,
@@ -214,17 +228,26 @@ impl Count {
             runs: self.runs.or(other.runs),
             valued: self.valued.or(other.valued),
             misplaced: self.misplaced.or(other.misplaced),
+            left: self.left.or(other.left),
         }
     }
 
-    /// What two branches used.
+    /// What two branches used, `other` the later. A second use inside a
+    /// branch is met before the branches meet, as is a disagreement of
+    /// the earlier branch.
     fn join(self, other: Count) -> Count {
         Count {
-            times: match self.times == other.times {
-                true => self.times,
-                false => Times::Disagree,
+            times: match (self.times, other.times) {
+                (Times::Many | Times::Disagree, _) => self.times,
+                (Times::One, times) => times,
             },
-            ..self.sum(other)
+            first: self.first,
+            second: self.second.or(other.second),
+            copied: self.copied.or(other.copied),
+            runs: self.runs.or(other.runs),
+            valued: self.valued.or(other.valued),
+            misplaced: self.misplaced.or(other.misplaced),
+            left: self.left.or(other.left),
         }
     }
 
@@ -238,11 +261,16 @@ impl Count {
         }
     }
 
-    /// What a branch used that another did not.
-    fn alone(self) -> Count {
-        Count {
-            times: Times::Disagree,
-            ..self
+    /// What a branch used that another did not, the two meeting at the
+    /// branch `at`, where a disagreement is met.
+    fn alone(self, at: Option<Site>) -> Count {
+        match self.times {
+            Times::Many => self,
+            Times::One | Times::Disagree => Count {
+                times: Times::Disagree,
+                left: self.left.or(at),
+                ..self
+            },
         }
     }
 }
@@ -264,6 +292,7 @@ impl World<'_> {
                 runs: at(count.runs),
                 valued: at(count.valued),
                 misplaced: at(count.misplaced),
+                left: at(count.left),
                 ..count
             };
             (path, count)
@@ -809,8 +838,9 @@ impl Counting {
         Ok(out)
     }
 
-    /// What two branches used: `other` after `self`.
-    pub(crate) fn join(&mut self, world: &World<'_>, mut other: Counting) {
+    /// What two branches used: `other` after `self`, the later branch
+    /// said at `at`.
+    pub(crate) fn join(&mut self, world: &World<'_>, mut other: Counting, at: Option<Site>) {
         match (self.diverges, other.diverges) {
             (true, false) => {
                 *self = other;
@@ -830,12 +860,12 @@ impl Counting {
         for (node, (path, count)) in mine {
             let count = match theirs.remove(node) {
                 Some((_, their)) => count.join(their),
-                None => count.alone(),
+                None => count.alone(at),
             };
             joined.push((path, count));
         }
         for (path, count) in theirs.into_values() {
-            joined.push((path, count.alone()));
+            joined.push((path, count.alone(at)));
         }
         self.counts = Dictionary::of(joined, world);
         self.flow_either(world, other.flows);
@@ -1034,6 +1064,12 @@ pub(crate) struct Using {
     /// Whether the path was reached before the value of the binding
     /// placed last, whose binder ends the path only so.
     reached_before_value: Option<bool>,
+    /// The node of the value of the binding placed last, where its
+    /// question stands for one: its binder is said there.
+    bound_at: Option<SourcePlace>,
+    /// The node of the part placed last, where its question stands for
+    /// one: a branch places its body last, and is said there.
+    placed_at: Option<SourcePlace>,
 }
 
 impl Using {
@@ -1050,6 +1086,8 @@ impl Using {
             pending: None,
             function: None,
             reached_before_value: None,
+            bound_at: None,
+            placed_at: None,
         }
     }
 
@@ -1073,10 +1111,20 @@ impl Using {
         }
     }
 
-    /// What two branches used: `other` after `self`.
+    /// What two branches used: `other` after `self`, said at the part
+    /// it placed last, its body.
     pub(crate) fn join(mut self, world: &World<'_>, other: Using) -> Using {
-        self.counting.join(world, other.counting);
+        let at = other.placed_at.map(Site::Node);
+        self.counting.join(world, other.counting, at);
         self
+    }
+
+    /// What a branch met from `self` starts from: no part placed yet.
+    pub(crate) fn entering(self) -> Using {
+        Using {
+            placed_at: None,
+            ..self
+        }
     }
 
     /// Binds `binders`: one that holds a value none of which can be built
@@ -1085,9 +1133,11 @@ impl Using {
     /// since the value may be what ends the path.
     fn binds(&mut self, world: &World<'_>, binders: &[Closing]) {
         let reached = self.reached_before_value.take().unwrap_or(true);
+        let at = self.bound_at.take();
         for &binder in binders {
             let binder = Closing {
                 ends: binder.ends && reached,
+                node: binder.node.or(at),
                 ..binder
             };
             if binder.ends {
@@ -1110,6 +1160,9 @@ pub(crate) struct Closing {
     pub(crate) type_: Value,
     pub(crate) context: Context,
     pub(crate) site: Term,
+    /// The node of the source it is bound at, where the count knows it:
+    /// a binding's value, a branch's body.
+    pub(crate) node: Option<SourcePlace>,
     pub(crate) ends: bool,
 }
 
@@ -1157,6 +1210,7 @@ fn closing<'w, 'b>(
             type_,
             context,
             site: binder.site,
+            node: None,
             ends,
         };
         closing = closing.with(binder, world);
@@ -1265,6 +1319,7 @@ pub(crate) fn place<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<Using, Refusal> {
     let here = Here::new(world, asked);
+    using.placed_at = world.typed_node(typed).or(using.placed_at);
     match stands {
         Stands::Erased => {}
         Stands::Value | Stands::LabelEntry { .. } => using.counting.pass(world, uses),
@@ -1316,6 +1371,7 @@ pub(crate) fn place<'w, 'b>(
         }
         Stands::Bound { mark, type_, .. } => {
             using.reached_before_value = Some(!using.counting.diverges);
+            using.bound_at = world.typed_node(typed);
             let flows = using.counting.add_uses(world, uses);
             if !flows.is_empty() {
                 let hold =
@@ -1468,8 +1524,11 @@ pub(crate) fn event<'w, 'b>(
                 if ended || !fields.reached {
                     using.counting.diverge();
                 }
+                // A branch's fields are said at its body, placed last.
+                let node = using.placed_at;
                 let binders = binders.read(world).iter().map(|&binder| Closing {
                     ends: binder.ends && ends,
+                    node,
                     ..binder
                 });
                 using.binders = using.binders.extended(binders, world);
@@ -1563,7 +1622,7 @@ pub(crate) fn absorb<'w, 'b>(
             return Ok(using);
         }
         if let Some(others) = pending.others {
-            rest.join(world, others);
+            rest.join(world, others, None);
         }
         let looked = (
             pending.taken,
@@ -1864,6 +1923,9 @@ pub(crate) fn close<'w, 'b>(
         )
         .in_run(region().await);
         let variable = world.store.variable(binder.level);
+        // Where the binder is written: a fault no use stands for is said
+        // there.
+        let bound_at = binder.node.map_or(Site::Term(binder.site), Site::Node);
         let fault = move |usage, fields: &[u32], site: Site, other: Option<Site>| {
             world.site_fault(
                 asked,
@@ -1950,14 +2012,26 @@ pub(crate) fn close<'w, 'b>(
                     if let (Hold::Tracked, Some(site)) = (hold, count.runs) {
                         return Err(fault(Usage::TokenWhereValueRuns, fields, site, None));
                     }
-                    match count.times {
-                        Times::One => {}
-                        Times::Many => {
-                            let site = count.second.unwrap_or(count.first);
-                            return Err(fault(Usage::UsedTwice, fields, site, Some(count.first)));
+                    // Two uses on one path are met at the second. Branches
+                    // that disagree meet where they do: a token one leaves
+                    // leaves the meeting, where it is said; a value used
+                    // once that a path ends without using is never used on
+                    // it, which is said at its binder, unless a path uses
+                    // it twice (`language/syntax.md`, Where paths meet).
+                    let twice =
+                        |second: Site| fault(Usage::UsedTwice, fields, second, Some(count.first));
+                    match (count.times, hold, count.second) {
+                        (Times::One, _, _) => {}
+                        (Times::Many, _, second) => {
+                            return Err(twice(second.unwrap_or(count.first)));
                         }
-                        Times::Disagree => {
-                            return Err(fault(Usage::BranchesDisagree, fields, count.first, None));
+                        (Times::Disagree, Hold::Tracked, _) => {
+                            let met = count.left.unwrap_or(count.first);
+                            return Err(fault(Usage::BranchesDisagree, fields, met, None));
+                        }
+                        (Times::Disagree, _, Some(second)) => return Err(twice(second)),
+                        (Times::Disagree, _, None) => {
+                            return Err(fault(Usage::NeverUsed, fields, bound_at, None));
                         }
                     }
                 }
@@ -1988,12 +2062,7 @@ pub(crate) fn close<'w, 'b>(
             });
             if !below {
                 if hold.once() {
-                    return Err(fault(
-                        Usage::NeverUsed,
-                        fields,
-                        Site::Term(binder.site),
-                        None,
-                    ));
+                    return Err(fault(Usage::NeverUsed, fields, bound_at, None));
                 }
                 continue;
             }
@@ -2325,6 +2394,7 @@ pub(crate) fn branch_binders<'w, 'b>(
                 type_,
                 context,
                 site: asked.term,
+                node: None,
                 ends,
             },
             world,

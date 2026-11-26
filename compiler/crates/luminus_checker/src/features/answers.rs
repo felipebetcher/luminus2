@@ -404,6 +404,12 @@ impl Part {
         world.answer(self.1).type_
     }
 
+    /// The node of the source the part's question stands for, where it
+    /// stands for one.
+    pub(crate) fn node(&self, world: &World<'_>) -> Option<luminus_terms::SourcePlace> {
+        world.typed_node(self.1)
+    }
+
     /// Whether the part calls the join point named at `level`.
     pub(crate) fn calls_join(&self, world: &World<'_>, level: u32) -> bool {
         world.join_called(world.answer(self.1).ends.reached, level)
@@ -602,6 +608,7 @@ pub(crate) fn answer<'w, 'b>(
         acting: parts.acting.answer(),
         mentions,
         log: parts.frozen(world),
+        node: asked.node,
     }))
 }
 
@@ -702,8 +709,8 @@ fn replayed<'w, 'b>(
                     Some(entered(rest, top.using.branch(), then))
                 }
                 Step::Join(first, second) => {
-                    let then = Then::First(second, top.using);
-                    Some(entered(first, top.using, then))
+                    let then = Then::First(second, top.using.entering());
+                    Some(entered(first, top.using.entering(), then))
                 }
             };
             if let Some(inner) = enters {

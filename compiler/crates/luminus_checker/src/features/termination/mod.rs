@@ -10,7 +10,10 @@
 //! it, what its value holds that may not end (`held.rs`); the two are
 //! its share of the answer (`Ends`, `answers.rs`). A rule's parts are
 //! joined (`Ending`) in O(1): a node holds two others, and a walk reads
-//! the leaves in the order of the source.
+//! the leaves in the order of the source. A leaf keeps the node of the
+//! source its question stands for (`Asked::node`): what is refused of it,
+//! a call not smaller or what may not end where code has to end, is said
+//! at the first such leaf in the order of the source.
 //!
 //! **What an argument is** (`Passed`) is read off its value at the call:
 //! a variable itself, a piece of one, or nothing the rule sees. A piece
@@ -83,7 +86,7 @@ use luminus_rules::{
 };
 
 use luminus_structures::{Array, Boxed, Contents, Handle, InternedSet};
-use luminus_terms::{Declaration, Form, Kind, Measure, Member, Target, Term};
+use luminus_terms::{Declaration, Form, Kind, Measure, Member, SourcePlace, Target, Term};
 
 use self::held::{Below, Held};
 use self::instances::Handed;
@@ -108,7 +111,7 @@ impl Ends {
     /// Whether what a term reaches, with what its value holds taken
     /// where it stands, may not end.
     pub(crate) fn may_not_end_standing(self, world: &World<'_>) -> bool {
-        world.may_not_end(world.reached_both(self.reached, world.taken(self.held)))
+        world.may_not_end(world.reached_both(self.reached, world.taken(self.held, None)))
     }
 }
 
@@ -119,8 +122,9 @@ pub struct Reached(pub(crate) Option<Handle<ReachedNode>>);
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum ReachedNode {
     Call(Call),
-    /// An `unbounded` loop or a mention of a definition that may not end.
-    MayNotEnd,
+    /// An `unbounded` loop or a mention of a definition that may not end,
+    /// at the node of the source the question that met it stands for.
+    MayNotEnd(Option<SourcePlace>),
     /// What two parts reached, the first in the source first, and
     /// whether any leaf below may not end or calls a join point.
     Both {
@@ -151,6 +155,9 @@ pub struct Call {
     /// The variables the argument of each instance binder names, where
     /// the call is of a function that runs (`instances.rs`).
     pub(crate) handed: Box<[Handed]>,
+    /// The node of the source the question of the mention or the call
+    /// stands for: a refusal of it is said there.
+    pub(crate) at: Option<SourcePlace>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -314,11 +321,12 @@ fn placed<'w, 'b>(
     answer: Ends,
 ) -> Result<Ending, Refusal> {
     let world = here.world;
+    let met = world.node_asked(here.asked);
     let mut ending = ending;
     match stands {
         // What stands where nothing runs has to end.
         Stands::Erased => {
-            let standing = world.standing(typed);
+            let standing = world.standing(typed, met);
             ending.add(world, standing);
             here.ends_here(standing)?;
         }
@@ -327,7 +335,7 @@ fn placed<'w, 'b>(
             ending.held = world.held_both(ending.held, answer.held);
         }
         Stands::Binder(_) | Stands::Taken(_) | Stands::TakenApart => {
-            ending.add(world, world.standing(typed))
+            ending.add(world, world.standing(typed, met))
         }
         Stands::Field { field, .. } => {
             ending.add(world, answer.reached);
@@ -344,9 +352,9 @@ fn placed<'w, 'b>(
                     ending.fields = ending.fields.with((field, answer.held), world);
                     answer.reached
                 }
-                Role::Given => world.standing(typed),
+                Role::Given => world.standing(typed, met),
             };
-            if world.may_not_end(world.standing(typed))
+            if world.may_not_end(world.standing(typed, met))
                 && erased_binder(here.reader(), at.mark, at.type_)
                     .await
                     .map_err(|wrong| here.refuse(wrong))?
@@ -362,7 +370,7 @@ fn placed<'w, 'b>(
         Stands::Callee => ending.callee = answer,
         Stands::Projected(field) => {
             ending.add(world, answer.reached);
-            let (held, taken) = world.field_held(answer.held, field);
+            let (held, taken) = world.field_held(answer.held, field, met);
             ending.add(world, taken);
             ending.held = world.held_both(ending.held, held);
         }
@@ -376,7 +384,7 @@ fn placed<'w, 'b>(
                     Held::default()
                 }
                 false => {
-                    let (local, taken) = world.bound_held(answer.held);
+                    let (local, taken) = world.bound_held(answer.held, met);
                     ending.add(world, taken);
                     local
                 }
@@ -384,7 +392,7 @@ fn placed<'w, 'b>(
         }
         Stands::Opened { .. } => {
             ending.add(world, answer.reached);
-            let (local, taken) = world.bound_held(answer.held);
+            let (local, taken) = world.bound_held(answer.held, met);
             ending.add(world, taken);
             ending.bound = local;
         }
@@ -393,7 +401,7 @@ fn placed<'w, 'b>(
         // Where the elaborator's block states no order yet, the calls are
         // told for its work to find one.
         Stands::JoinFunction { level, term, order } => {
-            ending.add(world, world.standing(typed));
+            ending.add(world, world.standing(typed, met));
             match order {
                 Some(order) => {
                     let parameters = written_binders(here, (here.asked.source, term)).await?;
@@ -402,7 +410,7 @@ fn placed<'w, 'b>(
                         false => join_ends(here, level, order.read(world), (parameters, typed))?,
                     }
                 }
-                None => ending.add(world, world.reached_may_not_end()),
+                None => ending.add(world, world.reached_may_not_end(met)),
             }
         }
         // The entry jumps to the label; what follows is its body.
@@ -433,7 +441,7 @@ fn placed<'w, 'b>(
                 ending.add(world, answer.reached);
                 ending.held = answer.held;
             }
-            (true, false) => ending.add(world, world.standing(typed)),
+            (true, false) => ending.add(world, world.standing(typed, met)),
         },
     }
     Ok(ending)
@@ -459,6 +467,7 @@ fn taken_event<'w, 'b>(
 ) -> Result<Ending, Refusal> {
     let world = here.world;
     let asked = here.asked;
+    let at = world.node_asked(asked);
     let mut ending = ending;
     match event {
         // A binding is transparent: its name holds what its value held.
@@ -482,7 +491,7 @@ fn taken_event<'w, 'b>(
             }
             ending.arguments = Array::new();
             if call.builds == Builds::Nothing {
-                let (held, taken) = world.called_held(ending.callee.held);
+                let (held, taken) = world.called_held(ending.callee.held, at);
                 ending.add(world, taken);
                 ending.held = held;
             }
@@ -521,7 +530,7 @@ impl World<'_> {
     /// Whether what is reached holds what may not end.
     pub(crate) fn may_not_end(&self, reached: Reached) -> bool {
         reached.0.is_some_and(|id| match self.reached.get(id) {
-            ReachedNode::MayNotEnd => true,
+            ReachedNode::MayNotEnd(_) => true,
             ReachedNode::Call(_) => false,
             ReachedNode::Both { may_not_end, .. } | ReachedNode::Scope { may_not_end, .. } => {
                 *may_not_end
@@ -532,21 +541,26 @@ impl World<'_> {
     pub(crate) fn calls_joins(&self, reached: Reached) -> bool {
         reached.0.is_some_and(|id| match self.reached.get(id) {
             ReachedNode::Call(call) => matches!(call.callee, Callee::Join(_)),
-            ReachedNode::MayNotEnd => false,
+            ReachedNode::MayNotEnd(_) => false,
             ReachedNode::Both { joins, .. } | ReachedNode::Scope { joins, .. } => *joins,
         })
     }
 
     /// Each call `reached` holds, in the order of the source, with what
-    /// each argument is read through the labels around it and what the
-    /// arguments of its instance binders name; only those of join points
-    /// where `joins`. A loop over a stack of the nodes still to read, and
-    /// of the labels whose bodies are in work.
+    /// each argument is read through the labels around it, what the
+    /// arguments of its instance binders name and where it stands; only
+    /// those of join points where `joins`. A loop over a stack of the
+    /// nodes still to read, and of the labels whose bodies are in work.
     pub(crate) fn each_call(
         &self,
         reached: Reached,
         joins: bool,
-        mut visit: impl FnMut(Callee, Option<&[Passed]>, &[Handed]) -> Result<(), Wrong>,
+        mut visit: impl FnMut(
+            Callee,
+            Option<&[Passed]>,
+            &[Handed],
+            Option<SourcePlace>,
+        ) -> Result<(), Wrong>,
     ) -> Result<(), Wrong> {
         enum Next {
             Read(Reached),
@@ -570,11 +584,13 @@ impl World<'_> {
                             .iter()
                             .map(|passed| through_labels(passed, &scopes))
                             .collect();
-                        visit(call.callee, Some(&read), &call.handed)?;
+                        visit(call.callee, Some(&read), &call.handed, call.at)?;
                     }
-                    (arguments, _) => visit(call.callee, arguments.as_deref(), &call.handed)?,
+                    (arguments, _) => {
+                        visit(call.callee, arguments.as_deref(), &call.handed, call.at)?
+                    }
                 },
-                ReachedNode::MayNotEnd => {}
+                ReachedNode::MayNotEnd(_) => {}
                 ReachedNode::Both { first, second, .. } => {
                     if !joins || self.calls_joins(*second) {
                         stack.push(Next::Read(*second));
@@ -601,24 +617,48 @@ impl World<'_> {
         self.below(global, &[]) == Below::Whole
     }
 
-    /// What may not end: an `unbounded` loop, or a mention of it.
-    pub(crate) fn reached_may_not_end(&self) -> Reached {
-        self.reached_leaf(ReachedNode::MayNotEnd)
+    /// What may not end, met at `at`: an `unbounded` loop, or a mention
+    /// of it.
+    pub(crate) fn reached_may_not_end(&self, at: Option<SourcePlace>) -> Reached {
+        self.reached_leaf(ReachedNode::MayNotEnd(at))
     }
 
-    /// What `typed` reached, with what it holds taken where it stands.
-    pub(crate) fn standing(&self, typed: Typed) -> Reached {
+    /// What `typed` reached, with what it holds taken where it stands:
+    /// at the part, else at `at`.
+    pub(crate) fn standing(&self, typed: Typed, at: Option<SourcePlace>) -> Reached {
         let answer = self.answer(typed).ends;
-        self.reached_both(answer.reached, self.taken(answer.held))
+        let at = self.typed_node(typed).or(at);
+        self.reached_both(answer.reached, self.taken(answer.held, at))
+    }
+
+    /// Where the first leaf of `reached` in the order of the source that
+    /// may not end stands, where it may not end. A walk down the nodes
+    /// that may not end, O(the depth of the first such leaf).
+    pub(crate) fn first_may_not_end(&self, reached: Reached) -> Option<Option<SourcePlace>> {
+        let mut at = reached;
+        loop {
+            match self.reached.get(at.0?) {
+                ReachedNode::MayNotEnd(place) => return Some(*place),
+                ReachedNode::Call(_) => return None,
+                ReachedNode::Both { first, second, .. } => {
+                    at = match self.may_not_end(*first) {
+                        true => *first,
+                        false => *second,
+                    }
+                }
+                ReachedNode::Scope { inner, .. } => at = *inner,
+            }
+        }
     }
 }
 
 impl Here<'_, '_> {
-    /// Refuses what may not end where code has to end.
+    /// Refuses what may not end where code has to end, at the first leaf
+    /// in the order of the source that may not end.
     pub(crate) fn ends_here(self, reached: Reached) -> Result<(), Refusal> {
-        match self.world.may_not_end(reached) {
-            true => Err(self.refuse(Wrong::MayNotEnd)),
-            false => Ok(()),
+        match self.world.first_may_not_end(reached) {
+            Some(at) => Err(self.refuse_at(at, Wrong::MayNotEnd)),
+            None => Ok(()),
         }
     }
 
@@ -765,6 +805,7 @@ pub(crate) fn mentioned<'w, 'b>(
                 callee: Callee::Member(global.member),
                 arguments: None,
                 handed: Box::default(),
+                at: world.node_asked(here.asked),
             })),
         );
     }
@@ -826,6 +867,7 @@ pub(crate) fn called<'w, 'b, 'a>(
         callee,
         arguments: Some(passed.iter().map(|&passed| passed.clone()).collect()),
         handed,
+        at: world.node_asked(here.asked),
     }));
     Ok(world.reached_both(kept, call))
 }
@@ -893,6 +935,11 @@ pub(crate) fn member_ends(
     body: (Typed, u32),
 ) -> Result<EndsTold, Refusal> {
     let refuse = |wrong| world.member_fault(member, wrong);
+    // A refusal of what was met at a node of the source is said there.
+    let refuse_at = |at: Option<SourcePlace>, wrong| match at {
+        Some(place) => world.node_fault(member, place, wrong),
+        None => refuse(wrong),
+    };
     let block = world.block;
     let own = block
         .termination(member)
@@ -906,11 +953,14 @@ pub(crate) fn member_ends(
     let unstated = world.elaborating();
     let mut told = Vec::new();
     for (typed, parameters) in [declared, body] {
+        // The call visited last, the one refused where one is.
+        let mut met = None;
         world
             .each_call(
                 world.answer(typed).ends.reached,
                 false,
-                |callee, arguments, _| {
+                |callee, arguments, _, at| {
+                    met = at;
                     let Callee::Member(callee) = callee else {
                         return Ok(());
                     };
@@ -937,7 +987,7 @@ pub(crate) fn member_ends(
                     }
                 },
             )
-            .map_err(refuse)?;
+            .map_err(|wrong| refuse_at(met, wrong))?;
     }
     let global = Global {
         source: Source::Work,
@@ -980,7 +1030,8 @@ pub(crate) fn member_ends(
         return Ok(EndsTold { calls, holds });
     }
     if may_not_end && !world.holds_whole(global) {
-        return Err(refuse(Wrong::MayNotEnd));
+        let at = world.first_may_not_end(world.answer(body.0).ends.reached);
+        return Err(refuse_at(at.flatten(), Wrong::MayNotEnd));
     }
     // What its value, or its function's result, holds is stated: a
     // stated path is a prefix of each place, with everything below it,
@@ -1226,7 +1277,7 @@ impl World<'_> {
         (level, parameters): (u32, u32),
     ) -> Result<JoinCallsSet, Wrong> {
         let mut calls: Vec<Box<[ArgumentRead]>> = Vec::new();
-        self.each_call(reached, true, |callee, arguments, _| {
+        self.each_call(reached, true, |callee, arguments, _, _| {
             if callee == Callee::Join(level) {
                 let passed = arguments.unwrap_or_default();
                 calls.push(arguments_read(passed, (level + 1, parameters)));
@@ -1238,7 +1289,7 @@ impl World<'_> {
 
     /// Whether `reached` holds a call of the join point named at `level`.
     pub(crate) fn join_called(&self, reached: Reached, level: u32) -> bool {
-        self.each_call(reached, true, |callee, _, _| {
+        self.each_call(reached, true, |callee, _, _, _| {
             match callee == Callee::Join(level) {
                 true => Err(Wrong::NotSmaller),
                 false => Ok(()),
@@ -1329,7 +1380,7 @@ pub(crate) fn join_ends<R: Copy>(
         .each_call(
             world.answer(typed).ends.reached,
             true,
-            |callee, arguments, _| {
+            |callee, arguments, _, _| {
                 if callee != Callee::Join(level) {
                     return Ok(());
                 }
@@ -1372,7 +1423,7 @@ impl Labels {
         }
         let levels = self.levels.read(world);
         world
-            .each_call(reached, true, |callee, _, _| match callee {
+            .each_call(reached, true, |callee, _, _, _| match callee {
                 Callee::Join(level) if levels.contains(&level) => Err(Wrong::NotSmaller),
                 _ => Ok(()),
             })
@@ -1427,7 +1478,7 @@ fn stands_for(
     entry: Reached,
 ) -> Result<Standing, Wrong> {
     let mut given: Vec<Option<Vec<Origin>>> = vec![None; parameters as usize];
-    world.each_call(entry, true, |callee, arguments, _| {
+    world.each_call(entry, true, |callee, arguments, _, _| {
         if callee != Callee::Join(level) {
             return Ok(());
         }

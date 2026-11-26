@@ -46,7 +46,7 @@
 use luminus_rules::waits;
 use luminus_rules::{ContentOrder, FrozenArray, Refusal};
 use luminus_structures::{Handle, Set};
-use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Target, Term};
+use luminus_terms::{Class, Declaration, Form, Kind, Kinded, SourcePlace, Target, Term};
 
 use crate::World;
 use crate::features::Here;
@@ -197,15 +197,15 @@ impl World<'_> {
         self.below(place.global, &place.path) != Below::Nothing
     }
 
-    /// What taking `held` where it stands reaches: a mention of all it
-    /// holds.
-    pub(crate) fn taken(&self, held: Held) -> Reached {
+    /// What taking `held` where it stands, at `at`, reaches: a mention
+    /// of all it holds.
+    pub(crate) fn taken(&self, held: Held, at: Option<SourcePlace>) -> Reached {
         match self
             .places(held)
             .iter()
             .any(|place| self.place_holds(place))
         {
-            true => self.reached_may_not_end(),
+            true => self.reached_may_not_end(at),
             false => Reached::default(),
         }
     }
@@ -230,13 +230,13 @@ impl World<'_> {
     /// a function whose whole result holds what may not end, or a call
     /// through a field that holds what may not end, does not end, and the
     /// call is a mention of it.
-    pub(crate) fn called_held(&self, held: Held) -> (Held, Reached) {
+    pub(crate) fn called_held(&self, held: Held, at: Option<SourcePlace>) -> (Held, Reached) {
         let places = self.places(held);
         let ends = places
             .iter()
             .all(|place| !place.applied && self.below(place.global, &place.path) != Below::Whole);
         if !ends {
-            return (Held::default(), self.taken(held));
+            return (Held::default(), self.taken(held, at));
         }
         let applied = places
             .into_iter()
@@ -250,7 +250,12 @@ impl World<'_> {
 
     /// What the field `field` of a part that holds `held` holds, and
     /// what it takes: a field of a function is a mention of it.
-    pub(crate) fn field_held(&self, held: Held, field: u32) -> (Held, Reached) {
+    pub(crate) fn field_held(
+        &self,
+        held: Held,
+        field: u32,
+        at: Option<SourcePlace>,
+    ) -> (Held, Reached) {
         let mut under = Vec::new();
         let mut whole = Vec::new();
         for mut place in self.places(held) {
@@ -271,7 +276,7 @@ impl World<'_> {
                 }
             }
         }
-        (self.held_from(under), self.taken(self.held_from(whole)))
+        (self.held_from(under), self.taken(self.held_from(whole), at))
     }
 
     /// What a value built of `fields` holds: what each field holds, under
@@ -293,7 +298,7 @@ impl World<'_> {
     /// the binding takes: what the value is whole, a function whose
     /// result holds what may not end or a value that does not end, is a
     /// mention where the binding stands.
-    pub(crate) fn bound_held(&self, held: Held) -> (Held, Reached) {
+    pub(crate) fn bound_held(&self, held: Held, at: Option<SourcePlace>) -> (Held, Reached) {
         let (mut whole, mut under) = (Vec::new(), Vec::new());
         for place in self.places(held) {
             let is_whole = place.at.is_empty()
@@ -303,7 +308,7 @@ impl World<'_> {
                 false => under.push(place),
             }
         }
-        (self.held_from(under), self.taken(self.held_from(whole)))
+        (self.held_from(under), self.taken(self.held_from(whole), at))
     }
 }
 
@@ -342,7 +347,10 @@ impl Here<'_, '_> {
             _ => world.place_holds(place),
         });
         Ok(match counts {
-            true => world.reached_both(answer.reached, world.reached_may_not_end()),
+            true => {
+                let at = world.typed_node(typed).or(world.node_asked(self.asked));
+                world.reached_both(answer.reached, world.reached_may_not_end(at))
+            }
             false => answer.reached,
         })
     }

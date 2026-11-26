@@ -51,9 +51,10 @@
 //! compute is a constant written on a path it does not decide
 //! (`UndecidedPath`): a `match` the checker computes takes its branch in
 //! each copy (`compile_time::decided`). A branch knows how many variables
-//! were bound where the innermost such branch around it starts
-//! (`World::branching`), so a call compares that with the join point's
-//! name.
+//! were bound where the innermost such branch around it starts, and the
+//! node of its `match` (`World::branching`), so a call compares that with
+//! the join point's name, and the fault is said at the `match`, once
+//! (`language/values.md`, Constants that change).
 //!
 //! Time: for a part the checker computes, the question of it where code
 //! runs, one class question for each variable of the program it uses, and

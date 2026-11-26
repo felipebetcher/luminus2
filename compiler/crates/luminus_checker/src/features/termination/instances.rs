@@ -156,7 +156,7 @@ pub(crate) fn grows(
             .each_call(
                 world.answer(typed).ends.reached,
                 false,
-                |callee, _, handed| {
+                |callee, _, handed, _| {
                     let Callee::Member(callee) = callee else {
                         return Ok(());
                     };

@@ -579,12 +579,17 @@ impl<'b> World<'b> {
     }
 
     /// The context inside a branch of a `match` on a subject the checker
-    /// does not compute (`features/constants.rs`).
-    pub(crate) fn branching(&self, context: Context) -> Context {
+    /// does not compute (`features/constants.rs`), the `match` at the
+    /// node `at` of the source.
+    pub(crate) fn branching(
+        &self,
+        context: Context,
+        at: Option<luminus_terms::SourcePlace>,
+    ) -> Context {
         let depth = self.depth(context);
         match self.context(context) {
             Some(node) => Context(Some(self.contexts.intern(ContextNode {
-                undecided: Some(depth),
+                undecided: Some((depth, at)),
                 ..*node
             }))),
             None => context,
@@ -592,8 +597,12 @@ impl<'b> World<'b> {
     }
 
     /// How many variables were bound where the innermost branch around a
-    /// context on a subject the checker does not compute starts.
-    pub(crate) fn undecided(&self, context: Context) -> Option<u32> {
+    /// context on a subject the checker does not compute starts, and the
+    /// node of its `match`.
+    pub(crate) fn undecided(
+        &self,
+        context: Context,
+    ) -> Option<(u32, Option<luminus_terms::SourcePlace>)> {
         self.context(context).and_then(|node| node.undecided)
     }
 
@@ -753,6 +762,12 @@ impl<'b> World<'b> {
     /// The node of the source `asked` stands for, where it stands for one.
     pub(crate) fn node_asked(&self, asked: Asked) -> Option<luminus_terms::SourcePlace> {
         asked.node.map(|node| *self.nodes.get(node))
+    }
+
+    /// The node of the source the question `typed` answers stands for,
+    /// where it stands for one.
+    pub(crate) fn typed_node(&self, typed: Typed) -> Option<luminus_terms::SourcePlace> {
+        self.answer(typed).node.map(|node| *self.nodes.get(node))
     }
 
     pub fn member_fault(&self, member: Member, wrong: Wrong) -> Refusal {
@@ -925,7 +940,7 @@ impl Variable {
     /// What a field taken out of a value of this variable is.
     pub(crate) fn field(self, world: &World<'_>, field: u32) -> Variable {
         Variable {
-            held: world.field_held(self.held, field).0,
+            held: world.field_held(self.held, field, None).0,
             ..self
         }
     }
@@ -944,8 +959,10 @@ pub struct ContextNode {
     /// The mark written on its binder.
     pub(crate) mark: Option<luminus_terms::Class>,
     /// Where the innermost branch around it on a subject the checker
-    /// does not compute starts, by the variables bound there.
-    pub(crate) undecided: Option<u32>,
+    /// does not compute starts, by the variables bound there, and the
+    /// node of the source of its `match`, where a constant written on
+    /// that path is refused (`features/constants.rs`).
+    pub(crate) undecided: Option<(u32, Option<luminus_terms::SourcePlace>)>,
 }
 
 /// Where in the block a term is read: the members it sees declared and
@@ -1243,6 +1260,10 @@ pub struct TypedNode {
     pub(crate) ends: Ends,
     /// What it runs that rule 6 reads (`features/actions.rs`).
     pub(crate) acting: Acting,
+    /// The node of the source its question stands for, where it stands
+    /// for one (`Asked::node`): what a rule meets of a part, as a binder
+    /// the part binds, is said there.
+    pub(crate) node: Option<Handle<luminus_terms::SourcePlace>>,
 }
 
 /// What is wrong with the entries of a call or a constructor, read

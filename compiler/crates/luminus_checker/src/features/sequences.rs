@@ -410,6 +410,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                     parts.part(part_question, answered)
                 };
                 let value_type = typed.type_(world);
+                let taken_at = typed.node(world).or(world.node_asked(inside.asked));
                 parts = place(inside.asked, (parts, typed, Stands::TakenApart), world).await?;
                 let at_context = context;
                 let (whole, undecided) = taken_apart_value(inside, (at_context, value))
@@ -418,7 +419,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                 // The rest is a branch on a path the checker may not decide
                 // (`constants.rs`).
                 if undecided {
-                    context = world.branching(context);
+                    context = world.branching(context, taken_at);
                 }
                 let (motive, placed) = a_type(inside.asked, (parts, type_), world).await?;
                 parts = placed;

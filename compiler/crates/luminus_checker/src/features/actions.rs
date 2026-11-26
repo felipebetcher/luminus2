@@ -283,16 +283,18 @@ pub(crate) fn place<'w, 'b>(
         .await
         .map_err(|wrong| here.refuse(wrong))?;
     let depth = world.depth(asked.context);
+    // A call that is no term the part holds is met at the part.
+    let part = world.typed_node(typed);
     acts.bound = (None, Bound::Closed, false);
     match stands {
         // Nothing runs where nothing is counted: a call that is no term
         // there is refused.
         Stands::Erased => {
-            here.runs_nothing(acting)?;
+            here.runs_nothing(acting, part)?;
             acts.add(acting, world);
         }
         Stands::Taken(_) => {
-            here.runs_nothing(acting)?;
+            here.runs_nothing(acting, part)?;
             acts.add(acting.erased(), world);
         }
         Stands::Value
@@ -316,7 +318,7 @@ pub(crate) fn place<'w, 'b>(
         } => {
             match ghost {
                 true => {
-                    here.runs_nothing(acting)?;
+                    here.runs_nothing(acting, part)?;
                     acts.add(acting.erased(), world);
                 }
                 false => acts.add(acting, world),
@@ -344,7 +346,7 @@ pub(crate) fn place<'w, 'b>(
         // runs is bound in it.
         Stands::Body(body) => {
             if body.kind == Kind::Erased {
-                here.runs_nothing(acting)?;
+                here.runs_nothing(acting, part)?;
             }
             acts.add(acting.body_of(body.kind), world);
         }
@@ -435,10 +437,15 @@ fn stated_action<'w, 'b>(here: Here<'w, 'b>, global: Global) -> Result<bool, Wro
 }
 
 impl<R: Copy> Here<'_, '_, R> {
-    /// Refuses a call that is no term where nothing runs (LUS4021).
-    pub(crate) fn runs_nothing(self, acting: Acting) -> Result<(), Refusal> {
+    /// Refuses a call that is no term where nothing runs (LUS4021), met
+    /// in the part at the node `at` of the source.
+    pub(crate) fn runs_nothing(
+        self,
+        acting: Acting,
+        at: Option<luminus_terms::SourcePlace>,
+    ) -> Result<(), Refusal> {
         match acting.new_value {
-            true => Err(self.refuse(Wrong::NoTermWhereNothingRuns)),
+            true => Err(self.refuse_at(at, Wrong::NoTermWhereNothingRuns)),
             false => Ok(()),
         }
     }
@@ -746,7 +753,7 @@ fn called<'w, 'b>(
         let erased = held.ghost;
         let placing = match erased {
             true => {
-                here.runs_nothing(acting)?;
+                here.runs_nothing(acting, world.typed_node(given.typed))?;
                 acting.erased()
             }
             false => {

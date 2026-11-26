@@ -480,11 +480,17 @@ fn checked<'w, 'b>(world: &'w World<'b>, told: ToldSet) -> Result<Settled, Refus
 
 impl World<'_> {
     /// The refusal of a fault of the block's levels: the question's that
-    /// needed the fact, or the block's.
+    /// needed the fact, or the block's; said at the sort or the mention
+    /// whose level goes up around the cycle, where the source writes it.
     fn levels_refused(&self, (at, wrong): table::Refused) -> Refusal {
-        match at {
-            Some(at) => self.blamed(at, wrong),
-            None => self.block_fault(None, wrong),
+        let written = match wrong {
+            Wrong::Level(Some(site)) => self.block.site_place(site),
+            _ => None,
+        };
+        match (at, written) {
+            (Some(at), Some(place)) => self.node_fault(at.member, place, wrong),
+            (Some(at), None) => self.blamed(at, wrong),
+            (None, _) => self.block_fault(None, wrong),
         }
     }
 }

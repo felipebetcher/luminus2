@@ -65,7 +65,7 @@ h = function (word: Word) -> Word { apply(step = fresh, word).value }; //~ ERROR
 
 // A tracked function calls no action that runs.
 i = tracked function (token: Token, word: Word) -> Token {
-    other = fresh(word); //~ ERROR LUS4001 //~ ERROR LUS4021
+    other = fresh(word); //~ ERROR LUS4021
     token
 };
 

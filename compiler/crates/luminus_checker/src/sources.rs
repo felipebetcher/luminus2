@@ -224,6 +224,15 @@ impl<'w> Frozen<'w> {
         }
     }
 
+    /// The node of the source a site of the block was written at, where
+    /// the elaborator wrote it there.
+    pub(crate) fn site_place(self, site: Site) -> Option<luminus_terms::SourcePlace> {
+        match self.growing?.site_made(site) {
+            luminus_terms::SiteMade::Written(place, _) => Some(place),
+            _ => None,
+        }
+    }
+
     /// Whether `other` is the block itself.
     pub(crate) fn is(self, other: Frozen<'_>) -> bool {
         std::ptr::eq(self.block, other.block)

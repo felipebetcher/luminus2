@@ -43,7 +43,7 @@ e = function (option: ghost Choice, token: Token) -> Token {
 // A call that takes a token in an erased position.
 take = function (token: Token, n: Natural) -> Token { token };
 external size: function (token: Token) -> Natural;
-f = function (token: Token, other: Token) -> Token { //~ ERROR LUS4001
+f = function (token: Token, other: Token) -> Token {
     take(token, n = size(token = other)) //~ ERROR LUS4021
 };
 g = function (token: Token) -> Token {
