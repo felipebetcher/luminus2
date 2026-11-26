@@ -633,9 +633,20 @@ impl World<'_> {
             }
             TermShape::Chain => {
                 let arguments = self.chain_arguments(term);
+                let proofs = self.proof_arguments(term);
                 for (index, argument) in arguments.iter().enumerate() {
-                    let index = u32::try_from(index).expect("fewer than 2^32 parts");
-                    parts.push(self.part_value(solved, (place, depth), (*argument, index, 0)));
+                    let part = match (proofs.get(index), place) {
+                        (Some(true), Standing::Scope(scope))
+                            if self.mentioned_in_place(*argument, depth).is_none() =>
+                        {
+                            self.solved(SolutionNode::Proof(*argument, scope))
+                        }
+                        _ => {
+                            let index = u32::try_from(index).expect("fewer than 2^32 parts");
+                            self.part_value(solved, (place, depth), (*argument, index, 0))
+                        }
+                    };
+                    parts.push(part);
                 }
                 let lowest = written.sort_at(None, None);
                 let chain = self.chain_with(term, &vec![lowest; arguments.len()]);
@@ -1066,6 +1077,108 @@ impl World<'_> {
             .rev()
             .flat_map(|arguments| arguments.iter())
             .collect()
+    }
+
+    /// Which arguments of the chain `term`, the innermost first
+    /// (`chain_arguments`), stand at a binder of a proof: of a member
+    /// another block declares, read off its declared type at once, a
+    /// binder written `proposition` or whose type's former is a
+    /// proposition. Any two proofs of one proposition are one, so such an
+    /// argument is compared by the equation alone, never by a head. Past a
+    /// projection none is read. O(the chain and the binders of the type).
+    fn proof_arguments(&self, term: Term) -> Vec<bool> {
+        let written = self.growing();
+        // Each elimination, the innermost first: an application of so
+        // many arguments, or a projection.
+        let mut eliminations = Vec::new();
+        let mut at = term;
+        loop {
+            match written.form(at) {
+                Form::Application {
+                    function,
+                    arguments,
+                } => {
+                    eliminations.push(Some(arguments.len()));
+                    at = function;
+                }
+                Form::Projection { value, .. } => {
+                    eliminations.push(None);
+                    at = value;
+                }
+                _ => break,
+            }
+        }
+        eliminations.reverse();
+        let declared = match written.form(at) {
+            Form::Mention(Target::Imported(import), _) => {
+                let (block, member) = self.source(Source::Written).imported(import);
+                let global = crate::values::Global {
+                    source: self.store.source(block),
+                    member,
+                };
+                self.declaration_at_once(global)
+            }
+            _ => None,
+        };
+        let mut type_ = declared.map(|(declaration, source)| (declaration.type_(), source));
+        let mut proofs = Vec::new();
+        for elimination in eliminations {
+            let Some(count) = elimination else {
+                type_ = None;
+                continue;
+            };
+            let binders = type_.and_then(|(at, source)| match self.source(source).form(at) {
+                Form::FunctionType {
+                    binders, result, ..
+                } if binders.len() == count => {
+                    let marked: Vec<bool> = (0..count)
+                        .map(|index| {
+                            let binder = binders.get(index);
+                            binder.mark == Some(luminus_terms::Class::Proposition)
+                                || self.type_is_proposition(source, binder.type_)
+                        })
+                        .collect();
+                    Some((marked, result, source))
+                }
+                _ => None,
+            });
+            match binders {
+                Some((marked, result, source)) => {
+                    proofs.extend(marked);
+                    type_ = Some((result, source));
+                }
+                None => {
+                    proofs.extend(std::iter::repeat_n(false, count));
+                    type_ = None;
+                }
+            }
+        }
+        proofs
+    }
+
+    /// Whether `type_`, a term of `source`, names a former that is a
+    /// proposition, read at once (`former_is_proposition`).
+    fn type_is_proposition(&self, source: Source, type_: Term) -> bool {
+        let terms = self.source(source);
+        let mut at = type_;
+        while let Form::Application { function, .. } = terms.form(at) {
+            at = function;
+        }
+        let global = match terms.form(at) {
+            Form::Mention(Target::Own(member), _) => crate::values::Global {
+                source: source.members(),
+                member,
+            },
+            Form::Mention(Target::Imported(import), _) => {
+                let (block, member) = terms.imported(import);
+                crate::values::Global {
+                    source: self.store.source(block),
+                    member,
+                }
+            }
+            _ => return false,
+        };
+        self.former_is_proposition(global)
     }
 
     /// The chain `term` is with its arguments, the innermost first,
