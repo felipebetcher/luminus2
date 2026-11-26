@@ -621,7 +621,10 @@ fn said_by_hand<'b>(
     let members = world.syntax().frame.members.len();
     let said = match machine.verdict(question) {
         Some(Ok(elaborated)) => world.world().members_said(elaborated).to_vec(),
-        Some(Err(_)) => crate::faults::member_errors(world, &machine.errors(question), members),
+        Some(Err(_)) => crate::faults::member_errors(world, &machine.errors(question), members)
+            .into_iter()
+            .map(|errors| errors.first().copied())
+            .collect(),
         None => panic!("the block's try ends"),
     };
     let faults = said

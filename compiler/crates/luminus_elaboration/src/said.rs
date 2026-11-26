@@ -283,8 +283,8 @@ fn proposed(
         Ended::Answered(answer) => answer,
     };
     for (index, erred) in answer.erred.iter().enumerate() {
-        if let Some(erred) = erred {
-            let laid = syntax.frame.members[index];
+        let laid = syntax.frame.members[index];
+        for erred in erred {
             say_erred(syntax, erred, member_place(syntax, laid.statement), said);
         }
     }
@@ -301,7 +301,7 @@ fn proposed(
         Some(Ok(())) => {}
         // A block a member erred in is refused for that error; the checker
         // refusing it says nothing more.
-        Some(Err(_)) if answer.erred.iter().any(Option::is_some) => return None,
+        Some(Err(_)) if answer.erred.iter().any(|erred| !erred.is_empty()) => return None,
         Some(Err(described)) => {
             said.diagnostics.push(Diagnostic::new(
                 Code::KernelRefuses,

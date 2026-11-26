@@ -40,9 +40,19 @@ dot.
 
 Every syntax error of every file. A file with a
 syntax error is not checked further, and neither is a module that reaches it.
-Each top-level definition gives at most one error: the first its check meets
-taking the definition's steps in the order of the source, so the error does
-not follow how the check ran. A definition that failed keeps its declared
+Each top-level definition gives every root error it has, in the order of the
+source, each where the step that meets it stands. The check takes the
+definition's steps in the order of the source, and an error whose step reads
+what an earlier error left unsettled follows from that one and is not said:
+the value of a part whose check failed, a hole an error left open, or what a
+way of finding what the source leaves out
+([Application](syntax.md#application)) chose after the error. Of one path a
+count of uses reads, the first fault is said, and not one of a path below it,
+whose count holds the path's. A hole left open is said only where the
+definition has no other error. A candidate a search passes over, as a
+hypothesis that does not fit ([Application](syntax.md#application)), is no
+error: what the search leaves open is. So which errors are said does not
+follow how the check ran. A definition that failed keeps its declared
 type, so what mentions it is still checked, and a `type` that failed after
 its parameters keeps the type they give, with no constructor; one that
 failed with no type binds its name to nothing.

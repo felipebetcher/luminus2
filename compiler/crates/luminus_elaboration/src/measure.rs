@@ -262,7 +262,7 @@ fn conducted(
                 .iter()
                 .find_map(|member| {
                     answer.erred[member.index()]
-                        .as_ref()
+                        .first()
                         .filter(|erred| !placed_elsewhere(*member, erred))
                         .map(|erred| said_of(erred, syntax))
                 })

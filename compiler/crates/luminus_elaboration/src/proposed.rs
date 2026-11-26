@@ -54,8 +54,8 @@ pub enum Ended {
 
 /// What the core says of a block it answered or refused with roots.
 pub struct Answer {
-    /// Each member's error, by its index.
-    pub erred: Vec<Option<Erred>>,
+    /// Each member's errors, by its index, in the order of the source.
+    pub erred: Vec<Vec<Erred>>,
     /// Whether the run refused the block.
     pub refused: bool,
     /// The block frozen, where the run answered and every member's facts
@@ -137,10 +137,15 @@ pub fn propose(syntax: Syntax<'_>, block: &[u32], seed: Option<u64>, steps: u64)
         Ending::Done => {}
     }
     // A block that answered says what its ends and its levels refused; a
-    // refused one, each member's error among the roots of its explanation.
+    // refused one, each member's errors among the roots of its explanation.
     let (said, elaborated) = match machine.verdict(question) {
         Some(Ok(elaborated)) => (
-            world.world().members_said(elaborated).to_vec(),
+            world
+                .world()
+                .members_said(elaborated)
+                .iter()
+                .map(|said| said.iter().copied().collect())
+                .collect(),
             Some(elaborated),
         ),
         Some(Err(refusal)) => {
@@ -154,9 +159,9 @@ pub fn propose(syntax: Syntax<'_>, block: &[u32], seed: Option<u64>, steps: u64)
         None => return ended(Ended::Unanswered),
     };
     let refused = elaborated.is_none();
-    let mut erred: Vec<Option<Erred>> = said
+    let mut erred: Vec<Vec<Erred>> = said
         .iter()
-        .map(|said| said.map(|refused| erred(&world, refused)))
+        .map(|said: &Vec<Refusal>| said.iter().map(|refused| erred(&world, *refused)).collect())
         .collect();
     let kinds = kinds_found(&machine);
     let symbols = symbols_found(&machine, &world);
@@ -195,13 +200,13 @@ pub fn propose(syntax: Syntax<'_>, block: &[u32], seed: Option<u64>, steps: u64)
             // A statement that writes a definition has a name; the first
             // token of the statement stands for it otherwise.
             let name = crate::frame::name_token(syntax.statements[statement as usize]);
-            erred[member.index()] = Some(Erred::Rule {
+            erred[member.index()] = vec![Erred::Rule {
                 no_rule,
                 at: TokenPlace {
                     statement,
                     token: name.map_or(0, luminus_syntax::Token::word),
                 },
-            });
+            }];
         }
     }
     ended(Ended::Answered(Answer {

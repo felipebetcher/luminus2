@@ -130,7 +130,9 @@
 //! that uses something, one for each path.
 
 use crate::evaluate::Reader;
-use luminus_rules::{Datum, InRun, Refusal, Region, ask, indices, region, require, waits};
+use luminus_rules::{
+    Datum, InRun, PlacedNowhere, Question, Refusal, Region, ask, indices, region, require, waits,
+};
 use std::collections::BTreeMap;
 
 use luminus_structures::{Array, Dictionary, Handle};
@@ -151,7 +153,7 @@ use crate::propositions::erased_binder;
 use crate::propositions::judgment_goal;
 use crate::questions::TypingQuestion;
 use crate::values::{Global, Instance, Node, Value};
-use crate::world::{Asked, Clock, Context, Site, Standing, Typed, Wrong};
+use crate::world::{Asked, Clock, Context, Fault, Site, Standing, Typed, Wrong};
 
 /// A variable, by its level, and the fields taken of it. Paths are
 /// ordered by what they are (`PathNode`), never by their handles.
@@ -685,14 +687,16 @@ impl Counting {
         self.counts = self.counts.insert(path, count, world);
     }
 
-    /// Counts `flows` where they stand.
+    /// Counts `flows` where they stand: the faults met, each of a flow of
+    /// its own, which the count goes on past (`FaultMet`).
     pub(crate) fn place<R: Copy>(
         &mut self,
         here: Here<'_, '_, R>,
         flows: &[Flow],
         place: Place,
-    ) -> Result<(), Refusal> {
+    ) -> Vec<Refusal> {
         let world = here.world;
+        let mut met = Vec::new();
         for &flow in flows {
             // A field of a value built is held as the value holds its
             // fields, but a field of the tuple a function ends in, which
@@ -743,7 +747,7 @@ impl Counting {
                     self.counts = self.counts.insert(path, count, world);
                 }
                 Flowing::ErasedFunction if count.valued.is_some() => {
-                    return Err(world.site_fault(here.asked, site, Wrong::ErasedRuns));
+                    met.push(world.site_fault(here.asked, site, Wrong::ErasedRuns));
                 }
                 Flowing::ErasedFunction => {}
                 Flowing::Closed { path, hold } => {
@@ -754,7 +758,7 @@ impl Counting {
                         _ => None,
                     };
                     if let Some(usage) = usage {
-                        return Err(world.site_fault(
+                        met.push(world.site_fault(
                             here.asked,
                             site,
                             Wrong::Usage {
@@ -768,11 +772,11 @@ impl Counting {
                 // Something keeps the value of a `match` that has
                 // nothing to look at.
                 Flowing::LooksAtNothing => {
-                    return Err(world.site_fault(here.asked, site, Wrong::NothingToLookAt));
+                    met.push(world.site_fault(here.asked, site, Wrong::NothingToLookAt));
                 }
             }
         }
-        Ok(())
+        met
     }
 
     /// The flows of the field `field`, held `hold`, of a value built, a
@@ -802,9 +806,10 @@ impl Counting {
         here: Here<'_, '_, R>,
         flows: &[Flow],
         field: u32,
-    ) -> Result<Vec<Flow>, Refusal> {
+    ) -> (Vec<Flow>, Vec<Refusal>) {
         let world = here.world;
         let mut out = Vec::new();
+        let mut met = Vec::new();
         for &flow in flows {
             match (flow.what, flow.slot) {
                 (Flowing::ErasedFunction | Flowing::Closed { .. }, None) => {}
@@ -823,7 +828,7 @@ impl Counting {
                     ..flow
                 }),
                 (_, Some(slot)) if flow.field != field && slot.once() => {
-                    return Err(world.site_fault(here.asked, flow.site, Wrong::PartLeft));
+                    met.push(world.site_fault(here.asked, flow.site, Wrong::PartLeft));
                 }
                 (_, Some(slot)) => {
                     let unslotted = Flow {
@@ -831,11 +836,11 @@ impl Counting {
                         tuple: false,
                         ..flow
                     };
-                    self.place(here, &[unslotted], Place::Binder(slot))?;
+                    met.extend(self.place(here, &[unslotted], Place::Binder(slot)));
                 }
             }
         }
-        Ok(out)
+        (out, met)
     }
 
     /// What two branches used: `other` after `self`, the later branch
@@ -1353,21 +1358,30 @@ pub(crate) fn place<'w, 'b>(
                         .flow(world, &Counting::slotted(flows, hold, false, 0)),
                     // The end of a cell takes the mark of its cell.
                     Stands::Argument { .. } if calls_end_of_cell(here) => {
-                        using.counting.place(here, flows, Place::EndsCell(hold))?;
+                        let met = using.counting.place(here, flows, Place::EndsCell(hold));
+                        gone_past(Array::of(met, world), world).await;
                     }
-                    _ => using.counting.place(here, flows, Place::Binder(hold))?,
+                    _ => {
+                        let met = using.counting.place(here, flows, Place::Binder(hold));
+                        gone_past(Array::of(met, world), world).await;
+                    }
                 }
             }
         }
         Stands::Callee => {
             let flows = using.counting.add_uses(world, uses);
-            using.counting.place(here, flows, Place::Once)?;
+            let met = using.counting.place(here, flows, Place::Once);
+            gone_past(Array::of(met, world), world).await;
         }
         // What flows out is the field of what the value is.
         Stands::Projected(field) => {
             let flows = using.counting.add_uses(world, uses);
-            let flows = using.counting.projected(here, flows, field)?;
-            using.counting.flow(world, &flows);
+            let met = {
+                let (flows, met) = using.counting.projected(here, flows, field);
+                using.counting.flow(world, &flows);
+                Array::of(met, world)
+            };
+            gone_past(met, world).await;
         }
         Stands::Bound { mark, type_, .. } => {
             using.reached_before_value = Some(!using.counting.diverges);
@@ -1376,7 +1390,8 @@ pub(crate) fn place<'w, 'b>(
             if !flows.is_empty() {
                 let hold =
                     hold_of(asked, (type_, asked.context, mark, using.standing), world).await?;
-                using.counting.place(here, flows, Place::Binder(hold))?;
+                let met = using.counting.place(here, flows, Place::Binder(hold));
+                gone_past(Array::of(met, world), world).await;
             }
         }
         // The names a pattern opens of a path are its fields; of any
@@ -1388,7 +1403,10 @@ pub(crate) fn place<'w, 'b>(
                 (_, Standing::Erased) => {}
                 // A record of no field has no name to carry its use:
                 // opening it uses it whole.
-                (Some(_), _) if names == 0 => using.counting.place(here, flows, Place::Once)?,
+                (Some(_), _) if names == 0 => {
+                    let met = using.counting.place(here, flows, Place::Once);
+                    gone_past(Array::of(met, world), world).await;
+                }
                 (Some(path), _) => {
                     let aliases = (0..names).map(|field| Alias {
                         level: start + field,
@@ -1397,7 +1415,8 @@ pub(crate) fn place<'w, 'b>(
                     using.aliases = using.aliases.extended(aliases, world);
                 }
                 (None, _) => {
-                    using.counting.place(here, flows, Place::Once)?;
+                    let met = using.counting.place(here, flows, Place::Once);
+                    gone_past(Array::of(met, world), world).await;
                     let type_ = world.answer(typed).type_;
                     let opened = (None, type_, using.standing);
                     using.opened = Some(scrutinee_hold(asked, opened, world).await?);
@@ -1428,7 +1447,8 @@ pub(crate) fn place<'w, 'b>(
             if standing != Standing::Erased && !flows.is_empty() {
                 let hold =
                     hold_of(asked, (body.result, body.context, None, standing), world).await?;
-                using.counting.place(here, flows, Place::Result(hold))?;
+                let met = using.counting.place(here, flows, Place::Result(hold));
+                gone_past(Array::of(met, world), world).await;
             }
             using.function = Some((body, standing));
         }
@@ -1542,13 +1562,14 @@ pub(crate) fn event<'w, 'b>(
             if let (Some(taken), false, Some((start, count))) =
                 (using.branch_of, using.standing == Standing::Erased, fields)
             {
-                let fields: Vec<u32> = (start..start + count).collect();
                 if let Some(path) = taken.path {
+                    let fields: Vec<u32> = (start..start + count).collect();
                     using.counting.through(world, path, &fields);
                 }
-                using
+                let met = using
                     .counting
-                    .place(here, taken.flows.read(world), Place::Once)?;
+                    .place(here, taken.flows.read(world), Place::Once);
+                gone_past(Array::of(met, world), world).await;
             }
         }
         // Where nothing is counted, a scope counts nothing.
@@ -1937,10 +1958,21 @@ pub(crate) fn close<'w, 'b>(
                 },
             )
         };
-        // Each path used, with what the paths above it used.
+        // Each path used, with what the paths above it used. A path's
+        // first fault is said and the count goes on; a path below one
+        // that faulted counts what that one did, so its fault follows
+        // from it and is not said.
+        let mut faulted: Array<Path> = Array::new();
         for index in indices(0..used.len()) {
             let (used_path, own) = used.read(world)[index];
             let fields: &[u32] = &world.path_node(used_path).fields;
+            if faulted
+                .read(world)
+                .iter()
+                .any(|above| fields.starts_with(&world.path_node(*above).fields))
+            {
+                continue;
+            }
             let mut count = own;
             for &(above, their) in &used.read(world)[..index] {
                 let above: &[u32] = &world.path_node(above).fields;
@@ -1976,13 +2008,11 @@ pub(crate) fn close<'w, 'b>(
             if let (true, Some(site)) = (hold.once(), count.misplaced)
                 && holds_mark(inside.asked, (type_, binder.context), world).await?
             {
-                return Err(world.site_fault(
-                    asked,
-                    site,
-                    Wrong::FrameMarkOutOfPlace {
-                        path: world.use_path(binder.level, fields),
-                    },
-                ));
+                let path = world.use_path(binder.level, fields);
+                let fault = world.site_fault(asked, site, Wrong::FrameMarkOutOfPlace { path });
+                require(fault_met(fault), ()).await;
+                faulted = faulted.with(used_path, world);
+                continue;
             }
             let path = world.use_path(binder.level, fields);
             for &(_, flow) in closing
@@ -1998,43 +2028,44 @@ pub(crate) fn close<'w, 'b>(
                     }],
                 );
             }
-            match hold {
-                Hold::Free => {}
-                Hold::Ghost => {
-                    if let Some(site) = count.valued {
-                        return Err(fault(Usage::ErasedUsed, fields, site, None));
-                    }
-                }
+            let met = match hold {
+                Hold::Free => None,
+                Hold::Ghost => count
+                    .valued
+                    .map(|site| fault(Usage::ErasedUsed, fields, site, None)),
                 Hold::Linear | Hold::Tracked => {
                     if let (Hold::Linear, Some(site)) = (hold, count.copied) {
-                        return Err(fault(Usage::Copied, fields, site, None));
-                    }
-                    if let (Hold::Tracked, Some(site)) = (hold, count.runs) {
-                        return Err(fault(Usage::TokenWhereValueRuns, fields, site, None));
-                    }
-                    // Two uses on one path are met at the second. Branches
-                    // that disagree meet where they do: a token one leaves
-                    // leaves the meeting, where it is said; a value used
-                    // once that a path ends without using is never used on
-                    // it, which is said at its binder, unless a path uses
-                    // it twice (`language/syntax.md`, Where paths meet).
-                    let twice =
-                        |second: Site| fault(Usage::UsedTwice, fields, second, Some(count.first));
-                    match (count.times, hold, count.second) {
-                        (Times::One, _, _) => {}
-                        (Times::Many, _, second) => {
-                            return Err(twice(second.unwrap_or(count.first)));
-                        }
-                        (Times::Disagree, Hold::Tracked, _) => {
-                            let met = count.left.unwrap_or(count.first);
-                            return Err(fault(Usage::BranchesDisagree, fields, met, None));
-                        }
-                        (Times::Disagree, _, Some(second)) => return Err(twice(second)),
-                        (Times::Disagree, _, None) => {
-                            return Err(fault(Usage::NeverUsed, fields, bound_at, None));
+                        Some(fault(Usage::Copied, fields, site, None))
+                    } else if let (Hold::Tracked, Some(site)) = (hold, count.runs) {
+                        Some(fault(Usage::TokenWhereValueRuns, fields, site, None))
+                    } else {
+                        // Two uses on one path are met at the second. Branches
+                        // that disagree meet where they do: a token one leaves
+                        // leaves the meeting, where it is said; a value used
+                        // once that a path ends without using is never used on
+                        // it, which is said at its binder, unless a path uses
+                        // it twice (`language/syntax.md`, Where paths meet).
+                        let twice = |second: Site| {
+                            fault(Usage::UsedTwice, fields, second, Some(count.first))
+                        };
+                        match (count.times, hold, count.second) {
+                            (Times::One, _, _) => None,
+                            (Times::Many, _, second) => Some(twice(second.unwrap_or(count.first))),
+                            (Times::Disagree, Hold::Tracked, _) => {
+                                let met = count.left.unwrap_or(count.first);
+                                Some(fault(Usage::BranchesDisagree, fields, met, None))
+                            }
+                            (Times::Disagree, _, Some(second)) => Some(twice(second)),
+                            (Times::Disagree, _, None) => {
+                                Some(fault(Usage::NeverUsed, fields, bound_at, None))
+                            }
                         }
                     }
                 }
+            };
+            if let Some(met) = met {
+                require(fault_met(met), ()).await;
+                faulted = faulted.with(used_path, world);
             }
         }
         // An end never reached owes nothing it leaves unused, but the
@@ -2062,7 +2093,8 @@ pub(crate) fn close<'w, 'b>(
             });
             if !below {
                 if hold.once() {
-                    return Err(fault(Usage::NeverUsed, fields, bound_at, None));
+                    let never = fault(Usage::NeverUsed, fields, bound_at, None);
+                    require(fault_met(never), ()).await;
                 }
                 continue;
             }
@@ -2113,13 +2145,16 @@ pub(crate) fn captures<'w, 'b>(
     (counting, join): (Counting, bool),
     world: &'w World<'b>,
 ) -> Result<(), Refusal> {
-    for (path, site, hold) in around(asked, counting, world).await? {
+    let around = Array::of(around(asked, counting, world).await?, world);
+    for at in indices(0..around.len()) {
+        let (path, site, hold) = around.read(world)[at];
         let refused = match join {
             true => hold.once(),
             false => hold != Hold::Ghost,
         };
         if refused {
-            return Err(world.site_fault(asked, site, Wrong::Captured { path, join }));
+            let captured = world.site_fault(asked, site, Wrong::Captured { path, join });
+            require(fault_met(captured), ()).await;
         }
     }
     Ok(())
@@ -2582,5 +2617,44 @@ mod tests {
             admit(&mark_taken(false)),
             Verdict::Refused(fault) if matches!(fault.wrong, Wrong::FrameMarkOutOfPlace { .. })
         ));
+    }
+}
+
+/// A fault a rule met and went on past (`language/errors.md`, What a run
+/// reports): required, so its refusal is a conflict of its own, said
+/// where the fault stands, while the rule that met it goes on. The count
+/// of uses says so each path's first fault: rustc's borrow checker
+/// buffers each error it meets and checks the rest (`rustc_borrowck`,
+/// `buffer_error`), and Lean logs an error and goes on
+/// (`Lean.Elab.logException`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, PlacedNowhere)]
+pub struct FaultMet(Handle<Fault>);
+
+impl Question for FaultMet {
+    type Answer = ();
+    type Owner = crate::questions::Typing;
+    const REQUIRED: bool = true;
+}
+
+/// The fault `refusal` carries, met and gone past.
+pub(crate) fn fault_met(refusal: Refusal) -> FaultMet {
+    FaultMet(
+        refusal
+            .data()
+            .expect("a fault a rule goes past is one of the checker's"),
+    )
+}
+
+/// The refusal a fault gone past is.
+#[waits]
+pub(crate) fn refused_met<'w, 'b>(question: FaultMet, _: &'w World<'b>) -> Result<(), Refusal> {
+    Err(luminus_rules::refusal(question.0))
+}
+
+/// Each fault of `met`, gone past where it was met (`FaultMet`).
+#[waits]
+fn gone_past<'w, 'b>(met: Array<Refusal>, world: &'w World<'b>) {
+    for at in indices(0..met.len()) {
+        require(fault_met(met.read(world)[at]), ()).await;
     }
 }

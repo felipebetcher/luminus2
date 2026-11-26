@@ -263,10 +263,10 @@ nothing.
 - **A member's fault is read off a root of its block's explanation**
   (`faults.rs`): the engine hands the world each root conflict of a
   refused block, and the world says it (`Runs::fault`) as a fault of a
-  member, always, so no root is lost. The language says the first error
-  the steps of a definition meet in the order of the source
-  (`language/errors.md`), and the explanation takes the steps in that
-  order, so a conflict is met by the latest step it comes from. Where it
+  member, always, so no root is lost, and a member says every root of its
+  own in the order of the source (`language/errors.md`). The explanation
+  takes the steps in that order, so a conflict is met by the latest step
+  it comes from, and one that rests on an earlier conflict is no root. Where it
   stands is read off what met first: the node a rule placed its refusal
   at, the innermost node whose check met it (a question of a node's term
   stands for the node, `luminus_checker`, `Asked::node`, and so does a

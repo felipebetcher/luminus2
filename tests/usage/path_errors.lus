@@ -10,8 +10,8 @@ Empty = type { };
 Choice = free type { Left, Right };
 Pair = type { (first: Token, second: Token) };
 
-// A field used twice.
-twice = function (pair: Pair) -> Pair {
+// A field used twice, and the other never used: an error of each.
+twice = function (pair: Pair) -> Pair { //~ ERROR LUS4001
     .(first = pair.first, second = pair.first) //~ ERROR LUS4001
 };
 

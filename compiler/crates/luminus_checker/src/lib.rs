@@ -78,7 +78,7 @@ use luminus_terms::Block;
 use crate::features::{
     actions, answers, block, casts, constants, conversion, copies, decided, declarations,
     functions, known, levels, matches, memory, mentions, numbers, properties, sequences, sorts,
-    tuples, typing, variables,
+    tuples, typing, uses, variables,
 };
 use crate::questions::{
     ApForm, ApplicationForm, ArrayForm, CastForm, CutForm, DecidedForm, FieldForm, FunctionForm,
@@ -268,6 +268,7 @@ pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
                 .answer(typing::unread)
                 .answer(typing::check_by_type)
                 .answer(answers::count)
+                .answer(uses::refused_met)
         })
         .feature::<Conversion, _>(|feature| feature.answer(conversion::converts))
         .feature::<Blocks, _>(|blocks| {

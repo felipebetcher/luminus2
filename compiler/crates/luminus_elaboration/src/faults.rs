@@ -2,12 +2,12 @@
 //! (`scratchpad/kernel-on-machine/engine.md`, section 10). The engine hands
 //! the world each root conflict, with the places of the runs it comes
 //! from (`Runs::fault`), and the world says it as a fault of the language,
-//! a function of the conflict alone. The language says the first error
-//! the definition's steps meet in the order of the source
-//! (`language/errors.md`, What a run reports): the explanation takes the
-//! steps in that order, the earliest place first, so a conflict is met by
-//! the latest of the steps it comes from, where what was checked before
-//! it stood.
+//! a function of the conflict alone. The language says every root error
+//! of a definition, in the order of the source (`language/errors.md`, What
+//! a run reports): the explanation takes the steps in that order, the
+//! earliest place first, so a conflict is met by the latest of the steps
+//! it comes from, where what was checked before it stood, and one that
+//! rests on a conflict met before it is no root.
 //! - **where it stands** is read off what met: a rule's fault keeps the
 //!   node or token the rule placed it at, the innermost node whose check
 //!   met it (`luminus_checker`, `Asked::node`); two values of one class,
@@ -37,11 +37,12 @@
 //!   required question that answers otherwise) is a fault of the
 //!   elaborator.
 //!
-//! Of a member's errors, the least by its place in the source is its own
-//! (`member_errors`).
+//! A member says every root of its own, in the order of the source
+//! (`member_errors`); a conflict that rests on another is no root, so an
+//! error that follows from another is not said.
 //!
 //! Time: O(the holes a stuck group waited on), and the chain of what
-//! each stands for; O(the errors) for a block's members.
+//! each stands for; O(r log r) for a block's members, r the roots.
 
 use luminus_checker::Wrong;
 use luminus_rules::{Conflict, Erased, Met, Refusal, Waited};
@@ -220,16 +221,19 @@ fn fact_member(met: Met<'_>) -> Option<Member> {
     }
 }
 
-/// Each member's error among `errors`, a refused block's, each a fault of
-/// a member (`refusal_of`): of those of a member, the least by its place
-/// in the source; none for a member that stands. `members` is how many the
-/// block has.
+/// Each member's errors among `errors`, a refused block's roots, each a
+/// fault of a member (`refusal_of`): every root of a member, in the order
+/// of the source, those no rule placed after the others; none for a member
+/// that stands. Two said at one place with one code are one error there
+/// (`said.rs`). `members` is how many the block has.
 pub(crate) fn member_errors(
     world: &Elaborating<'_>,
     errors: &[Refusal],
     members: usize,
-) -> Vec<Option<Refusal>> {
+) -> Vec<Vec<Refusal>> {
     let checker = world.world();
+    // Where a fault stands: its statement and the byte its node or token
+    // begins at, none where no rule placed it.
     let place = |refusal: Refusal| {
         let fault = checker.fault_of(refusal)?;
         let (statement, bytes) = match (fault.node(), fault.token()) {
@@ -247,37 +251,22 @@ pub(crate) fn member_errors(
         };
         Some((statement, bytes))
     };
-    let mut said: Vec<Option<Least>> = vec![None; members];
+    let mut said = vec![Vec::new(); members];
     for &refusal in errors {
         let member = checker
             .fault_of(refusal)
             .and_then(|fault| fault.member)
             .expect("a root is said as a fault of a member (`refusal_of`)");
-        let here = place(refusal);
-        let earlier = match said[member.index()] {
-            None => true,
-            Some(Least { place: None, .. }) => here.is_some(),
-            Some(Least {
-                place: Some(least), ..
-            }) => here.is_some_and(|here| here < least),
-        };
-        if earlier {
-            said[member.index()] = Some(Least {
-                place: here,
-                refusal,
-            });
-        }
+        said[member.index()].push((place(refusal), refusal));
     }
-    said.into_iter().map(|said| Some(said?.refusal)).collect()
-}
-
-/// The error of a member least by place so far: where it stands, its
-/// statement and the byte its node or token begins at, none where no rule
-/// placed it; and the error.
-#[derive(Clone, Copy)]
-struct Least {
-    place: Option<(u32, u32)>,
-    refusal: Refusal,
+    said.into_iter()
+        .map(|mut errors: Vec<(Option<(u32, u32)>, Refusal)>| {
+            // a stable sort: two at one place stay in the engine's order
+            // of its roots, by what met
+            errors.sort_by_key(|(place, _)| (place.is_none(), *place));
+            errors.into_iter().map(|(_, refusal)| refusal).collect()
+        })
+        .collect()
 }
 
 /// Of `holes`, the one that stands first in the source: by the bytes of
