@@ -499,6 +499,66 @@ computation in force and a default decided in its trial (d71b76ca).
 
 ### B. Heads and equality (`luminus_checker/src/holes.rs`)
 
+**Names beside the type, the design being built** (the review of
+7b95c5bb..e3f122d2, approved as the next slot):
+
+- *What stands beside the structure.* Of each binder of a function type
+  or a tuple type: its name, and whether it is written, `= _` or `= e`.
+  This is Coq's split (`Impargs` beside the reference, not in the term)
+  and Agda's (`ArgInfo` and the name in `Dom`, which conversion
+  ignores), fitted to an engine whose order cannot choose a name: Lean
+  keeps names, binder info and `optParam` inside the type and lets the
+  term unification keeps carry them, which is right only where one
+  order is fixed.
+- *The datum.* A node's hole `Said(node, side)` holds the list of
+  (name, written or `= _` or `= e`) of the type it stands at: no scope,
+  no levels, no value. Every question of the node says the same list, so
+  a second decision is the same word (`tell.rs`, `decide`: two
+  decisions conflict only where they differ). Nothing is written back,
+  and no choice of a stage decides it.
+- *Two sides of a node.* Inside a node, what stands there reads the
+  **asked** side: the names of the type its question asks, or none where
+  it asks none (then the class is read, as a type written nowhere is).
+  Outside, the **found** side: the names of the type it is asked, or
+  where none is asked, of what it is found: a tuple's own fields, a
+  function's signature, a block's result (the found side of the hole
+  its type is), any other node the type its question finds. Inside
+  never waits on the found side, which would wait on the node's answer,
+  which waits on what is inside. One rule says which side a hole reads
+  (`holes.rs`, `written_of`): a node's type hole read by its own form,
+  or a hole of the node's type standing at the node or within it (a
+  `match`'s motive, the rest of a block after a binding by a pattern,
+  which `Within` copied), reads the asked side; any other reader the
+  found side.
+- *What a reader takes from where.* The structure (the binders' types,
+  marks, keys, their count) from the type as its class holds it; the
+  names and which binders are implicit from the datum where a node says
+  one, else from where the type is written (a hole its rule decides, at
+  its term; a type that is no hole, as it is). A default `= e` is read
+  off the type its class holds, where that type writes `= e` at the
+  binder and the datum says `= e` too.
+- *Defaults need more than a place* (checked before building). A
+  default is a term under its closure: the scope it is written in and
+  that scope's levels, then the binders before it (`evaluate.rs`,
+  `binder_default`; `syntax.md`, Defaults: it is "read at the arguments
+  of the call" where it is declared). `g = make(k); g()` with `make:
+  function (k: Natural) -> Maker(k)` and `Maker(k)` a function type
+  whose binder is `x: Natural = k` reads `k` from the closure of the
+  type found of `make(k)`; a tuple given at `p: (a: Natural, b: Natural
+  = n)` of `take(n: Natural, p: …)` reads the `n` of the call. Neither
+  is a datum with no scope, so a default is read off the class's
+  value, which holds that closure where one declaration reached the
+  class. Over the whole net, no program and no block of the library
+  reads `= e` through a node's type hole (traced once, at 0807aba5);
+  the three shapes above pass at the base, and the test
+  `elaboration/defaults_where_written` keeps them.
+- *Invariants it rests on.* (1) The questions of one node agree on
+  whether they ask a type and on the declaration of what they ask (they
+  differ in levels and clock only), else the datum is decided twice
+  apart and the block is refused. (2) A class that two declarations
+  writing different `= e` at one binder reach gives the default of the
+  one its value is: the one gap left, by order, with no test.
+
 - two marks one where they hold a value alike (`equality/marks`
   `no_change`, `free u64` and `u64`; `usage/marks_inside` `token`,
   `Option(tracked Token)` against `Option(Token)`): a mark is in the key,
@@ -527,8 +587,6 @@ computation in force and a default decided in its trial (d71b76ca).
   to be its result's, and a tuple with no type to take would need to say
   the type it makes. A call by name through a lambda's parameter that
   writes no type reads no names either (not seen in a test);
-- a reader of names whose node's questions write no type at the scope of
-  its type hole waits for the barrier of the last stage (`SayValue`);
 - `fixed_integers.lus` line 288 (`Fits`, `.Signed`) says LUS2001
   (`ValuesApart`, a class no hole describes) since this task, besides
   line 285, which it said before; the block stands neither way, cause
