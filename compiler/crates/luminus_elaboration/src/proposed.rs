@@ -29,6 +29,10 @@ pub struct Proposed {
     /// The steps the run took.
     pub steps: u64,
     pub ended: Ended,
+    /// The instances its members are, each by its slot, a former of the
+    /// block itself at the address zero, as the run told them however it
+    /// ended (`block.rs`, `InstanceFound`).
+    pub instances: Vec<(luminus_names::Slot, Member)>,
 }
 
 /// How the core's run over a block ended.
@@ -106,7 +110,19 @@ pub fn propose(
     }
     let ending = machine.run(steps);
     let steps = machine.steps_taken();
-    let ended = |ended| Proposed { steps, ended };
+    let instances = instances_found(&machine, &world);
+    let slots: Vec<(luminus_names::Slot, Member)> = instances
+        .iter()
+        .map(|&(member, (trait_, former))| {
+            let key = |global| crate::table::slot_key(&world, global);
+            ((key(trait_), key(former)), member)
+        })
+        .collect();
+    let ended = |ended| Proposed {
+        steps,
+        ended,
+        instances: slots.clone(),
+    };
     match ending {
         Ending::Faulted => return ended(Ended::Faulted(format!("{:?}", machine.fault()))),
         Ending::Stopped => return ended(Ended::Bounded),
@@ -140,11 +156,8 @@ pub fn propose(
     drop(machine);
     let frozen = elaborated
         .and_then(|elaborated| {
-            freeze(
-                &mut world,
-                (frame, &bodies, &kinds, &lists, elaborated),
-                order,
-            )
+            let found = (frame, &bodies[..], &kinds, &lists, &instances[..]);
+            freeze(&mut world, found, elaborated, order)
         })
         .map(Arc::new);
     let admitted = frozen
@@ -256,6 +269,29 @@ fn lists_found<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
     })
 }
 
+/// An instance of the block: its member, and the trait and the former of
+/// its slot.
+type Instance = (Member, (luminus_checker::Global, luminus_checker::Global));
+
+/// The instances the members of the block are, as their facts hold them
+/// (`block::InstanceFound`), in the order of the members.
+fn instances_found<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
+    machine: &Machine<'w, Elaborating<'w>, R>,
+    world: &'w Elaborating<'w>,
+) -> Vec<Instance> {
+    let mut found: Vec<Instance> = machine
+        .facts()
+        .into_iter()
+        .filter_map(|(fact, value)| {
+            let crate::block::InstanceFound { member } = fact.form()?;
+            let luminus_rules::Single(crate::block::Slotted(slot)) = value.read()?;
+            Some((member, *world.instance_slots.get(slot)))
+        })
+        .collect();
+    found.sort_by_key(|&(member, _)| member.index());
+    found
+}
+
 /// The block the core froze: each member's declaration as its fact holds
 /// it, `bodies`, written into a builder laid as the frame is, with the
 /// table of its levels the block's end settled and the actions its try
@@ -263,13 +299,14 @@ fn lists_found<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
 /// the lists were not found, or the levels did not settle.
 fn freeze(
     world: &mut Elaborating<'_>,
-    (frame, bodies, kinds, lists, elaborated): (
+    (frame, bodies, kinds, lists, instances): (
         &Frame,
         &[Option<Declaration>],
         &KindsFound,
         &Option<crate::block::Lists>,
-        luminus_checker::Elaborated,
+        &[Instance],
     ),
+    elaborated: luminus_checker::Elaborated,
     order: &dyn Fn(u32) -> Stated,
 ) -> Option<Block> {
     // Each member the block read in a role its names said, as the block
@@ -396,6 +433,44 @@ fn freeze(
         if known.is_some() {
             builder.state_known(member, known);
         }
+    }
+    // What the rules know of an instance a rule reads by the former it is
+    // at: of a judgment, which the walk of a type asks, and of `View`,
+    // which the row of `Equal` asks (`language/tokens.md`, The table of
+    // instances).
+    let checker = world.world();
+    for &(member, (trait_, former)) in instances {
+        if roles.iter().any(|&(_, played)| played == member) {
+            continue;
+        }
+        let trait_known = match checker.imported_block(trait_.source) {
+            Some(block) => luminus_terms::Read::known(&**block, trait_.member),
+            // A role a member of the block plays, which names no other.
+            None => roles
+                .iter()
+                .find(|&&(_, played)| played == trait_.member)
+                .and_then(|&(role, _)| role.known(|_| None)),
+        };
+        let mut target =
+            |global: luminus_checker::Global| match checker.imported_block(global.source) {
+                Some(block) => builder.import(block, global.member),
+                None => luminus_terms::Target::Own(global.member),
+            };
+        let known = match (
+            trait_known.and_then(luminus_terms::Judgment::of),
+            trait_known,
+        ) {
+            (Some(judgment), _) => luminus_terms::Known::Instance {
+                judgment,
+                former: target(former),
+            },
+            (None, Some(luminus_terms::Known::View)) => luminus_terms::Known::ViewOf {
+                view: target(trait_),
+                former: target(former),
+            },
+            _ => continue,
+        };
+        builder.state_known(member, Some(known));
     }
     // Which members are actions, as the block's try stated them.
     let actions = world.world().elaborated_actions(elaborated);

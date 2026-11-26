@@ -258,11 +258,67 @@ pub fn binder_slot<'w, 'b>(
         .binder_type(closure, before.read(world))
         .await
         .map_err(|wrong| here.refuse(wrong))?;
+    Ok(slot_of(at, type_, world)
+        .await?
+        .map(|(trait_, former)| (trait_, former, type_)))
+}
+
+/// The slot of the table of instances a declaration of the type `type_`
+/// written `#[instance]` is at, where `at` stands (`language/tokens.md`,
+/// The table of instances): its type read past the binders of each
+/// function type, to a result that is none, then the slot that result is
+/// at (`slot_of`). None where it is at none.
+///
+/// Time: a weak head and an evaluation of the result of each function
+/// type, then what `slot_of` costs.
+#[waits]
+pub fn instance_slot<'w, 'b>(
+    at: Asked,
+    type_: crate::values::Value,
+    world: &'w World<'b>,
+) -> Result<Option<(crate::values::Global, crate::values::Global)>, Refusal> {
+    let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
+    let reader = here.reader();
+    let mut result = type_;
+    let mut depth = world.depth(at.context);
+    loop {
+        let head = crate::features::weak_head(at, result, world).await?;
+        let Node::FunctionType { closure, .. } = world.store.node(head) else {
+            break;
+        };
+        let count = u32::try_from(reader.binders(closure)).expect("fewer than 2^32 binders");
+        let variables = luminus_rules::InRun::freeze(
+            reader,
+            &(depth..depth + count)
+                .map(|level| world.store.variable(level))
+                .collect::<Vec<crate::values::Value>>(),
+        );
+        result = reader
+            .result(closure, variables)
+            .await
+            .map_err(|wrong| here.refuse(wrong))?;
+        depth += count;
+    }
+    slot_of(at, result, world).await
+}
+
+/// The slot of the table of instances `type_` is at, where `at` stands:
+/// the trait, the former at its head, and the former at the head of the
+/// trait's first argument. None where either head is no former. Each head
+/// that is a hole is waited on.
+#[waits]
+pub(crate) fn slot_of<'w, 'b>(
+    at: Asked,
+    type_: crate::values::Value,
+    world: &'w World<'b>,
+) -> Result<Option<(crate::values::Global, crate::values::Global)>, Refusal> {
+    let here = crate::features::Here::new(world, at).in_run(luminus_rules::region().await);
     let Some(trait_) = type_former(at, type_, world).await? else {
         return Ok(None);
     };
     let head = crate::features::weak_head(at, type_, world).await?;
-    let Some(argument) = reader
+    let Some(argument) = here
+        .reader()
         .applied(head)
         .and_then(|(_, _, arguments)| arguments.first().copied())
     else {
@@ -270,7 +326,7 @@ pub fn binder_slot<'w, 'b>(
     };
     Ok(type_former(at, argument, world)
         .await?
-        .map(|former| (trait_, former, type_)))
+        .map(|former| (trait_, former)))
 }
 
 /// What the head of a type plays to a form of the source chosen by it

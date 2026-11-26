@@ -232,7 +232,7 @@ pub fn elaborate<'s>(
     let instances = std::mem::take(&mut run.instances_in_work);
     let instances_failed = std::mem::take(&mut run.instances_failed)
         .into_iter()
-        .map(|(name, statement)| (name.to_owned(), statement))
+        .map(|(name, statement)| (None, name.to_owned(), statement))
         .collect();
     let reads = run
         .reads()

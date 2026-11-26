@@ -171,6 +171,22 @@ const TABLE: &[Entry] = &[
     },
 ];
 
+/// The node of `#[instance]` among the attributes of `statement`, a
+/// definition or an `external`: whether the table of instances holds it
+/// (`language/tokens.md`, The table of instances). Its shape and place
+/// are `read`'s.
+pub(crate) fn instance(statement: Statement<'_>) -> Option<Node> {
+    let attributes = match statement.statement(statement.root()) {
+        luminus_syntax::StatementForm::Definition { attributes, .. }
+        | luminus_syntax::StatementForm::External { attributes, .. } => attributes,
+        _ => None,
+    };
+    attributes
+        .into_iter()
+        .flatten()
+        .find(|&node| statement.token_text(statement.attribute(node).name) == "instance")
+}
+
 /// The attributes `attributes` of `statement`, which the form `target`
 /// shows: what its declaration holds of them, or the first that does not
 /// fit.

@@ -23,7 +23,8 @@
 //!   at the binder's type, which fixes the binders the result type
 //!   mentions, and requires the binder to be it. Each other binder of the
 //!   instance is a premise, a binder left out that takes its own instance
-//!   the same way.
+//!   the same way. Where an instance that failed may be the one, the binder
+//!   rests on it, unless a way before the table found it.
 //!
 //! An instance the block in work declares is in the table only for the
 //! statements after its own, which a cycle reaches: it is not read yet,
@@ -36,12 +37,13 @@
 use std::sync::Arc;
 
 use luminus_checker::{
-    CalleeBinders, Comparison, Global, Holds, Scope, Source, Wrong, binder_slot, field_held,
-    value_at,
+    CalleeBinders, Comparison, Global, Holds, Scope, Solved, Source, Wrong, binder_slot,
+    field_held, value_at,
 };
 use luminus_names::{InstanceAt, Key, Role};
 use luminus_rules::{
-    Acting, Action, Array, Choice, ContentOrder, Datum, Refusal, Stage, ask, require, waits,
+    Acting, Action, Array, Choice, ContentOrder, Datum, Refusal, Stage, ask, require,
+    settled_value, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Form, Target, Term};
@@ -66,6 +68,14 @@ fn key_of(world: &Elaborating<'_>, global: Global) -> Option<Key> {
             .map(|block| (Arc::as_ptr(block) as usize, global.member)),
         Source::Work | Source::Written => None,
     }
+}
+
+/// The key of `global` in a slot of the table: of a block the run
+/// admitted, by its address; of the block in work, at the address zero,
+/// which the names read as the block once it is admitted
+/// (`luminus_names::Names::add`).
+pub(crate) fn slot_key(world: &Elaborating<'_>, global: Global) -> Key {
+    key_of(world, global).unwrap_or((0, global.member))
 }
 
 /// The key of the member that plays `role` for the file.
@@ -268,7 +278,12 @@ pub(crate) fn from_table<'w, 'b>(
         .instance_at(world.syntax.program, (trait_, former))
     {
         InstanceAt::Declared(block, member) => world.world.imported_global(block, member),
+        // An instance that failed may be the one, unless a way before the
+        // table found the binder: nothing then rests on it.
         InstanceAt::RestsOn(..) => {
+            if settled_value::<Solved>(acting, cell).await.is_some() {
+                return Ok(());
+            }
             return Err(at.fault(world, Wrong::Unwritten("an instance whose type failed")));
         }
         InstanceAt::Absent => return Ok(()),

@@ -127,6 +127,11 @@ pub fn elaborate(
         None => (Vec::new(), Vec::new()),
     };
     let rules = std::mem::take(&mut said.rules);
+    let (instances, instances_failed) = instances_said(syntax, admitted.is_some(), &mut said);
+    let whole = whole
+        && said.diagnostics.is_empty()
+        && said.unsaid.is_empty()
+        && said.not_checked.is_empty();
     Elaborated {
         block: admitted,
         whole,
@@ -145,8 +150,8 @@ pub fn elaborate(
         rules,
         roles,
         roles_read: Vec::new(),
-        instances: Vec::new(),
-        instances_failed: Vec::new(),
+        instances,
+        instances_failed,
         symbols: Vec::new(),
         unsaid: said.unsaid,
     }
@@ -160,6 +165,7 @@ struct Said {
     unsaid: Vec<Unsaid<Place>>,
     not_checked: Vec<NotChecked>,
     rules: Vec<luminus_names::Stood>,
+    instances: Vec<(luminus_names::Slot, Member)>,
 }
 
 impl Said {
@@ -208,6 +214,8 @@ fn proposed(syntax: Syntax<'_>, block: &[u32], said: &mut Said) -> Option<Arc<Bl
             return None;
         }
     };
+    // Each instance keeps the slot its run found, however the run ended.
+    said.instances = proposed.instances;
     let answer = match proposed.ended {
         Ended::Faulted(fault) => {
             said.stopped(first, format!("the engine faulted: {fault}"));
@@ -264,6 +272,69 @@ fn proposed(syntax: Syntax<'_>, block: &[u32], said: &mut Said) -> Option<Arc<Bl
     }
     said.rules = answer.rules;
     Some(frozen)
+}
+
+/// The instances a block gives the names, each by its slot, and those
+/// that failed, each with its slot where its type stood, its name and its
+/// statement.
+type InstancesSaid = (
+    Vec<(luminus_names::Slot, Member)>,
+    Vec<(Option<luminus_names::Slot>, String, u32)>,
+);
+
+/// The table of instances the block gives the names (`language/tokens.md`,
+/// The table of instances): where it was admitted, each instance its run
+/// found by its slot, and of two at one slot the second is LUS1007 at its
+/// attribute. Where it was not, each definition written `#[instance]`
+/// keeps its place in the table, so that a binder that looks there rests
+/// on it: at the slot its run found, or at any where it found none. A slot
+/// at a member of the block itself names what failed with it, which no
+/// binder after can name.
+fn instances_said(syntax: Syntax<'_>, admitted: bool, said: &mut Said) -> InstancesSaid {
+    let attribute = |member: Member| {
+        let statement = syntax.frame.members[member.index()].statement;
+        let node = crate::attributes::instance(syntax.statements[statement as usize])?;
+        Some((statement, node))
+    };
+    if !admitted {
+        let found = std::mem::take(&mut said.instances);
+        let failed = syntax
+            .frame
+            .members
+            .iter()
+            .enumerate()
+            .filter_map(|(index, laid)| {
+                let member = Member::of_index(index);
+                attribute(member)?;
+                let slot = found
+                    .iter()
+                    .find(|&&(_, at)| at == member)
+                    .map(|&(slot, _)| slot);
+                if slot.is_some_and(|((trait_, _), (former, _))| trait_ == 0 || former == 0) {
+                    return None;
+                }
+                let statement = syntax.statements[laid.statement as usize];
+                let name = crate::frame::name_given(statement)?;
+                Some((slot, name.to_owned(), laid.statement))
+            })
+            .collect();
+        return (Vec::new(), failed);
+    }
+    let mut instances: Vec<(luminus_names::Slot, Member)> = Vec::new();
+    for (slot, member) in std::mem::take(&mut said.instances) {
+        if !instances.iter().any(|(at, _)| *at == slot) {
+            instances.push((slot, member));
+            continue;
+        }
+        if let Some((statement, node)) = attribute(member) {
+            let place = Place {
+                statement,
+                at: At::Node(node),
+            };
+            said.fault(place, &Wrong::DefinedTwice);
+        }
+    }
+    (instances, Vec::new())
 }
 
 /// Says a member's error, at its place or at `member`.

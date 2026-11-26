@@ -112,7 +112,15 @@ nothing.
   (`Names::instance_at`), and what a field of an instance holds is the
   checker's reading (`luminus_checker::field_held`). A binder a call
   leaves out takes the instance at the slot of its type in an action of
-  the fourth stage (`FromTable`), which requires it.
+  the fourth stage (`FromTable`), which requires it. The table a block
+  gives the names is stated by the work of each member written
+  `#[instance]`: once its signature is told, the checker reads the slot of
+  its type past the binders of a function type (`instance_slot`), LUS1015
+  where there is none or it stands in neither module, LUS1007 where a
+  block before it fills the slot, and tells it (`InstanceFound`).
+  Freezing states what the rules know of an instance of a judgment or of
+  `View`; of a block not admitted, each instance keeps its place by its
+  name (`said.rs`).
 - **A tuple type and a tuple** (`forms/tuples.rs`): a tuple type is written
   over its binders as a function type is; a tuple is a callee whose
   binders are those of the tuple type it is of, its entries placed on them

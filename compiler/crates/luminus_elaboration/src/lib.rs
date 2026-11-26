@@ -123,6 +123,9 @@ pub struct Elaborating<'b> {
     /// The lists the block's members go down by, as its try found them
     /// (`block.rs`, `ListsFound`).
     lists: Interned<block::Lists>,
+    /// The trait and the former of each slot an instance of the block is
+    /// at (`block.rs`, `InstanceFound`).
+    instance_slots: Interned<(luminus_checker::Global, luminus_checker::Global)>,
 }
 
 /// The statements of the block in work: the statements of its file, and
@@ -158,6 +161,7 @@ impl<'b> Elaborating<'b> {
             elaborations: Interned::new(),
             defaults: Interned::new(),
             term_defaults: Interned::new(),
+            instance_slots: Interned::new(),
             table_items: Interned::new(),
             requests: Interned::new(),
             givings: Interned::new(),
@@ -209,7 +213,7 @@ impl AsRef<Kept> for Elaborating<'_> {
 // structure: the elaboration's own stores, and the checker's world for
 // the rest.
 luminus_rules::contents!(Elaborating<'_>:
-    described, stands, patterned, loopings, ends, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, table_items, requests, term_defaults, lists;
+    described, stands, patterned, loopings, ends, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, table_items, requests, term_defaults, lists, instance_slots;
     within: world
 );
 
@@ -279,6 +283,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
     elaborating
         .fact::<block::KindFound>()
         .fact::<block::ListsFound>()
+        .fact::<block::InstanceFound>()
         .equation::<Solved, _, _>(unify::equate)
         .description::<holes::DescribedDecided>()
         .description::<luminus_checker::KindSiteDescribed>()

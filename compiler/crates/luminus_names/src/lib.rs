@@ -207,7 +207,13 @@ pub enum InstanceAt<'n> {
 
 /// What a module holds at a slot: the instance, and the names of its
 /// instances whose type failed.
-pub type InModule<'a> = (Option<&'a (Arc<Block>, Member)>, &'a [(String, Failure)]);
+pub type InModule<'a> = (Option<&'a (Arc<Block>, Member)>, &'a [FailedInstance]);
+
+/// An instance whose definition failed: the slot its declared type is at,
+/// where its type stood, and its name and where it failed. It keeps its
+/// slot, so a binder that looks there rests on it; one with no slot may be
+/// at any (`language/tokens.md`, The table of instances).
+pub type FailedInstance = (Option<Slot>, String, Failure);
 
 /// What elaborating a block gives.
 pub struct Elaborated {
@@ -249,9 +255,11 @@ pub struct Elaborated {
     /// (`luminus_elaborator`, `operators.rs`, The table of instances), a
     /// former of the block itself at the address zero.
     pub instances: Vec<(Slot, Member)>,
-    /// The names of the instances of the block whose type failed, which
-    /// have no slot: a hole that finds none rests on them.
-    pub instances_failed: Vec<(String, u32)>,
+    /// The instances of the block that failed, each with the slot its
+    /// type is at where it stood, a former of the block itself at the
+    /// address zero, and its name and statement: a hole that looks at its
+    /// slot, or at any where it has none, rests on it.
+    pub instances_failed: Vec<(Option<Slot>, String, u32)>,
     /// The externals that cross to C, in the order they are written.
     pub symbols: Vec<ExternalSymbol>,
     /// What was found wrong that no diagnostic of the language says yet,
@@ -448,8 +456,8 @@ pub struct Names {
     /// The instances the blocks added declare, by their slot: the table of
     /// instances of the file (`luminus_elaborator`, `operators.rs`).
     pub instances: Map<Slot, (Arc<Block>, Member)>,
-    /// The instances whose type failed, which have no slot.
-    pub instances_failed: Vec<(String, Failure)>,
+    /// The instances that failed, each at its slot where its type stood.
+    pub instances_failed: Vec<FailedInstance>,
     /// The place of each block added among them, by its address: a
     /// definition is above those of the blocks before its own in the
     /// order of the rules.
@@ -634,12 +642,12 @@ impl Names {
                     .insert((own(*trait_), own(*former)), (Arc::clone(block), *member));
             }
         }
-        for (name, statement) in &elaborated.instances_failed {
+        for (slot, name, statement) in &elaborated.instances_failed {
             let failure = Failure {
                 module: Arc::from(self.header.name.as_str()),
                 statement: *statement,
             };
-            self.instances_failed.push((name.clone(), failure));
+            self.instances_failed.push((*slot, name.clone(), failure));
         }
         for export in &elaborated.exports {
             let stands = match (&export.gives, &elaborated.block) {
@@ -706,19 +714,22 @@ impl Names {
     /// Only the module of the trait or of the former may declare it, and
     /// the one of the two that reaches the other is the only one that can
     /// name both, so the slot is read in the file and in the modules of the
-    /// two: no other module may hold it. An instance whose type failed has
-    /// no slot, and may be the one: what reads the slot rests on it. One
-    /// lookup, shared by the elaborator of today and the core. O(1)
-    /// expected: three lookups.
+    /// two: no other module may hold it. An instance that failed keeps
+    /// the slot its type is at, and one whose type failed has none and may
+    /// be the one: what reads the slot rests on either. One lookup, shared
+    /// by the elaborator of today and the core. O(1) expected: three
+    /// lookups, and a walk of the instances that failed in the modules
+    /// looked at.
     pub fn instance_at<'n>(&'n self, program: &'n Program, slot: Slot) -> InstanceAt<'n> {
         if let Some((block, member)) = self.instances.get(&slot) {
             return InstanceAt::Declared(block, *member);
         }
         let own = |address: usize| address == 0 || self.holds(address);
-        let first = |failed: &'n [(String, Failure)]| {
+        let first = |failed: &'n [FailedInstance]| {
             failed
-                .first()
-                .map(|(name, failure)| (name.as_str(), failure))
+                .iter()
+                .find(|(at, _, _)| at.is_none_or(|at| at == slot))
+                .map(|(_, name, failure)| (name.as_str(), failure))
         };
         let mut rests = None;
         if own(slot.0.0) || own(slot.1.0) {

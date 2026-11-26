@@ -50,7 +50,7 @@
 
 use luminus_checker::{
     ActionTold, DeclarationPart, ElaborateBlock, Elaborated, FoundKind, KindAt, MemberFact,
-    MemberPart, SolutionNode, Solved, Source, Wrong, levels_settled, value_at,
+    MemberPart, SolutionNode, Solved, Source, Wrong, instance_slot, levels_settled, value_at,
 };
 use luminus_rules::{
     Acting, Action, Array, ContentOrder, Datum, Fact, Hole, PlacedNowhere, Refusal, Single, ask,
@@ -356,6 +356,68 @@ impl Fact for KindFound {
     type Holds = Single<FoundKind>;
 }
 
+/// That `member`, written `#[instance]` at the node `attribute` of the
+/// statement `statement`, is in the table of instances at the slot of its
+/// declared type `type_` (`language/tokens.md`, The table of instances),
+/// told as `InstanceFound`, which freezing and the names read. Its type is
+/// a trait at a type whose head is a declared former, past the binders of
+/// a function type, and it stands in the module of the trait or of the
+/// former, else LUS1015 at the attribute; a slot a block before it in the
+/// module fills is LUS1007 there.
+#[waits]
+fn instance_stated<'w, 'b>(
+    member: Member,
+    (statement, attribute): (u32, Node),
+    type_: Term,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let checker = &world.world;
+    let place = crate::holes::place_of(statement, attribute);
+    let scope = checker
+        .member_scope(member, MemberPart::Type)
+        .ok_or_else(|| checker.member_fault(member, Wrong::Malformed))?;
+    let asked = checker.asked_at(scope, type_);
+    let value = value_at(asked, type_, checker).await?;
+    let does_not_fit = move || checker.node_fault(member, place, Wrong::Attribute);
+    let Some((trait_, former)) = instance_slot(asked, value, checker).await? else {
+        return Err(does_not_fit());
+    };
+    let names = world.syntax.names;
+    let slot = (
+        crate::table::slot_key(world, trait_),
+        crate::table::slot_key(world, former),
+    );
+    let own = |(address, _): luminus_names::Key| address == 0 || names.holds(address);
+    if !own(slot.0) && !own(slot.1) {
+        return Err(does_not_fit());
+    }
+    if names.instances.contains_key(&slot) {
+        return Err(checker.node_fault(member, place, Wrong::DefinedTwice));
+    }
+    let slotted = Slotted(world.instance_slots.intern((trait_, former)));
+    luminus_rules::tells::<InstanceFound>()
+        .tell(block_question(), InstanceFound { member }, Single(slotted))
+        .await;
+    Ok(())
+}
+
+/// That a member of the block is in the table of instances, at the slot
+/// its fact holds (`instance_stated`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, luminus_rules::ContentOrder)]
+pub struct InstanceFound {
+    pub member: Member,
+}
+
+/// The trait and the former of a slot of the table, interned in the
+/// world.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct Slotted(pub(crate) Handle<(luminus_checker::Global, luminus_checker::Global)>);
+
+/// Told once.
+impl Fact for InstanceFound {
+    type Holds = Single<Slotted>;
+}
+
 /// `said`, with `refusal` for each member of `stood` that `refused` holds.
 fn refused_where(
     said: Array<Option<Refusal>>,
@@ -415,6 +477,11 @@ pub(crate) fn elaborate_member<'w, 'b>(
             (signature.declared(), Source::Written),
         )
         .await;
+    if let Some(attribute) = attributes::instance(world.syntax.statements[laid.statement as usize])
+    {
+        let written = (laid.statement, attribute);
+        instance_stated(member, written, signature.declared().type_(), world).await?;
+    }
     let declaration = match (signature, laid.kind) {
         // Its body was read with its type, which it gave.
         (
