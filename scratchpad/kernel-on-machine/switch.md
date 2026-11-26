@@ -183,7 +183,13 @@ the limits of this note's Checks (`RUST.md`).
 **Wave 2, each program's own statements**, as sessions of wave 1 end:
 4. *Diagnostics*: a code for each fault the language gives one, data
    fields in diagnostics, places the marks name, and the annotations the
-   net found that disagree with `language/`.
+   net found that disagree with `language/`. Found since: stuck holes
+   said at no member, where they have a node (LUS2002, `faults.rs`
+   `refusal_of`); a binder resting on an instance whose type failed,
+   said as unwritten where it rests on the library; the two tests that
+   write `Array(Token(.Zero), 2)`, which `theory.md` makes LUS2019, to
+   take a tuple of tokens, and `memory.md`'s "the class of `T`" to say
+   `free` or `linear`.
 5. *Tokens and memory*: what is left of tokens, a type's one value
    (stage 2), then row 3.
 6. *The engine's order*: two runs of one `Decide` at one barrier
@@ -211,6 +217,16 @@ the limits of this note's Checks (`RUST.md`).
 unit of its pool; `luminus_names` stops depending on `luminus_kernel`;
 the six calls across the checker's features; `luminus_kernel` and
 `luminus_elaborator` deleted; `check.sh` whole on the new pipeline alone.
+
+**Memory, before the switch.** The net `core` over the whole suite
+passes 4 GB in one process, and `literals/computed.lus` alone does:
+the library under the core holds about 1.5 GB on one thread, and a
+number whose operation's role is not known is computed in unary. The
+switch needs the library checked within the cap.
+
+A `match` on a decision (`match k < n {…}`) is `Malformed` with two
+typed operands, and `c = 0 < n; match c {…}` is `Hypothesis`: for
+the rows left, on the `match` side.
 
 **After the switch**, the cost left (a question as a call, the
 explanation in the first run, interning) and the review.
