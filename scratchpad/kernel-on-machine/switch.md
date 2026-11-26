@@ -47,7 +47,10 @@ here. It does not become work at once, but where:
 **Every task is checked the same way:**
 - the net `core` and the library's blocks that stand, before and after:
   the kept count of the base and the count of the commit (`core.py
-  compare`);
+  compare`), once, when the task is done. While it is worked on, only
+  the programs and the library's blocks it concerns are run (`core.py
+  run PROGRAM`, `core.py run definition=NAME`); a fix is not followed by
+  a count of the whole net;
 - every moved verdict, either way, read against `language/`;
 - the engine's two order checks on, with seeds 1 to 8 on the definitions
   concerned;
@@ -56,17 +59,41 @@ here. It does not become work at once, but where:
 
 ## Wave 1, running
 
-It ends when these three land:
-1. **Heads:** the head key, with a function type's kind under it and
-   names in the key; the guard panics the net found (`memory/layouts.lus`,
-   `memory/address_laws.lus`, `equality/marks.lus`) and `meet`'s order
-   dependence, which block it.
-2. **Termination:** the core finds where a definition holds what may
-   not end (753b730b, done). Measures inferred moved to D: they wait on
-   `Less` (E, row 16).
+It ends when these land:
+1. **Heads:** the head key, with names in the key, on
+   `fix/heads-hold-structure` (d0a625c0, ten commits): programs that pass
+   go from 14 to 36, none newly fails, the guard panics of
+   `memory/layouts.lus`, `equality/marks.lus` and
+   `propositions/classical.lus` and `meet`'s order dependence are fixed.
+   Two things are left before it lands:
+   - `asks` (`traits/instance_errors.lus`) no longer ends. A hole's own
+     head carries a level site of its own (`told_site(hole)`), so the goal
+     an instance search asks again is a new question each time, and the
+     cycle the language refuses (LUS2001) never closes. Which level site
+     a hole's own head carries is the open design.
+   - `memory/address_laws.lus` line 3: a `10` whose type is still a hole
+     reads as a number head, the `Natural` `10` as a successor.
+2. **Termination:** done (753b730b). Measures inferred moved to D: they
+   wait on `Less` (E, row 16).
 3. **Trait blocks:** a lambda given as a binder's default inside a
    signature leaves its node holes undecided (`Addition`, `Subtraction`);
-   `Order` reaches the step bound.
+   `Order` reaches the step bound. Works on the head key's branch, which
+   rewrote the same regions.
+4. **Tools:** done (8a39cddd): the library checked once and kept, a count
+   per commit kept for every worktree, `core.py`.
+
+**Grave, fixed at once: a step's cost follows the run's whole state.**
+Every run of every session pays it, and a fix that lets more stand makes
+every later run slower. A step takes about 10^5 instructions on
+`tests/elaboration/` (`checks.rs`); in the base, `asks` takes 1,832 steps
+and 2.7×10^10 instructions, 1.5×10^7 a step, and `Order`'s `decide_*`
+defaults take over four minutes to reach 2^17 steps. Samples of those
+runs put the time in the census (`stability.rs`): where no task is ready,
+`engine_move` takes a census of every block, each walking every task of
+the engine and allocating a slot for every group, and `group_decision`
+takes a whole census for one group. On the head key, the time is in
+`Store::class_members`, which builds the list of a class's members
+anew at each `waits_on` and each walk of `cycle_through`.
 
 ## The areas and their backlogs
 
@@ -186,6 +213,9 @@ each row's files and a small case:
   the new pipeline alone.
 
 ### H. Cost, after the switch
+
+Except a step's cost that follows the run's whole state, which is fixed
+at once (Wave 1).
 
 - a question that needs no wait as a call in its asker: about 11% of
   instructions; needs `Engine.v`'s `step_task` first;
