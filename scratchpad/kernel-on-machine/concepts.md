@@ -194,8 +194,9 @@ the language attaches to it are these:
 - **Refinement** says a scrutinee that is no name is first a binding with
   no name. It is not in the checker's rule. It is rebuilt in the read-back
   (`rename.rs`, `MATCH_RESHAPED` `:460`, `MATCH_REFINED` `:466`; commit
-  9c390bfc). **V** for where it is. **I** that the checker lacks it: the
-  read-back comment says the rule reads the scrutinee as written.
+  9c390bfc). **V** for where it is. Task 4 read the checker's rule: it
+  has Refinement already, and what the read-back rebuilds is a `match`
+  checked on a name, written where the name is a value (R, the design).
 
 ### S6 Blocks, and the binding in front of a statement
 
@@ -320,6 +321,93 @@ the language attaches to it are these:
 
   **V**
 - **In flight:** a proof written back.
+
+#### Task 4, the design (read at 3ecf8a80)
+
+**What the base holds.** The count of 3ecf8a80 (114 pass, 870 blocks)
+has these read-back lines and no other: a sort at a level no site writes,
+7 programs; a proof the checker is not shown, 3 programs and `bytes.lus`
+1893; `MATCH_REFINED`, `loops/measure`; a statement that takes a value
+apart, `matching/two_stopped_sequences`. A cast, `ap`, a family, a join
+point, a move, a repeated array, a field of a cell and an allocation are
+in no line. The 43 programs of §4 went with P (`order_of_integer`).
+Each of the 7 sorts is a `Say` (`SayValue`, stage `SAID`): the type as
+written kept in a second hole, which N removes. **V**, traced.
+
+**Refinement is in the checker's rule already.** `syntax.md`: a
+scrutinee `e` that is no name is first a binding with no name; the
+expected type reads it, and in the branch it is the constructor, not
+its value; the branch states `Equal(e, .C(fields))`. In the core the
+motive is written, under one name: that name is the binding. And
+`enter_in` (`taking_apart.rs`) leaves the scrutinee's equation where `e`
+is no variable, reads the motive at `.C(fields)`, and refines nothing
+else. So the core's rule is the language's. **V.** What concepts.md
+read as the checker lacking it (**I** above) is the read-back: a `match`
+checked on a *name*, which the rule refined, met in a value where that
+name stands for `e`, as a closure's environment gives it after a call is
+unfolded. Written on `e`, the rule reads it another way.
+
+**What R1 does with it: the binding written.** The language's binding
+with no name, whose value is `e` and which the branch reads as the
+constructor, is in the core a function of one binder applied to `e`:
+`(function (x: T) { match x as P { … } })(e)`. Its binder is a variable
+with no definition, which the rule refines as it refined the name
+checked. The closure's environment reads `x` where it read `e`, so the
+motive and every branch are written as they were checked, and the rule
+read on `x` leaves what their forms state. This is Lean's matcher (a
+`match` is an auxiliary applied to its discriminants, so substituting one
+keeps the term typed) and Agda's `with` (the expression abstracted into
+an auxiliary that takes it). Rocq keeps the `match` on `e` and refines
+nothing, which is the rule a substitution keeps only where no branch
+reads a refinement. **I**, from what is known of their designs
+(`causes.md`, How provers write it). Gone: the hypothesis the read-back
+added, its `Equal` (`equation_written`, `NO_EQUAL`), the motive's own
+abstraction, `reads_no_refinement` and `MATCH_REFINED`. `9c390bfc`'s
+statement of the equation is not the rule: it was the reading a
+substitution keeps, and goes with them. `MATCH_RESHAPED` stays only for
+what is no refinement: the rule on `x` leaving another number of
+equations than a branch states (an index of `T` that is no variable).
+
+Invariants:
+1. The environment's entries that are the handle `e` are the name the
+   `match` was checked on (values are interned, so one shape is one
+   handle). They read `x`. Any other entry is as it was.
+2. `T` is `e`'s type where the walk stands, which `branchings` reads
+   already; the rule read on `x` in the context bound with `T` is the
+   rule at checking where `T`'s indices are what they were.
+3. A local of the closure whose type held the name checked, and that
+   the branch read refined, now holds `e` and is not refined: Lean
+   generalizes it. Such a body would not check, and is refused by name
+   ("a `match` whose locals depend on its scrutinee"), not written.
+4. The function's kind is `runs`: it holds no action and is a term
+   wherever the `match` was one.
+
+**The other forms** (each a value the checker holds; what it is written
+as):
+- **A field of a cell** (`Elimination::Field`): `Form::Field`, its
+  address and type written.
+- **A repeated array, a move** (`Head::Repeated`, `Head::Moved`): the
+  value keeps the closure of its form, so it is written as that form,
+  each part read under the closure's environment, folded, and written.
+- **A join point** (`Head::Join`): its name is no value, and it opens
+  where it is called (`join_opened`). It is written as what it opens
+  to. A loop's join point calls itself in a branch, which the walk
+  reads folded and does not open again: that call stays refused, and
+  needs the join point written as a statement of the solution.
+- **A statement that takes a value apart** (`Elimination::Take`): as a
+  `match`, a `Take` of a sequence written around the rest.
+- **A cast, `ap`**: the value keeps no proof (`values.rs`, `Cast`;
+  `Node::Ap`), and the term needs one. As for a decided term (P), the
+  folded reading must keep the term. Not built: no line needs it.
+- **A family**: a function no term writes; `Binder` is a function over
+  the binders after `given` whose body is the binder's type. Not built:
+  no line needs it.
+- **A sort at a `max`**: `table.rs` defines a `type`'s sort as a `max`
+  of parts (`defined`, `definable`). A sort a solution holds at a `max`
+  or a step is written at a site of the solved hole's own, defined the
+  same way, so the pair reads it as that `max`. Not built: every line is
+  a `Say`, which N removes.
+- **A proof with no term** (`Node::Proof`): below, once traced.
 
 ## 3. Mechanisms that stand for no concept
 
