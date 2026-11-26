@@ -17,7 +17,8 @@
 //!   runs alone, and takes `measure=`, `seeds=` and `definition=`;
 //! - `core`: what the elaborator's core says of each program, with no run
 //!   of today's elaborator or kernel, against its marks, and the count of
-//!   the programs that pass by folder (`elaboration/`). It runs alone.
+//!   the programs that pass by folder (`elaboration/`). It runs alone, and
+//!   takes `library=fresh`, `definition=` and `lines=`.
 //!
 //! A filter is a part of a path under `tests/`, so it names one program or
 //! one folder; with none, every program runs. `tunings=all` takes every
@@ -149,6 +150,13 @@ fn main() -> ExitCode {
         }
         false
     });
+    let core_options = match core.then(|| elaboration::Options::take(&mut arguments)) {
+        Some(Err(wrong)) => {
+            eprintln!("{wrong}");
+            return ExitCode::from(2);
+        }
+        taken => taken.and_then(Result::ok).unwrap_or_default(),
+    };
     let measure = match measure::take(&mut arguments) {
         Ok(measure) => measure,
         Err(wrong) => {
@@ -175,7 +183,7 @@ fn main() -> ExitCode {
             eprintln!("the net `core` runs alone");
             return ExitCode::from(2);
         }
-        return elaboration::run(&filters);
+        return elaboration::run(&filters, &core_options);
     }
     if measured || measure.is_some() {
         return match measure {
