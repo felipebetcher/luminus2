@@ -129,6 +129,16 @@ where it took 762×10⁹. Where the rest goes is in H.
    at a barrier, every choice that touches no hole of a lesser one taken
    at once, each in its trial.
 
+5. **E, tokens** (in a slot freed while the engine is built): what
+   `tokens.md` says of tokens, written; 22 programs end at a token no
+   candidate answers.
+6. **B, heads** (likewise): a call the checker computes shown to the
+   engine as a head (four programs panic the head key's check), and
+   names and given defaults kept beside the type, not in its head.
+
+Slots freed while a wave runs take the next tasks that touch no file of
+the tasks still running.
+
 Task 3 landed at 0c9b2b23: a number literal a leaf to the engine, and a
 read of a class filed under its root. The eight programs past the cap
 end within it; 69 programs pass, the library 529 blocks, in 721×10⁹
