@@ -457,7 +457,7 @@ pub fn code_of(wrong: &Wrong) -> Result<Code, Unsayable> {
         Wrong::CheckerMemoryEscapes => Code::ComputedValueCannotReachRuntime,
         Wrong::InstanceGrows => Code::InstanceGrows,
         Wrong::NoLayout => Code::NoLayout,
-        Wrong::CopyFails => Code::InstanceErasesBinderRead,
+        Wrong::ErasesRead => Code::InstanceErasesBinderRead,
         Wrong::SeveralAnswer => Code::SeveralTokensAnswer,
         Wrong::NoToken => Code::NoAccessHere,
         Wrong::Usage { .. } | Wrong::PartLeft => Code::UsageDoesNotMatchClass,

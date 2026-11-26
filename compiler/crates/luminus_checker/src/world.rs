@@ -1543,10 +1543,10 @@ pub enum Wrong {
     /// A binder in the program whose type has no layout once the
     /// instance binders are known (`features/copies.rs`; LUS6002).
     NoLayout,
-    /// A copy a call demands that does not stand: what it computes is
-    /// stuck, a binder it holds has no layout, or it erases a binder its
-    /// body reads (`features/copies.rs`; LUS6008).
-    CopyFails,
+    /// A copy that erases a binder its body reads: hands to a declared
+    /// function at a binder in the program, or matches on with more than
+    /// one branch (`features/copies.rs`; LUS6008).
+    ErasesRead,
     /// Several facts that do not convert answer a fact left out
     /// (LUS4020, `language/tokens.md`, Facts): the call names the one it
     /// means.

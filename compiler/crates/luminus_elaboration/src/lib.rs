@@ -131,6 +131,9 @@ pub struct Elaborating<'b> {
     /// Where the block's members hold what may not end, as its try found
     /// it (`block.rs`, `HoldsFound`).
     holds: Interned<Box<[luminus_checker::HoldTold]>>,
+    /// Where each term a member's body was written as stands in the
+    /// source (`block.rs`, `Placings`).
+    placings: Interned<block::Placings>,
 }
 
 /// The statements of the block in work: the statements of its file, and
@@ -174,6 +177,7 @@ impl<'b> Elaborating<'b> {
             members_read: Interned::new(),
             lists: Interned::new(),
             holds: Interned::new(),
+            placings: Interned::new(),
         }
     }
 
@@ -219,7 +223,7 @@ impl AsRef<Kept> for Elaborating<'_> {
 // structure: the elaboration's own stores, and the checker's world for
 // the rest.
 luminus_rules::contents!(Elaborating<'_>:
-    described, stands, patterned, loopings, ends, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, table_items, requests, term_defaults, lists, instance_slots, holds;
+    described, stands, patterned, loopings, ends, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, table_items, requests, term_defaults, lists, instance_slots, holds, placings;
     within: world
 );
 
@@ -291,6 +295,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
         .fact::<block::ListsFound>()
         .fact::<block::HoldsFound>()
         .fact::<block::InstanceFound>()
+        .fact::<block::BodyPlaced>()
         .equation::<Solved, _, _>(unify::equate)
         .description::<holes::DescribedDecided>()
         .description::<luminus_checker::KindSiteDescribed>()

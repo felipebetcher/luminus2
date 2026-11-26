@@ -6,12 +6,10 @@
 //! a rule of it reads a role the block does not state, and keeps the
 //! mention written here, which the block frozen states (`measure.rs`,
 //! `freeze`). A pure function of the names: the same in every order.
-//!
-//! **Not written yet: `layout`.** Read, it refuses a binder that runs with
-//! no layout (LUS6002) as `Copied`, which the try asks at the block's end
-//! under no node, so the fault has no place: the binder's type as told
-//! names no node of the source. It waits on the faults placing such a
-//! refusal at the binder.
+//! `layout` names no member it is stated of: the copies ask it of each
+//! binder that runs (`luminus_checker`, `copies.rs`), and the block's try
+//! says what they refuse where the term was written (`block.rs`,
+//! `Placings`).
 //!
 //! Time: a lookup of the names, and a mention written, once for each role
 //! read. Space: the mention.
@@ -36,9 +34,6 @@ impl luminus_checker::Statings for StatedRoles<'_> {
         named: Option<(&Arc<Block>, Member)>,
         written: &luminus_terms::GrowingTerms<luminus_rules::Hole>,
     ) -> Option<Term> {
-        if stating == Stating::Layout {
-            return None;
-        }
         let (block, member) = self.names.stated_member(self.program, stating, named)?;
         Some(written.mention(Target::Imported(written.import(block, member)), self.place))
     }

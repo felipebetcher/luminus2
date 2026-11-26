@@ -308,6 +308,7 @@ fn told_through<'w, 'b>(
                 _ => None,
             },
             &mut |_| None,
+            &mut |_, _, _| {},
         )
         .expect("every hole the term reaches is settled"))
 }

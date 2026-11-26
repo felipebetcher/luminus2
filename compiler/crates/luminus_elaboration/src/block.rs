@@ -151,6 +151,7 @@ pub(crate) fn elaborate_block<'w, 'b>(
         let Err(refusal) = ask(ends).await else {
             break;
         };
+        let refusal = placed_where_written(question, refusal, world).await;
         let named = checker
             .fault_of(refusal)
             .and_then(|fault| fault.member)
@@ -496,6 +497,67 @@ impl Fact for InstanceFound {
     type Holds = Single<Slotted>;
 }
 
+/// Where each term a member's body was written as stands in the source:
+/// for each hole the walk read through (`settled_placed`), the term
+/// written in its place, how many holes read through stand around it,
+/// and the place its maker made it for, in the order the walk wrote
+/// them. A place stays beside the term, as the root `CLAUDE.md` asks: a
+/// check that reads the body as written through, with no hole, finds
+/// the node of what it refuses here.
+pub(crate) type Placings = Box<[(Term, u32, SourcePlace)]>;
+
+/// Where the terms of a member's body stand (`Placings`), told once by
+/// its work, empty where it has no body.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, luminus_rules::ContentOrder)]
+pub struct BodyPlaced {
+    pub member: Member,
+}
+
+/// What `BodyPlaced` holds, interned in the world.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct PlacedIn(pub(crate) Handle<Placings>);
+
+/// Told once.
+impl Fact for BodyPlaced {
+    type Holds = Single<PlacedIn>;
+}
+
+/// `refusal`, a refusal of what the block asks at its end, placed at the
+/// node of the source its term was written for where it was placed at
+/// none: those questions read a member's body as written through, which
+/// names no node. Of the holes written as that term, the outermost, then
+/// the first the walk wrote. Time: O(the holes the member's body read
+/// through).
+#[waits]
+fn placed_where_written<'w, 'b>(
+    question: ElaborateBlock,
+    refusal: Refusal,
+    world: &'w Elaborating<'b>,
+) -> Refusal {
+    let checker = &world.world;
+    let Some(fault) = checker.fault_of(refusal) else {
+        return refusal;
+    };
+    let (Some(member), Some(term)) = (fault.member, fault.written_term()) else {
+        return refusal;
+    };
+    if fault.node().is_some() || fault.token().is_some() {
+        return refusal;
+    }
+    let Single(PlacedIn(placed)) = final_value(owned(question, BodyPlaced { member })).await;
+    let place = world
+        .placings
+        .get(placed)
+        .iter()
+        .filter(|(written, ..)| *written == term)
+        .min_by_key(|(_, around, _)| *around)
+        .map(|&(.., place)| place);
+    match place {
+        Some(place) => checker.placed_at_node(refusal, place),
+        None => refusal,
+    }
+}
+
 /// `said`, with `refusal` for each member of `stood` that `refused` holds.
 fn refused_where(
     said: Array<Option<Refusal>>,
@@ -560,12 +622,14 @@ pub(crate) fn elaborate_member<'w, 'b>(
         let written = (laid.statement, attribute);
         instance_stated(member, written, signature.declared().type_(), world).await?;
     }
+    let mut placed = signature.placed();
     let declaration = match (signature, laid.kind) {
         // Its body was read with its type, which it gave.
         (
             MemberRead::Inferred {
                 type_: signature,
                 body: written,
+                ..
             },
             Laying::Definition,
         ) => {
@@ -587,6 +651,7 @@ pub(crate) fn elaborate_member<'w, 'b>(
                 signature: term,
             };
             let read = read_member((member, acting), run, world).await?;
+            placed = read.placed();
             Declaration::Definition {
                 type_: term,
                 body: read.term(),
@@ -594,6 +659,14 @@ pub(crate) fn elaborate_member<'w, 'b>(
         }
         (read, _) => read.declared(),
     };
+    let placed = placed.unwrap_or_else(|| world.placings.intern(Box::default()));
+    luminus_rules::tells::<BodyPlaced>()
+        .tell(
+            block_question(),
+            BodyPlaced { member },
+            Single(PlacedIn(placed)),
+        )
+        .await;
     checker
         .tell_member(
             MemberFact {
@@ -625,6 +698,43 @@ fn settled_through<'w, 'b>(
     (depth, term): (u32, Term),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
+    let (written, _) = written_settled((member, acting), (depth, term), false, world).await?;
+    Ok(written)
+}
+
+/// `settled_through` of a member's body, with where each term it wrote
+/// in place of a hole stands in the source (`Placings`). Time: that of
+/// `settled_through`, and the description of each hole read through.
+#[waits]
+fn settled_placed<'w, 'b>(
+    (member, acting): (Member, Acting),
+    term: Term,
+    world: &'w Elaborating<'b>,
+) -> Result<(Term, Handle<Placings>), Refusal> {
+    let checker = &world.world;
+    let (written, read) = written_settled((member, acting), (0, term), true, world).await?;
+    let read = Array::of(read, checker);
+    let mut placings = Array::new();
+    for index in indices(0..read.len()) {
+        let (hole, term, around) = read.read(checker)[index];
+        let stands = crate::holes::entry(hole, world).await.stands;
+        if let (_, Some(place)) = world.made_at(stands) {
+            placings = placings.with((term, around, place), checker);
+        }
+    }
+    let placings: Placings = placings.read(checker).into();
+    Ok((written, world.placings.intern(placings)))
+}
+
+/// `settled_through`, with each hole read through, the term written in
+/// its place and how many holes stand around it where `placing`.
+#[waits]
+fn written_settled<'w, 'b>(
+    (member, acting): (Member, Acting),
+    (depth, term): (u32, Term),
+    placing: bool,
+    world: &'w Elaborating<'b>,
+) -> Result<(Term, Vec<(Hole, Term, u32)>), Refusal> {
     let checker = &world.world;
     let written = checker.growing();
     let mut told: Dictionary<Hole, Solved> = Dictionary::new();
@@ -676,7 +786,8 @@ fn settled_through<'w, 'b>(
         told.get(&cell, checker)
             .map(|solved| checker.solution(solved))
     };
-    written
+    let mut read = Vec::new();
+    let through = written
         .written_through(
             depth,
             term,
@@ -694,8 +805,14 @@ fn settled_through<'w, 'b>(
                     .get(&cell, checker)
                     .map(|order| order.read(checker).to_vec())
             },
+            &mut |cell, term, around| {
+                if placing {
+                    read.push((cell, term, around));
+                }
+            },
         )
-        .map_err(|_| checker.member_fault(member, Wrong::Malformed))
+        .map_err(|_| checker.member_fault(member, Wrong::Malformed))?;
+    Ok((through, read))
 }
 
 /// The order each join point of `joins`, by the hole its function's kind
@@ -760,10 +877,20 @@ pub(crate) enum MemberRead {
         type_: Term,
         declaring: Declaring,
     },
-    /// A type found from the body: the type, and the body.
-    Inferred { type_: Term, body: Term },
-    /// A body.
-    Body(Term),
+    /// A type found from the body: the type, and the body with where its
+    /// terms stand.
+    Inferred {
+        type_: Term,
+        body: Term,
+        placed: Handle<Placings>,
+    },
+    /// A body, with where its terms stand.
+    Body {
+        body: Term,
+        placed: Handle<Placings>,
+    },
+    /// A body written with its signature, read where the signature was.
+    Defined(Term),
 }
 
 impl MemberRead {
@@ -771,7 +898,15 @@ impl MemberRead {
     fn term(self) -> Term {
         match self {
             MemberRead::Signature { type_, .. } | MemberRead::Inferred { type_, .. } => type_,
-            MemberRead::Body(body) => body,
+            MemberRead::Body { body, .. } | MemberRead::Defined(body) => body,
+        }
+    }
+
+    /// Where the terms of the body it read stand, where it read one.
+    fn placed(self) -> Option<Handle<Placings>> {
+        match self {
+            MemberRead::Inferred { placed, .. } | MemberRead::Body { placed, .. } => Some(placed),
+            MemberRead::Signature { .. } | MemberRead::Defined(_) => None,
         }
     }
 
@@ -781,9 +916,9 @@ impl MemberRead {
             MemberRead::Signature {
                 type_, declaring, ..
             } => declaring.of(type_),
-            MemberRead::Inferred { type_, .. } | MemberRead::Body(type_) => {
-                Declaration::Declared { type_ }
-            }
+            MemberRead::Inferred { type_, .. }
+            | MemberRead::Body { body: type_, .. }
+            | MemberRead::Defined(type_) => Declaration::Declared { type_ },
         }
     }
 }
@@ -1215,10 +1350,12 @@ fn run_of<'w, 'b>(
             };
             ask(checker.declare_question(member, (declaration, Source::Written))).await?;
             let type_ = settled_through((member, acting), (0, mention(type_)), world).await?;
-            let body = settled_through((member, acting), (0, mention(body)), world).await?;
-            Ok(world
-                .members_read
-                .intern(MemberRead::Inferred { type_, body }))
+            let (body, placed) = settled_placed((member, acting), mention(body), world).await?;
+            Ok(world.members_read.intern(MemberRead::Inferred {
+                type_,
+                body,
+                placed,
+            }))
         }
         (Run::Defined { signature, written }, _) => {
             let definition = Declaration::Definition {
@@ -1226,7 +1363,7 @@ fn run_of<'w, 'b>(
                 body: written,
             };
             ask(checker.define_question(member, (definition, Source::Written))).await?;
-            Ok(world.members_read.intern(MemberRead::Body(written)))
+            Ok(world.members_read.intern(MemberRead::Defined(written)))
         }
         (Run::Body { type_, signature }, _) => {
             // A forward declaration with no definition in its file, said
@@ -1251,8 +1388,8 @@ fn run_of<'w, 'b>(
                 body: mention(hole),
             };
             ask(checker.define_question(member, (declaration, Source::Written))).await?;
-            let body = settled_through((member, acting), (0, mention(hole)), world).await?;
-            Ok(world.members_read.intern(MemberRead::Body(body)))
+            let (body, placed) = settled_placed((member, acting), mention(hole), world).await?;
+            Ok(world.members_read.intern(MemberRead::Body { body, placed }))
         }
     }
 }

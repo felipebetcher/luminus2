@@ -644,7 +644,12 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
             builder,
             sites: &mut sites.0,
         };
-        self.read_through(&mut into, term, (holes, kinds, &mut |_| None))
+        self.read_through(
+            &mut into,
+            term,
+            (holes, kinds, &mut |_| None),
+            &mut |_, _, _| {},
+        )
     }
 
     /// `term`, written under `depth` binders, written again into this
@@ -652,6 +657,10 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
     /// `write_into` writes it into a builder: a term that mentions no
     /// unknown and states every kind. A join point whose function's kind
     /// is an unknown `orders` gives a list for goes down by that list.
+    /// `read` is told each unknown read through, with the term written in
+    /// its place and how many unknowns being read through stand around
+    /// it, the innermost first: a place in the source stays beside the
+    /// term, with whoever made the unknown for it.
     ///
     /// # Errors
     ///
@@ -663,11 +672,13 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         holes: &mut impl FnMut(U) -> Option<Term>,
         kinds: &mut impl FnMut(U) -> Option<Kinded<U>>,
         orders: &mut dyn FnMut(U) -> Option<Vec<u32>>,
+        read: &mut dyn FnMut(U, Term, u32),
     ) -> Result<Term, WriteError<U>> {
         self.read_through(
             &mut Growing { terms: self, depth },
             term,
             (holes, kinds, orders),
+            read,
         )
     }
 
@@ -683,6 +694,7 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
             &mut impl FnMut(U) -> Option<Kinded<U>>,
             &mut dyn FnMut(U) -> Option<Vec<u32>>,
         ),
+        read: &mut dyn FnMut(U, Term, u32),
     ) -> Result<Term, WriteError<U>> {
         let stacks = Stacks::default();
         WritingInto {
@@ -690,6 +702,8 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
             holes,
             kinds,
             orders,
+            read,
+            around: 0,
             scope: Scope {
                 outer: target.depth(),
                 levels: Vec::new(),
@@ -1222,6 +1236,10 @@ struct WritingInto<'g, U, H, K> {
     /// The list a join point goes down by, by the unknown its function's
     /// kind is, where one is found after the join point was written.
     orders: &'g mut dyn FnMut(U) -> Option<Vec<u32>>,
+    /// Told each unknown read through, with the term written for it and
+    /// how many unknowns being read through stand around it (`around`).
+    read: &'g mut dyn FnMut(U, Term, u32),
+    around: u32,
     scope: Scope,
     stack: GrowingStack,
 }
@@ -1291,8 +1309,13 @@ where
             .map(|index| self.scope.level(index))
             .collect();
         let around = std::mem::replace(&mut self.scope, Scope { outer: 0, levels });
+        self.around += 1;
         let written = self.term(builder, solution);
+        self.around -= 1;
         self.scope = around;
+        if let Ok(written) = written {
+            (self.read)(unknown, written, self.around);
+        }
         written
     }
 

@@ -27,8 +27,10 @@
 //! whole: a `constant` binding, the argument of a key and a call of a
 //! function the checker runs come to value forms, stopped only at the
 //! instance binders (`constants.rs`). A copy it reaches that does not
-//! stand is `CopyFails` at the call that demanded it, in the member the
-//! block holds.
+//! stand is said at the call that demanded it, in the member the block
+//! holds, as what stopped the copy: the place where the program can
+//! change the values it was made at (`language/compilation.md`,
+//! Instances).
 //!
 //! **The reading** walks the parts of the body that run, as evaluation
 //! reads them under the copy's values, on a stack (`Form::parts_as`
@@ -46,7 +48,7 @@
 //!   value forms naming no variable asks that copy;
 //! - a call of a declared function erases at the copy no binder that is
 //!   in the program as declared, and a `match` of several branches looks
-//!   at no binder of the definition the copy erases (`CopyFails`,
+//!   at no binder of the definition the copy erases (`ErasesRead`,
 //!   LUS6008);
 //! - a `match`, and a statement that takes apart a value, whose subject
 //!   the copy knows go on in its constructor's branch alone; the fields
@@ -804,7 +806,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                         ask(copy)
                             .await
                             .map_err(|refusal| match world.fault_of(refusal) {
-                                Some(_) => here.refuse(Wrong::CopyFails),
+                                Some(fault) => here.refuse(fault.wrong),
                                 None => refusal,
                             })?;
                     }
@@ -838,7 +840,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                                 )
                                 .await?;
                                 if in_program(was) && !in_program(hold) {
-                                    return Err(here.refuse(Wrong::CopyFails));
+                                    return Err(here.refuse(Wrong::ErasesRead));
                                 }
                             }
                             variables = variables.with(store.variable(index as u32), world);
@@ -870,7 +872,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                     && arms > 1
                     && erased.read(world).contains(&level)
                 {
-                    return Err(refuse(Wrong::CopyFails));
+                    return Err(refuse(Wrong::ErasesRead));
                 }
                 let rigid = reader
                     .rigid_parts(value)
