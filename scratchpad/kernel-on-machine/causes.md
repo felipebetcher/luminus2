@@ -34,7 +34,7 @@ landed since.
 |---|---|---|---|---|---|---|
 | 1 | The decider of an order on `Integer` panics in the head key's guard | 41 | 7, likely 12 | 105 | b or d, open | B |
 | 2 | A `match` on a local that has a definition is `Hypothesis`, landed | 39 | 7, likely 10 | 173 | b | C |
-| 3 | The instance table answers "rests on" where no instance is at the slot | 19 | 5 | 0 | b, and e | E (table) |
+| 3 | The instance table answers "rests on" where no instance is at the slot, landed | 19 | 5 | 0 | b, and e | E (table) |
 | 4 | Casts along an `Equal` in scope are not written | 13 | 1, likely 8 | 0 | a | E |
 | 5 | A given-up hypothesis trial's mismatch is said in place of the decider's code: fixed, what is left is E's | 11 | likely 1 | 6 | e | A, F |
 | 6 | A word is not read as its number outside a comparison | 11 | 2 | 64 | a | E |
@@ -149,56 +149,43 @@ and H (`arithmetic/parts` past the cap).
 
 ## 3. The instance table answers "rests on" where no instance is at the slot
 
-- **Holds.** 19 programs, no block of its own. 15 find no instance at
-  the slot they ask and should get `Absent`; 4 more have such a line
-  beside others (`operators/parts` 32, `loops/measure` 38,
-  `operators/nothing_runs` 6 and 9, `operators/propositions` 54, 55,
-  58). It also names the wrong instance on every line of the 58 programs
-  of "an instance whose type failed".
-- **Pass alone.** `elaboration/main_effects`, `elaboration/main_result`,
-  `matching/refined_call`, `tokens/facts`, `traits/instance_errors`. The
-  last three depend on what then answers (a fallback, a fact search),
-  which was not run.
-- **What fails.** `Names::instance_at` (`luminus_names/src/lib.rs`, about
-  line 727): where no instance is declared at a slot, it answers the
-  first failed instance of the trait's or the former's module whose slot
-  is none or the asked one. An instance whose block failed before it was
-  elaborated keeps no slot, so it matches every slot. Three readings meet
-  there:
-  - `tokens.md`, Traits and instances: an instance whose type stood and
-    whose body failed keeps its slot, is assumed, and nothing more is
-    said. The core keeps no slot, and says "rests on" (`traits/instance_errors`
-    30).
-  - The prelude declares no `DecidableOrder` or `DecidableEquality` at
-    `Natural`, so `match 0 < n` or `a == b` at `Natural` where code runs
-    should reach the fallback of `forms/operators.rs` `comparison`
-    (`decide_less`, `decide_equal` of `Order(Natural)`); it never does
-    (`concurrency/orders` and `sequential_region` through `atomic.lus`
-    151, `matching/refined_call`).
-  - `slot_of` (`luminus_checker/src/features/typing.rs`) takes any former
-    as a slot's trait: `List(Event)` (`main_effects`, `main_result`,
-    `main_self`), `Option(Natural)` (`equality/written_back` 32),
-    `Equal(token, …)` (`propositions/hypotheses` 54, 60), `Frozen` at a
-    word (`tokens/facts` 22), `List(Tok)` (`usage/tracked_ghost_type`).
-  - Seven marked lines in five programs hide behind it and want another
-    code: `operators/propositions_errors` 6 (LUS2001) and 13 (LUS2002),
-    `operators/nothing_runs_errors` 4 (LUS2002), `traits/errors` 9
-    (LUS2002), `traits/operators` 14 (LUS2016) and 18 (LUS2001),
-    `operators/parts` 32 (LUS2001).
-- **Class.** A rule written wrong (b); where a code is marked, an error
-  said with the wrong cause (e). Not in `switch.md`.
-- **Smallest.**
-  ```
-  pick = function (n: Natural) -> Natural { match 0 < n { .No { 0 } .Yes { 1 } } };
-  ```
-  says `line 1: unwritten: an instance whose type failed`, resting on
-  `order_of_integer`, though `order_of_natural` stands. And `Colour = type
-  { Red, Green }; ordered = function (a: Colour, b: Colour, proof: a < b)
-  -> Unit { .() }; //~ ERROR LUS2001` misses its mark the same way.
-- **Touches.** `instance_at` and how a failed instance is filed
-  (`luminus_names`); `slot_of`; the fallback in `comparison`. Once the
-  table says `Absent`, `traits/errors` 9 still ends "a binder left out"
-  where LUS2002 is marked (cause 8).
+Landed (`fix/stage-settled-read`, with the settled read by stage). An
+`#[instance]` names its trait and its former (`tokens.md`, Coherence),
+so one whose block failed before its type stood is filed at the slot
+the names it writes stand for (`said.rs`, `written_slot`), where it was
+filed at none and so rested on every slot of its modules. A slot no
+failed instance is at is `Absent`: a type that is no trait (`List(Event)`,
+`Frozen`, `Equal`), and a comparison at `Natural`, which reaches the
+fallback of `comparison`, rest on `order_of_integer` no more. What reads a
+slot an instance that failed is at rests on that failure and says nothing
+of its own, the failure named (`Wrong::RestsOnInstance`), as a mention of
+a failed name does. `traits/instance_errors` and
+`inductive/default_of_a_parameter` pass; the lines that read
+`order_of_integer`'s slot now say the library's failure under it,
+`decide_order_of_integer`'s panic (cause 1), in 45 programs. Of the
+seven hidden marks, `operators/propositions_errors` 6, `traits/operators`
+18 and `operators/parts` 32 are reported, and `modules/failed_role`
+passes. What the others reach, at c64fdde6 against this landing:
+- `elaboration/main_effects`, `main_result`, `main_self`,
+  `levels/stated_reads`, `tokens/meetings`, `tokens/search`: a `_` that
+  unification leaves open (C);
+- `tokens/facts` 22 (`proved`): a fixed argument proved the same (E);
+- `matching/refined_call` 6 and `loops/measure`: "a proof the checker is
+  not shown" (F, as `operators/numbers`);
+- `traits/errors` 9, `usage/tracked_ghost_type`: a binder left out that
+  unification leaves open, where `traits/errors` marks LUS2002 (cause 8);
+- `propositions/hypotheses` 54 and 60: LUS2002 at `spend(token, other)`,
+  whose `Equal(token, other)` the hypothesis `same` should fill (14.o);
+- `operators/propositions_errors` 13: LUS4002 where LUS2002 is marked, a
+  literal in code that runs (14.i); `operators/nothing_runs_errors` 4:
+  LUS2002 still not reported;
+- `traits/operators` 14: LUS2001 where LUS2016 is marked (E, the
+  comparison where code runs);
+- `concurrency/orders`, `concurrency/sequential_region`: `atomic.lus` now
+  reaches the fallback of `comparison`, and ends at "a `match` whose
+  scrutinee leaves other equations than its branches state" (C).
+An instance filed by the old elaborator keeps no slot and rests on every
+slot of its modules, as before; it goes with that elaborator.
 
 ## 4. Casts along an `Equal` in scope are not written
 

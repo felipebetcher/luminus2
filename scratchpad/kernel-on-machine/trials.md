@@ -806,57 +806,52 @@ keep (A's backlog in `switch.md`).
 **What tells `u64` in `constants/pattern_of_key`.** In `name_of_key`
 the literal `0` of `match other { .Zero { 0 } … }` gets the type the
 function gives, `u64`. The pair `type(0) = M` is read under the branch's
-refinement, which the literal's type hole does not see, so `solve`
+refinement, which the hole it tells does not see, so `solve`
 (`rename.rs`) returns `Unification::Taught`: a choice of stage 6 decides
-it. `Taught`'s run reads its hole settled (`unify.rs`, `unified`); for an
-open hole that read is answered after every choice. So the program's own
-`u64` arrives after every default. A literal's default of an earlier
-stage, or one that compares plainly, tells `Natural` first: LUS2001. The
-term default's settled read exists only to come after `Taught`'s.
+it. `Taught`'s run reads its hole settled (`unify.rs`, `unified`), now
+once every choice before stage 6 is taken, so `u64` arrives before the
+literal's default of stage 7, which compares plainly.
 
-**Literal types first of all** (stage 1) cannot hold while that pair goes
-through `Taught`: traced with the default at stage 1, `Taught` solves
-hole 23 after it. They can once `solve` takes a pair read under a
-refinement the hole lacks as solved where its value holds at the hole's
-own refinements (`u64` does: it reads no variable the branch refined).
-That is C's unifier, `syntax.md`: "an unknown of a value in the program
-is solved only by what holds where it stands". `values.md`'s order,
-"the literals are decided first, then the binders that the table of
-instances fills", already holds where the table reads the literal's
-type: a choice's run that reads before it writes waits, and opens its
-trial only once the literal's type is told, whatever their stages.
+**Literal types first of all** (stage 1) do not hold yet. The pair that
+gives `0` its `u64` is `u64 ⊒ ?m`, where `?m` is a hole made at the
+`match`'s own scope, with no refinement (in `name_of_key`, the hole of
+statement 5, node 12), read inside each branch under its refinement; no
+pair outside the branches tells `?m` the `match`'s expected type, though
+`syntax.md` says "the result type is the expected type" (The motive). So
+`Natural`, of stage 1, reaches `?m` before `Taught` does. Solving a pair
+read under a refinement the hole lacks where it reads nothing the
+refinement gave was tried, both as the value written at the hole's
+refinements against the pair's and as the whole pair read again at
+them, and is wrong: in `inductive/indices` `replicate`, `.Zero = ?p` is
+read in the `.Zero` branch, where `?p` is the length part of the
+motive's imitation, `n` outside the branch; the pair reads nothing
+refined, and solving it at once tells `?p` `.Zero`, which the other
+branch then meets as `.Successor(m)` (LUS2001), and the library falls
+from 745 blocks to 609 and 622. An equation a branch posts holds in the
+branch alone, whatever its value mentions. What would let literals come
+first is the motive told the expected type at the `match`'s scope, before
+any branch (`forms/patterns.rs`, the motive; C in `switch.md`).
 
-**The three settled reads.**
-- `decided.rs`, `not_proved`: the language's meaning, LUS3001 "where
-  nothing else decides the hole". The table, a fact and a hypothesis come
-  after `Decide`, so the answer waits for every choice. Kept.
-- `Taught` (`unify.rs`): its meaning is to read through a hole that
-  holds a value, compared under the refinement, and to solve one that
-  holds none. Without it 114 library blocks fall (532 of 646 stand) and
-  `elaboration/calls`, `inductive/indices`, `inductive/index_problems`,
-  `termination/self_left_out` fail. Its timing is not its meaning: the
-  read of an open hole waits for every choice, so `Taught`, of stage 6,
-  decides after the binder defaults of stage 9, against the order settled
-  with the user.
-- The term defaults (`roles.rs`, `term_is_default`): a way around: it
-  orders the default after `Taught`'s read. Kept until `Taught` decides
-  at its stage.
+**The settled reads now.** A settled read has one meaning, from its
+reader: a choice's run reads once every choice before its own is taken,
+any other run once every choice is (`Engine.v`, `reading_choice`,
+`barrier_step`; `luminus_machine`, `groups.rs`).
+- `Taught` (`unify.rs`) reads its hole at its stage: "did a choice before
+  mine decide this hole?". It decides before the defaults, as settled with
+  the user, and nests no later choice.
+- The table's "rests on" (`table.rs`) reads the binder at the table's
+  stage: "did a way before the table find it?", which is what its comment
+  said.
+- "Not proved" (`decided.rs`) is `NotProved`, an action of
+  `Stage::LAST`: its read waits for every other choice, the hypotheses,
+  `Taught` and the defaults among them.
+- The term defaults (`roles.rs`) compare plainly, with no read.
+- `read_any` (`unify.rs`) and a member's terms read through
+  (`block.rs`, `written_settled`) are runs of no choice, and read after
+  every choice, as before.
 
-**What the engine lacks.** The rules ask two questions with one read:
-"did a choice before mine decide this hole?" (`Taught`; `table.rs`'s
-"unless a way before the table found the binder") and "did anything
-decide it?" (`not_proved`). Tried: a choice's settled read of an open
-hole answered "not proved" once every choice before it in the order is
-taken (E3). Then the term defaults compare plainly, `pattern_of_key` and
-`Taught`'s four programs pass, and 646 blocks stand; five programs move,
-four to "an instance whose type failed" (`equality/quotients`,
-`quotients_errors`, `quotients_waiting`, `inductive/default_of_a_parameter`)
-and `tokens/facts` no longer reports its marked LUS4020: each rests on a
-binder only a later way found, as `table.rs` says it should. Not landed:
-applied to every choice it would answer `not_proved` before the table and
-the hypotheses, and applied only to a run that has written nothing it
-would make a read's meaning depend on whether the run wrote. The two
-questions need two forms: the read at the choice's place for a choice,
-and the judgment at the end posted as an action of its own, or two verbs.
-`decided.rs` and the table's "rests on" (`causes.md`, cause 3) are other
-tasks' files; the user decides.
+The model's programs `choices/settled_read_before_later_stage`,
+`choices/settled_read_of_propagation_after_every_choice` and
+`choices/settled_read_in_choice_before_later_choices` hold the order;
+`barriers/trial_inside_trial_stuck` nests by a head read, since a
+settled read no longer does.

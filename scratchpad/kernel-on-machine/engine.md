@@ -1057,10 +1057,11 @@ no longer opens the trial (`let _ = attempt(acting, body).await`). A
 choice that tries several candidates in order, a hypothesis, opens an
 attempt for each inside its trial, in the order of its candidates.
 
-The barrier takes one decision at a time, as Instants says: the least
-choice; else every freeze (facts read whole, settled values); else
-"not proved"; else the stuck spaces at the least place. A space's place
-is its opener's run's.
+The barrier takes one decision at a time, as Instants says: every read
+of a value no choice can move; else the least choice, or a choice's
+"not proved" where no choice before it is left; else every other freeze
+(facts read whole); else any other "not proved"; else the stuck spaces
+at the least place. A space's place is its opener's run's.
 
 **Weighed.**
 - *A choice as a request inside a rule (`choose(place, body)`),* not a
@@ -1376,16 +1377,21 @@ told around its frame while the trial was open (`given_back`).
 **A barrier's decision.** A block's group, its try and a trial are
 barriers. A settled barrier with no own step takes one decision, the
 first that applies (`barrier_step`):
-1. the least choice inside it, by stage, then place, then the order by
-   structure, opens its trial;
-2. else every read at a barrier is answered: a fact read whole, a hole's
+1. every read of a class that holds a value is answered: a hole's
    settled value, and the head of a class that holds a value and no head
-   and that no equation's run on the reader's chain settles, each frozen at the innermost group on the reader's line where
-   it was told or made (`freeze`); a frozen value that moves after is the
-   fault `FedBack`;
-3. else the least settled read of an open hole, by place, answers "not
-   proved"; an equation's run is never given it;
-4. else the stuck groups inside it are refused, every one at the least
+   and that no equation's run on the reader's chain settles, each frozen
+   at the innermost group on the reader's line where it was told or made
+   (`freeze`);
+2. else the least of a choice and a choice's settled read of an open
+   hole: the least choice inside it, by stage, then place, then the order
+   by structure, starts its run or opens its trial; a choice's settled
+   read of an open hole answers "not proved" where no choice before its
+   reader's is left, so it says what the choices before it decided;
+3. else every fact read whole is frozen; a frozen value that moves after
+   is the fault `FedBack`;
+4. else the least other settled read of an open hole, by place, answers
+   "not proved", after every choice; an equation's run is never given it;
+5. else the stuck groups inside it are refused, every one at the least
    place at once: those with nothing open inside, a trial counted whole
    (`refuse_stuck`).
 

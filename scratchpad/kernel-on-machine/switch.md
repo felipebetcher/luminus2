@@ -166,24 +166,27 @@ where it took 762×10⁹. Where the rest goes is in H.
   leaks. Each wave starts by tracing the largest ways to the causes in
   the code, read-only, before its tasks are written.
 
-**Next slot, approved by the user:** a settled read answered once every
-choice before the reader's stage is taken, one read with one meaning
-that follows from the stage its rule declares; "not proved" (LUS3001)
-an action of the last stage, not a read inside `Decide`; with
-`causes.md`'s cause 3, the table's "rests on", which reads the same.
-Then the term defaults compare plainly, `Taught` decides before the
-binder defaults, and the read kept to come after `Taught` goes. Tried
-for the first half at da8f3344's base: `pattern_of_key` and `Taught`'s
-four programs pass and 646 blocks stand; `tokens/facts` lost its marked
-LUS4020, to be read. With it, the unifier solving a pair read under a
-refinement where its value holds without it (C, `rename.rs`), so
-literal types can come first, as the user approved.
+A settled read whose meaning follows its reader landed, with cause 3 of
+`causes.md` (`fix/stage-settled-read`): a settled read of an open hole
+by a choice's run is "not proved" once every choice before that choice
+is taken, and by any other run once every choice is (model, proofs,
+search and engine; `trials.md`, last section). `Taught` reads at its
+stage and decides before the defaults; the table's "rests on" asks
+whether a way before the table found the binder; "not proved" is
+`NotProved`, an action of `Stage::LAST`; the term defaults compare
+plainly. An instance that failed is filed at the slot its declaration
+names, so a slot none is at is `Absent`, and what reads a slot one is at
+rests on it, the failure named. 107 programs pass (105 at c64fdde6), 745
+blocks stand (743). The lines that read `order_of_integer`'s slot now say
+its root, `decide_order_of_integer`'s panic (cause 1); what cause 3 hid
+is in its section. Literal types first of all do not hold yet: the pair
+that gives a branch's literal its type is posted only in the branch,
+against a hole of the `match`'s scope (C).
 
 **Tasks from `causes.md`** (ranked by what each cause holds). As slots
 free: cause 1, the head key's guard in `decide_order_of_integer` (after the
 names session, which changes the head key); cause 6, a word read as its
-number outside a comparison; cause 3, the instance table's "rests on";
-cause 4, casts along an `Equal`; causes 7, 9, 11 and 12.
+number outside a comparison; cause 4, casts along an `Equal`; causes 7, 9, 11 and 12.
 
 Every root error of a definition landed, with cause 5: each definition
 says every root of its explanation, in the order of the source, where
@@ -348,20 +351,6 @@ computation in force and a default decided in its trial (d71b76ca).
   every candidate of the hypothesis of hole 312 again for each of hole
   309's (89, 98 and 212 trials), the run refused at 119,357 steps in
   22.7×10⁹ instructions, the explanation at the bound;
-- the rules ask two questions with one settled read: "did a choice before
-  mine decide this hole?" (`Taught`, `table.rs`'s "rests on") and "did
-  anything decide it?" (`decided.rs`, `not_proved`). The engine answers
-  only the second, after every choice. So `Taught`, of stage 6, decides
-  after the binder defaults of stage 9, and the term defaults
-  (`LiteralType`, `OwnType`) read their type settled only to come after
-  `Taught` (`constants/pattern_of_key`). Answering a choice's read once
-  every choice before it is taken was tried and holds 646 blocks;
-  `trials.md`, "The literal's type and the settled reads", says what it
-  moves and what is open (the user decides);
-- literal types first of all hold once the unifier solves a pair read
-  under a refinement the hole lacks where its value holds at the hole's
-  own refinements, so the program's own `u64` reaches a branch's literal
-  before any choice (C, `rename.rs`, `solve`; `trials.md`);
 - `trial_failure_is_its_own` and `stuck_rests_on_given_up` are not stated
   (`trials.md`); the `ROOT` marks of `trials/` check the second program by
   program.
@@ -449,6 +438,19 @@ computation in force and a default decided in its trial (d71b76ca).
   (`function (f: function (a: Natural) -> Natural = function (a) { a })`):
   the binder's type is never told from the type expected, and the block
   ends stuck on it;
+- the expected type of a `match` reaches its own type hole only through
+  each branch: in `constants/pattern_of_key` `name_of_key`, the pairs
+  `u64 ⊒ ?m` that give the literal `0` its type are posted in each branch,
+  under its refinement, against a hole made at the `match`'s scope
+  (statement 5, node 12), and none outside the branches tells it, where
+  `syntax.md` says "the result type is the expected type" (The motive). So
+  `Taught` decides it, at its stage, and a literal's default of an earlier
+  stage would tell `Natural` first: literal types first of all, which the
+  user approved, wait on this (`trials.md`, last section). Solving such a
+  pair where its value reads nothing the branch refined is wrong, tried:
+  `.Zero = ?p` in `inductive/indices` `replicate`, `?p` the length part of
+  the motive's imitation, and the library falls to 609 blocks
+  (`forms/patterns.rs`, the motive; not traced further);
 - a value a branch's refinement makes true still reaches the class of a
   hole made outside the branch, where it is read without the
   refinement. Smallest case, with `Le` the `match` of
@@ -665,6 +667,11 @@ each row's files and a small case:
   `operators/propositions` lines 46 to 50, LUS2001;
 - a rule of computation with a condition, read by the decided procedures
   alone: the names give the core only the rules conversion reads;
+- a comparison at a type the table gives no decision, where code runs,
+  is LUS2001 at the operator where LUS2016 is due (`traits/operators` 14,
+  `match a == b` at a `Colour`): reached since the table answers `Absent`
+  there, and the form goes on to the fallback of `Order`, which stands only
+  where nothing runs (`forms/operators.rs`, `comparison`);
 - `decide(P)` (row 4, `operators/decide`, `forms/calls.rs`): not
   written. It reads `P` where a sort is expected and the table's
   decision at its head: an order's `less` or `less_or_equal` or an
