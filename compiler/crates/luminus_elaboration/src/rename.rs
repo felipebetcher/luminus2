@@ -1312,13 +1312,25 @@ impl<'w, 'b> Unifying<'w, 'b> {
     }
 
     /// `environment`, each entry that is `scrutinee` read as `bound`, and
-    /// the scope of each hole an entry waits on read so too.
+    /// so each entry of the scope of a hole an entry waits on. A hole
+    /// deeper in is read as it is, and `depends_on` sees it.
     fn abstracted_in(
         self,
         environment: Environment,
         (scrutinee, bound): (Value, Value),
     ) -> Environment {
         let store = self.store();
+        let replaced = |environment: Environment| {
+            let mut abstracted = Environment::EMPTY;
+            for value in store.environment_values(environment) {
+                let value = match value.identical(&scrutinee) {
+                    true => bound,
+                    false => value,
+                };
+                abstracted = store.push(abstracted, value);
+            }
+            abstracted
+        };
         let mut abstracted = Environment::EMPTY;
         for value in store.environment_values(environment) {
             let value = match store.node_as_it_stands(value) {
@@ -1329,7 +1341,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 } => store.value(Node::Waits {
                     head: Waiting::Hole {
                         hole,
-                        scope: self.abstracted_in(scope, (scrutinee, bound)),
+                        scope: replaced(scope),
                     },
                     spine,
                 }),
