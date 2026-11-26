@@ -188,7 +188,7 @@ is in its section. Literal types first of all do not hold yet: the pair
 that gives a branch's literal its type is posted only in the branch,
 against a hole of the `match`'s scope (C).
 
-**Next slot, proposed to the user:** names beside the type simplified
+**Next slot, approved by the user:** names beside the type simplified
 (the review of 7b95c5bb..e3f122d2): `Said` holds the binders' names,
 whether each is implicit and where its default is written, with no
 scope and no levels, so the write-back, `SayValue`, the stage `SAID`
