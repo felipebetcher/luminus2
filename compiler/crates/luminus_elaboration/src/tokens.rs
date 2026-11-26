@@ -58,8 +58,10 @@
 //!   scope might answer: no candidate of its head differs from it only by
 //!   a fixed argument, which decided equality might prove the same, none
 //!   is a value of a `type` or a cell's token, which opening or a cut
-//!   might reach, and the request is no cell's, which a move might answer.
-//!   Those are counted apart.
+//!   might reach, the request is no cell's, which a move might answer, and
+//!   no binding by a pattern or path on a call before it in its definition
+//!   brought tokens into scope with no name (`left_with_no_name`), which
+//!   the candidates do not hold yet. Those are counted apart.
 //!
 //! Two facts that answer and do not convert are LUS4020. Two tokens that
 //! answer are counted apart: in one call the language takes the requests
@@ -402,7 +404,9 @@ fn searched<'w, 'b>(
         // the search does not write yet.
         let place = place_of(statement, node);
         let building = built((cell, hole, goal), acting, world).await?;
-        let near = near || moved(reader, head).await.map_err(fault)?;
+        let near = near
+            || moved(reader, head).await.map_err(fault)?
+            || left_with_no_name(world.syntax.statements[statement as usize], node);
         return match building {
             Building::Built => Ok(()),
             Building::Not if near => Err(counted_apart(
@@ -548,6 +552,37 @@ fn opened<'w, 'b>(reader: Reader<'w, 'b>, its_head: Headed) -> Result<bool, Wron
         reader.declaration(global).await?,
         Some((luminus_terms::Declaration::Former { .. }, _))
     ))
+}
+
+/// Whether the statement `statement`, before its node `before`, writes
+/// what brings tokens into scope with no name that the candidates do not
+/// hold yet (`language/syntax.md`, Patterns and A call that is no term):
+/// a binding by a pattern, whose `tracked` fields left out come into
+/// scope, or a path on a call, `give().made`, whose result's other
+/// `tracked` fields do. O(the nodes before `before`).
+fn left_with_no_name(
+    statement: luminus_syntax::Statement<'_>,
+    before: luminus_syntax::Node,
+) -> bool {
+    use luminus_syntax::NodeKind;
+    (0..before.index()).any(|index| {
+        let node = luminus_syntax::Node::from_index(index);
+        match statement.kind(node) {
+            NodeKind::Binding => true,
+            NodeKind::Operand => {
+                let mut called = false;
+                statement.children(node).any(|postfix| {
+                    match statement.kind(postfix) {
+                        NodeKind::Call => called = true,
+                        NodeKind::Field => return called,
+                        _ => {}
+                    }
+                    false
+                })
+            }
+            _ => false,
+        }
+    })
 }
 
 /// Whether a request of the head `head` may be answered by a move of the
