@@ -414,7 +414,7 @@ pub fn code_of(wrong: &Wrong) -> Result<Code, Unsayable> {
         Wrong::DefinedTwice => Code::NameDefinedTwice,
         Wrong::ModuleWhereValueIsAsked => Code::ModuleWhereValueIsAsked,
         Wrong::StatementNotAllowedHere => Code::StatementNotAllowedHere,
-        Wrong::Mismatch { .. } => Code::TypeMismatch,
+        Wrong::Mismatch { .. } | Wrong::GoalRepeated => Code::TypeMismatch,
         Wrong::NamesDisagree => Code::NamesOfPathsDisagree,
         Wrong::Entries(entries) => match entries {
             EntriesWrong::Count => Code::WrongNumberOfArguments,

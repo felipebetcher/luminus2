@@ -25,6 +25,10 @@
 //!   instance is a premise, a binder left out that takes its own instance
 //!   the same way. Where an instance that failed may be the one, the binder
 //!   rests on it, unless a way before the table found it.
+//! - **A premise whose goal is one before it on the path** is LUS2001
+//!   (`repeats_a_goal`): before its instance is applied, its goal is
+//!   compared with the goal of each binder an instance up its path was
+//!   applied in, the facts about levels aside.
 //!
 //! An instance the block in work declares is in the table only for the
 //! statements after its own, which a cycle reaches: it is not read yet,
@@ -32,26 +36,28 @@
 //!
 //! Time: O(1) expected for a lookup; what `field_held` costs for a field;
 //! for an item, one weak head of each head of its slot and the check of
-//! one application.
+//! one application; for its goal, one comparison for each goal up its
+//! path.
 
 use std::sync::Arc;
 
 use luminus_checker::{
-    CalleeBinders, Comparison, Global, Holds, Scope, Solved, Source, Wrong, binder_slot,
-    field_held, value_at,
+    CalleeBinders, Comparison, Global, Holds, Reader, Scope, Solved, Source, Value, Wrong,
+    binder_slot, field_held, value_at,
 };
 use luminus_names::{InstanceAt, Key, Role};
 use luminus_rules::{
-    Acting, Action, Array, Choice, ContentOrder, Datum, Refusal, Stage, ask, require,
+    Acting, Action, Array, Choice, ContentOrder, Datum, Hole, Refusal, Stage, ask, region, require,
     settled_value, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Form, Target, Term};
 
 use crate::Elaborating;
+use crate::decided::mention;
 use crate::forms::At;
 use crate::forms::entries::{applied_to, called};
-use crate::holes::{Locals, Reading};
+use crate::holes::{Left, Locals, Reading, Stands, entry};
 
 /// The stage of the table of instances: the fourth of the language's ways
 /// of finding a binder a call leaves out (`language/syntax.md`, What is
@@ -127,6 +133,69 @@ pub(crate) fn holds<'w, 'b>(
     field_held(asked, (instance, field), checker)
         .await?
         .ok_or_else(|| at.fault(world, Wrong::Malformed))
+}
+
+/// Whether `goal`, the goal of `cell`, a binder left out that the table
+/// fills, read at `scope`, is one with a goal before it on its path of
+/// premises (`language/tokens.md`, The table of instances): the goal of
+/// the binder each instance up the path was applied in, as the hole of
+/// an application names it (`Left`). Each slot has one instance, and
+/// the lookup reads no level, so two goals one but for their levels take
+/// the same path: they are compared with the facts about levels aside
+/// (`Reader::compare`), as tabled resolution takes two goals that differ
+/// in their level metavariables alone as one (Selsam, Ullrich and de
+/// Moura, Tabled Typeclass Resolution, 2020; Lean's `MkTableKey`). The
+/// comparison waits on each hole it reads until it is told, and runs
+/// before the instance is applied: a trial takes all the work of its
+/// frame, so a check beside the application would wait under each trial
+/// of the premises below it, and the path would grow with no end.
+///
+/// Time: one comparison for each goal up the path, each stopped at the
+/// first head that differs.
+#[waits]
+fn repeats_a_goal<'w, 'b>(
+    (cell, scope, goal): (Hole, Scope, Value),
+    world: &'w Elaborating<'b>,
+) -> Result<bool, Refusal> {
+    let checker = &world.world;
+    let (under, member) = checker.scope_parts(scope);
+    let fault = move |wrong| checker.member_fault(member, wrong);
+    let depth = checker.scope_depth(scope);
+    let reader = Reader::of(checker, under).in_run(region().await);
+    let mut below = cell;
+    loop {
+        let Some(within) = applied_in(entry(below, world).await.stands) else {
+            return Ok(false);
+        };
+        // Only an instance the table applied is written in a binder left
+        // out: the hole of a call the source writes ends the path.
+        let before = entry(within, world).await;
+        let (Some(_), Some(type_)) = (applied_in(before.stands), before.type_) else {
+            return Ok(false);
+        };
+        let term = mention(world, type_, depth).map_err(|()| fault(Wrong::Malformed))?;
+        let earlier = value_at(checker.asked_at(scope, term), term, checker).await?;
+        let one = reader
+            .compare(depth, goal, earlier, Comparison::Same)
+            .await
+            .map_err(fault)?;
+        if one {
+            return Ok(true);
+        }
+        below = within;
+    }
+}
+
+/// The hole of the application a binder left out was left out of, where
+/// it is one.
+fn applied_in(stands: Stands) -> Option<Hole> {
+    match stands {
+        Stands::LeftOut {
+            left: Left::Binder { within, .. } | Left::Key { within, .. },
+            ..
+        } => Some(within),
+        _ => None,
+    }
 }
 
 /// What an operation of `instance` is written as for the node of `at`:
@@ -288,6 +357,9 @@ pub(crate) fn from_table<'w, 'b>(
         }
         InstanceAt::Absent => return Ok(()),
     };
+    if repeats_a_goal((cell, scope, type_), world).await? {
+        return Err(at.fault(world, Wrong::GoalRepeated));
+    }
     let term = instance_applied((at, acting), instance, world).await?;
     let checked = checker.asked_at(scope, term).expecting(Some(type_));
     ask(checker.check(checked)).await?;
