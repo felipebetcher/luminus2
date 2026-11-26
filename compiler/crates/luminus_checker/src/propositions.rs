@@ -81,6 +81,7 @@ impl<'w> Reader<'w, '_> {
             Head::Join(_) => return Ok(None),
             Head::Repeated(closure) => reader.repeated_type(closure).await?,
             Head::Moved(closure) => reader.moved_type(closure).await?,
+            Head::Decided(closure) => reader.decided_goal(closure).await?,
         };
         let mut at = store.value(Node::Waits {
             head: head.into(),

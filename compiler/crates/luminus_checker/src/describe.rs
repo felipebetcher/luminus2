@@ -214,6 +214,7 @@ impl World<'_> {
                     Waiting::Head(Head::Join(_)) => "join".to_owned(),
                     Waiting::Head(Head::Repeated(_)) => "repeated".to_owned(),
                     Waiting::Head(Head::Moved(_)) => "moved".to_owned(),
+                    Waiting::Head(Head::Decided(_)) => "decided".to_owned(),
                     Waiting::Hole { .. } => "hole".to_owned(),
                     Waiting::KindHole { .. } => "kind hole".to_owned(),
                     Waiting::Head(Head::Cast(cast)) => format!(

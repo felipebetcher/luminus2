@@ -379,6 +379,12 @@ pub enum Head {
     /// A cut or a mend (`features/memory/cut.rs`): it gives new tokens, which
     /// nothing opens, of the type its term states.
     Moved(Closure),
+    /// A `decided` term, closed, read by a reader that reads folded
+    /// (`evaluate.rs`, `Reading::Folded`): it keeps the term, which the
+    /// walk that writes a value back writes as it is
+    /// (`luminus_elaboration`, `rename.rs`). It opens to the proof of its
+    /// goal (`Node::Proof`), which is what the opened reading makes of it.
+    Decided(Closure),
 }
 
 /// What a value as it stands waits on: a head, or a hole the reader reads
@@ -855,9 +861,9 @@ impl Store {
                     Waiting::Head(Head::Cast(cast)) => [cast.from, cast.to, cast.value]
                         .into_iter()
                         .any(|value| self.mentions_hole(value)),
-                    Waiting::Head(Head::Repeated(closure) | Head::Moved(closure)) => {
-                        self.closure_mentions_hole(closure)
-                    }
+                    Waiting::Head(
+                        Head::Repeated(closure) | Head::Moved(closure) | Head::Decided(closure),
+                    ) => self.closure_mentions_hole(closure),
                 };
                 head || self.spine_mentions_hole(spine)
             }
@@ -1133,9 +1139,9 @@ impl Store {
                             true
                         }
                         Waiting::KindHole { closure: held, .. }
-                        | Waiting::Head(Head::Repeated(held) | Head::Moved(held)) => {
-                            enclosed(held, &mut stack)
-                        }
+                        | Waiting::Head(
+                            Head::Repeated(held) | Head::Moved(held) | Head::Decided(held),
+                        ) => enclosed(held, &mut stack),
                         Waiting::Head(Head::Variable(level)) => {
                             if !variables.contains(&level) {
                                 variables.push(level);

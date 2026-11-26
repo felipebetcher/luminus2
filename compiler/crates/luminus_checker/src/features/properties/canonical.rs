@@ -398,6 +398,11 @@ impl<'w, 'b> Walk<'w, 'b> {
                             visitor = after;
                             Head::Repeated(closure)
                         }
+                        Head::Decided(closure) => {
+                            let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
+                            visitor = after;
+                            Head::Decided(closure)
+                        }
                     }),
                     // A hole a walk that writes the value again meets: kept
                     // as it stands, what it reads renamed.

@@ -2181,7 +2181,9 @@ impl World<'_> {
                         Waiting::Head(Head::Cast(cast)) => {
                             stack.extend([cast.from, cast.to, cast.value])
                         }
-                        Waiting::Head(Head::Repeated(closure) | Head::Moved(closure))
+                        Waiting::Head(
+                            Head::Repeated(closure) | Head::Moved(closure) | Head::Decided(closure),
+                        )
                         | Waiting::KindHole { closure, .. } => {
                             in_closure(closure, 0, &mut stack)?;
                         }

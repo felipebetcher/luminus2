@@ -602,7 +602,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                         Head::Join(statement) => {
                             closures.push(store.statement_closure(statement).closure);
                         }
-                        Head::Repeated(closure) | Head::Moved(closure) => closures.push(closure),
+                        Head::Repeated(closure) | Head::Moved(closure) | Head::Decided(closure) => {
+                            closures.push(closure)
+                        }
                     }
                     for elimination in store.eliminations(spine) {
                         match elimination {

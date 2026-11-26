@@ -365,13 +365,19 @@ impl<'w, 'b> Reader<'w, 'b> {
                 self.literal(closure).await?
             }
             // A proof nothing opens, of its goal, which is closed
-            // (`features/decided.rs`).
-            Form::Decided { goal, .. } => {
-                let proposition = self
-                    .evaluate(source, instance, Environment::EMPTY, goal)
-                    .await?;
-                store.value(Node::Proof { proposition })
-            }
+            // (`features/decided.rs`). Read folded, it keeps its term, to
+            // be written back as it is, and opens to that proof.
+            Form::Decided { .. } => match self.reading {
+                Reading::Opened => self.decided_opened(closure).await?,
+                Reading::Folded => store.value(Node::Waits {
+                    head: Head::Decided(Closure {
+                        environment: Environment::EMPTY,
+                        ..closure
+                    })
+                    .into(),
+                    spine: Spine::NONE,
+                }),
+            },
             Form::Cast {
                 from, to, value, ..
             } => {
@@ -412,6 +418,26 @@ impl<'w, 'b> Reader<'w, 'b> {
             }),
             Form::Unknown { unknown, renaming } => self.hole(unknown, renaming, environment)?,
         })
+    }
+
+    /// The proof the `decided` term `closure` is: of its goal, which is
+    /// closed.
+    #[waits]
+    pub(crate) fn decided_opened(self, closure: Closure) -> Result<Value, Wrong> {
+        let proposition = self.decided_goal(closure).await?;
+        Ok(self.store().value(Node::Proof { proposition }))
+    }
+
+    /// The goal of the `decided` term `closure`, read where no local is
+    /// visible.
+    #[waits]
+    pub fn decided_goal(self, closure: Closure) -> Result<Value, Wrong> {
+        let Form::Decided { goal, .. } = self.world.source(closure.source).form(closure.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        self.evaluate(closure.source, closure.instance, Environment::EMPTY, goal)
+            .await
     }
 
     /// The value a mention of `global` stands for: a `type` or a
@@ -1153,6 +1179,10 @@ impl<'w, 'b> Reader<'w, 'b> {
             },
             Head::Cast(cast) => self.cast_opened(cast, spine).await?,
             Head::Join(statement) => self.join_opened(statement, spine).await?,
+            Head::Decided(closure) => {
+                let proof = self.decided_opened(closure).await?;
+                Some(self.eliminated(proof, spine).await?)
+            }
             Head::Repeated(_) | Head::Moved(_) => None,
         };
         match opened {

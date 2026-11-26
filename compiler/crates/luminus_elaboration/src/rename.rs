@@ -25,6 +25,13 @@
 //!   of a value that waits is taken as it stands, nothing opened. So a
 //!   recursive call in a branch stays the call its source writes, and
 //!   writing a `match` never unfolds it into another `match` without end.
+//! - **A proof is written as the term it is.** Read folded, a `decided`
+//!   term keeps its term (`Head::Decided`), closed, applied to its locals
+//!   and hypotheses: it is written as it is, its goal and its
+//!   certificate, its arguments as any (`language/proofs.md`, The term).
+//!   A proof whose term the checker never had (`Node::Proof`: a branch's
+//!   hypothesis that computation took, an external's result, a proof read
+//!   opened) is not written.
 //! - **A variable the inversion lacks** where it stands rigid is a
 //!   conflict (`Unrenamed::Escapes`), and so is **the hole solved, met
 //!   again** (`Occurs`). Each is said only once the value at the head of
@@ -111,8 +118,8 @@
 //!   not write yet, is refused by its name (`Unrenamed::Unwritable`), which
 //!   the rule for `Unify` counts apart and never takes for a conflict: a
 //!   `cast`, a
-//!   join point, a move, an array of one item repeated, a proof the
-//!   checker is not shown, `ap`, a family, what an allocation made; a
+//!   join point, a move, an array of one item repeated, a proof with no
+//!   term (said "a proof the checker is not shown"), `ap`, a family, what an allocation made; a
 //!   `match` whose scrutinee leaves other equations than its branches
 //!   state, whose branch reads a refinement its scrutinee no longer gives
 //!   (a cast along its hypothesis), whose hypothesis needs an `Equal` no
@@ -807,6 +814,12 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     Waiting::Head(Head::Moved(_)) => {
                         return Ok(Err(Unrenamed::Unwritable("a move")));
                     }
+                    Waiting::Head(Head::Decided(closure)) => {
+                        match self.decided_written(closure, inversion, inner).await? {
+                            Ok(term) => term,
+                            Err(unrenamed) => return Ok(Err(unrenamed)),
+                        }
+                    }
                 };
                 return self
                     .applied_written((at, head), spine, inversion, inner)
@@ -848,6 +861,33 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 return Ok(Err(Unrenamed::Unwritable("what an allocation made")));
             }
         }))
+    }
+
+    /// The `decided` term `closure` holds, written as it is: its goal,
+    /// closed, read and written, and its certificate, which reads the
+    /// goal's binders (`luminus_checker`, `features/decided.rs`). Being
+    /// closed, it reads nothing of the scope; its locals and hypotheses
+    /// are the arguments of its spine, written as any are.
+    #[waits]
+    fn decided_written(
+        self,
+        closure: Closure,
+        inversion: Inversion<'w>,
+        inner: u32,
+    ) -> Result<Renamed, Wrong> {
+        let Form::Decided {
+            locals,
+            certificate,
+            ..
+        } = self.world.source(closure.source).form(closure.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let goal = self.folded().decided_goal(closure).await?;
+        Ok(match self.renamed(goal, inversion, inner).await? {
+            Ok(goal) => Ok(self.world.growing().decided(goal, locals, certificate)),
+            Err(unrenamed) => Err(unrenamed),
+        })
     }
 
     /// Each of `values` renamed, in order, or the first reason one was
