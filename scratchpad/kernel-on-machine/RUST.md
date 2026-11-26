@@ -178,10 +178,19 @@ through `compiler/capped.py`, which kills it past 4 GB in one process. A run tha
 reaches it is a defect of the implementation, found in the code, never
 run again bigger. Every command a session runs has its limits, and no
 session waits for another:
-- a batch of runs, taken whole, at most five minutes: one `capped.py
-  --seconds 300` around the whole script, which kills every process
-  under it (a wrapper's alarm stops only the wrapper); a limit on each
-  definition of a batch is not a limit on the batch;
+- a batch of runs, taken whole, at most 5×10¹² instructions: one
+  `capped.py --instructions 5e12 --seconds 1800` around the whole
+  script, which kills every process under it (a wrapper's alarm stops
+  only the wrapper); a limit on each definition of a batch is not a
+  limit on the batch. The budget is work, about five minutes of three
+  quiet cores; the whole net with the library kept is 1.3×10¹². The
+  machine is shared and its load moves every time, so no limit and no
+  comparison is in seconds: a run killed by a time on a loaded machine
+  says nothing, and is not run again to find out. `--seconds` only
+  catches a run that hangs. A build goes before the budget (`cargo test
+  --no-run`), and the budget around the runs;
+- cost is compared in counts: the engine's steps, and the instructions
+  retired that `/usr/bin/time -l` prints for a run;
 - 4 GB in one process;
 - a build on at most three cores (`CARGO_BUILD_JOBS=3`): the Mac has
   ten, and three sessions build at once at most.
