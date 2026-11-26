@@ -1,0 +1,5 @@
+; two choices of two kinds for one hole, the later kind posted first: 59, of a later stage, tells ?x Bool, and 54, of the first, Nat; both stand at ?x's place (54 to 57 and 59 stand at the place of the hole they are for), so the stage alone orders them, whatever the order they were posted in: Nat
+;~ ANSWER 3
+(rule 10 _ (holes 1007 (list) (x) (checks (59 54) (list x) (head x h (ret h)))))
+(rule 54 (x) (tell x Nat (ret 0)))
+(rule 59 (x) (tell x Bool (ret 0)))

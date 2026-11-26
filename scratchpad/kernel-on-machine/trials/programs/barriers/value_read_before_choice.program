@@ -1,0 +1,6 @@
+; ?x holds next(3) and no head; 61 reads ?x's head and branches on it, and a default 50 tells ?x 4, a head its equation takes as next(3): the barrier answers the read first, so 61 reads the value the program told, 2; the default taken first would give it a head, 1
+;~ ANSWER 2
+(rule 10 _ (giving (x b) (60 61 50) (settled b v (ret v) (ret 99))))
+(rule 60 (x) (tell x (next 3) (ret 0)))
+(rule 61 (x b) (head x h (if (= h 4) (tell b 1 (ret 0)) (tell b 2 (ret 0)))))
+(rule 50 (x) (tell x 4 (ret 0)))

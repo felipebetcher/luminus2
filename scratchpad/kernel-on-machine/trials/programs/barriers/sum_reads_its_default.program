@@ -1,0 +1,6 @@
+; `n = 2 + 3`: the sum reads the head of the type ?t and its settled value, and only the default 50 tells ?t: neither read is answered before the choice, so both read Nat, not "open"
+;~ ANSWER 3
+(rule 10 _ (giving (t) (60 61 50) (head t h (ret h))))
+(rule 60 (t) (head t h (if (= h Nat) (ret 0) (refuse 1))))
+(rule 61 (t) (settled t v (if (= v Nat) (ret 0) (refuse 2)) (refuse 3)))
+(rule 50 (t) (tell t Nat (ret 0)))

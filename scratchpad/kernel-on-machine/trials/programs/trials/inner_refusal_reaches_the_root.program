@@ -1,0 +1,5 @@
+; `asks`: the choice 50 for ?x makes ?y and posts 51 for it, and its run waits on ?y; 51 refuses, so 50's trial is given up and ?x is left open: refused, and the explanation's root is 51's refusal at 51's place, which the stuck read of ?x rests on, not ?x stuck
+;~ REFUSED
+(rule 10 _ (giving (x) (50) (head x h (ret h))))
+(rule 50 (x) (holes 600 (list) (y) (check 51 (list y) (head y h (tell x h (ret 0))))))
+(rule 51 (y) (refuse 7))

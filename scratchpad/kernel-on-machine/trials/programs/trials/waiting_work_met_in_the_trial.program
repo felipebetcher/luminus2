@@ -1,0 +1,6 @@
+; `t: u64 = 0`: the default 50 for ?x posts 60, which reads ?x's head, a read only a barrier answers (?x holds next(3) and no head), and refuses unless it is 5: the trial's barrier answers it before the trial is kept, so the refusal gives the trial back and the block answers; kept at once, the trial would leave 60 to the block, which it refuses
+;~ ANSWER 4
+(rule 10 _ (giving (x) (61 50) (ret 4)))
+(rule 61 (x) (tell x (next 3) (ret 0)))
+(rule 50 (x) (check 60 (list x) (ret 0)))
+(rule 60 (x) (head x h (if (= h 5) (ret 0) (refuse 1))))
