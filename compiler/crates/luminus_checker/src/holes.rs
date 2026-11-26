@@ -1282,6 +1282,28 @@ impl World<'_> {
 
     /// What its block states of the member `target` names, as far as the
     /// holes read it.
+    /// Whether `term`, written at a scope, reads nothing of it: no
+    /// variable it does not bind, no hole, whose mention reads the scope,
+    /// and no member of the block in work, which the scope's clock unfolds
+    /// or not. Such a term reads alike at every scope of its member.
+    /// O(the nodes of the term).
+    pub(crate) fn reads_no_scope(&self, term: Term) -> bool {
+        let written = self.growing();
+        let mut pending = vec![(term, 0)];
+        while let Some((at, around)) = pending.pop() {
+            let form = written.form(at);
+            match form {
+                Form::Variable(index) if index >= around => return false,
+                Form::Unknown { .. } | Form::Mention(Target::Own(_), _) => return false,
+                _ => {}
+            }
+            form.parts(|branch| written.branch_form(branch), &mut |part, under| {
+                pending.push((part, around + under));
+            });
+        }
+        true
+    }
+
     fn known_at(&self, target: Target) -> Option<KnownAt> {
         let (global, _) = self.declared_at_once(target)?;
         match self.source(global.source).known(global.member) {

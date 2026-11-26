@@ -94,7 +94,9 @@ pub fn typed_alone<'w, 'b>(
 /// hole and a term a head over parts wrote are read at the other's. Two
 /// terms written at two scopes, a term and a kind, or two solutions
 /// neither of which names a scope, refuse; but two heads of one key are
-/// compared by their heads alone, at the scope either names.
+/// compared by their heads alone, at the scope either names, and a term
+/// that reads nothing of its scope is read at the other's
+/// (`World::reads_no_scope`).
 #[waits]
 pub fn same_solutions<'w, 'b>(
     (first, second): (crate::holes::Solved, crate::holes::Solved),
@@ -162,7 +164,19 @@ pub fn same_solutions<'w, 'b>(
         _ => None,
     };
     let scope = match (written(first), written(second)) {
-        (Some(scope), Some(other)) if scope != other && heads.is_none() => return Err(apart()),
+        // A term that reads nothing of its scope is read at the other's.
+        (Some(scope), Some(other)) if scope != other && heads.is_none() => {
+            let reads_none = |solved| {
+                world
+                    .solution_term(solved)
+                    .is_some_and(|term| world.reads_no_scope(term))
+            };
+            match world.scope_member(scope) == world.scope_member(other) {
+                true if reads_none(first) => other,
+                true if reads_none(second) => scope,
+                _ => return Err(apart()),
+            }
+        }
         (Some(scope), _) | (None, Some(scope)) => scope,
         (None, None) => match solution_scope(first, world).await? {
             Some(scope) => scope,
