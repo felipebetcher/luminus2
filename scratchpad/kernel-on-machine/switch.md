@@ -77,10 +77,15 @@ It ends when these land:
    The session that built it ended at eleven hours; a new one lands it.
 2. **Termination:** done (753b730b). Measures inferred moved to D: they
    wait on `Less` (E, row 16).
-3. **Trait blocks:** a lambda given as a binder's default inside a
-   signature leaves its node holes undecided (`Addition`, `Subtraction`);
-   `Order` reaches the step bound. Works on the head key's branch, which
-   rewrote the same regions.
+3. **Trait blocks:** the cause found and fixed, not landed. A term that
+   mentions a hole in place was a second value of the hole, so their
+   classes never joined (the model's law: a value whose shape is a hole
+   is the hole's value); `World::solved` now stores it as the hole
+   (44cb2ef4 on `fix/core-trait-blocks`; 368a3aa6 on the head key). The
+   library goes from 241 to 279 blocks alone, from 345 to 470 on the
+   head key, and no program moves between pass and fail. It lands after
+   the head key, on it: wave 2, task 1. `Order` still reaches the step
+   bound.
 4. **Tools:** done (8a39cddd): the library checked once and kept, a count
    per commit kept for every worktree, `core.py`.
 
@@ -120,7 +125,16 @@ It ends when these land:
   structure; the head key keeps names, so types that differ only in names
   are refused (`pairs`, `first_down`, `on_functions`);
 - a given default is still a part of a head (`syntax.md`: no part of the
-  type).
+  type);
+- eta: a value of a type with one form (a tuple, a record of one
+  constructor, a type of one value) needs a shape keyed by its type, as
+  a proof already has; `eta.lus` lines 25 to 61 fail, and on the head key
+  with the trait fix its guard panics there;
+- `same_solutions` compares two heads only where they differ, so two
+  alike heads written at two scopes of one depth are refused (`o1c`, one
+  `cast` lambda as a field's default); `Order` meets it next;
+- with the trait fix on the head key, a class may settle at a hole, which
+  five unit tests of `luminus_elaboration` (their `told`) cannot read;
 
 ### C. The elaborator's mechanics: holes that stay open
 
@@ -230,6 +244,8 @@ each row's files and a small case:
 
 ### I. Tools
 
+- a filter of the net is a prefix of names, so `traits/` also takes
+  `zz_traits/`;
 - the net `core` draws no order from a seed: every task's check runs
   seeds 1 to 8, and only the net `measure`, which runs the old compiler,
   takes them, so each session switches it in by hand;
@@ -242,6 +258,8 @@ Each wave is confirmed at the end of the one before by the count: a task
 moves up or down with how much its backlog holds. The expected waves:
 
 **Wave 2, holes that stay open, tokens and diagnostics.**
+0. B: the trait fix landed on the head key, with eta, `same_solutions`
+   and the five tests it leaves (B above); then `Order`.
 1. C: holes that stay open, from the smallest case of each: local
    functions (`TooDeep`), `AllFull`, a `match` on a decision, a block
    after a statement, the left-out binder; then the families the count
