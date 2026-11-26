@@ -190,6 +190,102 @@ engine's order and in seeds 1 to 8 alike. Newly reached: `bytes.lus`
 `same_bytes_hold_past_prefix`), a binder left out at a `transitivity`;
 `logical.lus` 1907 now ends `bounded` where its explanation stopped.
 
+### What stops `order_of_integer` next: a proof written back
+
+Traced at 49f260e9 with `LUMINUS_TRACE` and one build with prints at
+`Node::Proof` and at a hole read through (`rename.rs`), then removed.
+
+**Which proof meets the walk.** The trial of a default
+(`Defaulted`) writes `decide_less_or_equal`'s default, `function (a, b)
+{ match trichotomy(b, a) { … } }`. `trichotomy` is the hole of the
+instance's field, told `decide_order_of_integer`. Its mention, applied
+to `(a, b)` and matched, cannot be written as it stands (the pair waits
+on it), so the walk reads it through. The read-through opened it: the
+call unfolded into `match match match match v0`, the chains of
+`integer_sum`, `decide_integer_less_or_equal`, `decide_order_of_integer`
+and the default. The walk then wrote `decide_integer_less_or_equal`'s
+branch `.NonNegative(k) { .Yes }`, four binders in, whose proof is that
+block's decided hole: `decided(goal)(a, b, k, h)`, evaluated to
+`Proof { IntegerLessOrEqual(a, b) }`. `time_in` is the same. After the
+read-through is folded, two more shapes remain: `time_step_mono` and
+`stamp_step_keeps_lower_bound` (`atomic.lus` 233 to 245) write an
+unfolded `decide_natural_equal` whose `.No` holds `absurd()`'s decided
+proof of `Empty`; `prefix_is_retype` (`bytes.lus` 1893) reads a told
+decided hole through. Each is a `decided` term of another place.
+
+**Where a proof loses its term.** Evaluation. `Form::Decided` is a closed
+term, `decided(goal, certificate)`, applied at its site to its locals
+and hypotheses. It evaluates to `Proof { goal }`, and applied, to
+`Proof { result }` (`evaluate.rs`). The certificate and the arguments
+are gone. Four other proofs never had a term: a branch's hypothesis
+where computation took the branch, a `match` on a proof, an external's
+result on closed values (`declared.rs`), and the application of one of
+these.
+
+**What the language gives.** `proofs.md`, The term: "In the core a
+decided hole is a `decided` term of its goal, which the kernel checks
+again." `theory.md`, Propositions: two proofs of one proposition
+convert. So the term is the `decided` term itself, and no search is
+needed: its certificate is the evidence (`CLAUDE.md`, whoever searches
+leaves evidence).
+
+**How provers do it** (sources read: Agda `MetaVars/Occurs.hs`,
+`Syntax/Internal.hs`, `Substitute.hs`, `Conversion.hs`; Rocq
+`pretyping/evarsolve.ml`, `evarconv.ml`; Lean 4 `Meta/ExprDefEq.lean`).
+All three keep the proof term in the solution. None writes a fresh hole
+for a proof. Agda alone marks a proof position (`DontCare v`), walks
+inside it in its occurs check, and compares two by nothing
+(`compareIrrelevant`). Lean's `checkAssignment` treats a proof as any
+term, and proof irrelevance is a rule of conversion
+(`isDefEqProofIrrel`). Rocq accepts an equation of two irrelevant terms
+without assigning (`evar_conv_x`, `is_term_irrelevant`). They keep
+terms; the checker keeps values, so the term must be kept by the value
+read to be written.
+
+**The design.**
+1. A hole read through by the walk is read folded
+   (`rename.rs`, `opened_hole`), as the walk reads every closure: the
+   reading of the hole's term and its spine goes on as the folded
+   reading that met it went. A call it holds stays the call; the walk
+   opens a head only where it cannot write it as it stands
+   (`renamed_once`). This alone writes `match decide_order_of_integer(b,
+   a) { … }`, and no proof is met.
+2. In the folded reading, a `decided` term is a head that waits:
+   `Head::Decided(closure)`, the closed term in its block, under an empty
+   environment. Applied, it takes its arguments in its spine, as a
+   folded call does. The walk writes it as the `decided` term itself:
+   its goal read and written, closed, and its certificate as it is; its
+   arguments are written as any spine is.
+3. A decided head opens to `Proof { goal }`, and its spine then applies
+   to it, as any head opens (`open_where`). So whatever reads it opened
+   reads what it reads today. The opened reading still makes
+   `Proof` at once: conversion, the engine and the store see no new
+   value.
+
+**Invariants.**
+- Two proofs of one proposition are one. The opened reading makes the
+  same values as before. A folded value is read only by the walk; where
+  it is compared, each side is opened first, and a decided head opens to
+  its `Proof`.
+- A hole holds only what its scope sees. The decided term is closed,
+  and each of its arguments is written through the inversion, as any
+  argument is. One that escapes is a conflict, as before.
+- The certificate checks the same goal. The goal is closed and is read
+  and written whole. Reading a closed value and writing it back gives a
+  term that converts with it, and the certificate is read against the
+  types of its binders (`reading.rs`).
+
+**Cost.** No value gets larger. `Head` already holds a `Closure` for
+`Repeated` and `Moved`, so `Head::Decided` changes no node's size. The
+opened reading makes the same values. The walk writes a decided term
+once for each place it meets one: the goal's nodes and the certificate,
+as large as the source's.
+
+**Left as they are.** The four proofs with no term still end "a proof
+the checker is not shown". A branch's hypothesis that computation took
+holds by conversion and could be written `.Reflexivity`; no line of the
+count was seen to need it.
+
 ## 2. A `match` on a local that has a definition is `Hypothesis`
 
 Landed at 4cd92e7b (`switch.md`). The elaborator asked `branching` in a
