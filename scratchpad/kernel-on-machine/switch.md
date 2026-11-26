@@ -161,7 +161,9 @@ reads it. Then each program's own statements, then the switch. Three
 sessions at a time, each given one closed task with its check stated at
 the start, and each landing on `explore/engine-rust`. A session reports
 what it finds outside its task and does not act on it; the next session
-of that area takes it, or it is fixed at once if it blocks others.
+of that area takes it, or it is fixed at once if it blocks others. A
+session that ends takes on only the continuation of its own task; any
+other task goes to a new session, with its own brief.
 
 Every task is checked the same way: the net `core` per folder before and
 after, the library's blocks that stand before and after, every moved
@@ -185,10 +187,10 @@ function with a `match` ends stuck on two node holes in a branch
 (`prelude.lus` `AllFull`, refused at no member); a rule of computation
 of another module is not applied (`modules/rules`); a lambda given as
 a binder's default inside a signature leaves its node holes undecided,
-and `Order` reaches the step bound (the trait blocks: given to the
-instances session). For termination (given to its session): any local
-function in a body fails to settle (`TooDeep`, a hole's solution leads
-back to itself); measures are not inferred (`values.md`, How it ends,
+and `Order` reaches the step bound (the trait blocks: a session of
+their own). Any local function in a body fails to settle (`TooDeep`, a
+hole's solution leads back to itself): next, a session of its own. For
+termination (its session's continuation): measures are not inferred (`values.md`, How it ends,
 rule 2); where a definition holds what may not end is still handed in
 from today's elaborator.
 
