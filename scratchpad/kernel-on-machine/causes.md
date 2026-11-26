@@ -37,7 +37,7 @@ landed since.
 | 3 | The instance table answers "rests on" where no instance is at the slot, landed | 19 | 5 | 0 | b, and e | E (table) |
 | 4 | Casts along an `Equal` in scope are not written | 13 | 1, likely 8 | 0 | a | E |
 | 5 | A given-up hypothesis trial's mismatch is said in place of the decider's code: fixed, what is left is E's | 11 | likely 1 | 6 | e | A, F |
-| 6 | A word is not read as its number outside a comparison | 11 | 2 | 64 | a | E |
+| 6 | A word is not read as its number outside a comparison, landed | 11 | 2 | 64 | a | E |
 | 7 | A binding with no written type whose value's type is still open | 10 | 1, likely 5 | 4 | a | C |
 | 8 | A hole left open is counted apart where LUS2002 is due | 10 | 4 | 0 | e | F |
 | 9 | A value of a `Content` type at a `Content(T)` binder is wrapped in `.Initialized` | 7 | not shown | 15 | b | C |
@@ -209,43 +209,30 @@ LUS3008 and LUS3001; `propositions/hypotheses` 17, 40 and
 
 ## 6. A word is not read as its number outside a comparison
 
-- **Holds.** 64 blocks: fixed_integers `pattern` (218), `Is` (256),
-  `Fits` (274), `integer_natural` (89), `integer_of_unsigned`, `Under`,
-  `shift`, `ShiftedRight`, `Complement`, `Minimum`, `Maximum`; memory
-  `Aligned` (2144), `address_offset`, `with_address`; bytes
-  `address_rep`, `retyped_address_is_bounded`. They hold every
-  `addition_of_fixed_integer` and the like. 11 programs:
-  `equality/integers`, `operators/nothing_runs` 12–15,
-  `operators/propositions` 46–48, 50, `arithmetic/literals`,
-  `arithmetic/midpoint`, `arithmetic/views`, `constants/meetings`,
-  `loops/after_a_jump`, `memory/aligned`, `operators/machine` through the
-  library, and `arithmetic/view_of_a_type` 29, 30 (the `Equal` of two
-  values with a view).
-- **Pass alone.** `equality/integers`, `memory/aligned`.
-- **What fails.** `values.md`, Numbers: a word where a `Natural` or an
-  `Integer` is expected is read by `natural` or `integer`, wherever it
-  stands. Only `forms/operators.rs` `viewed` writes that view, and only
-  for the two operands of a comparison; an argument, a field, a body's
-  value go to conversion and are LUS2001. An arithmetic operator over a
-  word and a `Natural` inside a proposition is taken as the machine's
-  operator, "an operator of the machine, bound in front of its
-  statement", where `values.md` (Propositions over numbers) has it meet
-  at `Natural` (7 of the blocks). The checker's `Equal` row of a view
-  (`equality.rs`, `row`, `of_view`, `of_numbers`) does not give the row
-  even with `T` written on both sides; which step returns none is not
-  traced.
-- **Class.** A construction not written (a). `switch.md` E lists "a word
-  read by its view" with three programs; the library's 64 blocks are not
-  in it.
-- **Smallest.**
-  ```
-  take = function (n: Natural) -> Natural { n };
-  f = function (x: u64) -> Natural { take(x) };
-  ```
-  says LUS2001 `Mismatch` at `x`.
-- **Touches.** Where the elaborator meets a word at a number's type; the
-  `Equal` row in `equality.rs`. The operator in a proposition is the same
-  family: once a word is a number there, `a + n` meets at `Natural`.
+Landed at fe873575 (`switch.md`). A value meets the type expected of it
+where every form ends (`forms/mod.rs`, `met`): a word where the `Natural`
+or the `Integer` is expected is written read by `natural` or `integer`,
+and an operator of arithmetic in a proposition over numbers is at the
+meeting of its leaves (`Reading::OverNumbers`). 796 blocks stand where 743
+did, `pattern`, `Is`, `integer_natural`, `shift`, `Aligned`,
+`address_offset` and `address_rep` among them; `memory/aligned` passes,
+and `operators/propositions` 46 to 50 and `operators/nothing_runs` 17, 20
+say nothing more. What is left of the eleven programs rests elsewhere:
+- the `Equal` of two words or two values with a view is read by its row,
+  and the row opens and converts: `of_numbers` and `of_view` each read
+  their member. Unification then takes the two `Equal`s apart by their
+  parts (`switch.md` B): `equality/integers`, `arithmetic/view_of_a_type`
+  29, 30, and since the view `equality/integers_errors` 5 and 8, said at
+  the signature where they are marked at `same`;
+- `Fits` (fixed_integers 274) stops at a `match` with a default branch
+  whose branches are propositions (`switch.md` C), and holds
+  `arithmetic/literals`, `arithmetic/midpoint`, `constants/meetings` and
+  `operators/machine`;
+- arguments that meet in one open binder where nothing runs
+  (`operators/nothing_runs` 12, 14, 15, `switch.md` E);
+- `Under`, `order_of_integer` and the instances (causes 1 and 3);
+  `arithmetic/views` at the deciders (E); `loops/after_a_jump` at
+  `every_natural_is_accessible` (14.d).
 
 ## 7. A binding with no written type whose value's type is still open
 
@@ -492,5 +479,4 @@ Each was run as given; "listed" says `switch.md` names it.
   (3), and ways of one or two programs. Each program's line in the count
   of cbd904b7 names its ways.
 - **Not settled here,** each with the trace that would settle it: which
-  check is `Malformed` in cause 11; the mechanism of causes 7 and 12;
-  which step of the `Equal` row of a view returns none (cause 6).
+  check is `Malformed` in cause 11; the mechanism of causes 7 and 12.

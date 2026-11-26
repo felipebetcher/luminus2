@@ -197,8 +197,7 @@ and the `in_place` refusal go; `Within` joins the rule it copies
 that a default read where it is written needs no whole type.
 
 **Tasks from `causes.md`** (ranked by what each cause holds). As slots
-free: cause 6, a word read as its number outside a comparison; cause 4,
-casts along an `Equal`; causes 7, 9, 11 and 12.
+free: cause 4, casts along an `Equal`; causes 7, 9, 11 and 12.
 
 Cause 1 of `causes.md` landed (556f038c): the guard of a pair of two
 keys ran the language's equation and read an empty list of tasks as
@@ -250,6 +249,22 @@ the mark's error, A).
 
 Slots freed while a wave runs take the next tasks that touch no file of
 the tasks still running.
+
+Cause 6 of `causes.md` landed (fe873575): a value meets the type expected
+of it where every form ends (`forms/mod.rs`, `met`). A node with a type
+of its own reads that type off its head, none of its parts checked
+(`luminus_checker::type_written`), and only where it is a word the type
+expected; a word where the `Natural` or the `Integer` is expected is
+written read by `natural` or `integer`. Where neither is told but through
+the node, a choice of the first stage writes it as it is (`AsWritten`),
+outer nodes first, as unification would have; every other stage moved up
+by one. An operator of arithmetic in a proposition over numbers is at the
+meeting of its leaves (`Reading::OverNumbers`), and a block that only
+groups is read as its value is. 105 programs pass (105: `memory/aligned`
+passes, `equality/integers_errors` says its two LUS2001 at the signature,
+B), 796 blocks stand (743), the library in 255×10⁹ instructions (260×10⁹),
+its barrier decisions 50,105 (29,753, A). The `Equal` row of a view opens
+and converts; what refuses it is B's.
 
 Cause 2 of `causes.md` landed (4cd92e7b): a name a binding defines is its
 value to unification and to the opening of a value
@@ -408,6 +423,14 @@ computation in force and a default decided in its trial (d71b76ca).
   (`checks.rs`, `check_refused_at_once`) runs what the equation starts
   to rest. Whether the law should say so, or the checker's equation
   refuse at once, is open;
+- a node with a type of its own posts a choice of the first stage
+  (`forms/mod.rs`, `AsWritten`) before it reads its own type and the type
+  expected, so that a read that would wait for ever falls back to the term
+  as written. It writes nothing where the node was decided, but each is
+  taken at a barrier: the library's barrier decisions went from 29,753 to
+  50,105 and its steps up 7% (its instructions down 1.5%). A read with a
+  default the engine posts only where the read waits would cost only
+  there: a verb of the engine and of its model;
 - `trial_failure_is_its_own` and `stuck_rests_on_given_up` are not stated
   (`trials.md`); the `ROOT` marks of `trials/` check the second program by
   program.
@@ -456,6 +479,22 @@ computation in force and a default decided in its trial (d71b76ca).
 - `usage/class_errors` `k` (`Option(ghost Word)`, LUS2018 marked) is
   LUS2001, two keys by the mark: the mark inside a type is LUS2018 at its
   form first (F);
+- two `Equal`s met in one class are taken apart by their parts, where the
+  language compares them by their rows (`theory.md`, the row of `Equal`):
+  `same: Equal(T = u8, a, b)` given where `Equal(T = Natural,
+  natural(width = .Bits8, x = a), natural(width = .Bits8, x = b))` is
+  expected, both written whole, is LUS2001 `Mismatch` at `same`. Traced:
+  both rows open (`of_numbers` and `of_view` each read their member) and
+  conversion takes the pair as one (`equalities` holds, and the `Fits` of
+  the two); then unification compares their parts `Same`, `u8` against
+  `Natural` and `a` against `natural(a)`, and refuses. So
+  `equality/integers` and `arithmetic/view_of_a_type` 29, 30 fail. Since
+  the view (fe873575), `equality/integers_errors` 5 and 8 are said at the
+  signature where they are marked at `same`: the check of `same` reaches
+  conversion while the signature's `integer(a)` still holds its binders
+  left out, and conversion hands a pair that mentions a hole to
+  unification. An `Equal` is no injective head: its parts meet only where
+  its row is as written;
 - eta, two values of a type of one value that are no constructor's
   (`a`, `b: Unit`, `eta.lus` lines 41, 42 and 44): two heads of two keys,
   which the language takes as one, so the guard panics. Only the
@@ -540,6 +579,13 @@ computation in force and a default decided in its trial (d71b76ca).
   is not the fix. It stops `decide_order_of_natural` at `.Greater {
   .Greater }` (line 940), so `order_of_natural`, and the library's
   `update` (line 2874), which ended LUS2001 before;
+- a `match` with a default branch whose branches are propositions, in a
+  function of `ghost Type`, is LUS2001 `ValuesApart` at the default
+  branch's value: `function (operation: Arithmetic, a: Natural, b:
+  Natural) -> ghost Type { match operation { .Difference { Equal(a, b) }
+  _ { Equal(b, a) } } }`; with two `Natural` values it passes. It stops
+  fixed_integers `Fits` (274), and through it `arithmetic/literals`,
+  `arithmetic/midpoint`, `constants/meetings` and `operators/machine`;
 - a left-out binder stuck in unification (`loops/carried` `read_after`);
 - a written variable read at a loop's end after a write in its body;
 - a mismatch with a hole a `match` on an index refines, in the branch
@@ -730,11 +776,15 @@ each row's files and a small case:
   (`proofs.md`, Equal types): `Vector(T, n)` where `Vector(T, m)` is
   asked with `same: Equal(n, m)` is LUS2001 (`equality/casts_*`,
   `equality/equal_types`, `equality/decided_at_its_type`);
-- a word read by its view: an `Equal` of two words converts with the
-  `Equal` of their numbers (`theory.md`, the row of `Equal`), and a word
-  stands where its number is asked (`values.md`, Propositions over
-  numbers): `equality/integers`, `operators/nothing_runs`,
-  `operators/propositions` lines 46 to 50, LUS2001;
+- arguments that meet in one binder whose type is open, where nothing
+  runs, meet by the rule of numbers, whichever comes first (`values.md`,
+  Propositions over numbers): `operators/nothing_runs` 12, 14, 15
+  (`pick(c, n)` of a `u8` and a `Natural`), LUS2001. The first argument
+  in the source with a type of its own decides the binder, by the choice
+  of the first stage (`forms/mod.rs`, `AsWritten`). The rule solves the
+  binder from all its arguments at once, which no rule reads together,
+  and only where nothing runs, which a form does not read; the `Equal`
+  of two words by their numbers is in B;
 - a rule of computation with a condition, read by the decided procedures
   alone: the names give the core only the rules conversion reads;
 - a comparison at a type the table gives no decision, where code runs,
@@ -920,6 +970,14 @@ each row's files and a small case:
 - the checker's conversion in `equality/deep_rows.lus`: 4,715 steps of
   2.9×10^7 instructions each (`Comparing::plain_*`);
 
+- refusing a stuck group while explaining walks what each task kept
+  (`refuse_stuck`, `ended`, `cleared`, `find_kept`), so a stuck block
+  with more tasks waiting in it costs more than in proportion: while a
+  node waited on the type expected of it before reading its own type,
+  `cells_read_from_their_window` took 46×10⁹ instructions where it took
+  3.8×10⁹, with 450 more runs and 15% more steps, all in that walk (a
+  sample of the run). Reading the node's own type first removed the waits;
+  the walk is as it was;
 - a question that needs no wait as a call in its asker: about 11% of
   instructions; needs `Engine.v`'s `step_task` first;
 - values interned as they are made.
