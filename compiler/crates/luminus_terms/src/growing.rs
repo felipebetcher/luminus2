@@ -644,13 +644,14 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
             builder,
             sites: &mut sites.0,
         };
-        self.read_through(&mut into, term, holes, kinds)
+        self.read_through(&mut into, term, (holes, kinds, &mut |_| None))
     }
 
     /// `term`, written under `depth` binders, written again into this
     /// store with every mention of an unknown read through, as
     /// `write_into` writes it into a builder: a term that mentions no
-    /// unknown and states every kind.
+    /// unknown and states every kind. A join point whose function's kind
+    /// is an unknown `orders` gives a list for goes down by that list.
     ///
     /// # Errors
     ///
@@ -661,8 +662,13 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         term: Term,
         holes: &mut impl FnMut(U) -> Option<Term>,
         kinds: &mut impl FnMut(U) -> Option<Kinded<U>>,
+        orders: &mut dyn FnMut(U) -> Option<Vec<u32>>,
     ) -> Result<Term, WriteError<U>> {
-        self.read_through(&mut Growing { terms: self, depth }, term, holes, kinds)
+        self.read_through(
+            &mut Growing { terms: self, depth },
+            term,
+            (holes, kinds, orders),
+        )
     }
 
     /// The one walk of `write_into` and `written_through`, into `target`
@@ -672,14 +678,18 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         &self,
         target: &mut T,
         term: Term,
-        holes: &mut impl FnMut(U) -> Option<Term>,
-        kinds: &mut impl FnMut(U) -> Option<Kinded<U>>,
+        (holes, kinds, orders): (
+            &mut impl FnMut(U) -> Option<Term>,
+            &mut impl FnMut(U) -> Option<Kinded<U>>,
+            &mut dyn FnMut(U) -> Option<Vec<u32>>,
+        ),
     ) -> Result<Term, WriteError<U>> {
         let stacks = Stacks::default();
         WritingInto {
             from: self,
             holes,
             kinds,
+            orders,
             scope: Scope {
                 outer: target.depth(),
                 levels: Vec::new(),
@@ -717,6 +727,50 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
                 && !found.contains(&unknown)
             {
                 found.push(unknown);
+            }
+            form.parts(|branch| self.branch_form(branch), &mut |part, _| {
+                pending.push(part)
+            });
+        }
+        found
+    }
+}
+
+impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
+    /// The unknown the kind of the function of each join point with an
+    /// order that `term` writes is, each once, in the order first met; the
+    /// terms its unknowns stand for are not read. Time: O(the nodes of
+    /// `term` that mention an unknown, each once).
+    pub fn join_kinds(&self, term: Term) -> Vec<U> {
+        let mut found: Vec<U> = Vec::new();
+        let mut seen = luminus_structures::Set::new();
+        let mut pending = vec![term];
+        while let Some(term) = pending.pop() {
+            if !self.mentions_unknown(term) || !seen.insert(term.0) {
+                continue;
+            }
+            let form = self.form(term);
+            if let Form::Sequence { statements, .. } = form {
+                let mut cursor = statements.start();
+                while let Some((statement, next)) = statements.read(cursor) {
+                    cursor = next;
+                    let SequenceStatement::Join {
+                        value,
+                        ends: Ends::Order(_),
+                        ..
+                    } = statement
+                    else {
+                        continue;
+                    };
+                    if let Form::Function {
+                        kind: Kinded::Waits(unknown),
+                        ..
+                    } = self.form(value)
+                        && !found.contains(&unknown)
+                    {
+                        found.push(unknown);
+                    }
+                }
             }
             form.parts(|branch| self.branch_form(branch), &mut |part, _| {
                 pending.push(part)
@@ -1165,6 +1219,9 @@ struct WritingInto<'g, U, H, K> {
     from: &'g GrowingTerms<U>,
     holes: &'g mut H,
     kinds: &'g mut K,
+    /// The list a join point goes down by, by the unknown its function's
+    /// kind is, where one is found after the join point was written.
+    orders: &'g mut dyn FnMut(U) -> Option<Vec<u32>>,
     scope: Scope,
     stack: GrowingStack,
 }
@@ -1666,9 +1723,16 @@ where
                 let type_ = self.term(builder, type_)?;
                 let name = self.name(builder, name);
                 bound.push((self.bind(builder), name));
+                let found = match self.from.form(value) {
+                    Form::Function {
+                        kind: Kinded::Waits(unknown),
+                        ..
+                    } => (self.orders)(unknown),
+                    _ => None,
+                };
                 let value = self.term(builder, value)?;
                 let ends = match ends {
-                    Ends::Order(order) => JoinEnds::Order(order.to_vec()),
+                    Ends::Order(order) => JoinEnds::Order(found.unwrap_or_else(|| order.to_vec())),
                     Ends::Unbounded => JoinEnds::Unbounded,
                     Ends::Rest(parameters) => {
                         for index in 0..parameters.len() {

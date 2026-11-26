@@ -403,6 +403,11 @@ impl Part {
     pub(crate) fn type_(&self, world: &World<'_>) -> Value {
         world.answer(self.1).type_
     }
+
+    /// Whether the part calls the join point named at `level`.
+    pub(crate) fn calls_join(&self, world: &World<'_>, level: u32) -> bool {
+        world.join_called(world.answer(self.1).ends.reached, level)
+    }
 }
 
 impl Parts {

@@ -8,6 +8,8 @@
 //! caller, its callee, and for each of the callee's parameters the
 //! caller's parameters its argument is, each itself or a piece of it.
 //! A mention that is no call never comes here: the checker refuses it.
+//! A join point is a cycle of one, its calls those inside its function
+//! (`JoinCallsTold`), and its list is of its binders alone.
 //!
 //! **The lists** are found a column at a time, as the lexicographic
 //! orders of Bulwahn, Krauss and Nipkow ("Finding lexicographic orders
@@ -22,8 +24,8 @@
 //! done, and what is left is split again. Any column that fits may be
 //! taken first, since taking it only removes calls, so lists are found
 //! wherever lists exist and no order of the parameters is tried. A part
-//! with calls and no column goes down by no list: its members are
-//! refused.
+//! with calls and no column goes down by no list, and the language tries
+//! a measure next (`language/values.md`, How it ends).
 //!
 //! **A column** is a search over the members of the part: each call
 //! allows the pairs of the caller's parameter and the callee's that its
@@ -40,14 +42,58 @@
 //! multiplies by the values left of the member it is made on. At most
 //! P + 1 columns along each list. Space: O(M · P + C).
 
-use luminus_checker::CallTold;
+use luminus_checker::{ArgumentRead, CallTold};
 use luminus_structures::strongly_connected;
 use luminus_terms::Measure;
+
+/// A call of a recursion: its caller and its callee, by their indices,
+/// and what each argument is of the caller's parameters.
+struct Call<'a> {
+    caller: usize,
+    callee: usize,
+    arguments: &'a [ArgumentRead],
+}
 
 /// The list each of the block's `count` members goes down by, by its
 /// index, from the calls `calls` of its cycle: none for a member of a
 /// part no list goes down by.
-pub(crate) fn lists(count: usize, calls: &[CallTold]) -> Vec<Option<Vec<Measure>>> {
+pub(crate) fn member_lists(count: usize, calls: &[CallTold]) -> Vec<Option<Vec<Measure>>> {
+    let calls: Vec<Call<'_>> = calls
+        .iter()
+        .map(|call| Call {
+            caller: call.caller.index(),
+            callee: call.callee.index(),
+            arguments: &call.arguments,
+        })
+        .collect();
+    lists(count, &calls)
+}
+
+/// The positions of the binders a join point goes down by, from what each
+/// call of it inside its function passes: none where no list goes down.
+pub(crate) fn join_order(calls: &[Box<[ArgumentRead]>]) -> Option<Vec<u32>> {
+    let calls: Vec<Call<'_>> = calls
+        .iter()
+        .map(|arguments| Call {
+            caller: 0,
+            callee: 0,
+            arguments,
+        })
+        .collect();
+    let list = lists(1, &calls).pop()??;
+    // A part of one is never split, so each place of its list is a column.
+    list.into_iter()
+        .map(|measure| match measure {
+            Measure::Parameter(position) => Some(position),
+            Measure::Rank(_) => None,
+        })
+        .collect()
+}
+
+/// The list each of `count` functions goes down by, by its index, from the
+/// calls `calls` between them: none for one of a part no list goes down
+/// by.
+fn lists(count: usize, calls: &[Call<'_>]) -> Vec<Option<Vec<Measure>>> {
     let mut lists: Vec<Option<Vec<Measure>>> = vec![Some(Vec::new()); count];
     // The parts still to order: their members and the calls between them.
     let mut work: Vec<(Vec<usize>, Vec<usize>)> =
@@ -63,7 +109,7 @@ pub(crate) fn lists(count: usize, calls: &[CallTold]) -> Vec<Option<Vec<Measure>
         let mut edges = vec![Vec::new(); part.len()];
         for &at in &inside {
             let call = &calls[at];
-            edges[place[call.caller.index()]].push(place[call.callee.index()]);
+            edges[place[call.caller]].push(place[call.callee]);
         }
         let parts = strongly_connected(&edges);
         if parts.len() > 1 {
@@ -79,8 +125,8 @@ pub(crate) fn lists(count: usize, calls: &[CallTold]) -> Vec<Option<Vec<Measure>
             let mut calls_of: Vec<Vec<usize>> = vec![Vec::new(); parts.len()];
             for &at in &inside {
                 let call = &calls[at];
-                let from = rank[place[call.caller.index()]];
-                if from == rank[place[call.callee.index()]] {
+                let from = rank[place[call.caller]];
+                if from == rank[place[call.callee]] {
                     calls_of[from].push(at);
                 }
             }
@@ -105,8 +151,8 @@ pub(crate) fn lists(count: usize, calls: &[CallTold]) -> Vec<Option<Vec<Measure>
             .into_iter()
             .filter(|&at| {
                 let call = &calls[at];
-                let own = column[place[call.caller.index()]];
-                let given = column[place[call.callee.index()]];
+                let own = column[place[call.caller]];
+                let given = column[place[call.callee]];
                 !passes(call, given).any(|(read, piece)| read == own && piece)
             })
             .collect();
@@ -117,7 +163,7 @@ pub(crate) fn lists(count: usize, calls: &[CallTold]) -> Vec<Option<Vec<Measure>
 
 /// What the argument at the callee's parameter `given` of `call` is of
 /// the caller's parameters.
-fn passes(call: &CallTold, given: u32) -> impl Iterator<Item = (u32, bool)> + '_ {
+fn passes<'a>(call: &Call<'a>, given: u32) -> impl Iterator<Item = (u32, bool)> + 'a {
     call.arguments
         .get(given as usize)
         .into_iter()
@@ -132,13 +178,13 @@ fn column(
     part: &[usize],
     place: &[usize],
     inside: &[usize],
-    calls: &[CallTold],
+    calls: &[Call<'_>],
 ) -> Option<Vec<u32>> {
     // A member's parameters are those every call of it passes.
     let mut arity = vec![u32::MAX; part.len()];
     for &at in inside {
         let call = &calls[at];
-        let callee = place[call.callee.index()];
+        let callee = place[call.callee];
         arity[callee] = arity[callee].min(call.arguments.len() as u32);
     }
     let domains: Vec<Vec<u32>> = arity
@@ -153,8 +199,8 @@ fn column(
         .map(|&at| {
             let call = &calls[at];
             Relation {
-                caller: place[call.caller.index()],
-                callee: place[call.callee.index()],
+                caller: place[call.caller],
+                callee: place[call.callee],
                 call: at,
                 strict: false,
             }
@@ -182,7 +228,7 @@ struct Relation {
 
 impl Relation {
     /// Whether the caller's parameter `own` and the callee's `given` fit.
-    fn allows(self, calls: &[CallTold], own: u32, given: u32) -> bool {
+    fn allows(self, calls: &[Call<'_>], own: u32, given: u32) -> bool {
         passes(&calls[self.call], given).any(|(read, piece)| read == own && (piece || !self.strict))
     }
 }
@@ -191,7 +237,7 @@ impl Relation {
 /// at each choice: propagation, then a choice on the member with the
 /// fewest values left, tried in turn. O(the relations · the parameters²)
 /// for each propagation.
-fn solve(domains: Vec<Vec<u32>>, relations: &[Relation], calls: &[CallTold]) -> Option<Vec<u32>> {
+fn solve(domains: Vec<Vec<u32>>, relations: &[Relation], calls: &[Call<'_>]) -> Option<Vec<u32>> {
     let mut stack = vec![domains];
     while let Some(mut domains) = stack.pop() {
         if !propagated(&mut domains, relations, calls) {
@@ -215,7 +261,7 @@ fn solve(domains: Vec<Vec<u32>>, relations: &[Relation], calls: &[CallTold]) -> 
 
 /// Takes out of each domain each value no relation can pair, until none
 /// changes: false where a domain is left empty.
-fn propagated(domains: &mut [Vec<u32>], relations: &[Relation], calls: &[CallTold]) -> bool {
+fn propagated(domains: &mut [Vec<u32>], relations: &[Relation], calls: &[Call<'_>]) -> bool {
     let mut changed = true;
     while changed {
         changed = false;

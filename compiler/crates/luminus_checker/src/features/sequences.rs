@@ -317,6 +317,12 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                             let answered = ask(part_question).await?;
                             parts.part(part_question, answered)
                         };
+                        // The elaborator's block states no order yet: a
+                        // join point calls itself where its function does.
+                        if order.is_some() && world.elaborating() && typed.calls_join(world, level)
+                        {
+                            loop_without_key(inside, closure)?;
+                        }
                         let stands = Stands::JoinFunction {
                             level,
                             term: value,

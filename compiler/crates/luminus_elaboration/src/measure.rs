@@ -135,26 +135,7 @@ pub fn measure(
             })
             .unwrap_or_default()
     };
-    // So is the list of each join point that calls itself.
-    let joins = |statement: u32| -> Vec<Box<[u32]>> {
-        let (Some(today), Some(frame)) = (today, &today_frame) else {
-            return Vec::new();
-        };
-        if frame.members.len() != today.members().count() {
-            return Vec::new();
-        }
-        frame
-            .members
-            .iter()
-            .position(|laid| laid.statement == statement && laid.kind == Laying::Definition)
-            .and_then(|index| today.declaration(Member::of_index(index)))
-            .map(|declaration| match declaration {
-                Declaration::Definition { body, .. } => join_lists(today, body),
-                _ => Vec::new(),
-            })
-            .unwrap_or_default()
-    };
-    let frame = Frame::of(statements, block, &order, (names, program)).with_joins(block, &joins);
+    let frame = Frame::of(statements, block, &order, (names, program));
     let syntax = Syntax {
         statements,
         frame: &frame,
@@ -771,80 +752,4 @@ fn head(block: &Block, term: Term, named: Named<'_>) -> (&'static str, String) {
         } => match unknown {},
     };
     (form, format!("{form}({written})"))
-}
-
-/// The list each join point of `body`, a term of `block`, that calls
-/// itself goes down by, in the order a walk of the term from its root
-/// meets them, which is the order of the source: a join point that does
-/// not call itself, or is `unbounded`, has none. O(the nodes of the term).
-fn join_lists(block: &Block, body: Term) -> Vec<Box<[u32]>> {
-    use luminus_terms::{Ends, Form, SequenceStatement};
-    /// What the walk has left: a term, or a join point's list, taken where
-    /// its statement stands, before what its function holds.
-    enum Work {
-        Term(Term),
-        List(Box<[u32]>),
-    }
-    let mut lists = Vec::new();
-    let mut work = vec![Work::Term(body)];
-    while let Some(next) = work.pop() {
-        let term = match next {
-            Work::List(list) => {
-                lists.push(list);
-                continue;
-            }
-            Work::Term(term) => term,
-        };
-        let mut parts = Vec::new();
-        let branch = |parts: &mut Vec<Work>, branch| {
-            for (term, _) in block.branch_form(branch).parts() {
-                parts.push(Work::Term(term));
-            }
-        };
-        match block.form(term) {
-            Form::Sequence { statements, result } => {
-                for statement in statements.iter() {
-                    match statement {
-                        SequenceStatement::Bind { type_, value, .. } => {
-                            parts.extend([Work::Term(type_), Work::Term(value)]);
-                        }
-                        SequenceStatement::Open { value, .. } => parts.push(Work::Term(value)),
-                        SequenceStatement::Take {
-                            value,
-                            type_,
-                            hypotheses,
-                            others,
-                            default,
-                            ..
-                        } => {
-                            parts.extend([Work::Term(value), Work::Term(type_)]);
-                            parts.extend(hypotheses.iter().map(Work::Term));
-                            for (_, other) in others.iter() {
-                                branch(&mut parts, other);
-                            }
-                            if let Some(default) = default {
-                                branch(&mut parts, default);
-                            }
-                        }
-                        SequenceStatement::Join {
-                            type_, value, ends, ..
-                        } => {
-                            if let Ends::Order(order) = ends
-                                && !order.is_empty()
-                            {
-                                parts.push(Work::List(order.into()));
-                            }
-                            parts.extend([Work::Term(type_), Work::Term(value)]);
-                        }
-                    }
-                }
-                parts.push(Work::Term(result));
-            }
-            form => form.parts(|branch| block.branch_form(branch), &mut |term, _| {
-                parts.push(Work::Term(term));
-            }),
-        }
-        work.extend(parts.into_iter().rev());
-    }
-    lists
 }

@@ -17,13 +17,11 @@
 //!   several, a cycle of the file, lays its formers, constructors and
 //!   `external`s, then declares each definition ahead, defines each, and
 //!   closes their one cycle.
-//! - **Termination.** The frame states no list a definition goes down
-//!   by: the try finds them from the calls the bodies make, which the
-//!   checker tells while the block states none (`termination.rs`). Where
-//!   a definition holds what may not end is given by whoever makes the
-//!   frame, and so is the list of each join point of a statement that
-//!   calls itself (`forms/joins.rs`), in the order of the source
-//!   (`with_joins`).
+//! - **Termination.** The frame states no list a definition or a join
+//!   point goes down by: they are found from the calls the bodies make,
+//!   which the checker tells while the block states none
+//!   (`termination.rs`). Where a definition holds what may not end is
+//!   given by whoever makes the frame.
 //!
 //! The terms the frame holds are placeholders that nothing reads: each
 //! declaration is told by the try. The members of other blocks the terms
@@ -94,10 +92,6 @@ pub struct Frame {
     /// The constructors of each former of the block, by name; the one
     /// with no name by none.
     constructors: Map<Member, Map<Option<Box<str>>, Member>>,
-    /// The list each join point of a statement that calls itself goes
-    /// down by, in the order of the source, where whoever made the frame
-    /// gave them.
-    joins: Map<u32, Box<[Box<[u32]>]>>,
 }
 
 /// A member of the block in work, as the syntax gives it.
@@ -495,27 +489,7 @@ impl Frame {
             members,
             named,
             constructors,
-            joins: Map::new(),
         }
-    }
-
-    /// The frame, `lists` giving the lists the join points of each of the
-    /// statements `block` go down by, in the order of the source.
-    pub fn with_joins(mut self, block: &[u32], lists: &dyn Fn(u32) -> Vec<Box<[u32]>>) -> Frame {
-        for &statement in block {
-            self.joins.insert(statement, lists(statement).into());
-        }
-        self
-    }
-
-    /// The list the join point that calls itself at `place` among those of
-    /// the statement `statement`, in the order of the source, goes down
-    /// by; none where the frame was given none.
-    pub fn join_list(&self, statement: u32, place: usize) -> Option<&[u32]> {
-        self.joins
-            .get(&statement)
-            .and_then(|lists| lists.get(place))
-            .map(|list| &list[..])
     }
 
     /// Whether `statement` gives a name a statement of the block before

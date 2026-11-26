@@ -1905,13 +1905,13 @@ mechanism of 8.4, `forms/joins.rs`).
   where a type is expected is the value of that type with every entry
   left out (`language/syntax.md`, Blocks), the entries of a call
   (mechanism 1).
-- **The list a join point goes down by** is found from the calls its body
-  makes, by the search of the recursion's lists, which the core does not
-  run, as for a member. The frame holds the lists of the join points of
-  each statement that call themselves, in the order of the source
-  (`Frame::join_list`), and the measure gives today's, read off today's
-  block by a walk of its terms. A join point whose list names a binder it
-  lacks goes down by a measure's fuel, and is counted apart.
+- **The list a join point goes down by** is found from the calls its
+  function makes, by the search of the recursion's lists, as for a
+  member: the checker tells them by the hole its function's kind is, and
+  the member's work finds the order before it settles the term, which
+  writes it in (`block.rs`, `join_orders`). One no list goes down by may
+  go down by a measure's fuel, which the core does not infer: it is
+  counted apart.
 - **A row's join point is bound around the `match`, and the tree is walked
   again under it.** Which bodies two leaves that are code take is known
   only once the tree is walked, the checker saying which constructors fit;

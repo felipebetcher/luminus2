@@ -32,8 +32,8 @@
 //!   told, read whole, and stated (`actions_found`); and the list each
 //!   member goes down by, found from the calls every member's work told,
 //!   read whole (`termination.rs`), and told for freezing to state
-//!   (`ListsFound`). A member of a part that goes down by none is refused
-//!   there.
+//!   (`ListsFound`). A member of a part that goes down by none is said
+//!   apart: the core infers no measure.
 //! - Then what the block asks of its members at its end (`BlockEnds`),
 //!   asked by the try in rounds: a refusal there that names a member is
 //!   the one error of its statement, and the ends are asked again over the
@@ -113,9 +113,11 @@ pub(crate) fn elaborate_block<'w, 'b>(
     // asked again over the members of the other statements; one that
     // names none is each member's.
     let statement_of = |member: Member| world.syntax.frame.members[member.index()].statement;
+    // A part no list goes down by may go down by a measure the checker
+    // infers, which the core does not: it is said apart, not as LUS5005.
     for index in indices(0..refused.len()) {
         let member = refused.read(checker)[index];
-        let refusal = checker.member_fault(member, Wrong::NotSmaller);
+        let refusal = checker.member_fault(member, Wrong::Unwritten(INFERRED_MEASURE));
         said = refused_where(said, &members, &|other| *other == member, refusal, world);
     }
     let mut stood = Array::of(
@@ -241,6 +243,10 @@ fn actions_found<'w, 'b>(
     (Array::of(actions, checker), Array::of(again, checker))
 }
 
+/// What a recursion that goes down by no list is said as: the language
+/// tries a measure next (`language/values.md`, How it ends).
+pub(crate) const INFERRED_MEASURE: &str = "a recursion that goes down by an inferred measure";
+
 /// The lists the block's `count` members go down by, found from the
 /// calls `told` (`termination.rs`), each member's by its index; and the
 /// members of a part that goes down by none.
@@ -251,7 +257,7 @@ fn lists_found(
 ) -> (FoundLists, Array<Member>) {
     let checker = &world.world;
     let calls = checker.calls_told_items(told);
-    let found = crate::termination::lists(count, &calls);
+    let found = crate::termination::member_lists(count, &calls);
     let refused = Array::of(
         found
             .iter()
@@ -535,9 +541,12 @@ pub(crate) fn elaborate_member<'w, 'b>(
 /// nothing in the block's work can move; and the holes that mentions, each
 /// once. A hole settled at no value is undecided: its head never comes,
 /// and the engine refuses the block's work as stuck there, at the hole.
+/// Each join point it reaches goes down by the order found from the calls
+/// its function told, read whole (`join_orders`).
 ///
 /// Time: O(the nodes that mention a hole, and the solutions read) to find
-/// the holes; then the walk (`GrowingTerms::written_through`).
+/// the holes and the join points; the search of each join point's order
+/// (`termination.rs`); then the walk (`GrowingTerms::written_through`).
 #[waits]
 fn settled_through<'w, 'b>(
     (member, acting): (Member, Acting),
@@ -548,6 +557,7 @@ fn settled_through<'w, 'b>(
     let written = checker.growing();
     let mut told: Dictionary<Hole, Solved> = Dictionary::new();
     let mut pending = Array::of(written.unknowns(term), checker);
+    let mut joins = Array::of(written.join_kinds(term), checker);
     let mut next = 0;
     while next < pending.len() {
         let cell = pending.read(checker)[next];
@@ -586,8 +596,10 @@ fn settled_through<'w, 'b>(
         told = told.insert(cell, solved, checker);
         if let Some(inner) = checker.solution_term(solved) {
             pending = pending.extended(written.unknowns(inner), checker);
+            joins = joins.extended(written.join_kinds(inner), checker);
         }
     }
+    let orders = join_orders((member, acting), joins, world).await?;
     let solution = |cell| {
         told.get(&cell, checker)
             .map(|solved| checker.solution(solved))
@@ -605,8 +617,52 @@ fn settled_through<'w, 'b>(
                 _ if cell.named().is_some() => Some(luminus_terms::Kinded::Waits(cell)),
                 _ => None,
             },
+            &mut |cell| {
+                orders
+                    .get(&cell, checker)
+                    .map(|order| order.read(checker).to_vec())
+            },
         )
         .map_err(|_| checker.member_fault(member, Wrong::Malformed))
+}
+
+/// The order each join point of `joins`, by the hole its function's kind
+/// is, goes down by: found from what each call of it inside its function
+/// passes (`termination.rs`), read whole once nothing in the block's work
+/// can move (`JoinCallsTold`). One no list goes down by may go down by a
+/// measure the checker infers, which the core does not: it is said apart,
+/// at the join point's node. Time: the search of each.
+#[waits]
+fn join_orders<'w, 'b>(
+    (member, acting): (Member, Acting),
+    joins: Array<Hole>,
+    world: &'w Elaborating<'b>,
+) -> Result<Dictionary<Hole, Array<u32>>, Refusal> {
+    let checker = &world.world;
+    let mut orders: Dictionary<Hole, Array<u32>> = Dictionary::new();
+    for index in indices(0..joins.len()) {
+        let function = joins.read(checker)[index];
+        if orders.get(&function, checker).is_some() {
+            continue;
+        }
+        let told = luminus_checker::join_calls_told(acting, function, checker).await;
+        let found = crate::termination::join_order(&checker.join_calls_items(told));
+        let Some(order) = found.map(|order| Array::of(order, checker)) else {
+            let place = match crate::holes::entry(function, world).await.stands {
+                Stands::Kind {
+                    statement, node, ..
+                } => Some(crate::holes::place_of(statement, node)),
+                _ => None,
+            };
+            let wrong = Wrong::Unwritten(INFERRED_MEASURE);
+            return Err(match place {
+                Some(place) => checker.node_fault(member, place, wrong),
+                None => checker.member_fault(member, wrong),
+            });
+        };
+        orders = orders.insert(function, order, checker);
+    }
+    Ok(orders)
 }
 
 /// What the run `run` of `member` read (`run_of`), in the block's own

@@ -192,7 +192,7 @@ pub(crate) fn loop_form<'w, 'b>(
     let function = growing.function(function_kind, function_binders.read(world), body);
     let ends = match (unbounded, loop_calls_itself(at.statement, at.node)) {
         (true, _) => JoinEnds::Unbounded,
-        (false, true) => ending(at, (at.node, count), world)?,
+        (false, true) => ending(),
         // A key written in a loop stops at it (`language/values.md`,
         // Constants that change), which the checker says of a join point
         // that calls itself alone.

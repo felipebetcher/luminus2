@@ -145,6 +145,9 @@ pub struct World<'b> {
     /// The sets of the calls members' attempts told where the block in
     /// work states no lists (`features/termination/mod.rs`, `CallsTold`).
     pub(crate) call_sets: InternedSets<crate::features::termination::CallTold>,
+    /// The sets of what calls of a join point pass, where the block in
+    /// work states no order (`JoinCallsTold`).
+    pub(crate) join_call_sets: InternedSets<Box<[crate::features::termination::ArgumentRead]>>,
     /// Which members of the block in work are actions, as its try states
     /// them (`features/actions.rs`, `ActionsStated`).
     pub(crate) statements: Interned<Box<[luminus_terms::Acts]>>,
@@ -373,6 +376,7 @@ impl<'b> World<'b> {
             level_atoms: InternedSets::new(),
             action_sets: InternedSets::new(),
             call_sets: InternedSets::new(),
+            join_call_sets: InternedSets::new(),
             statements: Interned::new(),
             tables: Interned::new(),
             layouts: crate::layout::Tables::new(),

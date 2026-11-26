@@ -102,7 +102,9 @@ pub use crate::features::functions::{FoundKind, KindAt, KindRead, kind_read};
 pub use crate::features::properties::inside::MarkInside;
 pub use crate::features::sequences::{Gives, binding_gives, opening};
 pub use crate::features::taking_apart::{Branching, Former, branching, branchings, taken_former};
-pub use crate::features::termination::{CallTold, CallsToldSet, calls_told};
+pub use crate::features::termination::{
+    ArgumentRead, CallTold, CallsToldSet, JoinCallsSet, calls_told, join_calls_told,
+};
 pub use crate::features::tuples::{Fielded, Fields, TupleExpected, fielded, tuple_expected};
 pub use crate::features::typing::{
     CalleeBinders, CalleeType, Played, binder_slot, builds_erased, callee_default, callee_type,
@@ -252,6 +254,7 @@ pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
         .whole_fact::<actions::ActionsTold>()
         .fact::<actions::ActionsStated>()
         .whole_fact::<crate::features::termination::CallsTold>()
+        .whole_fact::<crate::features::termination::JoinCallsTold>()
         .fact::<member_facts::MemberFact>()
         .feature::<Typing, _>(|typing| {
             typing

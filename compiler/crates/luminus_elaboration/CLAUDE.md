@@ -152,9 +152,11 @@ nothing.
   and the value where the statement binds it, which each end of the entry
   calls (`labelled`). So a written variable leaves a nested form through
   the label after it, and every call of a loop in it is a jump. A loop
-  read as a value exits with its value. The list a join point goes down
-  by is the search of the recursion's lists, which the core does not run:
-  the frame gives it.
+  read as a value exits with its value. The order a join point that calls
+  itself goes down by is found by the search of the recursion's lists from
+  the calls its function makes, which the checker tells by the hole its
+  function's kind is while the block states no order, and written in where
+  its member's work settles the term (`block.rs`, `join_orders`).
 - **A `match`, a binding by a pattern and a lambda's parameter that is a
   pattern** are written by one decision tree of rows (`forms/patterns.rs`),
   walked whole as one decision before a term is written; a binding is
@@ -267,7 +269,8 @@ nothing.
   them whole once every body is told, finds a list for each member, and
   tells them for freezing to state (`ListsFound`); the checker checks
   them where it admits the block. A member of a part that goes down by
-  no list is refused there.
+  no list may go down by a measure the checker infers, which the core
+  does not: it is counted apart.
 - **The block's ends** are asked by the try in rounds: a refusal there
   that names a member is the one error of its statement, and the ends are
   asked again over the members of the other statements; one that names

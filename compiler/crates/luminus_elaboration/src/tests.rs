@@ -290,6 +290,7 @@ fn told_through<'w, 'b>(
             term,
             &mut |inner| settled.get(&inner, checker),
             &mut |_| None,
+            &mut |_| None,
         )
         .expect("every hole the term reaches is settled"))
 }

@@ -41,8 +41,12 @@
 //! mention that is no call and a callee whose cycle closed earlier, and
 //! tells each other call with what its arguments are of the caller's
 //! parameters (`CallsTold`), one fact of the block read whole by its try,
-//! which finds the lists. The block handed in states them, and is checked
-//! here as any other.
+//! which finds the lists. So for a join point: its order in the term is
+//! not read, and the calls of it inside its function are told by the hole
+//! its function's kind is (`JoinCallsTold`), read whole by its member's
+//! work, which writes the order found into the term it settles. A loop
+//! that calls itself refuses a key there as it does with an order. The
+//! block handed in states them all, and is checked here as any other.
 //!
 //! **A join point** with an order (`join_ends`) reads the calls of it in
 //! its function against the positions stated. One `unbounded` holds what
@@ -73,8 +77,8 @@ pub(crate) mod held;
 pub(crate) mod instances;
 
 use luminus_rules::{
-    ContentOrder, Datum, Fact, FrozenArray, FrozenList, FrozenMap, InRun, Refusal, Total, owned,
-    region, tells, waits, whole_value,
+    ContentOrder, Datum, Fact, FrozenArray, FrozenList, FrozenMap, Hole, InRun, Refusal, Total,
+    owned, region, tells, waits, whole_value,
 };
 
 use luminus_structures::{Array, Boxed, Contents, Handle, InternedSet};
@@ -385,12 +389,17 @@ fn placed<'w, 'b>(
         }
         // Each call of a join point with an order inside its function
         // goes down by it; one `unbounded` may not end.
+        // Where the elaborator's block states no order yet, the calls are
+        // told for its work to find one.
         Stands::JoinFunction { level, term, order } => {
             ending.add(world, world.standing(typed));
             match order {
                 Some(order) => {
                     let parameters = written_binders(here, (here.asked.source, term)).await?;
-                    join_ends(here, level, order.read(world), (parameters, typed))?;
+                    match world.elaborating() {
+                        true => tell_join_calls(here, level, (parameters, term, typed)).await?,
+                        false => join_ends(here, level, order.read(world), (parameters, typed))?,
+                    }
                 }
                 None => ending.add(world, world.reached_may_not_end()),
             }
@@ -992,29 +1001,151 @@ pub type ArgumentRead = Box<[(u32, bool)]>;
 
 impl CallTold {
     /// The call of `callee` by `caller` with `passed`, the caller's
-    /// parameters the first `parameters` levels. O(the variables the
-    /// arguments are taken out of).
+    /// parameters the first `parameters` levels.
     fn of(caller: Member, callee: Member, passed: &[Passed], parameters: u32) -> CallTold {
-        let arguments = passed
-            .iter()
-            .map(|passed| {
-                let mut read: Vec<(u32, bool)> = Vec::new();
-                for own in 0..parameters {
-                    match passed.of(own) {
-                        Step::Other => {}
-                        Step::Same => read.push((own, false)),
-                        Step::Piece => read.push((own, true)),
-                    }
-                }
-                read.into()
-            })
-            .collect();
         CallTold {
             caller,
             callee,
-            arguments,
+            arguments: arguments_read(passed, (0, parameters)),
         }
     }
+}
+
+/// What each of `passed` is of the `count` parameters from the level
+/// `first`, each by its position. O(the variables the arguments are taken
+/// out of, times the parameters).
+fn arguments_read(passed: &[Passed], (first, count): (u32, u32)) -> Box<[ArgumentRead]> {
+    passed
+        .iter()
+        .map(|passed| {
+            let mut read: Vec<(u32, bool)> = Vec::new();
+            for own in 0..count {
+                match passed.of(first + own) {
+                    Step::Other => {}
+                    Step::Same => read.push((own, false)),
+                    Step::Piece => read.push((own, true)),
+                }
+            }
+            read.into()
+        })
+        .collect()
+}
+
+/// The calls of a join point inside its function, where the elaborator's
+/// block states no order: one fact for each join point, by the unknown
+/// its function's kind is, read whole by the work of the member it is
+/// written in, which finds its order before it writes it again.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, luminus_rules::ContentOrder)]
+pub struct JoinCallsTold {
+    pub function: Hole,
+}
+
+/// A set of what each call of a join point passes, one handle for equal
+/// items (`World::join_call_sets`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct JoinCallsSet(InternedSet<Box<[ArgumentRead]>>);
+
+impl Fact for JoinCallsTold {
+    type Holds = JoinCallsSet;
+    type Read = luminus_rules::ReadWhole;
+}
+
+impl<'b> Total<World<'b>> for JoinCallsSet {
+    fn least() -> JoinCallsSet {
+        JoinCallsSet(InternedSet::EMPTY)
+    }
+    fn union(self, other: JoinCallsSet, world: &World<'b>) -> JoinCallsSet {
+        JoinCallsSet(world.join_call_sets.union(self.0, other.0))
+    }
+}
+
+/// Tells the calls of the join point named at `level` inside its function
+/// `term`, written with `parameters` binders, where the elaborator's
+/// block states no order (`JoinCallsTold`); a function that states its
+/// kind tells none. An attempt that reads the block's statements tells
+/// nothing: what it reads, the first told.
+#[waits]
+fn tell_join_calls<'w, 'b>(
+    here: Here<'w, 'b>,
+    level: u32,
+    (parameters, term, typed): (u32, Term, Typed),
+) -> Result<(), Refusal> {
+    let world = here.world;
+    let told = world
+        .join_calls(world.answer(typed).ends.reached, (level, parameters))
+        .map_err(|wrong| here.refuse(wrong))?;
+    if told.0 == InternedSet::EMPTY || here.asked.clock.sees_actions() {
+        return Ok(());
+    }
+    let form = here
+        .reader()
+        .form_through(here.asked.source, term)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
+    let Form::Function {
+        kind: luminus_terms::Kinded::Waits(function),
+        ..
+    } = form
+    else {
+        return Ok(());
+    };
+    tells::<JoinCallsTold>()
+        .tell(ElaborateBlock, JoinCallsTold { function }, told)
+        .await;
+    Ok(())
+}
+
+impl World<'_> {
+    /// What each call of a join point passes, as its member's work read
+    /// it whole, in the order by structure.
+    pub fn join_calls_items(&self, told: JoinCallsSet) -> Vec<Box<[ArgumentRead]>> {
+        let contents = Contents::of(luminus_rules::Runs::stores(self));
+        self.join_call_sets
+            .items_by(told.0, |one, other| one.content_cmp(other, &contents))
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+
+    /// What each call of the join point named at `level`, of
+    /// `parameters` binders, that `reached` holds passes.
+    fn join_calls(
+        &self,
+        reached: Reached,
+        (level, parameters): (u32, u32),
+    ) -> Result<JoinCallsSet, Wrong> {
+        let mut calls: Vec<Box<[ArgumentRead]>> = Vec::new();
+        self.each_call(reached, true, |callee, arguments, _| {
+            if callee == Callee::Join(level) {
+                let passed = arguments.unwrap_or_default();
+                calls.push(arguments_read(passed, (level + 1, parameters)));
+            }
+            Ok(())
+        })?;
+        Ok(JoinCallsSet(self.join_call_sets.of(calls)))
+    }
+
+    /// Whether `reached` holds a call of the join point named at `level`.
+    pub(crate) fn join_called(&self, reached: Reached, level: u32) -> bool {
+        self.each_call(reached, true, |callee, _, _| {
+            match callee == Callee::Join(level) {
+                true => Err(Wrong::NotSmaller),
+                false => Ok(()),
+            }
+        })
+        .is_err()
+    }
+}
+
+/// The calls of the join point whose function's kind is the unknown
+/// `function`, read whole by the work of the member it is written in.
+#[waits]
+pub fn join_calls_told<'w, 'b>(
+    acting: luminus_rules::Acting,
+    function: Hole,
+    _: &'w World<'b>,
+) -> JoinCallsSet {
+    whole_value(acting, owned(ElaborateBlock, JoinCallsTold { function })).await
 }
 
 /// The calls the members' attempts told where the block in work states
