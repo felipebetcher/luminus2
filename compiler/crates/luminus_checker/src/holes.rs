@@ -598,8 +598,9 @@ impl World<'_> {
     ///   (`equality.rs`); a function, which it compares by eta; a proof
     ///   the checker decided; a call that opens, of the block in work or
     ///   of a definition, and a mention of such a member alone, which
-    ///   conversion unfolds as it does the call; a `match` and a
-    ///   sequence.
+    ///   conversion unfolds as it does the call; a call the rules compute
+    ///   (`computed_at`: `layout` and `rep`), `Waits` where it
+    ///   mentions a hole; a `match` and a sequence.
     ///
     /// O(the parts of one node, and the nodes of a chain of eliminations).
     pub fn solution_shape(&self, solved: Solved, parts: &mut Vec<Solved>) -> Shape<SolvedHead> {
@@ -1177,6 +1178,12 @@ impl World<'_> {
                     return match eliminations {
                         0 if !self.call_opens(target) => TermShape::Node,
                         _ if self.known_at(target) == Some(KnownAt::Equal) => TermShape::Other,
+                        // A call the rules compute stands for what it
+                        // computes to.
+                        _ if self.computed_at(target) && written.mentions_unknown(term) => {
+                            TermShape::Waits
+                        }
+                        _ if self.computed_at(target) => TermShape::Other,
                         _ if !self.call_opens(target) => TermShape::Chain,
                         _ if written.mentions_unknown(term) => TermShape::Waits,
                         _ => TermShape::Other,
@@ -1302,6 +1309,14 @@ impl World<'_> {
             });
         }
         true
+    }
+
+    /// Whether the rules compute a call of the member `target` names
+    /// (`number_values.rs`, `computed_by_role`).
+    fn computed_at(&self, target: Target) -> bool {
+        self.declared_at_once(target).is_some_and(|(global, _)| {
+            crate::number_values::computed_by_role(self.source(global.source).known(global.member))
+        })
     }
 
     fn known_at(&self, target: Target) -> Option<KnownAt> {
