@@ -1530,6 +1530,10 @@ pub enum Wrong {
     /// (LUS4020, `language/tokens.md`, Facts): the call names the one it
     /// means.
     SeveralAnswer,
+    /// A token left out that nothing in scope answers and that cannot be
+    /// built there (LUS4018, `language/tokens.md`, The search for
+    /// tokens).
+    NoToken,
     /// A value used otherwise than how its binder holds it (LUS4001,
     /// `language/theory.md`, Classes): the path, the place of the use
     /// (the fault's term), and the other place the message names, the

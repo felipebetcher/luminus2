@@ -1055,6 +1055,22 @@ impl<'w, 'b> Reader<'w, 'b> {
         self.open_where(value, Holes::Wait).await
     }
 
+    /// `value` with the hole at its head read through once, once told:
+    /// what a reader that tells one kind of hole from another reads past
+    /// a hole of the other kind (`luminus_elaboration`, `tokens.rs`). None
+    /// where no hole stands at its head. O(the hole's term opened).
+    #[waits]
+    pub fn hole_read_once(self, value: Value) -> Result<Option<Value>, Wrong> {
+        let Node::Waits {
+            head: Waiting::Hole { hole, scope },
+            spine,
+        } = self.store().node_as_it_stands(value)
+        else {
+            return Ok(None);
+        };
+        self.hole_opened(hole, scope, spine).await.map(Some)
+    }
+
     /// `value` with each hole at its head read through, once told, and
     /// each variable there that a binding defines read as its definition
     /// (form C, `holes.rs`): what a name of the scope stands for, as a

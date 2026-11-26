@@ -1221,6 +1221,51 @@ pub(crate) fn fitting_built<'w, 'b>(
     Ok(fitting)
 }
 
+/// The constructor of the `type` at the head of `type_` that its indices
+/// leave, where they leave exactly one that can be built (rule 5 of
+/// Rules): what the search for tokens builds (`language/tokens.md`,
+/// Building). None where they leave none or several, or where `type_` is
+/// no `type`'s or a quotient's. O(the constructors), each one
+/// unification and a question of each field.
+#[waits]
+pub fn constructor_left<'w, 'b>(
+    asked: Asked,
+    type_: Value,
+    world: &'w World<'b>,
+) -> Result<Option<u32>, Refusal> {
+    let here = Here::new(world, asked).in_run(region().await);
+    let taken = taken_apart(here, type_).await?;
+    if taken.quotient {
+        return Ok(None);
+    }
+    let mut left = None;
+    for number in indices(0..taken.constructor_count(world) as u32) {
+        let (fields, context) = {
+            let (constructed, fits) = constructor_fits(here, taken, number).await?;
+            if !fits {
+                continue;
+            }
+            (Array::of(constructed.fields, world), constructed.context)
+        };
+        let mut built = true;
+        for field in indices(0..fields.len()) {
+            let type_ = fields.read(world)[field];
+            if never_built(asked, (type_, context), world).await? {
+                built = false;
+                break;
+            }
+        }
+        if !built {
+            continue;
+        }
+        if left.is_some() {
+            return Ok(None);
+        }
+        left = Some(number);
+    }
+    Ok(left)
+}
+
 /// The constructor `number` of `taken` over new variables for its fields,
 /// and whether it fits the type taken apart: the indices unify.
 #[waits]

@@ -455,6 +455,7 @@ pub fn code_of(wrong: &Wrong) -> Result<Code, Unsayable> {
         Wrong::NoLayout => Code::NoLayout,
         Wrong::CopyFails => Code::InstanceErasesBinderRead,
         Wrong::SeveralAnswer => Code::SeveralTokensAnswer,
+        Wrong::NoToken => Code::NoAccessHere,
         Wrong::Usage { .. } | Wrong::PartLeft => Code::UsageDoesNotMatchClass,
         Wrong::Captured { .. } => Code::CaptureOfRuntimeVariable,
         Wrong::CapturedFact { .. } => Code::CaptureOfFactNotObjective,

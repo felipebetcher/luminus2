@@ -102,7 +102,9 @@ pub use crate::features::functions::{FoundKind, KindAt, KindRead, kind_read};
 pub use crate::features::one_value_built;
 pub use crate::features::properties::inside::MarkInside;
 pub use crate::features::sequences::{Gives, binding_gives, opening};
-pub use crate::features::taking_apart::{Branching, Former, branching, branchings, taken_former};
+pub use crate::features::taking_apart::{
+    Branching, Former, branching, branchings, constructor_left, taken_former,
+};
 pub use crate::features::termination::{
     ArgumentRead, CallTold, CallsToldSet, HoldTold, HoldsToldSet, JoinCallsSet, calls_told,
     holds_told, join_calls_told,
