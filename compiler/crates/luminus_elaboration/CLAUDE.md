@@ -59,6 +59,13 @@ nothing.
   wrong on its own reports its error; one whose work reads what another
   got wrong reports nothing, the other's error standing for both. A cycle
   is one block, never split to report.
+- **What the block asks at its end** (the copies, the instances that
+  grow, the C type of each external that is a C symbol) reads members as
+  written through, which names no node: the work of each member tells
+  where each term it wrote through stands (`MemberPlaced`), and the try
+  says such a refusal at the node of the hole written as that term
+  (`block.rs`, `Placings`). How each external crosses is told for the
+  names (`SymbolsFound`, `said.rs`).
 - **A hole** is made in the work that decides it, by `made`, with
   what it is (`Hole`) as its description, which the engine keeps beside
   it and reads back (`entry`): it lives and dies with the hole. A type

@@ -8,7 +8,7 @@ reads (`roles.rs`), with the run's table of who declares each. Each is
 complete before the block that reads it is elaborated, and is read by
 lookups. Visibility is checked here and nowhere else.
 
-What `luminus_elaborator` gives a block (`Elaborated`) is added to the
+What the elaborator gives a block (`Elaborated`) is added to the
 names of its file (`Names::add`), so the rules of computation in force,
 the symbols of declared functions and the roles a block states are
 held here too. Whether a lemma of a frozen block states a rule of

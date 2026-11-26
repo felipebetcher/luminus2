@@ -1021,9 +1021,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - `crossing.rs` is the C boundary: the prototype of a declared function
   that runs (`Check::crossing`), read by the walk of `layout.rs` as it
   lays each binder out (`Words::crossing`), so a C type is the layout
-  with its floats told apart and an address with no pointee; what does
-  not cross (`Prototype::refusals`, LUS6010 and LUS6013) and when two
-  declarations of one symbol agree (`Prototype::agrees`, LUS6006). An
+  with its floats told apart and an address with no pointee. The C type
+  and the prototype, with what does not cross and when two declarations
+  of one symbol agree, are data of `luminus_terms` (`crossing.rs`). An
   external states how many binders stand before its `...`; admission
   checks it is among the binders of a function type that runs. The
   elaborator runs it to report, and the backend will to write the

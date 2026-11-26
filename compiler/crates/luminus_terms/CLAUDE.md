@@ -161,8 +161,16 @@ only way to make one, and the block a finished one is frozen into.
   through `write_into`, which writes a term again into a builder with
   each mention of an unknown read through by the term it stands for, in
   its place, and each site as a site of the builder (`WrittenSites`);
-  `written_through` writes the same walk into the store itself. It and the builder read and write one layout:
+  `written_through` writes the same walk into the store itself, and
+  tells whoever writes it which unknown each term written stood for, so
+  a place in the source stays with the unknown's maker. It and the builder read and write one layout:
   `store.rs` reads it (`decode`), `encode.rs` writes it.
+- `crossing.rs` is what crosses to C: the C type of a value and the
+  prototype of a declared function that runs, what does not cross
+  (`Prototype::refusals`, LUS6010 and LUS6013) and when two declarations
+  of one symbol agree (`Prototype::agrees`, LUS6006). The checker and
+  the old kernel write them, the names hold them, and the run compares
+  them.
 - A term and a site are numbers of their store alone, and compare by
   structure inside it (`compared.rs`, `LocalStore`): a term form by form
   from its root, its parts in the order of `Form::parts_as`; a site of a
