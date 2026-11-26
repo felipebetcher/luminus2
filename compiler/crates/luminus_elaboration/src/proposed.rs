@@ -101,8 +101,10 @@ pub fn propose(syntax: Syntax<'_>, block: &[u32], seed: Option<u64>, steps: u64)
     if let Some(seed) = seed {
         machine.draw_order(seed);
     }
+    let counted = luminus_structures::thread_counts();
     let ending = machine.run(steps);
     let steps = machine.steps_taken();
+    measure_run(first, seed, steps, ending, counted);
     let instances = instances_found(&machine, &world);
     let slots: Vec<(luminus_names::Slot, Member)> = instances
         .iter()
@@ -509,4 +511,36 @@ fn freeze(
     let levels = world.world().elaborated_levels(elaborated)?;
     levels.ranks().state_written(&mut block, &written);
     Some(block)
+}
+
+/// What the core's run over a block cost, written where the variable
+/// `LUMINUS_MEASURE` names a file, beside the checker's lines
+/// (`luminus_checker`, `measure.rs`): `core`, then by tabs the first
+/// statement of the block, the order (`engine` or the seed), the steps,
+/// how the run ended and the instructions the thread retired over it.
+/// What a step costs is read from the last two.
+fn measure_run(
+    statement: u32,
+    seed: Option<u64>,
+    steps: u64,
+    ending: Ending,
+    (before, _): (u64, u64),
+) {
+    use std::io::Write as _;
+    let Some(path) = std::env::var_os("LUMINUS_MEASURE") else {
+        return;
+    };
+    let instructions = luminus_structures::thread_counts().0 - before;
+    let order = seed.map_or_else(|| "engine".to_owned(), |seed| seed.to_string());
+    let line = format!(
+        "core\tstatement={statement}\torder={order}\tsteps={steps}\tended={ending:?}\t\
+         instructions={instructions}\n"
+    );
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = file.write_all(line.as_bytes());
+    }
 }
