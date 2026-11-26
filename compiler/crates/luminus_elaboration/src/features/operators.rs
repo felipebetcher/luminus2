@@ -9,7 +9,7 @@
 //!   type of its own, read with no type expected (`Reading::Subject`) and
 //!   inferred where nothing runs; each other operand is checked against it,
 //!   and meets it as any value meets the type expected of it, a word by its
-//!   view (`features/mod.rs`, `met`); an operand with none takes the type of
+//!   view (`features/meeting.rs`, `Meet`); an operand with none takes the type of
 //!   the other. An operator of arithmetic with none takes
 //!   the type expected of it, and where nothing tells it, the `Natural`, or
 //!   the `Integer` below zero, in the first of the defaults, as a number
@@ -132,7 +132,7 @@ pub(crate) fn arithmetic<'w, 'b>(
         }
         // The first is read with no type expected, its type read here; each
         // other is checked against it, which it meets as any value meets the
-        // type expected of it (`features/mod.rs`, `met`). Over numbers each is
+        // type expected of it (`features/meeting.rs`, `Meet`). Over numbers each is
         // read first, an operator of arithmetic by its leaves too.
         let reading = match (over_numbers, found) {
             (true, _) if is_arithmetic(at, node) => Reading::OverNumbers,

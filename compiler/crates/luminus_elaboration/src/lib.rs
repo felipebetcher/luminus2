@@ -119,6 +119,9 @@ pub struct Elaborating<'b> {
     /// What each default of a term carries: its scope, the term and its
     /// default (`features/roles.rs`).
     term_defaults: Interned<features::roles::TermDefault>,
+    /// What each node that meets the type expected of it carries: its
+    /// hole and what its form wrote (`features/meeting.rs`, `Meet`).
+    meets: Interned<features::meeting::Met>,
     /// What each goal no decider proved carries: its hole and why
     /// (`decided.rs`, `NotProved`).
     unproved: Interned<features::proofs::decided::Unproved>,
@@ -173,6 +176,7 @@ impl<'b> Elaborating<'b> {
             defaults: Interned::new(),
             term_defaults: Interned::new(),
             unproved: Interned::new(),
+            meets: Interned::new(),
             instance_slots: Interned::new(),
             table_items: Interned::new(),
             requests: Interned::new(),
@@ -229,7 +233,7 @@ impl AsRef<Kept> for Elaborating<'_> {
 // structure: the elaboration's own stores, and the checker's world for
 // the rest.
 luminus_rules::contents!(Elaborating<'_>:
-    described, stands, patterned, loopings, ends, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, sayings, table_items, requests, term_defaults, unproved, lists, instance_slots, holds, placings, symbols;
+    described, stands, patterned, loopings, ends, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, sayings, table_items, requests, term_defaults, unproved, meets, lists, instance_slots, holds, placings, symbols;
     within: world
 );
 

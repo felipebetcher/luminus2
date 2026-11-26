@@ -104,8 +104,9 @@ nothing.
   part; the hole is filled with that layer. A hole that stands for a node
   is decided by its form alone: unification waits on it (`unify.rs`).
 - **A value meets the type expected of it** where every form ends
-  (`features/mod.rs`, `written`, `met`): a node with a type of its own, read
-  where a type is expected, is written as its form wrote it, but a word
+  (`features/mod.rs`, `written`): a node with a type of its own, read
+  where a type is expected, posts `Meet`, whose run fills its hole
+  (`features/meeting.rs`). It is written as its form wrote it, but a word
   where the `Natural` or the `Integer` is expected, which is written read
   by `natural` or `integer` (`language/values.md`, Numbers). Its own type
   is read off its head with its parts not checked
