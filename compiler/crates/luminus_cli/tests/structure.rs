@@ -1551,6 +1551,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "the entries the checks of a test build read for each step, which sets when the \
          next check runs: what is checked, never what a run gives",
     ),
+    (
+        "luminus_machine/src/checks.rs",
+        &["EQUATION_STEPS"],
+        "the steps a test build gives the language's equation of a pair the store refused \
+         at once, past which the check says nothing: what is checked, never what a run gives",
+    ),
 ];
 
 #[test]
