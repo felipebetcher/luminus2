@@ -17,34 +17,34 @@ starts and ends with it, by `core.py count` and `core.py compare`. The
 library is checked once for a build and kept, and the count of a commit
 is kept for every worktree.
 
-At 6ceac23d, the end of wave 1 (`core.py count`, kept as da861a27, the
-same code): 44 of 389 programs pass, and 345 of the library's 1,175
-blocks stand. At b38c3a96 it was 18 and 241. The programs that fail, each
-counted once for each way (a program may fail several ways):
+At fd1258c4, the end of wave 2 (`core.py count`, kept too as 07d4e2a8,
+its plan): 67 of 389 programs pass, and 529 of the library's 1,175
+blocks stand. Wave 2 began at 44 and 345, wave 1 at 18 and 241. Checking
+the library takes 762×10⁹ instructions, 123×10⁹ at f842e02b. The
+programs that fail, each counted once for each way (a program may fail
+several ways):
 
 | Programs | Way | Area |
 |---|---|---|
-| 94, and 19 by the library | an operator whose trait is not played | B |
-| 88, and 26 by the library | stopped: refused at no member | F, C |
-| 67 | LUS2001 reported where no mark asks | C, E |
-| 55 | LUS2001 marked and not reported | F |
-| 33 | `Malformed` | C |
-| 29 | LUS3001 marked and not reported | F |
-| 27 by the library | a form whose role is not played | E |
-| 23 | LUS2002 marked and not reported | F |
-| 18 | a token with no candidate | E |
-| 10 by the library | bounded | H |
+| 94, and 14 by the library | an instance whose type failed | E, C |
+| 52 | LUS2001 marked and not reported | F |
+| 44 | LUS2001 reported where no mark asks | F, C, E |
+| 29 | LUS3001 marked and not reported | E (deciders) |
+| 29 by the library | a form whose role is not played | E |
+| 27 | a binder left out that unification leaves open | C |
+| 26 | `Malformed` | F |
+| 21 | a token no candidate answers | E |
+| 21 | LUS2002 marked and not reported | F |
+| 18 | a goal not decided where the other decisions are not written | E |
+| 18 | a `_` that unification leaves open | C |
+| 16 | LUS2002 reported where no mark asks | C |
+| 15 | LUS4001 marked and not reported | F |
+| 11 by the library | LUS2001 | C, E |
+| 10 | the address of a place | E |
 | 8 | past the cap | G |
 
-Failing one way alone: refused at no member 17, an operator not played
-15, past the cap 8, an unasked LUS2001 8.
-
-At db7ae771 (wave 2, task 3): 55 programs pass, the library as before.
-The rules of computation in force are read by the core, and a default
-decides only in its trial. 35 programs report a LUS2001 no mark asks
-for; 22 of them miss a marked one, almost all the same error said at the
-signature (F, places). The rest are in C (a hole a `match` refines) and E
-(casts along an `Equal`, a word read by its view).
+Failing one way alone: an instance whose type failed 17, a token 8, past
+the cap 8, a binder left out 7, a form by the library 7.
 
 ## How the plan works
 
@@ -83,44 +83,32 @@ here. It does not become work at once, but where:
 - the structure test, the unit tests, `fmt` and `clippy`;
 - the limits of `RUST.md`, Checks.
 
-## Wave 2, running
+## Wave 3, running
 
-Chosen from the count at 6ceac23d; each a new session.
-1. **B, the traits on the head key.** The trait fix (44cb2ef4 on
-   `fix/core-trait-blocks`, 368a3aa6 on the head key: a term that
-   mentions a hole in place is the hole, the model's law) landed on the
-   head key, with what it leaves in B: eta, `same_solutions`, the five
-   unit tests; then `Order`. On the head key it takes the library from
-   345 blocks to 470, and moves no program alone: 94 programs and 19
-   library ways wait on an operator whose trait is not played.
-2. **F and C, every refusal said at the member it refuses.** 88 programs
-   and 26 library ways end stuck and refused at no member; 17 fail so
-   alone. From the smallest case of each kind, the lost refusal of a
-   nested trial (`asks`) among them.
-3. **C and E, the LUS2001 no mark asks for.** 67 programs; in those read,
-   the language accepts the conversion (`i: u64 = 0`, `not(not(not(b)))`
-   against `not(b)`). To test: whether the core states and applies the
-   rules of computation the language gives (`memory/address_laws.lus`
-   line 3, E), or the conversion lacks another view.
+Chosen from the count at fd1258c4; each a new session.
+1. **E and C, the library's instances stand.** 94 programs and 14
+   library ways rest on an instance whose type failed. What stops
+   `decide_order_of_natural`, and so `order_of_natural` and every `<` at
+   a `Natural`: the decisions of a hole by its type, one value and one
+   constructor (E), and a recursive call under a branch's refinement
+   (C). Then the other instances E lists.
+2. **F, each error at the place and under the code the language says.**
+   52 programs miss a marked LUS2001 and 44 report one unasked; 19 of 23
+   read are one error said at the signature where `errors.md` names the
+   body (`met_at`). 26 end `Malformed` where the language gives a code
+   (two values of two keys, two numbers in one class). The other places
+   F lists.
+3. **G and H, what a check holds and costs follows what is written.** A
+   literal a leaf to the engine, the successor view in the unifier alone
+   (`costs.md`): 8 programs pass 4 GB or their limit, and a run of a
+   folder that holds one dies at the cap with every program in it. Then
+   the library's check, 123×10⁹ instructions at f842e02b and 762×10⁹ at
+   fd1258c4 while its blocks that stand went from 345 to 529: where it
+   goes.
 
-Task 1 landed at fd1258c4: the trait fix (d6f63702), a value of a type
-with eta or one value compared whole (d86543c0), the equation over two
-scopes of one depth (2e239eaf), and a function inside a term that checks
-its signature as a type (aefab788). `Order` and every trait of an
-operator stand: 67 of 389 programs pass (56 at fb4a1c2e), and 529 blocks
-stand (345). The 94 programs and the library's ways that waited on an
-operator not played now wait on an instance whose type failed: 77, and
-12 by the library. What stops the instances is in E (one constructor)
-and C (a refined match), below.
-
-Task 2 landed at 2ba8494f: every root of a refused block is said as a
-fault of a member, so no block ends refused at no member; 45 of 389
-programs pass and 345 blocks stand. What those programs show now is in
-C, and the refusal a nested trial loses in A and F.
-
-Wave 1 landed: the head key (6ceac23d), termination (753b730b), the
-tools (8a39cddd, a6b4016b) and a step's cost (b38c3a96); the trait fix
-waits as task 1 above.
+Wave 2 landed: the traits on the head key, `Order` and every operator
+trait (fd1258c4); every refusal said at a member (2ba8494f); the rules of
+computation in force and a default decided in its trial (d71b76ca).
 
 ## The areas and their backlogs
 
@@ -419,22 +407,23 @@ each row's files and a small case:
 Each wave is confirmed at the end of the one before by the count: a task
 moves up or down with how much its backlog holds. The expected waves:
 
-**Wave 3, the literal as a leaf, holes that stay open, tokens.**
-1. G: a literal a leaf to the engine, the successor view in the unifier
-   alone (`costs.md`): the 8 programs past the cap.
-2. C: holes that stay open, from the smallest case of each: local
-   functions (`TooDeep`), `AllFull`, a `match` on a decision, a block
-   after a statement, the left-out binder; `Malformed` (33).
-3. E: what is left of tokens and a type's one value (18 with no
-   candidate), then what reads memory (row 3); F: the marks not reported
-   (LUS2001 55, LUS3001 29, LUS2002 23) and the annotations.
+**Wave 4, holes that stay open, deciders and tokens.**
+1. C: what unification leaves open, a binder left out (27) and a `_`
+   (18): a function defined by `match` inverted, a goal decided by
+   cases; then the smallest case of each other: local functions
+   (`TooDeep`), `AllFull`, a `match` on a decision, a block after a
+   statement.
+2. E: `decide` (4) with the goal not decided (17): 18 programs, and the
+   29 that miss a marked LUS3001.
+3. E: what is left of tokens and a type's one value (21 with no
+   candidate), then what reads memory (row 3).
 
-**Then: the deciders, numbers and the engine.**
-1. E: `decide` (4) with the goal not decided (17).
-2. E: arrays (7), `constant` values (9) and the machine operators (8).
+**Then: numbers and the engine.**
+1. E: arrays (7), `constant` values (9) and the machine operators (8).
+2. E: the casts along an `Equal` and a word read by its view.
 3. A: the engine's order and the proofs left open.
 
-**Wave 4, the rows left and names.**
+**Then: the rows left and names.**
 1. E: a sort at a level no site writes (11) with what unification cannot
    write back (13); a `type` inside a term (12), a constructor read
    against its type (14), a function of an operation (16).
