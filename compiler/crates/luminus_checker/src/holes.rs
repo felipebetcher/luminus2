@@ -808,81 +808,85 @@ impl World<'_> {
     /// projections (`language/theory.md`, Eta, Propositions). Such a value
     /// is no head beside a constructor or another of its type, as a
     /// function is none beside a lambda: the language's equation compares
-    /// it. Of a function type where its result has one value; of a tuple
-    /// type, or a former applied, as `whole` asks. False where it is not
-    /// read at once: of a type that is a variable, or a `type` of the block
-    /// in work, or a hole. `seen` are the formers whose fields the walk is
-    /// in, met again inside them: a `type` met again inside its own fields
-    /// has no value built of them, and so not one
-    /// (`features/properties/one_value.rs`).
-    fn written_compared_whole(
-        &self,
-        (source, type_): (Source, Term),
-        whole: Whole,
-        seen: &mut Vec<crate::values::Global>,
-    ) -> bool {
-        match self.source(source).form(type_) {
-            Form::TupleType { binders } => match whole {
-                Whole::Eta => true,
-                Whole::OneValue => (0..binders.len()).all(|index| {
-                    self.written_compared_whole((source, binders.get(index).type_), whole, seen)
-                }),
-            },
-            Form::FunctionType { result, .. } => {
-                self.written_compared_whole((source, result), Whole::OneValue, seen)
+    /// it. Read at once, off the declarations of other blocks: a
+    /// proposition and a token former have one value; a record that does
+    /// not hold itself has eta, and one value where each field has one; a
+    /// tuple type has eta, and one value where each field has one; a
+    /// function type has one value where its result has. False where it
+    /// is not read at once: of a type that is a variable or a hole, or a
+    /// `type` of the block in work. A loop over the types still to read,
+    /// each with what it is asked; a `type` met again inside its own
+    /// fields has no value built of them, and so not one
+    /// (`features/properties/one_value.rs`). O(the types read, and the
+    /// fields of the records they name).
+    fn written_compared_whole(&self, type_: (Source, Term)) -> bool {
+        let mut pending = vec![(type_, Whole::Eta)];
+        let mut seen: Vec<crate::values::Global> = Vec::new();
+        while let Some(((source, at), whole)) = pending.pop() {
+            match self.source(source).form(at) {
+                Form::TupleType { binders } => {
+                    if whole == Whole::OneValue {
+                        pending
+                            .extend((0..binders.len()).map(|index| {
+                                ((source, binders.get(index).type_), Whole::OneValue)
+                            }));
+                    }
+                }
+                Form::FunctionType { result, .. } => {
+                    pending.push(((source, result), Whole::OneValue));
+                }
+                _ => {
+                    let Some(former) = self.former_named(source, at) else {
+                        return false;
+                    };
+                    if self.former_is_proposition(former) || self.token_former_at_once(former) {
+                        continue;
+                    }
+                    let Some((record, (declared, source))) = self.record_at_once(former) else {
+                        return false;
+                    };
+                    if record.holds_itself {
+                        return false;
+                    }
+                    if whole == Whole::Eta {
+                        continue;
+                    }
+                    if seen.contains(&former) {
+                        return false;
+                    }
+                    seen.push(former);
+                    if let Form::FunctionType { binders, .. } =
+                        self.source(source).form(declared.type_())
+                    {
+                        let parameters = binders.len() - record.fields;
+                        pending
+                            .extend((parameters..binders.len()).map(|index| {
+                                ((source, binders.get(index).type_), Whole::OneValue)
+                            }));
+                    }
+                }
             }
-            _ => self
-                .former_named(source, type_)
-                .is_some_and(|former| self.former_compared_whole(former, whole, seen)),
         }
+        true
     }
 
-    /// `written_compared_whole` of the former `global` applied, read off the
-    /// declarations at once: a proposition and a token former have one
-    /// value; a record that does not hold itself has eta, and one value
-    /// where each field has one.
-    fn former_compared_whole(
+    /// The record the former `global` of another block declares, with its
+    /// constructor's declaration, read at once; none for any other former.
+    fn record_at_once(
         &self,
         global: crate::values::Global,
-        whole: Whole,
-        seen: &mut Vec<crate::values::Global>,
-    ) -> bool {
-        if self.former_is_proposition(global) || self.token_former_at_once(global) {
-            return true;
-        }
-        let Some(former_declared) = self.declaration_at_once(global) else {
-            return false;
-        };
+    ) -> Option<(crate::evaluate::Record, (Declaration, Source))> {
+        let former_declared = self.declaration_at_once(global)?;
         let &[constructor] = self.source(global.source).constructors(global.member) else {
-            return false;
+            return None;
         };
         let constructor = crate::values::Global {
             source: global.source,
             member: constructor,
         };
-        let Some((declared, source)) = self.declaration_at_once(constructor) else {
-            return false;
-        };
-        let Some(record) = self.record(global, former_declared, (declared, source)) else {
-            return false;
-        };
-        if record.holds_itself {
-            return false;
-        }
-        if whole == Whole::Eta {
-            return true;
-        }
-        if seen.contains(&global) {
-            return false;
-        }
-        seen.push(global);
-        let Form::FunctionType { binders, .. } = self.source(source).form(declared.type_()) else {
-            return true;
-        };
-        let parameters = binders.len() - record.fields;
-        (parameters..binders.len()).all(|index| {
-            self.written_compared_whole((source, binders.get(index).type_), whole, seen)
-        })
+        let declared = self.declaration_at_once(constructor)?;
+        let record = self.record(global, former_declared, declared)?;
+        Some((record, declared))
     }
 
     /// Whether the former `global` of another block is a token's, of one
@@ -1274,16 +1278,12 @@ impl World<'_> {
     fn whole_arguments(&self, term: Term) -> Vec<bool> {
         let declared = self.member_type_at_once(self.chain_base(term));
         self.chain_typed(term, declared)
-            .0
+            .binders
             .into_iter()
             .map(|binder| {
                 binder.is_some_and(|(source, binder)| {
                     binder.mark == Some(luminus_terms::Class::Proposition)
-                        || self.written_compared_whole(
-                            (source, binder.type_),
-                            Whole::Eta,
-                            &mut Vec::new(),
-                        )
+                        || self.written_compared_whole((source, binder.type_))
                 })
             })
             .collect()
@@ -1311,11 +1311,7 @@ impl World<'_> {
     /// of the whole chain. Past a projection, or an application of another
     /// number of arguments than the function type it applies has binders,
     /// none is read. O(the chain and the binders of the type).
-    fn chain_typed(
-        &self,
-        term: Term,
-        type_: Option<(Source, Term)>,
-    ) -> (Vec<Option<(Source, Binder)>>, Option<(Source, Term)>) {
+    fn chain_typed(&self, term: Term, type_: Option<(Source, Term)>) -> ChainTyped {
         let written = self.growing();
         // Each elimination, the innermost first: an application of so
         // many arguments, or a projection.
@@ -1361,15 +1357,15 @@ impl World<'_> {
                 }
             }
         }
-        (binders, type_)
+        ChainTyped { binders, type_ }
     }
 
     /// Whether the chain `term`, down to what has the type `type_`, is of
     /// a type compared whole (`written_compared_whole`), read at once.
     fn chain_compared_whole(&self, term: Term, type_: (Source, Term)) -> bool {
         self.chain_typed(term, Some(type_))
-            .1
-            .is_some_and(|type_| self.written_compared_whole(type_, Whole::Eta, &mut Vec::new()))
+            .type_
+            .is_some_and(|type_| self.written_compared_whole(type_))
     }
 
     /// Whether the chain `term` down to the member `target` names is of a
@@ -1664,14 +1660,23 @@ enum TermShape {
     Other,
 }
 
-/// What `World::written_compared_whole` asks of a type: that its values
-/// that are no constructor's convert with values of other heads, by eta
-/// or by one value; or that it has one value, as the result of a function
-/// type must for a function of it to.
+/// What `World::written_compared_whole` asks of a type it reads: that its
+/// values that are no constructor's convert with values of other heads, by
+/// eta or by one value; or that it has one value, as a field of a type of
+/// one value and the result of a function type must.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Whole {
     Eta,
     OneValue,
+}
+
+/// A chain of applications and projections walked through the type of
+/// what it is down to (`World::chain_typed`): the binder each argument
+/// stands at, the innermost first, with the store its terms are of, and
+/// the type of the whole chain, where they are read.
+struct ChainTyped {
+    binders: Vec<Option<(Source, Binder)>>,
+    type_: Option<(Source, Term)>,
 }
 
 /// What a member is to the holes (`World::known_at`).
