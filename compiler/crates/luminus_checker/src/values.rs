@@ -1027,7 +1027,7 @@ impl Store {
     /// Whether each value of `environment` is the variable at its own
     /// place, the outermost at level 0, as it stands: the scope of a hole
     /// mentioned with each variable in place. O(its length).
-    pub fn in_place(&self, environment: Environment) -> bool {
+    pub(crate) fn in_place(&self, environment: Environment) -> bool {
         let mut at = environment;
         let mut level = self.length(environment);
         while let Some(id) = at.0 {

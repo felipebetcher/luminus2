@@ -600,29 +600,23 @@ pub(crate) fn written_type<'w, 'b>(
     let fault = move |wrong| checker.member_fault(member, wrong);
     let mut value = type_;
     loop {
-        let luminus_checker::Node::Waits {
-            head: luminus_checker::Waiting::Hole { hole, scope },
-            spine,
-        } = reader.store().node_as_it_stands(value)
+        let Some(hole) = reader.store().hole_as_it_stands(value) else {
+            return Ok(value);
+        };
+        let written = match written_of(acting, hole, world).await? {
+            Written::Term(term) => luminus_checker::WrittenAs::Term(term),
+            Written::Said(said) => luminus_checker::WrittenAs::Said(said),
+            Written::Class => return Ok(value),
+        };
+        let Some(read) = reader
+            .read_as_written(value, written)
+            .await
+            .map_err(fault)?
         else {
             return Ok(value);
         };
-        let read = match written_of(acting, hole, world).await? {
-            Written::Term(term) => reader
-                .evaluate(Source::Written, luminus_checker::Instance::OWN, scope, term)
-                .await
-                .map_err(fault)?,
-            Written::Said(said) if reader.store().in_place(scope) => said,
-            Written::Said(_) | Written::Class => return Ok(value),
-        };
-        let read = reader.eliminated(read, spine).await.map_err(fault)?;
         // A type said to be its own hole reads nothing more.
-        if let luminus_checker::Node::Waits {
-            head: luminus_checker::Waiting::Hole { hole: again, .. },
-            ..
-        } = reader.store().node_as_it_stands(read)
-            && again == hole
-        {
+        if reader.store().hole_as_it_stands(read) == Some(hole) {
             return Ok(value);
         }
         value = read;

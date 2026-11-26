@@ -136,6 +136,15 @@ pub enum SolutionNode {
     Said(SaidType),
 }
 
+/// Where the type a hole stands for is written, as a reader of names
+/// reads it (`Reader::read_as_written`): a term at the hole's scope, or a
+/// value a question of the hole's node said.
+#[derive(Clone, Copy, Debug)]
+pub enum WrittenAs {
+    Term(Term),
+    Said(Value),
+}
+
 /// A value a `SolutionNode::Said` holds, by its handle: two are one where
 /// they are one value as it stands.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
@@ -1934,6 +1943,35 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Err(Wrong::Malformed);
         };
         Ok(self.world.source(Source::Written).form(told))
+    }
+
+    /// `value`, whose head as it stands is a hole, with that hole read as
+    /// `written` says it is written (`luminus_elaboration`,
+    /// `written_type`): a term read at the scope its mention gives, or a
+    /// value a question of the hole's node said, where the mention keeps
+    /// each variable of the hole's scope in place, under the eliminations
+    /// applied to it. None where no hole stands at its head, and for a
+    /// value said where the mention renames the scope. O(the term read, or
+    /// the scope).
+    #[waits]
+    pub fn read_as_written(self, value: Value, written: WrittenAs) -> Result<Option<Value>, Wrong> {
+        let store = self.store();
+        let Node::Waits {
+            head: Waiting::Hole { scope, .. },
+            spine,
+        } = store.node_as_it_stands(value)
+        else {
+            return Ok(None);
+        };
+        let read = match written {
+            WrittenAs::Term(term) => {
+                self.evaluate(Source::Written, Instance::OWN, scope, term)
+                    .await?
+            }
+            WrittenAs::Said(said) if store.in_place(scope) => said,
+            WrittenAs::Said(_) => return Ok(None),
+        };
+        self.eliminated(read, spine).await.map(Some)
     }
 
     /// The value that waits on the hole `cell`, with the values `scope`
