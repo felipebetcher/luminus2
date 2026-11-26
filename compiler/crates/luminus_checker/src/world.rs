@@ -181,6 +181,18 @@ pub struct World<'b> {
     /// What `statings` said of each role read, the member and the mention
     /// it wrote: the block frozen states each (`stated_mentions`).
     stated_reads: Filled<RoleRead, Option<(Global, Instance, Term)>>,
+    /// What `statings` said of the rules in force on each head read, a
+    /// member of another block: the block frozen states each mention.
+    rules_read: Filled<Global, Handle<RulesOn>>,
+    rules_on: Interned<RulesOn>,
+}
+
+/// The rules in force on one head, each with the mention of its lemma
+/// written into the store that grows.
+#[derive(PartialEq, Eq, Hash, Debug)]
+pub(crate) struct RulesOn {
+    pub(crate) rules: Box<[crate::computation::Rule]>,
+    mentions: Box<[Term]>,
 }
 
 /// A role read: its kind, and the member it is of.
@@ -199,6 +211,15 @@ pub trait Statings: Shareable + luminus_rules::HoldsNoRegion {
         named: Option<(&std::sync::Arc<Block>, Member)>,
         written: &luminus_terms::GrowingTerms<luminus_rules::Hole>,
     ) -> Option<Term>;
+
+    /// The mention of the lemma of each rule of computation in force on
+    /// `head`, a member of `block`, that conversion reads: none where the
+    /// names give none.
+    fn rules_on(
+        &self,
+        head: (&std::sync::Arc<Block>, Member),
+        written: &luminus_terms::GrowingTerms<luminus_rules::Hole>,
+    ) -> Vec<Term>;
 }
 
 // The rules share the world by `&`, so all it holds is `Shareable`: what
@@ -311,9 +332,61 @@ impl<'b> World<'b> {
         read.map(|(global, instance, _)| (global, instance))
     }
 
+    /// The rules of computation in force on `head` that conversion reads:
+    /// those the block states, else, for a member of another block, those
+    /// its `Statings` say, kept with the mentions written. O(1) expected,
+    /// and a lookup of the names and a reading of each lemma once for
+    /// each head read.
+    pub(crate) fn rules_on(&self, head: Global) -> &[crate::computation::Rule] {
+        if let Ok(rules) = &self.rules {
+            let on = rules.on(head);
+            if !on.is_empty() {
+                return on;
+            }
+        }
+        let (Some(statings), Some(block)) = (self.statings, self.imported_block(head.source))
+        else {
+            return &[];
+        };
+        if let Some(read) = self.rules_read.get(&head) {
+            return &self.rules_on.get(read).rules;
+        }
+        let reader = crate::evaluate::Reader {
+            world: self,
+            region: (),
+            clock: Clock::FINISHED,
+            refinements: crate::values::Refinements::NONE,
+            context: Context::EMPTY,
+            depth: 0,
+            reading: crate::evaluate::Reading::Opened,
+        };
+        let (mut rules, mut mentions) = (Vec::new(), Vec::new());
+        for mention in statings.rules_on((block, head.member), &self.store.written) {
+            let Form::Mention(target, site) = self.store.written.form(mention) else {
+                continue;
+            };
+            let (lemma, instance) =
+                reader.global(crate::values::Source::Written, Instance::OWN, target, site);
+            // The names give the rules conversion reads, each on `head`.
+            if let Some((on, rule)) = reader.rule(lemma, instance)
+                && on == head
+            {
+                rules.push(rule);
+                mentions.push(mention);
+            }
+        }
+        let read = self.rules_on.intern(RulesOn {
+            rules: rules.into(),
+            mentions: mentions.into(),
+        });
+        self.rules_read.fill(head, read);
+        &self.rules_on.get(read).rules
+    }
+
     /// The mention of each member the block in work read in a role its
-    /// `Statings` said, in the order of the roles: what the block frozen
-    /// states it reads. Read once every rule has ended, when the set is
+    /// `Statings` said, in the order of the roles, then of the lemma of
+    /// each rule of computation they said in force on a head it read, in
+    /// the order of the heads: what the block frozen states it reads. Read once every rule has ended, when the set is
     /// whole: each role read is read by a question of the try, the same in
     /// every order.
     pub fn stated_mentions(&mut self) -> Vec<Term> {
@@ -323,9 +396,17 @@ impl<'b> World<'b> {
             .into_iter()
             .filter_map(|(role, found)| Some((role, found?.2)))
             .collect();
+        let mut heads = self.rules_read.entries_once_ended();
         let contents = Contents::of(luminus_rules::Runs::stores(self));
         read.sort_by(|left, right| left.0.content_cmp(&right.0, &contents));
-        read.into_iter().map(|(_, mention)| mention).collect()
+        heads.sort_by(|left, right| left.0.content_cmp(&right.0, &contents));
+        let rules = heads
+            .into_iter()
+            .flat_map(|(_, read)| self.rules_on.get(read).mentions.iter().copied());
+        read.into_iter()
+            .map(|(_, mention)| mention)
+            .chain(rules)
+            .collect()
     }
 
     /// The world of a block, its try for `role`: what it reads as it is
@@ -393,6 +474,8 @@ impl<'b> World<'b> {
             kind_sites: Filled::new(),
             statings: None,
             stated_reads: Filled::new(),
+            rules_read: Filled::new(),
+            rules_on: Interned::new(),
         };
         world.rules = Rules::read(&world);
         world

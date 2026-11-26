@@ -852,6 +852,27 @@ impl Names {
         self.header.below.rules
     }
 
+    /// The lemma of each rule of computation conversion reads in force on
+    /// `member` of `block`, a block before the one in work: on a head of
+    /// the file, the rules of the lemmas of the blocks before; on any
+    /// other, those of its module, which are all the rules on it. O(1)
+    /// expected to find the head, then O(its rules).
+    pub fn rules_on<'n>(
+        &'n self,
+        program: &'n Program,
+        block: &'n Arc<Block>,
+        member: Member,
+    ) -> impl Iterator<Item = (&'n Arc<Block>, Member)> + 'n {
+        let address = Arc::as_ptr(block) as usize;
+        let rules = match self.holds(address) {
+            true => Some(&self.rules),
+            false => program.home(address).map(|module| &module.names.rules),
+        };
+        rules
+            .into_iter()
+            .flat_map(move |rules| rules.lemmas_on(block, member))
+    }
+
     /// The member a block reads in the role `stating` of `named`
     /// (`Known::stating`): the instance of a judgment or of `View` at a
     /// former, from the table of instances; any other, the member of the

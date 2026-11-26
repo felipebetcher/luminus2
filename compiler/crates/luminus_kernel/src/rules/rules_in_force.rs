@@ -627,6 +627,19 @@ impl Rules {
         self.heads.get(&symbol)
     }
 
+    /// The lemma of each rule on `member` of `block` that conversion
+    /// reads, in the order the rules were added. O(1) expected to find
+    /// the head, then O(its rules).
+    pub fn lemmas_on(
+        &self,
+        block: &Arc<Block>,
+        member: Member,
+    ) -> impl Iterator<Item = (&Arc<Block>, Member)> + '_ {
+        let head = self.heads.get(&Symbol::of(block, member));
+        head.into_iter()
+            .flat_map(|head| head.rules.iter().map(|rule| (&rule.lemma, rule.member)))
+    }
+
     /// The statuses under which each rule ends that compared two calls
     /// of a member of the file, in the order the rules were added.
     pub fn orders(&self) -> impl Iterator<Item = &Arc<[Assignment]>> + '_ {

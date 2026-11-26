@@ -5,8 +5,11 @@
 //! The rules in force are those the block states (`Block::rules`), each
 //! the mention of a lemma of a block admitted before, whose type is a
 //! function to the `Computes` the library states: no proof rests on the
-//! rule it proves. A rule is read off the type of its lemma, and stored
-//! by the head of its left side. A rule with a condition, a binder the
+//! rule it proves. A block in work states none, and reads the rules on a
+//! head of another block from its names where it first reads a call of
+//! it (`World::rules_on`, `Statings`); the block frozen states each rule
+//! it read so. A rule is read off the type of its lemma, and stored by
+//! the head of its left side. A rule with a condition, a binder the
 //! left side does not name, is read by no conversion, so a block that
 //! states one is refused.
 //!
@@ -46,7 +49,7 @@ use crate::world::{Clock, Context, Wrong};
 use luminus_rules::{FrozenArray, InRun, waits};
 
 /// A rule of computation, as its lemma states it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Rule {
     /// The lemma, and the instance its mention reads it under.
     lemma: Global,
@@ -117,18 +120,9 @@ impl Rules {
     ) -> Option<(Global, Instance)> {
         self.stated.get(&(stating, named)).copied()
     }
-
-    fn any(&self) -> bool {
-        !self.by_head.is_empty()
-    }
 }
 
 impl<'w, 'b> Reader<'w, 'b> {
-    /// The rules in force.
-    fn rules(self) -> Option<&'w Rules> {
-        self.world.rules.as_ref().ok().filter(|rules| rules.any())
-    }
-
     /// Whether the call of `global` given `spine` passes, at a parameter
     /// of the list its cycle goes down by, a piece of a variable: a
     /// projection or an application of it, alone or under further ones.
@@ -243,10 +237,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let (eliminations, called) = {
             let eliminations = store.eliminations(spine);
-            let called = match (self.rules(), eliminations.first()) {
-                (Some(rules), Some(Elimination::Apply(arguments)))
-                    if !rules.on(global).is_empty() =>
-                {
+            let called = match eliminations.first() {
+                Some(Elimination::Apply(arguments)) if !self.world.rules_on(global).is_empty() => {
                     Some(store.list(*arguments))
                 }
                 _ => None,
@@ -291,10 +283,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// force that matches it.
     #[waits]
     fn read_by_rule(self, global: Global, arguments: &'w [Value]) -> Result<Option<Value>, Wrong> {
-        let Some(rules) = self.rules() else {
-            return Ok(None);
-        };
-        for rule in rules.on(global) {
+        for rule in self.world.rules_on(global) {
             if rule.arity != arguments.len() {
                 continue;
             }
@@ -513,7 +502,7 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
     /// the head of its left side: none where the type is no function to
     /// `Computes`, where the left side is no call of a definition or a
     /// declared member, or where a binder is a condition.
-    fn rule(self, lemma: Global, instance: Instance) -> Option<(Global, Rule)> {
+    pub(crate) fn rule(self, lemma: Global, instance: Instance) -> Option<(Global, Rule)> {
         let (declaration, source) = self.world.declaration_at_once(lemma)?;
         let block = self.world.source(source);
         let type_ = declaration.type_();
