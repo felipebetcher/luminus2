@@ -35,8 +35,10 @@
 //! read of a settled value, one find for each class read through; the
 //! members of a class, its members at each group of the chain that holds
 //! it; whether a step's merges made a cycle, the classes reached from what
-//! they merged. Space: one entry per value a layer names, and one per
-//! class and group that holds an entry on it.
+//! they merged; a view's cycle or a group's script, from what was merged
+//! or told since it was last read. Space: one entry per value a layer
+//! names, and one per class and group that holds an entry on it; for each
+//! group, two per union it made, and the sides its script has left.
 
 use luminus_structures::{Map, Set};
 

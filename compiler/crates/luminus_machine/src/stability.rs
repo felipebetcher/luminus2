@@ -22,9 +22,11 @@
 //! earliest candidate an attempt of it opens (`own_step`).
 //!
 //! Time: a census of a block, each of its tasks read once (its step, its
-//! targets, each with the makers of a hole or the tries of the block), and
-//! each of its groups once (its layer's equations for its script, and its
-//! own step). Space: an entry for each group of the block.
+//! targets, each with the makers of a hole or the tries of the block)
+//! until its group's steadiness is none, and each of its groups once (its
+//! script, from the equations told since the last census and the sides
+//! left, `Store::script_holes`; and its own step). Space: an entry for
+//! each group of the block.
 
 use luminus_rules::engine::{Posing, Rules};
 use luminus_rules::{Hole, Runs};
