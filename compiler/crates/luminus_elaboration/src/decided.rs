@@ -9,7 +9,9 @@
 //!   that question tells the hole's type. An action of the third stage,
 //!   it runs once nothing else in its attempt can move.
 //! - **It reads, and waits.** It reads the hole's type with the checker's
-//!   reader, which waits on every hole the type holds until it is told. A
+//!   reader, which waits on every hole the type holds until it is told.
+//!   Where the type is no goal and has one value a term builds, the hole
+//!   is that value (`one_value.rs`); of a goal, any proof is it. A
 //!   type the checker does not read as a goal a `decided` term proves, of
 //!   decided arithmetic or a judgment read off a type, is none of this
 //!   stage's (`luminus_checker::reads_a_goal`).
@@ -108,7 +110,12 @@ pub(crate) fn decided<'w, 'b>(
     let asked = checker.asked_at(hole.scope, type_term);
     let goal = value_at(asked, type_term, checker).await?;
     let refined = written_out(world, hole).await?;
-    let arithmetic = match reads_a_goal(asked, goal, checker).await? {
+    let of_a_goal = reads_a_goal(asked, goal, checker).await?;
+    // A type of one value is that value; of a goal, any proof is.
+    if !of_a_goal && crate::one_value::one_value((cell, hole, goal), acting, world).await? {
+        return Ok(());
+    }
+    let arithmetic = match of_a_goal {
         true => searched(world, (cell, hole, goal), (refined, Array::new())).await?,
         false => Searched::NotOfIt,
     };

@@ -292,6 +292,19 @@ pub(crate) fn property_at<'w, 'b>(
     Ok(answer.0)
 }
 
+/// Whether `type_`, read where `asked` stands, has one value a term
+/// builds of constructors and tuples alone (`language/proofs.md`, Decided
+/// holes, One value): the value a hole of it the source leaves out is.
+#[waits]
+pub fn one_value_built<'w, 'b>(
+    asked: Asked,
+    type_: Value,
+    world: &'w World<'b>,
+) -> Result<bool, Refusal> {
+    let property = (Property::OneValueBuilt, type_, asked.context);
+    Ok(property_at(asked, property, world).await? == 1)
+}
+
 /// Whether no value of `type_`, read in `context`, can be built (rule 5
 /// of Rules): a path that holds one has ended, and owes nothing it
 /// leaves unused.

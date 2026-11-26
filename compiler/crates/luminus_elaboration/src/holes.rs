@@ -785,9 +785,9 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
         let fits = (asked.context(), type_, expected, Comparison::Fits);
         require(checker.converts(asked, fits), ()).await;
         // What the source leaves out, asked for at a type, takes a token
-        // where its type is held `tracked` (`tokens.rs`), is decided where
-        // its type is a goal (`decided.rs`), else takes a hypothesis where it
-        // is a proposition (`hypothesis.rs`).
+        // where its type is held `tracked` (`tokens.rs`), is its type's one
+        // value or decided where its type is a goal (`decided.rs`), else
+        // takes a hypothesis where it is a proposition (`hypothesis.rs`).
         if let Stands::LeftOut { .. } = entry.stands {
             post(world.token_asked(cell, expected)).await;
         }

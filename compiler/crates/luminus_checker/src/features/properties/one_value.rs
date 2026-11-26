@@ -18,12 +18,21 @@
 //! A `type` met again inside its own fields has no value built of them,
 //! and so not one: the least answer, which a round keeps.
 //!
+//! **The one value a term builds** (`OneValueBuilt`), which a hole the
+//! source leaves out is (`language/proofs.md`, Decided holes, One value):
+//! a tuple type, and a `type` of one constructor and no index that is no
+//! quotient, each of whose fields has one built so, at any mark. A
+//! proposition stated so is read by its fields too, so `Unit` has one
+//! and `Empty` none. A sort, a function type, a token, a declared former,
+//! a variable and a `match` that waits have no term that builds their one
+//! value, though some have one: no constructor stands at their head.
+//!
 //! Time: O(1) for a leaf past the reads of the declared type it names.
 
-use luminus_terms::{Class, Declaration};
+use luminus_terms::{Class, Declaration, Known};
 
 use super::{Next, Property, Shape, Then, Walk};
-use crate::values::{Global, Instance, Node, Value};
+use crate::values::{Global, Instance, Node, Value, Values as ValueList};
 use crate::world::Wrong;
 use luminus_rules::{InRun, waits};
 
@@ -97,6 +106,26 @@ impl Walk<'_, '_> {
             _ => false,
         };
         Ok((!record).then_some(0))
+    }
+
+    /// Whether a `type` at `arguments` may have one value a term builds,
+    /// before its fields: it has one constructor, no index, and is no
+    /// quotient, whose one constructor is a class of values.
+    #[waits]
+    pub(super) fn one_value_built_of_former(
+        self,
+        former: Global,
+        arguments: ValueList,
+    ) -> Result<bool, Wrong> {
+        let Some((Declaration::Former { parameters, .. }, _)) =
+            self.reader.declaration(former).await?
+        else {
+            return Ok(false);
+        };
+        let source = self.world.source(former.source);
+        Ok(source.constructors(former.member).len() == 1
+            && self.store().list(arguments).len() == parameters as usize
+            && !matches!(source.known(former.member), Some(Known::Quotient { .. })))
     }
 
     /// Whether a declared former is an `external` none of whose binders

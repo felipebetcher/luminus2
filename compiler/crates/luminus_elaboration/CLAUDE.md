@@ -185,6 +185,17 @@ nothing.
   an `external` former held `ghost`, is the same search in the fifth
   stage, copied and never spent. The search builds, opens and moves no
   token: two candidates, or none, are counted apart.
+- **A type's one value** (`one_value.rs`) is a step of a decided hole's
+  item, where it reads the type as no goal (of a goal, a proof is the one
+  value): where the checker reads the hole's type as one of one value a
+  term builds
+  (`luminus_checker::one_value_built`, a property of the type), a tuple
+  type or a `type` of one constructor and no index, each field so, the
+  hole is required to be that tuple or constructor with each binder left
+  out, as a block with no value writes its value; each field is a hole of
+  its own, decided in turn. `Unit` is `Unit.()`, and so is a proof whose
+  claim computes to it. It is no choice of its own, which every frame a
+  later decider opens would pay a barrier for.
 - **A decided hole** (`decided.rs`) is an item of the third stage,
   posted by the question that asks for a hole the source leaves out at a
   type. Where the checker reads the type as a goal a `decided` term

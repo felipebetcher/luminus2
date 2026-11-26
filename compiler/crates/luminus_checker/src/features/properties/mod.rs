@@ -2,8 +2,9 @@
 //! of): its class, the judgments read off it, whether a value of it can be
 //! built (rule 5 of Rules), whether the `type`s being declared stand in
 //! it only positively (`language/syntax.md`, Inductive types), and the
-//! bounds of the masks it reaches (`language/proofs.md`, Depth), and
-//! whether it has one value (`one_value.rs`).
+//! bounds of the masks it reaches (`language/proofs.md`, Depth),
+//! whether it has one value, and whether a term builds that value
+//! (`one_value.rs`).
 //!
 //! **One walk.** A property of a type is a question, `OfType`, whose rule
 //! reads the type at its weak head (`Shape`) and asks the same property of
@@ -109,6 +110,9 @@ pub(crate) enum Property {
     /// Whether it has one value, which every value of it is
     /// (`one_value.rs`).
     OneValue,
+    /// Whether it has one value a term builds of constructors and tuples
+    /// alone (`one_value.rs`).
+    OneValueBuilt,
     /// Whether a value of it holds a value of a known former, `sought`,
     /// in a part the walk enters: the mark of a cell in the frame
     /// (`language/memory.md`, A local with an address), or the token of an
@@ -165,6 +169,7 @@ numbered! {
     Code,
     Chooses,
     OneValue,
+    OneValueBuilt,
     Holds(Sought::Frame),
     Holds(Sought::Opened),
     Judgment(Judgment::Objective),
@@ -188,7 +193,7 @@ impl Property {
             Property::Chooses | Property::Holds(_) => 0,
             // A `type` met again inside its own fields has no value built
             // of them, and so not one.
-            Property::OneValue => 0,
+            Property::OneValue | Property::OneValueBuilt => 0,
         }
     }
 
@@ -220,7 +225,7 @@ impl Property {
     /// constructor join to.
     fn whole(self) -> u64 {
         match self {
-            Property::Built | Property::OneValue => 1,
+            Property::Built | Property::OneValue | Property::OneValueBuilt => 1,
             property => property.assumed(),
         }
     }
@@ -242,7 +247,9 @@ impl Property {
                 .join(TypeClass::of_word(part))
                 .word(),
             Property::Judgment(_) => Judged::of_word(whole).and(Judged::of_word(part)).word(),
-            Property::Built | Property::Positive | Property::OneValue => whole & part,
+            Property::Built | Property::Positive | Property::OneValue | Property::OneValueBuilt => {
+                whole & part
+            }
             Property::Code => whole | part,
             Property::Chooses | Property::Holds(_) => whole | part,
             // The walk joins bounds in the world (`Walk::join`).
@@ -829,6 +836,8 @@ impl<'w, 'b> Walk<'w, 'b> {
                 instance,
                 arguments,
             } => self.abstracted(global, instance, arguments, type_).await,
+            // No term builds a value of a `match` that waits.
+            Shape::Branches { .. } if property == Property::OneValueBuilt => Ok(Next::Answer(0)),
             Shape::Branches {
                 level,
                 scrutinee,
@@ -1414,6 +1423,7 @@ impl<'w, 'b> Walk<'w, 'b> {
             Property::Code => self.code_leaf(shape).await,
             Property::Chooses => self.chooses_leaf(shape).await,
             Property::OneValue => self.one_value_leaf(type_, shape).await,
+            Property::OneValueBuilt => Ok(Next::Answer(0)),
             Property::Holds(sought) => self.holds_leaf(shape, sought).await,
         }
     }
@@ -1710,6 +1720,11 @@ impl<'w, 'b> Walk<'w, 'b> {
             Property::OneValue => {
                 if let Some(answer) = self.one_value_of_former(global, stated).await? {
                     return Ok(Next::Answer(answer));
+                }
+            }
+            Property::OneValueBuilt => {
+                if !self.one_value_built_of_former(global, arguments).await? {
+                    return Ok(Next::Answer(0));
                 }
             }
             _ => {}
