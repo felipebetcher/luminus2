@@ -57,6 +57,7 @@ use crate::Elaborating;
 use crate::decided::mention;
 use crate::forms::At;
 use crate::forms::entries::{applied_to, called};
+use crate::forms::names::FAILED_NAME;
 use crate::holes::{Left, Locals, Reading, Stands, entry};
 
 /// The stage of the table of instances: the fourth of the language's ways
@@ -113,9 +114,9 @@ pub(crate) fn instance_at(
         .instance_at(world.syntax.program, (trait_, former))
     {
         InstanceAt::Declared(block, member) => Ok(Some(world.world.imported_global(block, member))),
-        InstanceAt::RestsOn(..) => {
-            Err(at.fault(world, Wrong::Unwritten("an instance whose type failed")))
-        }
+        // An instance that failed keeps its slot, assumed: what reads it
+        // rests on that failure and says nothing of its own.
+        InstanceAt::RestsOn(..) => Err(at.fault(world, Wrong::Unwritten(FAILED_NAME))),
         InstanceAt::Absent => Ok(None),
     }
 }
@@ -350,13 +351,14 @@ pub(crate) fn from_table<'w, 'b>(
         .instance_at(world.syntax.program, (trait_, former))
     {
         InstanceAt::Declared(block, member) => world.world.imported_global(block, member),
-        // An instance that failed may be the one, unless a way before the
-        // table found the binder: nothing then rests on it.
+        // An instance that failed keeps its slot, assumed, unless a way
+        // before the table found the binder: nothing then rests on it.
+        // What reads it rests on that failure and says nothing of its own.
         InstanceAt::RestsOn(..) => {
             if settled_value::<Solved>(acting, cell).await.is_some() {
                 return Ok(());
             }
-            return Err(at.fault(world, Wrong::Unwritten("an instance whose type failed")));
+            return Err(at.fault(world, Wrong::Unwritten(FAILED_NAME)));
         }
         InstanceAt::Absent => return Ok(()),
     };

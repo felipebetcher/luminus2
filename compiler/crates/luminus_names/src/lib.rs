@@ -201,8 +201,9 @@ pub type Slot = (Key, Key);
 pub enum InstanceAt<'n> {
     /// The instance, a member of a block admitted.
     Declared(&'n Arc<Block>, Member),
-    /// None, where an instance whose type failed, which has no slot, may
-    /// be the one: its name, and where it failed.
+    /// None, where an instance that failed is at the slot, or may be:
+    /// its name, and where it failed. One that failed keeps the slot its
+    /// declaration names; one with no slot known may be at any.
     RestsOn(&'n str, &'n Failure),
     Absent,
 }
@@ -258,9 +259,11 @@ pub struct Elaborated {
     /// former of the block itself at the address zero.
     pub instances: Vec<(Slot, Member)>,
     /// The instances of the block that failed, each with the slot its
-    /// type is at where it stood, a former of the block itself at the
-    /// address zero, and its name and statement: a hole that looks at its
-    /// slot, or at any where it has none, rests on it.
+    /// type is at where it stood, else the slot its declaration names
+    /// where the names it writes say one (`luminus_elaboration`,
+    /// `said.rs`), a former of the block itself at the address zero, and
+    /// its name and statement: a hole that looks at its slot, or at any
+    /// where it has none, rests on it.
     pub instances_failed: Vec<(Option<Slot>, String, u32)>,
     /// The externals that cross to C, in the order they are written.
     pub symbols: Vec<ExternalSymbol>,
@@ -718,8 +721,8 @@ impl Names {
     /// the one of the two that reaches the other is the only one that can
     /// name both, so the slot is read in the file and in the modules of the
     /// two: no other module may hold it. An instance that failed keeps
-    /// the slot its type is at, and one whose type failed has none and may
-    /// be the one: what reads the slot rests on either. One lookup, shared
+    /// the slot it was filed at, and one filed with none may be the one:
+    /// what reads the slot rests on either. One lookup, shared
     /// by the elaborator of today and the core. O(1) expected: three
     /// lookups, and a walk of the instances that failed in the modules
     /// looked at.

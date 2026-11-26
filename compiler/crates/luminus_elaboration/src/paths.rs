@@ -310,6 +310,31 @@ pub(crate) fn failure_at(
     }
 }
 
+/// The member of a block before it that the path `head`, then `steps`, of
+/// the `index`th statement stands for, by its key in the table of
+/// instances (`luminus_names::Key`), where it stands for one. A name the
+/// statement's own block binds is not read here: the caller tells those
+/// apart. O(the steps of the path).
+pub(crate) fn member_at(
+    statement: Statement<'_>,
+    index: u32,
+    (head, steps): (Token, &[Token]),
+    (names, program): (&Names, &Program),
+) -> Option<luminus_names::Key> {
+    let scope = FileScope {
+        names,
+        program,
+        before: index,
+    };
+    let start = scope.of_file(statement.token_text(head))?;
+    match scope.through(statement, (head, start), steps).ok()? {
+        (Stands::Member(block, member), taken) if taken == steps.len() => {
+            Some((Arc::as_ptr(block) as usize, *member))
+        }
+        _ => None,
+    }
+}
+
 /// A pattern on a module at the top level: each entry binds a name of
 /// the file to the field of that name, `name = other` binding `other`,
 /// and `public` before an entry exports the name the file binds. An entry

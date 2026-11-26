@@ -30,7 +30,7 @@ use luminus_names::{
     At, Constructor, Elaborated, Export, Gives, Names, NoRule, NotChecked, Place, Program, Unsaid,
     Unsayable,
 };
-use luminus_syntax::{Node, Statement, StatementForm, Token};
+use luminus_syntax::{Expression, Node, Postfix, Statement, StatementForm, Token};
 use luminus_terms::{Block, Judgment, Member};
 
 use crate::Syntax;
@@ -356,7 +356,8 @@ fn instances_said(syntax: Syntax<'_>, admitted: bool, said: &mut Said) -> Instan
                 let slot = found
                     .iter()
                     .find(|&&(_, at)| at == member)
-                    .map(|&(slot, _)| slot);
+                    .map(|&(slot, _)| slot)
+                    .or_else(|| written_slot(syntax, laid.statement));
                 if slot.is_some_and(|((trait_, _), (former, _))| trait_ == 0 || former == 0) {
                     return None;
                 }
@@ -382,6 +383,96 @@ fn instances_said(syntax: Syntax<'_>, admitted: bool, said: &mut Said) -> Instan
         }
     }
     (instances, Vec::new())
+}
+
+/// The slot an `#[instance]` of a block that failed names
+/// (`language/tokens.md`, Coherence): the trait at the head of its declared
+/// type, of the result of the function it is, or of the value `T(F).(…)`
+/// it is, and the former at the head of the trait's first argument, each
+/// a path of the file that stands for a member of a block before. Its type
+/// may not have stood, but the names it writes do, and they are what the
+/// language files it by. A name its own block binds gives the address
+/// zero, which nothing outside the block can ask once it failed. None
+/// where the type is not so written: nothing then tells which slot it is
+/// at.
+fn written_slot(syntax: Syntax<'_>, index: u32) -> Option<luminus_names::Slot> {
+    let statement = syntax.statements[index as usize];
+    let (declared, constructed) = match statement.statement(statement.root()) {
+        StatementForm::Definition {
+            declared_type: Some(type_),
+            ..
+        }
+        | StatementForm::External {
+            declared_type: type_,
+            ..
+        } => (type_, false),
+        StatementForm::Definition { value, .. } => (value, true),
+        _ => return None,
+    };
+    let (type_, constructed) = match statement.expression(declared) {
+        Expression::Function { result, .. } => (result?, false),
+        _ => (declared, constructed),
+    };
+    let ((head, steps), arguments) = applied_path(statement, type_, constructed)?;
+    let first = statement.entry(arguments?.into_iter().next()?);
+    if first.name.is_some() {
+        return None;
+    }
+    let ((former, former_steps), _) = applied_path(statement, first.value, false)?;
+    let key = |(head, steps): (Token, &[Token])| {
+        let written = statement.token_text(head);
+        let own = steps.is_empty()
+            && syntax.frame.members.iter().any(|laid| {
+                crate::frame::name_given(syntax.statements[laid.statement as usize])
+                    == Some(written)
+            });
+        if own {
+            return Some((0, Member::of_index(0)));
+        }
+        crate::paths::member_at(
+            statement,
+            index,
+            (head, steps),
+            (syntax.names, syntax.program),
+        )
+    };
+    Some((key((head, &steps))?, key((former, &former_steps))?))
+}
+
+/// A path as written: the name at its head, then its fields.
+type Path = (Token, Vec<Token>);
+
+/// The path at the head of a type written `path` or `path(arguments)`,
+/// and its arguments; with `.(…)` after it where `constructed`, a value
+/// of that type.
+fn applied_path<'t>(
+    statement: Statement<'t>,
+    node: Node,
+    constructed: bool,
+) -> Option<(Path, Option<luminus_syntax::Children<'t>>)> {
+    match statement.expression(node) {
+        Expression::Name(name) if !constructed => Some(((name, Vec::new()), None)),
+        Expression::Operand { primary, postfixes } => {
+            let Expression::Name(name) = statement.expression(primary) else {
+                return None;
+            };
+            let mut steps = Vec::new();
+            let mut arguments = None;
+            let mut built = false;
+            for postfix in postfixes {
+                match statement.postfix(postfix) {
+                    Postfix::Field(step) if arguments.is_none() && !built => steps.push(step),
+                    Postfix::Call(entries) if arguments.is_none() && !built => {
+                        arguments = Some(entries);
+                    }
+                    Postfix::UnnamedConstructor(_) if constructed && !built => built = true,
+                    _ => return None,
+                }
+            }
+            (built == constructed).then_some(((name, steps), arguments))
+        }
+        _ => None,
+    }
 }
 
 /// Says a member's error, at its place or at `member`.
