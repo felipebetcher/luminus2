@@ -157,9 +157,7 @@ where it took 762×10⁹. Where the rest goes is in H.
   - C: a value true only under a branch's refinement leaks to a hole
     made outside it, which stops `order_of_natural` and through it
     about 96 programs;
-  - E: the role `Access` reads, 29 programs;
-  - B: names and given defaults out of the head key, which needs every
-    reader of names to read where the type is written.
+  - E: the role `Access` reads, 29 programs.
 - A task is chosen by its root cause, not by the way the count says a
   program fails: of wave 3's ways, "a token no candidate answers" was
   mostly facts, and "an instance whose type failed" a refinement that
@@ -184,9 +182,31 @@ that gives a branch's literal its type is posted only in the branch,
 against a hole of the `match`'s scope (C).
 
 **Tasks from `causes.md`** (ranked by what each cause holds). As slots
-free: cause 1, the head key's guard in `decide_order_of_integer` (after the
-names session, which changes the head key); cause 6, a word read as its
-number outside a comparison; cause 4, casts along an `Equal`; causes 7, 9, 11 and 12.
+free: cause 1, the head key's guard in `decide_order_of_integer`; cause 6,
+a word read as its number outside a comparison; cause 4, casts along an
+`Equal`; causes 7, 9, 11 and 12.
+
+B, names and defaults beside the head, landed (d347a8f5, 6211e9c0,
+042a3e78): the head of a function type or a tuple type names no binder
+and gives none a default, and a default `= e` is no part of it, so the
+key compares structure alone and an imitation has no names. Every reader
+of names, defaults or implicit binders reads the type where it is
+written (`luminus_elaboration`, `holes.rs`, `written_type`): a hole its
+rule decides as the term written, and a node's type hole as what the
+node's question says (`Stands::Said`): the type asked of a lambda, a
+tuple, a block with no value, a block and a `match` (whose rest and
+motive stand inside them), the type found of a binding's value. A node
+is asked by more than one question; each writes the type back at the
+type hole's scope, its levels at that hole's own sites, and one that
+writes none says its value in the last stage, where none wrote one
+(`SayValue`). 109 programs pass (107 at 063585b6), 750 blocks stand
+(745), the library in 274×10⁹ instructions (260×10⁹ at c64fdde6),
+138×10³ of the rise in steps in `leading_zeros_are_below_width` and
+`trailing_zeros_are_below_width`, which now pass the names they were
+refused at and end at a decider (LUS3001, E). `equality/marks` `names`
+passes; `equality/casts_open` and `matching/refined_then_lifted` pass;
+`tokens/fixed_part`, whose library blocks now stand, reaches the fixed
+part its search takes (LUS2001, E).
 
 Every root error of a definition landed, with cause 5: each definition
 says every root of its explanation, in the order of the source, where
@@ -357,33 +377,48 @@ computation in force and a default decided in its trial (d71b76ca).
 
 ### B. Heads and equality (`luminus_checker/src/holes.rs`)
 
-- names beside the type: `syntax.md` compares types up to the names of
-  their fields, and the root `CLAUDE.md` keeps a name beside the
-  structure; the head key keeps names, so types that differ only in names
-  are refused (`pairs`, `first_down`, `on_functions`). A head with no
-  name and no default was tried and does not hold: a hole's imitation is
-  built from the key, so a type read through a hole then has no names,
-  and 16 blocks of the library fall (`subtraction_of_natural`'s
-  `function (a, b, owes = fits)`, whose expected type is read through a
-  hole; `division_of_*`, `released_*`, `rational_top`). A name read off a
-  class instead would be the name of whichever value the class held first,
-  or would change after a rule read it. So a name leaves the key only once
-  every reader of names reads them where the type is written, never
-  through a hole: the entries of a call (`CalleeBinders::each`), of a
-  tuple (`Fields::names`) and a lambda's named binders, read at the type
-  an entry's hole is made for; Two heads of two
-  keys met in one class are LUS2001 since the task of places (F,
-  `Wrong::ValuesApart`), where they were `Malformed`, so these right
-  programs now say LUS2001: `equality/casts` (`on_functions`,
-  `on_tuples`, `on_constructors`, `on_sorts`), `equality/marks` (`names`,
-  `no_change`); and marks the same way, `usage/marks_inside`
-  (`Option(tracked Token)` against `Option(Token)`), `usage/class_errors`
-  `k` (`Option(ghost Word)`);
-- a given default is still a part of a head (`syntax.md`: no part of the
-  type);
-- two marks one where they hold the value alike (`equality/marks`
-  `no_change`, `free u64` and `u64`): a mark is in the key, and a head
-  reads no class of a type;
+- two marks one where they hold a value alike (`equality/marks`
+  `no_change`, `free u64` and `u64`; `usage/marks_inside` `token`,
+  `Option(tracked Token)` against `Option(Token)`): a mark is in the key,
+  as written, and a head reads no class of a type, so the equation's
+  two values are two keys (LUS2001, `Wrong::ValuesApart`). The language:
+  `theory.md` (Where marks are written) says a mark that changes nothing
+  changes no class, wherever it stands, and lists `free u64`; read
+  literally, `syntax.md` (Tuple types, "with the same marks") and
+  `theory.md` (The class, "mark for mark") say otherwise; the test is
+  right where the language says it once. A mark can leave neither the
+  key (an imitation needs it) nor a head (a head reads no class); what
+  would settle it is a mark that changes nothing written as none where
+  its binder is written, once its type's class is known
+  (`Fit::Unchanged`), which makes the binder's form wait on that class:
+  a design to make;
+- a type written nowhere holds no name: a hole no rule decides and no
+  node's question says is read through its class. A tuple whose type
+  expected is so names its fields as it writes them, by its own type
+  (`forms/tuples.rs`), so `(right = b, left = a)` where the class holds
+  `(left: A, right: B)` places by position; `syntax.md` does not say
+  which names a type found by unification alone has (`Equal(e, (left =
+  a, right = b))`, `equality/decided` line 124). A tuple pattern on a
+  block whose type only a tuple inside it writes, as the type that tuple
+  makes, reads no names (`elaboration/checked_only_parts` lines 10 and
+  15 say LUS2009 besides their LUS2002): a block's type found would need
+  to be its result's, and a tuple with no type to take would need to say
+  the type it makes. A call by name through a lambda's parameter that
+  writes no type reads no names either (not seen in a test);
+- a reader of names whose node's questions write no type at the scope of
+  its type hole waits for the barrier of the last stage (`SayValue`);
+- `fixed_integers.lus` line 288 (`Fits`, `.Signed`) says LUS2001
+  (`ValuesApart`, a class no hole describes) since this task, besides
+  line 285, which it said before; the block stands neither way, cause
+  not read;
+- `equality/casts` (`on_functions`, `on_tuples`, `on_constructors`,
+  `on_sorts`) and `arithmetic/lexicographic` (`first_down`,
+  `second_down`) are no longer refused for names: the casts end at a
+  mismatch (E, the casts), the lexicographic goals at a `_` unification
+  leaves open (C, E);
+- `usage/class_errors` `k` (`Option(ghost Word)`, LUS2018 marked) is
+  LUS2001, two keys by the mark: the mark inside a type is LUS2018 at its
+  form first (F);
 - eta, two values of a type of one value that are no constructor's
   (`a`, `b: Unit`, `eta.lus` lines 41, 42 and 44): two heads of two keys,
   which the language takes as one, so the guard panics. Only the
@@ -712,7 +747,9 @@ each row's files and a small case:
   and `memory/filled` report LUS2001 at the signatures of `given` and
   `listed` since `update` ends there in place of LUS2001;
 - a code for each fault the language gives one; the faults with none yet
-  are listed by the net (`said.rs`, `code_of`);
+  are listed by the net (`said.rs`, `code_of`). Among them `MarksDiffer`,
+  a function whose binder's mark holds its value otherwise than the type
+  asked (`equality/marks` `as_ghost` line 11, LUS2001 marked);
 - data fields in diagnostics, which marks name (`expected="…"`;
   `call="input()"` of LUS2029 at the call that made a copy,
   `constants/key_per_copy.lus`, said there since the copies say what
@@ -913,8 +950,8 @@ moves up or down with how much its backlog holds. The expected waves:
    against its type (14), a function of an operation (16).
 2. E: a some-type (1), the or-pattern, a mark on `_` (18), the loops
    left, a rule of another module, the forms no sample met.
-3. B: names beside the type and a default out of the head; D: the local
-   join points.
+3. B: two marks one where they hold a value alike; D: the local join
+   points.
 
 **Wave 5, the switch.**
 1. G: the library within the cap, and what the core does not state yet.
