@@ -495,8 +495,10 @@ committed) ran the library and `arithmetic/in_a_loop`, `propositions/`,
 - Every reader that asks whether a value is a proof, or of what, must
   read a `decided` head as its proof. They read through `holes_read`
   (`type_of`, `is_proof`, `evaluate.rs`), which reads a hole at the head
-  as its term: it reads a `decided` head as its `Proof` too. Without
-  that, `classical` reported LUS2001 at `from`.
+  as its term: it reads a `decided` head as its `Proof` too. Read in the
+  code (`is_proof` sees no proof in a `decided` head otherwise); the two
+  builds, without it and with it, said the same of the programs, so its
+  effect is not shown apart.
 - The elaborator's unifier must hold two proofs one before it splits
   them by heads. With the reading changed, `classical.lus` 54 and 73
   report LUS2001 where no mark asks: the pair `objective(?)` against
