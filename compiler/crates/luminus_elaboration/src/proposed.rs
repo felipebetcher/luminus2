@@ -104,7 +104,13 @@ pub fn propose(syntax: Syntax<'_>, block: &[u32], seed: Option<u64>, steps: u64)
     let counted = luminus_structures::thread_counts();
     let ending = machine.run(steps);
     let steps = machine.steps_taken();
-    measure_run(first, seed, steps, ending, counted);
+    measure_run(
+        (first, syntax.statements[first as usize]),
+        seed,
+        steps,
+        ending,
+        counted,
+    );
     let instances = instances_found(&machine, &world);
     let slots: Vec<(luminus_names::Slot, Member)> = instances
         .iter()
@@ -516,11 +522,11 @@ fn freeze(
 /// What the core's run over a block cost, written where the variable
 /// `LUMINUS_MEASURE` names a file, beside the checker's lines
 /// (`luminus_checker`, `measure.rs`): `core`, then by tabs the first
-/// statement of the block, the order (`engine` or the seed), the steps,
-/// how the run ended and the instructions the thread retired over it.
-/// What a step costs is read from the last two.
+/// statement of the block and the name it writes, the order (`engine` or
+/// the seed), the steps, how the run ended and the instructions the
+/// thread retired over it. What a step costs is read from the last two.
 fn measure_run(
-    statement: u32,
+    (statement, written): (u32, luminus_syntax::Statement<'_>),
     seed: Option<u64>,
     steps: u64,
     ending: Ending,
@@ -532,9 +538,15 @@ fn measure_run(
     };
     let instructions = luminus_structures::thread_counts().0 - before;
     let order = seed.map_or_else(|| "engine".to_owned(), |seed| seed.to_string());
+    let name = match written.statement(written.root()) {
+        luminus_syntax::StatementForm::Definition { name, .. }
+        | luminus_syntax::StatementForm::Declaration { name, .. }
+        | luminus_syntax::StatementForm::External { name, .. } => written.token_text(name),
+        _ => "",
+    };
     let line = format!(
-        "core\tstatement={statement}\torder={order}\tsteps={steps}\tended={ending:?}\t\
-         instructions={instructions}\n"
+        "core\tstatement={statement}\tname={name}\torder={order}\tsteps={steps}\t\
+         ended={ending:?}\tinstructions={instructions}\n"
     );
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)

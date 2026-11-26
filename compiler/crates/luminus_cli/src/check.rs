@@ -1090,6 +1090,24 @@ pub struct Measure {
     pub heap: &'static crate::Heap,
 }
 
+/// Where the variable `LUMINUS_MEASURE` names a file, a line beside the
+/// engine's for each block checked (`luminus_elaboration`, `proposed.rs`):
+/// `block`, then by tabs the name its first statement writes and whether
+/// it stood.
+fn stood_measured(name: &str, stood: bool) {
+    use std::io::Write as _;
+    let Some(path) = std::env::var_os("LUMINUS_MEASURE") else {
+        return;
+    };
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = file.write_all(format!("block\tname={name}\tstood={stood}\n").as_bytes());
+    }
+}
+
 /// Appends the lines of the measure of the elaborator's core to the file
 /// `measure` names.
 fn measured(measure: &Measure, lines: &str) {
@@ -1351,6 +1369,7 @@ fn check_file(
             measured(measure, &lines);
         }
         found.blocks.0 += 1;
+        stood_measured(&named(block.statements[0]).0, elaborated.whole);
         if elaborated.whole {
             found.blocks.1 += 1;
         } else {
