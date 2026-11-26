@@ -387,7 +387,11 @@ computation in force and a default decided in its trial (d71b76ca).
   only the explanation keeps: `same_children_give_same_subtree` tries
   every candidate of the hypothesis of hole 312 again for each of hole
   309's (89, 98 and 212 trials), the run refused at 119,357 steps in
-  22.7×10⁹ instructions, the explanation at the bound;
+  22.7×10⁹ instructions, the explanation at the bound. The explanation
+  shares the run's bound of steps (`Machine::run`): at 150429e8 the run
+  takes 118,877 of the 131,072 and the explanation the 12,195 left, in
+  which it meets no conflict (its trace, `explaining`), so the block ends
+  `Unexplained` in every order;
 - `value_laws` (`Engine.v`) says the equation of two values of two keys
   returns `Refused` at once, reading nothing. The checker's equation
   refuses them one action later: a comparison that meets a hole posts a
@@ -914,13 +918,14 @@ each row's files and a small case:
 
 ### I. Tools
 
-- **next slot** (every report of waves 2 and 3 names it): the engine's
-  values have no readable form, and no trace of the engine or the
-  elaborator can be turned on without a rebuild: a session that asks why adds a print, which costs a rebuild
-  and a check of the library, and another to take it out (the deciders
-  did so a dozen times, the engine's follow-ups too). A trace chosen at
-  run time, by rule and by block, would answer the same questions from
-  one build;
+- the trace (`LUMINUS_TRACE`, `tests/CLAUDE.md`, A trace of a run) writes
+  a question or an action by `Debug`, so what it holds in the world is a
+  handle (`Handle<Asked>`, `Decide(Handle<Request>)`): a writer of the
+  language's own for each kind, as `Solution::write` is for values, would
+  write the goal a choice decides; a value the checker describes in a
+  fault names an imported member by its block's way (`i?.0`) and no name;
+  a variable bound outside a term is `#i`, where the hole's scope has the
+  names; the checker's runs that admit a block are labelled `-`;
 - sessions count the whole net several times in a task (the deciders
   four times), to see whether the library fell: every run already says
   how many of the library's blocks stand, and `core.py run

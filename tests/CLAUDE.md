@@ -311,7 +311,7 @@ is answered from it, so another part of what a run said is read from the
 file, never by running again. With `definition=NAME` the library
 block that writes `NAME` is elaborated again beside its record, and what
 it says is written; with no filter no program runs, so the engine's
-traces (`LUMINUS_MEASURE`, `LUMINUS_NUMBERING`,
+traces (`LUMINUS_MEASURE`, `LUMINUS_TRACE`, `LUMINUS_NUMBERING`,
 `LUMINUS_CHECK_EVERY_STEP`) are of that block alone. With `seeds=A,B`
 each program is checked again in the order drawn from each seed, and
 each block `definition=` names elaborated again so: the engine says the
@@ -327,6 +327,80 @@ library's blocks stand in each, and every program whose line moved.
 A count runs each program in a process of its own, on one thread, four
 at a time, under the cap of 4 GB: a program the cap stops is counted
 `past the cap`, one its limit stops `past its limit`.
+
+## A trace of a run
+
+What the engine did in a run is written to a file where
+`LUMINUS_TRACE` names one when the process starts (`luminus_machine`,
+`trace.rs`), with no rebuild: it is no part of the key of the kept
+library, so a run traced checks nothing again, and it changes no
+answer. The variable is the file, then words that select the lines:
+
+- a class: `run`, `ask`, `answer`, `read` (what a read was answered
+  with), `tell`, `hole` (a hole made, and what its maker said), `post`,
+  `group`, `choice` (a barrier's decision; a trial opened, kept or given
+  up), `conflict` (what met, on what, from which runs and reads), `root`
+  (each root of a refused block and what the world says of it);
+- `block=NAME`: the runs of the block that writes `NAME`;
+- `hole=N`: the lines that name the hole `?N`;
+- `has=TEXT`: the lines that hold `TEXT`, such as a choice's name.
+
+Words of one kind take any of them, of two kinds both. Each line is
+`trace`, the block, the order, the pass (`running`, or `explaining`
+where the run is explained), the step, the class and what happened, with
+the run that did it and its place in brackets. A value is written as a
+term, a hole as `?N` by the engine's number, which names one hole in one
+run and one order, and a place as the name its statement writes, the
+byte the node starts at and the node's text. `LUMINUS_MEASURE` writes
+what the run cost through the same sink, so the two may name one file.
+
+A worked example. `decide_order_of_natural` stands, but gives up
+fifteen trials on its way. Which, and why?
+
+```text
+LUMINUS_TRACE='/tmp/t choice conflict root block=decide_order_of_natural' \
+  python3 -I compiler/core.py run definition=decide_order_of_natural
+grep -B1 'is given up' /tmp/t | cut -f5-
+```
+
+Each trial given up is preceded by its conflict:
+
+```text
+12608 conflict  in g539 (trial g539 of FromHypothesis(?194)): Unify(Handle<Unifying>) found no answer: Mismatch found=i?.0fn(v0, v1) expected=i?.0(hole, hole, hole) at
+12609 choice    the trial g539 of FromHypothesis(?194) is given up: taken back
+```
+
+What is `?194`, and what did the trial try? Its hole, every class:
+
+```text
+LUMINUS_TRACE='/tmp/h hole=194 block=decide_order_of_natural' \
+  python3 -I compiler/core.py run definition=decide_order_of_natural
+```
+
+```text
+2382  hole      make ?194: what is left out, Binder { index: 3, within: ?151 }, of the type ?193 @ decide_order_of_natural byte 36847 `.Less`
+12562 read      read ?193 as g1 froze it: NaturalLess(#5, #4)  [g1 FromHypothesis(?194) @ …]
+12567 choice    open g539, the trial of FromHypothesis(?194), in g538 …
+12574 tell      tell ?194 = #0  [g539 FromHypothesis(?194) @ …]
+12608 conflict  in g539 (trial g539 of FromHypothesis(?194)): Unify(Handle<Unifying>) found no answer: Mismatch …
+12609 choice    the trial g539 of FromHypothesis(?194) is given up: taken back
+12617 tell      tell ?194 = #1  [g542 FromHypothesis(?194) @ …]
+14889 group     in g538 (trial g538 of FromHypothesis(?194)): kept into the group around
+```
+
+So `?194` is the proof that `.Less` leaves out, of
+`NaturalLess(#5, #4)`. The search of a hypothesis tries the variable
+`#0` first; it is a function, where the proof's type asks for a value of
+three parts, so `Unify` meets a mismatch and the trial is given up. The
+next candidate, `#1`, is kept. One build, two runs of a second each,
+and no print added.
+
+What it does not show yet: a question or an action is written by
+`Debug`, so what it holds in the world is a handle (`Handle<Asked>`); a
+value the checker describes in a fault names an imported member by its
+block's way (`i?.0`); a variable bound outside a term is `#i`; and the
+runs of the checker that admits a block are labelled `-`, which
+`block=` leaves out.
 
 ## The run that closes a phase
 
