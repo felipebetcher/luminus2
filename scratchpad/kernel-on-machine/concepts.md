@@ -421,16 +421,124 @@ as):
     answers `Same` where the value is a proof or `ap`.
   - *A proof inside the solution*, at no binder of it (every one met):
     `classical.lus` 54 and 73, `in_a_loop.lus` 7, 12 and 18,
-    `quotients_errors.lus` 11. In `in_a_loop` it is the proof binder of
-    `n / d`, a decided `_` of the block, read opened before the walk had
-    the value (C's finding). The term is needed, and the value keeps
-    none. Two ways give one: the reading keeps the term (each source of a
-    `Proof`: a branch's hypothesis computation took, which is
-    `.Reflexivity` where it is an `Equal`; a `match` on a proof; an
-    external's result; a told decided hole read opened), as P did for a
-    decided term; or the rule makes a hole of the proposition at the
-    solved hole's scope, as it makes a pruned hole, which the deciders
-    decide, and the walk writes its mention. Not built.
+    `quotients_errors.lus` 11, `quotients.lus` 77, `bytes.lus` 1893. Its
+    design is the next part below.
+
+#### A proof inside a solution, the design (read at b4b2276f)
+
+**Where each proof comes from.** One build tagged every place the
+checker makes a `Proof` with a print, and matched them by proposition to
+the proofs the walk refuses, then the prints were removed. In `in_a_loop`,
+`classical`, `quotients_errors` and `quotients`, every such proof was
+made by a `decided` term read opened: `decided_opened` (`evaluate.rs`,
+the goal) and then a proof applied to the locals and hypotheses
+(`eliminated`, the result). No other source (a branch's hypothesis that
+computation took, a `match` on a proof, an external's result) is in any
+line. **V.** So the term exists: it is in the source, a `decided` term,
+and the opened reading drops it as soon as it is evaluated
+(`Form::Decided` under `Reading::Opened`), while the folded reading keeps
+it as `Head::Decided` (P). The walk is handed values the opened reading
+made.
+
+**How provers do it** (a sub-agent read Agda `MetaVars/Occurs.hs`,
+`MetaVars.hs`, `Conversion.hs`; Lean 4 `Meta/ExprDefEq.lean`,
+`MetavarContext.lean`; Rocq `pretyping/evarsolve.ml`, `evarconv.ml`,
+`retyping.ml`, at master, 2026-11-26; this document has its report and
+quotes, not the files):
+- All three keep the proof term in a solution and apply their usual
+  scope rule to it. Agda walks into `DontCare` (`Occurs.hs` 619–620);
+  Lean's `checkAssignment` has no proof case (`ExprDefEq.lean`
+  1206–1260); Rocq's `invert_definition` imitates the whole term
+  (`evarsolve.ml` 1681–1834).
+- None rebuilds a proof: none makes a fresh hole for a proof it cannot
+  write, and none searches. Agda's `compareIrrelevant` says of that
+  "Certainly not the systematic solution, that'd be proof search"
+  (`Conversion.hs` 1247–1288).
+- Irrelevance is a rule of comparison, not of writing: Rocq accepts an
+  equation of two irrelevant terms after unification fails, assigning
+  nothing (`evarconv.ml` 861–862, `is_term_irrelevant`); Lean decides
+  two proofs one by their types (`isDefEqProofIrrel`, assigning
+  nothing); Agda compares them by nothing where the sort is `Prop`.
+
+**The three ways, weighed.**
+1. *The term kept by the reading* (proposed). The opened reading reads a
+   `decided` term as the folded one does: a head that waits,
+   `Head::Decided`, applied to its locals and hypotheses. It opens to
+   its `Proof` where a head is read (`open`, `Head::Decided`, as today),
+   as a call or a hole opens where its head is read. The term then
+   stays in the source, in one place, and the value points at it; the
+   walk writes it as P does. Nothing is made that nothing reads: a
+   `Proof` is made where a reader asks for a head. This is what the
+   three provers do: the term is kept.
+2. *The `Proof` node keeps its witness beside its proposition*
+   (`Proof { proposition, of }`). The same term is kept, in a second
+   shape: every `Proof` maker must give one, and an opened proof is
+   made where nothing asks for it, as today. Two proofs of one
+   proposition become two handles here as in 1. 1 is the same with one
+   reading of a decided term in place of two.
+3. *A hole for the proposition*, made by the rule as a pruned hole is,
+   decided by the stages. It searches again for a proof the block's
+   decider already found and left as a `decided` term, which `CLAUDE.md`
+   asks never to do (whoever checks repeats no search). The new hole
+   stands at the solved hole's scope, which may lack the hypothesis the
+   first search used, so it can fail where the program is right. No
+   prover does it. Set aside here, for these reasons.
+
+**What 1 needs besides the reading, confirmed in one build.** The
+experiment (the reading changed, the prints gone; kept as a patch, not
+committed) ran the library and `arithmetic/in_a_loop`, `propositions/`,
+`equality/` and `matching/`:
+- 900 blocks stand, as at b4b2276f; `bytes.lus` 1893 moves to 1897,
+  "a binder left out that unification leaves open". No line says "a
+  proof the checker is not shown". The 21 programs of those folders that
+  pass still pass.
+- Every reader that asks whether a value is a proof, or of what, must
+  read a `decided` head as its proof. They read through `holes_read`
+  (`type_of`, `is_proof`, `evaluate.rs`), which reads a hole at the head
+  as its term: it reads a `decided` head as its `Proof` too. Without
+  that, `classical` reported LUS2001 at `from`.
+- The elaborator's unifier must hold two proofs one before it splits
+  them by heads. With the reading changed, `classical.lus` 54 and 73
+  report LUS2001 where no mark asks: the pair `objective(?)` against
+  `decided(…)(…)`, two proofs of one proposition, goes to
+  `Unification::Rigid` and is compared by heads. Today a decided proof
+  is a `Proof`, which the walk refuses before this pair is reached. This
+  is Rocq's rule: a pair whose two sides are proofs, by their types
+  (`is_proof`), holds and tells nothing. It is task 4's rule (`solve`
+  answers `Same` where the value is a `Proof`), read by type in place of
+  by node, for both sides, in `unification_of`. Not yet built or run.
+- `in_a_loop.lus` 7, 12, 18 and 24 end "uncoded: JoinPoint" in place
+  of the proof. The test says why it is a test: the hole inside the loop
+  is decided from its own scope, and "a proof found through it would be
+  a call of the loop inside its own body". The term the proof keeps now
+  reaches the join point that the `Proof` hid. Not traced: whether the
+  `decided` term was decided through the loop's result (E5 or S6) or the
+  walk reaches the join point another way (R).
+
+**Invariants.**
+- Two proofs of one proposition are one: conversion reads heads, and a
+  `decided` head opens to its `Proof` there (`Stage::Proofs`,
+  `known_proof`, through `holes_read`); unification holds a pair of two
+  proofs, by type, and tells nothing.
+- A hole holds only what its scope sees: the `decided` term is closed,
+  and its locals and hypotheses are written through the inversion as
+  any argument is. One that escapes is a conflict, as for any value.
+- What a value holds is what was written: no `Proof` is made where no
+  head is read, and the store holds one node for each `decided` term
+  applied, where it held one for each proposition.
+
+**Cost.** A `decided` term applied is a value that waits, one node and
+its spine, where it was one `Proof`; conversion opens it where it
+compares heads, once per comparison that reaches it. The library's
+check in the experiment: 354×10⁹ instructions for the run of the
+library and 78 programs together. Its share against b4b2276f is
+not yet read. The build measures it once.
+
+**Not in this part.** The other sources of a `Proof` with no term (a
+branch's hypothesis computation took, a `match` on a proof, an
+external's result) meet no line. Each would keep its term the same way,
+as a head that opens where it is read, when a line needs it.
+
 - **What moved** (`core.py compare 3ecf8a80` at f6503389): 114
   programs pass and 870 blocks stand, as before. `loops/measure` 40 ends
   at the new name below; `equality/quotients` 77 now reaches a proof
