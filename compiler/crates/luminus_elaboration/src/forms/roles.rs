@@ -47,7 +47,7 @@ use luminus_syntax::Expression;
 use luminus_terms::Term;
 
 use crate::Elaborating;
-use crate::forms::entries::{DEFAULT, Named, decided_otherwise, role_applied};
+use crate::forms::entries::{DEFAULT, Named, read_at_the_barrier, role_applied};
 use crate::forms::names::{constructor_written, missing_role, role_written};
 use crate::forms::{At, at, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole};
@@ -533,8 +533,8 @@ impl Elaborating<'_> {
 }
 
 /// That the term of `action` is its default: in the trial the engine
-/// opens, kept with no change where the term, a hole, was decided
-/// otherwise (`entries.rs`, `decided_otherwise`).
+/// opens, given up where the term, a hole, was decided otherwise
+/// (`entries.rs`, `read_at_the_barrier`).
 #[waits]
 pub(crate) fn term_required<'w, 'b>(
     action: DefaultTerm,
@@ -548,9 +548,7 @@ pub(crate) fn term_required<'w, 'b>(
         default,
         ..
     } = *world.term_defaults.get(action.0);
-    if decided_otherwise(term, acting, world).await {
-        return Ok(());
-    }
+    read_at_the_barrier(term, acting, world).await;
     let asked = checker.asked_at(scope, term);
     let value = value_at(asked, term, checker).await?;
     let default = value_at(checker.asked_at(scope, default), default, checker).await?;

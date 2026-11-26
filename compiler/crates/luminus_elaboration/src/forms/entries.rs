@@ -886,8 +886,8 @@ impl Elaborating<'_> {
 }
 
 /// That the hole of `action` is its binder's default, read at the
-/// arguments before it: in the trial the engine opens, kept with no
-/// change where the hole was decided otherwise (`decided_otherwise`).
+/// arguments before it: in the trial the engine opens, given up where the
+/// hole was decided otherwise (`read_at_the_barrier`).
 #[waits]
 pub(crate) fn default_required<'w, 'b>(
     action: Defaulted,
@@ -914,31 +914,24 @@ pub(crate) fn default_required<'w, 'b>(
     let Some(default) = callee_default(asked, (callee, values), checker).await? else {
         return Err(checker.member_fault(checker.scope_member(scope), Wrong::Malformed));
     };
-    if decided_otherwise(hole, acting, world).await {
-        return Ok(());
-    }
+    read_at_the_barrier(hole, acting, world).await;
     let value = value_at(asked, hole, checker).await?;
     let same = (asked.context(), value, default, Comparison::Same);
     require(checker.converts(asked, same), ()).await;
     Ok(())
 }
 
-/// Whether the hole `term` mentions holds a value where a default reads
-/// it: its settled value, read at a barrier of the default's trial, once
-/// and for all. A default decides only a hole nothing else decided; one
-/// that holds a value keeps it, and the trial is kept with no change.
-/// Compared with the default in place, a hole with a value and no head
-/// would ask a `Unify` that waits for a barrier, which the trial, kept
-/// once its run answers (`engine.md`, Trials), no longer takes: what the
-/// pair met would be met outside the trial.
+/// The hole `term` mentions read at a barrier of the default's trial,
+/// before the default compares it, so that the comparison is met inside
+/// the trial. Compared at once, a hole with a value and no head asks a
+/// `Unify` that waits for a barrier, which the trial, kept once its run
+/// answers (`engine.md`, Trials), no longer takes: the pair would be met
+/// outside it, a hole decided otherwise refusing the block in place of
+/// giving the trial up. Read here, the hole's value is frozen in the
+/// trial, and the `Unify` reads it at once.
 #[waits]
-pub(crate) fn decided_otherwise<'w, 'b>(
-    term: Term,
-    acting: Acting,
-    world: &'w Elaborating<'b>,
-) -> bool {
-    match world.world.growing().form(term) {
-        Form::Unknown { unknown, .. } => settled_value::<Solved>(acting, unknown).await.is_some(),
-        _ => false,
+pub(crate) fn read_at_the_barrier<'w, 'b>(term: Term, acting: Acting, world: &'w Elaborating<'b>) {
+    if let Form::Unknown { unknown, .. } = world.world.growing().form(term) {
+        let _: Option<Solved> = settled_value(acting, unknown).await;
     }
 }
