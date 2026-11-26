@@ -346,10 +346,13 @@ checked on a *name*, which the rule refined, met in a value where that
 name stands for `e`, as a closure's environment gives it after a call is
 unfolded. Written on `e`, the rule reads it another way.
 
-**What R1 does with it: the binding written.** The language's binding
+**What the read-back does with it: the binding written.** The language's binding
 with no name, whose value is `e` and which the branch reads as the
 constructor, is in the core a function of one binder applied to `e`:
-`(function (x: T) { match x as P { … } })(e)`. Its binder is a variable
+`(function (x: T) { match x as P { … } })(e)`, written where the rule
+read on `e` leaves what no branch states, and a `match` on `e` where it
+leaves what each states (a name a binding defines is read as its value,
+so its `match` states its equation already). Its binder is a variable
 with no definition, which the rule refines as it refined the name
 checked. The closure's environment reads `x` where it read `e`, so the
 motive and every branch are written as they were checked, and the rule
@@ -428,6 +431,11 @@ as):
     decided term; or the rule makes a hole of the proposition at the
     solved hole's scope, as it makes a pruned hole, which the deciders
     decide, and the walk writes its mention. Not built.
+- **What moved** (`core.py compare 3ecf8a80` at f6503389): 114
+  programs pass and 870 blocks stand, as before. `loops/measure` 40 ends
+  at the new name below; `equality/quotients` 77 now reaches a proof
+  inside a solution (a failing program before and after, `library:
+  LUS7001`). Seeds 1 to 8 agree.
 - **What is left of the `match`.** `loops/measure.lus` 40 ends "a
   `match` whose locals depend on its scrutinee": a local of the closure
   holds the value bound deeper than an entry, or than an entry of the
