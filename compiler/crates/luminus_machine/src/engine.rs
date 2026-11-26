@@ -646,26 +646,34 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     }
 
     /// The task at `id` cannot step: kept in the index of each target it
-    /// waits on.
+    /// waits on. A read of a class waits on every hole of its class, which
+    /// is one key, the class's root, read from its own hole in one find:
+    /// its class's members are not read.
     pub(crate) fn wait(&mut self, id: u32) {
         let task = self.task(id);
         let group = task.group;
-        let targets = self.waits_on(task);
-        let class = self.wakes_on_any(id);
-        for target in targets {
-            let key = match target {
-                Target::Fact(fact) => Key::Fact(fact),
-                Target::Hole(hole) if class => {
-                    let root = self.state.blocks[group.block as usize]
-                        .store
-                        .class_root(group.group, self.reading.hole_value(hole));
-                    Key::Class(group.block, root)
-                }
-                Target::Hole(hole) => Key::Hole(group.block, hole),
-            };
-            let waiting = self.state.waits.entry(key).or_default();
+        if let Program::Verb(Verb::Head(hole) | Verb::SettledValue(_, hole)) = task.program {
+            let root = self.state.blocks[group.block as usize]
+                .store
+                .class_root(group.group, self.reading.hole_value(hole));
+            let waiting = self
+                .state
+                .waits
+                .entry(Key::Class(group.block, root))
+                .or_default();
             if !waiting.contains(&id) {
                 waiting.push(id);
+            }
+        } else {
+            for target in self.waits_on(task) {
+                let key = match target {
+                    Target::Fact(fact) => Key::Fact(fact),
+                    Target::Hole(hole) => Key::Hole(group.block, hole),
+                };
+                let waiting = self.state.waits.entry(key).or_default();
+                if !waiting.contains(&id) {
+                    waiting.push(id);
+                }
             }
         }
         // A decided hole's head waits on its decision too, which a
