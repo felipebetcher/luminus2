@@ -150,10 +150,10 @@ where it took 762×10⁹. Where the rest goes is in H.
 9. **G, layouts and externals**: the LUS6xxx checks in the new pipeline.
 
 **Next, in this order:**
-- I, the next slot freed: a rebuild checks the whole library again,
-  about 244×10⁹ instructions and two minutes, and every session of
-  waves 2 and 3 names it first in what kept going wrong. A run of a
-  program should cost what that program reaches, not the library.
+- I: a rebuild then checked the whole library in 1.7×10¹² instructions;
+  since bda5029f it is 260×10⁹, about 26 s, and a rebuild after a change
+  takes seconds, so a run that checks only what a program reaches is not
+  needed now. The readable trace landed at 7afb45d8 (`LUMINUS_TRACE`).
 - After the engine lands, the root causes it blocks, each a task:
   - F and the language: every root error of a definition, in the order
     of the source, where `errors.md` says one (approved by the user). A
@@ -187,6 +187,14 @@ its root, `decide_order_of_integer`'s panic (cause 1); what cause 3 hid
 is in its section. Literal types first of all do not hold yet: the pair
 that gives a branch's literal its type is posted only in the branch,
 against a hole of the `match`'s scope (C).
+
+**Next slot, proposed to the user:** names beside the type simplified
+(the review of 7b95c5bb..e3f122d2): `Said` holds the binders' names,
+whether each is implicit and where its default is written, with no
+scope and no levels, so the write-back, `SayValue`, the stage `SAID`
+and the `in_place` refusal go; `Within` joins the rule it copies
+(`holes.rs` 855); a block's found type is its result's. First check
+that a default read where it is written needs no whole type.
 
 **Tasks from `causes.md`** (ranked by what each cause holds). As slots
 free: cause 6, a word read as its number outside a comparison; cause 4,
