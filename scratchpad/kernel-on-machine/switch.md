@@ -136,6 +136,18 @@ instructions. 82% of the rise since f842e02b is 30 blocks that run to
 the bound; 18 of them were refused early and spend the rest explaining
 (H).
 
+Task 1 landed at 2f4a37c5: a hole left out is its type's one value, a
+step of a decided hole's item (`one_value.rs`, the checker's property
+`OneValueBuilt`); the trial of what a branch taught reads its hole
+before it refuses, and a mention in place of a hole a branch taught other
+refinements is held as written. On aa43e422: 81 programs pass (77), 580
+blocks stand (529), the library in 660×10⁹ instructions (721×10⁹).
+`decide_order_of_natural` still fails, now at `.Greater { .Greater }`
+(C), so `order_of_natural` does and 28 of the library's 40 instances do
+not stand; the 12 that do are the additions, subtractions,
+multiplications, divisions and remainders of `Natural` and `Integer`,
+`decidable_equality_of_fixed_integer` and `no_size_of_array`.
+
 Wave 2 landed: the traits on the head key, `Order` and every operator
 trait (fd1258c4); every refusal said at a member (2ba8494f); the rules of
 computation in force and a default decided in its trial (d71b76ca).
@@ -144,6 +156,9 @@ computation in force and a default decided in its trial (d71b76ca).
 
 ### A. The engine and its model
 
+- a trial of what a branch taught that is refused is taken again, 1,799
+  times in C's `two_levels`, until the step bound: the block ends
+  `stopped: bounded` in place of the refusal;
 - two runs of one `Decide` read a hole's settled value at one barrier
   (`concurrency/orders` `released`);
 - `tokens/meetings` `read_back` ends by the order, at the base too;
@@ -285,12 +300,25 @@ computation in force and a default decided in its trial (d71b76ca).
   (`function (f: function (a: Natural) -> Natural = function (a) { a })`):
   the binder's type is never told from the type expected, and the block
   ends stuck on it;
-- a call of the definition in work in a branch, at the type its result
-  converts with under the branch's refinement:
-  `step(a1, b1, self(a1, b1))` in `.Successor(b1)` of `match b`, inside
-  `.Successor(a1)` of `match a`, against `Comparison(Lt(a, b), a == b,
-  Lt(b, a))`, is LUS2001. One of what stops `decide_order_of_natural`,
-  and so `order_of_natural`;
+- a value a branch's refinement makes true still reaches the class of a
+  hole made outside the branch, where it is read without the
+  refinement. Smallest case, with `Le` the `match` of
+  `NaturalLessOrEqual` and `Cmp` of two constructors `Less(proof: S =
+  _)`, `Greater(proof: L = _)`: `two_levels(a, b) -> Cmp(Unit, Le(b, a))
+  { match a { .Zero { .Less(proof = Unit.()) } .Successor(a1) { match b
+  { .Zero { .Greater } .Successor(b1) { .Less(proof = Unit.()) } } } }
+  }`. The `L` of `.Greater` is solved `Unit` where `b := 0` (`fits`'s
+  most general solution writes the weak head read under the pair's
+  refinement, `widened_at`), and the `L` part of the inner `match`'s
+  motive ends holding `Unit`: the trial of what the `.Successor(b1)`
+  branch taught reads it against `Le(b, a)` and is refused, then taken
+  again until the step bound (A). Two routes are closed (a mention in
+  place across refinements, the taught trial's conflict); reading the
+  language's equation at the scope a branch taught more in closes a third
+  but breaks the head key's guard (`matching/refinement` line 75), so it
+  is not the fix. It stops `decide_order_of_natural` at `.Greater {
+  .Greater }` (line 940), so `order_of_natural`, and the library's
+  `update` (line 2874), which ended LUS2001 before;
 - a left-out binder stuck in unification (`loops/carried` `read_after`);
 - a written variable read at a loop's end after a write in its body;
 - a mismatch with a hole a `match` on an index refines, in the branch
@@ -363,13 +391,12 @@ each row's files and a small case:
 - tokens: one call's ordering, a path's other result fields, building,
   opening and moving a token, a token spent earlier in its own
   statement; a type's one value (stage 2), which `loaded` waits on;
-- the decisions of a hole by its type (`proofs.md`, Decided holes): **one
-  value** and **one constructor**, a hole whose type is a `type` of one
-  constructor being that constructor with each field a hole. A left-out
-  proof whose type computes to `Unit` stays stuck (`.Less` at
-  `NaturalLess(.Zero, .Successor(b1))`). With C's refined call it stops
-  `decide_order_of_natural`, so `order_of_natural` fails and every `<`
-  and `<=` at a `Natural` is an instance whose type failed. The
+- the decision of a goal by its **one constructor** (`proofs.md`,
+  Decided holes), each field a goal, with the equations of its indices
+  decided: a record of goals decided field by field. One value is
+  written (`one_value.rs`), for a type that is no goal; one of a goal is
+  any proof its decider finds. What stops `decide_order_of_natural`, so
+  `order_of_natural` and every `<` and `<=` at a `Natural`, is in C. The
   instances of the library that fail at fd1258c4: the orders, additions,
   subtractions, multiplications and divisions of fixed integers, floats,
   parts and rationals; `order_of_natural`, `order_of_integer`;
@@ -403,6 +430,10 @@ each row's files and a small case:
 
 ### F. Diagnostics and the tests
 
+- a block that rests on a library block that ended past the step bound
+  is not said as resting on it, so its own errors show: `memory/arrays`
+  and `memory/filled` report LUS2001 at the signatures of `given` and
+  `listed` since `update` ends there in place of LUS2001;
 - a code for each fault the language gives one; the faults with none yet
   are listed by the net (`said.rs`, `code_of`);
 - data fields in diagnostics, which marks name (`expected="…"`);
@@ -463,6 +494,10 @@ each row's files and a small case:
 
 ### H. Cost, after the switch
 
+- `equality/default_branch` `indexed`, eleven lines over a `match` with
+  default branches, took 93,045 steps and 11.6×10⁹ instructions; with a
+  type's one value asked in each frame its proofs by cases open it
+  passes the bound of 131,072;
 - the explanation runs a refused block again in its one order, and
   goes much further than the run did: 18 of the library's 31 blocks
   that reach the bound of 131,072 steps were refused by the run within
