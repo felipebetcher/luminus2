@@ -42,8 +42,10 @@
 //! O(log n) comparisons of its name with the names before it, n the holes
 //! named, a move of the holes after it in the order, and a label put in
 //! the `OrderList`, O(log n) amortized; two holes ordered, one comparison
-//! of their labels; the rest, what the language's own functions cost.
-//! Space: one entry and one label for each name made.
+//! of their labels; a value's shape, one lookup, and read from the
+//! language the first time; the rest, what the language's own functions
+//! cost. Space: one entry and one label for each name made, and one entry
+//! with its parts for each value whose shape was read.
 
 use std::any::TypeId;
 use std::cell::RefCell;
@@ -156,6 +158,18 @@ pub(crate) struct Reading<'w, W: Runs + 'w, R: Rules<'w, W>> {
     pub(crate) holes: Holes,
     /// The kind of the language's values (`Rules::solution`).
     pub(crate) solution: Option<TypeId>,
+    shapes: RefCell<Shapes>,
+}
+
+/// The shape of each value read, with its parts: a shape is a function of
+/// the value alone (`Solution::shape`), so the language reads it once, and
+/// every walk after reads it here. Like the table of holes, it is the
+/// machine's, and no copy of a state carries it.
+#[derive(Default)]
+struct Shapes {
+    /// Each value's shape, and where its parts lie in `parts`.
+    read: Map<ValueId, (Shape<ValueId, Hole>, u32, u32)>,
+    parts: Vec<ValueId>,
 }
 
 impl<'w, W: Runs + 'w, R: Rules<'w, W>> Reading<'w, W, R> {
@@ -166,6 +180,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Reading<'w, W, R> {
             world,
             holes: Holes::default(),
             solution,
+            shapes: RefCell::default(),
         }
     }
 
@@ -426,13 +441,28 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Language for Reading<'w, W, R> {
     type Hole = Hole;
     type Fact = Owned;
 
+    /// Read from the table of shapes, else from the language once.
     fn shape(&self, value: ValueId, parts: &mut Vec<ValueId>) -> Shape<ValueId, Hole> {
-        match self.rules.shape(value, self.world, parts) {
+        {
+            let shapes = self.shapes.borrow();
+            if let Some((shape, start, end)) = shapes.read.get(&value).copied() {
+                parts.extend_from_slice(&shapes.parts[start as usize..end as usize]);
+                return shape;
+            }
+        }
+        let first = parts.len();
+        let shape = match self.rules.shape(value, self.world, parts) {
             luminus_rules::Shape::Hole(hole) => Shape::Hole(hole),
             luminus_rules::Shape::Head(head) => Shape::Head(head),
             luminus_rules::Shape::Other => Shape::Other,
             luminus_rules::Shape::Waits => Shape::Waits,
-        }
+        };
+        let mut shapes = self.shapes.borrow_mut();
+        let start = u32::try_from(shapes.parts.len()).expect("fewer than 2^32 parts read");
+        shapes.parts.extend_from_slice(&parts[first..]);
+        let end = u32::try_from(shapes.parts.len()).expect("fewer than 2^32 parts read");
+        shapes.read.insert(value, (shape, start, end));
+        shape
     }
 
     fn hole_value(&self, hole: Hole) -> ValueId {
