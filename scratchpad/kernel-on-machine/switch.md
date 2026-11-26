@@ -72,7 +72,11 @@ here. It does not become work at once, but where:
 meanwhile is no part of its work: it keeps its base until it is done,
 counts its tip against that base, and only then rebases once, runs the
 checks that take seconds (unit tests, the structure test, `fmt`,
-`clippy`) and lands, with no count again. Whoever starts next counts the
+`clippy`) and the library once on the rebased build (`core.py run
+library=failing`, about half a minute), and lands, with no count again.
+The library's line is what shows two changes that build together and
+break together: fe873575 and e3f122d2 each put a choice at stage 10,
+every block panicked, and no check that takes seconds saw it. Whoever starts next counts the
 tip as its base, which shows what two changes do together.
 
 **Every task is checked the same way:**
