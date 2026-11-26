@@ -41,7 +41,7 @@ several ways):
 | 15 | LUS4001 marked and not reported | F |
 | 11 by the library | LUS2001 | C, E |
 | 10 | the address of a place | E |
-| 8 | past the cap | G |
+| 8 | past the cap, none since 5f0510cf | G |
 
 Failing one way alone: an instance whose type failed 17, a token 8, past
 the cap 8, a binder left out 7, a form by the library 7.
@@ -105,6 +105,13 @@ Chosen from the count at fd1258c4; each a new session.
    the library's check, 123×10⁹ instructions at f842e02b and 762×10⁹ at
    fd1258c4 while its blocks that stand went from 345 to 529: where it
    goes.
+
+Wave 3 task 3 landed (5f0510cf, 8e36317f, and the measure's lines): a
+number literal is a leaf to the engine, and the eight programs past the
+cap are checked within it, in 1 to 3×10⁹ instructions and 0.02 GB but
+`literals/lists` (35×10⁹, 0.75 GB, computing a list of 100,000): 69
+programs pass, 529 blocks stand, the library takes 721×10⁹ instructions
+where it took 762×10⁹. Where the rest goes is in H.
 
 Wave 2 landed: the traits on the head key, `Order` and every operator
 trait (fd1258c4); every refusal said at a member (2ba8494f); the rules of
@@ -172,6 +179,12 @@ computation in force and a default decided in its trial (d71b76ca).
 - the order guarantee rests on the search over the reference programs:
   every statement of layers 3 and 4 of `EngineStatements.v` is stated and
   not proved, and three of layer 1 are proved (`EngineLayer1.v`);
+- a number literal is a leaf (`Shape::Leaf`, 5f0510cf): a head whose
+  part the language makes and holds once, which no walk enters and two
+  of which are one exactly where their parts are. `Engine.v`'s `shape`
+  has no leaf: the Rust reads one as the model's head over its parts,
+  with the walks that would find nothing below it left out, and two
+  leaves met as the model's meeting ends them;
 - proofs stated and checked by the search, not proved:
   `closed_at_barrier`, `rises_at_barrier`, the case of `alike_steps_alike`
   for reads of a freeze; removed to be re-proved: `rises_head_of_holds`;
@@ -215,6 +228,15 @@ computation in force and a default decided in its trial (d71b76ca).
 - two values of a record that holds itself (`Chain`, `eta.lus` lines 60
   and 61) end `Malformed`, where the language says LUS2001; the guard
   takes the equation's task that ended so for one that accepted (A);
+- a call the checker computes, of a number system's operation or view
+  (`natural`, `integer`, `bits_of`), is a head to the engine (`Chain`),
+  so a literal against it is refused at once where conversion computes
+  the call to that literal, and the guard panics:
+  `Equal(natural(width = .Bits8, 1), Natural.Successor(Natural.Zero))`,
+  at the base too; `literals/numbers.lus` lines 37 to 40,
+  `literals/floats.lus` lines 7 to 19,
+  `literals/float_keyed_precision.lus` line 11, reached since a literal
+  is a leaf. `computed_by_role` holds `layout` and `rep` alone;
 - `operators/not_not_word.lus` line 3 panics in the engine's check of the
   head key: in the `.No` branch of `match a != b` on two `u8`, a variable
   and `natural(_, b)` are two heads the equation takes as one. Reached
@@ -379,15 +401,9 @@ each row's files and a small case:
 
 ### G. The switch
 
-- a literal is unary to the engine: `literals/computed.lus` passes 4 GB
-  alone, and since the head key seven more programs do or pass their
-  limit (`memory/no_layout.lus` writes `Array(u64, 2^62)`, and the
-  store's `reaches` walks its successors). `costs.md` has the plan: a
-  literal a leaf to the engine, the successor view in the unifier
-  alone, as Lean's offset rule; The rest of the net holds about
-  1 GB in one process;
 - what the core still does not state of its own blocks: `type`s nothing
-  binds, the C symbols of externals (LUS6006);
+  binds, the C symbols of externals (LUS6006), a binder with no layout
+  (LUS6002, `memory/no_layout.lus` lines 7 to 10);
 - the CLI runs the new pipeline, blocks as the unit of its pool;
 - `luminus_names` stops depending on `luminus_kernel`, and the old
   elaborator's table of operation roles goes;
@@ -400,16 +416,36 @@ each row's files and a small case:
 
 ### H. Cost, after the switch
 
-- checking the library took 356×10⁹ instructions with 470 blocks standing
-  and 762×10⁹ with 529 (fd1258c4); which blocks the difference is in is
-  not read yet;
+- the explanation runs a refused block again in its one order, and
+  goes much further than the run did: 18 of the library's 31 blocks
+  that reach the bound of 131,072 steps were refused by the run within
+  1,145 to 10,483 steps (two in 80,649 and 99,843), and the explaining
+  run spent the rest, 245×10⁹ of the library's 701×10⁹ instructions;
+  those blocks are said `bounded` in place of their errors. Over the
+  library, 632 blocks of 1,162 are explained, in 1.32M steps against
+  the 0.81M of their runs (`LUMINUS_MEASURE`, `explained_after`). An
+  explanation kept in the first run (below) removes it;
+- the 13 other blocks that reach the bound are searches the run itself
+  does not end (`decide_order_of_natural`: 4,208 decisions at barriers,
+  16,144 rules, 26,706 meetings); of a step there, the census takes 38%,
+  `wait` 14% before 8e36317f, the rules about 20%. From f842e02b to
+  76261fbf the library's engine went from 120×10⁹ instructions in 1.84M
+  steps to 742×10⁹ in 7.55M; 30 blocks that failed within 100 to 2,000
+  steps and now reach the bound hold 82% of the rise. A block that stands
+  costs about what it did;
 - the census reads the whole block at each step where no task can go
   on, about one in twenty on `Order` (63 tasks, 25 groups and 725
   equations each); kept up to date it would read the groups a step
   changed, which needs a hook at every write it reads and a check
   against the whole census;
 - `waits_on` builds a class's members anew at each class it reads
-  (`Store::class_members`), which the head key makes larger;
+  (`Store::class_members`), which the head key makes larger: still so in
+  the census (`task_steady`) and for a group stuck (`waited`); a task's
+  wait files a read of a class under its root in one find (8e36317f);
+- `literals/lists.lus` computes `length([0; 100000])` in the checker's
+  conversion, one successor peeled a step (`successors_peeled`):
+  35×10⁹ instructions and 0.75 GB, so its eight drawn orders in one
+  process pass 4 GB;
 - the language's rules run in a step (`take_up`): 27% of the library;
 - the checker's conversion in `equality/deep_rows.lus`: 4,715 steps of
   2.9×10^7 instructions each (`Comparing::plain_*`);
