@@ -706,3 +706,157 @@ the change to weigh then.
   them. Every other model moved only by a stuck group or an `unanswered`
   gaining its place (`(stuck (-))`, a run of no place in the search's
   language).
+
+## A trial opens where a choice's run first writes
+
+Landed after the structure above (`fix/trial-backjumping`), model, proofs,
+search and engine together.
+
+**What was found.** At c2d599b5 the library's check took 1,674×10⁹
+instructions. 1,338×10⁹ of them were 23 blocks that reached the step
+bound: 6 whose run did not end, 17 whose explanation did not. Traced
+trial by trial, every one had one cause: a choice's trial was opened
+before its run wrote anything. The run read, and waited at its first
+read; its trial took every later choice inside it; and a later failure
+gave it back and ran the later choices again.
+- `offset_into_range_meets_later_start`, `exact_windows_join`: ten
+  `FromTable` trials whose runs wait nest one in another, with 34
+  hypotheses and 9 literal defaults inside. The innermost is refused as
+  stuck and given back, then the next, whose copy holds the inner one as
+  a choice again: subsets, 210 refusals of about 575 steps.
+- `same_children_give_same_subtree`: hypotheses at one place whose runs
+  wait at their first read nest eight deep, and are re-explored the same
+  way: 2⁸ reopenings at that place.
+- `drop_of_take_is_take_of_drop`, `agreed_join_is_associative`: twelve
+  hypothesis trials that took no candidate are held to the end; a
+  `Taught` run found no answer, and its conflict failed the innermost,
+  which told nothing: 2¹² subsets.
+
+**What the sources do.** Read in their text: Ginsberg, "Dynamic
+backtracking" (JAIR 1, 1993, sections 3, 4 and 7.2.1); Chen and van
+Beek, "Conflict-directed backjumping revisited" (JAIR 14, 2001, section
+2), which restates Prosser's CBJ (1993; his paper is a scan, not read);
+Marques-Silva and Sakallah, GRASP (CSE-TR-292-96, sections 2.3 and 3).
+All three return a failure to the latest choice among those it rests on:
+a variable's conflict set (CBJ), its eliminating explanations
+(Ginsberg), the deepest decision level among the conflict clause's
+assignments (GRASP). Each needs, for every assignment, what it rests on:
+a conflict set per variable, `o(i²v)` explanations, an implication
+graph. Ginsberg (7.2.1) shows that returning to any culprit but the
+latest of the set can lose completeness. Codognet and Sola's WAM
+backtracking for CLP and Bruynooghe and Pereira were found only through
+citations, not read.
+
+**The design.** A trial is a level of the search, and a level is a
+choice that wrote. A choice that wrote nothing is in no failure's
+conflict set, whatever the failure read, so it opens no level:
+- a choice's run starts in the group the choice was posted in, reads and
+  waits there (`ChoiceOf`, `Frame::Choice`), and its trial opens at its
+  first write, in the order of choices (`ready_choice`, `barrier_step`).
+  A write is anything but a read, a return and a question asked as a
+  call;
+- a run that answers having written nothing is taken with nothing to
+  keep; its refusal is met where it was posted, as its trial's was met
+  around the trial;
+- a run that waits for ever is given up where its trial was refused as
+  stuck, with nothing to give back;
+- a trial held to the end holds only where it wrote (`wrote`).
+
+It needs no record of what a write rests on, so the run keeps none
+("only what was asked for exists"). Every order ends alike: in the
+model the search checks every program in every order, with the 55
+statements of the set, and the proofs build.
+
+**What moved.** In the reference, only counts: every ending, explanation
+and root is the same. `trials/held_trial_that_wrote_nothing` explained
+with its one root twice, met again after the held trial was given back;
+it lists it once. In the net `core`, `tokens/meetings` has a block whose
+explanation now ends, with the same verdict and codes.
+
+**The cost, at c2d599b5 and after** (`LUMINUS_MEASURE`, the library
+checked once in the engine's order):
+
+| | Before | After |
+|---|---|---|
+| the library's check, the process | 1,674×10⁹ instructions | 244×10⁹ |
+| the engine's runs | 1,629×10⁹, 6.68M steps | 200×10⁹, 3.48M steps |
+| trials opened | 97,245, mean depth 25.0, deepest 107 | 3,181, mean depth 1.6, deepest 27 |
+| the 1,137 blocks that end in both | 291×10⁹, 3.66M steps | 156×10⁹, 3.06M steps |
+| the 23 blocks at the bound in either | 1,338×10⁹ | 44×10⁹ |
+| an explaining step against a running one | 277,000 against 194,000 instructions | 78,000 against 39,000 |
+
+An explaining step cost about ten times a running one because each
+decision's census read every group of deep nests; with shallow trials it
+costs about twice.
+
+**What still searches.** One block reaches the bound:
+`same_children_give_same_subtree`. Three hypotheses held to the end, at
+holes 306, 309 and 312, have about ten candidates each, each a check of
+about 300 steps, and every candidate of a later hole is tried again for
+each of an earlier one (89, 98 and 212 trials). The run ends refused at
+119,357 steps, in 22.7×10⁹ instructions; the explanation reaches the
+bound. This is the search the language asks for ("where a later
+proposition of the definition is then left with no answer, the next is
+tried"), unless the later failure rests on nothing the earlier candidate
+told. Knowing that is a conflict set per write, which the run does not
+keep (A's backlog in `switch.md`).
+
+## The literal's type and the settled reads, traced
+
+**What tells `u64` in `constants/pattern_of_key`.** In `name_of_key`
+the literal `0` of `match other { .Zero { 0 } … }` gets the type the
+function gives, `u64`. The pair `type(0) = M` is read under the branch's
+refinement, which the literal's type hole does not see, so `solve`
+(`rename.rs`) returns `Unification::Taught`: a choice of stage 6 decides
+it. `Taught`'s run reads its hole settled (`unify.rs`, `unified`); for an
+open hole that read is answered after every choice. So the program's own
+`u64` arrives after every default. A literal's default of an earlier
+stage, or one that compares plainly, tells `Natural` first: LUS2001. The
+term default's settled read exists only to come after `Taught`'s.
+
+**Literal types first of all** (stage 1) cannot hold while that pair goes
+through `Taught`: traced with the default at stage 1, `Taught` solves
+hole 23 after it. They can once `solve` takes a pair read under a
+refinement the hole lacks as solved where its value holds at the hole's
+own refinements (`u64` does: it reads no variable the branch refined).
+That is C's unifier, `syntax.md`: "an unknown of a value in the program
+is solved only by what holds where it stands". `values.md`'s order,
+"the literals are decided first, then the binders that the table of
+instances fills", already holds where the table reads the literal's
+type: a choice's run that reads before it writes waits, and opens its
+trial only once the literal's type is told, whatever their stages.
+
+**The three settled reads.**
+- `decided.rs`, `not_proved`: the language's meaning, LUS3001 "where
+  nothing else decides the hole". The table, a fact and a hypothesis come
+  after `Decide`, so the answer waits for every choice. Kept.
+- `Taught` (`unify.rs`): its meaning is to read through a hole that
+  holds a value, compared under the refinement, and to solve one that
+  holds none. Without it 114 library blocks fall (532 of 646 stand) and
+  `elaboration/calls`, `inductive/indices`, `inductive/index_problems`,
+  `termination/self_left_out` fail. Its timing is not its meaning: the
+  read of an open hole waits for every choice, so `Taught`, of stage 6,
+  decides after the binder defaults of stage 9, against the order settled
+  with the user.
+- The term defaults (`roles.rs`, `term_is_default`): a way around: it
+  orders the default after `Taught`'s read. Kept until `Taught` decides
+  at its stage.
+
+**What the engine lacks.** The rules ask two questions with one read:
+"did a choice before mine decide this hole?" (`Taught`; `table.rs`'s
+"unless a way before the table found the binder") and "did anything
+decide it?" (`not_proved`). Tried: a choice's settled read of an open
+hole answered "not proved" once every choice before it in the order is
+taken (E3). Then the term defaults compare plainly, `pattern_of_key` and
+`Taught`'s four programs pass, and 646 blocks stand; five programs move,
+four to "an instance whose type failed" (`equality/quotients`,
+`quotients_errors`, `quotients_waiting`, `inductive/default_of_a_parameter`)
+and `tokens/facts` no longer reports its marked LUS4020: each rests on a
+binder only a later way found, as `table.rs` says it should. Not landed:
+applied to every choice it would answer `not_proved` before the table and
+the hypotheses, and applied only to a run that has written nothing it
+would make a read's meaning depend on whether the run wrote. The two
+questions need two forms: the read at the choice's place for a choice,
+and the judgment at the end posted as an action of its own, or two verbs.
+`decided.rs` and the table's "rests on" (`causes.md`, cause 3) are other
+tasks' files; the user decides.

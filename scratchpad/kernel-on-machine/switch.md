@@ -144,7 +144,7 @@ where it took 762×10⁹. Where the rest goes is in H.
 
 **Next, in this order:**
 - I, the next slot freed: a rebuild checks the whole library again,
-  about 670×10⁹ instructions and five minutes, and every session of
+  about 244×10⁹ instructions and two minutes, and every session of
   waves 2 and 3 names it first in what kept going wrong. A run of a
   program should cost what that program reaches, not the library.
 - After the engine lands, the root causes it blocks, each a task:
@@ -177,6 +177,16 @@ follow-ups, which change the explanation); cause 4, casts along an
 
 Slots freed while a wave runs take the next tasks that touch no file of
 the tasks still running.
+
+A, trials open where a choice's run first writes, landed (bda5029f):
+a choice's run reads and waits in its frame and its trial opens at its
+first write; a trial held to the end holds only where it wrote (model,
+proofs, search and engine; `trials.md`). The library's check takes
+244×10⁹ instructions where it took 1,674×10⁹ at c2d599b5, 3,181 trials
+where 97,245 opened; one block reaches the bound where 23 did. 102
+programs pass, 651 blocks stand, as at c2d599b5; `tokens/meetings` has a
+block whose explanation now ends. The literal's type and the settled
+reads were traced, not changed (`trials.md`, A's backlog).
 
 The task of deciders landed (e7658697): a goal no decider proves ends
 under the code of its procedure (`Wrong::NotDecided`, LUS3001, LUS3008,
@@ -278,19 +288,27 @@ computation in force and a default decided in its trial (d71b76ca).
 - proofs stated and checked by the search, not proved:
   `closed_at_barrier`, `rises_at_barrier`, the case of `alike_steps_alike`
   for reads of a freeze; removed to be re-proved: `rises_head_of_holds`;
-- held trials search by halves: `FromHypothesis` trials, held to the
-  end, nest every later choice and retry their candidates where any later
-  one fails, so a block reaches 31 deep and 18,190 trials
-  (`offset_into_range_meets_later_start`, past its instance since task
-  4). A failure gives back the latest choice whatever it read; a search
-  that backtracks to the choice whose hole the failure read would not;
-- a term default (`LiteralType`, `OwnType`) still reads its type settled
-  first: in `constants/pattern_of_key` (`name_of_key`) a literal's type is
-  told only by a read the barrier answers after every choice, which read
-  is not traced. While the type is open the read nests every later choice
-  in the default's trial. `Taught` reads its hole so too, to decide;
-- an explaining decision reads a census of the block, about ten times a
-  running step's instructions where the explanation runs to the bound;
+- a failure gives back the latest choice that wrote, whatever the failure
+  read (`trials.md`, "A trial opens where a choice's run first writes").
+  Finer needs a conflict set per write, what each tell rests on, which
+  only the explanation keeps: `same_children_give_same_subtree` tries
+  every candidate of the hypothesis of hole 312 again for each of hole
+  309's (89, 98 and 212 trials), the run refused at 119,357 steps in
+  22.7×10⁹ instructions, the explanation at the bound;
+- the rules ask two questions with one settled read: "did a choice before
+  mine decide this hole?" (`Taught`, `table.rs`'s "rests on") and "did
+  anything decide it?" (`decided.rs`, `not_proved`). The engine answers
+  only the second, after every choice. So `Taught`, of stage 6, decides
+  after the binder defaults of stage 9, and the term defaults
+  (`LiteralType`, `OwnType`) read their type settled only to come after
+  `Taught` (`constants/pattern_of_key`). Answering a choice's read once
+  every choice before it is taken was tried and holds 646 blocks;
+  `trials.md`, "The literal's type and the settled reads", says what it
+  moves and what is open (the user decides);
+- literal types first of all hold once the unifier solves a pair read
+  under a refinement the hole lacks where its value holds at the hole's
+  own refinements, so the program's own `u64` reaches a branch's literal
+  before any choice (C, `rename.rs`, `solve`; `trials.md`);
 - `trial_failure_is_its_own` and `stuck_rests_on_given_up` are not stated
   (`trials.md`); the `ROOT` marks of `trials/` check the second program by
   program.
@@ -687,27 +705,20 @@ each row's files and a small case:
   default branches, took 93,045 steps and 11.6×10⁹ instructions; with a
   type's one value asked in each frame its proofs by cases open it
   passes the bound of 131,072;
-- the explanation runs a refused block again in its one order, and
-  goes much further than the run did: 18 of the library's 31 blocks
-  that reach the bound of 131,072 steps were refused by the run within
-  1,145 to 10,483 steps (two in 80,649 and 99,843), and the explaining
-  run spent the rest, 245×10⁹ of the library's 701×10⁹ instructions;
-  since task 4 they are said "refused, explanation stopped"
-  (`Ending::Unexplained`), 17 blocks at the end of it, and the verdict is
-  the run's. Over the library, 632 blocks of 1,162 are explained, in
-  1.32M steps against the 0.81M of their runs (`LUMINUS_MEASURE`,
-  `explained_after`). A cause kept in the first run does not remove the
-  explaining run: which conflict the run meets first follows the order,
-  and the error is the least root of what only the explaining run meets
-  (`trials.md`, section 4);
-- the 13 other blocks that reach the bound are searches the run itself
-  does not end (`decide_order_of_natural`: 4,208 decisions at barriers,
-  16,144 rules, 26,706 meetings); of a step there, the census takes 38%,
-  `wait` 14% before 8e36317f, the rules about 20%. From f842e02b to
-  76261fbf the library's engine went from 120×10⁹ instructions in 1.84M
-  steps to 742×10⁹ in 7.55M; 30 blocks that failed within 100 to 2,000
-  steps and now reach the bound hold 82% of the rise. A block that stands
-  costs about what it did;
+- the explanation runs a refused block again in its one order. Since
+  trials open where a choice first writes, one block's explanation
+  reaches the bound (`same_children_give_same_subtree`, A), and an
+  explaining step costs about twice a running one (78,000 against 39,000
+  instructions); over the library, 520 blocks of 1,160 are explained. A
+  cause kept in the first run does not remove the explaining run: which
+  conflict the run meets first follows the order, and the error is the
+  least root of what only the explaining run meets (`trials.md`,
+  section 4);
+- the library's check takes 244×10⁹ instructions, its engine's runs
+  200×10⁹ in 3.48M steps; the costliest blocks are
+  `same_children_give_same_subtree` (22.7×10⁹, A) and
+  `read_cells_make_valid_array` (20.4×10⁹ in 32,746 steps, explained
+  after 11,063);
 - the census reads the whole block at each step where no task can go
   on, about one in twenty on `Order` (63 tasks, 25 groups and 725
   equations each); kept up to date it would read the groups a step
