@@ -239,8 +239,12 @@ fn unified<'w, 'b>(
         // read through and compared, so the trial is kept with no change
         // or given up. A class of values that all wait settles at its least
         // value by structure, so the hole is read through there and not
-        // solved.
-        if let Unification::Solve { hole, .. } = said
+        // solved. So is a hole the pair would refuse or prune: a solution
+        // the branch's variables escape is no conflict where the hole
+        // already holds a value the branch reads under its refinement.
+        if let Unification::Solve { hole, .. }
+        | Unification::Conflict { hole }
+        | Unification::Prune { flexible: hole, .. } = said
             && taught
             && !told.read(checker).contains(&hole)
             && settled_value::<Solved>(acting, hole).await.is_some()
@@ -278,19 +282,17 @@ fn unified<'w, 'b>(
                     Form::Unknown { unknown, .. } => Some(entry_of(unknown, world).await),
                     _ => None,
                 };
-                let Some(solution) = solution_of((entry, other), (spine, type_, body), world)
+                let Some((solved, one_class)) =
+                    solved_as((entry, other), (spine, type_, body), world)
                 else {
                     return Err(conflict(question, said_at(question, world).await, world));
                 };
-                let solved = checker.solved(solution);
                 tell(acting, hole, solved).await;
                 // Told at levels of its own, the solution is read again to
                 // fit as the pair asked, read as the run told it. A hole
                 // told another hole of its scope is that hole, and the pair
                 // is one: no level of its own was written.
-                if checker.unify_comparison(question) != Comparison::Fits
-                    || matches!(solution, SolutionNode::Hole(_))
-                {
+                if checker.unify_comparison(question) != Comparison::Fits || one_class {
                     if standing.read(checker).is_empty() {
                         return Ok(());
                     }
@@ -341,7 +343,7 @@ fn unified<'w, 'b>(
             Unification::Waits(holes) => {
                 told = read_told((holes.holes(), told), world).await;
             }
-            Unification::Conflict => {
+            Unification::Conflict { .. } => {
                 return Err(conflict(question, said_at(question, world).await, world));
             }
             // What a branch taught waits on the hole, and decides it last.
@@ -503,13 +505,18 @@ fn malformed(question: Unify, world: &Elaborating<'_>) -> Refusal {
 
 /// What a hole, `entry` what it is, is told: another hole of its scope
 /// where the solution is that hole, `other` what it is, mentioned in
-/// place and decided by unification, else the term at its scope; under a function over the `spine`
-/// binders of its type, `type_`, where it has a spine.
-fn solution_of(
+/// place and decided by unification, else the term at its scope; under a
+/// function over the `spine` binders of its type, `type_`, where it has a
+/// spine; and whether it is that other hole. A mention in place of a hole
+/// made where a branch taught other refinements is held as written
+/// (`World::solved_as_written`): it is no value of that hole's class, so
+/// what one of the two is told under its refinement is never read where
+/// the refinement is not in force.
+fn solved_as(
     (entry, other): (HoleDescription, Option<HoleDescription>),
     (spine, type_, body): (u32, Option<Term>, Term),
     world: &Elaborating<'_>,
-) -> Option<SolutionNode> {
+) -> Option<(Solved, bool)> {
     let checker = &world.world;
     let written = checker.growing();
     let term = match type_ {
@@ -524,15 +531,23 @@ fn solution_of(
                 // solution gives; a hole its form decides is never one of
                 // them, so another hole is told its mention, a term, which
                 // the world holds as that hole (`World::solved`).
+                let taught = |scope| checker.scope_taught(scope);
+                if identity && taught(other.scope) != taught(entry.scope) {
+                    let solution = SolutionNode::Scoped(body, entry.scope);
+                    return Some((checker.solved_as_written(solution), false));
+                }
                 if other.scope == entry.scope && identity && unknown.decided().is_none() {
-                    return Some(SolutionNode::Hole(unknown));
+                    return Some((checker.solved(SolutionNode::Hole(unknown)), true));
                 }
             }
             body
         }
         Some(type_) => function_over(type_, spine, body, world)?,
     };
-    Some(SolutionNode::Scoped(term, entry.scope))
+    Some((
+        checker.solved(SolutionNode::Scoped(term, entry.scope)),
+        false,
+    ))
 }
 
 /// A function over the first `spine` binders of the function type

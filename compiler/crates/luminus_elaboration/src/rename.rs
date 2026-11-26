@@ -1681,9 +1681,9 @@ pub enum Unification {
     /// is no variable. Once any is told, the pair is read again with it
     /// read through.
     Waits(Blocked),
-    /// The hole solved has no solution: a variable escapes, or it occurs
-    /// in what it would be.
-    Conflict,
+    /// The hole solved, `hole`, has no solution: a variable escapes, or it
+    /// occurs in what it would be.
+    Conflict { hole: Hole },
     /// What the hole solved would be holds this form, which the store that
     /// grows does not write yet: not built, so no verdict of the program.
     Unwritten(&'static str),
@@ -2129,7 +2129,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 });
             }
             Err(Unrenamed::Escapes | Unrenamed::Occurs) => {
-                return Ok(Unification::Conflict);
+                return Ok(Unification::Conflict { hole: side.cell });
             }
             Err(Unrenamed::Unwritable(form)) => {
                 return Ok(Unification::Unwritten(form));

@@ -444,6 +444,16 @@ impl World<'_> {
         Solved(GrownTerms, self.solutions.intern(solution))
     }
 
+    /// The handle of `solution` as written: a mention in place of a hole
+    /// of another scope than the one it is told at, as deep, under a
+    /// refinement a branch taught there that the hole's own lacks. It is
+    /// no value of that hole's class: it waits on the hole and is read at
+    /// its own scope, under the refinement, by the language's equation.
+    /// O(1).
+    pub fn solved_as_written(&self, solution: SolutionNode) -> Solved {
+        Solved(GrownTerms, self.solutions.intern(solution))
+    }
+
     /// The case a handle holds.
     pub fn solution(&self, solved: Solved) -> SolutionNode {
         *self.solutions.get(solved.1)
