@@ -166,6 +166,19 @@ where it took 762×10⁹. Where the rest goes is in H.
   leaks. Each wave starts by tracing the largest ways to the causes in
   the code, read-only, before its tasks are written.
 
+**Next slot, approved by the user:** a settled read answered once every
+choice before the reader's stage is taken, one read with one meaning
+that follows from the stage its rule declares; "not proved" (LUS3001)
+an action of the last stage, not a read inside `Decide`; with
+`causes.md`'s cause 3, the table's "rests on", which reads the same.
+Then the term defaults compare plainly, `Taught` decides before the
+binder defaults, and the read kept to come after `Taught` goes. Tried
+for the first half at da8f3344's base: `pattern_of_key` and `Taught`'s
+four programs pass and 646 blocks stand; `tokens/facts` lost its marked
+LUS4020, to be read. With it, the unifier solving a pair read under a
+refinement where its value holds without it (C, `rename.rs`), so
+literal types can come first, as the user approved.
+
 **Tasks from `causes.md`** (ranked by what each cause holds). Cause 2,
 a `match` on a local with a definition, is running. Then, as slots free:
 cause 1, the head key's guard in `decide_order_of_integer` (after the
