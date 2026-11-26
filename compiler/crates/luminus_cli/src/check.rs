@@ -62,12 +62,14 @@ use luminus_elaborator::{
     Below, Failure, Gives, Header, Module, Names, Program, Stands, blocks, elaborate, written,
 };
 use luminus_kernel::{AdmittedBlocks, Kernel, Limits, Prototype, Region, Rule};
-use luminus_names::Unsaid;
+use luminus_names::{Recorded, Unrecorded, Unsaid};
+use luminus_structures::{ByteReader, Damaged};
 use std::ops::Range;
 use std::sync::Arc;
 
 use crate::order::{Order, order};
 use crate::parallel::in_order;
+use crate::record::{Again, Record, Recording};
 use crate::{Sources, available_threads};
 use luminus_structures::{Map, Set};
 
@@ -276,7 +278,7 @@ pub fn check_within(sources: &Sources, limits: Limits) -> Report {
 /// kernel stands on the base and checks within its bounds.
 #[must_use]
 pub fn check_with(sources: &Sources, kernel: &Kernel, base: &Base) -> Report {
-    let run = run(sources, kernel, base, None);
+    let run = run(sources, kernel, base, None, Records::Used);
     run.report(sources)
 }
 
@@ -290,6 +292,20 @@ pub enum Elaborator {
     /// elaborator or kernel: the names of each block are those the core
     /// gave the blocks before it.
     Core,
+}
+
+/// What a run does with the elaboration of each block besides what it
+/// gives the run (`record.rs`).
+#[derive(Clone, Copy)]
+enum Records<'r> {
+    /// Nothing more.
+    Used,
+    /// Keeps each, for the record of a base.
+    Kept,
+    /// Takes each from a record in place of elaborating it, and
+    /// elaborates again beside its record each block that writes a name
+    /// the function holds.
+    Taken(&'r Record<'r>, &'r (dyn Fn(&str) -> bool + Sync)),
 }
 
 /// Modules checked once, which a later run takes where a file of it is
@@ -350,7 +366,81 @@ impl Base {
     pub fn new_by(sources: &Sources, limits: Limits, elaborator: Elaborator) -> (Self, Report) {
         let none = Self::none_by(limits, elaborator);
         let kernel = none.kernel();
-        let run = run(sources, &kernel, &none, None);
+        let run = run(sources, &kernel, &none, None, Records::Used);
+        Self::of_run(sources, (limits, elaborator), kernel, run)
+    }
+
+    /// Checks the files by the elaborator's core, as `new_by` does, and
+    /// writes the record of every block it elaborated (`record.rs`).
+    ///
+    /// # Errors
+    ///
+    /// The record, where a block's elaboration holds a part no record
+    /// holds; the base and its report stand all the same.
+    pub fn new_recorded(
+        sources: &Sources,
+        limits: Limits,
+    ) -> (Self, Report, Result<Vec<u8>, Unrecorded>) {
+        let none = Self::none_by(limits, Elaborator::Core);
+        let kernel = none.kernel();
+        let mut run = run(sources, &kernel, &none, None, Records::Kept);
+        let recordings = std::mem::take(&mut run.recordings);
+        let files: Vec<(File, &Recording)> = run
+            .order
+            .files
+            .iter()
+            .filter(|file| run.modules[file.index()].is_some())
+            .map(|file| (*file, &recordings[file.index()]))
+            .collect();
+        let record = crate::record::write(sources, &files);
+        let (base, report) = Self::of_run(sources, (limits, Elaborator::Core), kernel, run);
+        (base, report, record)
+    }
+
+    /// The base of the files taken from the record `new_recorded` wrote
+    /// of the same files, by the same compiler, elaborating no block but
+    /// those that write a name `again` holds, each beside its record:
+    /// what each of those says is given back. The base is the one the
+    /// record was written of, and the report is that check's.
+    ///
+    /// # Errors
+    ///
+    /// Where the record is damaged, or is not of these files.
+    pub fn from_record(
+        sources: &Sources,
+        limits: Limits,
+        record: &[u8],
+        again: &(dyn Fn(&str) -> bool + Sync),
+    ) -> Result<(Self, Report, Vec<Again>), Damaged> {
+        let record = Record::read(record)?;
+        let none = Self::none_by(limits, Elaborator::Core);
+        let kernel = none.kernel();
+        let mut run = run(
+            sources,
+            &kernel,
+            &none,
+            None,
+            Records::Taken(&record, again),
+        );
+        let mut agains = Vec::new();
+        for file in &run.order.files {
+            let recording = std::mem::take(&mut run.recordings[file.index()]);
+            if let Some(damaged) = recording.damaged {
+                return Err(damaged);
+            }
+            agains.extend(recording.again);
+        }
+        let (base, report) = Self::of_run(sources, (limits, Elaborator::Core), kernel, run);
+        Ok((base, report, agains))
+    }
+
+    /// The base a run with no base checked, with its report.
+    fn of_run(
+        sources: &Sources,
+        (limits, elaborator): (Limits, Elaborator),
+        kernel: Kernel,
+        run: Run,
+    ) -> (Self, Report) {
         let mut modules = Map::default();
         for file in sources.files() {
             let Some(module) = &run.modules[file.index()] else {
@@ -409,7 +499,7 @@ impl Base {
     /// is not checked, so not measured.
     #[must_use]
     pub fn measure(&self, sources: &Sources, measure: &Measure) -> Report {
-        run(sources, &self.kernel(), self, Some(measure)).report(sources)
+        run(sources, &self.kernel(), self, Some(measure), Records::Used).report(sources)
     }
 
     /// The module a file is, where it is one of the base: what its file
@@ -496,6 +586,8 @@ struct Run {
     modules: Vec<Option<Arc<Module>>>,
     program: Program,
     taken: usize,
+    /// What each file's check gives a record, by its number.
+    recordings: Vec<Recording>,
 }
 
 impl Run {
@@ -632,6 +724,7 @@ struct Checking {
     modules: Vec<Option<Arc<Module>>>,
     found: Vec<Found>,
     taken: usize,
+    recordings: Vec<Recording>,
 }
 
 /// A file taken from the queue: what it is given to be checked by.
@@ -644,7 +737,13 @@ struct Taken {
     reached: Option<Vec<Arc<Module>>>,
 }
 
-fn run(sources: &Sources, kernel: &Kernel, base: &Base, measure: Option<&Measure>) -> Run {
+fn run(
+    sources: &Sources,
+    kernel: &Kernel,
+    base: &Base,
+    measure: Option<&Measure>,
+    records: Records<'_>,
+) -> Run {
     let limits = kernel.limits();
     let base_elaborator = base.elaborator;
     let base = (kernel.beneath().same(&base.admitted) && limits == base.limits).then_some(base);
@@ -697,6 +796,15 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base, measure: Option<&Measure
         modules: vec![None; count],
         found: vec![Found::default(); count],
         taken: 0,
+        recordings: (0..count).map(|_| Recording::default()).collect(),
+    };
+    // The file of each module, for a record that names a module.
+    let files_by_name: Map<&str, u32> = match records {
+        Records::Taken(..) => sources
+            .files()
+            .map(|file| (sources.module(file), file.index() as u32))
+            .collect(),
+        Records::Used | Records::Kept => Map::default(),
     };
     let take = |index: usize, checking: &Checking| {
         let file = files[index];
@@ -738,23 +846,24 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base, measure: Option<&Measure
             .zip(taken.reached.as_deref())
             .and_then(|(base, reached)| base.taken(sources, taken.file, reached));
         match from_base {
-            Some((found, module)) => (found, module, true),
+            Some((found, module)) => (found, module, true, Recording::default()),
             None => {
-                let (found, module) = check_file(
+                let (found, module, recording) = check_file(
                     sources,
                     (taken.file, taken.header, &taken.program),
                     (limits, base_elaborator),
                     kernel,
-                    measure,
+                    (measure, records, &files_by_name),
                 );
-                (found, module, false)
+                (found, module, false, recording)
             }
         }
     };
     let done = |index: usize,
-                (found, module, taken): (Found, Arc<Module>, bool),
+                (found, module, taken, recording): (Found, Arc<Module>, bool, Recording),
                 checking: &mut Checking| {
         let file = files[index];
+        checking.recordings[file.index()] = recording;
         checking
             .program
             .add(file.index() as u32, Arc::clone(&module));
@@ -779,6 +888,7 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base, measure: Option<&Measure
         modules: checking.modules,
         program: checking.program,
         taken: checking.taken,
+        recordings: checking.recordings,
     }
 }
 
@@ -788,7 +898,7 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base, measure: Option<&Measure
 #[must_use]
 pub fn dump_core(sources: &Sources, limits: Limits) -> (Report, String) {
     let base = Base::none(limits);
-    let run = run(sources, &base.kernel(), &base, None);
+    let run = run(sources, &base.kernel(), &base, None, Records::Used);
     let mut out = String::new();
     for file in &run.order.files {
         let Some(module) = &run.modules[file.index()] else {
@@ -1035,8 +1145,8 @@ fn check_file(
     (file, header, program): (File, Header, &Program),
     (limits, elaborator): (Limits, Elaborator),
     kernel: &Kernel,
-    measure: Option<&Measure>,
-) -> (Found, Arc<Module>) {
+    (measure, records, files_by_name): (Option<&Measure>, Records<'_>, &Map<&str, u32>),
+) -> (Found, Arc<Module>, Recording) {
     let tree = sources.tree(file);
     let at = |bytes: std::ops::Range<u32>| Location {
         file,
@@ -1049,10 +1159,47 @@ fn check_file(
     let mut names = Names::new(header);
     let mut region = Region::new();
     let mut kernel = kernel.beside();
-    for block in blocks(&statements) {
+    let mut recording = Recording::default();
+    let grouped = blocks(&statements);
+    // Where the run takes the blocks from a record: the record, which
+    // names to elaborate again, and the records of the file's blocks.
+    let mut taking = None;
+    if let Records::Taken(record, again) = records {
+        let records = record
+            .module(sources.module(file), tree.text())
+            .map(ByteReader::new)
+            .and_then(|mut records| match records.count()? == grouped.len() {
+                true => Ok(records),
+                false => Err(Damaged("a module of the record has other blocks")),
+            });
+        match records {
+            Ok(records) => taking = Some((record, again, records)),
+            Err(damaged) => {
+                recording.damaged = Some(damaged);
+                return (found, names.finish(), recording);
+            }
+        }
+    }
+    let module_named = |name: &str| match program.module(*files_by_name.get(name)?)? {
+        Stands::Module(module) => Some(Arc::clone(module)),
+        _ => None,
+    };
+    for block in grouped {
         let stretch = measure.map(|measure| measure.heap.start());
-        let elaborated = match elaborator {
-            Elaborator::Today => {
+        let taken = taking.as_mut().map(|(record, _, records)| {
+            let recorded = Recorded {
+                blocks: &record.blocks,
+                module: &module_named,
+            };
+            luminus_names::read_record(records, &recorded, (&names, program))
+        });
+        let elaborated = match (taken, elaborator) {
+            (Some(Ok(elaborated)), _) => elaborated,
+            (Some(Err(damaged)), _) => {
+                recording.damaged = Some(damaged);
+                return (found, names.finish(), recording);
+            }
+            (None, Elaborator::Today) => {
                 let (elaborated, used) = elaborate(
                     &statements,
                     &block,
@@ -1065,7 +1212,7 @@ fn check_file(
                 region = used;
                 elaborated
             }
-            Elaborator::Core => {
+            (None, Elaborator::Core) => {
                 luminus_elaboration::elaborate(&statements, &block.statements, (&names, program))
             }
         };
@@ -1094,6 +1241,43 @@ fn check_file(
                 }
             }
         };
+        // A block taken from its record and named again is elaborated
+        // again beside it, and what it says is given back.
+        if let Some((_, again, _)) = &taking
+            && block.statements.iter().any(|index| {
+                let statement = statements[*index as usize];
+                let names = written(statement);
+                names.iter().any(|name| again(statement.token_text(*name)))
+            })
+        {
+            let fresh =
+                luminus_elaboration::elaborate(&statements, &block.statements, (&names, program));
+            let unsaid_of = |elaborated: &luminus_elaborator::Elaborated| {
+                let unsaid = elaborated.unsaid.iter();
+                unsaid
+                    .map(|unsaid| (unsaid.place, unsaid.why.clone()))
+                    .collect::<Vec<_>>()
+            };
+            let same = fresh.diagnostics == elaborated.diagnostics
+                && unsaid_of(&fresh) == unsaid_of(&elaborated)
+                && fresh.whole == elaborated.whole;
+            recording.again.push(Again {
+                module: sources.module(file).to_owned(),
+                name: named(block.statements[0]).0,
+                diagnostics: fresh
+                    .diagnostics
+                    .iter()
+                    .map(|diagnostic| diagnostic.clone().map_places(place))
+                    .collect(),
+                unsaid: fresh
+                    .unsaid
+                    .iter()
+                    .map(|unsaid| unsaid.clone().map_place(place))
+                    .collect(),
+                whole: fresh.whole,
+                same,
+            });
+        }
         // The measure of the elaborator's core against today's
         // (`scratchpad/kernel-on-machine/design.md`, The measure).
         if let Some(measure) = measure.filter(|measure| {
@@ -1217,6 +1401,12 @@ fn check_file(
             });
         }
         names.add(&elaborated);
+        if matches!(records, Records::Kept) {
+            recording.kept.push(elaborated);
+        }
+    }
+    if taking.is_some_and(|(_, _, records)| !records.is_done()) {
+        recording.damaged = Some(Damaged("bytes past the records of a module"));
     }
     // A root module built with no `main` is said at its start.
     if root_module && !names.defines(luminus_elaborator::MAIN) {
@@ -1226,5 +1416,5 @@ fn check_file(
             Message::new("the root module of a build defines `main`, which the program runs"),
         ));
     }
-    (found, names.finish())
+    (found, names.finish(), recording)
 }

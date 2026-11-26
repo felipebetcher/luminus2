@@ -28,6 +28,7 @@ luminus_names = { workspace = true }
 
 [dev-dependencies]
 luminus_checker = { workspace = true }
+luminus_cache = { workspace = true }
 
 [[test]]
 name = "programs"

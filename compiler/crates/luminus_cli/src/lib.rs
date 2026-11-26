@@ -7,6 +7,7 @@ mod command;
 mod heap;
 mod order;
 mod parallel;
+mod record;
 mod sources;
 
 pub use check::{
@@ -16,4 +17,5 @@ pub use check::{
 pub use command::run;
 pub use heap::{Heap, Stretch};
 pub use parallel::{available_threads, in_order, in_parallel};
+pub use record::Again;
 pub use sources::{ReadError, Sources};
