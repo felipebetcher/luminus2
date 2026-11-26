@@ -136,6 +136,12 @@ where it took 762×10⁹. Where the rest goes is in H.
    engine as a head (four programs panic the head key's check), and
    names and given defaults kept beside the type, not in its head.
 
+7. **E, the deciders**: what `proofs.md` says the deciders decide,
+   with its codes (the goals not decided, LUS3001, the judgments).
+8. **F, usage and termination at their place**: landed at 2df732f2, 86
+   programs.
+9. **G, layouts and externals**: the LUS6xxx checks in the new pipeline.
+
 Slots freed while a wave runs take the next tasks that touch no file of
 the tasks still running.
 
@@ -493,6 +499,12 @@ each row's files and a small case:
 - loops: a jump to an outer loop, a call of a loop that comes back where
   nothing runs, a value a statement drops at an end that takes none;
 - the forms no sample met, as the net shows them.
+- 29 programs rest on the library's `Access` (`memory.lus` line 861,
+  `part: Part = 1`), whose block ends at "a form whose role is not
+  played": a form there reads a role no declaration of the run plays for
+  the file (`missing_role`, read in `forms/roles.rs` and
+  `forms/entries.rs`). Which role and why it is not played is not read
+  yet; after the engine lands, as those are its files.
 
 ### F. Diagnostics and the tests
 
