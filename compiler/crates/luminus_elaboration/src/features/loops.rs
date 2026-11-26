@@ -18,10 +18,10 @@ use luminus_syntax::{Node, NodeKind, Statement, Token};
 use luminus_terms::{Binder, Bound, Default, JoinEnds, Kind, Kinded, Term};
 
 use crate::Elaborating;
-use crate::forms::joins::{
+use crate::features::joins::{
     carried_by, current_values, ended, ending, key_at, loop_calls_itself, rebound, written_in,
 };
-use crate::forms::{At, at, kind_hole, node_kinds, part};
+use crate::features::{At, at, kind_hole, node_kinds, part};
 use crate::holes::{Ends, KindOf, Local, Looping, Reading, To, TypeOfHole};
 
 pub struct Loops;
@@ -211,7 +211,7 @@ pub(crate) fn loop_form<'w, 'b>(
     };
     let label = Some(growing.name(at.statement.token_text(name)));
     let term = growing.sequence(&[statement], &[label], entry);
-    crate::forms::written(at, term, acting, world).await
+    crate::features::written(at, term, acting, world).await
 }
 
 /// Whether a name of the written variables `written` stands in the
@@ -278,7 +278,7 @@ pub(crate) fn end_form<'w, 'b>(
         Jump::Call(looping) => {
             let written = world.written.get(looping.written);
             let call = current_call(at, (depth, looping.level), written, world)?;
-            return crate::forms::written(at, call, acting, world).await;
+            return crate::features::written(at, call, acting, world).await;
         }
         Jump::Break(looping, value) => (looping.exit, value),
         Jump::Value => (ends.to, Some(at.node)),
@@ -291,7 +291,7 @@ pub(crate) fn end_form<'w, 'b>(
         (None, false) => None,
         (Some(node), false) => {
             let term = dropped((at, acting), (node, to), world).await?;
-            return crate::forms::written(at, term, acting, world).await;
+            return crate::features::written(at, term, acting, world).await;
         }
     };
     let value = match read {
@@ -308,7 +308,7 @@ pub(crate) fn end_form<'w, 'b>(
         None => None,
     };
     let term = ended(at, to, value, world)?;
-    crate::forms::written(at, term, acting, world).await
+    crate::features::written(at, term, acting, world).await
 }
 
 /// The end `at` whose value `node` goes nowhere, `to` taking none: the value

@@ -25,8 +25,8 @@ use luminus_rules::{Array, Hole, Refusal, indices, region, waits};
 use luminus_terms::{Known, Member, SourcePlace, Target, Term};
 
 use crate::Elaborating;
-use crate::closure::{called_type, writer_at};
-use crate::decided::Hypothesis;
+use crate::features::proofs::closure::{called_type, writer_at};
+use crate::features::proofs::decided::Hypothesis;
 use crate::holes::HoleDescription;
 use crate::rename::{Inversion, Unifying};
 
@@ -173,8 +173,8 @@ pub(crate) fn facts<'w, 'b>(
         return Ok(facts);
     };
     let depth = checker.scope_depth(hole.scope);
-    let type_term =
-        crate::decided::mention(world, type_cell, depth).map_err(|()| fault(Wrong::Malformed))?;
+    let type_term = crate::features::proofs::decided::mention(world, type_cell, depth)
+        .map_err(|()| fault(Wrong::Malformed))?;
     let types = Array::of(
         hypotheses.read(world).iter().map(|&(_, type_)| type_),
         world,

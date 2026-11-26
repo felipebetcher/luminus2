@@ -687,7 +687,7 @@ pub(crate) fn check_application<'w, 'b>(
 /// too; of any other term, what inference finds. None where a call's
 /// result is not read so. Lean's `inferType` beside `elabTerm`: what a
 /// rule reads to choose how a value meets the type expected of it
-/// (`luminus_elaboration`, `forms/mod.rs`, `met`), which checks nothing,
+/// (`luminus_elaboration`, `features/mod.rs`, `met`), which checks nothing,
 /// so a call's arguments are checked once, by the call's check.
 #[waits]
 pub fn type_written<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Option<Value>, Refusal> {

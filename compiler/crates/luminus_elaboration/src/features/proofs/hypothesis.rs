@@ -38,7 +38,7 @@ use luminus_rules::{
 use luminus_terms::{Class, Declaration, Term};
 
 use crate::Elaborating;
-use crate::decided::mention;
+use crate::features::proofs::decided::mention;
 use crate::holes::entry;
 
 /// The stage of a hypothesis: the sixth of the language's ways of finding
@@ -52,7 +52,7 @@ pub(crate) const HYPOTHESIS: Stage = Stage(6);
 pub struct FromHypothesis(pub(crate) Hole);
 
 impl Action for FromHypothesis {
-    type Owner = crate::forms::Forms;
+    type Owner = super::Proofs;
 }
 
 impl<'b> Choice<Elaborating<'b>> for FromHypothesis {

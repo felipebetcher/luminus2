@@ -130,7 +130,7 @@ pub fn propose(syntax: Syntax<'_>, block: &[u32], seed: Option<u64>, steps: u64)
     let slots: Vec<(luminus_names::Slot, Member)> = instances
         .iter()
         .map(|&(member, (trait_, former))| {
-            let key = |global| crate::table::slot_key(&world, global);
+            let key = |global| crate::features::table::slot_key(&world, global);
             ((key(trait_), key(former)), member)
         })
         .collect();

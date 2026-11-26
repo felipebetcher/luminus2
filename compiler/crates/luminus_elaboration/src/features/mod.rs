@@ -1,19 +1,24 @@
-//! The forms of the syntax (`scratchpad/kernel-on-machine/design.md`, A
-//! hole that stands for a node): `Elaborate` is performed by a function
-//! for each form, chosen by the node's kind and how it is read, each in
-//! the feature of its form. Each writes one layer: the form, and a new
-//! hole for each part, with the names in scope there, each of which posts
-//! its own `Elaborate` (`made`). Then the hole is filled with that layer
+//! The features of the elaborator, one for each construct of the
+//! language (`scratchpad/kernel-on-machine/features.md`). The forms of
+//! the syntax (`scratchpad/kernel-on-machine/design.md`, A hole that
+//! stands for a node): `Elaborate` is performed by a function for each
+//! form, chosen by the node's kind and how it is read, each in the feature
+//! of its form. Each writes one layer: the form, and a new hole for each
+//! part, with the names in scope there, each of which posts its own
+//! `Elaborate` (`made`). Then the hole is filled with that layer
 //! (`written`). It computes no type: it waits on the head of the type
-//! expected only where its form needs it.
+//! expected only where its form needs it. Beside the forms are the
+//! features that find what the source leaves out: the search for tokens
+//! (`tokens.rs`), the table of instances (`table.rs`) and the proofs
+//! (`proofs/`).
 //!
 //! A fault of a form is placed at its node (`At::fault`).
 //!
-//! **A form talks to another by asking.** It asks for another form's node
-//! by making a hole for it (`part`), and posts another's action through
-//! the method of the world that makes it. From another form it names its
-//! types and its actions; never one of its functions, which would run that
-//! form's rule inside its own, unseen by the engine. What reads the
+//! **A feature talks to another by asking.** It asks for another form's
+//! node by making a hole for it (`part`), and posts another's action
+//! through the method of the world that makes it. From another feature it
+//! names its types and its actions; never one of its functions, which
+//! would run that feature's rule inside its own, unseen by the engine. What reads the
 //! syntax, the scope and the names alone is the crate's (`holes.rs`,
 //! `paths.rs`, `marks.rs`). The modules made to be shared are named
 //! freely: this one (what a form reads of its hole and writes into it),
@@ -21,7 +26,7 @@
 //! of its callee), `names.rs` (what a name written at a node stands for,
 //! and the mention there of a member), `joins.rs` (the join point) and
 //! `patterns.rs` (the decision tree). The structure test of the CLI holds
-//! this (`a_form_asks_another_and_runs_none_of_its_functions`).
+//! this (`a_feature_of_the_elaborator_asks_another_and_runs_none_of_its_functions`).
 //!
 //! A form no function reads yet is refused with its name
 //! (`Wrong::Unwritten`): the measure counts its definition apart.
@@ -60,7 +65,10 @@ pub(crate) mod mentions;
 pub(crate) mod names;
 pub(crate) mod operators;
 pub(crate) mod patterns;
+pub(crate) mod proofs;
 pub(crate) mod roles;
+pub(crate) mod table;
+pub(crate) mod tokens;
 pub(crate) mod tuples;
 pub(crate) mod types;
 
@@ -183,18 +191,11 @@ pub(crate) fn listed<'w, 'b: 'w>(
 ) -> impl Rules<'w, Elaborating<'b>> {
     rules
         .fallback::<Meeting>()
-        .feature::<Forms, _>(|forms| {
-            forms
-                .perform(unwritten)
-                .perform(crate::tokens::token_asked)
-                .choose(crate::tokens::from_tokens)
-                .choose(crate::tokens::from_facts)
-                .choose(entries::default_required)
-                .choose(crate::table::from_table)
-                .choose(crate::decided::decided)
-                .choose(crate::decided::not_proved)
-                .choose(crate::hypothesis::from_hypothesis)
-        })
+        .feature::<Forms, _>(|forms| forms.perform(unwritten))
+        .feature::<tokens::Tokens, _>(tokens::listed)
+        .feature::<Forms, _>(|forms| forms.choose(entries::default_required))
+        .feature::<table::Table, _>(table::listed)
+        .feature::<proofs::Proofs, _>(proofs::listed)
         .feature::<types::Types, _>(types::listed)
         .feature::<functions::Functions, _>(functions::listed)
         .feature::<mentions::Mentions, _>(mentions::listed)

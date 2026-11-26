@@ -32,7 +32,7 @@
 //!   hole whose only solution would hold itself. On no hole, it is at the
 //!   latest place. What the source leaves out that nothing decides, a
 //!   binder a call leaves out or a `_`, is counted apart: the stages after
-//!   unification that would find it are not written (`forms/entries.rs`);
+//!   unification that would find it are not written (`features/entries.rs`);
 //! - **a failure no rule of the core can meet** (a fact's join refused, a
 //!   required question that answers otherwise) is a fault of the
 //!   elaborator.

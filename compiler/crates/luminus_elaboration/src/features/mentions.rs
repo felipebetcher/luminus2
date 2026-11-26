@@ -15,7 +15,7 @@
 use luminus_rules::{Acting, Feature, Refusal, Rules, Within, waits};
 
 use crate::Elaborating;
-use crate::forms::{at, node_kinds, sort_written, written};
+use crate::features::{at, node_kinds, sort_written, written};
 use crate::holes::Elaborate;
 
 pub struct Mentions;
@@ -45,8 +45,8 @@ pub(crate) fn name<'w, 'b>(
     // former not applied is its type at every parameter left out.
     let term = match at.type_ {
         None => {
-            let packed = (term, crate::forms::entries::Leaving::Packed);
-            crate::forms::entries::former_applied((at, acting), packed, world)
+            let packed = (term, crate::features::entries::Leaving::Packed);
+            crate::features::entries::former_applied((at, acting), packed, world)
                 .await?
                 .unwrap_or(term)
         }

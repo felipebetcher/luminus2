@@ -87,11 +87,11 @@ use luminus_rules::{
 use luminus_structures::Handle;
 
 use crate::Elaborating;
-use crate::decided::mention;
-use crate::forms::At;
-use crate::forms::entries::{Callee, Leaving, Naming, One, arguments, constructor_applied};
+use crate::features::At;
+use crate::features::entries::{Callee, Leaving, Naming, One, arguments, constructor_applied};
+use crate::features::proofs::decided::mention;
+use crate::features::proofs::hypothesis::Met;
 use crate::holes::{Left, Reading, Stands, entry, place_of};
-use crate::hypothesis::Met;
 
 /// A hole the source leaves out, a binder or a `_`, and the type it is
 /// asked for at, as the question that asks for it reads it: the call's
@@ -147,6 +147,25 @@ fn request_type<'w, 'b>(
     Ok(Some((hole, asked, depth, type_)))
 }
 
+/// The feature of the search for tokens and for facts.
+pub struct Tokens;
+impl luminus_rules::Feature for Tokens {}
+
+/// `feature` with the rules of the search for tokens and for facts.
+pub(crate) fn listed<'w, 'b: 'w, R: luminus_rules::Rules<'w, Elaborating<'b>>>(
+    feature: luminus_rules::Within<'w, Elaborating<'b>, Tokens, R>,
+) -> luminus_rules::Within<
+    'w,
+    Elaborating<'b>,
+    Tokens,
+    impl luminus_rules::Rules<'w, Elaborating<'b>>,
+> {
+    feature
+        .perform(token_asked)
+        .choose(from_tokens)
+        .choose(from_facts)
+}
+
 /// The stage of the search for tokens: the first of the language's ways
 /// of finding what the source leaves out.
 pub(crate) const TOKENS: Stage = Stage(2);
@@ -163,7 +182,7 @@ pub(crate) const FACTS: Stage = Stage(5);
 pub struct TokenAsked(pub(crate) Handle<Request>);
 
 impl Action for TokenAsked {
-    type Owner = crate::forms::Forms;
+    type Owner = Tokens;
 }
 
 /// The search posted for the hole of `action` where it is a request, or
@@ -214,7 +233,7 @@ pub(crate) fn token_asked<'w, 'b>(
 pub struct FromTokens(pub(crate) Handle<Request>);
 
 impl Action for FromTokens {
-    type Owner = crate::forms::Forms;
+    type Owner = Tokens;
 }
 
 impl<'b> Choice<Elaborating<'b>> for FromTokens {
@@ -231,7 +250,7 @@ impl<'b> Choice<Elaborating<'b>> for FromTokens {
 pub struct FromFacts(pub(crate) Handle<Request>);
 
 impl Action for FromFacts {
-    type Owner = crate::forms::Forms;
+    type Owner = Tokens;
 }
 
 impl<'b> Choice<Elaborating<'b>> for FromFacts {
@@ -315,7 +334,7 @@ fn searched<'w, 'b>(
         Sought::Token => Met::Tokens,
         Sought::Fact => Met::Facts,
     };
-    let met = crate::hypothesis::met_in_scope(world, (hole, walk)).await?;
+    let met = crate::features::proofs::hypothesis::met_in_scope(world, (hole, walk)).await?;
     let mut answers: Array<usize> = Array::new();
     // Whether a candidate that does not answer by conversion might yet,
     // by what the search does not write: its fixed arguments proved the

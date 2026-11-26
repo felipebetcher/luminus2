@@ -29,8 +29,8 @@
 //!   refuses, or why it changes no answer. A constant that would stand
 //!   for a bound fails here until it is said which.
 //! - A feature of the checker talks to another by its questions
-//!   (`luminus_checker`, `features/mod.rs`), and a form of the elaborator
-//!   to another by asking (`luminus_elaboration`, `forms/mod.rs`): each
+//!   (`luminus_checker`, `features/mod.rs`), and a feature of the elaborator
+//!   to another by asking (`luminus_elaboration`, `features/mod.rs`): each
 //!   names no function of another, but of the modules made to be shared
 //!   (`Apart`).
 //! - What rules share reaches no answer in the order of their steps
@@ -1463,13 +1463,13 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          facts; past it a product brings none, and a goal it decided is LUS3008",
     ),
     (
-        "luminus_elaboration/src/closure.rs",
+        "luminus_elaboration/src/features/proofs/closure.rs",
         &["MERGES"],
         "a bound: the merges the closure of one goal makes; past it the goal is refused as \
          stopped",
     ),
     (
-        "luminus_elaboration/src/decided.rs",
+        "luminus_elaboration/src/features/proofs/decided.rs",
         &["OPERATIONS"],
         "a bound: the operations on the words of its numbers the search of one goal makes, \
          today's default; past it the goal is refused as stopped",
@@ -1556,7 +1556,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          the rule refuses",
     ),
     (
-        "luminus_elaboration/src/forms/roles.rs",
+        "luminus_elaboration/src/features/roles.rs",
         &["WIDEST"],
         "no bound: the number of the constructor of `Width` of 64 bits, as `Width` declares them",
     ),
@@ -2204,10 +2204,10 @@ const FEATURES: Apart = Apart {
     ],
 };
 
-/// The elaborator's forms (`luminus_elaboration`, `forms/mod.rs`).
-const FORMS: Apart = Apart {
-    root: "luminus_elaboration/src/forms/",
-    path: "forms",
+/// The elaborator's features (`luminus_elaboration`, `features/mod.rs`).
+const ELABORATION: Apart = Apart {
+    root: "luminus_elaboration/src/features/",
+    path: "features",
     shared: &[
         (
             "mod",
@@ -2239,7 +2239,41 @@ const FORMS: Apart = Apart {
     ],
     analyses: &[],
     joints: &[],
-    crossings: &[],
+    crossings: &[
+        (
+            "operators names table::instance_at",
+            "the instance of an operator's trait at a former, run inside the operator's \
+             rule: the table's question once operators ask it (task 6 of `concepts.md`)",
+        ),
+        (
+            "operators names table::holds",
+            "what a field of an instance holds, read inside the operator's rule (task 6)",
+        ),
+        (
+            "operators names table::held_written",
+            "the member a field of an instance holds, written inside the operator's rule \
+             (task 6)",
+        ),
+        (
+            "roles names table::mention_written",
+            "the member of an instance a number's conversion writes (task 6)",
+        ),
+        (
+            "table names proofs::mention",
+            "the mention of a hole at its scope, plumbing that proofs holds (the structure \
+             rules of `features.md`)",
+        ),
+        (
+            "tokens names proofs::mention",
+            "the mention of a hole at its scope, plumbing that proofs holds (the structure \
+             rules of `features.md`)",
+        ),
+        (
+            "tokens names proofs::met_in_scope",
+            "what is met in scope where a hole stands, a read of the scope that proofs holds \
+             (the structure rules of `features.md`)",
+        ),
+    ],
 };
 
 #[test]
@@ -2249,8 +2283,8 @@ fn a_feature_asks_another_and_runs_none_of_its_functions() {
 }
 
 #[test]
-fn a_form_asks_another_and_runs_none_of_its_functions() {
-    let found = reached_apart(&FORMS);
+fn a_feature_of_the_elaborator_asks_another_and_runs_none_of_its_functions() {
+    let found = reached_apart(&ELABORATION);
     assert!(found.is_empty(), "{found:#?}");
 }
 

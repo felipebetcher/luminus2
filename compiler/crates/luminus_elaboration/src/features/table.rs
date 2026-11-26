@@ -13,7 +13,7 @@
 //! - **A binder a call leaves out** whose type is at a slot the table
 //!   fills takes that instance (`FromTable`), an item of the fourth stage
 //!   (`language/syntax.md`, What is left out), posted where the call is
-//!   written (`forms/entries.rs`). Once nothing else in its attempt can
+//!   written (`features/entries.rs`). Once nothing else in its attempt can
 //!   move, it reads the slot in the callee's type at the call's arguments
 //!   (`luminus_checker::binder_slot`): the trait at the head of the
 //!   binder's type there, so a binder whose declared type is a type
@@ -54,10 +54,22 @@ use luminus_structures::Handle;
 use luminus_terms::{Form, Target, Term};
 
 use crate::Elaborating;
-use crate::decided::mention;
-use crate::forms::At;
-use crate::forms::entries::{applied_to, called};
+use crate::features::At;
+use crate::features::entries::{applied_to, called};
+use crate::features::proofs::decided::mention;
 use crate::holes::{Left, Locals, Reading, Stands, entry};
+
+/// The feature of the table of instances.
+pub struct Table;
+impl luminus_rules::Feature for Table {}
+
+/// `feature` with the rules of the table of instances.
+pub(crate) fn listed<'w, 'b: 'w, R: luminus_rules::Rules<'w, Elaborating<'b>>>(
+    feature: luminus_rules::Within<'w, Elaborating<'b>, Table, R>,
+) -> luminus_rules::Within<'w, Elaborating<'b>, Table, impl luminus_rules::Rules<'w, Elaborating<'b>>>
+{
+    feature.choose(from_table)
+}
 
 /// The stage of the table of instances: the fourth of the language's ways
 /// of finding a binder a call leaves out (`language/syntax.md`, What is
@@ -269,7 +281,7 @@ pub struct TableItem {
 pub(crate) type Called = (Scope, CalleeBinders);
 
 impl Action for FromTable {
-    type Owner = crate::forms::Forms;
+    type Owner = Table;
 }
 
 impl<'b> Choice<Elaborating<'b>> for FromTable {

@@ -28,14 +28,14 @@ use luminus_rules::{Description, Descriptions, Hole, Name, Place, Placed};
 use luminus_terms::{Form, SourcePlace, Term};
 
 use crate::Elaborating;
-use crate::decided::{Decide, NotProved};
-use crate::forms::entries::Defaulted;
-use crate::forms::functions::FindKind;
-use crate::forms::roles::{LiteralType, OwnType};
+use crate::features::entries::Defaulted;
+use crate::features::functions::FindKind;
+use crate::features::proofs::decided::{Decide, NotProved};
+use crate::features::proofs::hypothesis::FromHypothesis;
+use crate::features::roles::{LiteralType, OwnType};
+use crate::features::table::FromTable;
+use crate::features::tokens::{FromFacts, FromTokens, TokenAsked};
 use crate::holes::{Elaborate, Give, Say};
-use crate::hypothesis::FromHypothesis;
-use crate::table::FromTable;
-use crate::tokens::{FromFacts, FromTokens, TokenAsked};
 use crate::unify::Taught;
 
 /// A place of the source as the engine compares it: the statement, then

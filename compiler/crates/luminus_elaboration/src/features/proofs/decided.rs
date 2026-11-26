@@ -82,10 +82,10 @@ use luminus_rules::{
 use luminus_terms::{Binder, Default, Form, Judgment, Kind, Term};
 
 use crate::Elaborating;
-use crate::closure::Closing;
+use crate::features::proofs::closure::Closing;
+use crate::features::tokens::Request;
 use crate::holes::{HoleDescription, Stands, entry};
 use crate::rename::Unifying;
-use crate::tokens::Request;
 use luminus_structures::Handle;
 use luminus_syntax::NodeKind;
 
@@ -105,7 +105,7 @@ const OPERATIONS: u64 = 1 << 26;
 pub struct Decide(pub(crate) Handle<Request>);
 
 impl Action for Decide {
-    type Owner = crate::forms::Forms;
+    type Owner = super::Proofs;
 }
 
 impl<'b> Choice<Elaborating<'b>> for Decide {
@@ -155,7 +155,9 @@ pub(crate) fn decided<'w, 'b>(
     let refined = written_out(world, hole).await?;
     let of_a_goal = reads_a_goal(asked, goal, checker).await?;
     // A type of one value is that value; of a goal, any proof is.
-    if !of_a_goal && crate::one_value::one_value((cell, hole, goal), acting, world).await? {
+    if !of_a_goal
+        && crate::features::proofs::one_value::one_value((cell, hole, goal), acting, world).await?
+    {
         return Ok(());
     }
     let arithmetic = match of_a_goal {
@@ -180,7 +182,13 @@ pub(crate) fn decided<'w, 'b>(
             let closing = match proposition || of_a_goal {
                 true => {
                     let share = unproved.map(|_| asked);
-                    crate::closure::proved(world, (cell, hole), (goal, share), refined).await?
+                    crate::features::proofs::closure::proved(
+                        world,
+                        (cell, hole),
+                        (goal, share),
+                        refined,
+                    )
+                    .await?
                 }
                 false => Closing::Shared {
                     given: Array::new(),
@@ -211,16 +219,24 @@ pub(crate) fn decided<'w, 'b>(
                     };
                     let given = match arithmetic {
                         Searched::Unproved(Unproof::NotDecided(Procedure::Judgment(_))) => {
-                            let applied =
-                                crate::facts_applied::applied(world, (cell, hole), (goal, refined))
-                                    .await?;
+                            let applied = crate::features::proofs::facts_applied::applied(
+                                world,
+                                (cell, hole),
+                                (goal, refined),
+                            )
+                            .await?;
                             shared.extended(applied.read(world).iter().copied(), world)
                         }
                         Searched::Unproved(_) => {
-                            let in_scope = crate::hypothesis::in_scope(world, hole).await?;
-                            let viewed =
-                                crate::views::facts(world, (cell, hole), (goal, refined), in_scope)
-                                    .await?;
+                            let in_scope =
+                                crate::features::proofs::hypothesis::in_scope(world, hole).await?;
+                            let viewed = crate::features::proofs::views::facts(
+                                world,
+                                (cell, hole),
+                                (goal, refined),
+                                in_scope,
+                            )
+                            .await?;
                             shared.extended(viewed.read(world).iter().copied(), world)
                         }
                         _ => shared,
@@ -243,7 +259,8 @@ pub(crate) fn decided<'w, 'b>(
             let splits = of_values > 0 || waits_on.len() == 1;
             if !matches!(again, Searched::Proved(_)) && splits {
                 let level = waits_on.read(world)[0];
-                let split = crate::cases::split((cell, hole, goal), level, acting, world);
+                let split =
+                    crate::features::proofs::cases::split((cell, hole, goal), level, acting, world);
                 if attempt(acting, split).await.is_ok() {
                     return Ok(());
                 }
@@ -431,7 +448,7 @@ impl Unproof {
 }
 
 impl Action for NotProved {
-    type Owner = crate::forms::Forms;
+    type Owner = super::Proofs;
 }
 
 /// The stage of `NotProved`: after every other choice, the value a node's

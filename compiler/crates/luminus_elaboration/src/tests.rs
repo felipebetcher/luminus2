@@ -14,7 +14,7 @@ use luminus_rules::{
 };
 use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Target, Term, TermBuilder};
 
-use crate::forms::{At, Forms, at};
+use crate::features::{At, Forms, at};
 use crate::holes::{Elaborate, Stands, TypeOfHole, entry, made};
 use crate::{Elaborating, Frame, Laid, Laying, Syntax, block_question, core};
 
@@ -39,7 +39,7 @@ fn node_written<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let at = at(action, world).await?;
-    crate::forms::written(at, node_term(at, world), acting, world).await
+    crate::features::written(at, node_term(at, world), acting, world).await
 }
 
 struct Testing;
