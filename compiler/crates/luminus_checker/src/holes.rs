@@ -94,8 +94,9 @@ use crate::world::{Asked, Clock, Context, Wrong};
 /// as the word of its handle and equal solutions are one word.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum SolutionNode {
-    /// Another hole, told only where its scope is the solved hole's: the
-    /// engine binds the two as one (`Shape::Hole`).
+    /// Another hole, of the solved hole's scope or mentioned there with
+    /// each variable in place, which is held as that hole
+    /// (`World::solved`): the engine binds the two as one (`Shape::Hole`).
     Hole(Hole),
     /// A term of the store that grows, written under the scope.
     Scoped(Term, Scope),
@@ -409,8 +410,26 @@ impl World<'_> {
         on
     }
 
-    /// The handle of `solution`.
+    /// The handle of `solution`. A term that mentions a hole with each
+    /// variable in place is that hole, and is held as it: the engine takes
+    /// a value whose shape is a hole to be that hole's value, and joins no
+    /// two classes for it (`Engine.v`, the laws of `shape_of`). So the class
+    /// it is told to is the hole's, whatever makes or decides it, and no
+    /// value of a class reaches the class again through a mention. O(the
+    /// scope's depth).
     pub fn solved(&self, solution: SolutionNode) -> Solved {
+        let written = match solution {
+            SolutionNode::Scoped(term, scope) => Some((term, Standing::Scope(scope))),
+            SolutionNode::Rebuilt(term, depth) => Some((term, Standing::Depth(depth))),
+            SolutionNode::Bound(term, binding) => Some((term, Standing::Binding(binding))),
+            SolutionNode::Hole(_)
+            | SolutionNode::Proof(..)
+            | SolutionNode::Kind(_)
+            | SolutionNode::KindAt(_) => None,
+        };
+        let solution = written
+            .and_then(|(term, place)| self.mentioned_in_place(term, self.standing_depth(place)))
+            .map_or(solution, SolutionNode::Hole);
         Solved(GrownTerms, self.solutions.intern(solution))
     }
 
@@ -583,11 +602,12 @@ impl World<'_> {
     }
 
     /// What the holes read of `solved` (`Solution::shape`), off the value
-    /// alone, with no wait; what it says of a value never changes. A hole,
-    /// and a term that mentions one with each variable in place, is
-    /// `Shape::Hole`, a kind a head of no part, a proof `Other`. A term
-    /// is read at its node as written, no hole read through, and folded so
-    /// that one head stands where conversion sees one value:
+    /// alone, with no wait; what it says of a value never changes. A hole
+    /// (and so a term that mentions one with each variable in place,
+    /// `World::solved`) is `Shape::Hole`, a kind a head of no part, a proof
+    /// `Other`. A term is read at its node as written, no hole read
+    /// through, and folded so that one head stands where conversion sees
+    /// one value:
     /// - a mention of a hole any other way is `Shape::Waits`, and so is a
     ///   chain of eliminations down to one, and a call that may open to one;
     /// - a number of the `Natural`, an offset of it, and its constructors
@@ -630,13 +650,6 @@ impl World<'_> {
             SolutionNode::Bound(term, binding) => (term, Standing::Binding(binding)),
         };
         let depth = self.standing_depth(place);
-        // A term that mentions a hole with each variable in place is that
-        // hole, as a part is (`part_value`): a hole told it is one with that
-        // hole in the store, whatever makes or decides it, so no value of a
-        // class reaches the class again through a mention.
-        if let Some(hole) = self.mentioned_in_place(term, depth) {
-            return Shape::Hole(hole);
-        }
         let written = self.growing();
         let head = match self.term_shape(term, (depth, self.root_scope(place))) {
             TermShape::Waits => return Shape::Waits,
@@ -700,9 +713,6 @@ impl World<'_> {
         (place, depth): (Standing, u32),
         (part, index, under): (Term, u32, u32),
     ) -> Solved {
-        if let Some(hole) = self.mentioned_in_place(part, depth + under) {
-            return self.solved(SolutionNode::Hole(hole));
-        }
         self.solved(match (under, place) {
             (0, Standing::Scope(scope)) => SolutionNode::Scoped(part, scope),
             (0, Standing::Depth(depth)) => SolutionNode::Rebuilt(part, depth),
@@ -849,16 +859,9 @@ impl World<'_> {
     /// parts).
     pub fn with_parts(&self, head: SolvedHead, parts: &[Solved]) -> Solved {
         let written = self.growing();
-        let term_of = |part: Solved, depth: u32| match self.solution(part) {
-            SolutionNode::Hole(hole) => {
-                let in_place: Vec<u32> = (0..depth).rev().collect();
-                written
-                    .unknown(depth, hole, &in_place)
-                    .expect("a variable of the scope is below its depth")
-            }
-            _ => self
-                .solution_term(part)
-                .expect("a part of a head is a hole or a term"),
+        let term_of = |part: Solved, depth: u32| {
+            self.solution_term_at(part, depth)
+                .expect("a part of a head is a hole or a term")
         };
         match *self.heads.get(head.1) {
             HeadOfSolution::Kind(kind) => self.solved(SolutionNode::Kind(kind)),
@@ -914,6 +917,18 @@ impl World<'_> {
                 }
                 self.solved(SolutionNode::Rebuilt(term, depth))
             }
+        }
+    }
+
+    /// The term a solution writes `depth` deep, where it is one: a hole its
+    /// mention there, each variable in place. O(`depth`) for a hole.
+    pub fn solution_term_at(&self, solved: Solved, depth: u32) -> Option<Term> {
+        match self.solution(solved) {
+            SolutionNode::Hole(hole) => {
+                let in_place: Vec<u32> = (0..depth).rev().collect();
+                self.growing().unknown(depth, hole, &in_place).ok()
+            }
+            _ => self.solution_term(solved),
         }
     }
 
