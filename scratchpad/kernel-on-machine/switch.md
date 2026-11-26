@@ -39,6 +39,13 @@ counted once for each way (a program may fail several ways):
 Failing one way alone: refused at no member 17, an operator not played
 15, past the cap 8, an unasked LUS2001 8.
 
+At db7ae771 (wave 2, task 3): 55 programs pass, the library as before.
+The rules of computation in force are read by the core, and a default
+decides only in its trial. 35 programs report a LUS2001 no mark asks
+for; 22 of them miss a marked one, almost all the same error said at the
+signature (F, places). The rest are in C (a hole a `match` refines) and E
+(casts along an `Equal`, a word read by its view).
+
 ## How the plan works
 
 **Areas.** The work is split by area, below, each with its backlog. An
@@ -139,7 +146,16 @@ waits as task 1 above.
   world reads one off what met (`faults.rs`), and off no action;
 - proofs stated and checked by the search, not proved:
   `closed_at_barrier`, `rises_at_barrier`, the case of `alike_steps_alike`
-  for reads of a freeze; removed to be re-proved: `rises_head_of_holds`.
+  for reads of a freeze; removed to be re-proved: `rises_head_of_holds`;
+- a trial is kept once its run answers (`stability.rs`, own step 4), with
+  the work it posted that waits on a read only a barrier answers: what
+  that work meets is met in the frame, where a refusal is the block's. A
+  choice that compares a hole with what it would tell posts a `Unify`
+  that may wait so. The defaults read the hole's settled value in their
+  own run first, so the `Unify` reads it frozen in the trial
+  (`read_at_the_barrier`); the table's choice (`FromTable`,
+  `require(converts)`) does not yet. Whether the model should keep such a
+  trial only once its barrier reads are answered is open.
 
 ### B. Heads and equality (`luminus_checker/src/holes.rs`)
 
@@ -158,6 +174,10 @@ waits as task 1 above.
   `cast` lambda as a field's default); `Order` meets it next;
 - with the trait fix on the head key, a class may settle at a hole, which
   five unit tests of `luminus_elaboration` (their `told`) cannot read;
+- `operators/not_not_word.lus` line 3 panics in the engine's check of the
+  head key: in the `.No` branch of `match a != b` on two `u8`, a variable
+  and `natural(_, b)` are two heads the equation takes as one. Reached
+  since a literal's default no longer fails first;
 
 ### C. The elaborator's mechanics: holes that stay open
 
@@ -170,10 +190,16 @@ waits as task 1 above.
 - a block after a statement (`y = t; { y.b }`) is stuck;
 - a left-out binder stuck in unification (`loops/carried` `read_after`);
 - a written variable read at a loop's end after a write in its body;
-- 67 programs report a LUS2001 no mark asks for, since the head key let
-  them past the library: conversions the language accepts (`i: u64 =
-  0` in `computation/pairs`, `loops/measure`, `memory/arrays`): wave 2,
-  task 3;
+- a mismatch with a hole a `match` on an index refines, in the branch
+  (`found=.Successor(…)`, `expected=` the hole): `inductive/indices`,
+  `inductive/index_problems`, `termination/self_left_out`,
+  `loops/may_not_end` line 83, `equality/default_branch`,
+  `matching/refinement_errors` line 13; LUS2001 no mark asks for;
+- a block that answers and freezes nothing (`levels/lowest.lus` line 23,
+  a binder `k: Keep(T)` of a `lowest` sort over a `T: tracked Type` of
+  the block), and a `linear` record read by its fields in a branch, stuck
+  (`memory/records_branch.lus` line 5): each reached since a literal's
+  default no longer fails first;
 - `repeats_a_goal` compares a goal with those up its path, and waits on
   any hole they hold: a hole only the goal's own application tells would
   wait for ever. Believed to arise only in chains that never end, not
@@ -230,10 +256,17 @@ each row's files and a small case:
 - the machine operators (row 8), once the word types stand: in place
   where nothing runs; bound in front of their statement where code runs
   needs a design first;
-- rules of computation: the core's frame states none, so none is in
-  force (`memory/address_laws.lus` line 3, `at_offset(a, 0, count = n)
-  = a`), nor one of another module where its head is seen
-  (`modules/rules`);
+- the casts the checker writes along an `Equal` in scope
+  (`proofs.md`, Equal types): `Vector(T, n)` where `Vector(T, m)` is
+  asked with `same: Equal(n, m)` is LUS2001 (`equality/casts_*`,
+  `equality/equal_types`, `equality/decided_at_its_type`);
+- a word read by its view: an `Equal` of two words converts with the
+  `Equal` of their numbers (`theory.md`, the row of `Equal`), and a word
+  stands where its number is asked (`values.md`, Propositions over
+  numbers): `equality/integers`, `operators/nothing_runs`,
+  `operators/propositions` lines 46 to 50, LUS2001;
+- a rule of computation with a condition, read by the decided procedures
+  alone: the names give the core only the rules conversion reads;
 - `decide` (4) with the goal not decided (17);
 - arrays (7) with `constant` values (9);
 - a sort at a level no site writes (11) with what unification cannot
@@ -251,14 +284,24 @@ each row's files and a small case:
   are listed by the net (`said.rs`, `code_of`);
 - data fields in diagnostics, which marks name (`expected="…"`);
 - places: LUS5003 at the definition's statement where the marks name the
-  mention; LUS2001 at a binder's type where the mark names the line after
-  (`termination/fuel.lus`), LUS5001 at the member where the mark names the
+  mention; LUS2001 at the signature's type, or a binder's, where a body
+  does not check against it and the mark names the body (`errors.md`: the
+  first error the definition's steps meet in the order of the source):
+  a `Unify`'s conflict stands at the hole at its heads first in the
+  source (`unify.rs`, `met_at`), the signature's. It is 19 of the 23
+  programs that report a LUS2001 and miss a marked one (`computation/order`,
+  `termination/fuel`, `matching/waiting_errors`, …); LUS5001 at the member where the mark names the
   mention, LUS2014 and LUS2006 at the enclosing definition, LUS2034 at
   the branch where the tests mark the `match`;
 - a choice's refusal inside a nested trial is lost: the block ends stuck
   on the hole the outer choice was for, said as that hole left open
   (`traits/instance_errors.lus` `asks`, LUS2001 marked: the inner
   `FromTable` refuses `GoalRepeated`). The engine's part is in A;
+- two different numbers met in one class (`Equal(T = Natural, 7, 8) =
+  .Reflexivity`, at the top level or in a body) are `Malformed` at no
+  member, where the language gives LUS2001 (`faults.rs`, `refusal_of`):
+  `equality/integers_errors.lus` line 10, which a literal's default
+  wrongly refused with LUS2001 before;
 - a binder resting on an instance whose type failed, said as unwritten
   where it rests on the library;
 - annotations against `language/`: `elaboration/attribute_role.lus` line
