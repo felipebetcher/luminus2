@@ -107,7 +107,7 @@ pub fn propose(syntax: Syntax<'_>, block: &[u32], seed: Option<u64>, steps: u64)
     measure_run(
         (first, syntax.statements[first as usize]),
         seed,
-        (steps, machine.counts()),
+        (steps, machine.steps_before_explaining(), machine.counts()),
         ending,
         counted,
     );
@@ -524,12 +524,13 @@ fn freeze(
 /// (`luminus_checker`, `measure.rs`): `core`, then by tabs the first
 /// statement of the block and the name it writes, the order (`engine` or
 /// the seed), the steps, how the run ended, the instructions the thread
-/// retired over it, and the machine's counts (`luminus_machine::Counts`).
+/// retired over it, the machine's counts (`luminus_machine::Counts`), and
+/// where the run was explained, the steps it took before.
 /// What a step costs is read from the steps and the instructions.
 fn measure_run(
     (statement, written): (u32, luminus_syntax::Statement<'_>),
     seed: Option<u64>,
-    (steps, counts): (u64, luminus_machine::Counts),
+    (steps, explained, counts): (u64, Option<u64>, luminus_machine::Counts),
     ending: Ending,
     (before, _): (u64, u64),
 ) {
@@ -545,6 +546,7 @@ fn measure_run(
         | luminus_syntax::StatementForm::External { name, .. } => written.token_text(name),
         _ => "",
     };
+    let explained = explained.map_or_else(String::new, |ran| format!("\texplained_after={ran}"));
     let line = format!(
         "core\tstatement={statement}\tname={name}\torder={order}\tsteps={steps}\t\
          ended={ending:?}\tinstructions={instructions}\trules_run={}\trounds={}\t\
@@ -556,6 +558,7 @@ fn measure_run(
         counts.part_holes,
         counts.barriers,
     );
+    let line = format!("{}{explained}\n", line.trim_end());
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)

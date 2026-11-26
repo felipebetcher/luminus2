@@ -38,8 +38,9 @@ use crate::reading::Reading;
 /// A run of a language over the world `W`.
 pub struct Machine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     engine: Engine<'w, W, R>,
-    /// What the run did before it was explained, where it was.
-    ran: Option<Counts>,
+    /// What the run did before it was explained, where it was, and the
+    /// steps it took.
+    ran: Option<(Counts, u64)>,
 }
 
 /// How a run ended.
@@ -118,7 +119,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         if ended != Ending::Done || self.engine.explaining || !self.engine.any_taken_back() {
             return ended;
         }
-        self.ran = Some(self.counts());
+        self.ran = Some((self.counts(), self.engine.steps));
         let verdicts: Vec<Option<Answer>> = self
             .engine
             .state
@@ -228,7 +229,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     /// What the run did, counted; of a run explained, what it did before.
     pub fn counts(&self) -> Counts {
-        if let Some(ran) = self.ran {
+        if let Some((ran, _)) = self.ran {
             return ran;
         }
         let mut counts = self.engine.counts;
@@ -239,6 +240,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             counts.part_holes += work.part_holes;
         }
         counts
+    }
+
+    /// The steps the run took before it was explained, where it was.
+    pub fn steps_before_explaining(&self) -> Option<u64> {
+        self.ran.map(|(_, steps)| steps)
     }
 
     /// The steps taken.
