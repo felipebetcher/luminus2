@@ -46,6 +46,15 @@ several ways):
 Failing one way alone: an instance whose type failed 17, a token 8, past
 the cap 8, a binder left out 7, a form by the library 7.
 
+## The plan by concept
+
+From 9fd5bb05 the tasks are drawn from `concepts.md` §5: each a concept
+of `language/` written once, at its place, for every form, with the
+per-form versions removed, and checked against that section's programs.
+The count measures; it no longer chooses the task. The lanes there run
+side by side where they share no file. Running: names (N), a read with a
+default (D), and task 4, the read-back whole (R).
+
 ## How the plan works
 
 **Areas.** The work is split by area, below, each with its backlog. An
