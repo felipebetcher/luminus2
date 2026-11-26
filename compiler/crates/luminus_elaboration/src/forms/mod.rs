@@ -36,8 +36,8 @@ use luminus_checker::{
 };
 use luminus_names::Role;
 use luminus_rules::{
-    Acting, Action, Choice, ContentOrder, Datum, DecidedHole, Feature, Hole, Refusal, Rules, Stage,
-    decide, post, settled_value, waits,
+    Acting, ContentOrder, Datum, DecidedHole, Fallback, Feature, Hole, Refusal, Rules, Stage,
+    Until, decide, known_by, waits,
 };
 use luminus_syntax::{Expression, Level, Node, NodeKind, Statement, StatementForm, Token};
 use luminus_terms::{SourcePlace, Term};
@@ -182,10 +182,10 @@ pub(crate) fn listed<'w, 'b: 'w>(
     rules: impl Rules<'w, Elaborating<'b>>,
 ) -> impl Rules<'w, Elaborating<'b>> {
     rules
+        .fallback::<Meeting>()
         .feature::<Forms, _>(|forms| {
             forms
                 .perform(unwritten)
-                .choose(as_written_taken)
                 .perform(crate::tokens::token_asked)
                 .choose(crate::tokens::from_tokens)
                 .choose(crate::tokens::from_facts)
@@ -417,10 +417,11 @@ pub(crate) fn written<'w, 'b>(
 /// where unification would have guessed.
 /// What tells neither a meeting through an open type nor a type found
 /// through the type expected (an argument at a binder whose type only it
-/// gives, a call whose result only the type expected gives) is the choice
-/// of the first stage (`AsWritten`): where nothing else decided the node,
-/// it is written as it is, outer nodes first, which is unification's
-/// guess, and the types then flow as they would have.
+/// gives, a call whose result only the type expected gives) is not known
+/// by the meeting's stage, the first (`Meeting`): the node is then written
+/// as it is, which is unification's guess, and the types then flow as they
+/// would have. Lean forces a postponed elaborator so, plainly
+/// (`synthesizeSyntheticMVars`, postponement disabled).
 ///
 /// A node read with no type expected (`Reading::Inferred`, `Subject`),
 /// and a form that writes the hole of another node (an operand with no
@@ -431,41 +432,69 @@ pub(crate) fn written<'w, 'b>(
 #[waits]
 fn met<'w, 'b>(
     (at, acting): (At<'b>, Acting),
-    (hole, term): (DecidedHole, Term),
+    (_, term): (DecidedHole, Term),
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
-    let checker = &world.world;
     let (Some(type_hole), Reading::Value | Reading::Result(_)) = (at.type_, at.reading) else {
         return Ok(term);
     };
     if world.term_hole(term).is_some() || !has_a_type_of_its_own(at, at.node) {
         return Ok(term);
     }
-    post(world.as_written(hole, at.scope, term)).await;
-    // The term's own type first, read off its head with its parts not
-    // checked (they are checked once, by the term's check): a term of no
-    // word is written as it is at once, whatever type is expected of it,
-    // and so is one whose type is not read so, whose check says what is
-    // wrong with it.
+    let meets = known_by(
+        acting,
+        Until::fallback::<Meeting>(),
+        meets(at, (type_hole, term), world),
+    )
+    .await
+    .transpose()?;
+    match meets.unwrap_or(Meets::AsWritten) {
+        Meets::AsWritten => Ok(term),
+        Meets::AsNatural => view_written((at, acting), (term, Role::NaturalOf), world).await,
+        Meets::AsInteger => view_written((at, acting), (term, Role::IntegerOf), world).await,
+    }
+}
+
+/// How a node meets the type expected of it (`met`): as it is written, or
+/// read by `natural` or `integer`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
+pub enum Meets {
+    AsWritten,
+    AsNatural,
+    AsInteger,
+}
+
+/// How a node meets the type expected of it, where both are known
+/// (`met`). The term's own type first, read off its
+/// head with its parts not checked (they are checked once, by the term's
+/// check): a term of no word is written as it is at once, whatever type
+/// is expected of it, and so is one whose type is not read so, whose check
+/// says what is wrong with it.
+#[waits]
+fn meets<'w, 'b>(
+    at: At<'b>,
+    (type_hole, term): (Hole, Term),
+    world: &'w Elaborating<'b>,
+) -> Result<Meets, Refusal> {
+    let checker = &world.world;
     let own = at.standing(world, checker.asked_at(at.scope, term));
     let Ok(Some(found)) = type_written(own, checker).await else {
-        return Ok(term);
+        return Ok(Meets::AsWritten);
     };
     let signed = match played_at(own, found, checker).await? {
         Played::Number(NumberType::Fixed { signed, .. }) => Some(signed),
         Played::Number(NumberType::Open) => None,
-        _ => return Ok(term),
+        _ => return Ok(Meets::AsWritten),
     };
     let expected = at.mention(world, type_hole)?;
     let asked = checker.asked_at(at.scope, expected);
     let expected = value_at(asked, expected, checker).await?;
-    let view = match (played_at(asked, expected, checker).await?, signed) {
-        (Played::Number(NumberType::Natural(_)), Some(true)) => return Ok(term),
-        (Played::Number(NumberType::Natural(_)), _) => Role::NaturalOf,
-        (Played::Number(NumberType::Integer { .. }), _) => Role::IntegerOf,
-        _ => return Ok(term),
-    };
-    view_written((at, acting), (term, view), world).await
+    Ok(match (played_at(asked, expected, checker).await?, signed) {
+        (Played::Number(NumberType::Natural(_)), Some(true)) => Meets::AsWritten,
+        (Played::Number(NumberType::Natural(_)), _) => Meets::AsNatural,
+        (Played::Number(NumberType::Integer { .. }), _) => Meets::AsInteger,
+        _ => Meets::AsWritten,
+    })
 }
 
 /// `term`, written for the node of `at`, read by the view `view`
@@ -492,77 +521,17 @@ pub(crate) fn view_written<'w, 'b>(
     entries::role_applied((over, acting), view, x, world).await
 }
 
-/// That the node of a hole, with a type of its own, is written as its
-/// form wrote it where nothing else decided how it meets the type
-/// expected of it (`met`): a choice of the first stage, which reads the
-/// hole settled and decides it only where it is open. Interned in the
-/// world.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
-pub struct AsWritten(pub(crate) luminus_structures::Handle<Meeting>);
+/// The stage at which a node whose types are not known but through
+/// itself is written as its form wrote it (`met`): the first, before every
+/// way of finding what is left out, since what it tells is what
+/// unification would have told at once.
+pub struct Meeting;
 
-/// What an `AsWritten` carries: the hole, the scope it is written at and
-/// what its form wrote, a term of the store that grows.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
-pub struct Meeting {
-    #[store]
-    terms: luminus_checker::GrownTerms,
-    pub(crate) hole: DecidedHole,
-    pub(crate) scope: Scope,
-    pub(crate) term: Term,
-}
-
-/// The stage of a node written as its form wrote it: the first of the
-/// choices, before every way of finding what is left out, since what it
-/// tells is what unification would have told at once.
+/// The stage of `Meeting`.
 pub(crate) const MEETING: Stage = Stage(1);
 
-impl Action for AsWritten {
-    type Owner = Forms;
-}
-
-impl<'b> Choice<Elaborating<'b>> for AsWritten {
+impl Fallback for Meeting {
     const STAGE: Stage = MEETING;
-    fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
-        Some(world.meetings.get(self.0).hole.hole())
-    }
-}
-
-impl Elaborating<'_> {
-    /// That the node of `hole`, at `scope`, is `term` where nothing else
-    /// decided it.
-    pub(crate) fn as_written(&self, hole: DecidedHole, scope: Scope, term: Term) -> AsWritten {
-        AsWritten(self.meetings.intern(Meeting {
-            terms: luminus_checker::GrownTerms,
-            hole,
-            scope,
-            term,
-        }))
-    }
-}
-
-/// That the node of `action` is written as its form wrote it, where its
-/// hole is open once the choices before it are taken: a decided hole
-/// answers the read and nothing is written, so no trial opens.
-#[waits]
-pub(crate) fn as_written_taken<'w, 'b>(
-    action: AsWritten,
-    acting: Acting,
-    world: &'w Elaborating<'b>,
-) -> Result<(), Refusal> {
-    let Meeting {
-        hole, scope, term, ..
-    } = *world.meetings.get(action.0);
-    let decided: Option<luminus_checker::Solved> = settled_value(acting, hole.hole()).await;
-    if decided.is_none() {
-        let checker = &world.world;
-        decide(
-            acting,
-            hole,
-            checker.solved(SolutionNode::Scoped(term, scope)),
-        )
-        .await;
-    }
-    Ok(())
 }
 
 /// The node an operand is written by: past what only stands around it, a

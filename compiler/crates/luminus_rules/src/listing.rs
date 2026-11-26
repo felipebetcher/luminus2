@@ -664,6 +664,9 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// The hole a choice is for (`Choice::hole`); none for any other
     /// kind, and for a choice that names none.
     fn choice_hole(&self, posed: Posed, world: &W) -> Option<Hole>;
+    /// The stage of the kind of fallback `kind` (`Fallback`); none where
+    /// the language does not list it.
+    fn fallback_stage(&self, kind: TypeId) -> Option<Stage>;
     /// Two actions or two choices, by the order by structure: of two
     /// kinds, by where the language first lists a rule of each, which it
     /// states once and on purpose, never by a name; of one kind, by their
@@ -858,6 +861,15 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     {
         self.listed()
             .with_rule::<Performed<A>, Of<K>, _, _, C, Performing>(Performs(function), Unguarded)
+    }
+
+    /// The language with the kind of fallback `K`: a stage a run reads
+    /// by (`known_by`), which no other kind holds.
+    fn fallback<K: crate::declared::Fallback>(self) -> Language<'w, W, Self::Keys>
+    where
+        Self: Sized,
+    {
+        self.listed().with_fallback::<K>()
     }
 
     /// The language with the function of a choice no feature owns: run at
@@ -1422,6 +1434,9 @@ macro_rules! lists_nothing {
         fn choice_hole(&self, _: Posed, _: &$world) -> Option<Hole> {
             None
         }
+        fn fallback_stage(&self, _: TypeId) -> Option<Stage> {
+            None
+        }
         fn compare(&self, _: Posed, _: Posed, _: &Contents<'_>) -> Ordering {
             unlisted_kind()
         }
@@ -1747,6 +1762,8 @@ pub struct Language<'w, W, K> {
     /// The entry that writes each kind of datum the language names
     /// (`Rules::write`).
     written: Map<TypeId, Writer>,
+    /// Each kind of fallback, with its stage.
+    fallbacks: Vec<(TypeId, Stage)>,
     keys: PhantomData<fn() -> K>,
 }
 
@@ -2411,6 +2428,7 @@ impl<'w, W: Runs + 'w> Language<'w, W, Nil> {
             descriptions: Map::default(),
             description_kinds: Vec::new(),
             written: Map::default(),
+            fallbacks: Vec::new(),
             keys: PhantomData,
         }
     }
@@ -2428,6 +2446,7 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
             descriptions: self.descriptions,
             description_kinds: self.description_kinds,
             written: self.written,
+            fallbacks: self.fallbacks,
             keys: PhantomData,
         }
     }
@@ -2478,22 +2497,12 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
     }
 
     /// The language with the rule `entry`. Refused where it is a choice
-    /// of a stage another kind of choice holds: the stages order the kinds
-    /// of choice, so two at one stage would be ordered by where they are
-    /// listed, a precedence nobody wrote (`engine.md`, Choices).
+    /// of a stage another kind of choice or of fallback holds: the stages
+    /// order the kinds, so two at one stage would be ordered by where they
+    /// are listed, a precedence nobody wrote (`engine.md`, Choices).
     fn listed_rule(mut self, entry: Box<dyn Entry<'w, W> + 'w>) -> Self {
-        if let Some(stage) = entry.stage()
-            && let Some(other) = self
-                .rules
-                .iter()
-                .find(|other| other.stage() == Some(stage) && other.question() != entry.question())
-        {
-            panic!(
-                "two kinds of choice at stage {}: {:?} and {:?}; give each a stage of its own",
-                stage.0,
-                other.question(),
-                entry.question()
-            );
+        if let Some(stage) = entry.stage() {
+            self.stage_free(stage, entry.question());
         }
         let rules = self.of_question.entry(entry.question()).or_default();
         let at = self.rules.len() as u32;
@@ -2502,6 +2511,44 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
             self.written.entry(kind).or_insert(Writer::Rule(at));
         }
         self.rules.push(entry);
+        self
+    }
+
+    /// That `stage` may be taken by the kind `kind`: no other kind of
+    /// choice or of fallback holds it, and it is not the stage after every
+    /// choice (`Stage::LAST`), which a run that is no choice's reads by.
+    fn stage_free(&self, stage: Stage, kind: TypeId) {
+        assert!(
+            stage != Stage::LAST,
+            "{kind:?} takes the stage after every choice, which no kind takes"
+        );
+        let other = self
+            .rules
+            .iter()
+            .filter(|other| other.stage() == Some(stage) && other.question() != kind)
+            .map(|other| other.question())
+            .chain(
+                self.fallbacks
+                    .iter()
+                    .filter(|(listed, at)| *at == stage && *listed != kind)
+                    .map(|(listed, _)| *listed),
+            )
+            .next();
+        if let Some(other) = other {
+            panic!(
+                "two kinds of choice at stage {}: {:?} and {:?}; give each a stage of its own",
+                stage.0, other, kind
+            );
+        }
+    }
+
+    /// The language with the kind of fallback `K`, listed once.
+    fn with_fallback<F: crate::declared::Fallback>(mut self) -> Self {
+        let kind = TypeId::of::<F>();
+        self.stage_free(F::STAGE, kind);
+        if !self.fallbacks.iter().any(|(listed, _)| *listed == kind) {
+            self.fallbacks.push((kind, F::STAGE));
+        }
         self
     }
 
@@ -2560,6 +2607,7 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
         }
         lifted.description_kinds = self.description_kinds;
         lifted.written = self.written;
+        lifted.fallbacks = self.fallbacks;
         for (kind, entry) in self.descriptions {
             lifted
                 .descriptions
@@ -2695,6 +2743,12 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
     }
     fn choice_hole(&self, posed: Posed, world: &W) -> Option<Hole> {
         self.entry(posed.kind())?.hole(posed, world)
+    }
+    fn fallback_stage(&self, kind: TypeId) -> Option<Stage> {
+        self.fallbacks
+            .iter()
+            .find(|(listed, _)| *listed == kind)
+            .map(|(_, stage)| *stage)
     }
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering {
         if one.kind() == other.kind() {
@@ -2933,6 +2987,36 @@ mod tests {
     #[should_panic(expected = "two kinds of choice at stage 2")]
     fn two_kinds_of_choice_at_one_stage_are_refused() {
         let _ = Nothing.choose(pick).choose(tie);
+    }
+
+    /// A stage a frame reads by, the stage of `Pick`.
+    struct AtPick;
+    impl crate::Fallback for AtPick {
+        const STAGE: Stage = Stage(2);
+    }
+
+    /// A stage that is the one after every choice.
+    struct AtLast;
+    impl crate::Fallback for AtLast {
+        const STAGE: Stage = Stage::LAST;
+    }
+
+    #[test]
+    #[should_panic(expected = "two kinds of choice at stage 2")]
+    fn a_fallback_at_a_choice_s_stage_is_refused() {
+        let _ = Nothing.choose(pick).fallback::<AtPick>();
+    }
+
+    #[test]
+    #[should_panic(expected = "two kinds of choice at stage 2")]
+    fn a_choice_at_a_fallback_s_stage_is_refused() {
+        let _ = Nothing.fallback::<AtPick>().choose(pick);
+    }
+
+    #[test]
+    #[should_panic(expected = "takes the stage after every choice")]
+    fn no_kind_takes_the_stage_after_every_choice() {
+        let _ = Nothing.fallback::<AtLast>();
     }
 
     #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, crate::Datum, crate::ContentOrder)]

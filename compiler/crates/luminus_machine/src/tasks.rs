@@ -29,7 +29,7 @@
 //! asked, its rule started; a return, the run below taken up.
 
 use luminus_rules::engine::{Answer, Owned, Posed, Posing, Reply, Rules, ValueId, Verb};
-use luminus_rules::{DecidedHole, Hole, Place, Refusal, Runs};
+use luminus_rules::{DecidedHole, Hole, Place, Refusal, Runs, Until};
 
 use crate::engine::{At, Engine, Name, Target};
 use crate::explanation::{Met, Source, Sources, Subject};
@@ -116,6 +116,14 @@ pub(crate) enum Frame {
     /// the group the choice was posted in, and its trial is opened at its
     /// first write (`Engine.v`, `ChoiceOf`).
     Choice(Posed),
+    /// A body run until a stage (`Engine.v`, `KnownByOf`): the stage, the
+    /// run as it was where the frame opened, which takes up the body's
+    /// answer or "not known", and how many questions were open there.
+    KnownBy {
+        until: Until,
+        copy: Run,
+        asked: usize,
+    },
 }
 
 /// What started a task's run (`Engine.v`, `origin`).
@@ -190,6 +198,8 @@ pub(crate) enum Plan {
     Decide(DecidedHole, ValueId),
     Post(Posed),
     Open,
+    /// A frame opened around the run's next calls (`KnownBy`).
+    KnownBy(Until),
 }
 
 /// What a round does with its body's answer (`round_end_of`).
@@ -205,6 +215,14 @@ pub(crate) fn choice_run(task: &Task) -> Option<Posed> {
         Some(Frame::Choice(action)) => Some(*action),
         _ => None,
     }
+}
+
+/// Whether `task` runs inside a frame (`reads_until`): a stage is left
+/// inside its group while it does.
+pub(crate) fn reads_until(task: &Task) -> bool {
+    task.stack
+        .iter()
+        .any(|frame| matches!(frame, Frame::KnownBy { .. }))
 }
 
 /// What a read at a barrier reads (`barrier_target`): a fact read whole, a
@@ -334,7 +352,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 | Verb::FinalValue(_)
                 | Verb::Bound(_)
                 | Verb::SettledValue(..)
-                | Verb::WholeValue(..),
+                | Verb::WholeValue(..)
+                | Verb::KnownBy(..),
             ) => false,
             Program::Verb(_) => true,
         }
@@ -465,9 +484,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         let (freezing, value) = self.frozen_at(task.group, target)?;
         let reply = match task.program {
             Program::Verb(Verb::WholeValue(..)) => Reply::Value(value),
-            Program::Verb(Verb::SettledValue(..)) => {
-                Reply::Settled(Some(self.reading.value(value)))
-            }
             _ => Reply::Datum(self.reading.value(value)),
         };
         Some(Plan::Frozen(freezing, reply))
@@ -622,6 +638,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             .then_some(Plan::Decide(decided, value)),
             Verb::Post(action) => Some(Plan::Post(action)),
             Verb::Open(_) => (!self.choosing(task)).then_some(Plan::Open),
+            Verb::KnownBy(_, until) => Some(Plan::KnownBy(until)),
             Verb::SettledValue(..) | Verb::WholeValue(..) => self.frozen_read(task),
             Verb::Close(_) => unreachable!("a close is answered where it is asked"),
         }
@@ -756,7 +773,48 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 self.goes_on(id, Reply::Done);
             }
             Plan::Open => self.attempted(id),
+            Plan::KnownBy(until) => self.known_by(id, until),
         }
+    }
+
+    /// A frame opened by the task at `id` (`KnownBy`): the run as it is
+    /// is copied into the frame, and the run itself goes on with the body,
+    /// in the task's own names.
+    fn known_by(&mut self, id: u32, until: Until) {
+        let run = self.task(id).run.expect("a frame is a run's");
+        let copy = self.copy_run(run);
+        let asked = self.task(id).asked.len();
+        self.task_mut(id)
+            .stack
+            .push(Frame::KnownBy { until, copy, asked });
+        self.goes_on(id, Reply::Run);
+    }
+
+    /// The innermost frame of `until` of the task at `id` answered "not
+    /// known" (`cut`): the body is dropped, with the runs of the questions
+    /// it asked, and the run as the frame kept it goes on.
+    pub(crate) fn cut(&mut self, id: u32, until: Until) {
+        let mut task = self.take_task(id);
+        let at = task
+            .stack
+            .iter()
+            .rposition(
+                |frame| matches!(frame, Frame::KnownBy { until: named, .. } if *named == until),
+            )
+            .expect("a frame of the stage cut");
+        self.remove_run(task.run.take());
+        for frame in task.stack.drain(at + 1..).collect::<Vec<_>>() {
+            self.drop_frame(frame);
+        }
+        let Some(Frame::KnownBy { copy, asked, .. }) = task.stack.pop() else {
+            unreachable!("the frame of the stage cut")
+        };
+        task.asked.truncate(asked);
+        let (program, run) = self.continue_with(Some(copy), Reply::NotKnown);
+        task.program = program;
+        task.run = run;
+        task.name = task.name.advance();
+        self.state.tasks[id as usize] = Some(task);
     }
 
     /// The run of `run` taken up with `reply`; a run that gives the
@@ -1048,6 +1106,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             return self.drop_task(task);
         };
         match top {
+            Frame::KnownBy { copy, asked, .. } => {
+                task.asked.truncate(asked);
+                task.name = task.name.advance();
+                let (program, run) = self.continue_with(Some(copy), Reply::Ended(answer));
+                task.program = program;
+                task.run = run;
+                self.state.tasks[id as usize] = Some(task);
+            }
             Frame::Back { asker, asked, name } => {
                 task.asked.truncate(asked);
                 task.name = name.advance();

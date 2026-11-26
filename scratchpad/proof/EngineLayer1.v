@@ -42,7 +42,7 @@ Proof.
   pose proof Hlaws as ((_ & _ & _ & _ & _ & _ & _ & Hfinal & _) & _).
   destruct Hgrows as (_ & Hconf & _ & Hseen & Hhead & Hdec).
   unfold read in Hread.
-  destruct (program t) as [r|q k|q a k|f v k|f k|x k|x k|w k|w k|x v k|f v k|x v k|a k|body k|x k|f k] eqn:Hp;
+  destruct (program t) as [r|q k|q a k|f v k|f k|x k|x k|w k|w k|x v k|f v k|x v k|a k|body k|x k|f k|a body k] eqn:Hp;
     try discriminate.
   - (* a fact at least a value *)
     left. rewrite (proj1 (Hconf _ _)) in Hread.

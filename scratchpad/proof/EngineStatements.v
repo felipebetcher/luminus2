@@ -390,15 +390,16 @@ Definition trial_ends_alike : Prop :=
     alike_inside (group_of t) r1 r2.
 
 (* A trial that holds to the end and wrote something is kept only once
-   no choice is left inside it, posted or running: a later choice with no
-   answer fails it, and its opener tries the next candidate. A trial that
-   wrote nothing holds nothing: no later failure rests on it. *)
+   no choice is left inside it, posted, running or a frame's stage: a later
+   choice with no answer fails it, and its opener tries the next
+   candidate. A trial that wrote nothing holds nothing: no later failure
+   rests on it. *)
 Definition holds_to_end_kept_last : Prop :=
   forall s n a v h, reached s -> kind_at s n = Trial a -> holds_to_end L a = true ->
     find_group s n = Some h -> wrote h = true ->
     In (step_ends L (keep L s n v)) (steps L s) ->
     (forall e, In e (choices s) -> within s (fst e) n = false) /\
-    (forall t, In t (tasks s) -> is_choice_run t = true -> within s (group_of t) n = false).
+    (forall t, In t (tasks s) -> is_choice_run t || reads_until t = true -> within s (group_of t) n = false).
 
 (* A barrier with a read of a class that holds a value inside it answers
    that read before it takes a choice: the program's own values are read
@@ -406,6 +407,16 @@ Definition holds_to_end_kept_last : Prop :=
 Definition reads_of_a_value_first : Prop :=
   forall s g s', laws L -> reached s -> barrier_step L s g = Some s' -> reads_first L s g = true ->
     choices s' = choices s.
+
+(* A barrier answers a frame "not known" only in its turn: no read of a
+   value is left to answer inside it, and no choice before the frame's
+   action is left posted there. So a frame's stage comes in the barrier's
+   one order, the same in every order of the steps. *)
+Definition frames_cut_in_order : Prop :=
+  forall s g i t a s', laws L -> reached s -> nth_error (tasks s) i = Some t -> within s (group_of t) g = true ->
+    staged L t = Some a -> barrier_step L s g = Some s' -> cut s i a = Some s' ->
+    reads_first L s g = false /\
+    (forall e, In e (choices s) -> within s (fst e) g = true -> choice_before L (snd e) a = false).
 
 (* A trial is kept only once its barrier has no read of a value left to
    answer, so what those reads meet is met in the trial and gives it

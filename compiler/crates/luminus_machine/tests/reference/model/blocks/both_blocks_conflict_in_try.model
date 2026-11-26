@@ -5,7 +5,7 @@
 (error 0 ((clash 5) (-)))
 (explanation 1 ((clash 15) (-)))
 (error 1 ((clash 15) (-)))
-(states 80)
+(states 88)
 (meetings 0)
 (equations 0)
 (parts 0)

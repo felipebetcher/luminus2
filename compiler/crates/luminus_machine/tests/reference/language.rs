@@ -26,10 +26,10 @@ use std::cmp::Ordering;
 
 use luminus_rules::{
     Acting, Choice, ContentOrder, Contents, Datum, DecidedHole, Description, Descriptions, Erased,
-    Fact, Hole, Identity, Kept, Lattice, NothingIn, Place, Placed, Question, ReadWhole, Refusal,
-    Rules, Runs, Shape, Single, Solution, Stage, Total, ask, at_least, attempt, bound, contents,
-    decide, final_value, head, hole, owned, post, refusal, require, settled_value, tell, tells,
-    waits, whole_value,
+    Fact, Fallback, Hole, Identity, Kept, Lattice, NothingIn, Place, Placed, Question, ReadWhole,
+    Refusal, Rules, Runs, Shape, Single, Solution, Stage, Total, Until, ask, at_least, attempt,
+    bound, contents, decide, final_value, head, hole, known_by, owned, post, refusal, require,
+    settled, tell, tells, waits, whole_value,
 };
 use luminus_structures::{Arena, Handle, Interned};
 
@@ -236,6 +236,8 @@ pub enum Bound {
     List(Box<[Bound]>),
     Result(Result<Value, Refusal>),
     Decided(DecidedHole),
+    /// The stage a rule's run reads by (`holes.ml`, `%stage`).
+    Until(Until),
 }
 
 /// A name bound, and the names bound before it.
@@ -492,15 +494,29 @@ impl World {
     }
 
     fn lookup(&self, names: Names, name: &str) -> Bound {
+        self.found(names, name)
+            .unwrap_or_else(|| panic!("the name `{name}` is bound by no pattern"))
+    }
+
+    fn found(&self, names: Names, name: &str) -> Option<Bound> {
         let mut at = names;
         while let Some(handle) = at {
             let binding = self.names.get(handle);
             if &*binding.name == name {
-                return binding.bound.clone();
+                return Some(binding.bound.clone());
             }
             at = binding.before;
         }
-        panic!("the name `{name}` is bound by no pattern")
+        None
+    }
+
+    /// The stage the run of `names` reads by: its choice's, where its rule
+    /// is a choice's; else after every choice (`holes.ml`, `%stage`).
+    fn reads_by(&self, names: Names) -> Until {
+        match self.found(names, STAGE_NAME) {
+            Some(Bound::Until(until)) => until,
+            _ => Until::EveryChoice,
+        }
     }
 
     /// What `computed` is, the names `names` bound.
@@ -758,33 +774,72 @@ macro_rules! posted {
 posted!(
     /// An action of the first stage: 60 to 69.
     Posted,
-    /// A choice of stage 1: 30, 50, 51 and 54 to 57.
+    /// A choice of stage 2: 30, 50, 51 and 54 to 57.
     Chosen,
-    /// A choice of stage 2 held to the end of its frame: 52 and 53.
+    /// A choice of stage 4 held to the end of its frame: 52 and 53.
     Held,
-    /// A choice of stage 3: 58 and 59.
+    /// A choice of stage 6: 58 and 59.
     Later
 );
 
 impl Choice<World> for Chosen {
-    const STAGE: Stage = Stage(1);
+    const STAGE: Stage = Stage(2);
     fn hole(self, world: &World) -> Option<Hole> {
         self.first_hole(world)
     }
 }
 impl Choice<World> for Held {
-    const STAGE: Stage = Stage(2);
+    const STAGE: Stage = Stage(4);
     const HOLDS_TO_END: bool = true;
     fn hole(self, world: &World) -> Option<Hole> {
         self.first_hole(world)
     }
 }
 impl Choice<World> for Later {
-    const STAGE: Stage = Stage(3);
+    const STAGE: Stage = Stage(6);
     fn hole(self, world: &World) -> Option<Hole> {
         self.first_hole(world)
     }
 }
+
+/// The stages 1, 3 and 5 a frame names (`known-by` 91, 93 and 95), each a
+/// kind of its own between the kinds of choice.
+pub struct StageOne;
+pub struct StageThree;
+pub struct StageFive;
+impl Fallback for StageOne {
+    const STAGE: Stage = Stage(1);
+}
+impl Fallback for StageThree {
+    const STAGE: Stage = Stage(3);
+}
+impl Fallback for StageFive {
+    const STAGE: Stage = Stage(5);
+}
+
+/// The stage a frame of `code` names.
+fn frame_stage(code: u32) -> Until {
+    match code {
+        91 => Until::fallback::<StageOne>(),
+        93 => Until::fallback::<StageThree>(),
+        95 => Until::fallback::<StageFive>(),
+        _ => panic!("a frame names the code of a stage, 91, 93 or 95, not {code}"),
+    }
+}
+
+/// The stage the rule of `code` on `arguments` reads by: the choice it
+/// is, where it is one; else after every choice.
+fn rule_stage(code: u32, arguments: Arguments) -> Until {
+    match code {
+        30 | 50 | 51 | 54..=57 => Until::choice(Chosen { code, arguments }),
+        52 | 53 => Until::choice(Held { code, arguments }),
+        58 | 59 => Until::choice(Later { code, arguments }),
+        _ => Until::EveryChoice,
+    }
+}
+
+/// The name a rule's stage is bound to, which no program writes.
+const STAGE_NAME: &str = "%stage";
 
 fn is_action(code: u32) -> bool {
     code == 30 || (50..70).contains(&code)
@@ -1112,8 +1167,7 @@ fn equate<'w>(
             equate(world, acting, rest).await
         }
         (Some(Term::Settled(h)), Some(Term::Settled(_))) => {
-            let _: Option<Value> =
-                settled_value(acting, h.as_hole(world).expect("`settled` of a hole")).await;
+            let _: Value = settled(acting, h.as_hole(world).expect("`settled` of a hole")).await;
             equate(world, acting, rest).await
         }
         (Some(Term::Rounding(n)), Some(Term::Rounding(_))) => {
@@ -1285,8 +1339,41 @@ fn interpret<'w>(
             value: v,
             found,
             open,
-        } => match settled_value::<Value>(acting, world.hole_of(names, x)).await {
-            Some(read) => {
+        } => {
+            let hole = world.hole_of(names, x);
+            match known_by(
+                acting,
+                world.reads_by(names),
+                settled::<Value>(acting, hole),
+            )
+            .await
+            {
+                Some(read) => {
+                    interpret(
+                        world,
+                        acting,
+                        found,
+                        world.bind(names, v, Bound::Value(read)),
+                    )
+                    .await
+                }
+                None => interpret(world, acting, open, names).await,
+            }
+        }
+        Run::KnownBy {
+            code,
+            body,
+            value: v,
+            found,
+            open,
+        } => match known_by(
+            acting,
+            frame_stage(*code),
+            interpret(world, acting, body, names),
+        )
+        .await
+        {
+            Some(Ok(read)) => {
                 interpret(
                     world,
                     acting,
@@ -1295,6 +1382,7 @@ fn interpret<'w>(
                 )
                 .await
             }
+            Some(Err(refused)) => Err(refused),
             None => interpret(world, acting, open, names).await,
         },
         Run::Hole {
@@ -1610,7 +1698,9 @@ fn rule<'w>(
             .map(Bound::Value)
             .collect(),
     );
-    let names = world.bind(None, &rule.arguments, list);
+    let stage = Bound::Until(rule_stage(code, arguments));
+    let names = world.bind(None, &Pattern::Name(STAGE_NAME.into()), stage);
+    let names = world.bind(names, &rule.arguments, list);
     interpret(world, acting, &rule.run, names).await
 }
 
@@ -1683,6 +1773,9 @@ pub fn listing<'w>() -> Listing<'w> {
         .fact::<Rising>()
         .fact::<Once>()
         .whole_fact::<Gathered>()
+        .fallback::<StageOne>()
+        .fallback::<StageThree>()
+        .fallback::<StageFive>()
         .description::<DecidedBy>()
         .equation(equation)
 }
@@ -1736,6 +1829,12 @@ pub fn writable(program: &Program) -> Result<(), &'static str> {
             } => gives_taken_back(a) || gives_taken_back(b),
             Run::Attempt {
                 body, kept, failed, ..
+            }
+            | Run::KnownBy {
+                body,
+                found: kept,
+                open: failed,
+                ..
             } => gives_taken_back(body) || gives_taken_back(kept) || gives_taken_back(failed),
         }
     }

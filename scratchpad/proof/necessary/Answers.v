@@ -110,11 +110,11 @@ Definition root_moves_only_by_an_answer : Prop :=
     exists b v, verdict_of s b = None /\ verdict_of s' b = Some (Ok v).
 
 (* A barrier's decision is to refuse the stuck groups inside it: no
-   choice, no read at a barrier, no settled read of an open hole. *)
+   choice, no read at a barrier, no frame left open. *)
 Definition refuses_stuck (s : state) g : Prop :=
   own_step L s g = None /\ ready_barrier L s g = true /\
   (forall c, In c (choices s) -> within s (fst c) g = false) /\
-  (forall t, In t (tasks s) -> within s (group_of t) g = true -> reads_whole L s g t = None /\ reads_open L s g t = false).
+  (forall t, In t (tasks s) -> within s (group_of t) g = true -> reads_whole L s g t = None /\ staged L t = None).
 Definition stuck_wakes_never : Prop :=
   forall s g d s2, laws L -> reached L s -> fault_free L s -> settled L s g = true -> refuses_stuck s g ->
     group_decision L s g = Some d -> step L s s2 -> s2 <> step_ends L d -> faulted s2 = None ->
@@ -173,11 +173,11 @@ Theorem refusal_reaches_its_work_holds : refusal_reaches_its_work.
 Proof.
   intros s i t s' _ Hr Hx Hs. unfold step_task in Hs. cbv zeta in Hs.
   destruct (waits_for_ever t); [discriminate|]. destruct (ready_choice L t); [discriminate|]. destruct (failed_at s (group_of t)); [discriminate|].
-  unfold refused_return in Hr. destruct (program t) as [r| | | | | | | | | | | | | | |]; try discriminate.
+  unfold refused_return in Hr. destruct (program t) as [r| | | | | | | | | | | | | | | |]; try discriminate.
   destruct (stack t) as [|fr rest] eqn:St; [discriminate|].
   assert (E : back_to L s i t r = s') by (destruct fr; congruence).
   subst s'. unfold back_to. rewrite St.
-  destruct fr as [| | |q a|a b about kept|a| |a]; try discriminate.
+  destruct fr as [| | |q a|a b about kept|a| |a|]; try discriminate.
   - apply Bool.negb_true_iff in Hr. rewrite Hr. right. now apply met_conflict_replaced.
   - destruct r as [v|d|]; [discriminate| |]; (destruct about as [x|]; [left; cbn; discriminate|right; now apply met_conflict_replaced]).
   - destruct r as [v|d|]; [discriminate| |]; right; now apply met_conflict_replaced.

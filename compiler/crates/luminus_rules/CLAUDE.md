@@ -56,11 +56,13 @@ crate, `engine`, and a language never names it.
   read whole, which reads that nothing more is told, so it takes what
   acts); the reads of a hole: `head` (its imitation, the same in every
   order, once its class holds a head), `bound` (what its rule decided)
-  and `settled_value` (read through, at a barrier: it reads an absence,
-  so it takes what acts; "not proved" says no choice before the reader
-  decided the hole, a choice's run reading after the choices before its
-  own and any other run after every choice, so a choice of
-  `Stage::LAST` asks whether anything did); and what
+  and `settled` (read through, at a barrier, once its class holds a
+  value; it takes what acts); `known_by`, a frame around a body of reads
+  that a barrier answers "not known" at a stage (`Until`): a choice's run
+  names its own choice, a run that is no choice's the stage after every
+  choice, and a kind of fallback (`Fallback`, listed with `fallback`) a
+  stage of its own; it reads an absence, so it takes what acts. It is
+  the one way a rule reads what is not known by a stage; and what
   acts: `hole`, `tell`, `decide`, `Tells::tell` (the capability to tell
   one kind of fact) and `attempt`, which runs a body in a group of its
   own and brackets it with the engine's verbs. Two reads are of content

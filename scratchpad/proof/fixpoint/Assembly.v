@@ -5,7 +5,7 @@ From Stdlib Require Import List Relations.
 From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.lemmas.Foundations fixpoint.lemmas.Assembly
   fixpoint.Ret fixpoint.Ask fixpoint.Require fixpoint.AtLeast fixpoint.FinalValue fixpoint.HeadOf fixpoint.Bound
   fixpoint.MakeHole fixpoint.MakeDecided fixpoint.Tell fixpoint.TellFact fixpoint.Decide fixpoint.Post fixpoint.Attempt
-  fixpoint.AtBarrier.
+  fixpoint.KnownBy fixpoint.AtBarrier.
 
 Section Assembly.
 Variable L : language.
@@ -14,10 +14,10 @@ Variable L : language.
 Lemma verbs_cover p :
   is_ret p \/ is_ask p \/ is_require p \/ is_at_least p \/ is_final_value p \/ is_head_of p \/ is_bound p \/
   is_make_hole p \/ is_make_decided p \/ is_tell p \/ is_tell_fact p \/ is_decide p \/ is_post p \/ is_attempt p \/
-  is_at_barrier p.
+  is_known_by p \/ is_at_barrier p.
 Proof.
   unfold is_ret, is_ask, is_require, is_at_least, is_final_value, is_head_of, is_bound, is_make_hole,
-    is_make_decided, is_tell, is_tell_fact, is_decide, is_post, is_attempt, is_at_barrier.
+    is_make_decided, is_tell, is_tell_fact, is_decide, is_post, is_attempt, is_known_by, is_at_barrier.
   destruct p;
     repeat (first [ left; solve [ repeat eexists; reflexivity ] | right ]);
     solve [ repeat eexists; reflexivity ].
@@ -50,7 +50,7 @@ Proof. intros Hc HP; unfold rises; part_all Hc HP. Qed.
 Theorem local_of_verbs :
   sound_ret L -> sound_ask L -> sound_require L -> sound_at_least L -> sound_final_value L -> sound_head_of L ->
   sound_bound L -> sound_make_hole L -> sound_make_decided L -> sound_tell L -> sound_tell_fact L -> sound_decide L ->
-  sound_post L -> sound_attempt L -> local L (fun _ => True).
+  sound_post L -> sound_attempt L -> sound_known_by L -> local L (fun _ => True).
 Proof.
   intros. apply (local_all _ verbs_cover).
   repeat (apply local_or; [assumption|]). apply sound_at_barrier.
@@ -59,7 +59,7 @@ Qed.
 Theorem grows_of_verbs :
   grows_ret L -> grows_ask L -> grows_require L -> grows_at_least L -> grows_final_value L -> grows_head_of L ->
   grows_bound L -> grows_make_hole L -> grows_make_decided L -> grows_tell L -> grows_tell_fact L -> grows_decide L ->
-  grows_post L -> grows_attempt L -> grows L (fun _ => True).
+  grows_post L -> grows_attempt L -> grows_known_by L -> grows L (fun _ => True).
 Proof.
   intros. apply (grows_all _ verbs_cover).
   repeat (apply grows_or; [assumption|]). apply grows_at_barrier.
@@ -68,7 +68,8 @@ Qed.
 Theorem closed_of_verbs s0 :
   closed_ret L s0 -> closed_ask L s0 -> closed_require L s0 -> closed_at_least L s0 -> closed_final_value L s0 ->
   closed_head_of L s0 -> closed_bound L s0 -> closed_make_hole L s0 -> closed_make_decided L s0 -> closed_tell L s0 ->
-  closed_tell_fact L s0 -> closed_decide L s0 -> closed_post L s0 -> closed_attempt L s0 -> closed_at_barrier L s0 ->
+  closed_tell_fact L s0 -> closed_decide L s0 -> closed_post L s0 -> closed_attempt L s0 -> closed_known_by L s0 ->
+  closed_at_barrier L s0 ->
   closed L s0 (fun _ => True).
 Proof.
   intros. apply (closed_all _ _ verbs_cover).
@@ -78,7 +79,7 @@ Qed.
 Theorem rises_of_verbs :
   rises_ret L -> rises_ask L -> rises_require L -> rises_at_least L -> rises_final_value L -> rises_head_of L ->
   rises_bound L -> rises_make_hole L -> rises_make_decided L -> rises_tell L -> rises_tell_fact L -> rises_decide L ->
-  rises_post L -> rises_attempt L -> rises_at_barrier L -> rises L (fun _ => True).
+  rises_post L -> rises_attempt L -> rises_known_by L -> rises_at_barrier L -> rises L (fun _ => True).
 Proof.
   intros. apply (rises_all _ verbs_cover).
   repeat (apply rises_or; [assumption|]). assumption.

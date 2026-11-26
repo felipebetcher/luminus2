@@ -29,7 +29,6 @@ use luminus_terms::{Form, SourcePlace, Term};
 
 use crate::Elaborating;
 use crate::decided::{Decide, NotProved};
-use crate::forms::AsWritten;
 use crate::forms::entries::Defaulted;
 use crate::forms::functions::FindKind;
 use crate::forms::roles::{LiteralType, OwnType};
@@ -128,12 +127,6 @@ impl<'b> Placed<Elaborating<'b>> for Defaulted {
     fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
         let arguments = &world.defaults.get(self.0).arguments;
         world.term_place(*arguments.last()?, descriptions)
-    }
-}
-
-impl<'b> Placed<Elaborating<'b>> for AsWritten {
-    fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
-        world.hole_place(world.meetings.get(self.0).hole.hole(), descriptions)
     }
 }
 

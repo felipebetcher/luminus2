@@ -90,7 +90,7 @@ use luminus_checker::{
 };
 use luminus_rules::{
     Acting, Action, Array, Choice, ContentOrder, Datum, Descriptions, Hole, Refusal, Shape,
-    Solution, Stage, head, indices, post, settled_value, tell, waits,
+    Solution, Stage, Until, head, indices, known_by, post, settled, tell, waits,
 };
 use luminus_terms::{Binder, Form, SourcePlace, Term};
 
@@ -276,8 +276,8 @@ fn unified<'w, 'b>(
             checker,
         );
         // The trial of what a branch taught decides its hole only where no
-        // choice before it did: the hole's settled value is read once every
-        // choice before its stage is taken, and a hole with a value there
+        // choice before it did: the hole's settled value is read by its own
+        // stage, and a hole with a value there
         // is read through and compared, so the trial is kept with no change
         // or given up. A class of values that all wait settles at its least
         // value by structure, so the hole is read through there and not
@@ -289,7 +289,13 @@ fn unified<'w, 'b>(
         | Unification::Prune { flexible: hole, .. } = said
             && taught
             && !told.read(checker).contains(&hole)
-            && settled_value::<Solved>(acting, hole).await.is_some()
+            && known_by(
+                acting,
+                Until::choice(Taught(question)),
+                settled::<Solved>(acting, hole),
+            )
+            .await
+            .is_some()
         {
             told = told.with(hole, checker);
             continue;
@@ -461,8 +467,8 @@ fn read_any<'w, 'b>(
     );
     for index in indices(0..open.len()) {
         let hole = open.read(checker)[index];
-        let settled: Option<Solved> = settled_value(acting, hole).await;
-        if settled.is_some() {
+        let read = settled::<Solved>(acting, hole);
+        if known_by(acting, Until::EveryChoice, read).await.is_some() {
             return told.with(hole, checker);
         }
     }

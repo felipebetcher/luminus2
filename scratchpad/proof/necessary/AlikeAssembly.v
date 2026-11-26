@@ -26,7 +26,7 @@ From Proof Require Import Engine EngineStatements EngineLayer1 necessary.AlikeSt
   fixpoint.lemmas.Foundations fixpoint.lemmas.Heads fixpoint.lemmas.Reads
   fixpoint.lemmas.Assembly fixpoint.Ask fixpoint.Require fixpoint.AtLeast fixpoint.FinalValue
   fixpoint.HeadOf fixpoint.Bound fixpoint.MakeHole fixpoint.MakeDecided fixpoint.Tell
-  fixpoint.TellFact fixpoint.Decide fixpoint.Post fixpoint.Attempt fixpoint.Ret fixpoint.AtBarrier.
+  fixpoint.TellFact fixpoint.Decide fixpoint.Post fixpoint.Attempt fixpoint.Ret fixpoint.KnownBy fixpoint.AtBarrier.
 Import ListNotations.
 
 Section Assembly.
@@ -66,10 +66,11 @@ Theorem alike_steps_alike_holds :
   alike_steps_alike_by_given is_tell -> alike_steps_alike_by_given is_tell_fact ->
   alike_steps_alike_by_given is_decide -> alike_steps_alike_by_given is_post ->
   alike_steps_alike_by_given is_attempt -> alike_steps_alike_by_given is_at_barrier ->
+  alike_steps_alike_by_given is_known_by ->
   alike_steps_alike_own_step -> alike_steps_alike_barrier_step ->
   alike_steps_alike L.
 Proof.
-  intros Fa Rt Ak Rq AL FV HO Bd MH MD Tl TF Dc Ps At AB Own Bar s1 s2 s1' La R1 R2 M A St.
+  intros Fa Rt Ak Rq AL FV HO Bd MH MD Tl TF Dc Ps At AB KB Own Bar s1 s2 s1' La R1 R2 M A St.
   unfold step, steps in St.
   destruct (faulted s1) as [x|] eqn:Fd; [contradiction St|].
   destruct (fault_now L s1) as [f|] eqn:Fn.
@@ -96,6 +97,7 @@ Proof.
     + exact (At s1 s2 i t r' La R1 R2 M A FF Hi (ex_intro _ _ (ex_intro _ _ P)) S).
     + exact (AB s1 s2 i t r' La R1 R2 M A FF Hi (or_introl (ex_intro _ _ (ex_intro _ _ P))) S).
     + exact (AB s1 s2 i t r' La R1 R2 M A FF Hi (or_intror (ex_intro _ _ (ex_intro _ _ P))) S).
+    + exact (KB s1 s2 i t r' La R1 R2 M A FF Hi (ex_intro _ _ (ex_intro _ _ (ex_intro _ _ P))) S).
   - unfold decision_steps in Hr. apply in_flat_map in Hr as [h [_ Hs]].
     destruct (group_decision L s1 (gid h)) as [r'|] eqn:D; [|destruct Hs].
     destruct Hs as [<-|[]].

@@ -1,4 +1,0 @@
-; a body read until the first stage, whose read propagation answers: the frame gives what the body read, and no barrier decides anything for it: 3
-;~ ANSWER 3
-(rule 10 _ (giving (a) (60) (known-by 51 (head a h (ret h)) v (ret v) (ret 0))))
-(rule 60 (a) (tell a Nat (ret 0)))

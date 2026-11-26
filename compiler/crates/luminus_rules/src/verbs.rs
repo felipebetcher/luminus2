@@ -75,6 +75,30 @@ pub(crate) fn posed_of<D: Datum>(datum: D) -> Posed {
     }
 }
 
+/// The stage a frame is answered at (`known_by`): that of a choice,
+/// as the run of the choice reads by its own stage; that of a kind of
+/// fallback the language lists (`Fallback`); or the stage after every
+/// choice, as a run that is no choice's reads.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Until {
+    Choice(Posed),
+    Fallback(TypeId),
+    EveryChoice,
+}
+
+impl Until {
+    /// By the stage of the choice `choice`.
+    pub fn choice<A: crate::Action>(choice: A) -> Until {
+        Until::Choice(posed_of(crate::declared::Performed(choice)))
+    }
+
+    /// By the stage of the kind of fallback `K`.
+    #[must_use]
+    pub fn fallback<K: crate::Fallback>() -> Until {
+        Until::Fallback(TypeId::of::<K>())
+    }
+}
+
 /// What a function acts with: the engine's listing makes one only for
 /// the function of an action or a choice, for the language's equation,
 /// and for the try of a block's question; the verbs that act hold it. A
@@ -147,9 +171,17 @@ pub enum Verb {
     Head(Hole),
     /// What its rule decided, once it has (`Bound`); replied `Datum`.
     Bound(DecidedHole),
-    /// The imitation read through, at a barrier; none where nothing gives
-    /// it one (`SettledValue`). Replied `Settled`.
+    /// The imitation read through, at a barrier, once the hole's class
+    /// holds a value (`SettledValue`); it waits while the class holds
+    /// none, and a frame around it says that (`KnownBy`). Replied
+    /// `Datum`.
     SettledValue(Acting, Hole),
+    /// A body run until a stage (`KnownBy`): replied `Run` to the body,
+    /// and later, to the run as it was where the frame opened, `Ended`
+    /// with what the body gave, or `NotKnown` where a barrier found the
+    /// body still waiting at that stage. The body's answer closes the
+    /// frame (`Close`).
+    KnownBy(Acting, Until),
     /// The hole a description names in the block (`MakeHole`,
     /// `MakeDecided`, by whether the description's type decides it; a
     /// name is a hole `MakeHole` makes that no rule tells); replied
@@ -187,8 +219,8 @@ pub enum Reply {
     /// A datum read back by the type its reader names: an imitation or a
     /// decision.
     Datum(Erased),
-    /// A settled value, or none.
-    Settled(Option<Erased>),
+    /// What a frame's body did not give by the frame's stage.
+    NotKnown,
     /// A hole made.
     Made(Hole),
     /// A body may run.

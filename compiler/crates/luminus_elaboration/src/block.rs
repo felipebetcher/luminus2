@@ -57,8 +57,8 @@ use luminus_checker::{
     MemberPart, SolutionNode, Solved, Source, Wrong, instance_slot, levels_settled, value_at,
 };
 use luminus_rules::{
-    Acting, Action, Array, ContentOrder, Datum, Fact, Hole, PlacedNowhere, Refusal, Single, ask,
-    attempt, final_value, head, indices, owned, post, require, settled_value, waits,
+    Acting, Action, Array, ContentOrder, Datum, Fact, Hole, PlacedNowhere, Refusal, Single, Until,
+    ask, attempt, final_value, head, indices, known_by, owned, post, require, settled, waits,
 };
 use luminus_structures::{Dictionary, Handle};
 use luminus_terms::{Class, Declaration, Member, Polarities, SourcePlace, Term};
@@ -754,7 +754,7 @@ pub(crate) fn elaborate_member<'w, 'b>(
 
 /// `term`, a term of the store that grows under `depth` binders, written
 /// again there as a member's work freezes it: each hole it reaches at the
-/// solution it is settled at (`settled_value`), the least by what it holds
+/// solution it is settled at (`settled`), the least by what it holds
 /// of those its equations take as one, so the same in every order, once
 /// nothing in the block's work can move; and the holes that mentions, each
 /// once. A hole settled at no value is undecided: its head never comes,
@@ -833,7 +833,9 @@ fn written_settled<'w, 'b>(
         let solved = loop {
             let solved = match at.decided() {
                 Some(decided) => luminus_rules::bound::<Solved>(decided).await,
-                None => match settled_value::<Solved>(acting, at).await {
+                None => match known_by(acting, Until::EveryChoice, settled::<Solved>(acting, at))
+                    .await
+                {
                     Some(solved) => solved,
                     // Undecided: the class holds no value, so its head never
                     // comes, and the block's work is stuck here, at the hole.

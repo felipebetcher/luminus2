@@ -832,19 +832,20 @@ branch alone, whatever its value mentions. What would let literals come
 first is the motive told the expected type at the `match`'s scope, before
 any branch (`forms/patterns.rs`, the motive; C in `switch.md`).
 
-**The settled reads now.** A settled read has one meaning, from its
-reader: a choice's run reads once every choice before its own is taken,
-any other run once every choice is (`Engine.v`, `reading_choice`,
-`barrier_step`; `luminus_machine`, `groups.rs`).
-- `Taught` (`unify.rs`) reads its hole at its stage: "did a choice before
-  mine decide this hole?". It decides before the defaults, as settled with
-  the user, and nests no later choice.
-- The table's "rests on" (`table.rs`) reads the binder at the table's
+**The settled reads now.** A settled read answers only a value; what it
+does not know by a stage, a frame around it says (`reads.md`,
+`known_by`). A choice's run names its own choice as the frame's stage, so
+it reads once every choice before its own is taken; any other run names
+the stage after every choice.
+- `Taught` (`unify.rs`) reads its hole by its own stage: "did a choice
+  before mine decide this hole?". It decides before the defaults, as
+  settled with the user, and nests no later choice.
+- The table's "rests on" (`table.rs`) reads the binder by the table's
   stage: "did a way before the table find it?", which is what its comment
   said.
-- "Not proved" (`decided.rs`) is `NotProved`, an action of
-  `Stage::LAST`: its read waits for every other choice, the hypotheses,
-  `Taught` and the defaults among them.
+- "Not proved" (`decided.rs`) is `NotProved`, a choice of the stage after
+  every other (12): its read waits for every other choice, the
+  hypotheses, `Taught` and the defaults among them.
 - The term defaults (`roles.rs`) compare plainly, with no read.
 - `read_any` (`unify.rs`) and a member's terms read through
   (`block.rs`, `written_settled`) are runs of no choice, and read after

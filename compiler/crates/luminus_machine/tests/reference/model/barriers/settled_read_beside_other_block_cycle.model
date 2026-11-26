@@ -5,7 +5,7 @@
 (explanation 0)
 (explanation 1 (cycle (-)))
 (error 1 (cycle (-)))
-(states 72)
+(states 80)
 (meetings 1)
 (equations 0)
 (parts 0)

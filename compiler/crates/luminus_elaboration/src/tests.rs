@@ -9,7 +9,7 @@ use luminus_machine::{Ending, Machine};
 use luminus_names::{Below, Header, Names, Program};
 use luminus_rules::{
     Acting, Action, Array, Datum, Dictionary, Fact, Feature, Hole, PlacedNowhere, Question,
-    Refusal, Rules, Single, attempt, final_value, owned, posed, post, require, settled_value, tell,
+    Refusal, Rules, Single, attempt, final_value, owned, posed, post, require, settled, tell,
     tells, waits,
 };
 use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Target, Term, TermBuilder};
@@ -250,11 +250,11 @@ fn same<'w, 'b>(
 /// in every order.
 #[waits]
 fn told<'w, 'b>(hole: Hole, acting: Acting, world: &'w Elaborating<'b>) -> Result<Term, Refusal> {
-    let settled: Option<Solved> = settled_value(acting, hole).await;
+    let read: Solved = settled(acting, hole).await;
     let checker = world.world();
     let depth = checker.scope_depth(entry(hole, world).await.scope);
     Ok(checker
-        .solution_term_at(settled.expect("the hole is told"), depth)
+        .solution_term_at(read, depth)
         .expect("a hole told a term settles at a term or a hole"))
 }
 
@@ -282,8 +282,7 @@ fn told_through<'w, 'b>(
         if settled.get(&inner, checker).is_some() {
             continue;
         }
-        let read: Option<Solved> = settled_value(acting, inner).await;
-        let read = read.expect("the hole is told");
+        let read: Solved = luminus_rules::settled(acting, inner).await;
         settled = settled.insert(inner, read, checker);
         if let Some(inner_term) = checker.solution_term(read) {
             pending = pending.extended(written.unknowns(inner_term), checker);
@@ -532,9 +531,8 @@ fn scenario_played<'w, 'b>(
                 checker.solved(SolutionNode::Scoped(second, closed)),
             )
             .await;
-            let settled: Option<Solved> = settled_value(acting, a).await;
-            let settled = settled.expect("a hole told a value settles at one");
-            assert_eq!(checker.solution_term(settled), Some(with_b));
+            let read: Solved = settled(acting, a).await;
+            assert_eq!(checker.solution_term(read), Some(with_b));
         }
         Case::Equate => {
             let apart = question.flag;

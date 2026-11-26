@@ -71,7 +71,8 @@ Each form is a verb of Engine.v's `prog`, its last part what runs after.
 | `(tell x v RUN)` | `Tell`: hole `x` is `v` |
 | `(head x h RUN)` | `HeadOf`: `h` the head of `x`'s class as an atom, or the value where no head takes it apart |
 | `(parts x ps RUN)` | `HeadOf`: `ps` the parts of `x`'s imitation |
-| `(settled x v FOUND OPEN)` | `SettledValue`: `v` the value `x` is settled at, else OPEN |
+| `(settled x v FOUND OPEN)` | `SettledValue` in a frame (`KnownBy`) of the rule's own stage: `v` the value `x` is settled at, else OPEN, where nothing gives `x` one by the stage of the choice the rule is, or after every choice where the rule is no choice's |
+| `(known-by CODE BODY v FOUND OPEN)` | `KnownBy`: FOUND with `v` what BODY gives, else OPEN, where a barrier finds BODY still waiting at the stage of CODE |
 | `(hole CODE ARGS x RUN)` | `MakeHole`: `x` the hole described by the code over the list ARGS |
 | `(holes SITE ARGS (x ...) RUN)` | a `hole` for each name, the `i`-th described by SITE over ARGS and `i` |
 | `(giving (x ...) (CODE ...) RUN)` | `(holes 0 (list) (x ...) (checks (CODE ...) (list x ...) RUN))` |

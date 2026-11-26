@@ -18,9 +18,12 @@
    - read at a barrier only: a hole's settled value (`SettledValue`) and
      a fact frozen whole (`WholeValue`), read once a barrier of the view
      froze it. The Rust lets only an action's run reach them. A settled
-     read of a hole nothing told is "not proved" once every choice before
-     its reader is taken: a choice's run reads what the choices before its
-     own decided, any other run what every choice did.
+     read of a hole nothing told waits;
+   - run a body until a stage (`KnownBy`): the body's answer, or "not
+     known" where a barrier finds it still waiting once no choice before
+     the stage of the frame's action is left. This is the one read of an
+     absence a rule makes: a choice's run reads by its own stage by naming
+     its own choice.
    A read either answers or waits in place. No read sees an absence:
    propagation is LVars' (Kuper and Newton, FHPC 2013), and every read of
    an absence is a barrier's (Kuper et al., "Freeze after writing", POPL
@@ -58,11 +61,10 @@
    that applies: every read of a hole whose class holds a value is
    frozen, and every read of it in the view reads that, whenever it comes
    (`frozen_read`); else the least choice (stage, then place, then the
-   order by structure) is taken, or a choice's settled read of an open
-   hole answers "not proved" where no choice before that choice is left;
-   else a fact read whole is frozen; else the least other settled read of
-   an open hole answers "not proved"; else the stuck groups at the least
-   place are refused, at once.
+   order by structure) is taken, or the least frame is answered "not
+   known" where no choice before its action is left; else a fact read
+   whole is frozen; else the stuck groups at the least place are refused,
+   at once.
 
    Blocks. Each block's question runs in a group of its own under Root. A
    block reads another's fact once that block has left (`seen`), and
@@ -183,8 +185,13 @@ Inductive prog :=
   | Decide (x : decided) (v : value) (k : prog)
   | Post (a : action) (k : prog)
   | Attempt (body : prog) (k : result -> prog)
-  | SettledValue (x : hole) (k : option value -> prog)
-  | WholeValue (f : fact) (k : value -> prog).
+  | SettledValue (x : hole) (k : value -> prog)
+  | WholeValue (f : fact) (k : value -> prog)
+  (* runs [body] until the stage of [a]: [k] with what the body gives,
+     where it gives it; [k None] where a barrier finds the body still
+     waiting once no choice before [a] is left. The body is dropped there,
+     and what it wrote stands, as any run's work does. *)
+  | KnownBy (a : action) (body : prog) (k : option result -> prog).
 
 (* ------------------------------------------------------------ the language *)
 
@@ -343,7 +350,11 @@ Inductive frame :=
   (* a choice's run that has written nothing yet: it reads and waits in
      the group the choice was posted in, and its trial is opened where it
      first writes *)
-  | ChoiceOf (a : action).
+  | ChoiceOf (a : action)
+  (* a body run until the stage of [a] (`KnownBy`): it returns to [k],
+     with the questions open where it began; the body goes on in the
+     run's own names, as it opens no question *)
+  | KnownByOf (a : action) (k : option result -> prog) (asked : list (question * option value)).
 
 Record task := Task {
   program : prog;
@@ -1534,6 +1545,7 @@ Definition read_head (s : state) g (from : list source) (x : hole) (h : head) (n
 Fixpoint keeping (st : list frame) (w : kept_write) : option (list frame) :=
   match st with
   | Back k op nm :: rest => option_map (cons (Back k op nm)) (keeping rest w)
+  | KnownByOf a k op :: rest => option_map (cons (KnownByOf a k op)) (keeping rest w)
   | RoundOf q x k op nm m :: rest => option_map (cons (RoundOf q x k op nm m)) (keeping rest w)
   | EquationOf a b about kept :: rest => Some (EquationOf a b about (kept ++ [w]) :: rest)
   | _ => None
@@ -1543,7 +1555,7 @@ Fixpoint keeping (st : list frame) (w : kept_write) : option (list frame) :=
    finds it so. *)
 Fixpoint equation_run (st : list frame) : option (value * value) :=
   match st with
-  | Back _ _ _ :: rest | RoundOf _ _ _ _ _ _ :: rest => equation_run rest
+  | Back _ _ _ :: rest | RoundOf _ _ _ _ _ _ :: rest | KnownByOf _ _ _ :: rest => equation_run rest
   | EquationOf a b _ _ :: _ => Some (a, b)
   | _ => None
   end.
@@ -1553,13 +1565,14 @@ Definition in_equation (st : list frame) : bool :=
    [n] of them: what a round started again throws away. *)
 Fixpoint kept_length (st : list frame) : nat :=
   match st with
-  | Back _ _ _ :: rest | RoundOf _ _ _ _ _ _ :: rest => kept_length rest
+  | Back _ _ _ :: rest | RoundOf _ _ _ _ _ _ :: rest | KnownByOf _ _ _ :: rest => kept_length rest
   | EquationOf _ _ _ kept :: _ => length kept
   | _ => 0
   end.
 Fixpoint kept_upto (st : list frame) (n : nat) : list frame :=
   match st with
   | Back k op nm :: rest => Back k op nm :: kept_upto rest n
+  | KnownByOf a k op :: rest => KnownByOf a k op :: kept_upto rest n
   | RoundOf q x k op nm m :: rest => RoundOf q x k op nm m :: kept_upto rest n
   | EquationOf a b about kept :: rest => EquationOf a b about (firstn n kept) :: rest
   | _ => st
@@ -1612,6 +1625,8 @@ Definition back_to (s : state) (i : nat) (t : task) (r : result) : state :=
   | [] => replace s i []
   | Back k op nm :: rest =>
       replace s i [Task (k r) rest op (group_of t) (advance nm) (works_for t) (origin_of t) (depends t)]
+  | KnownByOf _ k op :: rest =>
+      replace s i [Task (k (Some r)) rest op (group_of t) (advance (name t)) (works_for t) (origin_of t) (depends t)]
   | RoundOf q x k op nm m :: rest =>
       match round_end_of q x r with
       | Settles r' => replace s i [Task (k r') rest op (group_of t) (advance nm) (works_for t) (origin_of t) (depends t)]
@@ -1734,7 +1749,7 @@ Definition is_choice_run (t : task) : bool := match choice_run (stack t) with So
    asked as a call. A question that runs in a round opens a group. *)
 Definition writes (asked : list (question * option value)) (p : prog) : bool :=
   match p with
-  | Ret _ | AtLeast _ _ _ | FinalValue _ _ | Bound _ _ | HeadOf _ _ | SettledValue _ _ | WholeValue _ _ => false
+  | Ret _ | AtLeast _ _ _ | FinalValue _ _ | Bound _ _ | HeadOf _ _ | SettledValue _ _ | WholeValue _ _ | KnownBy _ _ _ => false
   | Ask q _ => match assoc question_eqb asked q with
                | Some _ => false
                | None => match assumption L q with Some _ => true | None => false end
@@ -1744,6 +1759,15 @@ Definition writes (asked : list (question * option value)) (p : prog) : bool :=
 (* A choice's run whose next step writes: it waits for a barrier to open
    its trial (`barrier_step`). *)
 Definition ready_choice (t : task) : bool := is_choice_run t && writes (asked t) (program t).
+(* The frames of [st] still open, innermost first: what each reads until. *)
+Fixpoint open_frames (st : list frame) : list action :=
+  match st with
+  | [] => []
+  | KnownByOf a _ _ :: rest => a :: open_frames rest
+  | _ :: rest => open_frames rest
+  end.
+Definition reads_until (t : task) : bool := match open_frames (stack t) with [] => false | _ => true end.
+
 Definition opener (t : task) : bool :=
   match program t with Attempt _ _ => choosing t && negb (is_choice_run t) | _ => false end.
 
@@ -1818,7 +1842,7 @@ Inductive equation_end := Accepts | Rejects | Waiting.
 Definition barrier_answer (p : prog) (x : target) (v : value) : option prog :=
   match p, x with
   | WholeValue f k, OnFact f' => if fact_eqb f f' then Some (k v) else None
-  | SettledValue z k, OnHole z' => if hole_eqb z z' then Some (k (Some v)) else None
+  | SettledValue z k, OnHole z' => if hole_eqb z z' then Some (k v) else None
   | HeadOf z k, OnHole z' => if hole_eqb z z' then Some (k v) else None
   | _, _ => None
   end.
@@ -1997,6 +2021,8 @@ Definition step_task (s : state) (i : nat) (t : task) : option state :=
       | _ => Some (back_to s i t r)
       end
   | Ask q k => Some (enter_rule s i t q k)
+  | KnownBy a body k =>
+      Some (replace s i [Task body (KnownByOf a k (asked t) :: stack t) (asked t) g (advance (name t)) (works_for t) (origin_of t) (depends t)])
   (* the check runs under the requiring point, where its rule's answer
      comes back; the run goes on at the next point *)
   | Require q a k =>
@@ -2056,8 +2082,7 @@ Definition step_task (s : state) (i : nat) (t : task) : option state :=
   (* an attempt in a choice's run is a trial, opened by its attempt's
      group once it is settled (`own_step`) *)
   | Attempt body k => if choosing t then None else Some (attempted s i t body k)
-  (* read once a barrier froze what they read; `not_proved` answers a
-     settled read of an open hole *)
+  (* read once a barrier froze what they read *)
   | SettledValue _ _ | WholeValue _ _ =>
       match frozen_read s t with Some (p, from) => Some (replace s i [reading s t p from]) | None => None end
   end.
@@ -2254,7 +2279,7 @@ Definition own_step (s : state) g : option state :=
       let busy := existsb (fun t => within s (group_of t) g) (tasks s)
                   || existsb (fun x => strictly s (gid x) g) (groups s) in
       let choices_left := existsb (fun e => within s (fst e) g) (choices s)
-                          || existsb (fun t => within s (group_of t) g && is_choice_run t) (tasks s) in
+                          || existsb (fun t => within s (group_of t) g && (is_choice_run t || reads_until t)) (tasks s) in
       let waited_for := existsb (fun e => same_path (fst (fst e)) g) (awaiting s) in
       (* explaining, a group that kept a conflict ends refused once its
          work settles, as running fails it at the conflict: its waiter, and
@@ -2345,16 +2370,6 @@ Definition freeze (s : state) (e : list nat * target) : state :=
   | _, _ => s
   end.
 
-(* A settled read of a hole that leads to no value: "not proved". An
-   equation's run is not answered so: the answer leaves no record its law
-   could read (`runs_to`), and the run waits there. *)
-Definition reads_open (s : state) g (t : task) : bool :=
-  match program t with
-  | SettledValue x _ => negb (in_equation (stack t)) && existsb (fun y => within s y g && negb (is_round s y) && made_around s y x
-                                         && match settled_value s y x with Some _ => false | None => true end)
-                                (chain s (group_of t))
-  | _ => false
-  end.
 (* Two runs at one place, by their actions, then by their names: two runs
    of one action, each in a group of one chain, are in one order whatever
    the order of the tasks. *)
@@ -2417,39 +2432,45 @@ Definition refuse_stuck (s : state) g (gs : list (list nat)) : state :=
                              drop s'' c) at_least s0
   end.
 
-(* The choice whose run a task is, at any step of it: what a settled read
-   of an open hole is answered after. A choice's run reads once every
-   choice before its own is taken, so "not proved" says that no choice
-   before it decided the hole; any other run reads once every choice is
-   taken. *)
-Definition reading_choice (t : task) : option action :=
-  match origin_of t with Performing a => if Nat.ltb 0 (stage L a) then Some a else None | _ => None end.
-(* Two settled reads of open holes by choices' runs: by their choices,
-   then as runs. *)
-Definition read_before (t u : task) : bool :=
-  match reading_choice t, reading_choice u with
+(* The stage a run's absence waits for: the least action of the frames it
+   runs inside, the innermost of two alike. *)
+Definition staged (t : task) : option action := least choice_before (open_frames (stack t)).
+Definition staged_before (t u : task) : bool :=
+  match staged t, staged u with
   | Some a, Some b => choice_before a b || negb (choice_before b a) && run_before t u
   | _, _ => false
   end.
-(* "Not proved", the answer of a settled read of an open hole. *)
-Definition not_proved (s : state) (i : nat) : option state :=
+(* The innermost frame of [a] in [st]: what it returns to, and the frames
+   under it. *)
+Fixpoint cut_at (a : action) (st : list frame)
+  : option ((option result -> prog) * list (question * option value) * list frame) :=
+  match st with
+  | [] => None
+  | KnownByOf b k op :: rest => if action_eqb a b then Some (k, op, rest) else cut_at a rest
+  | _ :: rest => cut_at a rest
+  end.
+(* "Not known by the stage of [a]": the body is dropped and the run goes
+   on from the frame, resting on what the barrier read, as "not proved"
+   does. *)
+Definition cut (s : state) (i : nat) (a : action) : option state :=
   match nth_error (tasks s) i with
-  | Some t => match program t with
-              | SettledValue _ k => Some (replace s i [reading s t (k None) (after_conflicts s (group_of t))])
-              | _ => None end
+  | Some t => match cut_at a (stack t) with
+              | Some (k, op, rest) =>
+                  Some (replace s i [Task (k None) rest op (group_of t) (advance (name t)) (works_for t) (origin_of t)
+                                          (kept_sources s (after_conflicts s (group_of t)) ++ depends t)])
+              | None => None
+              end
   | None => None
   end.
-
 (* The decision of a settled barrier: the first that applies. Each reads
    an absence. First every read no choice can move, so the program's own
    values are read before a choice may add to them; then the least of a
-   choice and a choice's settled read of an open hole: a choice posted,
-   whose run starts, or a choice's run ready to write, whose trial opens
-   (a trial is a level of the search, a choice that wrote, and a run that
-   only reads opens none), and the read answered "not proved" once no
-   choice before its reader's is left; then the reads every choice could
-   still move, a fact read whole and any other settled read of an open
-   hole; then the stuck groups. *)
+   choice and a frame: a choice posted, whose run starts, or a choice's
+   run ready to write, whose trial opens (a trial is a level of the
+   search, a choice that wrote, and a run that only reads opens none), and
+   a frame answered "not known" once no choice before its action is left;
+   then the reads every choice could still move, a fact read whole; then
+   the stuck groups. *)
 Definition barrier_step (s : state) g : option state :=
   let reads := flat_map (fun t => if within s (group_of t) g then match reads_whole s g t with Some e => [e] | None => [] end else []) (tasks s) in
   match filter (fun e => match snd e with OnHole _ => true | OnFact _ => false end) reads with
@@ -2465,10 +2486,10 @@ Definition barrier_step (s : state) g : option state :=
                            end
                | None => None
                end in
-  (* the least settled read of an open hole by a choice's run *)
-  let open_read := match least_at (fun t => within s (group_of t) g && reads_open s g t && match reading_choice t with Some _ => true | None => false end) read_before (tasks s) with
+  (* the least frame, answered "not known" *)
+  let open_read := match least_at (fun t => within s (group_of t) g && match staged t with Some _ => true | None => false end) staged_before (tasks s) with
                    | Some i => match nth_error (tasks s) i with
-                               | Some t => match reading_choice t with Some r => Some (i, r) | None => None end
+                               | Some t => match staged t with Some r => Some (i, r) | None => None end
                                | None => None
                                end
                    | None => None
@@ -2477,19 +2498,15 @@ Definition barrier_step (s : state) g : option state :=
   match least (fun a b => choice_before (snd a) (snd b)) (filter (fun e => within s (fst e) g) (choices s)), ready, open_read with
   | Some (c, a), Some (i, t, b), _ =>
       if choice_before b a
-      then (if read_first b then match open_read with Some (j, _) => not_proved s j | None => None end else Some (open_trial s i t b))
-      else (if read_first a then match open_read with Some (j, _) => not_proved s j | None => None end else take c a)
-  | Some (c, a), None, _ => if read_first a then match open_read with Some (j, _) => not_proved s j | None => None end else take c a
-  | None, Some (i, t, b), _ => if read_first b then match open_read with Some (j, _) => not_proved s j | None => None end else Some (open_trial s i t b)
-  | None, None, Some (j, _) => not_proved s j
+      then (if read_first b then match open_read with Some (j, r) => cut s j r | None => None end else Some (open_trial s i t b))
+      else (if read_first a then match open_read with Some (j, r) => cut s j r | None => None end else take c a)
+  | Some (c, a), None, _ => if read_first a then match open_read with Some (j, r) => cut s j r | None => None end else take c a
+  | None, Some (i, t, b), _ => if read_first b then match open_read with Some (j, r) => cut s j r | None => None end else Some (open_trial s i t b)
+  | None, None, Some (j, r) => cut s j r
   | None, None, None =>
       match reads with
       | e :: es => Some (fold_left freeze (e :: es) s)
-      | [] =>
-          match least_at (fun t => within s (group_of t) g && reads_open s g t) run_before (tasks s) with
-          | Some i => not_proved s i
-          | None => Some (refuse_stuck s g (stuck_inside s g))
-          end
+      | [] => Some (refuse_stuck s g (stuck_inside s g))
       end
   end
   end.
