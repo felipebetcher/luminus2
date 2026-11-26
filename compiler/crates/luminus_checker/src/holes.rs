@@ -639,14 +639,14 @@ impl World<'_> {
     ///   depth, so that no walk of the engine goes down its digits one at
     ///   a time;
     /// - a chain of applications and projections down to a variable, or
-    ///   to a member whose call conversion does not open (of a `type`, a
-    ///   constructor, an external, a definition held shut), is a head
-    ///   that keeps the chain, over its arguments, the innermost first
-    ///   (`HeadOfSolution::Chain`): a function position is never a part,
-    ///   so the head rebuilt over holes is that head again, never a call
-    ///   of a hole, which waits;
-    /// - a variable, a mention of a member whose call does not open, a
-    ///   sort, a function type, a tuple type, a tuple, any other number and
+    ///   to a member whose call conversion keeps as written (of a `type`,
+    ///   a constructor, a declared former; `CallOfMember::Stays`), is a
+    ///   head that keeps the chain, over its arguments, the innermost
+    ///   first (`HeadOfSolution::Chain`): a function position is never a
+    ///   part, so the head rebuilt over holes is that head again, never a
+    ///   call of a hole, which waits;
+    /// - a variable, a mention alone of a member whose call does not open,
+    ///   a sort, a function type, a tuple type, a tuple, any other number and
     ///   a list are each a head
     ///   over the parts `Form::parts_as` lists, pushed in order, a part
     ///   that mentions a hole with each variable in place written as the
@@ -658,9 +658,10 @@ impl World<'_> {
     ///   equation alone: an `Equal`, which conversion compares by its row
     ///   (`equality.rs`); a function, which it compares by eta; a proof
     ///   the checker decided; a call that opens, of the block in work or
-    ///   of a definition, and a mention of such a member alone, which
-    ///   conversion unfolds as it does the call; a call the rules compute
-    ///   (`computed_at`: `layout` and `rep`), `Waits` where it
+    ///   of a definition, held shut or not, and a mention of such a member
+    ///   alone, which conversion unfolds as it does the call; a call of an
+    ///   `external` function, which conversion computes where its result
+    ///   names its value (`CallOfMember::Computed`); each `Waits` where it
     ///   mentions a hole; a `match` and a sequence.
     ///
     /// O(the parts of one node, the nodes of a chain of eliminations, and
@@ -1515,20 +1516,23 @@ impl World<'_> {
                             _ => {}
                         }
                     }
-                    // A member mentioned alone opens as a call of it does.
-                    return match eliminations {
-                        _ if !self.call_opens(target) && self.member_chain_compared_whole(term) => {
+                    // A member mentioned alone opens as a call of it does;
+                    // one whose call is computed is computed only at its
+                    // arguments, and alone is a head.
+                    let call = self.call_of(target);
+                    return match (call, eliminations) {
+                        (CallOfMember::Stays | CallOfMember::Computed, _)
+                            if self.member_chain_compared_whole(term) =>
+                        {
                             TermShape::Other
                         }
-                        0 if !self.call_opens(target) => TermShape::Node,
-                        _ if self.known_at(target) == Some(KnownAt::Equal) => TermShape::Other,
-                        // A call the rules compute stands for what it
-                        // computes to.
-                        _ if self.computed_at(target) && written.mentions_unknown(term) => {
-                            TermShape::Waits
+                        (CallOfMember::Stays | CallOfMember::Computed, 0) => TermShape::Node,
+                        (CallOfMember::Stays, _)
+                            if self.known_at(target) == Some(KnownAt::Equal) =>
+                        {
+                            TermShape::Other
                         }
-                        _ if self.computed_at(target) => TermShape::Other,
-                        _ if !self.call_opens(target) => TermShape::Chain,
+                        (CallOfMember::Stays, _) => TermShape::Chain,
                         _ if written.mentions_unknown(term) => TermShape::Waits,
                         _ => TermShape::Other,
                     };
@@ -1564,28 +1568,48 @@ impl World<'_> {
         }
     }
 
-    /// Whether a call of what `target` names, a term of the store that
-    /// grows names, may open: a member of the block in work, whose
-    /// definition is the elaborator's to find, a definition of another
-    /// block not held shut (`#[unfolds_only_when_closed]`), or a member a
-    /// rule of computation in force reads (`computation.rs`).
-    fn call_opens(&self, target: luminus_terms::Target) -> bool {
+    /// What conversion does with a call of the member `target` names, a
+    /// term of the store that grows names (`CallOfMember`). Read off the
+    /// declaration at once; a member of the block in work, whose
+    /// definition is the elaborator's to find, opens.
+    fn call_of(&self, target: luminus_terms::Target) -> CallOfMember {
         let luminus_terms::Target::Imported(import) = target else {
-            return true;
+            return CallOfMember::Opens;
         };
         let (block, member) = self.source(Source::Written).imported(import);
         let global = crate::values::Global {
             source: self.store.source(block),
             member,
         };
-        match self.declaration_at_once(global) {
-            Some((luminus_terms::Declaration::Definition { .. }, _))
-                if !self.source(global.source).only_when_closed(member) =>
-            {
-                true
+        let Some((declaration, source)) = self.declaration_at_once(global) else {
+            return CallOfMember::Opens;
+        };
+        if !self.rules_on(global).is_empty() {
+            return CallOfMember::Opens;
+        }
+        match declaration {
+            Declaration::Definition { .. } => CallOfMember::Opens,
+            Declaration::External { type_, .. } if !self.gives_sort(source, type_) => {
+                CallOfMember::Computed
             }
-            Some(_) => !self.rules_on(global).is_empty(),
-            None => true,
+            Declaration::External { .. }
+            | Declaration::Former { .. }
+            | Declaration::Constructor { .. }
+            | Declaration::Declared { .. } => CallOfMember::Stays,
+        }
+    }
+
+    /// Whether `type_`, written in `source`, is a sort past the binders
+    /// of its function types: the type of a former.
+    fn gives_sort(&self, source: Source, type_: Term) -> bool {
+        let terms = self.source(source);
+        let mut at = type_;
+        loop {
+            match terms.form(at) {
+                Form::FunctionType { result, .. } => at = result,
+                Form::Sort(..) => return true,
+                _ => return false,
+            }
         }
     }
 
@@ -1635,8 +1659,6 @@ impl World<'_> {
         Some((Target::Imported(natural), number))
     }
 
-    /// What its block states of the member `target` names, as far as the
-    /// holes read it.
     /// Whether `term`, written at a scope, reads nothing of it: no
     /// variable it does not bind, no hole, whose mention reads the scope,
     /// and no member of the block in work, which the scope's clock unfolds
@@ -1659,14 +1681,8 @@ impl World<'_> {
         true
     }
 
-    /// Whether the rules compute a call of the member `target` names
-    /// (`number_values.rs`, `computed_by_role`).
-    fn computed_at(&self, target: Target) -> bool {
-        self.declared_at_once(target).is_some_and(|(global, _)| {
-            crate::number_values::computed_by_role(self.source(global.source).known(global.member))
-        })
-    }
-
+    /// What its block states of the member `target` names, as far as the
+    /// holes read it.
     fn known_at(&self, target: Target) -> Option<KnownAt> {
         let (global, _) = self.declared_at_once(target)?;
         match self.source(global.source).known(global.member) {
@@ -1674,6 +1690,35 @@ impl World<'_> {
             _ => None,
         }
     }
+}
+
+/// What conversion does with a call of a member (`World::call_of`), and
+/// so what the call is to the holes. A head is a value conversion keeps
+/// as written: one of its key is one with another exactly where their
+/// parts are, and one of another key never (`Shape::Head`). Only a call
+/// that stays is so. A call conversion computes or opens stands for what
+/// it comes to, which may be a value of any head, or one value at other
+/// arguments, so a key would tell it apart from values it converts with:
+/// it is compared by the language's equation alone, and waits where it
+/// mentions a hole (`language/theory.md`, Conversion and equality:
+/// computation reduces the externals of Constants and keys, and a
+/// declared former is injective).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CallOfMember {
+    /// A definition, held shut or not (`#[unfolds_only_when_closed]`
+    /// opens where its arguments are closed, and where conversion compares
+    /// it), a member a rule of computation in force reads, and a member of
+    /// the block in work: conversion opens a call of it.
+    Opens,
+    /// An `external` that gives no sort, a function: conversion computes
+    /// a call of it where its result names its value (`declared.rs`,
+    /// `declared_value`; `number_values.rs`, `computed`), as `natural` of
+    /// a literal word is that number. Mentioned alone it is a head.
+    Computed,
+    /// A `type`, a constructor, a declared former (an `external` that
+    /// gives a sort) and a definition whose body is not written: conversion
+    /// compares two calls of it by their arguments alone.
+    Stays,
 }
 
 /// What a term is to the holes (`World::term_shape`).

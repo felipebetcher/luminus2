@@ -880,12 +880,3 @@ pub fn fits(signed: bool, bits: u32, negative: bool, magnitude: &[u32]) -> bool 
         (true, true) => natural::compare(magnitude, &limit).is_le(),
     }
 }
-
-/// Whether the rules compute a call of a member of the role `known` at
-/// any arguments of the type they read (`Reader::computed`): `layout` and
-/// `rep` compute from the structure of a type, so such a call is no head,
-/// and stands for what it computes to. An operation computes only on
-/// numbers, and on a variable stays as written, a head.
-pub(crate) fn computed_by_role(known: Option<Known>) -> bool {
-    matches!(known, Some(Known::Layout | Known::Rep { .. }))
-}

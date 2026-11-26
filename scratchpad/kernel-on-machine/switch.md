@@ -269,7 +269,18 @@ computation in force and a default decided in its trial (d71b76ca).
 - names beside the type: `syntax.md` compares types up to the names of
   their fields, and the root `CLAUDE.md` keeps a name beside the
   structure; the head key keeps names, so types that differ only in names
-  are refused (`pairs`, `first_down`, `on_functions`). Two heads of two
+  are refused (`pairs`, `first_down`, `on_functions`). A head with no
+  name and no default was tried and does not hold: a hole's imitation is
+  built from the key, so a type read through a hole then has no names,
+  and 16 blocks of the library fall (`subtraction_of_natural`'s
+  `function (a, b, owes = fits)`, whose expected type is read through a
+  hole; `division_of_*`, `released_*`, `rational_top`). A name read off a
+  class instead would be the name of whichever value the class held first,
+  or would change after a rule read it. So a name leaves the key only once
+  every reader of names reads them where the type is written, never
+  through a hole: the entries of a call (`CalleeBinders::each`), of a
+  tuple (`Fields::names`) and a lambda's named binders, read at the type
+  an entry's hole is made for; Two heads of two
   keys met in one class are LUS2001 since the task of places (F,
   `Wrong::ValuesApart`), where they were `Malformed`, so these right
   programs now say LUS2001: `equality/casts` (`on_functions`,
@@ -279,6 +290,9 @@ computation in force and a default decided in its trial (d71b76ca).
   `k` (`Option(ghost Word)`);
 - a given default is still a part of a head (`syntax.md`: no part of the
   type);
+- two marks one where they hold the value alike (`equality/marks`
+  `no_change`, `free u64` and `u64`): a mark is in the key, and a head
+  reads no class of a type;
 - eta, two values of a type of one value that are no constructor's
   (`a`, `b: Unit`, `eta.lus` lines 41, 42 and 44): two heads of two keys,
   which the language takes as one, so the guard panics. Only the
@@ -294,19 +308,14 @@ computation in force and a default decided in its trial (d71b76ca).
 - two values of a record that holds itself (`Chain`, `eta.lus` lines 60
   and 61) end `Malformed`, where the language says LUS2001; the guard
   takes the equation's task that ended so for one that accepted (A);
-- a call the checker computes, of a number system's operation or view
-  (`natural`, `integer`, `bits_of`), is a head to the engine (`Chain`),
-  so a literal against it is refused at once where conversion computes
-  the call to that literal, and the guard panics:
-  `Equal(natural(width = .Bits8, 1), Natural.Successor(Natural.Zero))`,
-  at the base too; `literals/numbers.lus` lines 37 to 40,
-  `literals/floats.lus` lines 7 to 19,
-  `literals/float_keyed_precision.lus` line 11, reached since a literal
-  is a leaf. `computed_by_role` holds `layout` and `rep` alone;
-- `operators/not_not_word.lus` line 3 panics in the engine's check of the
-  head key: in the `.No` branch of `match a != b` on two `u8`, a variable
-  and `natural(_, b)` are two heads the equation takes as one. Reached
-  since a literal's default no longer fails first;
+- a proof that is a variable, whose type is a proposition only through
+  a definition, and a constructor of a proposition whose former is not
+  read at once: two heads of two keys, which conversion takes as one, so
+  the guard panics. `operators/not_not_word.lus` line 3: in the `.No`
+  branch of `match a != b` on two `u8`, the variable at level 1 against
+  `.C(P, p)` with `P` a definition over `Equal(FixedInteger(_, _), _, _)`
+  (`Not`). As eta above, only the variable's type says so, read through
+  a definition.
 
 ### C. The elaborator's mechanics: holes that stay open
 
