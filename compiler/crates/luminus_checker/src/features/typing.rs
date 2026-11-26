@@ -128,7 +128,7 @@ pub fn same_solutions<'w, 'b>(
                 .expect("a kind site is kept where it is made");
             let member = world.scope_member(world.kind_sites_made.get(made).scope);
             let needs = luminus_rules::Array::new().with(need, &world.kept);
-            return crate::features::conversion::needed(member, needs, world).await;
+            return crate::features::conversion::needed((member, None), needs, world).await;
         }
         (Some(_), _) | (_, Some(_)) => return Err(apart()),
         _ => {}

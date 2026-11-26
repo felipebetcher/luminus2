@@ -1,24 +1,36 @@
 //! A refused block's errors, read off the roots of its explanation
 //! (`scratchpad/kernel-on-machine/engine.md`, section 10). The engine hands
 //! the world each root conflict, with the places of the runs it comes
-//! from, the least first (`Runs::fault`), and the world says it as a fault
-//! of the language, a function of the conflict alone:
-//! - **where it stands** is read off what met: a hole stands where its
-//!   maker made it (`HoleDescription::at`), whatever run met it; else it
-//!   stands at the least of its places in its member, the innermost
-//!   `Elaborate` it was met under; a rule's fault keeps the node or token
-//!   the rule placed it at;
+//! from (`Runs::fault`), and the world says it as a fault of the language,
+//! a function of the conflict alone. The language says the first error
+//! the definition's steps meet in the order of the source
+//! (`language/errors.md`, What a run reports): the explanation takes the
+//! steps in that order, the earliest place first, so a conflict is met by
+//! the latest of the steps it comes from, where what was checked before
+//! it stood.
+//! - **where it stands** is read off what met: a rule's fault keeps the
+//!   node or token the rule placed it at, the innermost node whose check
+//!   met it (`luminus_checker`, `Asked::node`); two values of one class,
+//!   or two decisions of one hole, stand at the latest of the places they
+//!   were told from, else at the hole met there; a hole whose solution
+//!   would hold itself stands where its maker made it
+//!   (`HoleDescription::at`); else it stands at the latest of its places
+//!   in its member;
 //! - **its member** is the one written where it stands; else the one its
-//!   refusal names; else the one written at its least place; else one
+//!   refusal names; else the one written at its latest place; else one
 //!   whose fact it waited on or clashed at; else the block's work, said at
 //!   its first member. Every root is so a fault of a member, and a refusal
 //!   of the engine's, which carries no fault, is said as the refusal it
 //!   is (`Wrong::Refused`): no root of a refused block is lost;
+//! - **two values the engine took apart at their heads**, with no
+//!   equation run (`Met::Unequal` with no refusal: two heads of two keys
+//!   met in one class, or two decisions of one hole), are what the
+//!   language's equation would refuse, a mismatch (LUS2001);
 //! - **a group no step could move** is LUS2002 for the hole its tasks
 //!   waited on that stands first in the source (`language/syntax.md`,
 //!   What is left out), at the node it stands for or was made at; so is a
 //!   hole whose only solution would hold itself. On no hole, it is at the
-//!   least place. What the source leaves out that nothing decides, a
+//!   latest place. What the source leaves out that nothing decides, a
 //!   binder a call leaves out or a `_`, is counted apart: the stages after
 //!   unification that would find it are not written (`forms/entries.rs`);
 //! - **a failure no rule of the core can meet** (a fact's join refused, a
@@ -91,8 +103,12 @@ pub(crate) fn refusal_of(world: &Elaborating<'_>, conflict: Conflict<'_>) -> Ref
         node: place.node,
     };
     let made = |described: Option<Erased>| Some(source(entry(described?)?.at?));
-    // Where the conflict stands, read off what met, and what it is: a hole
-    // stands where its maker made it, whatever run met it.
+    // The engine hands the places in the order of the source: the last is
+    // the step that met the conflict.
+    let latest = conflict.places.last().map(|&place| source(place));
+    // Where the conflict stands, read off what met, and what it is: two
+    // values of one class where the latest step that told them stands, a
+    // hole left open or on a cycle where its maker made it.
     let (stands, said) = match conflict.met {
         Met::Stuck(waited) => {
             let holes: Vec<HoleDescription> = waited
@@ -116,11 +132,14 @@ pub(crate) fn refusal_of(world: &Elaborating<'_>, conflict: Conflict<'_>) -> Ref
         Met::Unequal {
             hole,
             refused: Some(refusal),
-        } => (made(hole), Said::Refused(refusal)),
+        } => (latest.or_else(|| made(hole)), Said::Refused(refusal)),
         Met::Unequal {
             hole,
             refused: None,
-        } => (made(hole), Said::Wrong(Wrong::Malformed)),
+        } => (
+            latest.or_else(|| made(hole)),
+            Said::Wrong(Wrong::ValuesApart),
+        ),
         Met::Unmet {
             given: Err(refusal),
             ..
@@ -132,7 +151,7 @@ pub(crate) fn refusal_of(world: &Elaborating<'_>, conflict: Conflict<'_>) -> Ref
         Met::Unmet { .. } | Met::Clash(_) | Met::GivenUp => (None, Said::Wrong(Wrong::Malformed)),
     };
     // Whose it is: the member written where a rule placed it, else where
-    // it stands, else the one the rule names, else the one at the least
+    // it stands, else the one the rule names, else the one at the latest
     // place its runs come from, else one whose fact it waited on or
     // clashed at; else the block's own work, said at its first member.
     let member = ruled
@@ -140,15 +159,16 @@ pub(crate) fn refusal_of(world: &Elaborating<'_>, conflict: Conflict<'_>) -> Ref
         .and_then(|statement| world.member_stated_at(statement))
         .or_else(|| world.member_stated_at(stands?.statement))
         .or_else(|| ruled?.member)
-        .or_else(|| world.member_stated_at(conflict.places.first()?.statement))
+        .or_else(|| world.member_stated_at(conflict.places.last()?.statement))
         .or_else(|| fact_member(conflict.met))
         .unwrap_or(Member::of_index(0));
-    // the place it is said at: where it stands, else the least of the
+    // the place it is said at: where it stands, else the latest of the
     // conflict's places in that member
     let place = stands.or_else(|| {
         conflict
             .places
             .iter()
+            .rev()
             .find(|place| world.member_stated_at(place.statement) == Some(member))
             .map(|&place| source(place))
     });

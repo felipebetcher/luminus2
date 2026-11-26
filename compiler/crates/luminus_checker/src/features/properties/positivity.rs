@@ -185,6 +185,7 @@ impl ConstructorRead {
             member,
             clock: self.clock,
             whole: None,
+            node: None,
         }
     }
 

@@ -609,6 +609,7 @@ impl World<'_> {
             member,
             clock: under.clock,
             whole: None,
+            node: None,
         }
     }
 
@@ -2344,6 +2345,7 @@ mod tests {
             member,
             clock: Clock::FINISHED,
             whole: None,
+            node: None,
         }
     }
 

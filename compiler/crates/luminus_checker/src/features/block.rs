@@ -561,6 +561,7 @@ fn asked(member: Member, (term, source): (luminus_terms::Term, Source), clock: C
         member,
         clock,
         whole: None,
+        node: None,
     }
 }
 

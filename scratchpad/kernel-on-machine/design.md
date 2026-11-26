@@ -836,13 +836,12 @@ nothing reads the log.
   rule wrote: a fault of a member's work never lacks one.
 - **Its place** is set while the hole lives (`FaultAt::Node`): a fault of
   a form at its node, by the form's function; a refusal of the
-  checker's question of a node's term at the node, by the question of
-  the hole; a conflict of `Unify` at the node of the hole at the head of
-  its pair as its comparison met it, the first in the source, which is
-  the action's value and so the same in every order; a conflict of the
-  equation at its hole's node. Else it is the node of the innermost
-  `Elaborate` it was met under, which carries its hole, its node's place
-  and its member.
+  checker's question of a node's term at the node, the question
+  standing for it (`Asked::node`); a conflict of `Unify` at the node of
+  the question whose comparison posted the pair, which is the action's
+  value and so the same in every order; a conflict of the equation, and
+  one no rule placed, at the latest of the places it comes from in its
+  member, the step that met it.
 - A group stuck on holes is LUS2002 for the hole its tasks waited on
   that stands first in the source (`syntax.md`, What is left out), at
   the node it stands for or was made at; so is a hole whose only

@@ -714,11 +714,11 @@ pub(crate) fn inner<'w, 'b>(
         return Err(at.fault(world, Wrong::Malformed));
     };
     let type_ = at.mention(world, type_hole)?;
-    let asked = checker.asked_at(at.scope, type_);
+    let asked = at.standing(world, checker.asked_at(at.scope, type_));
     let hole_type = value_at(asked, type_, checker).await?;
     // Its result is in its signature and in no part of its term: the
     // signature is checked as a type, which asks each node it writes.
-    let declaring = checker.asked_at(at.scope, signature);
+    let declaring = at.standing(world, checker.asked_at(at.scope, signature));
     ask(checker.infer(declaring)).await?;
     let declared = value_at(declaring, signature, checker).await?;
     let same = (asked.context(), hole_type, declared, Comparison::Same);
@@ -1038,7 +1038,7 @@ fn unit_required<'w, 'b>(at: At<'b>, world: &'w Elaborating<'b>) -> Result<(), R
         return Err(at.fault(world, Wrong::Malformed));
     };
     let type_ = at.mention(world, type_hole)?;
-    let asked = checker.asked_at(at.scope, type_);
+    let asked = at.standing(world, checker.asked_at(at.scope, type_));
     let type_ = value_at(asked, type_, checker).await?;
     let unit = value_at(checker.asked_at(at.scope, unit), unit, checker).await?;
     let same = (

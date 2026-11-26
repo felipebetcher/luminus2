@@ -25,10 +25,15 @@
 //!     reads the pair again;
 //!   - the pair cannot be one: a conflict.
 //!
-//!   A conflict of the pair stands at the node of the hole at the head of
-//!   one of its sides as its comparison met it, the first in the source:
-//!   that pair is the action's value, the same in every order, where the
-//!   holes read through before the conflict was met are not.
+//!   A conflict of the pair is said where the comparison that posted it
+//!   would say its own mismatch: at the node the question that compared
+//!   stands for (`World::unify_node`), the term checked, which is the
+//!   first step of the definition that meets the conflict
+//!   (`language/errors.md`, What a run reports). That node is the
+//!   action's value, the same in every order. A pair no such question
+//!   posted, as the language's equation of a hole's two values does,
+//!   stands nowhere, and its conflict is said by the rule of every
+//!   conflict, at the latest of the places it comes from (`faults.rs`).
 //!
 //!   A hole that stands for a node is decided by its node's form alone:
 //!   where it is the one to solve or to prune, the pair waits on it, and
@@ -248,7 +253,7 @@ fn unified<'w, 'b>(
             Unification::Same => told = read_told((standing, told), world).await,
             Unification::Rigid(left, right) => {
                 if let Err(refused) = unify_rigid(question, (left, right), checker).await {
-                    return Err(placed(met_at(question, world).await, refused, world));
+                    return Err(placed(question, refused, world));
                 }
                 if standing.read(checker).is_empty() {
                     return Ok(());
@@ -275,7 +280,7 @@ fn unified<'w, 'b>(
                 };
                 let Some(solution) = solution_of((entry, other), (spine, type_, body), world)
                 else {
-                    return Err(conflict(question, met_at(question, world).await, world));
+                    return Err(conflict(question, world));
                 };
                 let solved = checker.solved(solution);
                 tell(acting, hole, solved).await;
@@ -337,7 +342,7 @@ fn unified<'w, 'b>(
                 told = read_told((holes.holes(), told), world).await;
             }
             Unification::Conflict => {
-                return Err(conflict(question, met_at(question, world).await, world));
+                return Err(conflict(question, world));
             }
             // What a branch taught waits on the hole, and decides it last.
             Unification::Taught { hole } => {
@@ -362,7 +367,7 @@ fn unified<'w, 'b>(
                 }
                 let member = checker.unify_member(question);
                 let refused = checker.member_fault(member, Wrong::Unwritten(form));
-                return Err(placed(met_at(question, world).await, refused, world));
+                return Err(placed(question, refused, world));
             }
         }
     }
@@ -419,43 +424,15 @@ fn read_any<'w, 'b>(
     read_told((holes, told), world).await
 }
 
-/// Where a conflict of the pair `question` stands, read once one is met:
-/// of the holes at the heads of its two sides as its comparison met them,
-/// the one whose node comes first in the source. That pair is the
-/// action's value, the same in every order; what was told before the
-/// conflict was met is not.
-#[waits]
-fn met_at<'w, 'b>(question: Unify, world: &'w Elaborating<'b>) -> Option<(Hole, HoleDescription)> {
-    let at = |(_, entry): &(Hole, HoleDescription)| {
-        world
-            .made_at(entry.stands)
-            .1
-            .map_or((u32::MAX, u32::MAX), |place| (place.statement, place.node))
-    };
-    let mut flexible: Option<(Hole, HoleDescription)> = None;
-    for head in heads_as_met(question, world) {
-        let Some(hole) = head else { continue };
-        let found = described(hole, world).await;
-        if flexible.is_none_or(|least| at(&found) < at(&least)) {
-            flexible = Some(found);
-        }
-    }
-    flexible
-}
-
 /// `hole`, with what its maker said it is.
 #[waits]
 fn described<'w, 'b>(hole: Hole, world: &'w Elaborating<'b>) -> (Hole, HoleDescription) {
     (hole, entry_of(hole, world).await)
 }
 
-/// The refusal of a pair that cannot be one: a conflict placed at its
-/// flexible hole's node (`placed`).
-fn conflict(
-    question: Unify,
-    flexible: Option<(Hole, HoleDescription)>,
-    world: &Elaborating<'_>,
-) -> Refusal {
+/// The refusal of a pair that cannot be one: a conflict placed where the
+/// pair is said (`placed`).
+fn conflict(question: Unify, world: &Elaborating<'_>) -> Refusal {
     let checker = &world.world;
     let (left, right) = checker.unified_sides(question);
     let refused = checker.member_fault(
@@ -465,18 +442,16 @@ fn conflict(
             expected: right,
         },
     );
-    placed(flexible, refused, world)
+    placed(question, refused, world)
 }
 
-/// `refused`, placed at the node `flexible` stands for, or was made at,
-/// where nothing inside placed it: a conflict of `Unify` is no rule's to
-/// see, so the hole it solves is where it is said, while the hole lives.
-fn placed(
-    flexible: Option<(Hole, HoleDescription)>,
-    refused: Refusal,
-    world: &Elaborating<'_>,
-) -> Refusal {
-    match flexible.and_then(|(_, entry)| world.made_at(entry.stands).1) {
+/// `refused`, a refusal of the pair `question`, placed where nothing
+/// inside placed it at the node the question that compared the pair
+/// stands for. A pair no such question posted, as the language's equation
+/// of a hole's two values posts, is placed by the rule of every conflict,
+/// at the latest of the places it comes from (`faults.rs`).
+fn placed(question: Unify, refused: Refusal, world: &Elaborating<'_>) -> Refusal {
+    match world.world.unify_node(question) {
         Some(place) => world.world.placed_at_node(refused, place),
         None => refused,
     }

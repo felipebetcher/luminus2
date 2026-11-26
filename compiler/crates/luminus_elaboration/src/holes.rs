@@ -775,6 +775,12 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
         read,
         type_,
     } = hole_read(asked, world).await?;
+    // The question stands for the node the hole stands for or was left out
+    // at: what its comparison leaves to unify is said there.
+    let asked = match world.made_at(entry.stands).1 {
+        Some(node) => checker.standing_for(asked, node),
+        None => asked,
+    };
     if let (Some(type_), Some(expected)) = (type_, asked.expected()) {
         let fits = (asked.context(), type_, expected, Comparison::Fits);
         require(checker.converts(asked, fits), ()).await;
@@ -894,7 +900,7 @@ pub(crate) fn count_hole<'w, 'b>(
             Held::Nothing => Ok(Uses::default()),
         };
     };
-    let written = written_question((asked, read), (cell, type_), world).await?;
+    let written = written_question((asked, read), (cell, place, type_), world).await?;
     // The hole's typing answered what the term written there answers.
     let uses = ask(checker.count(written, typed, standing))
         .await
@@ -902,19 +908,20 @@ pub(crate) fn count_hole<'w, 'b>(
     Ok(checker.placed_uses(uses, place))
 }
 
-/// The question of the term written for the hole `cell`, of the type
-/// `type_`, asked as `asked` is, read as `read` says: in the hole's scope.
+/// The question of the term written for the hole `cell`, which stands for
+/// the node at `place`, of the type `type_`, asked as `asked` is, read as
+/// `read` says: in the hole's scope, standing for the node.
 #[waits]
 fn written_question<'w, 'b>(
     (asked, read): (Asked, Asked),
-    (cell, type_): (Hole, Option<luminus_checker::Value>),
+    (cell, place, type_): (Hole, SourcePlace, Option<luminus_checker::Value>),
     world: &'w Elaborating<'b>,
 ) -> Result<TypingQuestion, Refusal> {
     let checker = &world.world;
     let Some((term, _)) = decided_term(cell, world).await else {
         return Err(checker.fault(asked, Wrong::Malformed));
     };
-    let at = read.of_term(term, Source::Written);
+    let at = checker.standing_for(read.of_term(term, Source::Written), place);
     // A tuple and a function are checked, never inferred: the type of a
     // tuple is the type expected or the one its form makes
     // (`forms/tuples.rs`), and a function's its signature
@@ -939,7 +946,7 @@ fn written_typed<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<Typed, Refusal> {
     let checker = &world.world;
-    let written = written_question((asked, read), (cell, type_), world).await?;
+    let written = written_question((asked, read), (cell, place, type_), world).await?;
     let expected = checker.typing_asked(written).expected();
     let answered = luminus_checker::typed(written).await;
     let answered = answered.map_err(|refused| checker.placed_at_node(refused, place))?;

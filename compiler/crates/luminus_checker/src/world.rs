@@ -82,6 +82,8 @@ pub struct World<'b> {
     pub(crate) store: Store,
     pub(crate) contexts: Interned<ContextNode>,
     pub(crate) asked: Interned<Asked>,
+    /// The nodes of the source questions stand for (`Asked::node`).
+    nodes: Interned<luminus_terms::SourcePlace>,
     /// What each comparison compares (`features/conversion.rs`, `Converts`).
     pub(crate) compared: Interned<crate::features::conversion::Compared>,
     /// The pairs conversion met at a hole (`features/conversion.rs`, `Unify`).
@@ -430,6 +432,7 @@ impl<'b> World<'b> {
             store: Store::new(),
             contexts: Interned::new(),
             asked: Interned::new(),
+            nodes: Interned::new(),
             compared: Interned::new(),
             unifies: Interned::new(),
             solutions: Interned::new(),
@@ -719,11 +722,17 @@ impl<'b> World<'b> {
         luminus_rules::refusal(self.faults.intern(fault))
     }
 
-    /// The fault `wrong` at the term `at` asks of.
+    /// The fault `wrong` at the term `at` asks of: at the node of the
+    /// source that term stands for, where it stands for one, the innermost
+    /// node whose check met the fault.
     pub(crate) fn fault_at(&self, at: &Asked, wrong: Wrong) -> Fault {
+        let place = match self.node_asked(*at) {
+            Some(node) => FaultAt::Node(node),
+            None => FaultAt::Term(at.source, at.term),
+        };
         Fault {
             member: Some(at.member),
-            at: Some(FaultAt::Term(at.source, at.term)),
+            at: Some(place),
             wrong,
         }
     }
@@ -731,6 +740,19 @@ impl<'b> World<'b> {
     /// A refusal for a fault of the member whose question needed a fact.
     pub(crate) fn blamed(&self, at: crate::table::Blame, wrong: Wrong) -> Refusal {
         self.member_fault(at.member, wrong)
+    }
+
+    /// `asked`, of a term that stands for the node `node` of the source.
+    pub fn standing_for(&self, asked: Asked, node: luminus_terms::SourcePlace) -> Asked {
+        Asked {
+            node: Some(self.nodes.intern(node)),
+            ..asked
+        }
+    }
+
+    /// The node of the source `asked` stands for, where it stands for one.
+    pub(crate) fn node_asked(&self, asked: Asked) -> Option<luminus_terms::SourcePlace> {
+        asked.node.map(|node| *self.nodes.get(node))
     }
 
     pub fn member_fault(&self, member: Member, wrong: Wrong) -> Refusal {
@@ -1177,6 +1199,13 @@ pub struct Asked {
     /// member gives and every part keeps, so no rule reads the member's own
     /// declaration for it.
     pub(crate) whole: Option<Whole>,
+    /// The node of the source the term asked stands for, where whoever
+    /// wrote the term wrote it for one (`luminus_elaboration`): a part
+    /// keeps its whole's. A pair its comparison leaves to unify is said
+    /// there, as the comparison's own fault is (`features/conversion.rs`).
+    /// Interned in the world, so a run's state holds the question
+    /// (`waiting.rs`, `Computing`).
+    pub(crate) node: Option<Handle<luminus_terms::SourcePlace>>,
 }
 
 /// A member's whole term, as the rule of the member asks it.
@@ -1288,6 +1317,11 @@ pub enum Wrong {
         found: Option<Value>,
         expected: Value,
     },
+    /// Two values a term asks to be one, which the engine took apart at
+    /// their heads with no comparison run: two constructors, two numbers,
+    /// two formers. What the language's equation would refuse as a
+    /// mismatch, said with no values (`luminus_rules::Met::Unequal`).
+    ValuesApart,
     /// What stands where a type is asked is no type.
     NotAType,
     /// A cut of an access whose content is no constructor of `Content`,

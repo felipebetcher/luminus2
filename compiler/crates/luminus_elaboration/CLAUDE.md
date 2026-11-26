@@ -238,16 +238,23 @@ nothing.
 - **A member's fault is read off a root of its block's explanation**
   (`faults.rs`): the engine hands the world each root conflict of a
   refused block, and the world says it (`Runs::fault`) as a fault of a
-  member, always, so no root is lost. Where it stands is read off what
-  met first: the node a rule placed its refusal at (the form's node, the
-  node of a refused term, for a conflict of `Unify` the node of the hole
-  at the head of the pair as its comparison met it), the node a hole met
-  was made at (for the equation, a cycle, and a group stuck on holes),
-  else the least of the conflict's places in its member, the innermost
-  `Elaborate` it was met under. Its member is the one written where it
-  stands, else the one the refusal names, else the one written at the
-  conflict's least place, else one whose fact it waited on; else it is
-  the block's work, said at its first member. A conflict's places hold
+  member, always, so no root is lost. The language says the first error
+  the steps of a definition meet in the order of the source
+  (`language/errors.md`), and the explanation takes the steps in that
+  order, so a conflict is met by the latest step it comes from. Where it
+  stands is read off what met first: the node a rule placed its refusal
+  at, the innermost node whose check met it (a question of a node's term
+  stands for the node, `luminus_checker`, `Asked::node`, and so does a
+  form's question of what it writes; a conflict of `Unify` is said at
+  the node of the question whose comparison posted the pair); for two
+  values of one class, the latest of the places they were told from,
+  two heads the engine took apart at once being a mismatch
+  (`ValuesApart`, LUS2001); the node a hole was made at for a cycle and
+  a group stuck on holes; else the latest of the conflict's places in
+  its member. Its member is the one written where it stands, else the
+  one the refusal names, else the one written at the conflict's latest
+  place, else one whose fact it waited on; else it is the block's work,
+  said at its first member. A conflict's places hold
   those of what its run read, which other members told, so what met says
   more than they do; a stuck group and a choice's trial come with no
   place at all (`Engine.v`). An action that refuses (`Unify` among them)

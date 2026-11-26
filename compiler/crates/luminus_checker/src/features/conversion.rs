@@ -20,9 +20,14 @@
 //! A comparison that meets a hole whose head it did not read needs the
 //! two values it met there to compare as it compared there (`holes.rs`):
 //! the rule posts the action `Unify` of each such pair, with all it was
-//! read under and the mode, `Fits` or `Same`. The checker performs no
-//! `Unify`: a block of finished terms never posts it, and whoever writes
-//! terms with holes performs it.
+//! read under, the mode, `Fits` or `Same`, and the node of the source the
+//! question that compared stands for, where it stands for one. The pair
+//! is part of that question's comparison, so a conflict of it is said
+//! where the comparison's own mismatch would be: at the term checked, the
+//! first step of the definition that meets it (`language/errors.md`, What
+//! a run reports), as Lean says a postponed problem at the term that
+//! posed it. The checker performs no `Unify`: a block of finished terms
+//! never posts it, and whoever writes terms with holes performs it.
 //!
 //! Time: one comparison, then one tell of what it needs and one post for
 //! each pair it met at a hole.
@@ -32,7 +37,7 @@ use luminus_rules::{
     waits,
 };
 use luminus_structures::Handle;
-use luminus_terms::Member;
+use luminus_terms::{Member, SourcePlace};
 
 use crate::World;
 use crate::convert::{Comparing, Comparison, Levels, Need};
@@ -68,11 +73,13 @@ impl Feature for Conversion {}
 pub struct Unify(Handle<Unifying>);
 
 /// What a `Unify` asks: the pair with all it was read under, the member
-/// whose question compared it, the mode and what it does with levels.
+/// whose question compared it and the node that question stands for, the
+/// mode and what it does with levels.
 #[derive(Clone, Debug, luminus_rules::Identity, ContentOrder)]
 pub struct Unifying {
     pair: ReadUnder<Sides>,
     member: Member,
+    node: Option<SourcePlace>,
     comparison: Comparison,
     levels: Levels,
 }
@@ -83,17 +90,18 @@ impl luminus_rules::Action for Unify {
 
 impl World<'_> {
     /// That two values compare as `comparison`, with `levels`, read under
-    /// all `pair` is read under, where a question of `member` compared
-    /// them.
+    /// all `pair` is read under, where a question of `member` that stands
+    /// for `node` compared them.
     pub(crate) fn unify(
         &self,
         pair: ReadUnder<Sides>,
-        member: Member,
+        (member, node): ComparedAt,
         (comparison, levels): (Comparison, Levels),
     ) -> Unify {
         Unify(self.unifies.intern(Unifying {
             pair,
             member,
+            node,
             comparison,
             levels,
         }))
@@ -115,24 +123,38 @@ impl World<'_> {
         self.unifies.get(question.0).member
     }
 
+    /// The node of the source the question that compared the two values
+    /// stands for, where it stands for one: a conflict of the pair is said
+    /// there.
+    pub fn unify_node(&self, question: Unify) -> Option<SourcePlace> {
+        self.unifies.get(question.0).node
+    }
+
     /// How the two values a `Unify` asks of compare.
     pub fn unify_comparison(&self, question: Unify) -> Comparison {
         self.unifies.get(question.0).comparison
     }
 }
 
-/// Tells what `needs` needs of the levels, named by `member`, and posts a
-/// `Unify` for each pair met at a hole.
+/// Where a comparison was made: the member whose question compared, and
+/// the node of the source that question stands for, where it stands for
+/// one.
+pub(crate) type ComparedAt = (Member, Option<SourcePlace>);
+
+/// Tells what `needs` needs of the levels, named by the member of
+/// `compared`, and posts a `Unify` for each pair met at a hole, said where
+/// the comparison was.
 #[waits]
 pub(crate) fn needed<'w, 'b>(
-    member: Member,
+    compared: ComparedAt,
     needs: Array<Need>,
     world: &'w World<'b>,
 ) -> Result<(), Refusal> {
+    let (member, _) = compared;
     tell(world.told_of(member, needs.read(&world.kept)), world).await?;
     for index in indices(0..needs.read(&world.kept).len()) {
         if let Need::Unify(pair, comparison, levels) = needs.read(&world.kept)[index] {
-            post(world.unify(pair, member, (comparison, levels))).await;
+            post(world.unify(pair, compared, (comparison, levels))).await;
         }
     }
     Ok(())
@@ -141,8 +163,8 @@ pub(crate) fn needed<'w, 'b>(
 /// The two sides of a `Unify`, `left` and `right`, where both have a head
 /// now, as they read with the holes filled read through: compared
 /// again as the comparison that posted it compared there, `Fits` or
-/// `Same`, and what that needs told and posted as there. The pair as it
-/// was given would meet its hole again.
+/// `Same`, and what that needs told and posted as there, each pair said
+/// where this one is. The pair as it was given would meet its hole again.
 #[waits]
 pub fn unify_rigid<'w, 'b>(
     question: Unify,
@@ -167,7 +189,7 @@ pub fn unify_rigid<'w, 'b>(
                 },
             )
         })?;
-    needed(member, needs, world).await
+    needed((member, world.unify_node(question)), needs, world).await
 }
 
 /// That `found` and `expected`, read at `context`, compare as `comparison`
@@ -279,7 +301,7 @@ pub(crate) fn compared_here<'w, 'b>(
         world,
     )
     .await?;
-    needed(asked.member, needs, world).await
+    needed((asked.member, world.node_asked(asked)), needs, world).await
 }
 
 /// What the comparison of `found` with `expected` at `context` needs,

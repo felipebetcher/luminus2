@@ -95,7 +95,7 @@ pub(crate) fn tuple<'w, 'b>(
     let holes = entry_holes((at, acting), entries, world).await?;
     let checker = &world.world;
     let type_ = at.mention(world, type_hole)?;
-    let asked = checker.asked_at(at.scope, type_);
+    let asked = at.standing(world, checker.asked_at(at.scope, type_));
     let expected = value_at(asked, type_, checker).await?;
     // Its own type: at once where no type is expected of it, else where
     // nothing else tells it, in the last stage.

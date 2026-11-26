@@ -866,7 +866,7 @@ fn arguments_fit<'w, 'b>(
     let written_binders = arguments.len() - join.facts as usize;
     for index in indices(0..written_binders) {
         let argument = arguments.read(world)[index];
-        let asked = checker.asked_at(scope, argument);
+        let asked = at.standing(world, checker.asked_at(scope, argument));
         let found = checker.type_found(ask(checker.infer(asked)).await?);
         let binder = {
             let renaming: Vec<u32> = (0..join.level + index as u32)

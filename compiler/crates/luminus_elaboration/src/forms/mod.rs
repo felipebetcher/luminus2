@@ -230,6 +230,17 @@ impl At<'_> {
         crate::holes::place_of(self.index, self.node)
     }
 
+    /// `asked`, a question the form asks of what it writes for the node,
+    /// standing for the node: a pair its comparison leaves to unify is
+    /// said there, as its own fault is (`luminus_checker`, `Asked::node`).
+    pub(crate) fn standing(
+        self,
+        world: &Elaborating<'_>,
+        asked: luminus_checker::Asked,
+    ) -> luminus_checker::Asked {
+        world.world.standing_for(asked, self.place())
+    }
+
     /// A fault of the node.
     pub(crate) fn fault(self, world: &Elaborating<'_>, wrong: Wrong) -> Refusal {
         let checker = &world.world;
