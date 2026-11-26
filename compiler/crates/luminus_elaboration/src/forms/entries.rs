@@ -41,17 +41,17 @@
 //! binders; a hole for each binder, and an action for each default.
 
 use luminus_checker::{
-    CalleeBinders, CalleeType, Comparison, EntriesWrong, Scope, Value, Wrong, builds_erased,
-    callee_default, callee_type, type_former, value_at,
+    CalleeBinders, CalleeType, Comparison, EntriesWrong, Scope, Solved, Value, Wrong,
+    builds_erased, callee_default, callee_type, type_former, value_at,
 };
 use luminus_names::Role;
 use luminus_rules::{
     Acting, Action, Array, Choice, ContentOrder, Datum, Hole, Refusal, Stage, ask, indices, post,
-    require, waits,
+    require, settled_value, waits,
 };
 use luminus_structures::Handle;
 use luminus_syntax::{Expression, Node, Statement, Token};
-use luminus_terms::{Default, Kind, Term};
+use luminus_terms::{Default, Form, Kind, Term};
 
 use crate::forms::names::{is_former, missing_role, role_written};
 use crate::forms::{At, left_out, part};
@@ -886,12 +886,12 @@ impl Elaborating<'_> {
 }
 
 /// That the hole of `action` is its binder's default, read at the
-/// arguments before it: in the trial the engine opens, given up where the
-/// hole was decided otherwise.
+/// arguments before it: in the trial the engine opens, kept with no
+/// change where the hole was decided otherwise (`decided_otherwise`).
 #[waits]
 pub(crate) fn default_required<'w, 'b>(
     action: Defaulted,
-    _: Acting,
+    acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let checker = &world.world;
@@ -914,8 +914,31 @@ pub(crate) fn default_required<'w, 'b>(
     let Some(default) = callee_default(asked, (callee, values), checker).await? else {
         return Err(checker.member_fault(checker.scope_member(scope), Wrong::Malformed));
     };
+    if decided_otherwise(hole, acting, world).await {
+        return Ok(());
+    }
     let value = value_at(asked, hole, checker).await?;
     let same = (asked.context(), value, default, Comparison::Same);
     require(checker.converts(asked, same), ()).await;
     Ok(())
+}
+
+/// Whether the hole `term` mentions holds a value where a default reads
+/// it: its settled value, read at a barrier of the default's trial, once
+/// and for all. A default decides only a hole nothing else decided; one
+/// that holds a value keeps it, and the trial is kept with no change.
+/// Compared with the default in place, a hole with a value and no head
+/// would ask a `Unify` that waits for a barrier, which the trial, kept
+/// once its run answers (`engine.md`, Trials), no longer takes: what the
+/// pair met would be met outside the trial.
+#[waits]
+pub(crate) fn decided_otherwise<'w, 'b>(
+    term: Term,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> bool {
+    match world.world.growing().form(term) {
+        Form::Unknown { unknown, .. } => settled_value::<Solved>(acting, unknown).await.is_some(),
+        _ => false,
+    }
 }
