@@ -595,7 +595,7 @@ pub(crate) fn say<'w, 'b>(
 /// The stage of the value a node's question says its type is, where no
 /// question of the node writes it at the scope of its type hole: the last,
 /// after a binder's default.
-pub(crate) const SAID: luminus_rules::Stage = luminus_rules::Stage(10);
+pub(crate) const SAID: luminus_rules::Stage = luminus_rules::Stage(11);
 
 /// That the hole of what a node's question says its type is holds the
 /// value the question holds (`SolutionNode::Said`): a choice of the last
