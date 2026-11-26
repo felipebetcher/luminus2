@@ -169,6 +169,19 @@ where it took 762×10⁹. Where the rest goes is in H.
 Slots freed while a wave runs take the next tasks that touch no file of
 the tasks still running.
 
+The task of deciders landed (e7658697): a goal no decider proves ends
+under the code of its procedure (`Wrong::NotDecided`, LUS3001, LUS3008,
+LUS3002, a judgment's code, LUS2015 for a literal's fit) where it was
+counted apart; a goal is read at the type its question asked, so
+`NoSize(T)` is a judgment before it unfolds; a judgment is asked again
+with each fact of function type applied at the parts its result matches,
+and decided by a contradiction in scope; the closure and the arithmetic
+give each other the equations of numbers both see; a goal of arithmetic
+that reads a `depth` fails as LUS3006. 96 programs pass (91 at
+cf0085ac), 651 blocks stand (646). What the closure leaves to a
+procedure not written stays counted apart by name; the other gaps that
+now end under a code on right lines are in E.
+
 Task 5 landed (bf392293, 66cf69e4): a fact no fact in scope answers is
 left to the later ways, so the judgments a decided hole reads off a type
 are decided again; a request's argument is open only where the source
@@ -459,13 +472,62 @@ each row's files and a small case:
     11). Telling the built value before its check does not change it;
     cause not found;
   - the moves: addresses, parts, cuts, mends, `Frozen`, bytes;
-- a judgment whose walk does not hold is counted apart (`decided.rs`,
-  `UNPROVED`) where `proofs.md` gives its code, LUS3007, LUS4019,
-  LUS4025, LUS3003, LUS3005: `judgments/objective_errors`,
-  `splits_errors`, `no_mask`, `nosize`, `layout_judgments`,
-  `concurrency/masks`; reached since 59dd90b6. A fact of function type
-  answering at the part its result matches (`judgments/objective` `each`,
-  line 36);
+- the deciders, what is left after the task of deciders (each a goal
+  that now ends under its procedure's code where a right program is not
+  proved, or is counted apart under its name):
+  - a value that is no variable a `match` waits on, taken over by a new
+    variable (`proofs.md`, Cases; `equality/cases` lines 32, 34, 37):
+    written on `wip/deciders-split-value` (b12c6029) and not landed. The
+    split takes the value over in the motive (`Unifying::taking_over`)
+    and writes the branch equations `Branching` now keeps; it is
+    checked, but each branch's closure reads two equations and finds no
+    contradiction where `Equal(flip(.Red), .Red)` should compute apart;
+    a field of a call (`two(n).first`) has no type there yet;
+  - the closure's cases not written, each counted apart by name: a value
+    its own part (`decided` lines 49, 54; the language's proof is the
+    `match` with no branch on the equation once the value is a
+    variable), an argument cast along an equation (`luminus_decide`
+    holds `Position::Cast` and `cast_congruence`, the elaboration marks
+    no position so; `decided_dependent` lines 11, 14);
+  - the closure's gaps that end LUS3002 on right programs: a call stuck
+    on a variable read at its weak head where the language compares its
+    arguments (`decided` `joins` line 77), a field of a value as a call
+    (`call_field` 131, `record_fields` 141), inversion (`inversion`
+    lines 6, 7);
+  - a default branch's exclusion not read where its scrutinee is no
+    variable: the goal reaches the decider as `Not(…)` over a hole
+    (`default_branch` lines 18, 29, 53, 63, 100, LUS3001 on right lines);
+  - views: `Not(Not(Q))` read as `Q` (`views` lines 6, 7,
+    `view_of_a_type` 24), an equation of a word with a literal
+    (`built_in` 19), `integer(x)` of an unsigned word (`built_in` 10),
+    an equation of two values from the equation of their numbers
+    (`view_of_a_type` 23);
+  - a call on arguments equal to closed values is the number it
+    computes to (`of_the_closure` `lengths`, line 23);
+  - a contradiction by a value of a type no constructor of which can be
+    built, through a field (`matching/path_ended` `by_hole` line 8);
+    cases on a `type` with indices (`propositions/cases` line 25); cases
+    on an array's cells (`memory/array_cases` line 8, LUS3002);
+    `Not(a != b)` at a word (`operators/not_not_word` line 9, LUS3002);
+    `matching/shared` lines 53 and 85, LUS3001, cause not read;
+  - a fact of function type over depths, `function (n) -> depth(F(n)) <
+    3`, applied at the parts its result matches (`facts_applied.rs` reads
+    judgments alone; `judgments/depth` lines 37, 38, LUS3006);
+  - `Plain` of a word, a tuple of words, an array of them, `Byte`
+    (`judgments/plain` lines 5 to 8, `layout_judgments` 17, 19, 20,
+    LUS3005 on right lines): the library's `plain_of_*` instances do not
+    stand;
+  - a hypothesis that reads a variable a branch refined
+    (`arithmetic/hypotheses` `cancels`, line 52, LUS3001); a rule of
+    computation with a condition (`computation/conditional` line 25,
+    `computation/lists` line 8, LUS3001); a top-level hole of function
+    type whose definition is stuck under `constant`, where LUS2029 is
+    marked (`propositions/under_parameters` line 13, LUS3001);
+  - `NoMask` of a `type`'s fields (`concurrency.md`, Masks, LUS4025,
+    `concurrency/masks` line 5, `judgments/no_mask` line 14): a check of
+    the declaration in the checker (`positivity.rs`, `constructed`),
+    where a type variable mentions no mask, unlike the goal `NoMask(S)`,
+    where one fails: the walk needs that reading of a value that waits;
 - the decision of a goal by its **one constructor** (`proofs.md`,
   Decided holes), each field a goal, with the equations of its indices
   decided: a record of goals decided field by field. One value is
@@ -492,7 +554,12 @@ each row's files and a small case:
   `operators/propositions` lines 46 to 50, LUS2001;
 - a rule of computation with a condition, read by the decided procedures
   alone: the names give the core only the rules conversion reads;
-- `decide` (4) with the goal not decided (17);
+- `decide(P)` (row 4, `operators/decide`, `forms/calls.rs`): not
+  written. It reads `P` where a sort is expected and the table's
+  decision at its head: an order's `less` or `less_or_equal` or an
+  equality's `decide` at the type of the operands, `Not(Q)` the negation
+  of `Q`'s, `differ` where the table gives one. Its program rests on
+  `order_of_natural` on six of its lines too;
 - arrays (7) with `constant` values (9);
 - a sort at a level no site writes (11) with what unification cannot
   write back (13);
@@ -553,6 +620,23 @@ each row's files and a small case:
   where it rests on the library;
 - annotations against `language/`: `memory.md`'s "the class of `T`"
   should say `free` or `linear`.
+- `equality/quotients` `classes` (line 12) runs to the step bound once
+  the quotient's `Same` (`prelude.lus` line 560) stands, which the task
+  of deciders made it do; it rested on that block's LUS2001 before
+  (H, or C: not traced);
+- `operators/numbers` lines 26 and 34 (`a - b` with `fits: b <= a`,
+  `a % b`) end at "a proof the checker is not shown" (`rename.rs`), where
+  they ended at an instance whose type failed: what a decided hole of
+  `Natural`'s order owes is written into another hole (C, not traced);
+- the data of the errors of the deciders: a judgment's type and the part
+  where it fails (`judgments/splits_errors` line 6, `objective_errors`
+  line 12), an equation's two sides (`matching/hypotheses` line 39), a
+  counterexample's values and hypotheses (`arithmetic/integers` line
+  17). The walk of a judgment answers a word, holds and the facts read,
+  and keeps no part;
+- a negative literal at `Natural` is LUS2001 (`values.md`, Literals),
+  and is said LUS2015 since its fit is a decided hole the literal owes
+  (`literals/numbers_errors` line 14): the form should refuse it first.
 
 ### G. The switch
 
