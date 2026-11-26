@@ -1415,7 +1415,8 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// The value that waits on the hole `cell`, with the values `scope` of
     /// its scope and the eliminations `spine`, opened where the reading has
     /// it told: by what the run told it, where the run filled it, so the
-    /// run reads its own solution, else read through its imitation.
+    /// run reads its own solution, else read through its imitation. A hole
+    /// the run told it is that hole, with the values of the same scope.
     #[waits]
     fn opened_hole(
         self,
@@ -1424,17 +1425,22 @@ impl<'w, 'b> Unifying<'w, 'b> {
         if !self.reading.told(cell) {
             return Ok(None);
         }
-        if let Some(SolutionNode::Scoped(term, _)) = self
+        let filled = match self
             .reading
             .filled(cell)
             .map(|solved| self.world.solution(solved))
         {
-            let value = self
-                .evaluate(Source::Written, Instance::OWN, scope, term)
-                .await?;
-            return Ok(Some(self.eliminated(value, spine).await?));
-        }
-        Ok(Some(self.hole_opened(cell, scope, spine).await?))
+            Some(SolutionNode::Scoped(term, _)) => {
+                self.evaluate(Source::Written, Instance::OWN, scope, term)
+                    .await?
+            }
+            Some(SolutionNode::Hole(told)) => self.store().value(Node::Waits {
+                head: Waiting::Hole { hole: told, scope },
+                spine: Spine::NONE,
+            }),
+            _ => return Ok(Some(self.hole_opened(cell, scope, spine).await?)),
+        };
+        Ok(Some(self.eliminated(filled, spine).await?))
     }
 
     /// Whether the hole `cell` is decided by its rule alone: never solved

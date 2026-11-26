@@ -611,7 +611,7 @@ pub(crate) fn renamable_at<'w, 'b>(
     let depth = checker.scope_depth(described.scope);
     let mut held = hole;
     let term = loop {
-        let Some(SolutionNode::Scoped(term, _)) = decided_solution(held, world).await else {
+        let Some((term, _)) = decided_term(held, world).await else {
             let member = checker.scope_member(described.scope);
             return Err(checker.member_fault(member, Wrong::Malformed));
         };
@@ -720,19 +720,30 @@ pub(crate) fn entry_in<'w>(
     *described.get(handle)
 }
 
-/// The solution of `hole`, a hole its rule alone decides, once its rule
-/// has bound it: that binding, the term its rule wrote, the same in every
-/// order, where its class may hold more (a term that mentions another
-/// hole binds it to that hole's class). None for a hole any rule may
-/// tell, whose form only its settled value gives.
+/// The term `hole`, a hole its rule alone decides, was decided at, once
+/// its rule has bound it, with the scope it is written at: the term its
+/// rule wrote, the same in every order, where its class may hold more. A
+/// term that mentions another hole with each variable in place is held as
+/// that hole (`World::solved`), and read back as that mention at the
+/// hole's scope. None for a hole any rule may tell, whose form only its
+/// settled value gives, and for a decision that is no term.
 #[waits]
-pub(crate) fn decided_solution<'w, 'b>(
+pub(crate) fn decided_term<'w, 'b>(
     hole: Hole,
     world: &'w Elaborating<'b>,
-) -> Option<SolutionNode> {
+) -> Option<(Term, luminus_checker::Scope)> {
     let decided = hole.decided()?;
     let solved: Solved = bound(decided).await;
-    Some(world.world.solution(solved))
+    let checker = &world.world;
+    match checker.solution(solved) {
+        SolutionNode::Scoped(term, scope) => Some((term, scope)),
+        SolutionNode::Hole(_) => {
+            let scope = entry(hole, world).await.scope;
+            let term = checker.solution_term_at(solved, checker.scope_depth(scope))?;
+            Some((term, scope))
+        }
+        _ => None,
+    }
 }
 
 #[waits]
@@ -900,7 +911,7 @@ fn written_question<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<TypingQuestion, Refusal> {
     let checker = &world.world;
-    let Some(SolutionNode::Scoped(term, _)) = decided_solution(cell, world).await else {
+    let Some((term, _)) = decided_term(cell, world).await else {
         return Err(checker.fault(asked, Wrong::Malformed));
     };
     let at = read.of_term(term, Source::Written);
