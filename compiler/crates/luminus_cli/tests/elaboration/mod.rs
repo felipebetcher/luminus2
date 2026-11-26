@@ -6,17 +6,19 @@
 //! the core gave (`luminus_elaboration::elaborate`).
 //!
 //! The library is checked once for a compiler and a library, and kept:
-//! its record (`Base::new_recorded`) is kept in the cache of the
-//! repository, which every worktree shares (`luminus_cache`), under the
-//! key of the bytes of this program, which is the compiler, and of the
-//! name and the text of each file of the library. A later run with the
-//! same key takes the library from the record (`Base::from_record`),
-//! which is the library checked; any change to the compiler or to the
-//! library makes another key, and the library is checked again. A run
-//! checks the library and takes it from the record it has just kept,
-//! so what every run reads is a record. `library=fresh` checks the
-//! library and reads no record, nor keeps one: the run that the runs
-//! over a record must match.
+//! its record (`Base::new_recorded`) is kept in the cache every worktree
+//! shares (`luminus_cache`, `cache`), under the key of the bytes of this
+//! program, which is the compiler, and of the name and the text of each
+//! file of the library. A later run with the same key takes the library
+//! from the record (`Base::from_record`), which is the library checked;
+//! any change to the compiler or to the library makes another key, and
+//! the library is checked again. The key holds too the variables that
+//! change how the engine runs (`LUMINUS_NUMBERING`,
+//! `LUMINUS_CHECK_EVERY_STEP`): no answer depends on them, and they are
+//! how a run finds one that does. A run that finds no record checks the
+//! library, keeps its record and takes the library from it, so what
+//! every run reads is a record. `library=fresh` checks the library and reads no record, nor
+//! keeps one: the run that the runs over a record must match.
 //!
 //! `definition=NAME` elaborates again, beside its record, each block of
 //! the library that writes `NAME`, and writes what it says and whether
@@ -186,26 +188,28 @@ const KIND: &str = "core-library";
 /// a worktree is at, and a few worktrees at once.
 const KEPT: usize = 8;
 
-/// The cache of the repository, in its common folder, which every
-/// worktree shares; none outside a repository.
+/// The cache every worktree shares, `$XDG_CACHE_HOME/luminus`, by
+/// default `~/.cache/luminus`, where `compiler/core.py` keeps the counts
+/// too; none where neither is set.
 fn cache() -> Option<Cache> {
-    let output = std::process::Command::new("git")
-        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
-        .current_dir(runner::tests())
-        .output()
-        .ok()
-        .filter(|output| output.status.success())?;
-    let common = String::from_utf8(output.stdout).ok()?;
-    Some(Cache::at(Path::new(common.trim()).join("luminus-cache")))
+    let home = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".cache")))?;
+    Some(Cache::at(home.join("luminus")))
 }
 
 /// The key of the record of the library: the bytes of this program,
-/// which is the compiler and its limits, then the name and the text of
-/// each file of the library.
+/// which is the compiler and its limits, the variables that change how
+/// the engine runs, then the name and the text of each file of the
+/// library.
 fn key(sources: &Sources) -> Option<Key> {
     let mut key = KeyMaker::new();
     key.part(KIND.as_bytes());
     key.file(&std::env::current_exe().ok()?).ok()?;
+    for variable in ["LUMINUS_NUMBERING", "LUMINUS_CHECK_EVERY_STEP"] {
+        let value = std::env::var_os(variable);
+        key.part(format!("{variable}={value:?}").as_bytes());
+    }
     for file in sources.files() {
         key.part(sources.module(file).as_bytes());
         key.part(sources.tree(file).text().as_bytes());

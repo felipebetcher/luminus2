@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""The net `core`, run and counted (`tests/CLAUDE.md`, The core against the marks).
+
+    python3 -I compiler/core.py run [FILTER]... [OPTION]...
+    python3 -I compiler/core.py count [COMMIT]
+    python3 -I compiler/core.py compare BASE [TIP]
+
+`run` runs the net over the programs the filters name, as
+`cargo test -p luminus_cli --test programs -- net=core` takes them, and
+its options (`library=fresh`, `definition=NAME`), then says the
+instructions it took and the most memory it held. The library is checked
+once for a build of the compiler and kept; every later run of that build
+takes it in about a tenth of a second. One program, or one definition of
+the library alone:
+
+    core.py run matching/deep.lus
+    core.py run definition=u32                  # the block of the library that writes u32
+    LUMINUS_MEASURE=/tmp/m core.py run definition=u32    # its engine traced
+
+`count` is the count of a commit: a line for each program, its name and
+`passes` or each way it fails, and a line `library` with the library's
+blocks and those that stand. A commit's count is made once and kept,
+in the cache every worktree reads, `$XDG_CACHE_HOME/luminus/core-counts/`,
+by default `~/.cache/luminus/core-counts/`, one file named by its SHA.
+With no commit, the count is the worktree's: kept as its head's where the
+compiler, the library and the tests are as the head has them, and made
+again each time otherwise. A commit other than the head is read where it
+is kept, and is made by a `count` in a worktree at that commit.
+
+`compare` compares two counts: how many pass, how many of the library's
+blocks stand, and each program whose line moved. TIP is a commit, or
+else the worktree's count. A session's before is the count of its base:
+
+    core.py compare $(git merge-base HEAD origin/explore/engine-rust)
+
+What a batch may take is counted in instructions, not in time
+(`scratchpad/kernel-on-machine/RUST.md`, Checks): the compiler is built
+first, outside the budget, with three jobs; then every run of the batch
+is under one `capped.py --instructions 5e12 --seconds 1800`, the seconds
+only to catch a hang, and each program run on at most four threads. A
+count runs each folder of `tests/` in a process of its own under the
+cap of 4 GB, and a folder the cap stops program by program: a program the
+cap stops is counted `past the cap`, and the rest are counted all the
+same. The whole count with the library kept is about 1.4x10^12
+instructions; the library checked, 0.43x10^12 more.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+COMPILER = Path(__file__).resolve().parent
+ROOT = COMPILER.parent
+TESTS = ROOT / "tests"
+CAPPED = COMPILER / "capped.py"
+BUDGET = ["--instructions", "5e12", "--seconds", "1800"]
+# The cap of each process of a count, and of the batch around them a
+# little more, so that the process the cap stops is the program's and the
+# batch goes on.
+CAP, BATCH_CAP = "4", "4.5"
+THREADS = "4"
+PAST_THE_CAP = "past the cap"
+
+
+def cache():
+    home = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.environ["HOME"], ".cache")
+    return Path(home) / "luminus" / "core-counts"
+
+
+def git(*arguments):
+    return subprocess.run(["git", *arguments], cwd=ROOT, capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def build():
+    """Builds the program of the tests, three jobs, and gives its path."""
+    environment = dict(os.environ, CARGO_BUILD_JOBS="3")
+    built = subprocess.run(
+        ["cargo", "test", "-p", "luminus_cli", "--test", "programs", "--no-run",
+         "--message-format=json-render-diagnostics"],
+        cwd=COMPILER, env=environment, stdout=subprocess.PIPE, text=True)
+    if built.returncode != 0:
+        sys.exit("core.py: the build failed")
+    for line in built.stdout.splitlines():
+        message = json.loads(line)
+        if message.get("reason") == "compiler-artifact" and message.get("executable") \
+                and message["target"]["name"] == "programs":
+            return message["executable"]
+    sys.exit("core.py: the build gave no program of the tests")
+
+
+def environment():
+    return dict(os.environ, LUMINUS_THREADS=THREADS)
+
+
+def run(arguments):
+    """The net over the filters and options, and what it took."""
+    program = build()
+    with tempfile.NamedTemporaryFile() as times:
+        command = [sys.executable, "-I", str(CAPPED), *BUDGET, "/usr/bin/time", "-l",
+                   "-o", times.name, program, "net=core", *arguments]
+        code = subprocess.run(command, env=environment()).returncode
+        said = Path(times.name).read_text()
+    print(f"core.py: {cost(said)}", file=sys.stderr)
+    sys.exit(code)
+
+
+def cost(said):
+    """The instructions and the most memory `/usr/bin/time -l` says of a run."""
+    counts = {}
+    for line in said.splitlines():
+        parts = line.split(None, 1)
+        if len(parts) == 2 and parts[0].isdigit():
+            counts[parts[1].strip()] = int(parts[0])
+    instructions = counts.get("instructions retired", 0)
+    held = counts.get("peak memory footprint", 0)
+    return f"{instructions / 1e9:,.0f}x10^9 instructions, {held / 2**30:.2f} GB held at most"
+
+
+def clean():
+    """Whether the compiler, the library and the tests are as the head has them."""
+    return git("status", "--porcelain", "--", "compiler", "library", "tests") == ""
+
+
+def count(commit):
+    """The count of a commit, kept; or of the worktree, where commit is None."""
+    head = git("rev-parse", "HEAD")
+    sha = git("rev-parse", "--verify", f"{commit}^{{commit}}") if commit else head
+    kept = cache() / sha
+    if kept.exists():
+        return kept.read_text()
+    if commit and sha != head:
+        sys.exit(f"core.py: no count of {sha[:8]} is kept: run `core.py count` in a "
+                 "worktree at that commit")
+    keep = clean()
+    program = build()
+    command = [sys.executable, "-I", str(CAPPED), "--cap", BATCH_CAP, *BUDGET,
+               sys.executable, "-I", str(Path(__file__).resolve()), "batch", program]
+    with tempfile.TemporaryDirectory() as directory:
+        written = Path(directory) / "count"
+        code = subprocess.run([*command, str(written)], env=environment()).returncode
+        if code != 0 or not written.exists():
+            sys.exit(f"core.py: the count did not end (exit {code})")
+        lines = written.read_text()
+    if keep:
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        writing = kept.with_name(f".{sha}.{os.getpid()}")
+        writing.write_text(lines)
+        writing.replace(kept)
+    else:
+        print("core.py: the worktree differs from its head, so this count is not kept",
+              file=sys.stderr)
+    return lines
+
+
+def batch(program, written):
+    """Inside the budget: each folder in a process of its own, a folder the
+    cap stops program by program; the lines of all, in the order of the
+    names, written to `written`."""
+    folders = sorted(path.name for path in TESTS.iterdir()
+                     if path.is_dir() and path.name != "syntax")
+    lines, library, instructions, held = {}, set(), 0, 0
+    work = [f"{folder}/" for folder in folders]
+    while work:
+        filter_ = work.pop(0)
+        with tempfile.TemporaryDirectory() as directory:
+            out, times = Path(directory) / "lines", Path(directory) / "times"
+            command = [sys.executable, "-I", str(CAPPED), "--cap", CAP, "/usr/bin/time",
+                       "-l", "-o", str(times), program, "net=core", filter_, f"lines={out}"]
+            code = subprocess.run(command, env=environment(), stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL).returncode
+            if times.exists():
+                said = times.read_text()
+                for line in said.splitlines():
+                    parts = line.split(None, 1)
+                    if len(parts) == 2 and parts[1].strip() == "instructions retired":
+                        instructions += int(parts[0])
+                    if len(parts) == 2 and parts[1].strip() == "peak memory footprint":
+                        held = max(held, int(parts[0]))
+            if code == 137:
+                if filter_.endswith("/"):
+                    names = programs_under(filter_)
+                    print(f"core.py: {filter_} passed the cap; its {len(names)} programs "
+                          "one by one", file=sys.stderr)
+                    work = names + work
+                else:
+                    lines[filter_] = f"{filter_}\t{PAST_THE_CAP}"
+                    print(f"core.py: {filter_} {PAST_THE_CAP}", file=sys.stderr)
+                continue
+            if not out.exists():
+                sys.exit(f"core.py: {filter_} wrote no count (exit {code})")
+            for line in out.read_text().splitlines():
+                name = line.split("\t", 1)[0]
+                if name == "library":
+                    library.add(line)
+                else:
+                    lines[name] = line
+    if len(library) != 1:
+        sys.exit(f"core.py: the runs counted the library differently: {sorted(library)}")
+    text = "".join(f"{lines[name]}\n" for name in sorted(lines)) + library.pop() + "\n"
+    Path(written).write_text(text)
+    print(f"core.py: the count took {instructions / 1e9:,.0f}x10^9 instructions, "
+          f"{held / 2**30:.2f} GB held at most in one process", file=sys.stderr)
+
+
+def programs_under(folder):
+    """The programs of a folder, as the net names them: a `.lus` file, or a
+    folder that holds a `main.lus` (`luminus_cli/tests/runner`, `collect`)."""
+    names = []
+
+    def collect(directory, under):
+        for path in sorted(directory.iterdir()):
+            name = under + path.name
+            if path.is_dir():
+                if (path / "main.lus").is_file():
+                    names.append(name)
+                else:
+                    collect(path, name + "/")
+            elif name.endswith(".lus"):
+                names.append(name)
+
+    collect(TESTS / folder, folder)
+    return names
+
+
+def parse(text):
+    lines = [line.split("\t") for line in text.splitlines() if line]
+    programs = {line[0]: line[1:] for line in lines if line[0] != "library"}
+    library = next(line[1:] for line in lines if line[0] == "library")
+    return programs, library
+
+
+def compare(base, tip):
+    before, library_before = parse(count(base))
+    after, library_after = parse(count(tip))
+    passing = lambda counted: sum(ways == ["passes"] for ways in counted.values())
+    print(f"programs that pass: {passing(before)} of {len(before)} -> "
+          f"{passing(after)} of {len(after)}")
+    print(f"library blocks that stand: {library_before[1]} of {library_before[0]} -> "
+          f"{library_after[1]} of {library_after[0]}")
+    for name in sorted(set(before) | set(after)):
+        old, new = before.get(name), after.get(name)
+        if old == new:
+            continue
+        written = lambda ways: "absent" if ways is None else "; ".join(ways)
+        print(f"  {name}: {written(old)} -> {written(new)}")
+
+
+def main():
+    arguments = sys.argv[1:]
+    if not arguments:
+        sys.exit(__doc__)
+    command, rest = arguments[0], arguments[1:]
+    if command == "run":
+        run(rest)
+    elif command == "count" and len(rest) <= 1:
+        sys.stdout.write(count(rest[0] if rest else None))
+    elif command == "compare" and 1 <= len(rest) <= 2:
+        compare(rest[0], rest[1] if len(rest) == 2 else None)
+    elif command == "batch" and len(rest) == 2:
+        batch(*rest)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()
