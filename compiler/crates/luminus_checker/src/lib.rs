@@ -127,6 +127,7 @@ pub use crate::questions::{Check, Count, CountAsked, Infer, Typing, TypingQuesti
 pub use crate::sources::GrownTerms;
 pub use crate::sources::SourceTerms;
 pub use crate::table::Table;
+pub use crate::unify::Equation;
 pub use crate::values::{
     AtItsHead, Closure, Elimination, Environment, FunctionKind, Global, Head, HolesThrough,
     Instance, Learned, Node, ReadUnder, Refinements, Source, Spine, Store, Value, Values, Waiting,

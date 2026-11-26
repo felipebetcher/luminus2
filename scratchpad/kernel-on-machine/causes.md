@@ -101,6 +101,77 @@ the groups its replay opens and ends each step as the engine does.
   marked LUS2001. `not_not_word` reaches line 6, LUS3002 where
   `Not(Not(Q))` should read as `Q` (E, views).
 
+### What stops `order_of_integer`: a `match` a solution holds, written on a value no name
+
+Traced at 20a7b531, one build with a print at `MATCH_RESHAPED`
+(`rename.rs`, `match_written`), then removed.
+- **Where.** `order_of_integer`'s refusal is a pair at its statement 120,
+  node 8, eight times. The `match` met is `integer_sum`'s inner `match y`
+  (branches `.NonNegative(b)`, `.Negative(q)`), reached with `y :=
+  integer_negation(a)`: `integer_difference(b, a)` is `integer_sum(b,
+  integer_negation(a))`, the scrutinee of `decide_integer_less_or_equal`.
+  The value was opened before the walk met it; the walk unfolded nothing.
+  No `_` of the instance and no `trichotomy` is involved.
+- **The same shape everywhere.** The 15 library lines that end so (11
+  definitions: `time_in`, `time_step_mono`, `above_of_keeps_ratio`,
+  `agreed_join_is_associative`, `append_keeps_left_contents`, and the
+  like) were traced too. Each `match` was checked on a name, which the
+  rule solved, so its branches state no hypothesis. It is written on a
+  value that is no name: a call, a projection `v.0`, a stuck `match`, an
+  application of a variable. On it the rule leaves the scrutinee's
+  equation, one hypothesis. No index equation differs, and no field.
+
+**Which equations a reshaped scrutinee leaves.** `syntax.md`, Unification
+and The hypotheses of a branch: the scrutinee against its constructor is
+the last equation; a name is solved by it, and any other scrutinee leaves
+it. So a branch checked on a variable `y` states nothing, and the same
+branch written on `e` has `Equal(e, .C(fields))` after its fields.
+
+**What the written-back `match` states.** What the language's rule
+reads on the scrutinee as written (`branchings`), as its check requires
+(`taking_apart.rs`, `hypotheses`):
+- a branch whose form states as many hypotheses as the rule leaves is
+  written as now, each hypothesis from its form;
+- a branch whose form states none, where the rule leaves only the
+  scrutinee's equation, states that one: `Equal(T, e, .C(fields))`,
+  written from the rule's equation, after the fields, the body under it;
+- the motive is written with the scrutinee's variable read as the
+  motive's own (`syntax.md`, Refinement: the occurrences of `e` in the
+  expected type are read as the binding the branch refines);
+- every other difference is refused by name, as before.
+
+**The invariants it relies on.**
+1. A branch was checked with `y` refined, and nothing refines `e`. Its
+   body checks unchanged exactly where its typing read no refinement. A
+   reading of `y` refined becomes a reading of `e`, a stuck value, which
+   computation keeps where it reads it. So it is enough, and checked, that
+   after the motive's abstraction neither the motive nor a branch that
+   lost its refinement mentions `e`, nor a variable whose type mentions
+   `e`. Where one does, writing it needs a cast along the hypothesis, or
+   the generalization Lean does: refused by name.
+2. The equation left is the scrutinee's own where its left side is the
+   scrutinee value itself; an index equation left is refused as before.
+3. Values are interned, so `e` met in a body is the same handle.
+4. `Equal` is its role's. A run where no declaration plays it states no
+   hypothesis: refused by name.
+5. The mention of `Equal` is at a site of the solved hole's own, as a
+   former's mention in a widened solution is.
+
+**How provers write it.** From what is known of their designs, not read
+again here. Lean elaborates a `match` to an auxiliary matcher that takes
+the motive and the discriminants as arguments, so substituting a
+discriminant keeps the term typed; `match h : e` adds the equation, and
+locals that depend on a discriminant are generalized into the motive.
+Agda keeps case trees inside definitions: `with` abstracts the expression
+into an auxiliary function that takes it as an argument. Coq's `match`
+states its return clause over the scrutinee, and a dependent local is the
+user's to generalize (the convoy pattern). Luminus refines the context,
+Agda's way, inside a term, and a value is a closure, so a substitution
+changes which rule a `match` reads. The language's own rule for a
+`match` on a value that is no name (its hypothesis, the abstraction of
+the expected type) is the reading a substitution keeps; a dependent local
+is where Lean generalizes and Luminus would need a cast.
+
 ## 2. A `match` on a local that has a definition is `Hypothesis`
 
 Landed at 4cd92e7b (`switch.md`). The elaborator asked `branching` in a

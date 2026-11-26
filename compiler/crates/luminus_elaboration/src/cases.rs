@@ -106,7 +106,7 @@ pub(crate) fn split<'w, 'b>(
         if !branched.fits {
             continue;
         }
-        if branched.hypotheses != 0 {
+        if !branched.equations.is_empty() {
             return Err(unwritten());
         }
         let scope = checker.scope_under(hole.scope, branched.context);

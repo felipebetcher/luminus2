@@ -1041,6 +1041,140 @@ impl Store {
         true
     }
 
+    /// `environment` with the variable `index`, counted from the innermost,
+    /// holding `value`; none where it has no such variable. O(index).
+    pub fn replaced(
+        &self,
+        environment: Environment,
+        index: u32,
+        value: Value,
+    ) -> Option<Environment> {
+        let mut inner = Vec::with_capacity(index as usize);
+        let mut at = environment;
+        for _ in 0..index {
+            let node = self.environments.get(at.0?);
+            inner.push(node.value);
+            at = node.parent;
+        }
+        let parent = self.environments.get(at.0?).parent;
+        let mut replaced = self.push(parent, value);
+        for &kept in inner.iter().rev() {
+            replaced = self.push(replaced, kept);
+        }
+        Some(replaced)
+    }
+
+    /// Whether `value` holds `target`, as it stands: as a part, in the
+    /// environment of a closure, the scope of a hole or a spine. A part
+    /// the walk does not open, a family, a statement or a closure of the
+    /// store that grows that mentions an unknown, is taken to hold it.
+    /// The level of each variable met is given to `variables`, once. Each
+    /// node and environment is read once. O(the nodes and the
+    /// environments reached).
+    pub fn holds(&self, value: Value, target: Value, variables: &mut Vec<u32>) -> bool {
+        let mut seen: Set<Handle<Noted<Node>>> = Set::new();
+        let mut environments: Set<Environment> = Set::new();
+        let mut stack = vec![value];
+        while let Some(value) = stack.pop() {
+            if value.0 == target.0 {
+                return true;
+            }
+            if !seen.insert(value.0) {
+                continue;
+            }
+            let mut enclosed = |closure: Closure, stack: &mut Vec<Value>| {
+                if closure.source == Source::Written && self.written.mentions_unknown(closure.term)
+                {
+                    return false;
+                }
+                let mut at = closure.environment;
+                while let Some(id) = at.0 {
+                    if !environments.insert(at) {
+                        break;
+                    }
+                    let node = self.environments.get(id);
+                    stack.push(node.value);
+                    at = node.parent;
+                }
+                true
+            };
+            let opened = match self.node_as_it_stands(value) {
+                Node::Sort { .. } | Node::Natural { .. } => true,
+                Node::FunctionType { closure, .. }
+                | Node::Function { closure, .. }
+                | Node::TupleType(closure) => enclosed(closure, &mut stack),
+                Node::Tuple(parts)
+                | Node::Rigid {
+                    arguments: parts, ..
+                } => {
+                    stack.extend_from_slice(self.list(parts));
+                    true
+                }
+                Node::Proof { proposition: part }
+                | Node::Offset { rest: part, .. }
+                | Node::Allocated { call: part, .. }
+                | Node::Word { type_: part, .. } => {
+                    stack.push(part);
+                    true
+                }
+                Node::Ap {
+                    family,
+                    left,
+                    right,
+                } => {
+                    stack.extend([family, left, right]);
+                    true
+                }
+                Node::Family(_) => false,
+                Node::Waits { head, spine } => {
+                    let head = match head {
+                        Waiting::Hole { scope, .. } => {
+                            stack.extend(self.environment_values(scope));
+                            true
+                        }
+                        Waiting::KindHole { closure: held, .. }
+                        | Waiting::Head(Head::Repeated(held) | Head::Moved(held)) => {
+                            enclosed(held, &mut stack)
+                        }
+                        Waiting::Head(Head::Variable(level)) => {
+                            if !variables.contains(&level) {
+                                variables.push(level);
+                            }
+                            true
+                        }
+                        Waiting::Head(Head::Global(..)) => true,
+                        Waiting::Head(Head::Cast(cast)) => {
+                            stack.extend([cast.from, cast.to, cast.value]);
+                            true
+                        }
+                        Waiting::Head(Head::Join(_)) => false,
+                    };
+                    let mut parts = head;
+                    for elimination in self.eliminations(spine) {
+                        parts &= match elimination {
+                            Elimination::Apply(arguments) => {
+                                stack.extend_from_slice(self.list(arguments));
+                                true
+                            }
+                            Elimination::Project(_) => true,
+                            Elimination::Field { type_, .. } => {
+                                stack.push(type_);
+                                true
+                            }
+                            Elimination::Match(held) => enclosed(held, &mut stack),
+                            Elimination::Take(_) => false,
+                        };
+                    }
+                    parts
+                }
+            };
+            if !opened {
+                return true;
+            }
+        }
+        false
+    }
+
     /// The values of `environment`, outermost first. O(its length).
     pub fn environment_values(&self, environment: Environment) -> Vec<Value> {
         let mut values = Vec::new();

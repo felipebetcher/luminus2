@@ -675,8 +675,9 @@ pub struct Branching {
     /// The fields bound, and what the unification solved in force.
     pub context: Context,
     pub fields: u32,
-    /// How many hypotheses the branch states, after its fields.
-    pub hypotheses: u32,
+    /// The equations its unification left, in order: the branch states a
+    /// hypothesis for each, after its fields.
+    pub equations: Array<Equation>,
 }
 
 /// The `type` a value is taken apart by.
@@ -736,7 +737,7 @@ pub fn branching<'w, 'b>(
         fits,
         context: entered.context,
         fields: entered.fields as u32,
-        hypotheses: entered.equations.len() as u32,
+        equations: entered.equations,
     })
 }
 
@@ -768,7 +769,7 @@ pub fn branchings<'w, 'b>(
             fits,
             context: entered.context,
             fields: entered.fields as u32,
-            hypotheses: entered.equations.len() as u32,
+            equations: entered.equations,
         };
         found = reader.with(found, branching);
     }

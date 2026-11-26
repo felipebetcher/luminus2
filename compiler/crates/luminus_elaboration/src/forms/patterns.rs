@@ -1192,7 +1192,7 @@ fn split<'w, 'b>(
             named_by,
             (
                 checker.scope_under(scope, branching.context),
-                branching.hypotheses,
+                branching.equations.len() as u32,
             ),
             world,
         )

@@ -92,8 +92,18 @@
 //!   a variable scrutinee may stand as a value that is none. The walk
 //!   keeps the context it stands in (`Unifying::walked`), each binder it
 //!   opens bound with its type and each branch in the context the rule
-//!   gives it; the rule is read on the scrutinee there, and a `match`
-//!   whose branches state other hypotheses is not written.
+//!   gives it, and reads the rule on the scrutinee there. A branch states
+//!   its form's hypotheses where the rule leaves as many. Where the rule
+//!   refined the name the `match` was checked on, and the value written in
+//!   its place is none, the rule leaves the scrutinee's own equation, and
+//!   the branch states it, `Equal(T, e, .C(fields))`, after its fields
+//!   (`language/syntax.md`, The hypotheses of a branch); the motive then
+//!   reads the scrutinee's variable as its own, as the language abstracts
+//!   the occurrences of `e` in the expected type (Refinement). Nothing
+//!   refines `e`, so such a branch is written only where neither its body
+//!   nor the motive holds `e` or a variable whose type holds it: reading
+//!   the refinement of a stuck value keeps the value. A `match` whose
+//!   branches state other hypotheses is not written.
 //! - A form no term of the store that grows writes, or one this rule does
 //!   not write yet, is refused by its name (`Unrenamed::Unwritable`), which
 //!   the rule for `Unify` counts apart and never takes for a conflict: a
@@ -101,8 +111,10 @@
 //!   join point, a move, an array of one item repeated, a proof the
 //!   checker is not shown, `ap`, a family, what an allocation made; a
 //!   `match` whose scrutinee leaves other equations than its branches
-//!   state, or whose scrutinee's type the walk does not read (a binder a
-//!   comparison bound past the context); a statement that takes a value
+//!   state, whose branch reads a refinement its scrutinee no longer gives
+//!   (a cast along its hypothesis), whose hypothesis needs an `Equal` no
+//!   declaration plays, or whose scrutinee's type the walk does not read
+//!   (a binder a comparison bound past the context); a statement that takes a value
 //!   apart or a field of a cell; a sort at a `max` or some steps above a
 //!   level; a level read under a mention that writes no site; a member of
 //!   the block in work read under a mention. Where the value as it stands
@@ -116,10 +128,11 @@
 //! the nodes written.
 
 use luminus_checker::{
-    Closure, Comparison, Context, Elimination, Environment, FunctionKind, Global, Head, Holes,
-    Instance, Node, Reader, Refinements, Scope, SolutionNode, Solved, Source, Spine, Unify, Value,
-    Waiting, Wrong, branchings, passed,
+    Closure, Comparison, Context, Elimination, Environment, Equation, FunctionKind, Global, Head,
+    Holes, Instance, Node, Reader, Refinements, Scope, SolutionNode, Solved, Source, Spine, Unify,
+    Value, Waiting, Wrong, branchings, passed,
 };
+use luminus_names::{Names, Program, Role};
 use luminus_rules::{Array, Hole, indices, region, waits};
 
 use crate::blocked::Blocked;
@@ -223,6 +236,9 @@ pub(crate) struct Unifying<'w, 'b> {
     /// `match` met is written only where the language's rule is read on
     /// its scrutinee there (`match_written`). None where they are not.
     pub(crate) walked: Option<Context>,
+    /// Where the roles are read, for the `Equal` a branch's hypothesis
+    /// states: none for a unit test of the walks.
+    pub(crate) roles: Option<(&'w Names, &'w Program)>,
 }
 
 /// What a step of the rule for `Unify` knows of the holes beside their
@@ -295,6 +311,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             unfolded: false,
             folded: false,
             walked,
+            roles: Some((world.syntax.names, world.syntax.program)),
         }
     }
 }
@@ -428,10 +445,19 @@ pub(crate) type Renamed = Result<Term, Unrenamed>;
 const MATCH_UNTYPED: &str = "a `match` whose scrutinee's type is not read where it is written";
 
 /// A `match` whose scrutinee, written, leaves other equations than its
-/// branches state, as one an unfolding gave a value for a variable it was
-/// checked on.
+/// branches state, and not only its own equation where the name it was
+/// checked on is a value that is none.
 const MATCH_RESHAPED: &str =
     "a `match` whose scrutinee leaves other equations than its branches state";
+
+/// A `match` checked on a name, written on a value that is none, whose
+/// motive or branch reads the refinement it was checked with: writing it
+/// needs a cast along the branch's hypothesis.
+const MATCH_REFINED: &str =
+    "a `match` whose branch reads a refinement its scrutinee, written, leaves to a hypothesis";
+
+/// A hypothesis of a branch where no declaration plays `Equal`.
+const NO_EQUAL: &str = "a hypothesis where no Equal is played";
 
 impl<'w, 'b> Unifying<'w, 'b> {
     /// This walk, one binder of the type `type_` further in.
@@ -981,20 +1007,43 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let Some((scrutinee_type, branchings)) = branchings(reader, scrutinee_value).await? else {
             return Ok(Err(Unrenamed::Unwritable(MATCH_UNTYPED)));
         };
+        // A branch states what the rule leaves on the scrutinee as written:
+        // as many hypotheses as its form, each read from the form, or the
+        // scrutinee's own equation where the rule refined the name the
+        // `match` was checked on and the value written is none. Where one
+        // branch lost that refinement, the motive reads the scrutinee's
+        // variable as its own, as the language abstracts the occurrences of
+        // a value that is no name in the expected type (`syntax.md`,
+        // Refinement).
+        let mut refined_lost = false;
         for (number, branch) in branches.iter() {
             let form = source.branch_form(branch);
-            let fits = branchings.get(number as usize).is_some_and(|branching| {
-                branching.fields as usize == form.fields()
-                    && branching.hypotheses as usize == form.names.len() - form.fields()
-            });
-            if !fits {
-                return Ok(Err(Unrenamed::Unwritable(MATCH_RESHAPED)));
+            match branchings
+                .get(number as usize)
+                .and_then(|branching| self.stated(form, *branching, scrutinee_value))
+            {
+                Some(added) => refined_lost |= added.is_some(),
+                None => return Ok(Err(Unrenamed::Unwritable(MATCH_RESHAPED))),
             }
         }
+        let lost = refined_lost.then_some(scrutinee_value);
+        let motive_closure = match lost {
+            Some(_) => match self.abstracted(closure, inversion.around + inner) {
+                Some(abstracted) => abstracted,
+                None => return Ok(Err(Unrenamed::Unwritable(MATCH_RESHAPED))),
+            },
+            None => closure,
+        };
         let motive_walked = (source.branch_form(motive).names.len() == 1)
             .then(|| self.world.bind(context, scrutinee_type, None));
         let motive = match self
-            .branch_written(closure, motive, inversion, (inner, motive_walked))
+            .branch_written(
+                motive_closure,
+                motive,
+                inversion,
+                (inner, motive_walked),
+                (None, lost),
+            )
             .await?
         {
             Ok(motive) => motive,
@@ -1006,9 +1055,19 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let mut written: Array<(u32, Branch)> = Array::new();
         for index in indices(0..numbered.len()) {
             let (number, branch) = numbered[index];
-            let walked = Some(branchings[number as usize].context);
+            let branching = branchings[number as usize];
+            let walked = Some(branching.context);
+            let added = self
+                .stated(source.branch_form(branch), branching, scrutinee_value)
+                .flatten();
             match self
-                .branch_written(closure, branch, inversion, (inner, walked))
+                .branch_written(
+                    closure,
+                    branch,
+                    inversion,
+                    (inner, walked),
+                    (added, added.map(|_| scrutinee_value)),
+                )
                 .await?
             {
                 Ok(branch) => written = written.with((number, branch), self.world),
@@ -1019,7 +1078,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         for (index, branch) in [(0, default), (1, respects)] {
             if let Some(branch) = branch {
                 match self
-                    .branch_written(closure, branch, inversion, (inner, None))
+                    .branch_written(closure, branch, inversion, (inner, None), (None, None))
                     .await?
                 {
                     Ok(branch) => others[index] = Some(branch),
@@ -1040,7 +1099,11 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// inside the solution: each name a new variable, the type of each
     /// hypothesis and the body evaluated under those before it and renamed,
     /// walked in `walked`, the context with its fields bound, where it is
-    /// known.
+    /// known. `added` is the equation the rule leaves where the form states
+    /// none, stated after the fields, which the body does not name. `lost`
+    /// is the scrutinee whose refinement the branch was checked with and no
+    /// longer has: the body is written only where it reads none
+    /// (`reads_no_refinement`).
     #[waits]
     fn branch_written(
         self,
@@ -1048,6 +1111,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         branch: Branch,
         inversion: Inversion<'w>,
         (inner, walked): (u32, Option<Context>),
+        (added, lost): (Option<Equation>, Option<Value>),
     ) -> Result<Result<Branch, Unrenamed>, Wrong> {
         let mut walk = Unifying { walked, ..self };
         let store = self.store();
@@ -1077,21 +1141,38 @@ impl<'w, 'b> Unifying<'w, 'b> {
             }
             environment = store.push(environment, store.variable(inversion.around + under));
         }
+        if let Some(equation) = added {
+            let under = inner + form.names.len() as u32;
+            let Some((type_, stated)) = walk.equation_written(equation, inversion, under).await?
+            else {
+                return Ok(Err(Unrenamed::Unwritable(NO_EQUAL)));
+            };
+            match stated {
+                Ok(stated) => hypotheses = hypotheses.with(stated, self.world),
+                Err(unrenamed) => return Ok(Err(unrenamed)),
+            }
+            walk = walk.bound(type_);
+        }
+        let named = form.names.len() + usize::from(added.is_some());
         let body = self
             .folded()
             .evaluate(closure.source, closure.instance, environment, form.body)
             .await?;
-        let body = match walk
-            .renamed(body, inversion, inner + form.names.len() as u32)
-            .await?
+        if let Some(scrutinee) = lost
+            && !walk.reads_no_refinement(body, scrutinee)
         {
+            return Ok(Err(Unrenamed::Unwritable(MATCH_REFINED)));
+        }
+        let body = match walk.renamed(body, inversion, inner + named as u32).await? {
             Ok(body) => body,
             Err(unrenamed) => return Ok(Err(unrenamed)),
         };
-        let names: Vec<Option<luminus_terms::Name>> = (0..form.names.len())
+        // The hypothesis the rule adds has no name.
+        let names: Vec<Option<luminus_terms::Name>> = (0..named)
             .map(|index| {
-                form.names
-                    .get(index)
+                (index < form.names.len())
+                    .then(|| form.names.get(index))
+                    .flatten()
                     .map(|name| written.name(source.text(name)))
             })
             .collect();
@@ -1100,6 +1181,107 @@ impl<'w, 'b> Unifying<'w, 'b> {
             hypotheses.read(self.world),
             body,
         )))
+    }
+
+    /// What the branch of `form` states of a scrutinee written as
+    /// `scrutinee`, which the rule reads as `branching` says: nothing more
+    /// where the rule leaves as many equations as the form states; the
+    /// scrutinee's own equation, which the form does not state, where the
+    /// form states none and the rule leaves that one alone; none where the
+    /// two differ otherwise.
+    fn stated(
+        self,
+        form: luminus_terms::BranchForm<'_>,
+        branching: luminus_checker::Branching,
+        scrutinee: Value,
+    ) -> Option<Option<Equation>> {
+        if branching.fields as usize != form.fields() {
+            return None;
+        }
+        let stated = form.names.len() - form.fields();
+        match branching.equations.read(self.world) {
+            left if left.len() == stated => Some(None),
+            [equation] if stated == 0 && equation.left.identical(&scrutinee) => {
+                Some(Some(*equation))
+            }
+            _ => None,
+        }
+    }
+
+    /// The `match` `closure` holds, its scrutinee's variable read as the
+    /// variable at `level`, the motive's own: none where its scrutinee is no
+    /// variable of its environment.
+    fn abstracted(self, closure: Closure, level: u32) -> Option<Closure> {
+        let source = self.world.source(closure.source);
+        let Form::Match { scrutinee, .. } = source.form(closure.term) else {
+            return None;
+        };
+        let Form::Variable(index) = source.form(scrutinee) else {
+            return None;
+        };
+        let store = self.store();
+        let environment = store.replaced(closure.environment, index, store.variable(level))?;
+        Some(Closure {
+            environment,
+            ..closure
+        })
+    }
+
+    /// The hypothesis `Equal(left_type, left, right)` of `equation`,
+    /// written `under` binders inside the solution, `Equal` mentioned at a
+    /// site of the solved hole's own, with its type as a value; none where
+    /// no declaration plays `Equal`.
+    #[waits]
+    fn equation_written(
+        self,
+        equation: Equation,
+        inversion: Inversion<'w>,
+        under: u32,
+    ) -> Result<Option<(Value, Renamed)>, Wrong> {
+        let Some((names, program)) = self.roles else {
+            return Ok(None);
+        };
+        let Some((block, member)) = names.role_played(program, Role::Equal) else {
+            return Ok(None);
+        };
+        let written = self.world.growing();
+        let import = written.import(block, member);
+        let site = written.told_site(inversion.solved, Some(import));
+        let mention = written.mention_at(Target::Imported(import), Some(site));
+        let sides = self
+            .region
+            .freeze(&[equation.left_type, equation.left, equation.right]);
+        let equal = self
+            .evaluate(Source::Written, Instance::OWN, Environment::EMPTY, mention)
+            .await?;
+        let type_ = self.apply(equal, sides).await?;
+        let stated = match self.each(sides, inversion, under).await? {
+            Ok(sides) => Ok(written.application(mention, sides.read(self.world))),
+            Err(unrenamed) => Err(unrenamed),
+        };
+        Ok(Some((type_, stated)))
+    }
+
+    /// Whether `value`, read where the walk stands, reads no refinement of
+    /// `scrutinee`: it holds neither it nor a variable whose type holds it.
+    /// A reading of the scrutinee refined is a reading of the value written
+    /// in its place, which computation keeps where it is stuck, so what
+    /// holds neither read none. O(the nodes reached, and the context).
+    fn reads_no_refinement(self, value: Value, scrutinee: Value) -> bool {
+        let Some(context) = self.walked else {
+            return false;
+        };
+        let store = self.store();
+        let mut variables = Vec::new();
+        if store.holds(value, scrutinee, &mut variables) {
+            return false;
+        }
+        let types = self.world.types_of(context);
+        variables.iter().all(|&level| {
+            types
+                .get(level as usize)
+                .is_some_and(|&type_| !store.holds(type_, scrutinee, &mut Vec::new()))
+        })
     }
 
     /// `at`, `head` written, applied to the eliminations of `spine`
@@ -1535,6 +1717,7 @@ pub(crate) fn pruned_scope<'w, 'b>(
         unfolded: false,
         folded: false,
         walked: None,
+        roles: Some((world.syntax.names, world.syntax.program)),
     };
     let pruned = passed(unifying.pruned_of(prune, type_).await)?;
     let pruned = pruned.map_err(|wrong| checker.member_fault(member, wrong))?;
@@ -1785,6 +1968,7 @@ pub(crate) fn unification<'w, 'b>(
         unfolded: false,
         folded: false,
         walked,
+        roles: Some((world.syntax.names, world.syntax.program)),
     };
     let sides = pair.subject().pair();
     let said = passed(unifying.unification_of(sides, comparison).await)?;
@@ -2461,6 +2645,7 @@ mod tests {
                 unfolded: false,
                 folded: false,
                 walked: None,
+                roles: None,
             };
             root.begin(unifying.renamed_for_test((value, values, around), cell(1)))
         })
@@ -2680,6 +2865,7 @@ mod tests {
                 unfolded: false,
                 folded: false,
                 walked: None,
+                roles: None,
             };
             let prune = unifying.prune(
                 Pruning::dropping(cell(1), [true, false, true, true].into(), Box::default())
