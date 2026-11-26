@@ -189,9 +189,19 @@ that gives a branch's literal its type is posted only in the branch,
 against a hole of the `match`'s scope (C).
 
 **Tasks from `causes.md`** (ranked by what each cause holds). As slots
-free: cause 1, the head key's guard in `decide_order_of_integer`; cause 6,
-a word read as its number outside a comparison; cause 4, casts along an
-`Equal`; causes 7, 9, 11 and 12.
+free: cause 6, a word read as its number outside a comparison; cause 4,
+casts along an `Equal`; causes 7, 9, 11 and 12.
+
+Cause 1 of `causes.md` landed (556f038c): the guard of a pair of two
+keys ran the language's equation and read an empty list of tasks as
+accepted, where the `Unify` the equation posts asked its questions in
+groups of their own, whose askers wait outside that list. The replay now
+takes the own steps of the groups it opens and ends each step as the
+engine does; the key was right. `decide_order_of_integer` and
+`decide_integer_equal` stand: 109 programs pass (109 at 969c6b10), 752
+blocks stand (750). The 41 programs that stopped at their panic now stop
+at `order_of_integer`, which unification cannot write back (C). The same
+guard was B's `operators/not_not_word` line 3 and `eta.lus` `Chain`.
 
 B, names and defaults beside the head, landed (d347a8f5, 6211e9c0,
 042a3e78): the head of a function type or a tuple type names no binder
@@ -378,6 +388,14 @@ computation in force and a default decided in its trial (d71b76ca).
   every candidate of the hypothesis of hole 312 again for each of hole
   309's (89, 98 and 212 trials), the run refused at 119,357 steps in
   22.7×10⁹ instructions, the explanation at the bound;
+- `value_laws` (`Engine.v`) says the equation of two values of two keys
+  returns `Refused` at once, reading nothing. The checker's equation
+  refuses them one action later: a comparison that meets a hole posts a
+  `Unify`, which refuses (`convert.rs`, `same`). The engine refuses such
+  a pair at once and runs no equation, so its verdict holds; the guard
+  (`checks.rs`, `check_refused_at_once`) runs what the equation starts
+  to rest. Whether the law should say so, or the checker's equation
+  refuse at once, is open;
 - `trial_failure_is_its_own` and `stuck_rests_on_given_up` are not stated
   (`trials.md`); the `ROOT` marks of `trials/` check the second program by
   program.
@@ -438,20 +456,18 @@ computation in force and a default decided in its trial (d71b76ca).
   a binder of one are compared whole already (d86543c0);
 - `eta.lus` `of_pattern` (line 36): `.(x, y) = p` then `IsPoint(.(x, y))`
   against `IsPoint(p)` is refused (LUS2001), at the base too;
-- two values of a record that holds itself (`Chain`, `eta.lus` lines 60
-  and 61) end `Malformed`, where the language says LUS2001; the guard
-  takes the equation's task that ended so for one that accepted (A);
-- a proof that is a variable, whose type is a proposition only through
-  a definition, and a constructor of a proposition whose former is not
-  read at once: two heads of two keys, which conversion takes as one, so
-  the guard panics. `operators/not_not_word.lus` line 3: in the `.No`
-  branch of `match a != b` on two `u8`, the variable at level 1 against
-  `.C(P, p)` with `P` a definition over `Equal(FixedInteger(_, _), _, _)`
-  (`Not`). As eta above, only the variable's type says so, read through
-  a definition.
 
 ### C. The elaborator's mechanics: holes that stay open
 
+- `order_of_integer` (prelude 1567) ends "unwritten: a `match` whose
+  scrutinee leaves other equations than its branches state"
+  (`rename.rs`, `MATCH_RESHAPED`): a solution holds a `match` an
+  unfolding reshaped, which unification does not write back. It stops 41
+  programs, every `<`, `<=` and `match a < b` at `Integer` or at a word,
+  and `Order(Rational)`, since `decide_order_of_integer` stands (cause 1
+  of `causes.md`). Which of the instance's four `_` meets it is not
+  traced; the default bodies of `decide_less` and `decide_less_or_equal`
+  match on `trichotomy`, here `decide_order_of_integer`;
 - any local function in a body fails to settle (`TooDeep`: a hole's
   solution leads back to itself); it blocks local join points;
 - a `ghost Type` function with a `match` ends stuck on two node holes in

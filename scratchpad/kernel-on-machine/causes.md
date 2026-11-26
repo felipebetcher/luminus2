@@ -32,7 +32,7 @@ landed since.
 
 | # | Cause | Programs | Pass alone | Blocks | Class | Area |
 |---|---|---|---|---|---|---|
-| 1 | The decider of an order on `Integer` panics in the head key's guard | 41 | 7, likely 12 | 105 | b or d, open | B |
+| 1 | The decider of an order on `Integer` panics in the head key's guard, landed | 41 | 0: each stops next at `order_of_integer` (C) | 2 | d (the guard) | A |
 | 2 | A `match` on a local that has a definition is `Hypothesis`, landed | 39 | 7, likely 10 | 173 | b | C |
 | 3 | The instance table answers "rests on" where no instance is at the slot, landed | 19 | 5 | 0 | b, and e | E (table) |
 | 4 | Casts along an `Equal` in scope are not written | 13 | 1, likely 8 | 0 | a | E |
@@ -74,62 +74,32 @@ The four largest ways of the count, read against these causes:
 
 ## 1. The decider of an order on `Integer` panics in the head key's guard
 
-- **Holds.** `decide_order_of_integer` (prelude 1552) and
-  `decide_integer_equal` (1347) end "stopped: panicked: the language
-  gives two values its equation takes as one two keys". Through
-  `order_of_integer`, `order_of_fixed_integer`,
-  `decidable_order_of_fixed_integer`, `order_of_rational` and
-  `FixedIntegerLess`, 105 blocks rest on them. 41 programs: every `<`,
-  `<=` and `match a < b` at `Integer` or at a word, and `Order(Rational)`.
-- **Pass alone.** `constants/checked_convert_literal`,
-  `literals/computed`, `loops/runs`, `loops/written_at_depth`,
-  `meetings/contradictions`, `meetings/used_once`, `memory/niche`.
-  Likely too: `arithmetic/integers`, `arithmetic/quotients` (their LUS3001
-  mark is on the line the table stops), `constants/key_cycle`,
-  `elaboration/tuple_fields_holding_one_local`,
-  `memory/records_dependent`.
-- **What fails.** A `match` on a call (not a variable) whose type is a
-  former applied to an argument that mentions a variable, of two
-  constructors or more, so its branches keep the equation as a hypothesis
-  with no name; and in a branch a `_` of a proposition. The hypothesis
-  stage (`luminus_elaboration/src/hypothesis.rs`, `from_hypothesis`, then
-  `taken`) tries that hypothesis as a candidate, and checking it at the
-  hole's type makes the run's one refused-at-once meeting
-  (`luminus_machine/src/tasks.rs`, `Plan::Tell`, then `store.tell`,
-  `meet_one`). `check_refused_at_once` (`luminus_machine/src/checks.rs`)
-  replays the equation alone, which accepts, and panics. Roles, defaults,
-  names, marks and eta were each ruled out by a variant. Which two values
-  meet is not read: the machine's values are opaque to a debugger. The
-  leading guess, not shown: one variable read at two depths keys as two
-  heads (`luminus_checker/src/holes.rs`, `solution_shape`,
-  `variable_shape` key a variable by index and depth).
-- **Class.** A rule written wrong (b) in the head key if the guess holds;
-  the engine (d) if the guard is wrong. `switch.md` B does not list it.
-- **Smallest.**
-  ```
-  Box = free type (k: Natural) { public A, public B };
-  external hold: ghost function (a: Natural) -> Box(a);
-  minimal = ghost function (m: Natural) -> Unit {
-      match hold(m) {
-          .A { p: Natural == Natural = _; .() }
-          .B { .() }
-      }
-  };
-  ```
-  says `line 3: stopped: panicked: the language gives two values its
-  equation takes as one two keys`. It passes with a parameter as the
-  scrutinee, a type of one constructor, a closed argument
-  (`Box(Natural.Zero)`), a hole of `Unit` or `Natural`, or the proof
-  written out.
-- **The trace that names the pair.** In `check_refused_at_once`, before
-  the `assert!`, print `at` and, for `one` and `other`, the language's
-  `shape` with its parts and, for a head, the checker's `HeadOfSolution`
-  (its term's form and depth). In `tasks.rs` at `Plan::Tell`, print the
-  hole, the value and the task's origin where `refused_at_once` grew.
-- **Touches.** The head key (`holes.rs`, `World::head_key`, `own_head`),
-  or the guard. Once the panic is gone, `decide_order_of_integer` may
-  still not stand: the `.Equal` proof `x == y` follows only by
-  antisymmetry from `at_most` and `back`, which no hypothesis gives.
+Landed at 556f038c (`switch.md`). The guard was wrong, not the key. The
+two values met were apart in the language: in the smallest case
+`Natural` against `Box.A(?k)`, and in `decide_order_of_integer` the
+`y: Integer` against `.Yes(LessOrEqual(…), back)`, each met while the
+branch's unnamed hypothesis was tried at a goal it does not fit. The
+checker's equation compares two values that mention a hole by posting a
+`Unify` (`convert.rs`, `same`), whose run asks questions in groups of
+their own; their askers wait outside the list of tasks, and the guard
+read the empty list as accepted. The guard now takes the own steps of
+the groups its replay opens and ends each step as the engine does.
+
+- **What it moved.** `decide_order_of_integer` and `decide_integer_equal`
+  stand (752 blocks, 750 at 969c6b10). The `.Equal` proof is found:
+  the warning that it follows only by antisymmetry did not hold. The 41
+  programs pass no more than before (109): their lines now stop at
+  `order_of_integer` (prelude 1567), "unwritten: a `match` whose
+  scrutinee leaves other equations than its branches state"
+  (`rename.rs`, `MATCH_RESHAPED`): unification cannot write back a
+  solution whose `match` an unfolding reshaped (C). Which of the
+  instance's four `_` meets it is not traced; the default bodies of
+  `decide_less` and `decide_less_or_equal` match on `trichotomy`, which
+  is `decide_order_of_integer` here.
+- **Besides.** The guard's same defect was B's `operators/not_not_word`
+  line 3 and `eta.lus` lines 60 and 62 (`Chain`), which now say the
+  marked LUS2001. `not_not_word` reaches line 6, LUS3002 where
+  `Not(Not(Q))` should read as `Q` (E, views).
 
 ## 2. A `match` on a local that has a definition is `Hypothesis`
 
@@ -522,6 +492,5 @@ Each was run as given; "listed" says `switch.md` names it.
   (3), and ways of one or two programs. Each program's line in the count
   of cbd904b7 names its ways.
 - **Not settled here,** each with the trace that would settle it: which
-  two values meet in cause 1; which check is `Malformed` in cause 11; the
-  mechanism of causes 7 and 12; which step of the `Equal` row of a view
-  returns none (cause 6).
+  check is `Malformed` in cause 11; the mechanism of causes 7 and 12;
+  which step of the `Equal` row of a view returns none (cause 6).
