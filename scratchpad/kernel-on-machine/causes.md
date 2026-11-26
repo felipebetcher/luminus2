@@ -36,7 +36,7 @@ landed since.
 | 2 | A `match` on a local that has a definition is `Hypothesis`, landed | 39 | 7, likely 10 | 173 | b | C |
 | 3 | The instance table answers "rests on" where no instance is at the slot | 19 | 5 | 0 | b, and e | E (table) |
 | 4 | Casts along an `Equal` in scope are not written | 13 | 1, likely 8 | 0 | a | E |
-| 5 | A given-up hypothesis trial's mismatch is said in place of the decider's code | 11 | likely 1 | 6 | e | A, F |
+| 5 | A given-up hypothesis trial's mismatch is said in place of the decider's code: fixed, what is left is E's | 11 | likely 1 | 6 | e | A, F |
 | 6 | A word is not read as its number outside a comparison | 11 | 2 | 64 | a | E |
 | 7 | A binding with no written type whose value's type is still open | 10 | 1, likely 5 | 4 | a | C |
 | 8 | A hole left open is counted apart where LUS2002 is due | 10 | 4 | 0 | e | F |
@@ -238,45 +238,17 @@ and H (`arithmetic/parts` past the cap).
 
 ## 5. A given-up hypothesis trial's mismatch is said in place of the decider's code
 
-- **Holds.** 11 programs: `arithmetic/in_a_loop` 7, 12, 18,
-  `arithmetic/of_the_closure` 23, 26, 35, 37, `arithmetic/orders` 18,
-  `computation/conditional` 7, 12, 14, `equality/decided` 49, 76, 116,
-  124, 131, `equality/default_branch` 86, 112, `propositions/hypotheses`
-  16, 28, 39, `propositions/proposition_with_an_unknown` 9, 11,
-  `propositions/contradiction` 12, `equality/shared_by_cases` 6, 10,
-  `equality/inversion` 6. Six library blocks:
-  `counting_division_keeps_invariant` (prelude 1213) and
-  `natural_positive_factor_cancels_from_less_or_equal` (1185), where a
-  hypothesis read through a branch's refinement is not read (E, listed:
-  `arithmetic/hypotheses` `cancels`) and the trial's mismatch is said.
-- **Pass alone.** Likely `arithmetic/orders`. The others then end at the
-  decider's gap the mismatch hides (E): LUS3001 or LUS3002 at the `_`,
-  right on some lines, wrong on others.
-- **What fails.** Where no decider proves a `_` and a proposition is in
-  scope, `from_hypothesis` (`luminus_elaboration/src/hypothesis.rs`) tries
-  each hypothesis in a trial. The trial that does not fit is given up and
-  keeps its cause (`luminus_machine/src/explanation.rs`, `met_conflict`);
-  `groups.rs` `refuse_stuck` and `causes_of` fold it into the block's
-  conflicts, where `Unequal` outranks `Stuck` and `Unanswered`. So the
-  block's error is LUS2001 at the part of the hypothesis's type that
-  differs, not the decider's code at the `_`. `syntax.md`, A proposition
-  left out, only passes over a candidate that does not fit. A second
-  shape: a candidate taken is not given up when a later proposition has
-  no answer (`propositions/proposition_with_an_unknown` 9); the
-  `HOLDS_TO_END` retry does not give the next candidate.
-- **Class.** An error said with the wrong data (e), in the engine's
-  choice of root (A) and the faults (F). `switch.md` puts these lines
-  under E, "a decided hole's `_` whose goal is an order of `Natural`".
-- **Smallest.**
-  ```
-  external Holds: function (n: Natural) -> proposition Type;
-  f7 = function (a: Natural, b: Natural, h: Holds(a)) -> a < b { _ };
-  ```
-  says LUS2001 `Mismatch`; without `h` it says LUS3001 at the `_`.
-- **Touches.** Which given-up trial's cause may be a root
-  (`explanation.rs`, `groups.rs`, `faults.rs` `member_errors`):
-  `trials.md` names `trial_failure_is_its_own` and
-  `stuck_rests_on_given_up`, not stated yet.
+Fixed for hypotheses: a trial of a choice held to the end leaves no cause
+(`Engine.v`, `cause_hole`). Since bda5029f the mismatch came through a
+`Taught` trial nested in the hypothesis trial: the candidate's check
+deferred its pair to `Taught`, whose refusal failed the hypothesis trial,
+which kept it as its cause for the `_`, and the stuck read of the `_`
+rested on it. What is left of the lines below is no hypothesis: Decide's
+own trials, whose written proof fails the check (`equality/decided` 116,
+`equality/default_branch` 89, 113; E), and cause 4 (`computation/conditional`
+10). `arithmetic/orders` passes; `prelude.lus` 1191 and 1226 now end
+LUS3008 and LUS3001; `propositions/hypotheses` 17, 40 and
+`proposition_with_an_unknown` 9, 11 end as a binder left out (cause 8).
 
 ## 6. A word is not read as its number outside a comparison
 

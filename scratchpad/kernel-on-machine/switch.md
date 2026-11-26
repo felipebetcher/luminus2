@@ -183,9 +183,22 @@ literal types can come first, as the user approved.
 free: cause 1, the head key's guard in `decide_order_of_integer` (after the
 names session, which changes the head key); cause 6, a word read as its
 number outside a comparison; cause 3, the instance table's "rests on";
-every root error of a definition, with cause 5 (after the engine's
-follow-ups, which change the explanation); cause 4, casts along an
-`Equal`; causes 7, 9, 11 and 12.
+cause 4, casts along an `Equal`; causes 7, 9, 11 and 12.
+
+Every root error of a definition landed, with cause 5: each definition
+says every root of its explanation, in the order of the source, where
+`errors.md` said one (`member_errors`); the count of uses goes past each
+fault it meets, said as a required question of its own (`FaultMet`), so
+`usage/path_errors` `twice` has both its marks again; a trial of a choice
+held to the end leaves no cause (`Engine.v`, `cause_hole`, the statement
+`held_trial_leaves_no_cause`, `trials/held_candidate_leaves_no_cause`), so
+a hypothesis that does not fit is no longer said as LUS2001 where a
+decider's code or a hole left open is due. 105 programs pass (104 at
+75806ed6), 743 blocks stand (743). The other four marks 2df732f2 removed
+stay out: each rests on the error before it (`erased_errors` `f` and
+`actions/errors` `i`: the count reads a typing that failed;
+`class_errors` `h` and `l`: the count reads past a barrier taken after
+the mark's error, A).
 
 Slots freed while a wave runs take the next tasks that touch no file of
 the tasks still running.
@@ -279,6 +292,21 @@ computation in force and a default decided in its trial (d71b76ca).
 ## The areas and their backlogs
 
 ### A. The engine and its model
+
+- a decision at a barrier rests on every conflict met before it
+  (`after_conflicts`), so a fault met past it is no root even where it
+  reads nothing a conflict touched: `usage/class_errors` `h`, whose
+  LUS4001 of `n` rests on the LUS2018 of its mark. Finer needs what the
+  decision read;
+- a stuck group refused before a later conflict is met rests on none, so
+  a hole left open is said beside the error it follows from
+  (`memory/contents` `held`: LUS2002 beside two LUS2001 at one node).
+  Lean reports no unassigned metavariable where the definition has other
+  errors (`logUnassignedUsingErrorInfos`, `hasOtherErrors`), GHC nixes the
+  less serious errors where a serious one was reported
+  (`cec_error_reported`). The design that holds: a stuck root is no root
+  where its block has a root of another kind, in `roots` of the model and
+  the engine together, with its statement;
 
 - a trial of what a branch taught that is refused is taken again, 1,799
   times in C's `two_levels`, until the step bound: the block ends
@@ -507,6 +535,13 @@ computation in force and a default decided in its trial (d71b76ca).
 
 ### E. Constructions not written
 
+- a decider's trial whose proof fails the check keeps its cause, said
+  LUS2001 at the proof's part: `equality/decided` `same_index` (line 116,
+  congruence over `(i, p)` and `(j, q)` needs `p` cast along `same`),
+  `equality/default_branch` lines 89 and 113 (the exclusion's proof fails
+  a required check). These were counted under cause 5; they are the
+  deciders' proofs;
+
 The census (`unwritten.md` on `origin/research/unwritten-forms`) gives
 each row's files and a small case:
 - tokens, what is left after 59dd90b6 (which wrote building, LUS4018
@@ -653,6 +688,17 @@ each row's files and a small case:
   yet; after the engine lands, as those are its files.
 
 ### F. Diagnostics and the tests
+
+- a rule's fault ends the question it is met in: the typing of a body
+  stops at the first fault a rule refuses with, so two such faults of two
+  statements are one root. The count of uses goes past each
+  (`FaultMet`); typing would go past a part whose fault leaves its type
+  known, as Lean's `exceptionToSorry` gives the part its expected type,
+  and rustc's error type raises nothing new;
+- two roots of one mismatch: `usage/kinds` `erased` (line 106) says a
+  second LUS2001 at its result type in the whole file, one alone (B, kinds
+  in the head key); `usage/class_errors` `k` says LUS2001 at `Word` and at
+  its result beside its marked LUS2018 (B, marks in the head key);
 
 - a block that rests on a library block that ended past the step bound
   is not said as resting on it, so its own errors show: `memory/arrays`
