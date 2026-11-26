@@ -28,8 +28,8 @@ Definition more : list item :=
    IGroup [2] [3] Frame None].
 
 Lemma more_groups : groups (state_of more) =
-  [Group [] [] Root None [] [] [] [] None [] [] [] []; Group [1] [] Frame None [] [] [] [] (Some Failed) [] [] [] [];
-   Group [3] [] Frame None [] [] [] [] None [] [] [] []; Group [2] [3] Frame None [] [] [] [] None [] [] [] []].
+  [Group [] [] Root None [] [] [] [] None [] [] [] [] [] None; Group [1] [] Frame None [] [] [] [] (Some Failed) [] [] [] [] [] None;
+   Group [3] [] Frame None [] [] [] [] None [] [] [] [] [] None; Group [2] [3] Frame None [] [] [] [] None [] [] [] [] [] None].
 Proof. reflexivity. Qed.
 
 Lemma more_bare h : In h (groups (state_of more)) ->

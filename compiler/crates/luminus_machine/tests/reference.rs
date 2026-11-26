@@ -64,6 +64,21 @@ fn every_program_has_its_model() {
                 case.model.ending
             ));
         }
+        let error = match &case.model.explanation {
+            Explanation::Blocks(blocks) => blocks
+                .iter()
+                .find(|(b, _)| *b == 0)
+                .map_or(&[][..], |(_, explained)| &explained.error[..]),
+            Explanation::Fault(_) => &[][..],
+        };
+        for root in &case.program.roots {
+            if !error.contains(root) {
+                differing.push(format!(
+                    "{}: marked the root {root:?}, the model's error is {error:?}",
+                    case.path.display()
+                ));
+            }
+        }
     }
     assert!(
         differing.is_empty(),
@@ -236,6 +251,7 @@ fn ends_as_modelled<'w, R: luminus_rules::Rules<'w, World>>(
 ) -> Result<(), String> {
     match (&case.model.ending, ended) {
         (_, Ended::Stopped) => Err("stopped at the limit of steps".to_string()),
+        (_, Ended::Unexplained) => Err("its explanation stopped at the limit of steps".to_string()),
         (Ending::Fault(faulted), Ended::Faulted) => {
             let fault = machine.fault();
             let found = fault.map(fault_name);

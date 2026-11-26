@@ -231,7 +231,7 @@ Theorem covered_refl_given_holds : covered_refl_given.
 Proof.
   intros s j Hl Hw _ K Hj.
   pose proof (wf_groups_apart L s Hw) as Ap.
-  destruct j as [g up k a|t|t|w|c|b r|g f v|g e|g x|g [a|a b]|g o e|g x v|g x|g x|e|c];
+  destruct j as [g up k a|t|t|w|c|b r|g f v|g e|g x|g [a|a b]|g o e|g x v|g x|g x|g e|g x|e|c];
     try (right; exact Hj); try (right; exact I).
   - right. apply holds_task_in, task_in_items, Hj.
   - destruct (fact_item s g f v Hj) as (h & Hh & <- & Hf).

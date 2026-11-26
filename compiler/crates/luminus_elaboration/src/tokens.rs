@@ -153,7 +153,7 @@ pub(crate) const TOKENS: Stage = Stage(1);
 
 /// The stage of a fact in scope: the fifth, after tokens, a type's one
 /// value, decided holes and the table of instances.
-pub(crate) const FACTS: Stage = Stage(5);
+pub(crate) const FACTS: Stage = Stage(4);
 
 /// That a hole the source leaves out, asked for at a type, is a request
 /// where that type is held `tracked`, or a fact's: an action that
@@ -219,6 +219,9 @@ impl Action for FromTokens {
 
 impl<'b> Choice<Elaborating<'b>> for FromTokens {
     const STAGE: Stage = TOKENS;
+    fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
+        Some(world.requests.get(self.0).hole)
+    }
 }
 
 /// That a hole the source leaves out, asked for at a fact's type, takes
@@ -233,6 +236,9 @@ impl Action for FromFacts {
 
 impl<'b> Choice<Elaborating<'b>> for FromFacts {
     const STAGE: Stage = FACTS;
+    fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
+        Some(world.requests.get(self.0).hole)
+    }
 }
 
 /// What a search looks for: a token, used once, or a fact, copied.

@@ -41,17 +41,17 @@
 //! binders; a hole for each binder, and an action for each default.
 
 use luminus_checker::{
-    CalleeBinders, CalleeType, Comparison, EntriesWrong, Scope, Solved, Value, Wrong,
-    builds_erased, callee_default, callee_type, type_former, value_at,
+    CalleeBinders, CalleeType, Comparison, EntriesWrong, Scope, Value, Wrong, builds_erased,
+    callee_default, callee_type, type_former, value_at,
 };
 use luminus_names::Role;
 use luminus_rules::{
     Acting, Action, Array, Choice, ContentOrder, Datum, Hole, Refusal, Stage, ask, indices, post,
-    require, settled_value, waits,
+    require, waits,
 };
 use luminus_structures::Handle;
 use luminus_syntax::{Expression, Node, Statement, Token};
-use luminus_terms::{Default, Form, Kind, Term};
+use luminus_terms::{Default, Kind, Term};
 
 use crate::forms::names::{is_former, missing_role, role_written};
 use crate::forms::{At, left_out, part};
@@ -61,8 +61,11 @@ use crate::{Elaborating, Syntax};
 /// The stage of a default: the last of the language's ways of finding
 /// a binder a call leaves out (`language/syntax.md`, What is left out):
 /// tokens, a type's one value, decided holes, the table of instances, a
-/// fact in scope, a hypothesis, then the default.
-pub(crate) const DEFAULT: Stage = Stage(7);
+/// fact in scope, a hypothesis, then the default; after what a branch
+/// taught and a value's own type too (`unify.rs`, `TAUGHT`; `roles.rs`,
+/// `OWN_TYPE`). Each kind of choice has a stage of its own: the listing
+/// refuses two at one.
+pub(crate) const DEFAULT: Stage = Stage(9);
 
 /// What the entries are applied to, for whether they are named.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -870,6 +873,9 @@ impl Action for Defaulted {
 
 impl<'b> Choice<Elaborating<'b>> for Defaulted {
     const STAGE: Stage = DEFAULT;
+    fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
+        world.term_hole(*world.defaults.get(self.0).arguments.last()?)
+    }
 }
 
 impl Elaborating<'_> {
@@ -887,11 +893,11 @@ impl Elaborating<'_> {
 
 /// That the hole of `action` is its binder's default, read at the
 /// arguments before it: in the trial the engine opens, given up where the
-/// hole was decided otherwise (`read_at_the_barrier`).
+/// hole was decided otherwise, the comparison met inside the trial.
 #[waits]
 pub(crate) fn default_required<'w, 'b>(
     action: Defaulted,
-    acting: Acting,
+    _: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let checker = &world.world;
@@ -914,24 +920,8 @@ pub(crate) fn default_required<'w, 'b>(
     let Some(default) = callee_default(asked, (callee, values), checker).await? else {
         return Err(checker.member_fault(checker.scope_member(scope), Wrong::Malformed));
     };
-    read_at_the_barrier(hole, acting, world).await;
     let value = value_at(asked, hole, checker).await?;
     let same = (asked.context(), value, default, Comparison::Same);
     require(checker.converts(asked, same), ()).await;
     Ok(())
-}
-
-/// The hole `term` mentions read at a barrier of the default's trial,
-/// before the default compares it, so that the comparison is met inside
-/// the trial. Compared at once, a hole with a value and no head asks a
-/// `Unify` that waits for a barrier, which the trial, kept once its run
-/// answers (`engine.md`, Trials), no longer takes: the pair would be met
-/// outside it, a hole decided otherwise refusing the block in place of
-/// giving the trial up. Read here, the hole's value is frozen in the
-/// trial, and the `Unify` reads it at once.
-#[waits]
-pub(crate) fn read_at_the_barrier<'w, 'b>(term: Term, acting: Acting, world: &'w Elaborating<'b>) {
-    if let Form::Unknown { unknown, .. } = world.world.growing().form(term) {
-        let _: Option<Solved> = settled_value(acting, unknown).await;
-    }
 }

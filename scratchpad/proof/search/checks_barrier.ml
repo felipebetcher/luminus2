@@ -32,3 +32,41 @@ let () = add_state_check (fun s _ ->
           note block_still (block_still_at s g) (fun () ->
               Printf.printf "  group %s, a barrier, beside a step of its own block in:\n" (ints g); show_state s))
       s.groups)
+
+(* Layer 2: a barrier with a read of a class that holds a value inside it
+   answers it before it takes a choice (`reads_of_a_value_first`). *)
+let reads_of_a_value_first = tally "reads_of_a_value_first"
+let () = add_barrier_check (fun s g mine ->
+  if reads_first language s g then
+    note reads_of_a_value_first (List.length mine.choices = List.length s.choices) (fun () ->
+        Printf.printf "  group %s took a choice with a read of a value inside it:\n" (ints g); show_state s))
+
+(* Layer 3: a trial is kept only once no read of a value is left inside
+   it (`trial_kept_after_its_reads`). *)
+let trial_kept_after_its_reads = tally "trial_kept_after_its_reads"
+let () = add_state_check (fun s _ ->
+  if s.faulted = None then
+    List.iter (fun h ->
+        match h.kind_of_group, h.main with
+        | Trial _, Some (Answered (Ok v)) ->
+            (match own_step language s h.gid with
+             | Some r when fingerprint r = fingerprint (keep language s h.gid v) ->
+                 note trial_kept_after_its_reads (not (reads_first language s h.gid)) (fun () ->
+                     Printf.printf "  trial %s kept with a read of a value inside it:\n" (ints h.gid); show_state s)
+             | _ -> ())
+        | _ -> ()) s.groups)
+
+(* Layer 4: a stuck group and a choice that found no answer carry the
+   place of what met them (`conflicts_placed`). *)
+let conflicts_placed = tally "conflicts_placed"
+let () = add_explaining_check (fun s ->
+  if s.faulted = None && steps language s = [] then
+    List.iter (fun b ->
+        List.iter (fun (Conflict (w, from)) ->
+            match w with
+            | Stuck _ | Unanswered _ ->
+                note conflicts_placed (List.exists (function FromRun _ -> true | _ -> false) from) (fun () ->
+                    Printf.printf "  block %d keeps a conflict of no place:\n" b; show_state s)
+            | _ -> ())
+          (explanation_of language s b))
+      !blocks)

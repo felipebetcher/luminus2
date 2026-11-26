@@ -395,6 +395,20 @@ Definition holds_to_end_kept_last : Prop :=
     In (step_ends L (keep L s n v)) (steps L s) ->
     forall e, In e (choices s) -> within s (fst e) n = false.
 
+(* A barrier with a read of a class that holds a value inside it answers
+   that read before it takes a choice: the program's own values are read
+   before a choice may add to them. *)
+Definition reads_of_a_value_first : Prop :=
+  forall s g s', laws L -> reached s -> barrier_step L s g = Some s' -> reads_first L s g = true ->
+    choices s' = choices s.
+
+(* A trial is kept only once its barrier has no read of a value left to
+   answer, so what those reads meet is met in the trial and gives it
+   back. *)
+Definition trial_kept_after_its_reads : Prop :=
+  forall s n a v, laws L -> reached s -> kind_at s n = Trial a -> own_step L s n = Some (keep L s n v) ->
+    reads_first L s n = false.
+
 (* ------------------------------------------------------------ layer 4: the explanation *)
 
 Definition places_of (l : list source) : list (option place) :=
@@ -432,6 +446,17 @@ Definition error_order_free : Prop :=
     runs (start L Explaining bs given) s2 -> at_end s2 -> faulted s2 = None ->
     same_conflicts (least_roots s1) (least_roots s2).
 
+(* A stuck group and a choice that found no answer carry the place of
+   what met them, so no root of those kinds is of no place but where its
+   opener's run stands nowhere. *)
+Definition conflicts_placed : Prop :=
+  forall bs given s b c, laws L ->
+    runs (start L Explaining bs given) s -> at_end s -> faulted s = None -> In c (explanation_of L s b) ->
+    match what_of c with
+    | Stuck _ | Unanswered _ => exists p, In (FromRun p) (from_of c)
+    | _ => True
+    end.
+
 (* A state with what the explanation keeps beside the run left out: every
    source, and the mode. *)
 Definition task_without_sources (t : task) : task :=
@@ -439,7 +464,7 @@ Definition task_without_sources (t : task) : task :=
 Definition group_without_sources (h : group) : group :=
   Group (gid h) (up h) (kind_of_group h) (opened_at h) (map (fun e => (fst e, Told (holds (snd e)) [])) (facts h))
         (map (fun e => Equality (one e) (other e) [] (by_rule e)) (equations h)) (made h) (posted h) (main h) (ends h)
-        (frozen h) (met_here h) (kept_makers h).
+        (frozen h) (met_here h) (kept_makers h) (trials_given_up h) (for_hole h).
 Definition waiter_without_sources (e : waiter) : waiter := let '(a, k, t) := e in (a, k, task_without_sources t).
 Fixpoint saved_without_sources (x : saved) : saved :=
   match x with

@@ -284,6 +284,18 @@ impl<L: Language> Store<L> {
         on: Option<SubjectOf<L>>,
     ) {
         if !self.explained(group) {
+            // explaining, a choice's trial that fails keeps its cause, with
+            // the hole the choice was for: once the trial ends its frame
+            // holds it (`handed_up`), and a stuck read of that hole rests on
+            // it (`refuse_stuck`); it refuses nothing itself (`failed_by`)
+            let attempt = self.attempt_of(group);
+            if self.explaining
+                && let Some(hole) = self.group(attempt).for_hole
+            {
+                self.layer_mut(attempt)
+                    .trials_given_up
+                    .push((hole, Conflict { met, from, on }));
+            }
             self.fail(group);
             return;
         }

@@ -221,6 +221,8 @@ Record language := Language {
      it: the place a run of its rule tells at *)
   place_of_question : question -> option place;
   holds_to_end : action -> bool;
+  (* the hole a choice is a way of finding, where it names one *)
+  choice_hole : action -> option hole;
   (* the equation of two values the tell does not take apart *)
   equation : value -> value -> prog;
   (* the order by structure: variant, then field by field *)
@@ -380,6 +382,8 @@ Record group := Group {
   frozen : list (target * value);           (* what it froze at a barrier *)
   met_here : list (conflict * option subject);  (* in the explanation: the conflicts of a block's own work, with what each met *)
   kept_makers : list hole;                  (* holes a maker described that a group kept into this one made *)
+  trials_given_up : list (hole * conflict);        (* in the explanation: the cause of each choice's trial given up inside it, with the hole the choice was for *)
+  for_hole : option hole;                   (* of a choice's trial, the hole the choice is for *)
 }.
 
 Definition waiter := (list nat * (result -> prog) * task)%type.
@@ -826,15 +830,16 @@ Definition set_group (s : state) (h : group) :=
   with_groups s (map (fun x => if same_path (gid x) (gid h) then h else x) (groups s)).
 Definition edit_group (s : state) g (edit : group -> group) :=
   match find_group s g with Some h => set_group s (edit h) | None => s end.
-Definition with_made h m := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) m (posted h) (main h) (ends h) (frozen h) (met_here h) (kept_makers h).
-Definition with_posted h p := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) p (main h) (ends h) (frozen h) (met_here h) (kept_makers h).
-Definition with_facts h fs := Group (gid h) (up h) (kind_of_group h) (opened_at h) fs (equations h) (made h) (posted h) (main h) (ends h) (frozen h) (met_here h) (kept_makers h).
-Definition with_equations h es := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) es (made h) (posted h) (main h) (ends h) (frozen h) (met_here h) (kept_makers h).
-Definition with_main h r e := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (Some (Answered r)) e (frozen h) (met_here h) (kept_makers h).
-Definition with_frozen h z := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) z (met_here h) (kept_makers h).
-Definition with_met_here h c := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) (frozen h) c (kept_makers h).
-Definition with_failed h := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (Some Failed) (ends h) (frozen h) (met_here h) (kept_makers h).
-Definition with_up h u := Group (gid h) u (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) (frozen h) (met_here h) (kept_makers h).
+Definition with_made h m := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) m (posted h) (main h) (ends h) (frozen h) (met_here h) (kept_makers h) (trials_given_up h) (for_hole h).
+Definition with_posted h p := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) p (main h) (ends h) (frozen h) (met_here h) (kept_makers h) (trials_given_up h) (for_hole h).
+Definition with_facts h fs := Group (gid h) (up h) (kind_of_group h) (opened_at h) fs (equations h) (made h) (posted h) (main h) (ends h) (frozen h) (met_here h) (kept_makers h) (trials_given_up h) (for_hole h).
+Definition with_equations h es := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) es (made h) (posted h) (main h) (ends h) (frozen h) (met_here h) (kept_makers h) (trials_given_up h) (for_hole h).
+Definition with_main h r e := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (Some (Answered r)) e (frozen h) (met_here h) (kept_makers h) (trials_given_up h) (for_hole h).
+Definition with_frozen h z := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) z (met_here h) (kept_makers h) (trials_given_up h) (for_hole h).
+Definition with_met_here h c := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) (frozen h) c (kept_makers h) (trials_given_up h) (for_hole h).
+Definition with_failed h := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (Some Failed) (ends h) (frozen h) (met_here h) (kept_makers h) (trials_given_up h) (for_hole h).
+Definition with_trials_given_up h c := Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) (frozen h) (met_here h) (kept_makers h) c (for_hole h).
+Definition with_up h u := Group (gid h) u (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h) (main h) (ends h) (frozen h) (met_here h) (kept_makers h) (trials_given_up h) (for_hole h).
 
 Definition made_in (s : state) g (x : hole) :=
   edit_group s g (fun h => if existsb (hole_eqb x) (made h) then h else with_made h (x :: made h)).
@@ -982,6 +987,15 @@ Definition explained (s : state) g : bool :=
   | Explaining, (Try _ | OfBlock _ | Root) => true
   | _, _ => false
   end.
+(* An attempt failed by [c]. Explaining, a choice's trial keeps [c] as its
+   cause, with the hole the choice was for: once the trial ends, its frame
+   holds it (`handed_up`), and a stuck read of that hole rests on it
+   (`refuse_stuck`). It refuses nothing itself. *)
+Definition failed_by (m : mode) (c : conflict) (h : group) : group :=
+  with_failed (match m, for_hole h with
+               | Explaining, Some x => with_trials_given_up h ((x, c) :: trials_given_up h)
+               | _, _ => h
+               end).
 Definition met_conflict (s : state) g (c : conflict) (on : option subject) : state :=
   if explained s g then
     (* what its run read that another conflict had met already: it rests
@@ -993,7 +1007,7 @@ Definition met_conflict (s : state) g (c : conflict) (on : option subject) : sta
                                                        | None => [] end) (entries_around s g))
                           (reads_named (from_of c)) in
     edit_group s (attempt_of s g) (fun h => with_met_here h ((Conflict (what_of c) (from_of c ++ after), on) :: met_here h))
-  else edit_group s (attempt_of s g) with_failed.
+  else edit_group s (attempt_of s g) (failed_by (mode_of s) c).
 (* What [g]'s block has met so far: the conflicts kept on [g]'s chain,
    which holds no other block's. A decision taken after any rests on them
    all. *)
@@ -1270,7 +1284,7 @@ Definition kept_marks (s : state) u g : state :=
   let marks := filter (fun x => is_opened x && negb (existsb (hole_eqb x) (kept_makers_of s u)))
                       (filter is_opened (made_of s g) ++ kept_makers_of s g) in
   edit_group s u (fun h => Group (gid h) (up h) (kind_of_group h) (opened_at h) (facts h) (equations h) (made h) (posted h)
-                                 (main h) (ends h) (frozen h) (met_here h) (marks ++ kept_makers h)).
+                                 (main h) (ends h) (frozen h) (met_here h) (marks ++ kept_makers h) (trials_given_up h) (for_hole h)).
 
 (* What a group told of the holes made outside it, against the store
    around: entailed, or waiting on the holes it names that the store
@@ -1426,8 +1440,9 @@ Definition keep (s : state) g (v : value) :=
   match join_into s u g with
   | inr (f, w) => clashed s u f (told_by w)
   | inl s1 =>
-      let s2 := edit_group s1 u (fun h => with_met_here (with_posted h (filter (fun a => negb (existsb (act_eqb a) (posted h))) (posted_of s g) ++ posted h))
-                                                       (match find_group s g with Some k => met_here k | None => [] end ++ met_here h)) in
+      let s2 := edit_group s1 u (fun h => with_trials_given_up (with_met_here (with_posted h (filter (fun a => negb (existsb (act_eqb a) (posted h))) (posted_of s g) ++ posted h))
+                                                                      (match find_group s g with Some k => met_here k | None => [] end ++ met_here h))
+                                                       (match find_group s g with Some k => trials_given_up k | None => [] end ++ trials_given_up h)) in
       let s3 := fold_left (fun s' x => made_in s' u x) (made_of s g) s2 in
       let s4 := rehomed s3 g u in
       let s5 := State (tasks s4) (filter (fun h => negb (same_path (gid h) g)) (groups s4)) (awaiting s4) (choices s4)
@@ -1657,7 +1672,7 @@ Definition enter_rule (s : state) (i : nat) (t : task) (q : question) (k : resul
           let start := Task (rule L q) [MainOf at_] ((q, Some x) :: asked t) at_ (0 :: at_) (works_for t) (origin_of t) (depends t) in
           let s1 := replace s i [] in
           State (start :: tasks s1)
-                (Group at_ (group_of t) (Round q x start) (run_place t) [] [] [] [] None [] [] [] [] :: groups s1)
+                (Group at_ (group_of t) (Round q x start) (run_place t) [] [] [] [] None [] [] [] [] [] None :: groups s1)
                 ((at_, k, Task (Ret (Ok x)) (stack t) (asked t) (group_of t) (advance (name t)) (works_for t) (origin_of t) (depends t))
                    :: awaiting s1)
                 (choices s1) (aside s1) (verdicts s1) (conflicts s1) (faulted s1) (mode_of s1)
@@ -1673,7 +1688,7 @@ Definition attempted (s : state) (i : nat) (t : task) (body : prog) (k : result 
   let try_ := match kind_at s (frame_of s g) with OfBlock _ => Nat.eqb (length (asked t)) 1 && first | _ => false end in
   let s1 := replace s i [] in
   State (Task body [MainOf n] (asked t) n (0 :: n) (works_for t) (origin_of t) (depends t) :: tasks s1)
-        (Group n g (if try_ then Try (works_for t) else Frame) (run_place t) [] [] [] [] None [] [] [] [] :: groups s1)
+        (Group n g (if try_ then Try (works_for t) else Frame) (run_place t) [] [] [] [] None [] [] [] [] [] None :: groups s1)
         ((n, k, Task (program t) (stack t) (asked t) g (advance n) (works_for t) (origin_of t) (depends t)) :: awaiting s1)
         (choices s1) (aside s1) (verdicts s1) (conflicts s1) (faulted s1) (mode_of s1).
 
@@ -2073,7 +2088,7 @@ Definition again (s : state) g (q : question) (y : value) (start : task) :=
   let begun := Task (program start) (stack start) ((q, Some y) :: tl (asked start)) g (name start) (works_for start)
                     (origin_of start) (depends start) in
   let s1 := cleared s g in
-  State (begun :: tasks s1) (Group g (up_of s g) (Round q y begun) (run_place start) [] [] [] [] None [] [] [] [] :: groups s1)
+  State (begun :: tasks s1) (Group g (up_of s g) (Round q y begun) (run_place start) [] [] [] [] None [] [] [] [] [] None :: groups s1)
         (awaiting s1) (choices s1) (aside s1) (verdicts s1) (conflicts s1) (faulted s1) (mode_of s1).
 
 (* ------------------------------------------------------------ trials *)
@@ -2091,7 +2106,7 @@ Definition opened_trial (s : state) g n (a : action) (body : task) (waiting : op
                      (filter (fun e => x (trial_of e) g) (aside s)) in
   let s1 := rehomed s g n in
   State (body :: tasks s1)
-        (Group n g (Trial a) (place_of_action L a) [] [] [] [] None [] [] [] [] :: groups s1)
+        (Group n g (Trial a) (place_of_action L a) [] [] [] [] None [] [] [] [] [] (choice_hole L a) :: groups s1)
         (match waiting with Some w => w :: awaiting s1 | None => awaiting s1 end)
         (choices s1) (Aside n saved :: aside s1) (verdicts s1) (conflicts s1) (faulted s1) (mode_of s1).
 
@@ -2113,6 +2128,52 @@ Definition open_candidate (s : state) (i : nat) (t : task) (body : prog) (k : re
 Definition least_at {A} (ok : A -> bool) (lt : A -> A -> bool) (l : list A) : option nat :=
   option_map fst (least (fun a b => lt (snd a) (snd b)) (filter (fun e => ok (snd e)) (indexed l))).
 
+
+(* What [t], inside [g], waits to read at a barrier, with the group that
+   answers it: a fact read whole; a hole's settled value; the head of a
+   class that holds a value and no head. An equation's run that may yet
+   tell the class a head is not waited for: a head told after meets the
+   value read by the equation (`frozen_now`). The innermost group on
+   [t]'s line inside [g], but a round, where it was told or made. *)
+Definition reads_whole (s : state) g (t : task) : option (list nat * target) :=
+  let at_ x := option_map (fun y => (y, x))
+                 (find (fun y => within s y g && negb (is_round s y) &&
+                                 match x with OnHole z => made_around s y z | OnFact f => takes_tell s y f end)
+                       (chain s (group_of t))) in
+  match program t with
+  | WholeValue f _ => match whole L f with Some _ => at_ (OnFact f) | None => None end
+  | SettledValue x _ => match at_ (OnHole x) with
+                        | Some (y, z) => match settled_value s y x with Some _ => Some (y, z) | None => None end
+                        | None => None end
+  | HeadOf x _ =>
+      let vs := class_values s (group_of t) x in
+      let waits_for_its_rule := is_decided x && match decision_of s (group_of t) x with Some _ => false | None => true end in
+      match vs, heads_in vs with
+      | _ :: _, [] => if waits_for_its_rule then None else at_ (OnHole x)
+      | _, _ => None
+      end
+  | _ => None
+  end.
+(* A read no choice can move: of a hole whose class holds a value, which a
+   value told after meets by the language's equation (`frozen_stays`).
+   A barrier answers these before it takes a choice, and a trial before it
+   is kept, so what its readers meet is met in it. *)
+Definition reads_a_value (s : state) g (t : task) : bool :=
+  match reads_whole s g t with Some (_, OnHole _) => true | _ => false end.
+Definition reads_first (s : state) g : bool :=
+  existsb (fun t => within s (group_of t) g && reads_a_value s g t) (tasks s).
+
+(* A choice's trial that failed hands the causes it keeps to the attempt
+   around it, before it ends. *)
+Definition handed_up (s : state) g : state :=
+  match find_group s g with
+  | Some h => match for_hole h with
+              | Some _ => edit_group s (attempt_of s (up_of s g))
+                                     (fun k => with_trials_given_up k (trials_given_up h ++ trials_given_up k))
+              | None => s
+              end
+  | None => s
+  end.
 
 (* ------------------------------------------------------------ a group's own steps *)
 
@@ -2144,7 +2205,7 @@ Definition own_step (s : state) g : option state :=
       | None =>
       (* a block's question that has answered, once nothing else of the
          block runs: the block leaves (`leave`) *)
-      if is_failed h then Some (ended s g TakenBack) else
+      if is_failed h then Some (ended (handed_up s g) g TakenBack) else
       match kind_of_group h, least_at (fun t => match program t, stack t with
                                                  | Ret _, [BlockOf _] => same_path (group_of t) g
                                                  | _, _ => false end) (fun _ _ => false) (tasks s) with
@@ -2160,12 +2221,12 @@ Definition own_step (s : state) g : option state :=
           end
       | _, _ =>
       match main h, kind_of_group h with
-      | Some Failed, _ => Some (ended s g TakenBack)
+      | Some Failed, _ => Some (ended (handed_up s g) g TakenBack)
       (* a choice's run that found no answer fails the attempt around it *)
-      | Some (Answered (Ok v)), Trial a => if holds_to_end L a && choices_left then None else Some (keep s g v)
+      | Some (Answered (Ok v)), Trial a => if (holds_to_end L a && choices_left) || reads_first s g then None else Some (keep s g v)
       | Some (Answered r), Trial a =>
           if waited_for then Some (ended s g r)
-          else Some (met_conflict (ended s g r) (up_of s g) (Conflict (Unanswered a) []) None)
+          else Some (met_conflict (ended s g r) (up_of s g) (Conflict (Unanswered a) (kept_sources s [FromRun (place_of_action L a)])) None)
       | Some (Answered r), Round q x start =>
           match round_end_of q x r with
           | Settles (Ok v) => Some (keep s g v)
@@ -2193,31 +2254,6 @@ Definition choice_before (a b : action) : bool :=
    (placed_lt (place_of_action L a) (place_of_action L b) ||
     (placed_eqb (place_of_action L a) (place_of_action L b) && action_before L a b))).
 
-(* What [t], inside [g], waits to read at a barrier, with the group that
-   answers it: a fact read whole; a hole's settled value; the head of a
-   class that holds a value and no head. An equation's run that may yet
-   tell the class a head is not waited for: a head told after meets the
-   value read by the equation (`frozen_now`). The innermost group on
-   [t]'s line inside [g], but a round, where it was told or made. *)
-Definition reads_whole (s : state) g (t : task) : option (list nat * target) :=
-  let at_ x := option_map (fun y => (y, x))
-                 (find (fun y => within s y g && negb (is_round s y) &&
-                                 match x with OnHole z => made_around s y z | OnFact f => takes_tell s y f end)
-                       (chain s (group_of t))) in
-  match program t with
-  | WholeValue f _ => match whole L f with Some _ => at_ (OnFact f) | None => None end
-  | SettledValue x _ => match at_ (OnHole x) with
-                        | Some (y, z) => match settled_value s y x with Some _ => Some (y, z) | None => None end
-                        | None => None end
-  | HeadOf x _ =>
-      let vs := class_values s (group_of t) x in
-      let waits_for_its_rule := is_decided x && match decision_of s (group_of t) x with Some _ => false | None => true end in
-      match vs, heads_in vs with
-      | _ :: _, [] => if waits_for_its_rule then None else at_ (OnHole x)
-      | _, _ => None
-      end
-  | _ => None
-  end.
 (* What [y] holds of [x] to freeze it at. A hole read at a barrier stays
    what that read saw, for every read at a barrier after it in [y]'s
    view: a value told the class after meets it by the language's
@@ -2274,6 +2310,13 @@ Definition stuck_inside (s : state) g : list (list nat) :=
 Definition opened_at_of (s : state) g := match find_group s g with Some h => opened_at h | None => None end.
 Definition waited (s : state) g : list target :=
   as_set target_before (flat_map (waits_on s) (filter (fun t => within s (group_of t) g) (tasks s))).
+(* The causes of the trials given up around [g] for a hole a task inside
+   [g] waits on, through its class: the stuck group rests on them, and they
+   join the explanation, as conflicts of its block's work. *)
+Definition causes_of (s : state) g : list conflict :=
+  let waited_holes := flat_map (fun x => match x with OnHole y => [y] | OnFact _ => [] end) (waited s g) in
+  flat_map (fun e => if existsb (fun y => same_class s g (of_hole L (fst e)) (of_hole L y)) waited_holes then [snd e] else [])
+           (flat_map (fun y => match find_group s y with Some h => trials_given_up h | None => [] end) (chain s g)).
 (* Every stuck group at the least place, refused at once. In the
    explanation a stuck group is listed as a conflict is (`explained`):
    where it is the block's own work, not an attempt or a trial the run
@@ -2284,18 +2327,28 @@ Definition refuse_stuck (s : state) (gs : list (list nat)) : state :=
   | Some first =>
       let at_least := filter (fun c => placed_eqb (opened_at_of s c) (opened_at_of s first)) gs in
       fold_left (fun s' c => let s'' := if explained s' c
-                                        then met_conflict s' c (Conflict (Stuck (waited s' c)) (after_conflicts s' c)) None
+                                        then let s1 := fold_left (fun s0 k => met_conflict s0 c k None) (causes_of s' c) s' in
+                                             met_conflict s1 c (Conflict (Stuck (waited s1 c))
+                                                                         (FromRun (opened_at_of s1 c) :: after_conflicts s1 c)) None
                                         else s' in
                              drop s'' c) at_least s
   end.
 
 (* The decision of a settled barrier: the first that applies. Each reads
-   an absence. *)
+   an absence. First every read no choice can move, so the program's own
+   values are read before a choice may add to them; then the least
+   choice; then the reads a choice could still move, a fact read whole
+   and a settled read of an open hole, which wait for every choice; then
+   the stuck groups. *)
 Definition barrier_step (s : state) g : option state :=
+  let reads := flat_map (fun t => if within s (group_of t) g then match reads_whole s g t with Some e => [e] | None => [] end else []) (tasks s) in
+  match filter (fun e => match snd e with OnHole _ => true | OnFact _ => false end) reads with
+  | e :: es => Some (fold_left freeze (e :: es) s)
+  | [] =>
   match least (fun a b => choice_before (snd a) (snd b)) (filter (fun e => within s (fst e) g) (choices s)) with
   | Some (c, a) => Some (open_trial (with_choices s (filter (fun e => negb (same_path (fst e) c && action_eqb (snd e) a)) (choices s))) c a)
   | None =>
-      match flat_map (fun t => if within s (group_of t) g then match reads_whole s g t with Some e => [e] | None => [] end else []) (tasks s) with
+      match reads with
       | e :: es => Some (fold_left freeze (e :: es) s)
       | [] =>
           match least_at (fun t => within s (group_of t) g && reads_open s g t) run_before (tasks s) with
@@ -2308,6 +2361,7 @@ Definition barrier_step (s : state) g : option state :=
           | None => Some (refuse_stuck s (stuck_inside s g))
           end
       end
+  end
   end.
 
 Definition ready_own (s : state) g := stable s g && match own_step s g with Some _ => true | None => false end.
@@ -2542,8 +2596,8 @@ Definition steps (s : state) : list state :=
 Definition start (m : mode) (blocks : list block) (given : list (fact * value)) : state :=
   let bs := combine (seq 1 (length blocks)) blocks in
   State (map (fun e => Task (Ask (block_question L (snd e)) (fun r => Ret r)) [BlockOf (snd e)] [] [fst e] [0; fst e] (snd e) (Own (snd e)) []) bs)
-        (map (fun e => Group [fst e] [] (OfBlock (snd e)) None [] [] [] [] None [] [] [] []) bs ++
-         [Group [] [] Root None (map (fun e => (fst e, Told (snd e) [])) (first_each given)) [] [] [] None [] [] [] []])
+        (map (fun e => Group [fst e] [] (OfBlock (snd e)) None [] [] [] [] None [] [] [] [] [] None) bs ++
+         [Group [] [] Root None (map (fun e => (fst e, Told (snd e) [])) (first_each given)) [] [] [] None [] [] [] [] [] None])
         [] [] [] [] [] None m.
 
 (* Take the step [pick] says, of those there are: the search's and the

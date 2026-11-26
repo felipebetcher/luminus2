@@ -312,6 +312,12 @@ rests on the search (the table of what the set rests on, above).
   the frame keeping what was told around it while the trial was open.
 - `trial_ends_alike`: a whole run; the search checks every order.
 - `holds_to_end_kept_last`: it holds by the definition of `own_step`.
+- `trial_kept_after_its_reads`: it holds by the definition of `own_step`,
+  which keeps a trial only where `reads_first` is false; the search
+  checks it (`trial_kept_after_its_reads`).
+- `reads_of_a_value_first`: it holds by the definition of `barrier_step`,
+  which answers every read of a class that holds a value before it
+  takes a choice; the search checks it (`reads_of_a_value_first`).
 
 ## Layer 4, the explanation
 
@@ -357,6 +363,13 @@ blocks.
 **Left out.**
 - `roots_order_free` and `error_order_free`: the explanation takes one
   order (`explaining_step`), so a program has one explaining run.
+- `conflicts_placed`: a stuck group and a choice with no answer carry
+  the place of what met them, by the definitions of `refuse_stuck` and
+  `own_step`; the search checks it on every explaining end
+  (`conflicts_placed`). A stuck read of a hole a choice's trial was given
+  up for rests on that trial's cause (`trials_given_up`,
+  `causes_of`); the `ROOT` marks of `trials/` check it, program by
+  program.
 - `sources_commute`: two steps of tasks in either order keep alike
   sources. An explaining state steps to one state at most
   (`explaining_steps_one`, `necessary/ExplainingSteps.v`), so at most one

@@ -28,8 +28,8 @@
 //!     so it is bound to it, `{ t: T = (..); t }`, and the term says it once
 //!     every hole is read through.
 //!   - Read where a type is expected, the type it makes is its default,
-//!     required in the last stage where nothing else told it (`roles.rs`,
-//!     `DefaultTerm`).
+//!     required where nothing else told it, after every way of finding it
+//!     but a binder's default (`roles.rs`, `OwnType`).
 //!
 //! Time: O(the binders, or the entries), a hole for each; the type a tuple
 //! makes, O(the entries and the variables of its scope), a renaming for
@@ -108,7 +108,7 @@ pub(crate) fn tuple<'w, 'b>(
             require(checker.converts(asked, same), ()).await;
         }
         (true, Err(unnamed)) => return Err(at.fault_at(world, unnamed, Wrong::Undecided)),
-        (false, Ok(own)) => post(world.defaulted_term(at.scope, type_, own)).await,
+        (false, Ok(own)) => post(world.own_type(at.scope, type_, own)).await,
         (false, Err(_)) => {}
     }
     let fields = match tuple_expected(asked, expected, checker).await? {

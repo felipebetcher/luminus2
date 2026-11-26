@@ -62,7 +62,7 @@ use crate::rename::Unifying;
 
 /// The stage of decided holes: the third of the language's ways of
 /// finding what the source leaves out.
-pub(crate) const DECIDED: Stage = Stage(3);
+pub(crate) const DECIDED: Stage = Stage(2);
 
 /// The operations on the words of its numbers the search of one goal
 /// makes (`luminus_decide`, `simplex.rs`, `Tableau::operations`), the
@@ -87,6 +87,9 @@ impl Action for Decide {
 
 impl<'b> Choice<Elaborating<'b>> for Decide {
     const STAGE: Stage = DECIDED;
+    fn hole(self, _: &Elaborating<'b>) -> Option<Hole> {
+        Some(self.0)
+    }
 }
 
 /// The hole of `action` decided, where its type is a goal of decided

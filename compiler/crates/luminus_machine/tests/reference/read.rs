@@ -445,13 +445,28 @@ pub struct Rule {
 pub struct Program {
     pub rules: Vec<Rule>,
     pub mark: Mark,
+    /// Each a root of block 0's error (`;~ ROOT`).
+    pub roots: Vec<Root>,
 }
 
 impl Program {
     pub fn read(text: &str) -> Result<Program, String> {
-        let marks: Vec<&str> = text
+        let all: Vec<&str> = text
             .lines()
             .filter_map(|line| line.trim().strip_prefix(";~ "))
+            .collect();
+        let roots = all
+            .iter()
+            .filter_map(|mark| mark.strip_prefix("ROOT "))
+            .map(|root| match expressions(root)?.as_slice() {
+                [one] => Root::read(one),
+                _ => Err(format!("a root where `{root}` is")),
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let marks: Vec<&str> = all
+            .iter()
+            .copied()
+            .filter(|mark| !mark.starts_with("ROOT "))
             .collect();
         let mark = match marks.as_slice() {
             [mark] => Mark::read(mark)?,
@@ -468,7 +483,7 @@ impl Program {
                 _ => Err(format!("a rule where `{e}` is")),
             })
             .collect::<Result<_, String>>()?;
-        Ok(Program { rules, mark })
+        Ok(Program { rules, mark, roots })
     }
 
     /// The blocks the program runs: a rule 11 gives a second, a rule 12 a

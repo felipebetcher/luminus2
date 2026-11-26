@@ -1,6 +1,0 @@
-; the default 50 for ?a posts 60, which waits on the head of ?b, and only the later default 51 tells ?b; 60 then refuses: 50 is kept with 60 left to its frame, 60 refuses in 51's trial, which is given back, and the block, reading ?b, is refused; the explanation's root is 60's refusal, which the stuck read of ?b rests on through 51's hole
-;~ REFUSED
-(rule 10 _ (giving (a b) (50 51) (head b h (ret h))))
-(rule 50 (a b) (tell a Nat (check 60 (list b) (ret 0))))
-(rule 60 (b) (head b h (if (= h Nat) (ret 0) (refuse 1))))
-(rule 51 (_ b) (tell b Bool (ret 0)))

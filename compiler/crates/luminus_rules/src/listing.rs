@@ -137,6 +137,15 @@ trait Stands<W: ?Sized, Q>: 'static {
     fn declared(posed: Q) -> Declared;
     fn place(posed: Q, world: &W, descriptions: Descriptions<'_>) -> Option<Place>;
     fn compare(one: Q, other: Q, contents: &Contents<'_>) -> Ordering;
+    /// The stage of a choice; none for a question or an action.
+    fn stage() -> Option<Stage> {
+        None
+    }
+    /// The hole a choice is for (`Choice::hole`); none for a question or
+    /// an action.
+    fn hole(_: Q, _: &W) -> Option<Hole> {
+        None
+    }
 }
 
 /// A question, as `Stands` reads it.
@@ -200,6 +209,12 @@ impl<W: ?Sized, A: Choice<W>> Stands<W, Performed<A>> for Choosing {
     }
     fn compare(one: Performed<A>, other: Performed<A>, contents: &Contents<'_>) -> Ordering {
         one.0.content_cmp(&other.0, contents)
+    }
+    fn stage() -> Option<Stage> {
+        Some(A::STAGE)
+    }
+    fn hole(choice: Performed<A>, world: &W) -> Option<Hole> {
+        choice.0.hole(world)
     }
 }
 
@@ -645,6 +660,9 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// (`Placed`); none for a question about no node, and for one no rule
     /// is listed of, which is refused with `NoRule` and runs no rule.
     fn place(&self, posed: Posed, world: &W, descriptions: Descriptions<'_>) -> Option<Place>;
+    /// The hole a choice is for (`Choice::hole`); none for any other
+    /// kind, and for a choice that names none.
+    fn choice_hole(&self, posed: Posed, world: &W) -> Option<Hole>;
     /// Two actions or two choices, by the order by structure: of two
     /// kinds, by where the language first lists a rule of each, which it
     /// states once and on purpose, never by a name; of one kind, by their
@@ -1135,7 +1153,7 @@ fn a_block<Q: Question>() {
 /// # }
 /// # impl Action for Pick { type Owner = Theirs; }
 /// # impl Placed<Kept> for Pick { fn place(self, _: &Kept, _: Descriptions<'_>) -> Option<Place> { None } }
-/// # impl Choice<Kept> for Pick { const STAGE: Stage = Stage(1); }
+/// # impl Choice<Kept> for Pick { const STAGE: Stage = Stage(1); fn hole(self, _: &Kept) -> Option<Hole> { None } }
 /// # #[waits]
 /// # fn pick(_: Pick, _: Acting, _: &Kept) -> Result<(), Refusal> { Ok(()) }
 /// let _ = Nothing.feature::<Mine, _>(|mine| mine.choose(pick));
@@ -1391,6 +1409,9 @@ macro_rules! lists_nothing {
             None
         }
         fn place(&self, _: Posed, _: &$world, _: Descriptions<'_>) -> Option<Place> {
+            None
+        }
+        fn choice_hole(&self, _: Posed, _: &$world) -> Option<Hole> {
             None
         }
         fn compare(&self, _: Posed, _: Posed, _: &Contents<'_>) -> Ordering {
@@ -1779,6 +1800,10 @@ trait Entry<'w, W>: 'w {
     fn answer_join(&self, posed: Posed, one: ValueId, other: ValueId) -> Option<ValueId>;
     fn place(&self, posed: Posed, world: &W, descriptions: Descriptions<'_>) -> Option<Place>;
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering;
+    /// Of a choice, its stage; none for a question or an action.
+    fn stage(&self) -> Option<Stage>;
+    /// Of a choice, the hole it is for.
+    fn hole(&self, posed: Posed, world: &W) -> Option<Hole>;
     /// Its rank and whether it is guarded, where it names `subject`.
     fn candidate(&self, subject: Option<TypeId>) -> Option<(u8, bool)>;
     /// A table for its frames, with its function and its guard.
@@ -1920,6 +1945,12 @@ where
     }
     fn place(&self, posed: Posed, world: &W, descriptions: Descriptions<'_>) -> Option<Place> {
         St::place(posed_input(Input::Posed(posed)), world, descriptions)
+    }
+    fn stage(&self) -> Option<Stage> {
+        St::stage()
+    }
+    fn hole(&self, posed: Posed, world: &W) -> Option<Hole> {
+        St::hole(posed_input(Input::Posed(posed)), world)
     }
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering {
         St::compare(
@@ -2164,6 +2195,12 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> Entry<'w, Whole>
     fn place(&self, posed: Posed, world: &Whole, descriptions: Descriptions<'_>) -> Option<Place> {
         self.entry.place(posed, world.as_ref(), descriptions)
     }
+    fn stage(&self) -> Option<Stage> {
+        self.entry.stage()
+    }
+    fn hole(&self, posed: Posed, world: &Whole) -> Option<Hole> {
+        self.entry.hole(posed, world.as_ref())
+    }
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering {
         self.entry.compare(one, other, contents)
     }
@@ -2353,8 +2390,24 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
         .keyed()
     }
 
-    /// The language with the rule `entry`.
+    /// The language with the rule `entry`. Refused where it is a choice
+    /// of a stage another kind of choice holds: the stages order the kinds
+    /// of choice, so two at one stage would be ordered by where they are
+    /// listed, a precedence nobody wrote (`engine.md`, Choices).
     fn listed_rule(mut self, entry: Box<dyn Entry<'w, W> + 'w>) -> Self {
+        if let Some(stage) = entry.stage()
+            && let Some(other) = self
+                .rules
+                .iter()
+                .find(|other| other.stage() == Some(stage) && other.question() != entry.question())
+        {
+            panic!(
+                "two kinds of choice at stage {}: {:?} and {:?}; give each a stage of its own",
+                stage.0,
+                other.question(),
+                entry.question()
+            );
+        }
         let rules = self.of_question.entry(entry.question()).or_default();
         rules.push(self.rules.len() as u32);
         self.rules.push(entry);
@@ -2537,6 +2590,9 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
     fn place(&self, posed: Posed, world: &W, descriptions: Descriptions<'_>) -> Option<Place> {
         self.entry(posed.kind())?.place(posed, world, descriptions)
     }
+    fn choice_hole(&self, posed: Posed, world: &W) -> Option<Hole> {
+        self.entry(posed.kind())?.hole(posed, world)
+    }
     fn compare(&self, one: Posed, other: Posed, contents: &Contents<'_>) -> Ordering {
         if one.kind() == other.kind() {
             self.entry(one.kind())
@@ -2711,14 +2767,17 @@ mod tests {
     impl Choice<Kept> for Pick {
         const STAGE: Stage = Stage(2);
         const HOLDS_TO_END: bool = true;
+        fn hole(self, _: &Kept) -> Option<Hole> {
+            None
+        }
     }
     #[waits]
     fn pick(_: Pick, _: Acting, _: &Kept) -> Result<(), Refusal> {
         Ok(())
     }
 
-    /// A second kind of choice, at the stage and place of `Pick`: listed
-    /// after it, its name before it.
+    /// A second kind of choice, of a later stage, at the place of `Pick`:
+    /// listed after it, its name before it.
     #[derive(Clone, Copy, Debug, crate::Datum, crate::Identity, crate::ContentOrder)]
     struct Accept(u32);
     impl Action for Accept {}
@@ -2728,11 +2787,38 @@ mod tests {
         }
     }
     impl Choice<Kept> for Accept {
-        const STAGE: Stage = Stage(2);
+        const STAGE: Stage = Stage(3);
+        fn hole(self, _: &Kept) -> Option<Hole> {
+            None
+        }
     }
     #[waits]
     fn accept(_: Accept, _: Acting, _: &Kept) -> Result<(), Refusal> {
         Ok(())
+    }
+
+    /// A kind of choice at the stage of `Pick`, which no listing of both
+    /// takes.
+    #[derive(
+        Clone, Copy, Debug, crate::Datum, crate::Identity, crate::ContentOrder, crate::PlacedNowhere,
+    )]
+    struct Tie(u32);
+    impl Action for Tie {}
+    impl Choice<Kept> for Tie {
+        const STAGE: Stage = Stage(2);
+        fn hole(self, _: &Kept) -> Option<Hole> {
+            None
+        }
+    }
+    #[waits]
+    fn tie(_: Tie, _: Acting, _: &Kept) -> Result<(), Refusal> {
+        Ok(())
+    }
+
+    #[test]
+    #[should_panic(expected = "two kinds of choice at stage 2")]
+    fn two_kinds_of_choice_at_one_stage_are_refused() {
+        let _ = Nothing.choose(pick).choose(tie);
     }
 
     #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, crate::Datum, crate::ContentOrder)]

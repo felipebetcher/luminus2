@@ -57,6 +57,19 @@ const ENTRIES_PER_STEP: u64 = 8;
 const EQUATION_STEPS: u32 = 10_000;
 
 /// When the next check is due.
+/// How the guard's run of an equation ends, at rest (`check_refused_at_once`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum AtRest {
+    /// No task it started is left, and nothing failed or faulted.
+    Accepted,
+    /// The group it ran in failed.
+    Refused,
+    /// A task it started waits, or the bound of steps was reached.
+    Waits,
+    /// The copy holds a fault.
+    Faulted,
+}
+
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Schedule {
     /// The steps taken when the last check passed.
@@ -75,13 +88,16 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// Where debug assertions are on: two values of two keys, which the
     /// store met in `at` as unequal without the language's equation, are
     /// two the equation refuses (`value_laws`, the law of `unmatched`).
-    /// The equation runs on a copy of the state, its task alone, until it
-    /// ends or waits; where it accepts the pair, the language gave one
-    /// value two keys, a datum its equation reads beside the parts held in
-    /// a head, and the check panics there, at the pair, not at the refusal
-    /// it would make far from it. A run that waits says nothing. The state
-    /// is left as it was. Cost: one copy of the state and one run of the
-    /// equation for each pair, met only where a conflict is.
+    /// The equation runs on a copy of the state, with every task it starts
+    /// (the equations of the parts it tells), until none of them can step:
+    /// at rest, it is accepted, refused, waits or faulted (`AtRest`), read
+    /// from the copy and never from a task's absence. Where it is accepted,
+    /// the language gave one value two keys, a datum its equation reads
+    /// beside the parts held in a head, and the check panics there, at the
+    /// pair, not at the refusal it would make far from it. Any other end
+    /// says nothing, and so does the bound of steps. The state is left as
+    /// it was. Cost: one copy of the state and one run of the equation and
+    /// what it starts for each pair, met only where a conflict is.
     pub(crate) fn check_refused_at_once(&mut self, at: At, one: ValueId, other: ValueId) {
         if !cfg!(debug_assertions) || self.explaining {
             return;
@@ -93,26 +109,31 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         self.state.blocks[at.block as usize].store.unfail(at.group);
         let before = self.task_ids();
         self.equation_task(at, one, other, None);
-        let id = self
-            .task_ids()
-            .into_iter()
-            .find(|id| !before.contains(id))
-            .expect("the equation's task");
-        let mut accepted = false;
+        let mut rest = AtRest::Waits;
         for _ in 0..EQUATION_STEPS {
+            if self.state.faulted.is_some() || self.fault_now().is_some() {
+                rest = AtRest::Faulted;
+                break;
+            }
             if self.failed_at(at) {
+                rest = AtRest::Refused;
                 break;
             }
-            if self
-                .state
-                .tasks
-                .get(id as usize)
-                .is_none_or(Option::is_none)
-            {
-                accepted = true;
+            let started: Vec<u32> = self
+                .task_ids()
+                .into_iter()
+                .filter(|id| !before.contains(id))
+                .collect();
+            if started.is_empty() {
+                rest = AtRest::Accepted;
                 break;
             }
-            let Some(plan) = self.plan(id) else { break };
+            let Some((id, plan)) = started
+                .into_iter()
+                .find_map(|id| self.plan(id).map(|plan| (id, plan)))
+            else {
+                break;
+            };
             self.apply(id, plan);
             for held in &mut self.state.blocks {
                 held.store.refused_at_once.clear();
@@ -124,7 +145,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         self.merged = merged;
         (self.steps, self.checks, self.counts, self.drawn) = kept;
         assert!(
-            !accepted,
+            rest != AtRest::Accepted,
             "the language gives two values its equation takes as one two keys: a head holds what the equation reads beside its parts"
         );
     }

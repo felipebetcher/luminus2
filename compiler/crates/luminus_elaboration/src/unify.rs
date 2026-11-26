@@ -186,8 +186,20 @@ pub struct Taught(pub(crate) Unify);
 
 impl Action for Taught {}
 
+/// The stage of what a branch taught: after every way of finding what
+/// is left out, before the defaults: a literal's type, a value's own type
+/// and a binder's default.
+pub(crate) const TAUGHT: Stage = Stage(6);
+
 impl<'b> Choice<Elaborating<'b>> for Taught {
-    const STAGE: Stage = crate::forms::entries::DEFAULT;
+    const STAGE: Stage = TAUGHT;
+    /// The first hole of the pair, by place, as it stands.
+    fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
+        crate::rename::heads_as_met(self.0, world)
+            .into_iter()
+            .flatten()
+            .next()
+    }
 }
 
 #[waits]

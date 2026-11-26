@@ -147,7 +147,8 @@ Proof.
     rewrite same_path_refl. cbn. lia.
   - left. unfold failed_at. apply existsb_exists. exists (attempt_of s g). split.
     + apply chain_has.
-    + erewrite find_group_edit; [|exact F|intros k; reflexivity]. now rewrite same_path_refl.
+    + erewrite find_group_edit; [|exact F|intros k; exact (proj1 (failed_by_keeps _ _ k))].
+      destruct (failed_by_keeps (mode_of s) c hh) as (_ & _ & _ & _ & _ & _ & X). now rewrite same_path_refl.
 Qed.
 
 (* The tasks replaced, the groups are the same: so are the attempt and

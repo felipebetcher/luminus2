@@ -20,7 +20,7 @@ From Proof Require Import Engine fixpoint.Information fixpoint.Meeting fixpoint.
 Import ListNotations.
 
 Definition zero_is_one := Equality (Value 0) (Value 1) [] false.
-Definition root_with (es : list equality) := Group [] [] Root None [] es [] [] None [] [] [] [].
+Definition root_with (es : list equality) := Group [] [] Root None [] es [] [] None [] [] [] [] [] None.
 (* Two groups named [[]], the second holding [0 = 1]. *)
 Definition two_roots := State [] [root_with []; root_with [zero_is_one]] [] [] [] [] [] None Running.
 (* No group at all. *)

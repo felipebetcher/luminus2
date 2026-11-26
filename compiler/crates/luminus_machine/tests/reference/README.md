@@ -28,6 +28,10 @@ Its first line is a comment that says what the program is. A line
 ;~ UNDECIDED          block 0 never ends
 ```
 
+A program that is refused may add marks `;~ ROOT R`, each a root of
+block 0's error, written as the model writes it (below): the search and
+the engine check that the error holds each.
+
 The rest is rules, `(rule CODE PATTERN RUN)`: the rule of the question
 or action of that code, its arguments bound by the pattern. Code 10 is
 block 0's question; a program with a rule 11 has a second block, whose

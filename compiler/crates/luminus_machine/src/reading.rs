@@ -267,6 +267,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Reading<'w, W, R> {
     }
 
     /// Where the run of `posed`, a question, an action or a choice, stands.
+    /// The hole a choice is for, where it names one (`Engine.v`,
+    /// `choice_hole`).
+    pub(crate) fn choice_hole(&self, posed: Posed) -> Option<luminus_rules::Hole> {
+        self.rules.choice_hole(posed, self.world)
+    }
+
     pub(crate) fn place(&self, posed: Posed) -> Option<Place> {
         self.rules.place(
             posed,

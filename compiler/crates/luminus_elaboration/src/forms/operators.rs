@@ -9,8 +9,8 @@
 //!   type of its own, inferred where nothing runs; an operand with none
 //!   takes the type of the other. An operator of arithmetic with none takes
 //!   the type expected of it, and where nothing tells it, the `Natural`, or
-//!   the `Integer` below zero, in an action of the last stage, as a number
-//!   does (`DefaultTerm`). A comparison with none is over numbers: the
+//!   the `Integer` below zero, in the first of the defaults, as a number
+//!   does (`LiteralType`). A comparison with none is over numbers: the
 //!   `Natural`, or the `Integer` where an operand is below zero.
 //! - **Arithmetic**, read from the left: `+`, `-`, `*`, `/` and `%` are the
 //!   operations of `Addition`, `Subtraction`, `Multiplication`, `Division`
@@ -168,7 +168,7 @@ pub(crate) fn arithmetic<'w, 'b>(
                 Role::Natural
             };
             if let Some(default) = role_written(at, default, world) {
-                post(world.defaulted_term(at.scope, mention, default)).await;
+                post(world.literal_type(at.scope, mention, default)).await;
             }
             let asked = checker.asked_at(at.scope, mention);
             (asked, value_at(asked, mention, checker).await?)

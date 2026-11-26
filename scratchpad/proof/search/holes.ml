@@ -166,13 +166,15 @@ let equation a b =
   go [ (a, b) ]
 
 (* Codes: 10 the block; 25, 26 and 40 to 49 questions that ask
-   themselves, from 0; 30 and 50 to 57 choices of stage 1, 58 and 59 of
-   stage 2, 52 and 53 tried to the end of their frame; 60 to 69 actions
+   themselves, from 0; 30, 50, 51 and 54 to 57 choices of stage 1, 52 and
+   53 of stage 2, tried to the end of their frame, 58 and 59 of stage 3,
+   each kind of choice a stage of its own; a choice is for the hole that
+   is its first argument, and 54 to 57 and 59 stand at that hole's place; 60 to 69 actions
    that propagate; every other code a question. Two answers of a question
    join by the greatest, but of 70 to 79, which join only where they are
    one: a requirement of one answered otherwise is a conflict (`Unmet`). *)
 let is_action c = c = 30 || (c >= 50 && c < 70)
-let stage_of c = if c = 30 || (c >= 50 && c < 58) then 1 else if c = 58 || c = 59 then 2 else 0
+let stage_of c = if c = 52 || c = 53 then 2 else if c = 30 || (c >= 50 && c < 58) then 1 else if c = 58 || c = 59 then 3 else 0
 let rules : (int * (int list -> prog)) list ref = ref []
 let rule_of w = let (c, args) = undatum w in
   match List.assoc_opt c !rules with Some r -> r args | None -> Ret (Refused (atom 77))
@@ -203,12 +205,21 @@ let language : language = {
   block_question = (fun b -> datum (10 + b) []);
   perform = rule_of;
   stage = (fun a -> stage_of (fst (undatum a)));
-  place_of_action = (fun a -> Some { statement = fst (undatum a); node = 0; inside = 0 });
+  place_of_action = (fun a -> let (c, args) = undatum a in
+                      match args with
+                      | x :: _ when (c >= 54 && c <= 57 || c = 59) && is_hole_v x ->
+                          (match as_hole x with
+                           | Described (_, Opened w) -> Some { statement = fst (undatum w); node = 0; inside = 0 }
+                           | _ -> Some { statement = c; node = 0; inside = 0 })
+                      | _ -> Some { statement = c; node = 0; inside = 0 });
   (* questions 80 to 89 stand at their code, as a question about a node of
      the source does; every other question at no place *)
   place_of_question = (fun q -> let c = fst (undatum q) in
                          if c >= 80 && c < 90 then Some { statement = c; node = 0; inside = 0 } else None);
   holds_to_end = (fun a -> let c = fst (undatum a) in c = 52 || c = 53);
+  (* a choice is for the hole its first argument is *)
+  choice_hole = (fun a -> let (c, args) = undatum a in
+                  if stage_of c = 0 then None else match args with x :: _ when is_hole_v x -> Some (as_hole x) | _ -> None);
   equation; value_before = before; action_before;
 }
 
@@ -382,11 +393,15 @@ let rec run env p =
 
 (* A program read: its rules, each a code, the pattern of its arguments
    and its run, and what the engine must say of it, its mark. *)
+let root_marks : (string, string list) Hashtbl.t = Hashtbl.create 16
 let program_of_text name text =
   let lines = String.split_on_char '\n' text in
-  let marks = List.filter_map (fun l ->
+  let all_marks = List.filter_map (fun l ->
       let l = String.trim l in
       if String.length l > 3 && String.sub l 0 3 = ";~ " then Some (String.sub l 3 (String.length l - 3)) else None) lines in
+  let is_root m = String.length m > 5 && String.sub m 0 5 = "ROOT " in
+  let roots = List.map (fun m -> String.trim (String.sub m 5 (String.length m - 5))) (List.filter is_root all_marks) in
+  let marks = List.filter (fun m -> not (is_root m)) all_marks in
   let description = match lines with
     | l :: _ when String.length l > 2 && String.sub l 0 2 = "; " -> String.sub l 2 (String.length l - 2)
     | _ -> "" in
@@ -401,7 +416,9 @@ let program_of_text name text =
   let rules = List.map (function
       | Group [ Word "rule"; c; pattern; body ] -> (number_of c, fun args -> run (bind [] pattern (Values (List.map (fun a -> Value a) args))) body)
       | e -> bad (name ^ ": a rule") e) (read_sexps text) in
-  ((if description = "" then name else name ^ ": " ^ description), rules, expected)
+  let named = if description = "" then name else name ^ ": " ^ description in
+  if roots <> [] then Hashtbl.replace root_marks named roots;
+  (named, rules, expected)
 
 let read_file path = let ic = open_in_bin path in
   let s = really_input_string ic (in_channel_length ic) in close_in ic; s
@@ -448,7 +465,8 @@ let group_key g =
       List.sort_uniq compare g.made, List.sort_uniq compare (List.filter (function Equated _ -> false | _ -> true) g.posted), g.main, g.ends,
       List.sort_uniq compare g.frozen,
       List.sort_uniq compare (List.map (fun (Conflict (w, from), x) -> ms (w, List.sort_uniq compare (List.map ms from), x)) g.met_here),
-      List.sort_uniq compare g.kept_makers)
+      List.sort_uniq compare g.kept_makers,
+      List.sort_uniq compare (List.map (fun (x, Conflict (w, from)) -> ms (x, w, List.sort_uniq compare (List.map ms from))) g.trials_given_up))
 (* A state's fingerprint: its parts as bytes, closures with what they
    hold, lists read as multisets, a layer by its latest value of each fact
    and its equations by their closure; which pairs were met is left out,
@@ -934,14 +952,14 @@ let reversed s =
            verdicts = List.rev s.verdicts; conflicts = List.rev s.conflicts;
            groups = List.rev_map (fun g -> { g with facts = List.rev g.facts; equations = List.rev g.equations; made = List.rev g.made;
                                                     posted = List.rev g.posted; frozen = List.rev g.frozen;
-                                                    met_here = List.rev g.met_here; kept_makers = List.rev g.kept_makers }) s.groups }
+                                                    met_here = List.rev g.met_here; kept_makers = List.rev g.kept_makers; trials_given_up = List.rev g.trials_given_up }) s.groups }
 (* What a trial set aside, read as `alike` reads it (`saved_alike`): its
    lists as multisets, and in each group and task its own lists too. *)
 let sort_ms l = List.sort (fun a b -> compare (ms a) (ms b)) l
 let normal_group g =
   { g with facts = sort_ms g.facts; equations = sort_ms g.equations; made = sort_ms g.made; posted = sort_ms g.posted;
            frozen = sort_ms g.frozen; met_here = sort_ms g.met_here;
-           kept_makers = sort_ms g.kept_makers }
+           kept_makers = sort_ms g.kept_makers; trials_given_up = sort_ms g.trials_given_up }
 let normal_task t = { t with depends = sort_ms t.depends }
 let rec normal_saved (Saved (ts, gs, ws, cs, xs)) =
   Saved (sort_ms (List.map normal_task ts), sort_ms (List.map normal_group gs),
@@ -1483,31 +1501,37 @@ let rec met_sexp = function
 and root_sexp (Conflict (w, from)) =
   "(" ^ met_sexp w ^ " (" ^ String.concat " " (List.map (function Some p -> string_of_int p.statement | None -> "-")
                                                (List.sort_uniq compare (places_of from))) ^ "))"
-and explanation_sexp () =
+and explained_end () =
   let rec go s n = match steps language s with
     | [] -> Some s | s' :: _ -> if n >= !cap then None else go s' (n + 1) in
-  match go (start language Explaining !blocks []) 0 with
+  go (start language Explaining !blocks []) 0
+(* Block [b]'s error at the end [e] of the explanation: its roots at the
+   least place, a run of no place after every place, each written. *)
+and error_roots e b =
+  (* a place before none, and places in the order of the text *)
+  let least (Conflict (_, from)) =
+    match List.filter_map Fun.id (places_of from) with
+    | [] -> None
+    | p :: ps -> Some (List.fold_left (fun m q -> if compare (q.statement, q.node, q.inside) (m.statement, m.node, m.inside) < 0 then q else m) p ps) in
+  let before a b = match a, b with
+    | Some p, Some q -> compare (p.statement, p.node, p.inside) (q.statement, q.node, q.inside)
+    | Some _, None -> -1 | None, Some _ -> 1 | None, None -> 0 in
+  match roots_of e b with
+  | [] -> []
+  | r :: rs ->
+      let first = List.fold_left (fun m x -> if before (least x) m < 0 then least x else m) (least r) rs in
+      List.sort compare (List.map root_sexp (List.filter (fun x -> before (least x) first = 0) (r :: rs)))
+and explanation_sexp () =
+  match explained_end () with
   | None -> [ "(explanation cut-short)" ]
   | Some e -> (match e.faulted with
       | Some f -> [ "(explanation " ^ fault_sexp f ^ ")" ]
       | None ->
-          (* a place before none, and places in the order of the text *)
-          let least (Conflict (_, from)) =
-            match List.filter_map Fun.id (places_of from) with
-            | [] -> None
-            | p :: ps -> Some (List.fold_left (fun m q -> if compare (q.statement, q.node, q.inside) (m.statement, m.node, m.inside) < 0 then q else m) p ps) in
-          let before a b = match a, b with
-            | Some p, Some q -> compare (p.statement, p.node, p.inside) (q.statement, q.node, q.inside)
-            | Some _, None -> -1 | None, Some _ -> 1 | None, None -> 0 in
           List.concat_map (fun b ->
-              let roots = roots_of e b in
-              let line tag l = Printf.sprintf "(%s %d%s)" tag b (String.concat "" (List.map (fun r -> " " ^ r) (List.sort compare (List.map root_sexp l)))) in
-              let error = match roots with
-                | [] -> []
-                | r :: rs ->
-                    let first = List.fold_left (fun m x -> if before (least x) m < 0 then least x else m) (least r) rs in
-                    [ line "error" (List.filter (fun x -> before (least x) first = 0) roots) ] in
-              line "explanation" roots :: error)
+              let line tag l = Printf.sprintf "(%s %d%s)" tag b (String.concat "" (List.map (fun r -> " " ^ r) l)) in
+              let error = error_roots e b in
+              line "explanation" (List.sort compare (List.map root_sexp (roots_of e b)))
+              :: (if error = [] then [] else [ line "error" error ]))
             !blocks)
 
 (* The counts, over the states a run reaches in every order: the states;
@@ -1633,7 +1657,16 @@ let check (path, (name, rs, expected)) =
     | Refuses -> String.length v >= 7 && String.sub v 0 7 = "refused"
     | Faults -> String.length v > 5 && String.sub v 0 5 = "fault"
     | Undecided -> v = "undecided" in
-  let ok = alike && ends <> [] && List.for_all verdict_ok ends && unmet = 0 && not cut && !ill_formed = ill_before in
+  (* each ROOT mark is a root of block 0's error, as the explanation writes it *)
+  let roots_ok = match Hashtbl.find_opt root_marks name with
+    | None -> true
+    | Some marks ->
+        let error = match explained_end () with Some e when e.faulted = None -> error_roots e 0 | _ -> [] in
+        let missing = List.filter (fun m -> not (List.mem m error)) marks in
+        if missing <> [] then Printf.printf "  block 0's error is %s, where its marks ask %s\n"
+            (if error = [] then "none" else String.concat " " error) (String.concat " " missing);
+        missing = [] in
+  let ok = alike && ends <> [] && List.for_all verdict_ok ends && unmet = 0 && not cut && !ill_formed = ill_before && roots_ok in
   (* every program, named and drawn, is run again explaining; inside the
      explaining run only the named ones are checked step by step *)
   if checks_wanted && Sys.getenv_opt "EXPLAIN" <> Some "0" && not cut then measured "(the explaining runs)" (fun () -> explain ends);

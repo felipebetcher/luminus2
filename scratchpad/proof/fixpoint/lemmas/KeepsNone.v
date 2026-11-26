@@ -120,7 +120,10 @@ Lemma calm_explained s g : calm s -> explained s g = false.
 Proof. intros (M & _). unfold explained. now rewrite M. Qed.
 
 Lemma calm_met_conflict s g c on : calm s -> calm (met_conflict s g c on).
-Proof. intros C. unfold met_conflict. rewrite (calm_explained s g C). now apply calm_edit. Qed.
+Proof.
+  intros C. unfold met_conflict. rewrite (calm_explained s g C).
+  apply calm_edit; [exact C|]. intros h M. now rewrite failed_by_met_here.
+Qed.
 
 Lemma calm_equation_task s g by_ a b : calm s -> calm (equation_task L s g by_ a b).
 Proof.
@@ -291,9 +294,8 @@ Proof.
   pose proof (calm_join_into s _ g s1 C J) as C1. cbv zeta. apply calm_resume.
   assert (K : (match find_group s g with Some k => met_here k | None => [] end) = []).
   { destruct (find_group s g) as [k|] eqn:E; [exact (proj1 (proj2 C) k (proj1 (find_group_some s g k E)))|reflexivity]. }
-  assert (C2 : calm (edit_group s1 (up_of s g) (fun h => with_met_here (with_posted h (filter (fun a => negb (existsb (act_eqb a) (posted h))) (posted_of s g) ++ posted h))
-                                                   (match find_group s g with Some k => met_here k | None => [] end ++ met_here h))))
-    by (apply calm_edit; [exact C1|intros h M; cbn; now rewrite K, M]).
+  match goal with |- context [edit_group s1 (up_of s g) ?F] =>
+    assert (C2 : calm (edit_group s1 (up_of s g) F)) by (apply calm_edit; [exact C1|intros h M; cbn; now rewrite K, M]) end.
   assert (C3 := calm_rehomed _ g (up_of s g) (calm_fold _ (made_of s g) _ (fun s' x C' => calm_made_in s' (up_of s g) x C') C2)).
   apply (calm_from _ _ C3); [apply C3| |].
   - intros h Hh. cbn in Hh. apply filter_In in Hh as [Hh _]. now left.
@@ -443,13 +445,22 @@ Qed.
 
 Lemma calm_barrier_step s g s' : calm s -> barrier_step L s g = Some s' -> calm s'.
 Proof.
-  intros C E. unfold barrier_step in E. destruct (least _ _) as [[c a]|].
+  intros C E. unfold barrier_step in E. cbv zeta in E.
+  destruct (filter _ _) as [|e0 es0].
+  2: { take E. apply calm_fold; [intros; now apply calm_freeze|exact C]. }
+  destruct (least _ _) as [[c a]|].
   - take E. now apply calm_open_trial, calm_choices.
   - destruct (flat_map _ _) as [|e es].
     + destruct (least_at _ _ _) as [i|]; [|take E; now apply calm_refuse_stuck].
       destruct (nth_error _ i) as [t|]; [|discriminate]. destruct (program t); try discriminate.
       take E. exact C.
     + take E. apply calm_fold; [intros; now apply calm_freeze|exact C].
+Qed.
+
+Lemma calm_handed_up s g : calm s -> calm (handed_up s g).
+Proof.
+  intros C. unfold handed_up. destruct (find_group s g) as [h|]; [|exact C]. destruct (for_hole h); [|exact C].
+  apply calm_edit; [exact C|]. intros k M. exact M.
 Qed.
 
 Lemma calm_own_step s g s' : calm s -> own_step L s g = Some s' -> calm s'.
@@ -462,7 +473,8 @@ Proof.
          | None = Some _ => discriminate E
          end;
     take E; try (destruct (value_eqb _ _));
-    first [ now apply calm_open_candidate | now apply calm_ended | now apply calm_back_to | now apply calm_keep
+    first [ now apply calm_open_candidate | now apply calm_ended | now apply calm_ended, calm_handed_up
+          | now apply calm_back_to | now apply calm_keep
           | now apply calm_again | now apply calm_met_conflict, calm_ended ].
 Qed.
 

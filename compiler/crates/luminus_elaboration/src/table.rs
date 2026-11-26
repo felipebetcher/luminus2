@@ -62,7 +62,7 @@ use crate::holes::{Left, Locals, Reading, Stands, entry};
 /// The stage of the table of instances: the fourth of the language's ways
 /// of finding a binder a call leaves out (`language/syntax.md`, What is
 /// left out), after tokens, a type's one value and decided holes.
-pub(crate) const TABLE: Stage = Stage(4);
+pub(crate) const TABLE: Stage = Stage(3);
 
 /// The key the table names a member of a block the run admitted by; none
 /// for a member of the block in work.
@@ -274,6 +274,9 @@ impl Action for FromTable {
 
 impl<'b> Choice<Elaborating<'b>> for FromTable {
     const STAGE: Stage = TABLE;
+    fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
+        world.term_hole(*world.table_items.get(self.0).arguments.last()?)
+    }
 }
 
 impl Elaborating<'_> {

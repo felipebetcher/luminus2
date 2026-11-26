@@ -29,8 +29,8 @@
 //!   each is written by where it stands, which no form reads yet: counted
 //!   apart.
 //! - **Where nothing tells the type**, a number takes the `Natural`, or
-//!   the `Integer` below zero, in an action of the last stage
-//!   (`DefaultTerm`), which requires it in a trial: where anything else
+//!   the `Integer` below zero, in the first of the defaults
+//!   (`LiteralType`), which requires it in a trial: where anything else
 //!   told the type, the requirement is entailed or the trial is given up.
 //!
 //! Time: O(the digits of a number), O(the values) of a list; each read of
@@ -39,15 +39,15 @@
 use luminus_checker::{NumberType, Played, Scope, Wrong, fits_word, played_at, value_at};
 use luminus_names::Role;
 use luminus_rules::{
-    Acting, Action, Array, Choice, ContentOrder, Datum, Feature, Refusal, Rules, Stage, Within,
-    indices, post, require, waits,
+    Acting, Action, Array, Choice, ContentOrder, Datum, Feature, Hole, Refusal, Rules, Stage,
+    Within, indices, post, require, settled_value, waits,
 };
 use luminus_structures::Handle;
 use luminus_syntax::Expression;
 use luminus_terms::Term;
 
 use crate::Elaborating;
-use crate::forms::entries::{DEFAULT, Named, read_at_the_barrier, role_applied};
+use crate::forms::entries::{Named, role_applied};
 use crate::forms::names::{constructor_written, missing_role, role_written};
 use crate::forms::{At, at, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole};
@@ -65,7 +65,8 @@ pub(crate) fn listed<'w, 'b: 'w, R: Rules<'w, Elaborating<'b>>>(
         .perform_for::<FloatForm, _, _, _>(float)
         .perform_for::<ListForm, _, _, _>(list)
         .perform_for::<RepeatedForm, _, _, _>(repeated)
-        .choose(term_required)
+        .choose(literal_type_required)
+        .choose(own_type_required)
 }
 
 /// A number, at the role of the head of the type expected of it.
@@ -90,7 +91,7 @@ pub(crate) fn number<'w, 'b>(
         Role::Natural
     };
     if let Some(default) = role_written(at, default, world) {
-        post(world.defaulted_term(at.scope, type_, default)).await;
+        post(world.literal_type(at.scope, type_, default)).await;
     }
     let checker = &world.world;
     let asked = checker.asked_at(at.scope, type_);
@@ -495,13 +496,32 @@ pub(crate) fn repeated<'w, 'b>(
     written(at, term, acting, world).await
 }
 
-/// That `term`, at a scope, is `default` where nothing else decides it: an
-/// action of the last stage, which requires it in a trial. Interned in the
+/// The stage of a literal's type where nothing gives it: the first of the
+/// defaults, after every way of finding what is left out and what a
+/// branch taught. At the end of a definition a literal's hole is decided
+/// first (`decided.rs`), and `Natural` is its type only where nothing gave
+/// one (`language/values.md`).
+pub(crate) const LITERAL_TYPE: Stage = Stage(7);
+
+/// The stage of a value's own type where nothing tells it, a tuple's or a
+/// block's `Unit`: after a literal's type, before a binder's default.
+pub(crate) const OWN_TYPE: Stage = Stage(8);
+
+/// That the type of a number literal, at a scope, is its default type
+/// where nothing else decides it: the first of the defaults, which
+/// requires it in a trial. Interned in the world.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
+pub struct LiteralType(pub(crate) Handle<TermDefault>);
+
+/// That a value's own type, at a scope, is the type it is written with
+/// where nothing else decides it: a choice of the stage before the
+/// defaults of binders, which requires it in a trial. Interned in the
 /// world.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
-pub struct DefaultTerm(pub(crate) Handle<TermDefault>);
+pub struct OwnType(pub(crate) Handle<TermDefault>);
 
-/// What a `DefaultTerm` carries, terms of the store that grows.
+/// What a `LiteralType` or an `OwnType` carries, terms of the store that
+/// grows.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub struct TermDefault {
     #[store]
@@ -511,44 +531,95 @@ pub struct TermDefault {
     pub(crate) default: Term,
 }
 
-impl Action for DefaultTerm {
+impl Action for LiteralType {
     type Owner = Roles;
 }
 
-impl<'b> Choice<Elaborating<'b>> for DefaultTerm {
-    const STAGE: Stage = DEFAULT;
+impl Action for OwnType {
+    type Owner = Roles;
+}
+
+impl<'b> Choice<Elaborating<'b>> for LiteralType {
+    const STAGE: Stage = LITERAL_TYPE;
+    fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
+        world.term_hole(world.term_defaults.get(self.0).term)
+    }
+}
+
+impl<'b> Choice<Elaborating<'b>> for OwnType {
+    const STAGE: Stage = OWN_TYPE;
+    fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
+        world.term_hole(world.term_defaults.get(self.0).term)
+    }
 }
 
 impl Elaborating<'_> {
-    /// That `term`, written at `scope`, is `default` where nothing else
-    /// decides it.
-    pub(crate) fn defaulted_term(&self, scope: Scope, term: Term, default: Term) -> DefaultTerm {
-        DefaultTerm(self.term_defaults.intern(TermDefault {
+    fn term_default(&self, scope: Scope, term: Term, default: Term) -> Handle<TermDefault> {
+        self.term_defaults.intern(TermDefault {
             terms: luminus_checker::GrownTerms,
             scope,
             term,
             default,
-        }))
+        })
+    }
+
+    /// That the type `term` of a number literal, written at `scope`, is
+    /// `default` where nothing else decides it.
+    pub(crate) fn literal_type(&self, scope: Scope, term: Term, default: Term) -> LiteralType {
+        LiteralType(self.term_default(scope, term, default))
+    }
+
+    /// That the own type `term` of a value, written at `scope`, is
+    /// `default` where nothing else decides it.
+    pub(crate) fn own_type(&self, scope: Scope, term: Term, default: Term) -> OwnType {
+        OwnType(self.term_default(scope, term, default))
     }
 }
 
-/// That the term of `action` is its default: in the trial the engine
-/// opens, given up where the term, a hole, was decided otherwise
-/// (`entries.rs`, `read_at_the_barrier`).
+/// That the type of the literal of `action` is its default type: in the
+/// trial the engine opens, given up where the type was decided otherwise.
 #[waits]
-pub(crate) fn term_required<'w, 'b>(
-    action: DefaultTerm,
+pub(crate) fn literal_type_required<'w, 'b>(
+    action: LiteralType,
     acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
-    let checker = &world.world;
-    let TermDefault {
+    term_is_default(*world.term_defaults.get(action.0), acting, world).await
+}
+
+/// That the own type of `action` is the type it is written with: in the
+/// trial the engine opens, given up where the type was decided otherwise.
+#[waits]
+pub(crate) fn own_type_required<'w, 'b>(
+    action: OwnType,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    term_is_default(*world.term_defaults.get(action.0), acting, world).await
+}
+
+/// That a term is its default: the two compared, so a term decided
+/// otherwise gives the trial up, the comparison met inside it.
+#[waits]
+fn term_is_default<'w, 'b>(
+    TermDefault {
         scope,
         term,
         default,
         ..
-    } = *world.term_defaults.get(action.0);
-    read_at_the_barrier(term, acting, world).await;
+    }: TermDefault,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let checker = &world.world;
+    // A type nothing gave is read settled first: where it is open, the
+    // read is answered only once nothing is left to choose and the reads
+    // of open holes before it are answered, so a type a read of the end
+    // of the barrier tells is told before the default
+    // (`constants/pattern_of_key`).
+    if let Some(hole) = world.term_hole(term) {
+        let _: Option<luminus_checker::Solved> = settled_value(acting, hole).await;
+    }
     let asked = checker.asked_at(scope, term);
     let value = value_at(asked, term, checker).await?;
     let default = value_at(checker.asked_at(scope, default), default, checker).await?;

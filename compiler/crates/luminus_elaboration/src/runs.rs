@@ -31,7 +31,7 @@ use crate::Elaborating;
 use crate::decided::Decide;
 use crate::forms::entries::Defaulted;
 use crate::forms::functions::FindKind;
-use crate::forms::roles::DefaultTerm;
+use crate::forms::roles::{LiteralType, OwnType};
 use crate::holes::{Elaborate, Give};
 use crate::hypothesis::FromHypothesis;
 use crate::table::FromTable;
@@ -118,7 +118,13 @@ impl<'b> Placed<Elaborating<'b>> for Defaulted {
     }
 }
 
-impl<'b> Placed<Elaborating<'b>> for DefaultTerm {
+impl<'b> Placed<Elaborating<'b>> for LiteralType {
+    fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
+        world.term_place(world.term_defaults.get(self.0).term, descriptions)
+    }
+}
+
+impl<'b> Placed<Elaborating<'b>> for OwnType {
     fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
         world.term_place(world.term_defaults.get(self.0).term, descriptions)
     }
@@ -146,6 +152,15 @@ impl Elaborating<'_> {
     }
 
     /// Where the hole a term is stands; none for a term that is no hole.
+    /// The hole `term` is, where it is one: what a choice about the term
+    /// is for (`Choice::hole`).
+    pub(crate) fn term_hole(&self, term: Term) -> Option<Hole> {
+        match self.world.growing().form(term) {
+            Form::Unknown { unknown, .. } => Some(unknown),
+            _ => None,
+        }
+    }
+
     pub(crate) fn term_place(&self, term: Term, descriptions: Descriptions<'_>) -> Option<Place> {
         match self.world.growing().form(term) {
             Form::Unknown { unknown, .. } => self.hole_place(unknown, descriptions),

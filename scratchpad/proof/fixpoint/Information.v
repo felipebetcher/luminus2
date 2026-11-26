@@ -57,6 +57,8 @@ Inductive item :=
   | IFrozen (g : list nat) (x : target) (v : value)
   | IKept (g : list nat) (e : conflict * option subject)
   | IMark (g : list nat) (x : hole)
+  | IGivenUp (g : list nat) (e : hole * conflict)
+  | IForHole (g : list nat) (x : hole)
   | IAside (e : set_aside)
   | IConflict (c : conflict).
 
@@ -69,7 +71,9 @@ Definition group_items (h : group) : list item :=
   (match main h with Some o => [IMain (gid h) o (ends h)] | None => [] end) ++
   map (fun e => IFrozen (gid h) (fst e) (snd e)) (frozen h) ++
   map (IKept (gid h)) (met_here h) ++
-  map (IMark (gid h)) (kept_makers h).
+  map (IMark (gid h)) (kept_makers h) ++
+  map (IGivenUp (gid h)) (trials_given_up h) ++
+  map (IForHole (gid h)) (match for_hole h with Some x => [x] | None => [] end).
 
 Definition items_of (s : state) : list item :=
   flat_map group_items (groups s) ++ map ITask (tasks s) ++ map IWaiter (awaiting s) ++ map IChoice (choices s) ++
@@ -88,7 +92,9 @@ Definition group_from (I : list item) (g up : list nat) (k : kind) (at_ : option
         (match hd_error main_end with Some (_, e) => e | None => [] end)
         (mine (fun i => match i with IFrozen g' x v => if same_path g g' then Some (x, v) else None | _ => None end))
         (mine (fun i => match i with IKept g' e => if same_path g g' then Some e else None | _ => None end))
-        (mine (fun i => match i with IMark g' x => if same_path g g' then Some x else None | _ => None end)).
+        (mine (fun i => match i with IMark g' x => if same_path g g' then Some x else None | _ => None end))
+        (mine (fun i => match i with IGivenUp g' e => if same_path g g' then Some e else None | _ => None end))
+        (hd_error (mine (fun i => match i with IForHole g' x => if same_path g g' then Some x else None | _ => None end))).
 
 (* The state the items [I] hold, running. *)
 Definition state_of (I : list item) : state :=
@@ -156,7 +162,7 @@ Definition quiet (s : state) : Prop := (forall g x, conflicting_in L s g x = fal
 Definition item_group (i : item) : option (list nat) :=
   match i with
   | IGroup g _ _ _ | IFact g _ _ | IEquality g _ | IMade g _ | IPosted g _ | IMain g _ _
-  | IFrozen g _ _ | IKept g _ | IMark g _ => Some g
+  | IFrozen g _ _ | IKept g _ | IMark g _ | IGivenUp g _ | IForHole g _ => Some g
   | ITask t | IStepped t => Some (group_of t)
   | IWaiter w => Some (group_of (snd w))
   | IChoice c => Some (fst c)

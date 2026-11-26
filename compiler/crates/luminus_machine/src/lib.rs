@@ -50,6 +50,11 @@ pub enum Ending {
     Done,
     /// The limit of steps was reached: nothing is answered for it.
     Stopped,
+    /// The run ended, and the explanation of a block it refused reached
+    /// the limit: each block's verdict is the run's, and a refused block
+    /// has no error (`Machine::errors` is empty). The limit only stopped
+    /// the explanation; it refused nothing.
+    Unexplained,
     /// The run ended at a fault of the rules (`Machine::fault`).
     Faulted,
 }
@@ -135,6 +140,13 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .collect();
         self.engine.explain();
         let explained = self.steps_until(limit);
+        if explained == Ending::Stopped {
+            for (block, verdict) in self.engine.state.blocks.iter_mut().zip(verdicts) {
+                block.verdict = verdict;
+                block.errors.clear();
+            }
+            return Ending::Unexplained;
+        }
         if explained != Ending::Done {
             return explained;
         }

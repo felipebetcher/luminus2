@@ -53,22 +53,20 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                         u32::try_from(index).expect("fewer than 2^32 groups"),
                     ),
                 };
-                for (target, value) in &work.frozen {
-                    let Target::Fact(fact) = *target else {
-                        continue;
-                    };
-                    if self.conflicting_in(at, *target)
-                        || self.frozen_now(at, *target) == Some(*value)
+                for (fact, value) in work.frozen.facts.iter() {
+                    let target = Target::Fact(*fact);
+                    if self.conflicting_in(at, target)
+                        || self.frozen_now(at, target) == Some(*value)
                     {
                         continue;
                     }
                     let earlier = least.is_none_or(|(name, other)| {
                         let order = self.name_order(&work.gid, name);
                         order.is_lt()
-                            || (order.is_eq() && self.target_before(*target, Target::Fact(other)))
+                            || (order.is_eq() && self.target_before(target, Target::Fact(other)))
                     });
                     if earlier {
-                        least = Some((&work.gid, fact));
+                        least = Some((&work.gid, *fact));
                     }
                 }
             }

@@ -33,13 +33,14 @@
 //! language's equation, which refuses where the two are not one; so no
 //! read waits for a head an equation's run may yet tell, and a hole
 //! frozen never moves. A group's freezes are a set: no read takes their
-//! order. Cost: the freezes of the groups of the chain, at each read.
+//! order. Cost: a lookup in each group of the chain, at each read.
 
 use luminus_rules::engine::{Answer, Owned, Posed, Posing, Reply, Rules, ValueId, Verb};
 use luminus_rules::{Place, Refusal, Runs};
+use luminus_structures::Map;
 
 use crate::engine::{At, Engine, Name, Target, Words};
-use crate::explanation::{Met, Sources, Subject, Waited};
+use crate::explanation::{ConflictOf, Met, Source, Sources, Subject, Waited};
 use crate::language::Language;
 use crate::reading::taken_back;
 use crate::store::{Group, GroupIndex, Kind};
@@ -81,7 +82,48 @@ pub(crate) struct Work {
     pub(crate) main: Option<Answer>,
     pub(crate) ends: Name,
     /// What it froze, each target once.
-    pub(crate) frozen: Vec<(Target, ValueId)>,
+    pub(crate) frozen: Frozen,
+}
+
+/// What a group froze at a barrier (`Engine.v`, `frozen`): a set, found by
+/// its target, so a read costs one lookup a group of its chain. A hole
+/// frozen never moves; a fact read whole may, the fault `FedBack`, so the
+/// facts are held apart, and the check of faults reads them alone.
+#[derive(Clone, Default, Debug)]
+pub(crate) struct Frozen {
+    holes: Map<luminus_rules::Hole, ValueId>,
+    pub(crate) facts: Map<Owned, ValueId>,
+}
+
+impl Frozen {
+    pub(crate) fn get(&self, target: Target) -> Option<ValueId> {
+        match target {
+            Target::Hole(hole) => self.holes.get(&hole).copied(),
+            Target::Fact(fact) => self.facts.get(&fact).copied(),
+        }
+    }
+
+    fn insert(&mut self, target: Target, value: ValueId) {
+        match target {
+            Target::Hole(hole) => self.holes.insert(hole, value),
+            Target::Fact(fact) => self.facts.insert(fact, value),
+        };
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.holes.len() + self.facts.len()
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (Target, ValueId)> + '_ {
+        self.holes
+            .iter()
+            .map(|(hole, value)| (Target::Hole(*hole), *value))
+            .chain(
+                self.facts
+                    .iter()
+                    .map(|(fact, value)| (Target::Fact(*fact), *value)),
+            )
+    }
 }
 
 impl Work {
@@ -93,7 +135,7 @@ impl Work {
             posted: Vec::new(),
             main: None,
             ends: Name::none(),
-            frozen: Vec::new(),
+            frozen: Frozen::default(),
         }
     }
 }
@@ -482,6 +524,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             store.layer_mut(up.group).kept_makers.extend(marks);
             let met_here = std::mem::take(&mut store.layer_mut(at.group).met_here);
             store.layer_mut(up.group).met_here.extend(met_here);
+            let given_up = std::mem::take(&mut store.layer_mut(at.group).trials_given_up);
+            store.layer_mut(up.group).trials_given_up.extend(given_up);
             for equality in equations {
                 store.keep_equation(reading, up.group, at.group, equality);
             }
@@ -684,6 +728,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             Kind::Trial,
             Work::new(gid, GroupKind::Trial(action), place),
         );
+        let for_hole = self.reading.choice_hole(action);
+        self.state.blocks[at.block as usize]
+            .store
+            .group_mut(trial.group)
+            .for_hole = for_hole;
         self.rehomed(at, trial);
         let depth = self
             .chain(trial)
@@ -799,13 +848,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         let (p, q) = (self.place_of(one), self.place_of(other));
         placed_lt(p, q)
             || (placed_eq(p, q)
-                && one.kind() == other.kind()
                 && self.reading.compare_choices(one, other) == std::cmp::Ordering::Less)
     }
 
     /// What `task`, inside `at`, waits to read at a barrier, with the group
     /// that answers it (`reads_whole`).
-    fn reads_whole(&self, at: At, task: &Task) -> Option<(At, Target)> {
+    pub(crate) fn reads_whole(&self, at: At, task: &Task) -> Option<(At, Target)> {
         let answering = |target: Target| {
             self.chain(task.group)
                 .into_iter()
@@ -856,12 +904,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// What the innermost group of `at`'s chain that froze `target` froze
     /// it at, with that group (`frozen_at`).
     pub(crate) fn frozen_at(&self, at: At, target: Target) -> Option<(At, ValueId)> {
-        self.chain(at).into_iter().find_map(|y| {
-            self.work(y)
-                .frozen
-                .iter()
-                .find_map(|(frozen, value)| (*frozen == target).then_some((y, *value)))
-        })
+        self.chain(at)
+            .into_iter()
+            .find_map(|y| self.work(y).frozen.get(target).map(|value| (y, value)))
     }
 
     /// What `at` holds of `target` to freeze it at (`frozen_now`): a hole
@@ -890,10 +935,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         let Some(value) = self.frozen_now(at, target) else {
             return;
         };
-        if self.work(at).frozen.iter().any(|(t, _)| *t == target) {
+        if self.work(at).frozen.get(target).is_some() {
             return;
         }
-        self.work_mut(at).frozen.push((target, value));
+        self.work_mut(at).frozen.insert(target, value);
         for id in self.task_ids() {
             let task = self.task(id);
             if self.within(task.group, at)
@@ -928,9 +973,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             Origin::Performing(action) => Some(action),
             _ => None,
         };
-        let action_before = |x: Posed, y: Posed| {
-            x.kind() == y.kind() && self.reading.compare_choices(x, y) == std::cmp::Ordering::Less
-        };
+        let action_before =
+            |x: Posed, y: Posed| self.reading.compare_choices(x, y) == std::cmp::Ordering::Less;
         let named_before = || self.name_order(&one.name, &other.name) == std::cmp::Ordering::Less;
         placed_lt(p, q)
             || (placed_eq(p, q)
@@ -992,13 +1036,64 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 continue;
             }
             if self.store(at.block).explained(at.group) {
+                for cause in self.causes_of(at) {
+                    self.state.blocks[at.block as usize]
+                        .store
+                        .met_conflict(at.group, cause.met, cause.from, None);
+                }
                 let waited = self.waited(at);
+                let place = self.work(at).opened_at;
                 let store = &mut self.state.blocks[at.block as usize].store;
                 let after = store.after_conflicts(at.group);
-                store.met_conflict(at.group, Met::Stuck(waited), after, None);
+                let from = store.kept(Source::Run(place), after);
+                store.met_conflict(at.group, Met::Stuck(waited), from, None);
             }
             self.ended(at, Err(taken_back()));
         }
+    }
+
+    /// The causes of the trials given up around `at` for a hole a task
+    /// inside `at` waits on, through its class (`causes_of`): the stuck
+    /// group rests on them, and they join the explanation as conflicts of
+    /// its block's work.
+    fn causes_of(&self, at: At) -> Vec<ConflictOf<Words<'w, W, R>>> {
+        let waited: Vec<luminus_rules::Hole> = self
+            .waited(at)
+            .into_iter()
+            .filter_map(|target| match target {
+                Waited::Hole(hole) => Some(hole),
+                Waited::Fact(_) => None,
+            })
+            .collect();
+        let store = self.store(at.block);
+        let mut causes = Vec::new();
+        for y in store.group(at.group).chain.iter() {
+            for (hole, cause) in &store.layer(*y).trials_given_up {
+                let value = self.reading.hole_value(*hole);
+                if waited
+                    .iter()
+                    .any(|other| store.same_class(at.group, value, self.reading.hole_value(*other)))
+                {
+                    causes.push(cause.clone());
+                }
+            }
+        }
+        causes
+    }
+
+    /// A choice's trial that failed hands the causes it keeps to the
+    /// attempt around it, before it ends (`handed_up`).
+    fn handed_up(&mut self, at: At) {
+        let store = &mut self.state.blocks[at.block as usize].store;
+        if store.group(at.group).for_hole.is_none() {
+            return;
+        }
+        let Some(up) = store.group(at.group).up else {
+            return;
+        };
+        let around = store.attempt_of(up);
+        let given_up = std::mem::take(&mut store.layer_mut(at.group).trials_given_up);
+        store.layer_mut(around).trials_given_up.extend(given_up);
     }
 
     /// What the tasks inside `at` wait on, each once, in the order of
@@ -1035,6 +1130,20 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// The decision of a settled barrier, the first that applies
     /// (`barrier_step`), the tasks inside it `inside`.
     pub(crate) fn barrier_step(&self, at: At, inside: &[u32]) -> Option<BarrierStep> {
+        // first every read no choice can move: of a hole whose class holds
+        // a value, which a value told after meets by the equation
+        let reads: Vec<(At, Target)> = inside
+            .iter()
+            .filter_map(|id| self.reads_whole(at, self.task(*id)))
+            .collect();
+        let of_values: Vec<(At, Target)> = reads
+            .iter()
+            .copied()
+            .filter(|(_, target)| matches!(target, Target::Hole(_)))
+            .collect();
+        if !of_values.is_empty() {
+            return Some(BarrierStep::Freeze(of_values));
+        }
         let least = self
             .state
             .choices
@@ -1051,12 +1160,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         if let Some((group, action)) = least {
             return Some(BarrierStep::Trial(group, action));
         }
-        let frozen: Vec<(At, Target)> = inside
-            .iter()
-            .filter_map(|id| self.reads_whole(at, self.task(*id)))
-            .collect();
-        if !frozen.is_empty() {
-            return Some(BarrierStep::Freeze(frozen));
+        // then the reads a choice could still move: a fact read whole
+        if !reads.is_empty() {
+            return Some(BarrierStep::Freeze(reads));
         }
         let open = inside
             .iter()
@@ -1080,13 +1186,22 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         match decision {
             Decision::Own(step) => match step {
                 OwnStep::Candidate(id, action) => self.open_candidate(id, action),
-                OwnStep::End(answer) => self.ended(at, answer),
+                OwnStep::End(answer) => {
+                    if self.store(at.block).group(at.group).failed {
+                        self.handed_up(at);
+                    }
+                    self.ended(at, answer);
+                }
                 OwnStep::Leave(id, answer) => self.back_to(id, answer),
                 OwnStep::Keep(value) => self.keep(at, value),
                 OwnStep::Unanswered(refused, action) => {
                     let up = self.up(at).expect("a trial is inside a group");
                     self.ended(at, Err(refused));
-                    self.met_conflict(up, Met::Unanswered { action, refused }, Sources::NONE, None);
+                    let place = self.place_of(action);
+                    let from = self.state.blocks[up.block as usize]
+                        .store
+                        .kept(Source::Run(place), Sources::NONE);
+                    self.met_conflict(up, Met::Unanswered { action, refused }, from, None);
                 }
                 OwnStep::Again(question, joined) => self.again(at, question, joined),
             },

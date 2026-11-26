@@ -215,6 +215,9 @@ fn conducted(
     let answer = match proposed.ended {
         Ended::Faulted(fault) => return stopped(CoreSaid::Stopped(fault)),
         Ended::Bounded => return stopped(CoreSaid::Bounded),
+        Ended::Unexplained => {
+            return stopped(CoreSaid::Stopped("refused, explanation stopped".to_owned()));
+        }
         Ended::Unanswered => return stopped(CoreSaid::Stopped("no verdict".to_owned())),
         Ended::Unrooted(erred) => {
             return stopped(CoreSaid::Stopped(said_of(&erred, syntax).describe()));

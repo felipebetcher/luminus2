@@ -223,7 +223,7 @@ Proof.
     by (unfold attempt_of, is_round, kind_at, find_group; rewrite (chain_groups _ _ _ H), H; reflexivity).
   assert (E : explained s1 g = explained s2 g) by (unfold explained, kind_at, find_group; rewrite A, Hm, H; reflexivity).
   unfold met_conflict; rewrite A, E.
-  cbv zeta; rewrite (what_follows_groups _ _ g c on H).
+  cbv zeta; rewrite (what_follows_groups _ _ g c on H), Hm.
   destruct (explained s2 g); apply edit_group_reads_groups, H.
 Qed.
 
@@ -559,6 +559,34 @@ Proof.
   repeat rewrite in_app_iff in *.
   destruct H as [H|[H|[H|[H|[H|[H|[H|H]]]]]]]; try tauto.
   do 6 right; left; now right.
+Qed.
+
+Lemma with_trials_given_up_items h x i : In i (group_items h) ->
+  In i (group_items (with_trials_given_up h (x :: trials_given_up h))).
+Proof.
+  unfold group_items; cbn [with_trials_given_up gid up kind_of_group opened_at facts equations made posted
+                           main ends frozen met_here kept_makers trials_given_up for_hole].
+  intros [H|H]; [now left|right].
+  repeat rewrite in_app_iff in *.
+  destruct H as [H|[H|[H|[H|[H|[H|[H|[H|[H|H]]]]]]]]]; try tauto.
+  do 8 right; left; now right.
+Qed.
+
+(* An attempt failed by a conflict keeps its layer, and its items. *)
+Lemma failed_by_keeps m c h :
+  gid (failed_by m c h) = gid h /\ up (failed_by m c h) = up h /\ facts (failed_by m c h) = facts h /\
+  equations (failed_by m c h) = equations h /\ made (failed_by m c h) = made h /\
+  posted (failed_by m c h) = posted h /\ is_failed (failed_by m c h) = true.
+Proof. unfold failed_by. destruct m; [|destruct (for_hole h)]; repeat split. Qed.
+
+Lemma failed_by_met_here m c h : met_here (failed_by m c h) = met_here h.
+Proof. unfold failed_by. destruct m; [|destruct (for_hole h)]; reflexivity. Qed.
+
+Lemma failed_by_items m c h i : In i (group_items h) ->
+  In i (group_items (failed_by m c h)) \/ (is_failed (failed_by m c h) = true /\ item_group i = Some (gid h)).
+Proof.
+  intros H. unfold failed_by. destruct m; [|destruct (for_hole h) as [x|]]; try now apply with_failed_items.
+  exact (with_failed_items _ i (with_trials_given_up_items h (x, c) i H)).
 Qed.
 
 

@@ -827,7 +827,7 @@ pub(crate) fn no_value<'w, 'b>(
     let type_ = at.mention(world, type_hole)?;
     // Where nothing tells the type, it is `Unit`.
     let unit = unit_written(at, world)?;
-    post(world.defaulted_term(at.scope, type_, unit)).await;
+    post(world.own_type(at.scope, type_, unit)).await;
     let asked = checker.asked_at(at.scope, type_);
     let expected = value_at(asked, type_, checker).await?;
     let term = match tuple_expected(asked, expected, checker).await? {

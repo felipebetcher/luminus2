@@ -241,7 +241,7 @@ Proof.
               exists g, item_group i = Some g /\ failed_at s g = true).
   { destruct (item_group i) as [g|]; split; [eauto|intros (h & E & H); congruence|discriminate|intros (h & E & _); discriminate]. }
   rewrite F. apply or_iff_compat_l. clear F.
-  destruct i as [g u k a|t|t|w|c|b r|g f v|g e|g x|g a|g o en|g x v|g e|g x|e|c]; cbv beta iota zeta;
+  destruct i as [g u k a|t|t|w|c|b r|g f v|g e|g x|g a|g o en|g x v|g e|g x|g e|g x|e|c]; cbv beta iota zeta;
     try apply member_iff.
   - apply holds_task_b_iff.
   - split; easy.

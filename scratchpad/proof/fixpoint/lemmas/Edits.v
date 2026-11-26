@@ -116,7 +116,9 @@ Lemma met_conflict_edit s g c on : exists e, keeps_layers e /\ met_conflict s g 
 Proof.
   unfold met_conflict. destruct (explained s g); (eexists; split; [|reflexivity]); intros h.
   - repeat split; try reflexivity; try apply incl_refl; first [intros F; exact F | intros i Hi; now apply with_met_here_items].
-  - repeat split; try reflexivity; try apply incl_refl; first [intros _; reflexivity | intros i Hi; now apply with_failed_items].
+  - destruct (failed_by_keeps (mode_of s) c h) as (G & U & F & Q & M & P & X).
+    repeat split; try assumption; try (rewrite M; apply incl_refl); try (rewrite P; apply incl_refl);
+      first [intros _; exact X | intros i Hi; now apply failed_by_items].
 Qed.
 
 Lemma covered_met_conflict s g c on j : names_apart s -> covered L s j -> covered L (met_conflict s g c on) j.

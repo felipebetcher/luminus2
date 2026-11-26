@@ -1055,7 +1055,10 @@ Qed.
 (* A conflict met edits one group, keeping its layer and what it posted. *)
 Lemma met_conflict_edit s g c on : exists f, (forall k, gid (f k) = gid k /\ equations (f k) = equations k /\ posted (f k) = posted k) /\
   met_conflict s g c on = edit_group s (attempt_of s g) f.
-Proof. unfold met_conflict. destruct (explained s g); cbv zeta; eexists; (split; [|reflexivity]); intros k; repeat split. Qed.
+Proof.
+  unfold met_conflict. destruct (explained s g); cbv zeta; eexists; (split; [|reflexivity]); intros k; try (repeat split; fail).
+  destruct (failed_by_keeps (mode_of s) c k) as (G & _ & _ & Q & _ & P & _). now repeat split.
+Qed.
 
 Lemma met_conflict_alike s g c on : names_apart s ->
   alike_layers s (met_conflict s g c on) /\ (forall j, posted_of (met_conflict s g c on) j = posted_of s j) /\

@@ -3,9 +3,11 @@
 //! actions, choices and facts its codes are, its equation, and the rules
 //! of a program, each a run of `read.rs` interpreted.
 //!
-//! The codes are the search's: 10, 11 and 12 the blocks' questions; 30
-//! and 50 to 57 choices of stage 1, 52 and 53 held to the end of their
-//! frame, 58 and 59 of stage 2; 60 to 69 actions; every other code a
+//! The codes are the search's: 10, 11 and 12 the blocks' questions; 30,
+//! 50, 51 and 54 to 57 choices of stage 1, 52 and 53 of stage 2, held to
+//! the end of their frame, 58 and 59 of stage 3, each a choice for the
+//! hole its first argument is, 54 to 57 and 59 standing at that hole's
+//! place; 60 to 69 actions; every other code a
 //! question, 25, 26 and 40 to 49 assuming 0 of themselves, 70 to 79
 //! answering a number and no value, two answers one only where they are
 //! one, 80 to 89 standing at their code. Fact `f` is
@@ -685,6 +687,31 @@ impl Placed<World> for Tried {
     }
 }
 
+/// Where a choice or an action stands (`holes.ml`, `place_of_action`):
+/// 54 to 57 and 59 at the place of the hole they are for, its maker's
+/// code; every other at its code.
+fn choice_place(
+    code: u32,
+    arguments: Arguments,
+    world: &World,
+    descriptions: Descriptions<'_>,
+) -> Option<Place> {
+    if (54..=57).contains(&code) || code == 59 {
+        let opened = world
+            .arguments
+            .get(arguments)
+            .first()
+            .and_then(|first| first.as_hole(world))
+            .and_then(|hole| descriptions.of::<Opened>(hole));
+        if let Some(Opened(opening)) = opened
+            && let Opening::Made { code: maker, .. } = world.openings.get(opening)
+        {
+            return place_of(*maker);
+        }
+    }
+    place_of(code)
+}
+
 /// Where a run of the code stands: its statement (`holes.ml`,
 /// `place_of_action`).
 fn place_of(code: u32) -> Option<Place> {
@@ -705,8 +732,16 @@ macro_rules! posted {
         }
         impl luminus_rules::Action for $name {}
         impl Placed<World> for $name {
-            fn place(self, _: &World, _: Descriptions<'_>) -> Option<Place> {
-                place_of(self.code)
+            fn place(self, world: &World, descriptions: Descriptions<'_>) -> Option<Place> {
+                choice_place(self.code, self.arguments, world, descriptions)
+            }
+        }
+        impl $name {
+            /// Its first argument, where it is a hole: the hole a choice
+            /// is for (`holes.ml`, `choice_hole`).
+            #[allow(dead_code, reason = "the posted actions name no hole")]
+            fn first_hole(self, world: &World) -> Option<Hole> {
+                world.arguments.get(self.arguments).first()?.as_hole(world)
             }
         }
         /// By code, then by the text of the arguments (`action_before`).
@@ -725,21 +760,30 @@ posted!(
     Posted,
     /// A choice of stage 1: 30, 50, 51 and 54 to 57.
     Chosen,
-    /// A choice of stage 1 held to the end of its frame: 52 and 53.
+    /// A choice of stage 2 held to the end of its frame: 52 and 53.
     Held,
-    /// A choice of stage 2: 58 and 59.
+    /// A choice of stage 3: 58 and 59.
     Later
 );
 
 impl Choice<World> for Chosen {
     const STAGE: Stage = Stage(1);
+    fn hole(self, world: &World) -> Option<Hole> {
+        self.first_hole(world)
+    }
 }
 impl Choice<World> for Held {
-    const STAGE: Stage = Stage(1);
+    const STAGE: Stage = Stage(2);
     const HOLDS_TO_END: bool = true;
+    fn hole(self, world: &World) -> Option<Hole> {
+        self.first_hole(world)
+    }
 }
 impl Choice<World> for Later {
-    const STAGE: Stage = Stage(2);
+    const STAGE: Stage = Stage(3);
+    fn hole(self, world: &World) -> Option<Hole> {
+        self.first_hole(world)
+    }
 }
 
 fn is_action(code: u32) -> bool {

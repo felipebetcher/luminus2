@@ -43,7 +43,7 @@ use crate::holes::entry;
 
 /// The stage of a hypothesis: the sixth of the language's ways of finding
 /// what the source leaves out.
-pub(crate) const HYPOTHESIS: Stage = Stage(6);
+pub(crate) const HYPOTHESIS: Stage = Stage(5);
 
 /// That a hole the source leaves out takes a hypothesis in scope where its
 /// type is a proposition: an action of the sixth stage, posted by the
@@ -57,6 +57,9 @@ impl Action for FromHypothesis {
 
 impl<'b> Choice<Elaborating<'b>> for FromHypothesis {
     const STAGE: Stage = HYPOTHESIS;
+    fn hole(self, _: &Elaborating<'b>) -> Option<Hole> {
+        Some(self.0)
+    }
     /// A candidate is given up where a later proposition of the
     /// definition is then left with no answer.
     const HOLDS_TO_END: bool = true;

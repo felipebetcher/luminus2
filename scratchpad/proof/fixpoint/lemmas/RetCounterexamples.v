@@ -12,8 +12,8 @@ Import ListNotations.
 Section RetCounterexample.
 Variable L : language.
 
-Definition answered_frame := Group [1] [] Frame None [] [] [] [] (Some (Answered (Ok (Value 0)))) [] [] [] [].
-Definition root_alone := Group [] [] Root None [] [] [] [] None [] [] [] [].
+Definition answered_frame := Group [1] [] Frame None [] [] [] [] (Some (Answered (Ok (Value 0)))) [] [] [] [] [] None.
+Definition root_alone := Group [] [] Root None [] [] [] [] None [] [] [] [] [] None.
 Definition returns_again := Task (Ret (Ok (Value 1))) [MainOf [1]] [] [1] [0; 1] (Block 0) (Own (Block 0)) [].
 Definition answered_twice := State [returns_again] [answered_frame; root_alone] [] [] [] [] [] None Running.
 

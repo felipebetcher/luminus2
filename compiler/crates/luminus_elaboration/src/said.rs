@@ -227,6 +227,10 @@ fn proposed(
             said.stopped(first, "bounded".to_owned());
             return None;
         }
+        Ended::Unexplained => {
+            said.stopped(first, "refused, explanation stopped".to_owned());
+            return None;
+        }
         Ended::Unanswered => {
             said.stopped(first, "no verdict".to_owned());
             return None;

@@ -1,5 +1,5 @@
-; as `choices/settled_read_waits_for_default`, the default telling 4 where propagation told next(3): settled at 4
-;~ ANSWER 1
+; as `choices/settled_read_waits_for_default`, but propagation told ?a = next(3): the block's read of ?a is answered before the default, which would tell it 4, so it reads next(3): 2
+;~ ANSWER 2
 (rule 10 _ (holes 1000 (list) (z)
   (attempt (giving (a) (20 50) (settled a r (if (= r 4) (ret 1) (ret 2)) (refuse 0))) v (ret v) _ (ret 99))))
 (rule 20 (a) (tell a (next 3) (ret 0)))

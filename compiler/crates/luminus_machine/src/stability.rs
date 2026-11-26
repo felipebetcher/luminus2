@@ -30,6 +30,7 @@
 
 use luminus_rules::engine::{Posing, Rules};
 use luminus_rules::{Hole, Runs};
+use luminus_structures::Map;
 
 use crate::engine::{At, Engine, Target};
 use crate::groups::{Decision, GroupKind, OwnStep};
@@ -67,6 +68,10 @@ struct Read {
     ready: bool,
     /// Whether a group strictly inside it is ready.
     ready_inside: bool,
+    /// Of a stable trial whose body answered, whether a task inside it
+    /// reads a class that holds a value, which its barrier answers before
+    /// it is kept (`reads_first`).
+    reads_first: bool,
     decision: Option<Decision>,
 }
 
@@ -74,21 +79,74 @@ struct Read {
 /// `settled`, `group_decision`).
 pub(crate) struct Census {
     block: u32,
-    groups: Vec<Option<Read>>,
+    groups: Reads,
+}
+
+/// What a census reads of each group of the block, held for the groups
+/// that are: a group's read is found by its place in the store, through
+/// a map, so a census costs the groups the block holds, never every
+/// group it has opened.
+#[derive(Default)]
+struct Reads {
+    slots: Map<GroupIndex, usize>,
+    reads: Vec<Option<Read>>,
+}
+
+impl Reads {
+    fn of(groups: &[GroupIndex]) -> Reads {
+        let mut slots = Map::new();
+        for (slot, group) in groups.iter().enumerate() {
+            slots.insert(*group, slot);
+        }
+        Reads {
+            slots,
+            reads: vec![Some(Read::default()); groups.len()],
+        }
+    }
+
+    fn slot(&self, group: GroupIndex) -> usize {
+        *self.slots.get(&group).expect("a group the census reads")
+    }
+
+    fn get(&self, group: GroupIndex) -> Option<&Read> {
+        self.reads[self.slot(group)].as_ref()
+    }
+
+    fn get_mut(&mut self, group: GroupIndex) -> &mut Read {
+        let slot = self.slot(group);
+        self.reads[slot].as_mut().expect("a group")
+    }
+
+    fn take(&mut self, group: GroupIndex) -> Read {
+        let slot = self.slot(group);
+        self.reads[slot].take().expect("a group")
+    }
+
+    fn put(&mut self, group: GroupIndex, read: Read) {
+        let slot = self.slot(group);
+        self.reads[slot] = Some(read);
+    }
 }
 
 impl Census {
     /// The groups of the block with a decision, each with it, by their
     /// place in the store.
     pub(crate) fn deciding(&self) -> impl Iterator<Item = (At, &Decision)> + '_ {
-        self.groups.iter().enumerate().filter_map(|(index, read)| {
-            let decision = read.as_ref()?.decision.as_ref()?;
-            let at = At {
-                block: self.block,
-                group: GroupIndex(u32::try_from(index).expect("fewer than 2^32 groups")),
-            };
-            Some((at, decision))
-        })
+        let mut found: Vec<(At, &Decision)> = self
+            .groups
+            .slots
+            .iter()
+            .filter_map(|(group, slot)| {
+                let decision = self.groups.reads[*slot].as_ref()?.decision.as_ref()?;
+                let at = At {
+                    block: self.block,
+                    group: *group,
+                };
+                Some((at, decision))
+            })
+            .collect();
+        found.sort_by_key(|(at, _)| at.group.0);
+        found.into_iter()
     }
 }
 
@@ -103,14 +161,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     pub(crate) fn census(&self, block: u32) -> Census {
         let store = self.store(block);
         let work = &self.state.blocks[block as usize].work;
-        let mut groups: Vec<Option<Read>> = vec![None; work.len()];
         if work.first().is_none_or(Option::is_none) {
-            return Census { block, groups };
+            return Census {
+                block,
+                groups: Reads::default(),
+            };
         }
         let order = store.subtree(store.block());
-        for group in &order {
-            groups[group.0 as usize] = Some(Read::default());
-        }
+        let mut groups = Reads::of(&order);
         let tries: Vec<GroupIndex> = order
             .iter()
             .copied()
@@ -122,18 +180,16 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 continue;
             }
             let id = u32::try_from(id).expect("fewer than 2^32 tasks");
-            let read = groups[task.group.group.0 as usize]
-                .as_mut()
-                .expect("a task's group");
+            let read = groups.get_mut(task.group.group);
             read.tasks.push(id);
             if self.plan(id).is_some() {
                 for level in store.group(task.group.group).chain.iter() {
-                    groups[level.0 as usize].as_mut().expect("a group").moving = true;
+                    groups.get_mut(*level).moving = true;
                 }
             }
             if self.opener(task) {
                 let attempt = store.attempt_of(task.group.group);
-                let read = groups[attempt.0 as usize].as_mut().expect("a group");
+                let read = groups.get_mut(attempt);
                 let earlier = read.opener.is_none_or(|other| {
                     self.name_order(&task.name, &self.task(other).name).is_lt()
                 });
@@ -145,10 +201,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         for (group, _) in &self.state.choices {
             if group.block == block {
                 for level in store.group(group.group).chain.iter() {
-                    groups[level.0 as usize]
-                        .as_mut()
-                        .expect("a group")
-                        .choices_inside = true;
+                    groups.get_mut(*level).choices_inside = true;
                 }
             }
         }
@@ -157,7 +210,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 block,
                 group: *group,
             };
-            let mut read = groups[group.0 as usize].take().expect("a group");
+            let mut read = groups.take(*group);
             // a task that can step leaves its group and every group around
             // it unstable: what the others wait on is not read. Steadiness
             // is a least, and none is the least of all: once it is none,
@@ -165,7 +218,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             let mut steady = if read.moving { None } else { ALWAYS };
             read.tasks_inside = read.tasks.len();
             for child in &store.group(*group).children {
-                let inner = groups[child.0 as usize].as_ref().expect("a group inside");
+                let inner = groups.get(*child).expect("a group inside");
                 steady = steady.min(inner.steady);
                 read.tasks_inside += inner.tasks_inside;
                 read.stable_inside |= inner.stable || inner.stable_inside;
@@ -182,6 +235,15 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             }
             read.steady = steady;
             read.stable = steady >= Some(store.depth(self.frame_of(at).group) - 1);
+            read.reads_first = read.stable
+                && matches!(self.work(at).kind, GroupKind::Trial(_))
+                && matches!(self.work(at).main, Some(Ok(_)))
+                && self.tasks_inside(&groups, &read, at).iter().any(|id| {
+                    matches!(
+                        self.reads_whole(at, self.task(*id)),
+                        Some((_, Target::Hole(_)))
+                    )
+                });
             let own = self.own_step(at, &read);
             let barrier = !self.failed_at(at) && self.is_barrier(at);
             read.ready = read.stable && (own.is_some() || barrier);
@@ -195,17 +257,17 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     None => None,
                 };
             }
-            groups[group.0 as usize] = Some(read);
+            groups.put(*group, read);
         }
         Census { block, groups }
     }
 
     /// The tasks inside `at`: its own, and those of each group inside it.
-    fn tasks_inside(&self, groups: &[Option<Read>], read: &Read, at: At) -> Vec<u32> {
+    fn tasks_inside(&self, groups: &Reads, read: &Read, at: At) -> Vec<u32> {
         let store = self.store(at.block);
         let mut inside = read.tasks.clone();
         for group in store.subtree(at.group).into_iter().skip(1) {
-            if let Some(inner) = &groups[group.0 as usize] {
+            if let Some(inner) = groups.get(group) {
                 inside.extend_from_slice(&inner.tasks);
             }
         }
@@ -378,7 +440,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                             ..
                         })
                     );
-                    (!(holds && choices_left)).then_some(OwnStep::Keep(value))
+                    (!(holds && choices_left) && !read.reads_first).then_some(OwnStep::Keep(value))
                 }
                 Err(_) if self.state.awaiting.iter().any(|w| w.group == at) => {
                     Some(OwnStep::End(answer))

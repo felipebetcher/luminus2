@@ -117,6 +117,10 @@ pub(crate) struct Layer<L: Language> {
     /// Explaining: the conflicts of the block's own work met here, each
     /// with what it met (`Engine.v`, `met_here`).
     pub(crate) met_here: Vec<ConflictOf<L>>,
+    /// Explaining: the cause of each choice's trial given up inside
+    /// this group, with the hole the choice was for; a stuck read of that
+    /// hole rests on it (`Engine.v`, `trials_given_up`).
+    pub(crate) trials_given_up: Vec<(L::Hole, ConflictOf<L>)>,
 }
 
 impl<L: Language> Clone for Layer<L> {
@@ -131,6 +135,7 @@ impl<L: Language> Clone for Layer<L> {
             equated: self.equated.clone(),
             told_by: self.told_by.clone(),
             met_here: self.met_here.clone(),
+            trials_given_up: self.trials_given_up.clone(),
         }
     }
 }
@@ -147,6 +152,7 @@ impl<L: Language> Layer<L> {
             equated: Set::new(),
             told_by: Map::new(),
             met_here: Vec::new(),
+            trials_given_up: Vec::new(),
         }
     }
 }
@@ -171,6 +177,9 @@ pub(crate) struct Group<L: Language> {
     /// The group around; none for the block's group, under Root.
     pub(crate) up: Option<GroupIndex>,
     pub(crate) kind: Kind,
+    /// Of a choice's trial, the hole the choice is for, where it names one
+    /// (`Engine.v`, `choice_hole`).
+    pub(crate) for_hole: Option<L::Hole>,
     /// The groups around it and itself, the block's group first.
     pub(crate) chain: Box<[GroupIndex]>,
     /// It met a conflict: nothing in it steps but its own end.
@@ -257,6 +266,7 @@ impl<L: Language> Clone for Group<L> {
         Group {
             up: self.up,
             kind: self.kind,
+            for_hole: self.for_hole,
             chain: self.chain.clone(),
             failed: self.failed,
             children: self.children.clone(),
@@ -406,6 +416,7 @@ impl<L: Language> Store<L> {
             groups: vec![Some(Group {
                 up: None,
                 kind: Kind::Block,
+                for_hole: None,
                 chain: Box::new([GroupIndex(0)]),
                 failed: false,
                 children: Vec::new(),
@@ -440,6 +451,7 @@ impl<L: Language> Store<L> {
         self.groups.push(Some(Group {
             up: Some(up),
             kind,
+            for_hole: None,
             chain: chain.into_boxed_slice(),
             failed: false,
             children: Vec::new(),

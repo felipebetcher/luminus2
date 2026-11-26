@@ -41,6 +41,9 @@ pub enum Ended {
     Faulted(String),
     /// The run reached its bound of steps with work left.
     Bounded,
+    /// The run refused the block, and its explanation reached the bound
+    /// of steps: refused, with no error said.
+    Unexplained,
     /// The run ended and the block has no verdict.
     Unanswered,
     /// The block was refused by a rule of its own, with no root of its
@@ -127,6 +130,7 @@ pub fn propose(syntax: Syntax<'_>, block: &[u32], seed: Option<u64>, steps: u64)
     match ending {
         Ending::Faulted => return ended(Ended::Faulted(format!("{:?}", machine.fault()))),
         Ending::Stopped => return ended(Ended::Bounded),
+        Ending::Unexplained => return ended(Ended::Unexplained),
         Ending::Done => {}
     }
     // A block that answered says what its ends and its levels refused; a

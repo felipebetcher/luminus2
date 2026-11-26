@@ -97,9 +97,15 @@ pub trait Placed<W: ?Sized>: Datum {
 /// stage, then place, then the order by structure, in a trial the engine
 /// opens. Its function is listed by `choose`.
 pub trait Choice<W: ?Sized>: Action + Placed<W> + ContentOrder {
+    /// Where it is taken among the kinds of choice: each kind has a stage
+    /// of its own, which the listing checks when it is built.
     const STAGE: Stage;
     /// Kept only once no choice is left inside its trial.
     const HOLDS_TO_END: bool = false;
+    /// The hole it is a way of finding. Where its trial is given up, the
+    /// explanation keeps why, and a block left stuck on that hole is said
+    /// with that cause (`Engine.v`, `choice_hole`).
+    fn hole(self, world: &W) -> Option<Hole>;
 }
 
 /// A fact a block owns, by its form. How it is read is in its type

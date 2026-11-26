@@ -1,10 +1,11 @@
 # Trials and barriers: one structure
 
-Wave 4, task 0, area A (`switch.md`). This is the design, shown before
-anything is built. The model, the engine and the rules are unchanged on
-this branch. The new reference programs are in `trials/programs/`. They
-move to `luminus_machine/tests/reference/programs/` with the model change
-that makes them pass.
+Wave 4, task 0, area A (`switch.md`). The design was shown to the user
+and approved, its four questions answered as proposed, and is built: the
+model, the engine and the rules follow it, and its programs are in
+`luminus_machine/tests/reference/programs/`. Where building changed it,
+the change and its reason are in "What building changed", at the end,
+and the sections above say what was built.
 
 ## What was found, checked at aa43e422
 
@@ -229,20 +230,17 @@ rules of the language at one stage: the type of a literal, and a value's
 own type where nothing tells it (a tuple's, a block's `Unit`). They split
 into two kinds.
 
-| Kind | Stage today | Proposed | What the language says |
+| Kind | Stage before | Stage | What the language says |
 |---|---|---|---|
-| `LiteralType` (from `DefaultTerm`: `roles.rs:93`, `operators.rs:171`) | 7 | 1 | "the literals are decided first, then the binders that the table of instances fills" (`values.md`) |
-| `FromTokens` | 1 | 2 | the first way of finding what is left out |
-| a type's one value (not written) | (2) | 3 | |
-| `Decide` | 3 | 4 | |
-| `FromTable` | 4 | 5 | |
-| `FromFacts` | 5 | 6 | |
-| `FromHypothesis` (held to the end) | 6 | 7 | |
-| `Taught` | 7 | 8 | silent |
-| `OwnType` (from `DefaultTerm`: `tuples.rs:111`, `functions.rs:830`) | 7 | 9 | silent with respect to `Taught` |
-| `Defaulted` | 7 | 10 | "after every other way of finding it" (`syntax.md`) |
-
-Two rows are the user's to settle (Questions, below).
+| `FromTokens` | 1 | 1 | the first way of finding what is left out |
+| `Decide`, with a type's one value as a step of it (2f4a37c5) | 3 | 2 | "at the end of a definition the literals are decided first, then the binders that the table of instances fills" (`values.md`): a literal's hole is decided here |
+| `FromTable` | 4 | 3 | |
+| `FromFacts` | 5 | 4 | |
+| `FromHypothesis` (held to the end) | 6 | 5 | |
+| `Taught` | 7 | 6 | silent; before the defaults, by the user |
+| `LiteralType` (from `DefaultTerm`: `roles.rs`, `operators.rs`) | 7 | 7 | "a literal that nothing gives a type is a `Natural`" (`values.md`): a default |
+| `OwnType` (from `DefaultTerm`: `tuples.rs`, `functions.rs`) | 7 | 8 | silent with respect to `Taught` |
+| `Defaulted` | 7 | 9 | "after every other way of finding it" (`syntax.md`) |
 
 Putting the literals first also removes a nesting. Today the table's
 choice for `1 < 2` waits on a literal's type that only the last stage
@@ -288,17 +286,19 @@ any program, so no model moves.
 **The hole.** Every choice of the elaboration is a way of finding one
 hole: `Defaulted` and `FromTable` carry it last, `Decide` and
 `FromHypothesis` carry it, and `DefaultTerm` mentions it. `Taught`
-carries its `Unify` alone, so it takes the hole its pair decides, which
-is known where it is posted.
-`Choice` gets `fn hole(self, world) -> Hole`. The model's language gets
+carries its `Unify` alone, so it names the first hole of its pair.
+`Choice` gets `fn hole(self, world) -> Option<Hole>`. The model's language gets
 `choice_hole : action -> option hole`. In the search language it is the
 first argument of a choice, where that is a hole, and codes 54 to 57 and
 59 stand at that hole's place (`choices/two_kinds_at_one_hole`).
 
 **A given-up trial's cause.** Only while explaining, a choice's trial
-given up by a conflict leaves the pair (its hole, its conflict) in its
-frame's attempt group. This is a list of its own, `given_up`. It is not
-`met_here`, so it refuses nothing: a default given up because its hole
+failed by a conflict keeps the pair (its hole, its conflict) in its own
+group (`failed_by`; the hole is the trial group's `for_hole`, written
+when it opens), and hands it to its frame's attempt group when it ends
+(`handed_up`); a trial kept hands its list on too (`keep`). This is a
+list of its own, `trials_given_up`. It is not `met_here`, so it refuses
+nothing: a default given up because its hole
 was decided otherwise is a normal event. When the barrier then refuses a
 stuck group whose waited holes include a class that holds such a hole,
 the stuck conflict rests on that cause (`AfterConflict`), and the cause
@@ -472,7 +472,31 @@ The checks:
 
 The changes of sections 3 and 4 were not tried in the model.
 
-**In the Rust, predicted, to be counted at build:**
+**In the Rust, measured at the end** (the base b4800aad with the measure
+of 7fbdad6a, against the branch's head, the library checked once in the
+engine's order, `LUMINUS_MEASURE`):
+
+| | Base | After |
+|---|---|---|
+| the library's check, the process | 660.7×10⁹ instructions | 1,672×10⁹ |
+| the engine's runs | 636.8×10⁹ instructions, 5.98M steps | 1,636×10⁹, 6.68M steps |
+| trials opened | 30,270, mean depth 17.6, deepest 143 | 97,250, mean depth 25.3, deepest 107 |
+| blocks that stand | 580 | 644 |
+| the 1,127 blocks that end in both | 201.7×10⁹, 2.81M steps, 14,379 trials at mean depth 10.6 | 206.9×10⁹, 3.19M steps, 17,404 trials at mean depth 8.2 |
+| the 33 blocks that reach the bound in either | 435.0×10⁹, 3.17M steps | 1,428.5×10⁹, 3.48M steps |
+
+Where the blocks end in both, the cost is the base's (+2.6%, with 13%
+more steps where more of them get further) and trials are shallower. The
+rise is the 33 bounded blocks. Some were refused at once at the base by
+an instance whose type failed. Now that the instance stands they reach a
+search the base never reached: `FromHypothesis` trials, held to the end,
+nest up to 31 deep and retry their candidates by halves
+(`offset_into_range_meets_later_start`: 18,190 trials). Others run their
+explanation to the bound at about ten times the instructions a step,
+since an explaining decision reads a census of the block. These are
+findings of A and H in `switch.md`.
+
+**In the Rust, predicted before the build:**
 - *Steps.* The barrier takes the same decisions in another order. A
   trial that today is kept with reads of a value pending takes one more
   freeze inside itself. Those reads are not frozen at the frame
@@ -537,10 +561,11 @@ None of layers 3 and 4 becomes proved by this design.
 
 ## The programs
 
-In `trials/programs/`, by the reference's folders. Each must end as its
-mark says in every order. "Today" is the model at aa43e422, run on them.
+In `luminus_machine/tests/reference/programs/`. Each ends as its mark
+says in every order, in the model and in the engine. "Before" is the
+model at aa43e422, run on them.
 
-| Program | Mark | Today | What it holds |
+| Program | Mark | Before | What it holds |
 |---|---|---|---|
 | `barriers/value_read_before_choice` | answer 2 | answer 1 | a read that tells a default's hole is answered before the default (claim 2) |
 | `barriers/sum_reads_its_default` | answer 3 | answer 3 | `n = 2 + 3`: the head read and the settled read of the type wait for the default, which the reorder must keep |
@@ -607,17 +632,77 @@ takes less than its whole frame. Today a trial takes everything inside
 its frame, so two trials in one frame cannot be side by side. That is
 the change to weigh then.
 
-## Questions for the user
+## Settled with the user
 
-1. **`Taught` against a value's own type** (a tuple's, a block's `Unit`)
-   at one hole: the language orders neither before the other. Proposed:
-   `Taught` first, as unification's own last step. The other answer is
-   to write that the two never meet.
-2. **Literal types first of all**, before tokens: the language says
-   "first" at the end of a definition. Proposed: yes.
-3. **The explanation at the bound** (H): the verdict stays the run's
-   "refused", said with "explanation stopped", where today it is
-   "bounded". Whether the explanation should also stop earlier is left
-   to H.
-4. **A mark for a root** in the reference programs (`;~ ROOT`), so the
-   roots of claim 4 are checked and not only read.
+1. `Taught` comes before `OwnType`.
+2. Literal types come first of all, as `values.md` says. Building showed
+   it wrong for `constants/pattern_of_key`; they are the first of the
+   defaults ("What building changed").
+3. A block refused whose explanation reaches the bound is said
+   "refused, explanation stopped" (`Ending::Unexplained`), never
+   `bounded`; whether the explanation should stop earlier is H's.
+4. The reference programs take `;~ ROOT` marks, checked by the search
+   and by the engine's reference test.
+
+## What building changed
+
+- **Literal types are the first of the defaults, not first of all, and a
+  term default still reads its type settled first.** The user approved
+  literal types first of all, from `values.md`'s "the literals are
+  decided first". Built so, `constants/pattern_of_key` (`name_of_key`)
+  reported LUS2001 where it passed: the literal `0` in a branch of a
+  `match` on a key takes its type, `u64`, only from a read the barrier
+  answers after every choice, and `Natural` was told first. Placed after
+  `Decide`, after the table and after `Taught`, it still failed; with the
+  settled read it passes. So the read is needed, though no longer to
+  keep the comparison inside the trial: a type nothing gave is read
+  settled first, which waits for every later choice and for the reads of
+  open holes before it, and only then is the default compared. That is
+  what "nothing gives a type" asks. "The literals are decided first"
+  reads as the decision of a literal's hole (`Decide`, now stage 2,
+  before the table), and the `Natural` default as a default. Which read
+  tells `u64` there is not traced. `default_required` compares plainly:
+  no program in the count needed its read back.
+
+- **A failed trial keeps its cause itself.** The design wrote the cause
+  straight into the frame. The proofs read `met_conflict` as one edit of
+  one group (`met_conflict_reads_groups`, `met_conflict_edit` and their
+  users), and the language as no argument of it. So the trial's own
+  group keeps the cause (`failed_by`), its hole is a field of the group
+  written when the trial opens (`for_hole`, from `choice_hole`), and the
+  own step that ends a failed trial hands the causes to its frame
+  (`handed_up`). The engine does the same (`Store::met_conflict`,
+  `Engine::handed_up`). `group_keeps_none` reads `met_here` alone: a
+  running run keeps no cause by construction, and no proof needs it said.
+- **The two new fields of a group** are items of the fixed point
+  (`IGivenUp`, `IForHole`, `fixpoint/Information.v`); the proofs over
+  items, `group_grown`, `keep`, `own_step` and `barrier_step` are
+  repaired, and `scratchpad/proof/check.sh` builds.
+- **The statements.** `reads_of_a_value_first` (layer 2),
+  `trial_kept_after_its_reads` (layer 3) and `conflicts_placed` (layer 4)
+  are stated and checked by the search; each holds wherever it reaches.
+  `trial_failure_is_its_own` and `stuck_rests_on_given_up` are not
+  stated: the first needs whole runs, and the `ROOT` marks of `trials/`
+  check the second program by program.
+- **`Taught`'s read of its hole stays, and so does the term defaults'.** It is not the pattern
+  `read_at_the_barrier` was: it decides by the hole's value whether the
+  pair solves it or is read through, and since 641c1e2f whether it is
+  refused or pruned, which `elaboration/calls`, `inductive/indices`,
+  `inductive/index_problems` and `termination/self_left_out` need. With
+  the new barrier a hole with a value is answered in the trial before it
+  is kept, so the comparison that follows is met there. An open hole's
+  read still waits for every later choice, nested: the cost section says
+  what that costs. `read_at_the_barrier` is deleted; `default_required`
+  compares plainly, and the term defaults read their type as above.
+- **Two costs the change exposed, fixed in the engine.** A census sized
+  its reads by every group the block had ever opened, so in a run that
+  opens many trials each census cost all of them; it now reads the groups
+  that are, through a map (2,651 to 1,699×10⁹ instructions over the
+  library, measured). A group's freezes are found by their target, and
+  the check of faults reads the frozen facts alone.
+- **`choices/two_defaults_both_given_up`** explains with the two clashes
+  its defaults met, where it said `(stuck ())`: both defaults are given
+  up for the hole the block then waits on, so the stuck read rests on
+  them. Every other model moved only by a stuck group or an `unanswered`
+  gaining its place (`(stuck (-))`, a run of no place in the search's
+  language).

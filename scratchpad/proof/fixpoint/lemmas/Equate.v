@@ -36,7 +36,8 @@ Definition group_grown (ok : equality -> Prop) (h h' : group) : Prop :=
   gid h' = gid h /\ up h' = up h /\ kind_of_group h' = kind_of_group h /\ opened_at h' = opened_at h /\
   facts h' = facts h /\ (exists new, equations h' = new ++ equations h /\ forall e, In e new -> ok e) /\
   made h' = made h /\ incl (posted h) (posted h') /\ outcome_grown h h' /\
-  frozen h' = frozen h /\ incl (met_here h) (met_here h') /\ kept_makers h' = kept_makers h.
+  frozen h' = frozen h /\ incl (met_here h) (met_here h') /\ kept_makers h' = kept_makers h /\
+  incl (trials_given_up h) (trials_given_up h') /\ for_hole h' = for_hole h.
 
 Definition grown (ok : equality -> Prop) (s r : state) : Prop :=
   Forall2 (group_grown ok) (groups s) (groups r) /\ incl (tasks s) (tasks r) /\
@@ -57,16 +58,15 @@ Qed.
 
 Lemma group_grown_refl ok h : group_grown ok h h.
 Proof.
-  repeat split; try reflexivity; [| apply incl_refl | left; split; reflexivity | apply incl_refl].
+  repeat split; try reflexivity; try apply incl_refl; [| left; split; reflexivity].
   exists []; split; [reflexivity|intros _ []].
 Qed.
 
 Lemma group_grown_trans ok h1 h2 h3 : group_grown ok h1 h2 -> group_grown ok h2 h3 -> group_grown ok h1 h3.
 Proof.
-  intros (A1 & B1 & C1 & D1 & E1 & (n1 & F1 & O1) & G1 & P1 & H1 & J1 & M1 & N1)
-         (A2 & B2 & C2 & D2 & E2 & (n2 & F2 & O2) & G2 & P2 & H2 & J2 & M2 & N2).
-  repeat split; try congruence; [| eapply incl_tran; eassumption | eapply outcome_grown_trans; eassumption
-                                 | eapply incl_tran; eassumption].
+  intros (A1 & B1 & C1 & D1 & E1 & (n1 & F1 & O1) & G1 & P1 & H1 & J1 & M1 & N1 & Q1 & R1)
+         (A2 & B2 & C2 & D2 & E2 & (n2 & F2 & O2) & G2 & P2 & H2 & J2 & M2 & N2 & Q2 & R2).
+  repeat split; try congruence; try (eapply incl_tran; eassumption); [| eapply outcome_grown_trans; eassumption].
   exists (n2 ++ n1). split; [rewrite F2, F1, app_assoc; reflexivity|].
   intros e He; apply in_app_or in He as [He|He]; auto.
 Qed.
@@ -245,7 +245,7 @@ End Reads.
 Lemma group_items_grown ok h h' i : group_grown ok h h' -> In i (group_items h) ->
   In i (group_items h') \/ (is_failed h' = true /\ item_group i = Some (gid h)).
 Proof.
-  intros (A & B & C & D & E & (n & F & _) & M & P & O & J & K & Q) Hi.
+  intros (A & B & C & D & E & (n & F & _) & M & P & O & J & K & Q & G & X) Hi.
   assert (Main : In i (match main h with Some o => [IMain (gid h) o (ends h)] | None => [] end) ->
                  In i (match main h' with Some o => [IMain (gid h) o (ends h')] | None => [] end) \/
                  (is_failed h' = true /\ item_group i = Some (gid h))).
@@ -253,10 +253,10 @@ Proof.
     - left. now rewrite Mm, Me.
     - rewrite Mm in Hm. destruct Hm.
     - right. split; [exact Mf|]. destruct (main h); [destruct Hm as [<-|[]]; reflexivity|destruct Hm]. }
-  unfold group_items in Hi |- *. rewrite A, B, C, D, E, F, M, J, Q.
+  unfold group_items in Hi |- *. rewrite A, B, C, D, E, F, M, J, Q, X.
   destruct Hi as [Hi|Hi]; [left; now left|].
   repeat rewrite in_app_iff in Hi.
-  destruct Hi as [Hi|[Hi|[Hi|[Hi|[Hi|[Hi|[Hi|Hi]]]]]]].
+  destruct Hi as [Hi|[Hi|[Hi|[Hi|[Hi|[Hi|[Hi|[Hi|[Hi|Hi]]]]]]]]].
   - left; right; repeat rewrite in_app_iff; tauto.
   - left; right; repeat rewrite in_app_iff. right; left. rewrite map_app, in_app_iff; now right.
   - left; right; repeat rewrite in_app_iff; tauto.
@@ -264,6 +264,8 @@ Proof.
   - destruct (Main Hi) as [H|H]; [left; right; repeat rewrite in_app_iff; tauto|right; exact H].
   - left; right; repeat rewrite in_app_iff; tauto.
   - left; right; repeat rewrite in_app_iff. do 6 right; left. apply in_map_iff in Hi as (e & <- & He). apply in_map, K, He.
+  - left; right; repeat rewrite in_app_iff; tauto.
+  - left; right; repeat rewrite in_app_iff. do 8 right; left. apply in_map_iff in Hi as (e & <- & He). apply in_map, G, He.
   - left; right; repeat rewrite in_app_iff; tauto.
 Qed.
 
@@ -350,13 +352,13 @@ Qed.
 Lemma add_equation_grown ok s g e : names_apart s -> ok e -> grown ok s (add_equation s g e).
 Proof.
   intros D O. apply edit_grown; [exact D|]. intros h _.
-  repeat split; try reflexivity; [|apply incl_refl|left; split; reflexivity|apply incl_refl]. exists [e]. split; [reflexivity|]. intros e' [<-|[]]; exact O.
+  repeat split; try reflexivity; [|apply incl_refl|left; split; reflexivity|apply incl_refl | apply incl_refl]. exists [e]. split; [reflexivity|]. intros e' [<-|[]]; exact O.
 Qed.
 
 Lemma posting_grown ok s g a : names_apart s -> grown ok s (posting s g a).
 Proof.
   intros D. apply edit_grown; [exact D|]. intros h _.
-  repeat split; try reflexivity; [|apply incl_tl, incl_refl|left; split; reflexivity|apply incl_refl]. exists []. split; [reflexivity|intros _ []].
+  repeat split; try reflexivity; [|apply incl_tl, incl_refl|left; split; reflexivity|apply incl_refl | apply incl_refl]. exists []. split; [reflexivity|intros _ []].
 Qed.
 
 (* A conflict met fails the attempt it is in, or, explaining, is kept
@@ -364,10 +366,12 @@ Qed.
 Lemma met_conflict_grown ok s g c on : names_apart s -> grown ok s (met_conflict s g c on).
 Proof.
   intros D. unfold met_conflict. destruct (explained s g); cbv zeta; apply edit_grown; try exact D; intros h _.
-  - repeat split; try reflexivity; [| apply incl_refl | left; split; reflexivity | apply incl_tl, incl_refl].
+  - repeat split; try reflexivity; [| apply incl_refl | left; split; reflexivity | apply incl_tl, incl_refl | apply incl_refl].
     exists []. split; [reflexivity|intros _ []].
-  - repeat split; try reflexivity; [| apply incl_refl | right; right; reflexivity | apply incl_refl].
-    exists []. split; [reflexivity|intros _ []].
+  - unfold failed_by.
+    destruct (mode_of s); [|destruct (for_hole h)].
+    all: repeat split; try reflexivity; try apply incl_refl; try (right; right; reflexivity); try (apply incl_tl, incl_refl).
+    all: exists []; split; [reflexivity|intros _ []].
 Qed.
 
 Lemma equation_task_grown ok s g by_ a b : names_apart s -> grown ok s (equation_task L s g by_ a b).
@@ -410,7 +414,7 @@ Proof.
   intros D F M. replace (set_group s (with_main h r e)) with (edit_group s g (fun k => with_main k r e))
     by (unfold edit_group; now rewrite F).
   apply edit_grown; [exact D|]. intros k Fk. rewrite F in Fk. injection Fk as <-.
-  repeat split; try reflexivity; [| apply incl_refl | right; left; exact M | apply incl_refl]. exists []. split; [reflexivity|intros _ []].
+  repeat split; try reflexivity; [| apply incl_refl | right; left; exact M | apply incl_refl | apply incl_refl]. exists []. split; [reflexivity|intros _ []].
 Qed.
 
 (* The equation told by rule, at the top. *)
