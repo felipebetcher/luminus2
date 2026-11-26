@@ -162,7 +162,10 @@ computation in force and a default decided in its trial (d71b76ca).
   own run first, so the `Unify` reads it frozen in the trial
   (`read_at_the_barrier`); the table's choice (`FromTable`,
   `require(converts)`) does not yet. Whether the model should keep such a
-  trial only once its barrier reads are answered is open.
+  trial only once its barrier reads are answered is open. The same mistake met
+  twice (the defaults, the table's choice) is a defect of the structure:
+  a rule's writer should not have to know when a trial is kept. It opens
+  wave 4, ahead of the count's order.
 
 ### B. Heads and equality (`luminus_checker/src/holes.rs`)
 
@@ -407,7 +410,10 @@ each row's files and a small case:
 Each wave is confirmed at the end of the one before by the count: a task
 moves up or down with how much its backlog holds. The expected waves:
 
-**Wave 4, holes that stay open, deciders and tokens.**
+**Wave 4, the engine's trials, holes that stay open, deciders.**
+0. A: a trial kept only where nothing it posted can still meet a
+   conflict, so no rule has to read a hole frozen by hand (the defaults,
+   `FromTable`); and a conflict that cannot come without its place.
 1. C: what unification leaves open, a binder left out (27) and a `_`
    (18): a function defined by `match` inverted, a goal decided by
    cases; then the smallest case of each other: local functions
@@ -416,7 +422,8 @@ moves up or down with how much its backlog holds. The expected waves:
 2. E: `decide` (4) with the goal not decided (17): 18 programs, and the
    29 that miss a marked LUS3001.
 3. E: what is left of tokens and a type's one value (21 with no
-   candidate), then what reads memory (row 3).
+   candidate), then what reads memory (row 3), where 0 does not take
+   its place.
 
 **Then: numbers and the engine.**
 1. E: arrays (7), `constant` values (9) and the machine operators (8).
