@@ -180,6 +180,18 @@ the limits of this note's Checks (`RUST.md`).
    (row 8), and the comparison of two machine numbers (`0 < n`,
    `FixedInteger(?sign, ?width)`).
 
+Found by wave 1, for the library, in no task yet: a `ghost Type`
+function with a `match` ends stuck on two node holes in a branch
+(`prelude.lus` `AllFull`, refused at no member); a rule of computation
+of another module is not applied (`modules/rules`); a lambda given as
+a binder's default inside a signature leaves its node holes undecided,
+and `Order` reaches the step bound (the trait blocks: given to the
+instances session). For termination (given to its session): any local
+function in a body fails to settle (`TooDeep`, a hole's solution leads
+back to itself); measures are not inferred (`values.md`, How it ends,
+rule 2); where a definition holds what may not end is still handed in
+from today's elaborator.
+
 **Wave 2, each program's own statements**, as sessions of wave 1 end:
 4. *Diagnostics*: a code for each fault the language gives one, data
    fields in diagnostics, places the marks name, and the annotations the
