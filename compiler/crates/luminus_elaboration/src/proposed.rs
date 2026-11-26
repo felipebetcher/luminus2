@@ -107,7 +107,7 @@ pub fn propose(syntax: Syntax<'_>, block: &[u32], seed: Option<u64>, steps: u64)
     measure_run(
         (first, syntax.statements[first as usize]),
         seed,
-        steps,
+        (steps, machine.counts()),
         ending,
         counted,
     );
@@ -523,12 +523,13 @@ fn freeze(
 /// `LUMINUS_MEASURE` names a file, beside the checker's lines
 /// (`luminus_checker`, `measure.rs`): `core`, then by tabs the first
 /// statement of the block and the name it writes, the order (`engine` or
-/// the seed), the steps, how the run ended and the instructions the
-/// thread retired over it. What a step costs is read from the last two.
+/// the seed), the steps, how the run ended, the instructions the thread
+/// retired over it, and the machine's counts (`luminus_machine::Counts`).
+/// What a step costs is read from the steps and the instructions.
 fn measure_run(
     (statement, written): (u32, luminus_syntax::Statement<'_>),
     seed: Option<u64>,
-    steps: u64,
+    (steps, counts): (u64, luminus_machine::Counts),
     ending: Ending,
     (before, _): (u64, u64),
 ) {
@@ -546,7 +547,14 @@ fn measure_run(
     };
     let line = format!(
         "core\tstatement={statement}\tname={name}\torder={order}\tsteps={steps}\t\
-         ended={ending:?}\tinstructions={instructions}\n"
+         ended={ending:?}\tinstructions={instructions}\trules_run={}\trounds={}\t\
+         meetings={}\tequation_tasks={}\tpart_holes={}\tbarriers={}\n",
+        counts.rules_run,
+        counts.rounds,
+        counts.meetings,
+        counts.equation_tasks,
+        counts.part_holes,
+        counts.barriers,
     );
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
