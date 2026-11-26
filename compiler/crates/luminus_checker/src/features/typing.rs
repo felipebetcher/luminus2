@@ -124,13 +124,7 @@ pub fn same_solutions<'w, 'b>(
         },
     };
     let depth = world.scope_depth(scope);
-    let term = |solved| match world.solution(solved) {
-        SolutionNode::Hole(hole) => {
-            let in_place: Vec<u32> = (0..depth).rev().collect();
-            world.growing().unknown(depth, hole, &in_place).ok()
-        }
-        _ => world.solution_term(solved),
-    };
+    let term = |solved| world.solution_term_at(solved, depth);
     let (Some(one), Some(other)) = (term(first), term(second)) else {
         return Err(apart());
     };

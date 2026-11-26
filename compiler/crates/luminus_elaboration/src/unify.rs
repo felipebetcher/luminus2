@@ -515,7 +515,8 @@ fn solution_of(
                     .all(|(level, index)| index == renaming.len() - 1 - level as u32);
                 // Two holes told as one are one class, whose value either's
                 // solution gives; a hole its form decides is never one of
-                // them, so another hole is told its mention, a term.
+                // them, so another hole is told its mention, a term, which
+                // the world holds as that hole (`World::solved`).
                 if other.scope == entry.scope && identity && unknown.decided().is_none() {
                     return Some(SolutionNode::Hole(unknown));
                 }

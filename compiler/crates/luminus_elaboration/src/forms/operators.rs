@@ -46,7 +46,7 @@
 //! field of its instance costs.
 
 use luminus_checker::{
-    Asked, Global, NumberType, Played, SolutionNode, Value, Wrong, played_at, type_former, value_at,
+    Asked, Global, NumberType, Played, Value, Wrong, played_at, type_former, value_at,
 };
 use luminus_names::Role;
 use luminus_rules::{
@@ -55,7 +55,7 @@ use luminus_rules::{
 use luminus_syntax::{Expression, Level, Node, NodeKind, TokenKind};
 use luminus_terms::Term;
 
-use crate::holes::{decided_solution, entry};
+use crate::holes::{decided_term, entry};
 
 use crate::Elaborating;
 use crate::forms::entries::role_applied;
@@ -231,7 +231,7 @@ fn type_of_part<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(Asked, Value), Refusal> {
     let checker = &world.world;
-    let Some(SolutionNode::Scoped(term, scope)) = decided_solution(part, world).await else {
+    let Some((term, scope)) = decided_term(part, world).await else {
         return Err(at.fault(world, Wrong::Malformed));
     };
     let asked = checker.asked_at(scope, term);
