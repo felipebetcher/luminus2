@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs a command, and kills it where one of its processes holds too much.
 
-    python3 -I compiler/capped.py [--cap GB] [--seconds N] COMMAND [ARGUMENT]...
+    python3 -I compiler/capped.py [--cap GB] [--instructions N] COMMAND [ARGUMENT]...
 
 Every test or program run on this machine goes through this, so that no
 run can take the machine's memory: each process the command starts,
@@ -11,8 +11,18 @@ said on standard error, and the exit is 137. A run that reaches the cap
 is a defect of the implementation, to be found in the code, never a run
 to repeat with a larger cap.
 
-With `--seconds`, the whole command is killed past that many seconds,
-said on standard error, and the exit is 124. A limit kept by a wrapper
+With `--instructions` (`5e12`, say), the whole command is killed once
+its processes together have retired that many instructions, said on
+standard error, and the exit is 124. It is a limit on the work a run
+does, which the machine's load does not move: a run is never stopped
+because other runs share the machine, so nothing is run again to learn
+whether it was slow. A process that ends between two reads is counted
+as of its last read, so the count is a limit, not a measure
+(`/usr/bin/time -l` around a program gives its count exactly).
+
+A command whose processes retire no instruction for a minute waits on
+something that will not come, and is killed the same way: work, however
+slow the machine, retires some every second. A limit kept by a wrapper
 around the command (an alarm, a shell's `timeout`) stops the wrapper and
 leaves the program running; this one stops every process under it.
 
@@ -31,6 +41,8 @@ import time
 
 LIBPROC = ctypes.CDLL("libproc.dylib")
 GB = 1 << 30
+# The seconds a command may go without retiring an instruction.
+IDLE = 60
 
 
 class RusageInfo(ctypes.Structure):
@@ -94,25 +106,35 @@ def stop(process, code, reason):
 def main():
     arguments = sys.argv[1:]
     cap = 4 * GB
-    seconds = None
-    while arguments[:1] in (["--cap"], ["--seconds"]):
+    budget = None
+    while arguments[:1] in (["--cap"], ["--instructions"]):
         if arguments[0] == "--cap":
             cap = int(float(arguments[1]) * GB)
         else:
-            seconds = float(arguments[1])
+            budget = float(arguments[1])
         arguments = arguments[2:]
     if not arguments:
         sys.exit(__doc__)
-    started = time.monotonic()
     process = subprocess.Popen(arguments)
+    # The instructions of each process at its last read, by its pid and
+    # its start, so that a pid used again is a process of its own.
+    retired = {}
+    total, moved = 0, time.monotonic()
     while process.poll() is None:
-        if seconds is not None and time.monotonic() - started > seconds:
-            stop(process, 124, f"past {seconds:g} s: {' '.join(arguments)[:120]}")
         for pid in tree(process.pid):
             now = usage(pid)
-            if now and now.phys_footprint > cap:
+            if not now:
+                continue
+            retired[(pid, now.proc_start_abstime)] = now.instructions
+            if now.phys_footprint > cap:
                 stop(process, 137, f"process {pid} held {now.phys_footprint / GB:.2f} GB, "
                                    f"past {cap / GB:g} GB: {name(pid)}")
+        if sum(retired.values()) > total:
+            total, moved = sum(retired.values()), time.monotonic()
+        if budget is not None and total > budget:
+            stop(process, 124, f"past {budget:.3g} instructions: {' '.join(arguments)[:120]}")
+        if time.monotonic() - moved > IDLE:
+            stop(process, 124, f"no instruction retired in {IDLE} s: {' '.join(arguments)[:120]}")
         time.sleep(0.1)
     code = process.returncode
     sys.exit(code if code >= 0 else 128 - code)
