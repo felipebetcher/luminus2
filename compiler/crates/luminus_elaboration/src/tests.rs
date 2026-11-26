@@ -251,10 +251,11 @@ fn same<'w, 'b>(
 #[waits]
 fn told<'w, 'b>(hole: Hole, acting: Acting, world: &'w Elaborating<'b>) -> Result<Term, Refusal> {
     let settled: Option<Solved> = settled_value(acting, hole).await;
-    Ok(world
-        .world()
-        .solution_term(settled.expect("the hole is told"))
-        .expect("a hole told a term settles at a term"))
+    let checker = world.world();
+    let depth = checker.scope_depth(entry(hole, world).await.scope);
+    Ok(checker
+        .solution_term_at(settled.expect("the hole is told"), depth)
+        .expect("a hole told a term settles at a term or a hole"))
 }
 
 /// The term `hole` is settled at, with each hole it reaches read through
