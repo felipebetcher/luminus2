@@ -324,6 +324,9 @@ each row's files and a small case:
 - the CLI runs the new pipeline, blocks as the unit of its pool;
 - `luminus_names` stops depending on `luminus_kernel`, and the old
   elaborator's table of operation roles goes;
+- the rules of computation in force are read from the old kernel's
+  table (`Rules::lemmas_on`, through `Names::rules_on`, c9a874b4): the
+  table of rules moves out of `luminus_kernel` before it goes;
 - the six calls across the checker's features the structure test lists;
 - `luminus_kernel` and `luminus_elaborator` deleted, `check.sh` whole on
   the new pipeline alone.
