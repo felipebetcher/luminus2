@@ -35,8 +35,11 @@ nothing.
   `Unify` (`unification`). This crate makes holes, keeps their entries
   and tells them.
 - **No order is written here.** Each kind of action says where its run
-  stands (`runs.rs`, `Placed`); the six of a later stage are choices
-  (`Choice`), whose trial the engine opens. Two choices at one place, and
+  stands (`runs.rs`, `Placed`); those of a later stage are choices
+  (`Choice`), whose trial the engine opens. The stages of the choices
+  and of the frames that read by a stage (`known_by`) are one list, the
+  ways in the language's order (`ways.rs`): a stage is a way's place in
+  it, and no other file writes one. Two choices at one place, and
   the value a class settles at, compare by structure (`ContentOrder`): a
   hole by what its maker said it is, a term from its root, a site by
   where it was made, never by a number the order of the steps gave.

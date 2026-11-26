@@ -40,10 +40,7 @@ use luminus_terms::{Class, Declaration, Term};
 use crate::Elaborating;
 use crate::features::proofs::decided::mention;
 use crate::holes::entry;
-
-/// The stage of a hypothesis: the sixth of the language's ways of finding
-/// what the source leaves out.
-pub(crate) const HYPOTHESIS: Stage = Stage(6);
+use crate::ways::Way;
 
 /// That a hole the source leaves out takes a hypothesis in scope where its
 /// type is a proposition: an action of the sixth stage, posted by the
@@ -56,7 +53,7 @@ impl Action for FromHypothesis {
 }
 
 impl<'b> Choice<Elaborating<'b>> for FromHypothesis {
-    const STAGE: Stage = HYPOTHESIS;
+    const STAGE: Stage = Way::Hypothesis.stage();
     fn hole(self, _: &Elaborating<'b>) -> Option<Hole> {
         Some(self.0)
     }

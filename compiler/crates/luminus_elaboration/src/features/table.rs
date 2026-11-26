@@ -58,6 +58,7 @@ use crate::features::At;
 use crate::features::entries::{applied_to, called};
 use crate::features::proofs::decided::mention;
 use crate::holes::{Left, Locals, Reading, Stands, entry};
+use crate::ways::Way;
 
 /// The feature of the table of instances.
 pub struct Table;
@@ -70,11 +71,6 @@ pub(crate) fn listed<'w, 'b: 'w, R: luminus_rules::Rules<'w, Elaborating<'b>>>(
 {
     feature.choose(from_table)
 }
-
-/// The stage of the table of instances: the fourth of the language's ways
-/// of finding a binder a call leaves out (`language/syntax.md`, What is
-/// left out), after tokens, a type's one value and decided holes.
-pub(crate) const TABLE: Stage = Stage(4);
 
 /// The key the table names a member of a block the run admitted by; none
 /// for a member of the block in work.
@@ -285,7 +281,7 @@ impl Action for FromTable {
 }
 
 impl<'b> Choice<Elaborating<'b>> for FromTable {
-    const STAGE: Stage = TABLE;
+    const STAGE: Stage = Way::Table.stage();
     fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
         world.term_hole(*world.table_items.get(self.0).arguments.last()?)
     }

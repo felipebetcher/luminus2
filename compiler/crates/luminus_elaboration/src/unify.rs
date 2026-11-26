@@ -97,6 +97,7 @@ use luminus_terms::{Binder, Form, SourcePlace, Term};
 use crate::Elaborating;
 use crate::holes::{Described, HoleDescription, Stands, TypeOfHole, entry as entry_of, made_under};
 use crate::rename::{HolesRead, Prune, Step, Unification, heads_as_met, pruned_scope, unification};
+use crate::ways::Way;
 
 /// The values a hole is told, as the engine's holes read them: another
 /// hole of its scope, a term written under its scope, or a kind
@@ -216,13 +217,8 @@ pub struct Taught(pub(crate) Unify);
 
 impl Action for Taught {}
 
-/// The stage of what a branch taught: after every way of finding what
-/// is left out, before the defaults: a literal's type, a value's own type
-/// and a binder's default.
-pub(crate) const TAUGHT: Stage = Stage(7);
-
 impl<'b> Choice<Elaborating<'b>> for Taught {
-    const STAGE: Stage = TAUGHT;
+    const STAGE: Stage = Way::Taught.stage();
     /// The first hole of the pair, by place, as it stands.
     fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
         crate::rename::heads_as_met(self.0, world)

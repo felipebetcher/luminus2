@@ -86,12 +86,9 @@ use crate::features::proofs::closure::Closing;
 use crate::features::tokens::Request;
 use crate::holes::{HoleDescription, Stands, entry};
 use crate::rename::Unifying;
+use crate::ways::Way;
 use luminus_structures::Handle;
 use luminus_syntax::NodeKind;
-
-/// The stage of decided holes: the third of the language's ways of
-/// finding what the source leaves out.
-pub(crate) const DECIDED: Stage = Stage(3);
 
 /// The operations on the words of its numbers the search of one goal
 /// makes (`luminus_decide`, `simplex.rs`, `Tableau::operations`), the
@@ -109,7 +106,7 @@ impl Action for Decide {
 }
 
 impl<'b> Choice<Elaborating<'b>> for Decide {
-    const STAGE: Stage = DECIDED;
+    const STAGE: Stage = Way::Decided.stage();
     fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
         Some(world.requests.get(self.0).hole)
     }
@@ -451,12 +448,8 @@ impl Action for NotProved {
     type Owner = super::Proofs;
 }
 
-/// The stage of `NotProved`: after every other choice, the value a node's
-/// question says among them.
-pub(crate) const NOT_PROVED: Stage = Stage(12);
-
 impl<'b> Choice<Elaborating<'b>> for NotProved {
-    const STAGE: Stage = NOT_PROVED;
+    const STAGE: Stage = Way::NotProved.stage();
     fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
         Some(world.unproved.get(self.0).hole)
     }
