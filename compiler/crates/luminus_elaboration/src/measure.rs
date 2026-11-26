@@ -113,8 +113,8 @@ pub fn measure(
     (today, exports): (Option<&Arc<Block>>, &[Export]),
     seeds: &[u64],
 ) -> Vec<Measured> {
-    // The list each definition goes down by is found by a search the core
-    // does not run yet: it is today's.
+    // Where each definition holds what may not end is found by a search
+    // the core does not run yet: it is today's.
     let today_frame =
         today.map(|_| Frame::of(statements, block, &|_| Default::default(), (names, program)));
     let order = |statement: u32| -> Stated {
@@ -130,7 +130,6 @@ pub fn measure(
             .position(|laid| laid.statement == statement && laid.kind == Laying::Definition)
             .and_then(|index| today.termination(Member::of_index(index)))
             .map(|termination| Stated {
-                order: termination.order.to_vec(),
                 holds: termination.holds.clone(),
                 from: Some(Arc::clone(today)),
             })

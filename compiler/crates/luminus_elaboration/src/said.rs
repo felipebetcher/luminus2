@@ -15,8 +15,9 @@
 //! - **The names** each statement gives are its member, where the block
 //!   was admitted, or its failure; a `type` gives its constructors, a
 //!   lemma that states a rule its rule, and a `#[role(name)]` its role.
-//!   The core finds no list a definition goes down by, and no list of a
-//!   join point (`frame.rs`, Termination), so it states none.
+//!   The core finds the list each definition goes down by
+//!   (`termination.rs`), and no list of a join point (`frame.rs`,
+//!   Termination).
 //!
 //! Time: the core's proposal, and O(the statements and members of the
 //! block) to write what it says.

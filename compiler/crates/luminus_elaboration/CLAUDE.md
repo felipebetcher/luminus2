@@ -252,6 +252,14 @@ nothing.
   and states it, which freezing writes into the block it hands in. A
   member whose work read as none a member found an action has its
   questions asked again at the end, where the actions are stated.
+- **The lists a recursion goes down by** are found by the try
+  (`termination.rs`), as the actions are: while the block states none, a
+  member's work tells each call of its cycle with what its arguments are
+  of its parameters (`luminus_checker`, `CallsTold`), and the try reads
+  them whole once every body is told, finds a list for each member, and
+  tells them for freezing to state (`ListsFound`); the checker checks
+  them where it admits the block. A member of a part that goes down by
+  no list is refused there.
 - **The block's ends** are asked by the try in rounds: a refusal there
   that names a member is the one error of its statement, and the ends are
   asked again over the members of the other statements; one that names

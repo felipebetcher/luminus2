@@ -136,9 +136,16 @@ pub fn propose(
         .collect();
     let kinds = kinds_found(&machine);
     let bodies = bodies(&machine, &world);
+    let lists = lists_found(&machine, &world);
     drop(machine);
     let frozen = elaborated
-        .and_then(|elaborated| freeze(&mut world, (frame, &bodies, &kinds, elaborated), order))
+        .and_then(|elaborated| {
+            freeze(
+                &mut world,
+                (frame, &bodies, &kinds, &lists, elaborated),
+                order,
+            )
+        })
         .map(Arc::new);
     let admitted = frozen
         .as_ref()
@@ -236,16 +243,31 @@ fn kinds_found<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
         .collect()
 }
 
+/// The lists the block's try found (`block::ListsFound`), each member's
+/// by its index: none where it found none.
+fn lists_found<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
+    machine: &Machine<'w, Elaborating<'w>, R>,
+    world: &'w Elaborating<'w>,
+) -> Option<crate::block::Lists> {
+    machine.facts().into_iter().find_map(|(fact, value)| {
+        fact.form::<crate::block::ListsFound>()?;
+        let luminus_rules::Single(crate::block::FoundLists(lists)) = value.read()?;
+        Some(world.lists.get(lists).clone())
+    })
+}
+
 /// The block the core froze: each member's declaration as its fact holds
 /// it, `bodies`, written into a builder laid as the frame is, with the
 /// table of its levels the block's end settled and the actions its try
-/// stated; none where a member has none, or the levels did not settle.
+/// stated, and the lists its try found; none where a member has none,
+/// the lists were not found, or the levels did not settle.
 fn freeze(
     world: &mut Elaborating<'_>,
-    (frame, bodies, kinds, elaborated): (
+    (frame, bodies, kinds, lists, elaborated): (
         &Frame,
         &[Option<Declaration>],
         &KindsFound,
+        &Option<crate::block::Lists>,
         luminus_checker::Elaborated,
     ),
     order: &dyn Fn(u32) -> Stated,
@@ -326,7 +348,11 @@ fn freeze(
         .iter()
         .map(|stated| stated.holds_in(&mut builder))
         .collect();
-    let ending = |at: usize| (definitions[at].0, &stated[at].order[..], holds[at].clone());
+    let lists = lists.as_ref()?;
+    let ending = |at: usize| {
+        let member = definitions[at].0;
+        (member, &lists[member.index()][..], holds[at].clone())
+    };
     match definitions.len() {
         0 => {}
         1 => {

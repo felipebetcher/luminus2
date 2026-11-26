@@ -35,6 +35,15 @@
 //! termination proofs in Isabelle/HOL", 2007: the certificate is checked,
 //! not searched). A mention that is no call is refused.
 //!
+//! **The block the elaborator writes** states no lists while its members
+//! are read: they are found from the calls of its whole cycle, so a
+//! member's attempt cannot read them. It checks what needs no list, a
+//! mention that is no call and a callee whose cycle closed earlier, and
+//! tells each other call with what its arguments are of the caller's
+//! parameters (`CallsTold`), one fact of the block read whole by its try,
+//! which finds the lists. The block handed in states them, and is checked
+//! here as any other.
+//!
 //! **A join point** with an order (`join_ends`) reads the calls of it in
 //! its function against the positions stated. One `unbounded` holds what
 //! may not end. A label's body, the rest of its sequence, never calls it
@@ -63,9 +72,12 @@
 pub(crate) mod held;
 pub(crate) mod instances;
 
-use luminus_rules::{FrozenArray, FrozenList, FrozenMap, InRun, Refusal, region, waits};
+use luminus_rules::{
+    ContentOrder, Datum, Fact, FrozenArray, FrozenList, FrozenMap, InRun, Refusal, Total, owned,
+    region, tells, waits, whole_value,
+};
 
-use luminus_structures::{Array, Boxed, Handle};
+use luminus_structures::{Array, Boxed, Contents, Handle, InternedSet};
 use luminus_terms::{Declaration, Form, Kind, Measure, Member, Target, Term};
 
 use self::held::{Below, Held};
@@ -74,6 +86,7 @@ use crate::World;
 use crate::evaluate::Reader;
 use crate::features::Here;
 use crate::features::answers::{Builds, Event, Role, Stands};
+use crate::features::block::ElaborateBlock;
 use crate::propositions::erased_binder;
 use crate::values::{Elimination, Global, Head, Node, Refinements, Source, Value, WeakHead};
 use crate::world::{Asked, Typed, Wrong};
@@ -859,13 +872,15 @@ pub(crate) fn written_binders<'w, 'b>(
 /// Checks what the declared type and the body of `member`, a definition
 /// of the block in work, reached against what the block states of how it
 /// ends: each with how many binders it is written with
-/// (`written_binders`).
+/// (`written_binders`). Where the elaborator writes the block, which
+/// states no lists yet, each call of the cycle is given back to be told
+/// (`CallsTold`) in place of being read against them.
 pub(crate) fn member_ends(
     world: &World<'_>,
     member: Member,
     declared: (Typed, u32),
     body: (Typed, u32),
-) -> Result<(), Refusal> {
+) -> Result<CallsToldSet, Refusal> {
     let refuse = |wrong| world.member_fault(member, wrong);
     let block = world.block;
     let own = block
@@ -877,6 +892,8 @@ pub(crate) fn member_ends(
     if written.defined >= own.closed {
         return Err(refuse(Wrong::Position));
     }
+    let unstated = world.elaborating();
+    let mut told = Vec::new();
     for (typed, parameters) in [declared, body] {
         world
             .each_call(
@@ -890,12 +907,16 @@ pub(crate) fn member_ends(
                     if other.closed < own.closed {
                         return Ok(());
                     }
-                    let smaller = other.closed == own.closed
-                        && arguments.is_some_and(|passed| {
-                            goes_down(&own.order, &other.order, |given, at| {
-                                step(passed, (0, parameters), given, at)
-                            })
-                        });
+                    let (Some(passed), true) = (arguments, other.closed == own.closed) else {
+                        return Err(Wrong::Recursion);
+                    };
+                    if unstated {
+                        told.push(CallTold::of(member, callee, passed, parameters));
+                        return Ok(());
+                    }
+                    let smaller = goes_down(&own.order, &other.order, |given, at| {
+                        step(passed, (0, parameters), given, at)
+                    });
                     match smaller {
                         true => Ok(()),
                         false => Err(Wrong::Recursion),
@@ -947,7 +968,105 @@ pub(crate) fn member_ends(
             return Err(refuse(Wrong::MayNotEnd));
         }
     }
-    Ok(())
+    Ok(CallsToldSet(world.call_sets.of(told)))
+}
+
+/// A call of a member of the cycle in work, where the block states no
+/// lists: what each argument is of the caller's parameters.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, luminus_rules::ContentOrder)]
+pub struct CallTold {
+    pub caller: Member,
+    pub callee: Member,
+    /// For the callee's parameter at each position, each of the caller's
+    /// parameters its argument is, by position, with whether it is a piece
+    /// of it; a parameter it is both is a piece.
+    pub arguments: Box<[ArgumentRead]>,
+}
+
+/// What an argument is of the caller's parameters: each by position,
+/// with whether it is a piece of it.
+pub type ArgumentRead = Box<[(u32, bool)]>;
+
+impl CallTold {
+    /// The call of `callee` by `caller` with `passed`, the caller's
+    /// parameters the first `parameters` levels. O(the variables the
+    /// arguments are taken out of).
+    fn of(caller: Member, callee: Member, passed: &[Passed], parameters: u32) -> CallTold {
+        let arguments = passed
+            .iter()
+            .map(|passed| {
+                let mut read: Vec<(u32, bool)> = Vec::new();
+                for own in 0..parameters {
+                    match passed.of(own) {
+                        Step::Other => {}
+                        Step::Same => read.push((own, false)),
+                        Step::Piece => read.push((own, true)),
+                    }
+                }
+                read.into()
+            })
+            .collect();
+        CallTold {
+            caller,
+            callee,
+            arguments,
+        }
+    }
+}
+
+/// The calls the members' attempts told where the block in work states
+/// no lists: one fact of the elaborator's block, read whole by its try
+/// once every attempt has ended, a set whose join is the union.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, luminus_rules::ContentOrder)]
+pub(crate) struct CallsTold;
+
+/// A set of calls told, one handle for equal items (`World::call_sets`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct CallsToldSet(InternedSet<CallTold>);
+
+impl Fact for CallsTold {
+    type Holds = CallsToldSet;
+    type Read = luminus_rules::ReadWhole;
+}
+
+impl CallsToldSet {
+    pub(crate) fn is_empty(self) -> bool {
+        self.0 == InternedSet::EMPTY
+    }
+}
+
+impl<'b> Total<World<'b>> for CallsToldSet {
+    fn least() -> CallsToldSet {
+        CallsToldSet(InternedSet::EMPTY)
+    }
+    fn union(self, other: CallsToldSet, world: &World<'b>) -> CallsToldSet {
+        CallsToldSet(world.call_sets.union(self.0, other.0))
+    }
+}
+
+impl World<'_> {
+    /// Tells the elaborator's block the calls `told` of a member's
+    /// attempt, where it states no lists.
+    pub(crate) fn tell_calls(&self, told: CallsToldSet) -> luminus_rules::Handed<()> {
+        tells::<CallsTold>().tell(ElaborateBlock, CallsTold, told)
+    }
+
+    /// The calls the members' attempts told, in the order by structure.
+    pub fn calls_told_items(&self, told: CallsToldSet) -> Vec<CallTold> {
+        let contents = Contents::of(luminus_rules::Runs::stores(self));
+        self.call_sets
+            .items_by(told.0, |one, other| one.content_cmp(other, &contents))
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+}
+
+/// The calls the members' attempts told, read whole by the elaborator's
+/// try once every attempt has ended.
+#[waits]
+pub fn calls_told<'w, 'b>(acting: luminus_rules::Acting, _: &'w World<'b>) -> CallsToldSet {
+    whole_value(acting, owned(ElaborateBlock, CallsTold)).await
 }
 
 /// Checks each call of the join point named at `level`, whose function

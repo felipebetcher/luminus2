@@ -520,9 +520,8 @@ a module, and writes nothing a rule of the checker writes.
     statement writes (`Sized`'s binder type reaches `Natural`). The
     store that grows numbers each as it is first written (below,
     Levels in the store that grows);
-  - the list each definition of a cycle goes down by is found from the
-    calls its body makes, a search of 8.4; until then the measure takes
-    today's;
+  - the list each definition of a cycle goes down by is found by the
+    try from the calls each member's work tells (`termination.rs`);
   - each declaration's terms are in the growing store;
   - `World::declaration(member)` gives the declaration with its
     source. The kernel's world fills the table from a `Block`.

@@ -17,12 +17,13 @@
 //!   several, a cycle of the file, lays its formers, constructors and
 //!   `external`s, then declares each definition ahead, defines each, and
 //!   closes their one cycle.
-//! - **Termination.** The list each definition of a cycle goes down by is
-//!   given by whoever makes the frame: it is found from the calls the
-//!   bodies make, which the syntax does not say, and so is where it holds
-//!   what may not end. So is the list of each
-//!   join point of a statement that calls itself (`forms/joins.rs`), in the
-//!   order of the source (`with_joins`).
+//! - **Termination.** The frame states no list a definition goes down
+//!   by: the try finds them from the calls the bodies make, which the
+//!   checker tells while the block states none (`termination.rs`). Where
+//!   a definition holds what may not end is given by whoever makes the
+//!   frame, and so is the list of each join point of a statement that
+//!   calls itself (`forms/joins.rs`), in the order of the source
+//!   (`with_joins`).
 //!
 //! The terms the frame holds are placeholders that nothing reads: each
 //! declaration is told by the try. The members of other blocks the terms
@@ -38,20 +39,18 @@
 
 use luminus_structures::{Map, Set};
 use luminus_syntax::{BinderForm, Children, Expression, Node, Postfix, Statement, StatementForm};
-use luminus_terms::{Block, Class, Measure, Member, TermBuilder};
+use luminus_terms::{Block, Class, Member, TermBuilder};
 
 use luminus_names::{Names, Program};
 
 use crate::marks::{Marking, marking};
 use crate::paths::Bound;
 
-/// What termination states of a definition, which a search finds from
-/// the calls its body makes: the list it goes down by, and where it holds
-/// what may not end, as the block `from` states it, whose imports its
-/// places name.
+/// What termination states of a definition beside its list, which a
+/// search finds from what its body holds: where it holds what may not
+/// end, as the block `from` states it, whose imports its places name.
 #[derive(Clone, Default)]
 pub struct Stated {
-    pub order: Vec<Measure>,
     pub holds: Box<[luminus_terms::Holds]>,
     pub from: Option<std::sync::Arc<Block>>,
 }
@@ -435,7 +434,7 @@ impl Frame {
             .iter()
             .map(|stated| stated.holds_in(&mut builder))
             .collect();
-        let ending = |at: usize| (definitions[at].0, &stated[at].order[..], holds[at].clone());
+        let ending = |at: usize| (definitions[at].0, &[][..], holds[at].clone());
         match definitions.len() {
             0 => {}
             1 => {

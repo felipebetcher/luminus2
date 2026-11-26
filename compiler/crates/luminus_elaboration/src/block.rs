@@ -29,7 +29,11 @@
 //!   (`scratchpad/kernel-on-machine/engine.md`, section 10, What reports
 //!   on its own).
 //! - Then which members are actions, found from what every member's work
-//!   told, read whole, and stated (`actions_found`).
+//!   told, read whole, and stated (`actions_found`); and the list each
+//!   member goes down by, found from the calls every member's work told,
+//!   read whole (`termination.rs`), and told for freezing to state
+//!   (`ListsFound`). A member of a part that goes down by none is refused
+//!   there.
 //! - Then what the block asks of its members at its end (`BlockEnds`),
 //!   asked by the try in rounds: a refusal there that names a member is
 //!   the one error of its statement, and the ends are asked again over the
@@ -96,12 +100,32 @@ pub(crate) fn elaborate_block<'w, 'b>(
     }
     let (actions, again) = actions_found((count, acting), world).await;
     checker.state_actions(actions.read(checker)).await;
+    // The lists the cycle goes down by, found from the calls every
+    // member's work told, and told for freezing to state; a member of a
+    // part that goes down by none is refused.
+    let told = luminus_checker::calls_told(acting, checker).await;
+    let (lists, refused) = lists_found(told, count, world);
+    luminus_rules::tells::<ListsFound>()
+        .tell(question, ListsFound, Single(lists))
+        .await;
     // What the block asks of its members at its end. A refusal there that
     // names a member is the one error of its statement, and the ends are
     // asked again over the members of the other statements; one that
     // names none is each member's.
     let statement_of = |member: Member| world.syntax.frame.members[member.index()].statement;
-    let mut stood = members;
+    for index in indices(0..refused.len()) {
+        let member = refused.read(checker)[index];
+        let refusal = checker.member_fault(member, Wrong::Recursion);
+        said = refused_where(said, &members, &|other| *other == member, refusal, world);
+    }
+    let mut stood = Array::of(
+        members
+            .read(checker)
+            .iter()
+            .copied()
+            .filter(|member| !refused.read(checker).contains(member)),
+        checker,
+    );
     loop {
         let ends = {
             let asked_again: Vec<Member> = again
@@ -215,6 +239,49 @@ fn actions_found<'w, 'b>(
         .collect();
     again.dedup();
     (Array::of(actions, checker), Array::of(again, checker))
+}
+
+/// The lists the block's `count` members go down by, found from the
+/// calls `told` (`termination.rs`), each member's by its index; and the
+/// members of a part that goes down by none.
+fn lists_found(
+    told: luminus_checker::CallsToldSet,
+    count: usize,
+    world: &Elaborating<'_>,
+) -> (FoundLists, Array<Member>) {
+    let checker = &world.world;
+    let calls = checker.calls_told_items(told);
+    let found = crate::termination::lists(count, &calls);
+    let refused = Array::of(
+        found
+            .iter()
+            .enumerate()
+            .filter(|(_, list)| list.is_none())
+            .map(|(index, _)| Member::of_index(index)),
+        checker,
+    );
+    let lists: Lists = found
+        .into_iter()
+        .map(|list| list.unwrap_or_default().into())
+        .collect();
+    (FoundLists(world.lists.intern(lists)), refused)
+}
+
+/// The lists the block's members go down by, as its try found them
+/// (`lists_found`), told once for freezing to state.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, luminus_rules::ContentOrder)]
+pub struct ListsFound;
+
+/// What `ListsFound` holds: each member's list, by its index.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct FoundLists(pub(crate) luminus_structures::Handle<Lists>);
+
+/// The list each member of a block goes down by, by its index.
+pub(crate) type Lists = Box<[Box<[luminus_terms::Measure]>]>;
+
+/// Told once.
+impl Fact for ListsFound {
+    type Holds = Single<FoundLists>;
 }
 
 /// Each kind nobody wrote in a member, a site of the block (`KindAt`),

@@ -48,6 +48,7 @@ mod runs;
 mod said;
 mod stated;
 mod table;
+mod termination;
 mod tokens;
 mod unify;
 mod views;
@@ -119,6 +120,9 @@ pub struct Elaborating<'b> {
     /// What each default of a term carries: its scope, the term and its
     /// default (`forms/roles.rs`).
     term_defaults: Interned<forms::roles::TermDefault>,
+    /// The lists the block's members go down by, as its try found them
+    /// (`block.rs`, `ListsFound`).
+    lists: Interned<block::Lists>,
 }
 
 /// The statements of the block in work: the statements of its file, and
@@ -159,6 +163,7 @@ impl<'b> Elaborating<'b> {
             givings: Interned::new(),
             kinds: Interned::new(),
             members_read: Interned::new(),
+            lists: Interned::new(),
         }
     }
 
@@ -204,7 +209,7 @@ impl AsRef<Kept> for Elaborating<'_> {
 // structure: the elaboration's own stores, and the checker's world for
 // the rest.
 luminus_rules::contents!(Elaborating<'_>:
-    described, stands, patterned, loopings, ends, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, table_items, requests, term_defaults;
+    described, stands, patterned, loopings, ends, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, table_items, requests, term_defaults, lists;
     within: world
 );
 
@@ -273,6 +278,7 @@ pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
         .feature::<Blocks, _>(|blocks| blocks.block(block::elaborate_block));
     elaborating
         .fact::<block::KindFound>()
+        .fact::<block::ListsFound>()
         .equation::<Solved, _, _>(unify::equate)
         .description::<holes::DescribedDecided>()
         .description::<luminus_checker::KindSiteDescribed>()
