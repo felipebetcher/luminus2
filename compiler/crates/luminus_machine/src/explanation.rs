@@ -699,33 +699,65 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// can step, else the decision of the earliest group that has one
     /// (`explaining_step`). Each task found unable is kept in the index of
     /// what it waits on.
+    ///
+    /// The tasks found able are kept in the order of their names
+    /// (`able`), and only those made ready since are read: a step enabled
+    /// stays enabled as the state grows (`rises_`), so a task found able
+    /// is read again only when it comes first, where a conflict kept since
+    /// or a group failed may have stopped it. A task whose name moved since
+    /// it was found is there again under its new name, from `ready`.
+    ///
+    /// Time: each task made ready, one read of its step and O(log n) names
+    /// compared, n the tasks able; and each task the step finds no longer
+    /// able, one read.
     pub(crate) fn explaining_move(&mut self) -> Option<Move> {
         let ready = std::mem::take(&mut self.state.ready);
-        let mut able: Vec<u32> = Vec::new();
         for id in ready {
-            if self.state.tasks[id as usize].is_none() || able.contains(&id) {
+            if self.state.tasks[id as usize].is_none() {
                 continue;
             }
             if self.plan(id).is_some() {
-                able.push(id);
+                self.found_able(id);
             } else {
                 self.wait(id);
             }
         }
-        let earliest = able
-            .iter()
-            .copied()
-            .min_by(|a, b| self.name_order(&self.task(*a).name, &self.task(*b).name));
-        if let Some(id) = earliest {
-            self.state
-                .ready
-                .extend(able.into_iter().filter(|other| *other != id));
-            return Some(Move::Task(id));
+        while let Some((name, id)) = self.state.able.pop() {
+            let Some(task) = &self.state.tasks[id as usize] else {
+                continue;
+            };
+            if task.name != name {
+                continue;
+            }
+            if self.plan(id).is_some() {
+                return Some(Move::Task(id));
+            }
+            self.wait(id);
         }
         self.decisions()
             .into_iter()
             .min_by(|(a, _), (b, _)| self.name_order(&self.work(*a).gid, &self.work(*b).gid))
             .map(|(at, decision)| Move::Group(at, decision))
+    }
+
+    /// The task at `id`, able to step, kept among the tasks able at its
+    /// place by its name, the latest first; once.
+    fn found_able(&mut self, id: u32) {
+        let name = &self.task(id).name;
+        let at = self
+            .state
+            .able
+            .partition_point(|(other, _)| self.name_order(other, name).is_gt());
+        if self
+            .state
+            .able
+            .get(at)
+            .is_some_and(|(other, held)| *held == id && other == name)
+        {
+            return;
+        }
+        let name = name.clone();
+        self.state.able.insert(at, (name, id));
     }
 
     /// Whether a block was refused by the engine: its definition fails,

@@ -213,6 +213,9 @@ pub(crate) struct State<L: Language> {
     pub(crate) free: Vec<u32>,
     /// The places of the tasks that may step.
     pub(crate) ready: Vec<u32>,
+    /// Explaining, the tasks found able to step, each with the name it
+    /// had then, the latest first (`explaining_move`).
+    pub(crate) able: Vec<(Name, u32)>,
     /// The tasks waiting on each target.
     pub(crate) waits: Map<Key, Vec<u32>>,
     pub(crate) awaiting: Vec<Waiter>,
@@ -304,6 +307,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             tasks: Vec::new(),
             free: Vec::new(),
             ready: Vec::new(),
+            able: Vec::new(),
             waits: Map::new(),
             awaiting: Vec::new(),
             choices: Vec::new(),
@@ -991,6 +995,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             self.drop_aside(aside);
         }
         self.state.ready.clear();
+        self.state.able.clear();
         self.state.faulted = Some(fault);
     }
 }

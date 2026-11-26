@@ -123,6 +123,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             tasks,
             free: self.state.free.clone(),
             ready: self.state.ready.clone(),
+            able: self.state.able.clone(),
             waits: self.state.waits.clone(),
             awaiting,
             choices: self.state.choices.clone(),
