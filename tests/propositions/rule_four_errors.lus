@@ -7,8 +7,8 @@ Natural = type {
 
 // A field that is no proposition, that no index fixes and that has no
 // `Objective`.
-Holds = proposition type { //~ ERROR LUS2047
-    Number(n: Natural),
+Holds = proposition type {
+    Number(n: Natural), //~ ERROR LUS2047
 };
 
 Or = proposition type (P: proposition Type, Q: proposition Type) {
