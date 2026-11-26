@@ -1222,6 +1222,10 @@ pub enum Wrong {
     /// The sides of an or-pattern, or the paths a row is reached on, bind
     /// other names (LUS2056).
     NamesDisagree,
+    /// A premise of an instance the table gives whose goal is one before
+    /// it on the path of premises: the chain of instances does not end
+    /// (`language/tokens.md`, The table of instances; LUS2001).
+    GoalRepeated,
     /// The entries of a call or a constructor, read against the binders
     /// of the callee's type (`language/syntax.md`, Application).
     Entries(EntriesWrong),
