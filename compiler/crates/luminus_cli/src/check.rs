@@ -95,6 +95,8 @@ pub struct Report {
     not_checked: Vec<NotChecked>,
     /// The modules taken from the base of the run.
     taken: usize,
+    /// The blocks the run elaborated, and those of them that stood.
+    blocks: (usize, usize),
 }
 
 impl Report {
@@ -125,6 +127,13 @@ impl Report {
         self.taken
     }
 
+    /// How many blocks the run elaborated, in every file it checked,
+    /// and how many of them stood.
+    #[must_use]
+    pub fn blocks(&self) -> (usize, usize) {
+        self.blocks
+    }
+
     /// Whether the run fails: it has an error, or a warning that counts as
     /// one, or something no diagnostic says.
     #[must_use]
@@ -147,6 +156,9 @@ struct Found {
     symbols: Vec<Symbol>,
     /// Its blocks that did not stand, in the order of the file.
     failed: Vec<Failed>,
+    /// How many of its blocks this run elaborated, none where the file
+    /// is taken from the base, and how many of them stood.
+    blocks: (usize, usize),
 }
 
 /// A block of a file that did not stand, or a name it binds to what a
@@ -242,6 +254,7 @@ fn sorted(
         unsaid,
         not_checked,
         taken: 0,
+        blocks: (0, 0),
     }
 }
 
@@ -467,6 +480,7 @@ impl Base {
                     ..failed.clone()
                 })
                 .collect(),
+            blocks: (0, 0),
         };
         Some((found, Arc::clone(&kept.module)))
     }
@@ -504,6 +518,9 @@ impl Run {
         symbols_agree(sources, &self.order, &self.found, &mut diagnostics);
         let mut report = sorted(sources, &self.order, (diagnostics, unsaid), not_checked);
         report.taken = self.taken;
+        report.blocks = self.found.iter().fold((0, 0), |(blocks, stood), found| {
+            (blocks + found.blocks.0, stood + found.blocks.1)
+        });
         report
     }
 }
@@ -1112,7 +1129,10 @@ fn check_file(
             let lines = measure_lines(sources.path(file), &statement, &today, &core, held);
             measured(measure, &lines);
         }
-        if !elaborated.whole {
+        found.blocks.0 += 1;
+        if elaborated.whole {
+            found.blocks.1 += 1;
+        } else {
             let (name, at) = named(block.statements[0]);
             found.failed.push(Failed {
                 block: elaborated

@@ -15,8 +15,9 @@
 //! fails with the programs that fail so, a program counted once for each:
 //! a code reported and not marked, marked and not reported, or with other
 //! data, and what the core found and no code says, by its kind and its
-//! name (`luminus_names::Unsayable`). A way whose place is in the library
-//! is written `library:`: the program rests on a definition of the library
+//! name (`luminus_names::Unsayable`); then how many of the library's
+//! blocks stand under the core. A way whose place is in the library is
+//! written `library:`: the program rests on a definition of the library
 //! the core did not stand. It fails where a program fails.
 //!
 //! ```text
@@ -32,14 +33,16 @@ use luminus_structures::Map;
 
 use crate::runner::{self, Checked, Program, caught, on_large_stack};
 
-/// The library, checked once by the core, under the default limits.
-fn base() -> Arc<Base> {
-    static BASE: OnceLock<Arc<Base>> = OnceLock::new();
-    let made = BASE.get_or_init(|| {
+/// The library, checked once by the core, under the default limits,
+/// with how many of its blocks the core elaborated and how many stood.
+fn base() -> (Arc<Base>, (usize, usize)) {
+    static BASE: OnceLock<(Arc<Base>, (usize, usize))> = OnceLock::new();
+    let (base, blocks) = BASE.get_or_init(|| {
         let sources = runner::base_sources();
-        Arc::new(Base::new_by(&sources, Limits::default(), Elaborator::Core).0)
+        let (base, report) = Base::new_by(&sources, Limits::default(), Elaborator::Core);
+        (Arc::new(base), report.blocks())
     });
-    Arc::clone(made)
+    (Arc::clone(base), *blocks)
 }
 
 /// What the net found of one program: how it fails, written, and the
@@ -109,6 +112,8 @@ pub fn run(filters: &[String]) -> ExitCode {
     for (way, names) in &ways {
         eprintln!("  {}\t{way}", names.len());
     }
+    let (blocks, stood) = base().1;
+    eprintln!("core: of the library's {blocks} blocks, {stood} stand");
     eprintln!(
         "core: {} programs, {} pass, {failed} fail",
         programs.len(),
@@ -126,7 +131,7 @@ pub fn run(filters: &[String]) -> ExitCode {
 fn checked(name: &str, path: &std::path::Path) -> Result<Found, String> {
     let program = Program::new(name, path)?;
     let sources = program.sources(&Map::default())?;
-    let report = base().check(&sources);
+    let report = base().0.check(&sources);
     let checked = Checked {
         program: &program,
         sources,
