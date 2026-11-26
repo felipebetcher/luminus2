@@ -103,6 +103,16 @@ Chosen from the count at 6ceac23d; each a new session.
    rules of computation the language gives (`memory/address_laws.lus`
    line 3, E), or the conversion lacks another view.
 
+Task 1 landed at fd1258c4: the trait fix (d6f63702), a value of a type
+with eta or one value compared whole (d86543c0), the equation over two
+scopes of one depth (2e239eaf), and a function inside a term that checks
+its signature as a type (aefab788). `Order` and every trait of an
+operator stand: 67 of 389 programs pass (56 at fb4a1c2e), and 529 blocks
+stand (345). The 94 programs and the library's ways that waited on an
+operator not played now wait on an instance whose type failed: 77, and
+12 by the library. What stops the instances is in E (one constructor)
+and C (a refined match), below.
+
 Task 2 landed at 2ba8494f: every root of a refused block is said as a
 fault of a member, so no block ends refused at no member; 45 of 389
 programs pass and 345 blocks stand. What those programs show now is in
@@ -144,6 +154,15 @@ waits as task 1 above.
   (F, `traits/instance_errors.lus` `asks`). A trial's `Unanswered` and a
   stuck group also come with no place (`[]`, `after_conflicts`); the
   world reads one off what met (`faults.rs`), and off no action;
+- the guard of the head key (`check_refused_at_once`) takes an
+  equation's task that ended for one that accepted, where it ended
+  refused at a member and not at the group (`eta.lus` `of_chain`, which
+  ends `Malformed`);
+- a wait added to the reference of a variable (a read of its binder's
+  decided type) makes `congruence_with`, `part_of_valid_is_valid` and
+  `update` refuse (`TakenBack`) in the engine's order alone; the run that
+  explains and eight drawn orders stand. The early default above is the
+  likely cause, not shown;
 - proofs stated and checked by the search, not proved:
   `closed_at_barrier`, `rises_at_barrier`, the case of `alike_steps_alike`
   for reads of a freeze; removed to be re-proved: `rises_head_of_holds`;
@@ -165,15 +184,21 @@ waits as task 1 above.
   are refused (`pairs`, `first_down`, `on_functions`);
 - a given default is still a part of a head (`syntax.md`: no part of the
   type);
-- eta: a value of a type with one form (a tuple, a record of one
-  constructor, a type of one value) needs a shape keyed by its type, as
-  a proof already has; `eta.lus` lines 25 to 61 fail, and on the head key
-  with the trait fix its guard panics there;
-- `same_solutions` compares two heads only where they differ, so two
-  alike heads written at two scopes of one depth are refused (`o1c`, one
-  `cast` lambda as a field's default); `Order` meets it next;
-- with the trait fix on the head key, a class may settle at a hole, which
-  five unit tests of `luminus_elaboration` (their `told`) cannot read;
+- eta, two values of a type of one value that are no constructor's
+  (`a`, `b: Unit`, `eta.lus` lines 41, 42 and 44): two heads of two keys,
+  which the language takes as one, so the guard panics. Only the
+  variable's type says so, and in a scope it is a decided hole. A
+  reference that reads its binder's written type through the decided
+  holes tells the variable whole and passes them, but its waits move the
+  engine's order: `congruence_with`, `part_of_valid_is_valid` and
+  `update` then refuse in that order alone (A). A tuple, a constructor of
+  a record with eta, a call of a member of such a type and an argument at
+  a binder of one are compared whole already (d86543c0);
+- `eta.lus` `of_pattern` (line 36): `.(x, y) = p` then `IsPoint(.(x, y))`
+  against `IsPoint(p)` is refused (LUS2001), at the base too;
+- two values of a record that holds itself (`Chain`, `eta.lus` lines 60
+  and 61) end `Malformed`, where the language says LUS2001; the guard
+  takes the equation's task that ended so for one that accepted (A);
 - `operators/not_not_word.lus` line 3 panics in the engine's check of the
   head key: in the `.No` branch of `match a != b` on two `u8`, a variable
   and `natural(_, b)` are two heads the equation takes as one. Reached
@@ -188,6 +213,16 @@ waits as task 1 above.
 - a `match` on a decision (`match k < n {…}`) is `Malformed` with two
   typed operands, and `c = 0 < n; match c {…}` is `Hypothesis`;
 - a block after a statement (`y = t; { y.b }`) is stuck;
+- a lambda given as a default with a binder of no type
+  (`function (f: function (a: Natural) -> Natural = function (a) { a })`):
+  the binder's type is never told from the type expected, and the block
+  ends stuck on it;
+- a call of the definition in work in a branch, at the type its result
+  converts with under the branch's refinement:
+  `step(a1, b1, self(a1, b1))` in `.Successor(b1)` of `match b`, inside
+  `.Successor(a1)` of `match a`, against `Comparison(Lt(a, b), a == b,
+  Lt(b, a))`, is LUS2001. One of what stops `decide_order_of_natural`,
+  and so `order_of_natural`;
 - a left-out binder stuck in unification (`loops/carried` `read_after`);
 - a written variable read at a loop's end after a write in its body;
 - a mismatch with a hole a `match` on an index refines, in the branch
@@ -252,6 +287,18 @@ each row's files and a small case:
 - tokens: one call's ordering, a path's other result fields, building,
   opening and moving a token, a token spent earlier in its own
   statement; a type's one value (stage 2), which `loaded` waits on;
+- the decisions of a hole by its type (`proofs.md`, Decided holes): **one
+  value** and **one constructor**, a hole whose type is a `type` of one
+  constructor being that constructor with each field a hole. A left-out
+  proof whose type computes to `Unit` stays stuck (`.Less` at
+  `NaturalLess(.Zero, .Successor(b1))`). With C's refined call it stops
+  `decide_order_of_natural`, so `order_of_natural` fails and every `<`
+  and `<=` at a `Natural` is an instance whose type failed. The
+  instances of the library that fail at fd1258c4: the orders, additions,
+  subtractions, multiplications and divisions of fixed integers, floats,
+  parts and rationals; `order_of_natural`, `order_of_integer`;
+  `plain_of_*`, `no_mask_of_*`, `splits_of_*`, `view_of_fixed_integer`,
+  `objective_of_allocation`, `array_of_plain_is_plain`;
 - what reads memory (row 3), after tokens;
 - the machine operators (row 8), once the word types stand: in place
   where nothing runs; bound in front of their statement where code runs
@@ -283,6 +330,10 @@ each row's files and a small case:
 - a code for each fault the language gives one; the faults with none yet
   are listed by the net (`said.rs`, `code_of`);
 - data fields in diagnostics, which marks name (`expected="…"`);
+- a root that is two values of two keys the store refused at once
+  (`Met::Unequal` with no refusal) is said `Malformed` (`faults.rs`),
+  where the language says LUS2001: `eta.lus` `two_points`,
+  `equality/casts_dependent` lines 9 and 14 (`n` against `k`);
 - places: LUS5003 at the definition's statement where the marks name the
   mention; LUS2001 at the signature's type, or a binder's, where a body
   does not check against it and the mark names the body (`errors.md`: the
@@ -333,6 +384,9 @@ each row's files and a small case:
 
 ### H. Cost, after the switch
 
+- checking the library took 356×10⁹ instructions with 470 blocks standing
+  and 762×10⁹ with 529 (fd1258c4); which blocks the difference is in is
+  not read yet;
 - the census reads the whole block at each step where no task can go
   on, about one in twenty on `Order` (63 tasks, 25 groups and 725
   equations each); kept up to date it would read the groups a step
