@@ -313,6 +313,20 @@ the mark's error, A).
 Slots freed while a wave runs take the next tasks that touch no file of
 the tasks still running.
 
+A read with a default landed (`reads.md`): a frame around a body of
+reads (`known_by`) that a barrier answers "not known" at the stage it
+names, the one way a rule reads what is not known by a stage; the settled
+read by stage is a frame around one read, and `AsWritten`, `SayValue` and
+the barrier's "not proved" go (model, proofs, search, engine and rules).
+Cause 9 of `causes.md` landed with it: a `Content` argument read by its
+type is its `.Initialized` where nothing gives that type a head once every
+choice is taken. 111 programs pass (110 at 4df256c7), 856 blocks stand
+(826); the library's barrier decisions 42,817 (61,565), and on the blocks
+that stand in both the engine's instructions down 2.5%. Reading the type
+expected of every node, which a `T` where a `Content(T)` is expected
+wherever a value is expected needs, costs 32% more instructions, so it is
+not written (C).
+
 Cause 6 of `causes.md` landed (fe873575): a value meets the type expected
 of it where every form ends (`forms/mod.rs`, `met`). A node with a type
 of its own reads that type off its head, none of its parts checked
@@ -486,14 +500,6 @@ computation in force and a default decided in its trial (d71b76ca).
   (`checks.rs`, `check_refused_at_once`) runs what the equation starts
   to rest. Whether the law should say so, or the checker's equation
   refuse at once, is open;
-- a node with a type of its own posts a choice of the first stage
-  (`forms/mod.rs`, `AsWritten`) before it reads its own type and the type
-  expected, so that a read that would wait for ever falls back to the term
-  as written. It writes nothing where the node was decided, but each is
-  taken at a barrier: the library's barrier decisions went from 29,753 to
-  50,105 and its steps up 7% (its instructions down 1.5%). A read with a
-  default the engine posts only where the read waits would cost only
-  there: a verb of the engine and of its model;
 - the stages of the kinds of choice are numbers written in nine files
   of `luminus_elaboration` (`DEFAULT`, `SAID`, `TAUGHT`, …). fe873575
   moved every stage up by one, rebased over e3f122d2, which took stage 10 for
@@ -501,6 +507,10 @@ computation in force and a default decided in its trial (d71b76ca).
   every program panicked from fe873575 to 49f260e9, the counts of
   f5a97a8a and b3a6eb6a among them. One list of the stages, in order, in
   one place, would make two such changes meet in its text;
+- the explanation of a refused block where a frame's fallback meets a
+  conflict goes on past it, where a given-up trial left the block stuck:
+  the refused blocks' instructions rose 12.3% with frames
+  (`read_cells_make_valid_array` 4.7×10⁹ to 19.3×10⁹, `reads.md`), H's;
 - `trial_failure_is_its_own` and `stuck_rests_on_given_up` are not stated
   (`trials.md`); the `ROOT` marks of `trials/` check the second program by
   program.

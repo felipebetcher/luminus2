@@ -9,21 +9,19 @@
 //! **A barrier's decision.** A settled group (`stability.rs`) takes its
 //! own step, else, where it is a barrier, one decision (`barrier_step`):
 //! first every read of a class that holds a value is frozen; else the
-//! least choice is taken, a choice posted, whose run starts, or a choice's
-//! run ready to write, whose trial opens, or a choice's settled read of an
-//! open hole answers "not proved" where no choice before that choice is
-//! left; else what each other read at a barrier waits on is frozen; else
-//! the least other settled read of an open hole answers "not proved";
-//! else the stuck groups and the choices' runs still waiting at the least
-//! place are refused or given up, at once.
+//! least of a choice and a frame is taken: a choice posted, whose run
+//! starts, or a choice's run ready to write, whose trial opens, or a
+//! frame (`known_by`) answered "not known" where no choice before the
+//! stage it names is left; else what each other read at a barrier waits
+//! on is frozen; else the stuck groups and the choices' runs still waiting
+//! at the least place are refused or given up, at once.
 //!
-//! So a settled read has one meaning, which follows from its reader: what
-//! the choices before it decided. A choice's run reads what the choices
-//! before its own decided, the question "did a choice before mine decide
-//! this hole?"; any other run, which is in no place of that order, reads
-//! what every choice decided. The answer of an open hole moves nothing:
-//! a later choice may still tell it, and the reader's own writes meet that
-//! value by the equation.
+//! So "not known" has one meaning, which follows from the stage its frame
+//! names: what no choice before that stage gave. A choice's run names its
+//! own choice, the question "did a choice before mine decide this hole?";
+//! a run that is no choice's names the stage after every choice. The
+//! answer moves nothing: a later choice may still tell the hole, and the
+//! reader's own writes meet that value by the equation.
 //!
 //! **Trials.** A trial is a level of the search: a choice that wrote. A
 //! choice's run starts in the group the choice was posted in and reads
