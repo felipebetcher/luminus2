@@ -159,6 +159,9 @@ fn kept(
             Err(damaged) => eprintln!("core: the kept library is not read, {damaged}"),
         }
     }
+    // `compiler/core.py` reads this line: a run that checks the library
+    // takes the time of the check, which a run that takes it does not.
+    eprintln!("core: the library is checked, as no record of it is kept");
     let (base, report, record) = Base::new_recorded(sources, limits);
     let record = match record {
         Ok(record) => record,

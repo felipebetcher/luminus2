@@ -292,8 +292,8 @@ data, and what is said apart, `library:` where it is a definition of the
 library the program rests on. Its fixes and tunings are not checked. The
 count is how far the core is from the compiler.
 
-`compiler/core.py` runs it, within the limits of a batch, and keeps one
-count for each commit in `~/.cache/luminus/core-counts/`, which every
+`compiler/core.py` runs it, each run under a limit in seconds chosen
+from what the same run took last, and keeps one count for each commit in `~/.cache/luminus/core-counts/`, which every
 worktree reads:
 
 ```text

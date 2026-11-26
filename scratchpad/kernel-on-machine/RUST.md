@@ -178,16 +178,13 @@ through `compiler/capped.py`, which kills it past 4 GB in one process. A run tha
 reaches it is a defect of the implementation, found in the code, never
 run again bigger. Every command a session runs has its limits, and no
 session waits for another:
-- a batch of runs, taken whole, at most 5×10¹² instructions: one
-  `capped.py --instructions 5e12` around the whole script, which kills
-  every process under it (a wrapper's alarm stops only the wrapper); a
-  limit on each definition of a batch is not a limit on the batch. The
-  whole count with the library kept is 1.4×10¹², one program about
-  10⁹. No limit is a time: the machine is shared and its load moves
-  every time, and a time limit killed counts the load had slowed, which
-  were then run again. `capped.py` also kills a command whose processes
-  retire no instruction for a minute, which is one that waits on what
-  will not come;
+- every run has a limit in seconds of its own, chosen for what it
+  takes: about ten times what it took the last time, so that a test of
+  ten seconds that goes on for an hour is found at once. One
+  `capped.py --seconds N` around the run, which kills every process
+  under it (a wrapper's alarm stops only the wrapper). No limit is set
+  on a batch as a whole: a run meant to take long has a limit to match.
+  `core.py` chooses each program's limit itself, from the time it kept;
 - cost is read in counts, never in times: the instructions retired that
   `/usr/bin/time -l` prints for a run, and the engine's steps. Before
   and after are one count each;

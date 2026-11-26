@@ -8,7 +8,8 @@
 `run` runs the net over the programs the filters name, as
 `cargo test -p luminus_cli --test programs -- net=core` takes them, and
 its options (`library=fresh`, `definition=NAME`), then says the
-instructions it took and the most memory it held. The library is checked
+instructions it took and the most memory it held. `seconds=N` sets the
+run's limit, for a run meant to take long. The library is checked
 once for a build of the compiler and kept; every later run of that build
 takes it in about a tenth of a second. One program, or one definition of
 the library alone:
@@ -33,17 +34,23 @@ else the worktree's count. A session's before is the count of its base:
 
     core.py compare $(git merge-base HEAD origin/explore/engine-rust)
 
-What a batch may take, and what it costs, is read in instructions
-retired, never in time (`scratchpad/kernel-on-machine/RUST.md`, Checks):
-the compiler is built first, with three jobs, then every run of the
-batch is under one `capped.py --instructions 5e12`, and each runs its
-programs on at most four threads; `run` and `count` say the instructions
-they took. A count runs each folder of `tests/` in a
-process of its own under the cap of 4 GB, and a folder the cap stops
-program by program: a program the cap stops is counted `past the cap`,
-and the rest are counted all the same. The whole count with the library
-kept is about 1.4x10^12 instructions; the library checked, 0.43x10^12
-more.
+Every run has a limit in seconds of its own, chosen for it: ten times
+what the same run took the last time it ended, and at least thirty
+seconds; ten minutes where it never ended before. A program that takes a
+second and goes on for an hour is stopped at thirty seconds, and the
+rest go on; nothing bounds a count as a whole. The times are kept in
+`core-seconds` beside the counts, for every worktree; a run the limit
+stopped keeps the time it had. What a run costs is read in instructions
+retired, never in time (`scratchpad/kernel-on-machine/RUST.md`, Checks),
+and `run` and `count` say them.
+
+The compiler is built first, with three jobs. The library is checked in
+a run of its own, under its own limit, where this build has no record of
+it. A count then runs each program in a process of its own, on one
+thread, four at a time, under the cap of 4 GB: a program the cap stops
+is counted `past the cap`, one its limit stops `past its limit`, and the
+rest are counted all the same. The whole count with the library kept is
+about 1.4x10^12 instructions; the library checked, 0.43x10^12 more.
 """
 
 import json
@@ -51,24 +58,58 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 COMPILER = Path(__file__).resolve().parent
 ROOT = COMPILER.parent
 TESTS = ROOT / "tests"
 CAPPED = COMPILER / "capped.py"
-BUDGET = ["--instructions", "5e12"]
-# The cap of each process of a count, and of the batch around them a
-# little more, so that the process the cap stops is the program's and the
-# batch goes on.
-CAP, BATCH_CAP = "4", "4.5"
+CAP = "4"
+# A run's limit: so many times what it took the last time it ended, and
+# at least so many seconds; where it never ended, UNKNOWN seconds.
+TIMES_OVER, FLOOR, UNKNOWN = 10, 30, 600
+# The threads of a run; a count's processes at once, each on one thread.
 THREADS = "4"
+PROCESSES = 4
 PAST_THE_CAP = "past the cap"
+# A name no block of the library writes: the net run with it checks the
+# library where it is not kept, and runs nothing else.
+LIBRARY_ALONE = "definition=core.py: the library alone"
 
 
 def cache():
     home = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.environ["HOME"], ".cache")
     return Path(home) / "luminus" / "core-counts"
+
+
+def kept_seconds():
+    """What each run took the last time it ended, by its name."""
+    path = cache().parent / "core-seconds"
+    if not path.exists():
+        return {}
+    return {name: float(took) for name, took in
+            (line.split("\t") for line in path.read_text().splitlines() if "\t" in line)}
+
+
+def keep_seconds(found):
+    """`found` written over the times kept; another session's runs between
+    the read and the write may be lost, which costs a limit of its own."""
+    if not found:
+        return
+    path = cache().parent / "core-seconds"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    seconds = {**kept_seconds(), **found}
+    writing = path.with_name(f".core-seconds.{os.getpid()}")
+    writing.write_text("".join(f"{name}\t{took:.2f}\n" for name, took in sorted(seconds.items())))
+    writing.replace(path)
+
+
+def limit(name, seconds):
+    """The limit of the run `name`, in seconds."""
+    took = seconds.get(name)
+    return UNKNOWN if took is None else max(FLOOR, TIMES_OVER * took)
 
 
 def git(*arguments):
@@ -93,32 +134,69 @@ def build():
     sys.exit("core.py: the build gave no program of the tests")
 
 
-def environment():
-    return dict(os.environ, LUMINUS_THREADS=THREADS)
-
-
-def run(arguments):
-    """The net over the filters and options, and what it took."""
-    program = build()
-    with tempfile.NamedTemporaryFile() as times:
-        command = [sys.executable, "-I", str(CAPPED), *BUDGET, "/usr/bin/time", "-l",
-                   "-o", times.name, program, "net=core", *arguments]
-        code = subprocess.run(command, env=environment()).returncode
-        said = Path(times.name).read_text()
-    print(f"core.py: {cost(said)}", file=sys.stderr)
-    sys.exit(code)
-
-
-def cost(said):
-    """The instructions and the most memory `/usr/bin/time -l` says of a run."""
+def counted(said):
+    """The counts `/usr/bin/time -l` says of a run, by their name."""
     counts = {}
     for line in said.splitlines():
         parts = line.split(None, 1)
         if len(parts) == 2 and parts[0].isdigit():
             counts[parts[1].strip()] = int(parts[0])
-    instructions = counts.get("instructions retired", 0)
+    return counts
+
+
+def once(program, arguments, seconds, threads, quiet):
+    """The net run once under its limit of `seconds`: its exit, the seconds
+    it took, its counts, and what it said where `quiet`."""
+    with tempfile.TemporaryDirectory() as directory:
+        times = Path(directory) / "times"
+        command = [sys.executable, "-I", str(CAPPED), "--cap", CAP, "--seconds", f"{seconds:g}",
+                   "/usr/bin/time", "-l", "-o", str(times), program, "net=core", *arguments]
+        output = subprocess.PIPE if quiet else None
+        started = time.monotonic()
+        done = subprocess.run(command, env=dict(os.environ, LUMINUS_THREADS=threads),
+                              stdout=output, stderr=output, text=True)
+        took = time.monotonic() - started
+        counts = counted(times.read_text()) if times.exists() else {}
+    return done.returncode, took, counts, (done.stderr or "") if quiet else ""
+
+
+def library(program, seconds):
+    """The library checked in a run of its own where this build keeps no
+    record of it; the seconds a run of a program then takes it in more,
+    which is none where it is kept."""
+    code, took, counts, said = once(program, [LIBRARY_ALONE], limit("library", seconds),
+                                    THREADS, quiet=True)
+    if code == 124:
+        sys.exit(f"core.py: the library passed its limit of {limit('library', seconds):g} s")
+    if code == 137:
+        sys.exit("core.py: the library passed the cap")
+    if "the library is checked" in said:
+        keep_seconds({"library": took})
+        print(f"core.py: the library checked and kept, "
+              f"{counts.get('instructions retired', 0) / 1e9:,.0f}x10^9 instructions",
+              file=sys.stderr)
+    return took if "the library is not kept" in said else 0
+
+
+def run(arguments):
+    """The net over the filters and options, under the run's limit, and
+    what it took."""
+    chosen = [argument for argument in arguments if argument.startswith("seconds=")]
+    arguments = [argument for argument in arguments if not argument.startswith("seconds=")]
+    program = build()
+    seconds = kept_seconds()
+    more = 0 if "library=fresh" in arguments else library(program, seconds)
+    name = " ".join(arguments)
+    bound = float(chosen[-1].split("=", 1)[1]) if chosen else limit(name, seconds) + more
+    code, took, counts, _ = once(program, arguments, bound, THREADS, quiet=False)
+    if code == 124:
+        print(f"core.py: {name} passed its limit of {bound:g} s", file=sys.stderr)
+    else:
+        keep_seconds({name: took - more})
     held = counts.get("peak memory footprint", 0)
-    return f"{instructions / 1e9:,.0f}x10^9 instructions, {held / 2**30:.2f} GB held at most"
+    print(f"core.py: {counts.get('instructions retired', 0) / 1e9:,.0f}x10^9 instructions, "
+          f"{held / 2**30:.2f} GB held at most", file=sys.stderr)
+    sys.exit(code)
 
 
 def clean():
@@ -138,14 +216,7 @@ def count(commit):
                  "worktree at that commit")
     keep = clean()
     program = build()
-    command = [sys.executable, "-I", str(CAPPED), "--cap", BATCH_CAP, *BUDGET,
-               sys.executable, "-I", str(Path(__file__).resolve()), "batch", program]
-    with tempfile.TemporaryDirectory() as directory:
-        written = Path(directory) / "count"
-        code = subprocess.run([*command, str(written)], env=environment()).returncode
-        if code != 0 or not written.exists():
-            sys.exit(f"core.py: the count did not end (exit {code})")
-        lines = written.read_text()
+    lines = counted_lines(program)
     if keep:
         kept.parent.mkdir(parents=True, exist_ok=True)
         writing = kept.with_name(f".{sha}.{os.getpid()}")
@@ -157,54 +228,50 @@ def count(commit):
     return lines
 
 
-def batch(program, written):
-    """Inside the budget: each folder in a process of its own, a folder the
-    cap stops program by program; the lines of all, in the order of the
-    names, written to `written`."""
-    folders = sorted(path.name for path in TESTS.iterdir()
-                     if path.is_dir() and path.name != "syntax")
-    lines, library, instructions, held = {}, set(), 0, 0
-    work = [f"{folder}/" for folder in folders]
-    while work:
-        filter_ = work.pop(0)
+def counted_lines(program):
+    """Each program run in a process of its own under its limit, four at
+    once; the lines of all, in the order of the names."""
+    seconds = kept_seconds()
+    more = library(program, seconds)
+    names = [name for folder in sorted(path.name for path in TESTS.iterdir()
+                                       if path.is_dir() and path.name != "syntax")
+             for name in programs_under(f"{folder}/")]
+
+    def one(name):
+        bound = limit(name, seconds) + more
         with tempfile.TemporaryDirectory() as directory:
-            out, times = Path(directory) / "lines", Path(directory) / "times"
-            command = [sys.executable, "-I", str(CAPPED), "--cap", CAP, "/usr/bin/time",
-                       "-l", "-o", str(times), program, "net=core", filter_, f"lines={out}"]
-            code = subprocess.run(command, env=environment(), stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL).returncode
-            if times.exists():
-                said = times.read_text()
-                for line in said.splitlines():
-                    parts = line.split(None, 1)
-                    if len(parts) == 2 and parts[1].strip() == "instructions retired":
-                        instructions += int(parts[0])
-                    if len(parts) == 2 and parts[1].strip() == "peak memory footprint":
-                        held = max(held, int(parts[0]))
-            if code == 137:
-                if filter_.endswith("/"):
-                    names = programs_under(filter_)
-                    print(f"core.py: {filter_} passed the cap; its {len(names)} programs "
-                          "one by one", file=sys.stderr)
-                    work = names + work
-                else:
-                    lines[filter_] = f"{filter_}\t{PAST_THE_CAP}"
-                    print(f"core.py: {filter_} {PAST_THE_CAP}", file=sys.stderr)
+            out = Path(directory) / "lines"
+            code, took, counts, _ = once(program, [name, f"lines={out}"], bound, "1", quiet=True)
+            written = out.read_text() if out.exists() else None
+        return name, bound, code, took, counts, written
+
+    lines, library_lines, found, instructions, held = {}, set(), {}, 0, 0
+    with ThreadPoolExecutor(PROCESSES) as pool:
+        for name, bound, code, took, counts, written in pool.map(one, names):
+            instructions += counts.get("instructions retired", 0)
+            held = max(held, counts.get("peak memory footprint", 0))
+            if code == 124:
+                lines[name] = f"{name}\tpast its limit of {bound:g} s"
+                print(f"core.py: {name} passed its limit of {bound:g} s", file=sys.stderr)
                 continue
-            if not out.exists():
-                sys.exit(f"core.py: {filter_} wrote no count (exit {code})")
-            for line in out.read_text().splitlines():
-                name = line.split("\t", 1)[0]
-                if name == "library":
-                    library.add(line)
+            if code == 137:
+                lines[name] = f"{name}\t{PAST_THE_CAP}"
+                print(f"core.py: {name} {PAST_THE_CAP}", file=sys.stderr)
+                continue
+            if written is None:
+                sys.exit(f"core.py: {name} wrote no count (exit {code})")
+            found[name] = took - more
+            for line in written.splitlines():
+                if line.split("\t", 1)[0] == "library":
+                    library_lines.add(line)
                 else:
-                    lines[name] = line
-    if len(library) != 1:
-        sys.exit(f"core.py: the runs counted the library differently: {sorted(library)}")
-    text = "".join(f"{lines[name]}\n" for name in sorted(lines)) + library.pop() + "\n"
-    Path(written).write_text(text)
+                    lines[line.split("\t", 1)[0]] = line
+    keep_seconds(found)
+    if len(library_lines) != 1:
+        sys.exit(f"core.py: the runs counted the library differently: {sorted(library_lines)}")
     print(f"core.py: the count took {instructions / 1e9:,.0f}x10^9 instructions, "
           f"{held / 2**30:.2f} GB held at most in one process", file=sys.stderr)
+    return "".join(f"{lines[name]}\n" for name in sorted(lines)) + library_lines.pop() + "\n"
 
 
 def programs_under(folder):
@@ -261,8 +328,6 @@ def main():
         sys.stdout.write(count(rest[0] if rest else None))
     elif command == "compare" and 1 <= len(rest) <= 2:
         compare(rest[0], rest[1] if len(rest) == 2 else None)
-    elif command == "batch" and len(rest) == 2:
-        batch(*rest)
     else:
         sys.exit(__doc__)
 
