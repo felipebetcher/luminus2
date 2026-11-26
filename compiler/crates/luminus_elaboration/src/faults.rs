@@ -3,13 +3,17 @@
 //! the world each root conflict, with the places of the runs it comes
 //! from, the least first (`Runs::fault`), and the world says it as a fault
 //! of the language, a function of the conflict alone:
-//! - **its member** is the one written at the statement of its least
-//!   place; with no place, the one its refusal names; else it is the
-//!   block's;
-//! - **its place** is the node or token a rule placed it at while the
-//!   hole lived; for two values the language's equation refused, the node
-//!   of the hole met there; else its least place, the innermost
-//!   `Elaborate` it was met under;
+//! - **where it stands** is read off what met: a hole stands where its
+//!   maker made it (`HoleDescription::at`), whatever run met it; else it
+//!   stands at the least of its places in its member, the innermost
+//!   `Elaborate` it was met under; a rule's fault keeps the node or token
+//!   the rule placed it at;
+//! - **its member** is the one written where it stands; else the one its
+//!   refusal names; else the one written at its least place; else one
+//!   whose fact it waited on or clashed at; else the block's work, said at
+//!   its first member. Every root is so a fault of a member, and a refusal
+//!   of the engine's, which carries no fault, is said as the refusal it
+//!   is (`Wrong::Refused`): no root of a refused block is lost;
 //! - **a group no step could move** is LUS2002 for the hole its tasks
 //!   waited on that stands first in the source (`language/syntax.md`,
 //!   What is left out), at the node it stands for or was made at; so is a
@@ -19,7 +23,7 @@
 //!   unification that would find it are not written (`forms/entries.rs`);
 //! - **a failure no rule of the core can meet** (a fact's join refused, a
 //!   required question that answers otherwise) is a fault of the
-//!   elaborator, at the least place.
+//!   elaborator.
 //!
 //! Of a member's errors, the least by its place in the source is its own
 //! (`member_errors`).
@@ -52,7 +56,8 @@ fn statement_of(fault: luminus_checker::Fault) -> Option<u32> {
         .or_else(|| fault.token().map(|place| place.statement))
 }
 
-/// The refusal a root conflict of a refused block is.
+/// The refusal a root conflict of a refused block is: always a fault of
+/// a member, so that every root is said at one.
 pub(crate) fn refusal_of(world: &Elaborating<'_>, conflict: Conflict<'_>) -> Refusal {
     let checker = world.world();
     let refused = match conflict.met {
@@ -69,32 +74,7 @@ pub(crate) fn refusal_of(world: &Elaborating<'_>, conflict: Conflict<'_>) -> Ref
         } => Some(refusal),
         _ => None,
     };
-    // A rule's refusal says more than the places its run read, which hold
-    // what other members told: its member is the one written where the
-    // rule placed it, else the one it names, else the one at the least
-    // place.
     let ruled = refused.and_then(|refused| checker.fault_of(refused));
-    let member = ruled
-        .and_then(statement_of)
-        .and_then(|statement| world.member_stated_at(statement))
-        .or_else(|| ruled?.member)
-        .or_else(|| world.member_stated_at(conflict.places.first()?.statement));
-    let Some(member) = member else {
-        return checker.block_fault(None, Wrong::Malformed);
-    };
-    // the least of the conflict's places in that member
-    let node = conflict
-        .places
-        .iter()
-        .find(|place| world.member_stated_at(place.statement) == Some(member))
-        .map(|place| SourcePlace {
-            statement: place.statement,
-            node: place.node,
-        });
-    let at = |place: Option<SourcePlace>, wrong| match place {
-        Some(place) => checker.node_fault(member, place, wrong),
-        None => checker.member_fault(member, wrong),
-    };
     let entry = |described: Erased| -> Option<HoleDescription> {
         let handle = described
             .read::<Described>()
@@ -106,46 +86,87 @@ pub(crate) fn refusal_of(world: &Elaborating<'_>, conflict: Conflict<'_>) -> Ref
             })?;
         Some(*world.described.get(handle))
     };
-    let made = |described: Option<Erased>| world.made_at(entry(described?)?.stands).1;
-    let refusal = match conflict.met {
+    let source = |place: luminus_rules::Place| SourcePlace {
+        statement: place.statement,
+        node: place.node,
+    };
+    let made = |described: Option<Erased>| Some(source(entry(described?)?.at?));
+    // Where the conflict stands, read off what met, and what it is: a hole
+    // stands where its maker made it, whatever run met it.
+    let (stands, said) = match conflict.met {
         Met::Stuck(waited) => {
-            let holes: Vec<Stands> = waited
+            let holes: Vec<HoleDescription> = waited
                 .iter()
                 .filter_map(|waited| match *waited {
-                    Waited::Hole(described) => entry(described).map(|entry| entry.stands),
+                    Waited::Hole(described) => entry(described),
                     Waited::Fact(_) => None,
                 })
                 .collect();
             match first_in_source(world, &holes) {
-                Some(stands) => {
-                    let (stands, place) = world.made_at(stands);
-                    match stands {
-                        Stands::LeftOut { left, .. } => {
-                            at(place.or(node), Wrong::Unwritten(left_open(left)))
-                        }
-                        _ => at(place.or(node), Wrong::Undecided),
-                    }
+                Some(first) => {
+                    let wrong = match world.made_at(first.stands).0 {
+                        Stands::LeftOut { left, .. } => Wrong::Unwritten(left_open(left)),
+                        _ => Wrong::Undecided,
+                    };
+                    (first.at.map(source), Said::Wrong(wrong))
                 }
-                None => at(node, Wrong::Undecided),
+                None => (None, Said::Wrong(Wrong::Undecided)),
             }
         }
-        Met::Unequal { hole, refused } => match (refused, made(hole).or(node)) {
-            (Some(refusal), Some(place)) => checker.placed_at_node(refusal, place),
-            (Some(refusal), None) => refusal,
-            (None, place) => at(place, Wrong::Malformed),
-        },
+        Met::Unequal {
+            hole,
+            refused: Some(refusal),
+        } => (made(hole), Said::Refused(refusal)),
+        Met::Unequal {
+            hole,
+            refused: None,
+        } => (made(hole), Said::Wrong(Wrong::Malformed)),
         Met::Unmet {
             given: Err(refusal),
             ..
         }
         | Met::Unanswered {
             refused: refusal, ..
-        } => match node {
+        } => (None, Said::Refused(refusal)),
+        Met::Cycle(described) => (made(described), Said::Wrong(Wrong::Undecided)),
+        Met::Unmet { .. } | Met::Clash(_) | Met::GivenUp => (None, Said::Wrong(Wrong::Malformed)),
+    };
+    // Whose it is: the member written where a rule placed it, else where
+    // it stands, else the one the rule names, else the one at the least
+    // place its runs come from, else one whose fact it waited on or
+    // clashed at; else the block's own work, said at its first member.
+    let member = ruled
+        .and_then(statement_of)
+        .and_then(|statement| world.member_stated_at(statement))
+        .or_else(|| world.member_stated_at(stands?.statement))
+        .or_else(|| ruled?.member)
+        .or_else(|| world.member_stated_at(conflict.places.first()?.statement))
+        .or_else(|| fact_member(conflict.met))
+        .unwrap_or(Member::of_index(0));
+    // the place it is said at: where it stands, else the least of the
+    // conflict's places in that member
+    let place = stands.or_else(|| {
+        conflict
+            .places
+            .iter()
+            .find(|place| world.member_stated_at(place.statement) == Some(member))
+            .map(|&place| source(place))
+    });
+    let refusal = match said {
+        Said::Wrong(wrong) => match place {
+            Some(place) => checker.node_fault(member, place, wrong),
+            None => checker.member_fault(member, wrong),
+        },
+        // A refusal that carries no fault, the engine's, is said as the
+        // refusal it is.
+        Said::Refused(refusal) if checker.fault_of(refusal).is_none() => match place {
+            Some(place) => checker.node_fault(member, place, Wrong::Refused(refusal)),
+            None => checker.member_fault(member, Wrong::Refused(refusal)),
+        },
+        Said::Refused(refusal) => match place {
             Some(place) => checker.placed_at_node(refusal, place),
             None => refusal,
         },
-        Met::Cycle(described) => at(made(described).or(node), Wrong::Undecided),
-        Met::Unmet { .. } | Met::Clash(_) | Met::GivenUp => at(node, Wrong::Malformed),
     };
     // the member is the one written where the error stands
     let member = checker
@@ -156,9 +177,33 @@ pub(crate) fn refusal_of(world: &Elaborating<'_>, conflict: Conflict<'_>) -> Ref
     checker.of_member(refusal, member)
 }
 
-/// Each member's error among `errors`, a refused block's: of those that
-/// name it, the least by its place in the source; none where none names
-/// it, a member that stands. `members` is how many the block has.
+/// What a root conflict is said as, before whose it is: a fault of its
+/// own, or a rule's refusal.
+enum Said {
+    Wrong(Wrong),
+    Refused(Refusal),
+}
+
+/// The member whose fact a conflict waited on or clashed at.
+fn fact_member(met: Met<'_>) -> Option<Member> {
+    let of = |fact: luminus_rules::Owned| {
+        fact.form::<luminus_checker::MemberFact>()
+            .map(|fact| fact.member)
+    };
+    match met {
+        Met::Clash(fact) => of(fact),
+        Met::Stuck(waited) => waited.iter().find_map(|waited| match *waited {
+            Waited::Fact(fact) => of(fact),
+            Waited::Hole(_) => None,
+        }),
+        _ => None,
+    }
+}
+
+/// Each member's error among `errors`, a refused block's, each a fault of
+/// a member (`refusal_of`): of those of a member, the least by its place
+/// in the source; none for a member that stands. `members` is how many the
+/// block has.
 pub(crate) fn member_errors(
     world: &Elaborating<'_>,
     errors: &[Refusal],
@@ -184,9 +229,10 @@ pub(crate) fn member_errors(
     };
     let mut said: Vec<Option<Least>> = vec![None; members];
     for &refusal in errors {
-        let Some(member) = checker.fault_of(refusal).and_then(|fault| fault.member) else {
-            continue;
-        };
+        let member = checker
+            .fault_of(refusal)
+            .and_then(|fault| fault.member)
+            .expect("a root is said as a fault of a member (`refusal_of`)");
         let here = place(refusal);
         let earlier = match said[member.index()] {
             None => true,
@@ -214,31 +260,30 @@ struct Least {
     refusal: Refusal,
 }
 
-/// Of the holes that stand for `holes`, what the one that stands first in
-/// the source stands for: by the bytes of the node each stands for or was
-/// made at, the first given where two are one. A hole one rule alone
-/// decides (`decided_by_its_rule`) is passed over where another is among
-/// them: its rule waits on what nothing decides, and that is what the
-/// group lacks.
-fn first_in_source(world: &Elaborating<'_>, holes: &[Stands]) -> Option<Stands> {
-    let undecided: Vec<Stands> = holes
+/// Of `holes`, the one that stands first in the source: by the bytes of
+/// the node each stands at, the first given where two are one. A hole one
+/// rule alone decides (`decided_by_its_rule`) is passed over where another
+/// is among them: its rule waits on what nothing decides, and that is what
+/// the group lacks.
+fn first_in_source(world: &Elaborating<'_>, holes: &[HoleDescription]) -> Option<HoleDescription> {
+    let undecided: Vec<HoleDescription> = holes
         .iter()
         .copied()
-        .filter(|stands| !stands.decided_by_its_rule())
+        .filter(|hole| !hole.stands.decided_by_its_rule())
         .collect();
     let holes = match undecided.is_empty() {
         true => holes,
         false => &undecided[..],
     };
-    let at = |stands: Stands| {
-        let place = world.made_at(stands).1?;
-        let statement = world.syntax().statements[place.statement as usize];
+    let at = |hole: &HoleDescription| {
+        let place = hole.at?;
+        let statement = *world.syntax().statements.get(place.statement as usize)?;
         let node = luminus_syntax::Node::from_word(place.node)?;
         Some((place.statement, statement.node_bytes(node).start))
     };
-    let mut first: Option<(Stands, Option<(u32, u32)>)> = None;
-    for &stands in holes {
-        let place = at(stands);
+    let mut first: Option<(HoleDescription, Option<(u32, u32)>)> = None;
+    for hole in holes {
+        let place = at(hole);
         let earlier = match (&first, place) {
             (None, _) => true,
             (Some((_, None)), Some(_)) => true,
@@ -246,10 +291,10 @@ fn first_in_source(world: &Elaborating<'_>, holes: &[Stands]) -> Option<Stands> 
             (Some(_), None) => false,
         };
         if earlier {
-            first = Some((stands, place));
+            first = Some((*hole, place));
         }
     }
-    first.map(|(stands, _)| stands)
+    first.map(|(hole, _)| hole)
 }
 
 impl Elaborating<'_> {

@@ -126,7 +126,6 @@ ROWS = [
     "the core panicked",
     "today stands, the core refuses",
     "today stands, the core's block is refused beside it",
-    "today stands, the core's block is refused at no member",
     "today stands, the core froze no block",
     "today stands, the checker refuses what the core froze",
     "today stands, an older line: the core's block is not admitted",
@@ -142,7 +141,6 @@ ROWS = [
 # not admitted (`measure_lines`), and its row where today stands.
 UNADMITTED = {
     "unadmitted, refused beside it": "today stands, the core's block is refused beside it",
-    "unadmitted, refused at no member": "today stands, the core's block is refused at no member",
     "unadmitted, froze no block": "today stands, the core froze no block",
     "unadmitted by the checker": "today stands, the checker refuses what the core froze",
     "unadmitted, an older line": "today stands, an older line: the core's block is not admitted",
@@ -490,7 +488,6 @@ TIERS = {
     "today refuses, the core's block is not admitted": 1,
     "today stands, the core refuses": 2,
     "today stands, the core's block is refused beside it": 2,
-    "today stands, the core's block is refused at no member": 2,
     "today stands, the core froze no block": 2,
     "today stands, the checker refuses what the core froze": 2,
     "today stands, an older line: the core's block is not admitted": 2,

@@ -243,10 +243,9 @@ fn proposed(
             say_erred(syntax, erred, member_place(syntax, laid.statement), said);
         }
     }
+    // A refused block has an error at a member for each root
+    // (`faults.rs`), said above.
     if answer.refused {
-        if answer.erred.iter().all(Option::is_none) {
-            said.stopped(first, "refused at no member".to_owned());
-        }
         return None;
     }
     let Some(frozen) = answer.block else {

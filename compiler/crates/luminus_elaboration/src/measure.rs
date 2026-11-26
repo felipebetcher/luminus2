@@ -61,10 +61,9 @@ pub enum CoreSaid {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unadmitted {
     /// The block was refused, with an error placed on another of its
-    /// members or on another statement of this one.
+    /// members or on another statement of this one: every refused block
+    /// has an error at a member (`faults.rs`).
     Beside,
-    /// The block was refused with errors none of which names a member.
-    Unplaced,
     /// The block answered and the core froze no block of it.
     Unfrozen,
     /// The checker refuses the block the core froze, saying why in
@@ -227,10 +226,7 @@ fn conducted(
     // What a member no error is placed on says: that it stands only where
     // the checker admits the block, and else why the block is not.
     let unerred = match (answer.refused, admitted) {
-        (true, _) if answer.erred.iter().any(Option::is_some) => {
-            CoreSaid::Unadmitted(Unadmitted::Beside)
-        }
-        (true, _) => CoreSaid::Unadmitted(Unadmitted::Unplaced),
+        (true, _) => CoreSaid::Unadmitted(Unadmitted::Beside),
         (false, None) => CoreSaid::Unadmitted(Unadmitted::Unfrozen),
         (false, Some(Err(_))) => CoreSaid::Unadmitted(Unadmitted::Checker),
         (false, Some(Ok(()))) => CoreSaid::Stands,

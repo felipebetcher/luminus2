@@ -1142,7 +1142,6 @@ fn measure_lines(
             CoreSaid::Stands => "stands".to_owned(),
             CoreSaid::Unadmitted(why) => match why {
                 Unadmitted::Beside => "unadmitted, refused beside it",
-                Unadmitted::Unplaced => "unadmitted, refused at no member",
                 Unadmitted::Unfrozen => "unadmitted, froze no block",
                 Unadmitted::Checker => "unadmitted by the checker",
             }

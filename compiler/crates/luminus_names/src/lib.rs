@@ -299,8 +299,9 @@ pub enum Unsayable {
     /// A form the checker has no rule for yet, or a rule of a feature it
     /// does not have.
     Unread(String),
-    /// The run gave no verdict: it reached its bound of steps, the engine
-    /// faulted, it refused at no member, or it panicked.
+    /// The run gave no verdict the core can say: it reached its bound of
+    /// steps, the engine faulted or refused with no fault, it froze no
+    /// block, or it panicked.
     Stopped(String),
 }
 
