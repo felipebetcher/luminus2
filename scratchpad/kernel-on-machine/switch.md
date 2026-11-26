@@ -15,12 +15,29 @@ pipeline alone against the tests' marks, and prints how many of the
 library's blocks stand. It is the one measure of what is left; a wave
 starts and ends with it, by `core.py count` and `core.py compare`. The
 library is checked once for a build and kept, and the count of a commit
-is kept for every worktree. `literals/computed.lus` alone passes 4 GB, so
-a count runs it apart.
+is kept for every worktree.
 
-At b38c3a96 (`core.py count`): 18 of 389 programs pass, and 241 of the
-library's 1,175 blocks stand. The head key, not yet landed, takes the
-programs to 36.
+At 6ceac23d, the end of wave 1 (`core.py count`, kept as da861a27, the
+same code): 44 of 389 programs pass, and 345 of the library's 1,175
+blocks stand. At b38c3a96 it was 18 and 241. The programs that fail, each
+counted once for each way (a program may fail several ways):
+
+| Programs | Way | Area |
+|---|---|---|
+| 94, and 19 by the library | an operator whose trait is not played | B |
+| 88, and 26 by the library | stopped: refused at no member | F, C |
+| 67 | LUS2001 reported where no mark asks | C, E |
+| 55 | LUS2001 marked and not reported | F |
+| 33 | `Malformed` | C |
+| 29 | LUS3001 marked and not reported | F |
+| 27 by the library | a form whose role is not played | E |
+| 23 | LUS2002 marked and not reported | F |
+| 18 | a token with no candidate | E |
+| 10 by the library | bounded | H |
+| 8 | past the cap | G |
+
+Failing one way alone: refused at no member 17, an operator not played
+15, past the cap 8, an unasked LUS2001 8.
 
 ## How the plan works
 
@@ -52,45 +69,36 @@ here. It does not become work at once, but where:
   run PROGRAM`, `core.py run definition=NAME`); a fix is not followed by
   a count of the whole net;
 - every moved verdict, either way, read against `language/`;
-- the engine's two order checks on, with seeds 1 to 8 on the definitions
-  concerned;
+- the engine's two order checks on, and the programs and the library's
+  blocks concerned in seeds 1 to 8 (`core.py run PROGRAM
+  definition=NAME seeds=1,2,3,4,5,6,7,8`): every order says what the
+  engine's says;
 - the structure test, the unit tests, `fmt` and `clippy`;
 - the limits of `RUST.md`, Checks.
 
-## Wave 1, running
+## Wave 2, running
 
-It ends when these land:
-1. **Heads:** landing now. `fix/heads-hold-structure`, rebased on
-   a6b4016b as 53f01b08: programs that pass go from 18 to 44, none that
-   passed fails, and the library's blocks from 241 to 345. A hole's own
-   head keeps a level site of its own (`theory.md`, Universes); `asks`
-   ended once the rule of `tokens.md` was written: a premise whose goal
-   is one before it on its path is LUS2001 (`repeats_a_goal`, goals
-   compared with level facts set aside). A `Natural` literal is written
-   at the `Natural`'s mention, so the engine reads it as successors:
-   seven programs that failed before now reach the cap or their limit
-   (`arithmetic/views`, `literals/{contradiction,
-   float_keyed_precision, floats, numbers}`, `memory/no_layout`,
-   `computation/numbers`). A literal as a leaf to the engine is a task
-   of wave 2.
-2. **Termination:** done (753b730b). Measures inferred moved to D: they
-   wait on `Less` (E, row 16).
-3. **Trait blocks:** the cause found and fixed, not landed. A term that
-   mentions a hole in place was a second value of the hole, so their
-   classes never joined (the model's law: a value whose shape is a hole
-   is the hole's value); `World::solved` now stores it as the hole
-   (44cb2ef4 on `fix/core-trait-blocks`; 368a3aa6 on the head key). The
-   library goes from 241 to 279 blocks alone, from 345 to 470 on the
-   head key, and no program moves between pass and fail. It lands after
-   the head key, on it: wave 2, task 1. `Order` still reaches the step
-   bound.
-4. **Tools:** done (8a39cddd): the library checked once and kept, a count
-   per commit kept for every worktree, `core.py`.
+Chosen from the count at 6ceac23d; each a new session.
+1. **B, the traits on the head key.** The trait fix (44cb2ef4 on
+   `fix/core-trait-blocks`, 368a3aa6 on the head key: a term that
+   mentions a hole in place is the hole, the model's law) landed on the
+   head key, with what it leaves in B: eta, `same_solutions`, the five
+   unit tests; then `Order`. On the head key it takes the library from
+   345 blocks to 470, and moves no program alone: 94 programs and 19
+   library ways wait on an operator whose trait is not played.
+2. **F and C, every refusal said at the member it refuses.** 88 programs
+   and 26 library ways end stuck and refused at no member; 17 fail so
+   alone. From the smallest case of each kind, the lost refusal of a
+   nested trial (`asks`) among them.
+3. **C and E, the LUS2001 no mark asks for.** 67 programs; in those read,
+   the language accepts the conversion (`i: u64 = 0`, `not(not(not(b)))`
+   against `not(b)`). To test: whether the core states and applies the
+   rules of computation the language gives (`memory/address_laws.lus`
+   line 3, E), or the conversion lacks another view.
 
-5. **A step's cost:** done (b38c3a96). On the library a step costs
-   6.1×10^4 instructions where it cost 2.4×10^5, the steps the same; the
-   library takes 1.1×10^11, and the cost per step grows 3.4× from the
-   smallest runs to the largest, where it grew 15×. What is left is in H.
+Wave 1 landed: the head key (6ceac23d), termination (753b730b), the
+tools (8a39cddd, a6b4016b) and a step's cost (b38c3a96); the trait fix
+waits as task 1 above.
 
 ## The areas and their backlogs
 
@@ -112,6 +120,10 @@ It ends when these land:
   class too, where a member names a hole whose value lies there; one key
   for each class moved a block of the library from 16,826 to 16,654
   steps. Whether the model means those keys is open;
+- `actions/function_values.lus` panics in seeds 6 and 8, where the
+  engine's order does not: "block 0 ends apart running and explaining:
+  its verdict reads the order" (`core.py run actions/function_values.lus
+  seeds=6`);
 - proofs stated and checked by the search, not proved:
   `closed_at_barrier`, `rises_at_barrier`, the case of `alike_steps_alike`
   for reads of a freeze; removed to be re-proved: `rises_head_of_holds`.
@@ -145,9 +157,10 @@ It ends when these land:
 - a block after a statement (`y = t; { y.b }`) is stuck;
 - a left-out binder stuck in unification (`loops/carried` `read_after`);
 - a written variable read at a loop's end after a write in its body;
-- 49 programs report a LUS2001 no mark asks for, since the head key let
+- 67 programs report a LUS2001 no mark asks for, since the head key let
   them past the library: conversions the language accepts (`i: u64 =
-  0` in `computation/pairs`, `loops/measure`, `memory/arrays`);
+  0` in `computation/pairs`, `loops/measure`, `memory/arrays`): wave 2,
+  task 3;
 - `repeats_a_goal` compares a goal with those up its path, and waits on
   any hole they hold: a hole only the goal's own application tells would
   wait for ever. Believed to arise only in chains that never end, not
@@ -161,7 +174,7 @@ It ends when these land:
 - local join points (`self_of_a_local_function`, `nodes`, `order`), once
   C's `TooDeep` is fixed;
 - measures inferred (`values.md`, How it ends, rule 2), after `Less` as
-  a value and applied (E, row 16), `Order` (wave 1) and the machine
+  a value and applied (E, row 16), `Order` (wave 2) and the machine
   numbers stand: every fuel is `Accessible(Less, n)`, which the core
   cannot write yet. The design the termination session proposes: a
   single recursion is a join point with a fuel binder whose type the
@@ -208,7 +221,7 @@ each row's files and a small case:
   mention, LUS2014 and LUS2006 at the enclosing definition, LUS2034 at
   the branch where the tests mark the `match`;
 - a choice's refusal inside a nested trial is lost, and the block ends
-  stuck, said at no member (`asks`);
+  stuck, said at no member (`asks`): wave 2, task 2;
 - stuck holes said at no member where they have a node (LUS2002,
   `faults.rs` `refusal_of`);
 - a binder resting on an instance whose type failed, said as unwritten
@@ -222,7 +235,7 @@ each row's files and a small case:
 ### G. The switch
 
 - a literal is unary to the engine: `literals/computed.lus` passes 4 GB
-  alone, and since the head key six more programs do or pass their
+  alone, and since the head key seven more programs do or pass their
   limit (`memory/no_layout.lus` writes `Array(u64, 2^62)`, and the
   store's `reaches` walks its successors). `costs.md` has the plan: a
   literal a leaf to the engine, the successor view in the unifier
@@ -259,9 +272,6 @@ each row's files and a small case:
 
 - a filter of the net is a prefix of names, so `traits/` also takes
   `zz_traits/`;
-- the net `core` draws no order from a seed: every task's check runs
-  seeds 1 to 8, and only the net `measure`, which runs the old compiler,
-  takes them, so each session switches it in by hand;
 - a push that carries a `.v` change builds the proofs in the hook, heavy
   beside other sessions.
 
@@ -270,19 +280,17 @@ each row's files and a small case:
 Each wave is confirmed at the end of the one before by the count: a task
 moves up or down with how much its backlog holds. The expected waves:
 
-**Wave 2, holes that stay open, tokens and diagnostics.**
-0. B: the trait fix landed on the head key, with eta, `same_solutions`
-   and the five tests it leaves (B above); then `Order`.
-1. C: holes that stay open, from the smallest case of each: local
+**Wave 3, the literal as a leaf, holes that stay open, tokens.**
+1. G: a literal a leaf to the engine, the successor view in the unifier
+   alone (`costs.md`): the 8 programs past the cap.
+2. C: holes that stay open, from the smallest case of each: local
    functions (`TooDeep`), `AllFull`, a `match` on a decision, a block
-   after a statement, the left-out binder; then the families the count
-   shows largest (`Mismatch`, refused at no member).
-2. E: what is left of tokens and a type's one value, then what reads
-   memory (row 3).
-3. F: diagnostics and the annotations, so the net counts a right
-   verdict as a pass.
+   after a statement, the left-out binder; `Malformed` (33).
+3. E: what is left of tokens and a type's one value (18 with no
+   candidate), then what reads memory (row 3); F: the marks not reported
+   (LUS2001 55, LUS3001 29, LUS2002 23) and the annotations.
 
-**Wave 3, the deciders, numbers and the engine.**
+**Then: the deciders, numbers and the engine.**
 1. E: `decide` (4) with the goal not decided (17).
 2. E: arrays (7), `constant` values (9) and the machine operators (8).
 3. A: the engine's order and the proofs left open.
