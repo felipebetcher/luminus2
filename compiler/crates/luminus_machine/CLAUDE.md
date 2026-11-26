@@ -29,7 +29,11 @@ between it and the rules.
   decision at once; `faults.rs`, the faults a step made; `checks.rs`,
   the checks of a state where debug assertions are on, and when they
   run; `explanation.rs`, the sources kept while explaining, the
-  conflicts a block's own work keeps, and each refused block's roots. Each says its cost at its top.
+  conflicts a block's own work keeps, and each refused block's roots;
+  `trace.rs`, the trace of a run, written for a person to a file chosen
+  when the process starts (`LUMINUS_TRACE`), which observes the steps,
+  the groups, the barriers' decisions, the conflicts and the roots and
+  steers nothing. Each says its cost at its top.
 - It is checked against the extraction of `Engine.v`, program by
   program (`RUST.md`, the reference), and its store against the model's
   states (`src/model_states.rs`, `tests/reference/store.cases`).

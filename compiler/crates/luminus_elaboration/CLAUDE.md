@@ -330,7 +330,14 @@ nothing.
   an admitted block that states a rule of computation is asked whether
   it is one (`luminus_names`, `rules.rs`): LUS2051 at the name of its
   statement where it is none. The measure (`measure.rs`) reads what was
-  proposed and compares it with today's block.
+  proposed and compares it with today's block. Its run is labelled for
+  the trace by the names its statements write (`Machine::trace_as`), so
+  `block=NAME` of `LUMINUS_TRACE` takes it.
+- **What the trace shows of the elaborator's data** (`readable.rs`): a
+  place as the name its statement writes, its byte and the node's text; a
+  value of a hole as its term, each binder and member by its name; a
+  hole's description as what it stands for and where; a refusal as the
+  fault it carries, described by the checker.
 
 The tests are unit tests on terms written by hand into the store that
 grows (`tests.rs`).

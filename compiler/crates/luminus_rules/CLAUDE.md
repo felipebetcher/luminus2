@@ -12,7 +12,9 @@ crate, `engine`, and a language never names it.
   (`#[derive(Datum)]`, `luminus_rule`). This crate alone turns the parts into a word
   (`ValueId`) and back (`word_of`, `datum_of`), and no handle or hole is
   made from a number: a word has equality and no
-  order, so the engine compares data and orders none. A datum wider than
+  order, so the engine compares data and orders none. A datum is
+  written for a person by `Debug`, where a hole prints its number only
+  while the engine writes its trace (`engine::writing`). A datum wider than
   64 bits is refused when its word is made: it is interned in the world
   and its type holds the handle. `Hole::raw`, behind the feature `raw`,
   makes a hole for a test that reads values with holes and runs no rule. What crosses back
@@ -126,7 +128,13 @@ crate, `engine`, and a language never names it.
   kind as its `TypeId`: what is posed (`declared`), the joins, the runs of
   rules and of the equation in the listing's frames, places, the order by
   structure of choices, values, heads and descriptions, and what the
-  solution says of a value. It makes holes, data handed back with their
+  solution says of a value. It writes a datum of any kind the listing
+  names for its trace (`Rules::write`): by `Debug`, and a value of the
+  solution and a description by the language's own `write`
+  (`Solution::write`, `Description::write`); the world writes a place
+  and a refusal (`Runs::write_place`, `Runs::write_refusal`). Each has a
+  default, so a language that writes nothing of its own is traced all
+  the same. It makes holes, data handed back with their
   kind (`erased`) and its own refusal. `clippy.toml` refuses its makers
   everywhere but where the machine mints;
   `scratchpad/kernel-on-machine/boundary.md` is the contract.

@@ -201,7 +201,10 @@ impl luminus_rules::Runs for World<'_> {
     fn write_refusal(&self, refusal: luminus_rules::Refusal, out: &mut String) {
         match self.fault_of(refusal) {
             Some(fault) => out.push_str(&self.describe(fault)),
-            None => out.push_str(&format!("{refusal:?}")),
+            None => out.push_str(match refusal {
+                luminus_rules::Refusal::TakenBack(_) => "taken back",
+                luminus_rules::Refusal::Data(_) => "refused with data no fault holds",
+            }),
         }
     }
 

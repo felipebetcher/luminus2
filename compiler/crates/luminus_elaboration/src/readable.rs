@@ -8,7 +8,8 @@
 //!
 //! A term is written with each binder by its name, a member of this file
 //! by the name its statement gives it, an imported member as the file
-//! writes it (`Program::member_written`), and a hole `?n`. A variable
+//! writes it (`Program::member_written`) or else by its module and its
+//! number, and a hole `?n`. A variable
 //! bound outside the term is written `#i`, its index. Nothing here is
 //! read by a rule: it changes no answer.
 //!
@@ -64,9 +65,10 @@ impl Elaborating<'_> {
     pub(crate) fn write_refusal(&self, refusal: Refusal, out: &mut String) {
         match self.world.fault_of(refusal) {
             Some(fault) => out.push_str(&self.world.describe(fault)),
-            None => {
-                let _ = write!(out, "{refusal:?}");
-            }
+            None => match refusal {
+                Refusal::TakenBack(_) => out.push_str("taken back"),
+                Refusal::Data(_) => out.push_str("refused with data no fault holds"),
+            },
         }
     }
 
@@ -85,10 +87,9 @@ impl Elaborating<'_> {
             SolutionNode::Scoped(term, _)
             | SolutionNode::Rebuilt(term, _)
             | SolutionNode::Bound(term, _) => writer.term(term),
-            SolutionNode::Whole(held) => {
-                writer.out.push_str("whole ");
-                self.write_solved(held, writer.out);
-            }
+            // `solution_written` reads a value compared whole as what it
+            // holds, which is never another
+            SolutionNode::Whole(_) => writer.out.push_str("a value compared whole"),
             SolutionNode::Kind(kind) => {
                 let _ = write!(writer.out, "{kind:?}");
             }
@@ -111,26 +112,23 @@ impl Elaborating<'_> {
         }
     }
 
-    fn write_stands(&self, stands: Stands, out: &mut String) {
+    /// What a hole stands for, down the chain of what it is the type of
+    /// or was pruned from: a loop over the chain.
+    fn write_stands(&self, mut stands: Stands, out: &mut String) {
+        loop {
+            let (said, next) = match stands {
+                Stands::PrunedFrom(from) => ("pruned from ", from),
+                Stands::TypeOf(of) => ("the type of ", of),
+                Stands::Unwritten { of, .. } => ("the type not written of ", of),
+                _ => break,
+            };
+            out.push_str(said);
+            stands = *self.stands.get(next);
+        }
         let _ = match stands {
             Stands::Node { reading, .. } => write!(out, "the node, read {reading:?}"),
             Stands::LeftOut { left, .. } => write!(out, "what is left out, {left:?}"),
-            Stands::PrunedFrom(from) => {
-                out.push_str("pruned from ");
-                self.write_stands(*self.stands.get(from), out);
-                Ok(())
-            }
             Stands::Kind { of, .. } => write!(out, "the kind of a {of:?}"),
-            Stands::TypeOf(of) => {
-                out.push_str("the type of ");
-                self.write_stands(*self.stands.get(of), out);
-                Ok(())
-            }
-            Stands::Unwritten { of, .. } => {
-                out.push_str("the type not written of ");
-                self.write_stands(*self.stands.get(of), out);
-                Ok(())
-            }
             Stands::Part { of, index, .. } => write!(out, "the part {index} of {of:?}"),
             other => write!(out, "{other:?}"),
         };
@@ -197,7 +195,16 @@ impl TermWriter<'_, '_> {
             }),
             Target::Imported(import) => {
                 let (block, member) = self.terms.imported(import);
-                syntax.program.member_written(syntax.names, block, member)
+                syntax
+                    .program
+                    .member_written(syntax.names, block, member)
+                    .or_else(|| {
+                        let module = syntax
+                            .program
+                            .home(std::sync::Arc::as_ptr(block) as usize)
+                            .map_or("this file", |module| module.name());
+                        Some(format!("{module}/{}", member.index()))
+                    })
             }
         };
         match written {

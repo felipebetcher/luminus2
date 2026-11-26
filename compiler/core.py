@@ -16,7 +16,10 @@ the library alone:
 
     core.py run matching/deep.lus
     core.py run definition=u32                  # the block of the library that writes u32
-    LUMINUS_MEASURE=/tmp/m core.py run definition=u32    # its engine traced
+    LUMINUS_MEASURE=/tmp/m core.py run definition=u32    # what its run cost
+    LUMINUS_TRACE=/tmp/t core.py run definition=u32      # what its run did
+    LUMINUS_TRACE='/tmp/t choice conflict root' core.py run definition=u32
+                                                # only the trials, conflicts and roots
     core.py run matching/deep.lus definition=u32 seeds=1,2,3,4,5,6,7,8
                                                 # both again in eight drawn orders
 
@@ -25,7 +28,13 @@ Every run's whole output is kept, its path said at its end, in
 a run of the same build, over the same tests and library, with the same
 options and `LUMINUS_` variables, is answered from what it said: read a
 kept output with `grep` in place of running again to see another part of
-it. A run with `LUMINUS_MEASURE` is always made, for its trace.
+it. A run with `LUMINUS_MEASURE` or `LUMINUS_TRACE` is always made, for
+the file it writes. `LUMINUS_TRACE` is the file, then the words that
+select what is written: classes (`run ask answer read tell hole post
+group choice conflict root`), `block=NAME`, `hole=N`, `has=TEXT`
+(`luminus_machine`, `trace.rs`; `tests/CLAUDE.md`, A trace of a run). It
+is no part of the key of the kept library, so a run traced checks
+nothing again.
 
 `run library=failing` writes what the library's check found wrong,
 each at its file and line with its way, and blocks not checked for a
@@ -90,6 +99,9 @@ TIMES_OVER, FLOOR, UNKNOWN = 10, 30, 600
 THREADS = "4"
 PROCESSES = 4
 PAST_THE_CAP = "past the cap"
+# The variables that name a file a run writes beside its output: a run
+# with one is always made, for the file.
+TRACED = {"LUMINUS_MEASURE", "LUMINUS_TRACE"}
 # A name no block of the library writes: the net run with it checks the
 # library where it is not kept, and runs nothing else.
 LIBRARY_ALONE = "definition=core.py: the library alone"
@@ -160,7 +172,7 @@ def counted(said):
     return counts
 
 
-def once(program, arguments, seconds, threads, quiet):
+def once(program, arguments, seconds, threads, quiet, traced=True):
     """The net run once under its limit of `seconds`: its exit, the seconds
     it took, its counts, and what it said where `quiet`. Where `quiet` is
     "tee", what it says is shown as it says it and given back too."""
@@ -169,6 +181,8 @@ def once(program, arguments, seconds, threads, quiet):
         command = [sys.executable, "-I", str(CAPPED), "--cap", CAP, "--seconds", f"{seconds:g}",
                    "/usr/bin/time", "-l", "-o", str(times), program, "net=core", *arguments]
         environment = dict(os.environ, LUMINUS_THREADS=threads)
+        if not traced:
+            environment.pop("LUMINUS_TRACE", None)
         started = time.monotonic()
         if quiet == "tee":
             said = []
@@ -190,10 +204,10 @@ def once(program, arguments, seconds, threads, quiet):
 
 def library(program, seconds):
     """The library checked in a run of its own where this build keeps no
-    record of it; the seconds a run of a program then takes it in more,
-    which is none where it is kept."""
+    record of it, untraced; the seconds a run of a program then takes it
+    in more, which is none where it is kept."""
     code, took, counts, said = once(program, [LIBRARY_ALONE], limit("library", seconds),
-                                    THREADS, quiet=True)
+                                    THREADS, quiet=True, traced=False)
     if code == 124:
         sys.exit(f"core.py: the library passed its limit of {limit('library', seconds):g} s")
     if code == 137:
@@ -242,7 +256,7 @@ def run(arguments):
     arguments = [argument for argument in arguments if not argument.startswith("seconds=")]
     program = build()
     kept = outputs() / run_key(program, arguments)
-    if kept.exists() and "LUMINUS_MEASURE" not in os.environ:
+    if kept.exists() and not TRACED & set(os.environ):
         code, said = kept.read_text().split("\n", 1)
         sys.stderr.write(said)
         print(f"core.py: this build ran this before, with these sources and options; "

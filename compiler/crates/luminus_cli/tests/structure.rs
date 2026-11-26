@@ -83,6 +83,26 @@ const RECURSIONS: &[(&str, &str)] = &[
          a part is `…`",
     ),
     (
+        "luminus_elaboration/src/readable.rs binders",
+        "`NODES` nodes: a term the trace writes is written that many nodes deep at most, past \
+         which a part is `…`",
+    ),
+    (
+        "luminus_elaboration/src/readable.rs call",
+        "`NODES` nodes: a term the trace writes is written that many nodes deep at most, past \
+         which a part is `…`",
+    ),
+    (
+        "luminus_elaboration/src/readable.rs list",
+        "`NODES` nodes: a term the trace writes is written that many nodes deep at most, past \
+         which a part is `…`",
+    ),
+    (
+        "luminus_elaboration/src/readable.rs term",
+        "`NODES` nodes: a term the trace writes is written that many nodes deep at most, past \
+         which a part is `…`",
+    ),
+    (
         "luminus_elaborator/src/tokens/mend.rs mended_at",
         "one level for each field of a record held in place in a cell, mended from the \
          pieces of its cut: the nesting of the cell type as written",
@@ -1555,6 +1575,18 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         &["ENTRIES_PER_STEP"],
         "the entries the checks of a test build read for each step, which sets when the \
          next check runs: what is checked, never what a run gives",
+    ),
+    (
+        "luminus_elaboration/src/readable.rs",
+        &["NODES", "SNIPPET"],
+        "the nodes of a term and the characters of a node's text the trace writes, past which \
+         it writes `…`: what a person reads, never what a run gives",
+    ),
+    (
+        "luminus_machine/src/trace.rs",
+        &["FLUSHED"],
+        "the bytes of lines a traced run keeps before it appends them to the file: when the \
+         trace is written, never what a run gives",
     ),
     (
         "luminus_machine/src/checks.rs",
@@ -3558,6 +3590,11 @@ const GLOBAL_STATE: &[(&str, &str)] = &[
         "luminus_checker/src/measure.rs",
         "the crossings to grown stacks over the process, read for the measure's line of a \
          block once it is checked: no rule reads it",
+    ),
+    (
+        "luminus_rules/src/datum.rs",
+        "whether the engine of a thread writes its trace, set only around the trace's writing, \
+         where a hole is written with its number: no rule runs there, so none reads it",
     ),
 ];
 

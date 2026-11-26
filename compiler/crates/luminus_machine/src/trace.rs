@@ -62,7 +62,7 @@ use crate::engine::{At, Engine, Target};
 use crate::explanation::{ConflictOf, Met, Source, Sources, Subject, Waited};
 use crate::groups::{BarrierStep, Decision, GroupKind, OwnStep};
 use crate::store::GroupIndex;
-use crate::tasks::{Origin, Plan, Task};
+use crate::tasks::{Frame, Origin, Plan, Task};
 
 /// The variable that names the file and selects what is traced.
 pub(crate) const VARIABLE: &str = "LUMINUS_TRACE";
@@ -176,6 +176,20 @@ fn selected(variable: &str) -> Result<Selection, String> {
     Ok(selection)
 }
 
+/// What `write` writes, with each hole by its number. A writer that
+/// panics, a fault of the trace and not of the run, writes that it did,
+/// and the run goes on as it would untraced.
+fn written(write: impl FnOnce(&mut String)) -> String {
+    let mut out = String::new();
+    let wrote = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        luminus_rules::engine::writing(|| write(&mut out));
+    }));
+    if wrote.is_err() {
+        out.push_str("‹a writer of the trace panicked›");
+    }
+    out
+}
+
 /// Whether the variable chooses a trace of any run.
 pub(crate) fn chosen() -> bool {
     selection().is_some()
@@ -192,6 +206,19 @@ fn names_hole(line: &str, hole: &str) -> bool {
     })
 }
 
+/// The line of a task's step, before the task has its reply.
+struct Pending {
+    /// The task whose step it is.
+    task: u32,
+    step: u64,
+    class: Class,
+    text: String,
+    /// The kind of a reply that is a word, where the step knows it.
+    kind: Option<TypeId>,
+    /// Whether the line says what the step read already.
+    replied: bool,
+}
+
 /// The trace of one run: its label, its order and pass, and its lines not
 /// yet written.
 pub(crate) struct Trace {
@@ -200,10 +227,9 @@ pub(crate) struct Trace {
     order: String,
     explaining: bool,
     lines: String,
-    /// The line of the task's step being taken, at its step, written once
-    /// the step has given the task its reply, or before any other line;
-    /// with the kind of a reply that is a word.
-    pending: Option<(u64, Class, String, Option<TypeId>)>,
+    /// The line of the task's step being taken, written once the step has
+    /// given the task its reply, or before any other line.
+    pending: Option<Pending>,
 }
 
 impl Trace {
@@ -278,13 +304,13 @@ impl Trace {
             class.name()
         );
         if self.lines.len() > FLUSHED {
-            self.flush();
+            self.append();
         }
     }
 
     fn write_pending(&mut self) {
-        if let Some((step, class, text, _)) = self.pending.take() {
-            self.written(step, class, &text);
+        if let Some(pending) = self.pending.take() {
+            self.written(pending.step, pending.class, &pending.text);
         }
     }
 
@@ -297,6 +323,11 @@ impl Trace {
     /// The lines kept, appended to the file.
     pub(crate) fn flush(&mut self) {
         self.write_pending();
+        self.append();
+    }
+
+    /// The lines kept, the pending one aside, appended to the file.
+    fn append(&mut self) {
         if !self.lines.is_empty() {
             luminus_structures::append(&self.selection.file, &self.lines);
             self.lines.clear();
@@ -315,13 +346,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
 
     /// A datum of the kind `kind`, as the listing writes it.
     fn written_datum(&self, kind: TypeId, word: ValueId) -> String {
-        let mut out = String::new();
-        luminus_rules::engine::writing(|| {
+        written(|out| {
             self.reading
                 .rules
-                .write(kind, word, self.reading.world, &mut out);
-        });
-        out
+                .write(kind, word, self.reading.world, out);
+        })
     }
 
     fn written_posed(&self, posed: Posed) -> String {
@@ -355,18 +384,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     }
 
     fn written_place(&self, place: Option<Place>) -> String {
-        let mut out = String::new();
         match place {
-            Some(place) => self.reading.world.write_place(place, &mut out),
-            None => out.push_str("no place"),
+            Some(place) => written(|out| self.reading.world.write_place(place, out)),
+            None => "no place".to_owned(),
         }
-        out
     }
 
     fn written_refusal(&self, refusal: Refusal) -> String {
-        let mut out = String::new();
-        luminus_rules::engine::writing(|| self.reading.world.write_refusal(refusal, &mut out));
-        out
+        written(|out| self.reading.world.write_refusal(refusal, out))
     }
 
     /// The kind of `question`'s answer, where it is a question.
@@ -477,18 +502,31 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// written once the task has its reply (`trace_reply`).
     pub(crate) fn trace_task(&mut self, id: u32, plan: Plan) {
         let task = self.task(id);
+        let replied = matches!(plan, Plan::Read(_) | Plan::Frozen(..));
         let (class, what, reply) = match plan {
             Plan::Return => {
                 let Program::Ret(answer) = task.program else {
                     return;
                 };
-                let question = task.asked.last().map(|(question, _)| *question);
-                let kind = question.and_then(|question| self.answer_kind(question));
-                (
-                    Class::Answer,
-                    format!("answers {}", self.written_answer(kind, answer)),
-                    None,
-                )
+                let question = match task.stack.last() {
+                    Some(Frame::Back { asked, .. }) => {
+                        task.asked.get(*asked).map(|(question, _)| *question)
+                    }
+                    Some(Frame::Round { question, .. } | Frame::Require(question, _)) => {
+                        Some(*question)
+                    }
+                    Some(Frame::Block(block)) => Some(self.state.blocks[*block as usize].posed),
+                    _ => None,
+                };
+                let what = match question {
+                    Some(question) => format!(
+                        "{} answers {}",
+                        self.written_posed(question),
+                        self.written_answer(self.answer_kind(question), answer)
+                    ),
+                    None => format!("ends: {}", self.written_answer(None, answer)),
+                };
+                (Class::Answer, what, None)
             }
             Plan::Ask(question) => (
                 Class::Ask,
@@ -605,7 +643,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         let step = self.steps;
         if let Some(trace) = &mut self.trace {
             trace.write_pending();
-            trace.pending = Some((step, class, text, reply));
+            trace.pending = Some(Pending {
+                task: id,
+                step,
+                class,
+                text,
+                kind: reply,
+                replied,
+            });
         }
     }
 
@@ -627,25 +672,27 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
 
     /// The task whose step is being taken goes on with `reply`: its line
     /// says it.
-    pub(crate) fn trace_reply(&mut self, reply: Reply) {
+    pub(crate) fn trace_reply(&mut self, id: u32, reply: Reply) {
         let Some(trace) = &mut self.trace else {
             return;
         };
-        let Some((step, class, mut text, kind)) = trace.pending.take() else {
+        let Some(mut pending) = trace.pending.take_if(|pending| pending.task == id) else {
             return;
         };
-        if !matches!(
+        let silent = matches!(
             reply,
             Reply::Start | Reply::Done | Reply::Run | Reply::Made(_)
-        ) {
-            let written = self.written_reply(reply, kind);
-            text = match text.split_once("  [") {
+        );
+        if !pending.replied && !silent {
+            let written = self.written_reply(reply, pending.kind);
+            pending.text = match pending.text.split_once("  [") {
                 Some((what, run)) => format!("{what}: {written}  [{run}"),
-                None => format!("{text}: {written}"),
+                None => format!("{}: {written}", pending.text),
             };
         }
+        pending.replied = true;
         if let Some(trace) = &mut self.trace {
-            trace.pending = Some((step, class, text, kind));
+            trace.pending = Some(pending);
         }
     }
 
