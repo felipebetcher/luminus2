@@ -7,10 +7,10 @@ external Token: function (n: Natural) -> tracked Type;
 external no_mask_of_token: function (n: Natural) -> NoMask(Token(n));
 Tree = type (T: Type) { Leaf, Node(left: Self(T), value: T, right: Self(T)) };
 
-// A declared token, a fact of one thread, and an array of tokens.
+// A declared token, a fact of one thread, and a tuple of tokens.
 token: Objective(Token(.Zero)) = _; //~ ERROR LUS3007
 seen = function (v: View) -> Objective(Tree(In(v))) { _ }; //~ ERROR LUS3007 type="Tree(In(v))" part="In(v)"
-tokens: Objective(Array(Token(.Zero), 2)) = _; //~ ERROR LUS3007
+tokens: Objective((first: Token(.Zero), second: Token(.Zero))) = _; //~ ERROR LUS3007
 
 // An erased field counts.
 erased: Objective((count: Natural, held: ghost Token(.Zero))) = _; //~ ERROR LUS3007
