@@ -192,10 +192,8 @@ each row's files and a small case:
 ### I. Tools
 
 - running now: the library checked once and kept, one count per
-  commit, one program run alone, one runner in the repository;
-
-- one sample runner in the repository, in place of each session's own
-  in `/tmp`;
+  commit, one program run alone, and one runner in the repository in
+  place of each session's own in `/tmp`;
 - a push that carries a `.v` change builds the proofs in the hook, heavy
   beside other sessions.
 
