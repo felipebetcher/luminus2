@@ -91,6 +91,12 @@ pub struct Counts {
     pub part_holes: u64,
     /// Decisions taken at a barrier.
     pub barriers: u64,
+    /// Trials opened: a choice taken, or a candidate a choice tries.
+    pub trials_opened: u64,
+    /// Over the trials opened, how many trials each is inside, itself
+    /// counted: their sum, and the most.
+    pub trial_depths: u64,
+    pub deepest_trial: u64,
 }
 
 impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {

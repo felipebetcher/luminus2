@@ -8,7 +8,9 @@
 //!   asked; `meetings`, `equation_tasks`, `part_holes`, `barriers`: classes
 //!   met, runs of the language's equation, holes made as parts of an
 //!   imitation and decisions at a barrier, as the machine counts them
-//!   (`luminus_machine::Counts`);
+//!   (`luminus_machine::Counts`); `trials_opened`, `trial_depths`,
+//!   `deepest_trial`: the trials the machine opened, how many trials each
+//!   was inside, itself counted, summed, and the most;
 //! - `steps`: the machine's steps;
 //! - `runs`, `pauses`, `taken_up`: the runs of rules, the pauses of
 //!   them, and the runs taken up (`luminus_rules::RunMeasure`);
@@ -67,6 +69,9 @@ pub(crate) fn measure(
         equation_tasks,
         part_holes,
         barriers,
+        trials_opened,
+        trial_depths,
+        deepest_trial,
     } = counts;
     let regions = luminus_rules::region_measure();
     let most_fuel_spent = crate::waiting::most_fuel_spent();
@@ -75,7 +80,8 @@ pub(crate) fn measure(
         "measure\trules_run={rules_run}\t\
          rounds={rounds}\trounds_again={rounds_again}\tanswered_at_once={answered_at_once}\t\
          meetings={meetings}\tequation_tasks={equation_tasks}\tpart_holes={part_holes}\t\
-         barriers={barriers}\t\
+         barriers={barriers}\ttrials_opened={trials_opened}\ttrial_depths={trial_depths}\t\
+         deepest_trial={deepest_trial}\t\
          steps={steps}\truns={}\tpauses={}\ttaken_up={}\t\
          microseconds={}\tinstructions={instructions}\tcycles={cycles}\tcrossings_so_far={}\t\
          trials={}\ttrial_instructions={}\t\

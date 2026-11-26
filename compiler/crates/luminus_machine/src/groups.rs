@@ -685,6 +685,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             Work::new(gid, GroupKind::Trial(action), place),
         );
         self.rehomed(at, trial);
+        let depth = self
+            .chain(trial)
+            .into_iter()
+            .filter(|y| matches!(self.work(*y).kind, GroupKind::Trial(_)))
+            .count() as u64;
+        self.counts.trials_opened += 1;
+        self.counts.trial_depths += depth;
+        self.counts.deepest_trial = self.counts.deepest_trial.max(depth);
         self.state.aside.push(Aside {
             trial,
             saved: Saved {

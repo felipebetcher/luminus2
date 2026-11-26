@@ -550,13 +550,17 @@ fn measure_run(
     let line = format!(
         "core\tstatement={statement}\tname={name}\torder={order}\tsteps={steps}\t\
          ended={ending:?}\tinstructions={instructions}\trules_run={}\trounds={}\t\
-         meetings={}\tequation_tasks={}\tpart_holes={}\tbarriers={}\n",
+         meetings={}\tequation_tasks={}\tpart_holes={}\tbarriers={}\t\
+         trials_opened={}\ttrial_depths={}\tdeepest_trial={}\n",
         counts.rules_run,
         counts.rounds,
         counts.meetings,
         counts.equation_tasks,
         counts.part_holes,
         counts.barriers,
+        counts.trials_opened,
+        counts.trial_depths,
+        counts.deepest_trial,
     );
     let line = format!("{}{explained}\n", line.trim_end());
     if let Ok(mut file) = std::fs::OpenOptions::new()
