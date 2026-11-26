@@ -11,9 +11,8 @@
 //!   (`Give`, a kind found, a token found, a goal decided, a hypothesis
 //!   taken), each hole by what its maker said it is; a default at the hole
 //!   its term is; a pair to unify at the node the question that compared
-//!   it stands for, and nowhere where no question that stands for a node
-//!   posted it; what a branch taught at the first in the source of the
-//!   holes at its pair's heads.
+//!   it stands for, else, as what a branch taught, at the first in the
+//!   source of the holes at its heads.
 //! - An action that names no node (a member's work) stands nowhere
 //!   (`#[derive(PlacedNowhere)]`, beside its type), and after every one
 //!   that does.
@@ -126,8 +125,11 @@ impl<'b> Placed<Elaborating<'b>> for DefaultTerm {
 }
 
 impl<'b> Placed<Elaborating<'b>> for Unify {
-    fn place(self, world: &Elaborating<'b>, _: Descriptions<'_>) -> Option<Place> {
-        world.world.unify_node(self).map(place)
+    fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
+        match world.world.unify_node(self) {
+            Some(node) => Some(place(node)),
+            None => world.first_place(crate::rename::heads_as_met(self, world), descriptions),
+        }
     }
 }
 

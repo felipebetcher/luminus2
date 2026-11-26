@@ -838,8 +838,9 @@ nothing reads the log.
   a form at its node, by the form's function; a refusal of the
   checker's question of a node's term at the node, the question
   standing for it (`Asked::node`); a conflict of `Unify` at the node of
-  the question whose comparison posted the pair, which is the action's
-  value and so the same in every order; a conflict of the equation, and
+  the question whose comparison posted the pair, else at the hole of its
+  heads that comes last in the source, either the action's value and so
+  the same in every order; a conflict of the equation, and
   one no rule placed, at the latest of the places it comes from in its
   member, the step that met it.
 - A group stuck on holes is LUS2002 for the hole its tasks waited on

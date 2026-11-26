@@ -29,11 +29,11 @@
 //!   would say its own mismatch: at the node the question that compared
 //!   stands for (`World::unify_node`), the term checked, which is the
 //!   first step of the definition that meets the conflict
-//!   (`language/errors.md`, What a run reports). That node is the
-//!   action's value, the same in every order. A pair no such question
-//!   posted, as the language's equation of a hole's two values does,
-//!   stands nowhere, and its conflict is said by the rule of every
-//!   conflict, at the latest of the places it comes from (`faults.rs`).
+//!   (`language/errors.md`, What a run reports). A pair no such question
+//!   posted, as the language's equation of a hole's two values does, is
+//!   said at the node of the hole at the head of one of its sides as its
+//!   comparison met it, the last in the source, the later step. Either is
+//!   the action's value, the same in every order (`said_at`).
 //!
 //!   A hole that stands for a node is decided by its node's form alone:
 //!   where it is the one to solve or to prune, the pair waits on it, and
@@ -86,7 +86,7 @@ use luminus_rules::{
     Acting, Action, Array, Choice, ContentOrder, Datum, Descriptions, Hole, Refusal, Shape,
     Solution, Stage, head, indices, post, settled_value, tell, waits,
 };
-use luminus_terms::{Binder, Form, Term};
+use luminus_terms::{Binder, Form, SourcePlace, Term};
 
 use crate::Elaborating;
 use crate::holes::{Described, HoleDescription, Stands, TypeOfHole, entry as entry_of, made_under};
@@ -253,7 +253,7 @@ fn unified<'w, 'b>(
             Unification::Same => told = read_told((standing, told), world).await,
             Unification::Rigid(left, right) => {
                 if let Err(refused) = unify_rigid(question, (left, right), checker).await {
-                    return Err(placed(question, refused, world));
+                    return Err(placed(said_at(question, world).await, refused, world));
                 }
                 if standing.read(checker).is_empty() {
                     return Ok(());
@@ -280,7 +280,7 @@ fn unified<'w, 'b>(
                 };
                 let Some(solution) = solution_of((entry, other), (spine, type_, body), world)
                 else {
-                    return Err(conflict(question, world));
+                    return Err(conflict(question, said_at(question, world).await, world));
                 };
                 let solved = checker.solved(solution);
                 tell(acting, hole, solved).await;
@@ -342,7 +342,7 @@ fn unified<'w, 'b>(
                 told = read_told((holes.holes(), told), world).await;
             }
             Unification::Conflict => {
-                return Err(conflict(question, world));
+                return Err(conflict(question, said_at(question, world).await, world));
             }
             // What a branch taught waits on the hole, and decides it last.
             Unification::Taught { hole } => {
@@ -367,7 +367,7 @@ fn unified<'w, 'b>(
                 }
                 let member = checker.unify_member(question);
                 let refused = checker.member_fault(member, Wrong::Unwritten(form));
-                return Err(placed(question, refused, world));
+                return Err(placed(said_at(question, world).await, refused, world));
             }
         }
     }
@@ -430,9 +430,35 @@ fn described<'w, 'b>(hole: Hole, world: &'w Elaborating<'b>) -> (Hole, HoleDescr
     (hole, entry_of(hole, world).await)
 }
 
+/// Where a conflict of the pair `question` is said, read once one is met:
+/// at the node the question that compared it stands for; for a pair no
+/// such question posted, as the language's equation of a hole's two
+/// values posts, at the node of the hole at the head of one of its sides
+/// as its comparison met it, the last in the source: the later of the two
+/// steps the pair relates, where the conflict is met. Either is the
+/// action's value, the same in every order; what was told before the
+/// conflict was met is not.
+#[waits]
+fn said_at<'w, 'b>(question: Unify, world: &'w Elaborating<'b>) -> Option<SourcePlace> {
+    if let Some(node) = world.world.unify_node(question) {
+        return Some(node);
+    }
+    let mut latest: Option<SourcePlace> = None;
+    for head in heads_as_met(question, world) {
+        let Some(hole) = head else { continue };
+        let (_, entry) = described(hole, world).await;
+        let at = world.made_at(entry.stands).1;
+        let key = |place: Option<SourcePlace>| place.map(|place| (place.statement, place.node));
+        if key(at) > key(latest) {
+            latest = at;
+        }
+    }
+    latest
+}
+
 /// The refusal of a pair that cannot be one: a conflict placed where the
-/// pair is said (`placed`).
-fn conflict(question: Unify, world: &Elaborating<'_>) -> Refusal {
+/// pair is said (`said_at`, `placed`).
+fn conflict(question: Unify, at: Option<SourcePlace>, world: &Elaborating<'_>) -> Refusal {
     let checker = &world.world;
     let (left, right) = checker.unified_sides(question);
     let refused = checker.member_fault(
@@ -442,16 +468,14 @@ fn conflict(question: Unify, world: &Elaborating<'_>) -> Refusal {
             expected: right,
         },
     );
-    placed(question, refused, world)
+    placed(at, refused, world)
 }
 
-/// `refused`, a refusal of the pair `question`, placed where nothing
-/// inside placed it at the node the question that compared the pair
-/// stands for. A pair no such question posted, as the language's equation
-/// of a hole's two values posts, is placed by the rule of every conflict,
-/// at the latest of the places it comes from (`faults.rs`).
-fn placed(question: Unify, refused: Refusal, world: &Elaborating<'_>) -> Refusal {
-    match world.world.unify_node(question) {
+/// `refused`, placed at the node `at` where nothing inside placed it: a
+/// conflict of `Unify` is no rule's to see, so it is said where the pair
+/// is (`said_at`).
+fn placed(at: Option<SourcePlace>, refused: Refusal, world: &Elaborating<'_>) -> Refusal {
+    match at {
         Some(place) => world.world.placed_at_node(refused, place),
         None => refused,
     }

@@ -246,7 +246,8 @@ nothing.
   at, the innermost node whose check met it (a question of a node's term
   stands for the node, `luminus_checker`, `Asked::node`, and so does a
   form's question of what it writes; a conflict of `Unify` is said at
-  the node of the question whose comparison posted the pair); for two
+  the node of the question whose comparison posted the pair, else at the
+  hole of its heads that comes last in the source); for two
   values of one class, the latest of the places they were told from,
   two heads the engine took apart at once being a mismatch
   (`ValuesApart`, LUS2001); the node a hole was made at for a cycle and
