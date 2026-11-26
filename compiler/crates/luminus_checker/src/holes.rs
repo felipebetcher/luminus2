@@ -136,6 +136,14 @@ pub enum SolutionNode {
     Said(Said),
 }
 
+/// Where a value is written (`Reader::written_at`): at a hole a rule
+/// decided, or a term of the store that grows.
+#[derive(Clone, Copy, Debug)]
+pub enum WrittenAt {
+    Hole(Hole),
+    Term(Term),
+}
+
 /// What a `SolutionNode::Said` holds: a term of the store that grows,
 /// as deep as the number, which a reader of names reads as written under
 /// the outermost variables of where it reads; or the names
@@ -2000,6 +2008,36 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Err(Wrong::Malformed);
         };
         Ok(self.world.source(Source::Written).form(told))
+    }
+
+    /// Where `value` is written, as it stands, under no elimination and
+    /// with the values of its scope each the variable in place: at a hole
+    /// a rule decided, or as a function type or a tuple type of a term of
+    /// the store that grows, that term; with how deep the scope is
+    /// (`luminus_elaboration`, `written_here`). None for any other value.
+    /// O(the scope).
+    pub fn written_at(self, value: Value) -> Option<(WrittenAt, u32)> {
+        let store = self.store();
+        let in_place = |values: Environment| {
+            store
+                .environment_values(values)
+                .iter()
+                .enumerate()
+                .all(|(level, &value)| store.level_as_it_stands(value) == Some(level as u32))
+        };
+        let (written, values) = match store.node_as_it_stands(value) {
+            Node::Waits {
+                head: Waiting::Hole { hole, scope },
+                spine: Spine::NONE,
+            } if hole.decided().is_some() => (WrittenAt::Hole(hole), scope),
+            Node::FunctionType { closure, .. } | Node::TupleType(closure)
+                if matches!(closure.source, Source::Written) =>
+            {
+                (WrittenAt::Term(closure.term), closure.environment)
+            }
+            _ => return None,
+        };
+        in_place(values).then(|| (written, store.length(values)))
     }
 
     /// `value`, whose head as it stands is a hole, with that hole read as

@@ -583,35 +583,13 @@ fn written_here<'w, 'b>(
     scope: Scope,
     world: &'w Elaborating<'b>,
 ) -> Option<(Term, u32)> {
-    use luminus_checker::{Node, Source, Spine, Waiting};
     let checker = &world.world;
     let (under, _) = checker.scope_parts(scope);
     let reader = luminus_checker::Reader::of(checker, under).in_run(luminus_rules::region().await);
-    let store = reader.store();
-    let in_place = |values: luminus_checker::Environment| {
-        store
-            .environment_values(values)
-            .iter()
-            .enumerate()
-            .all(|(level, &value)| store.level_as_it_stands(value) == Some(level as u32))
-    };
-    let (mut term, depth) = match store.node_as_it_stands(type_) {
-        Node::Waits {
-            head: Waiting::Hole {
-                hole,
-                scope: values,
-            },
-            spine,
-        } if hole.decided().is_some() && spine == Spine::NONE && in_place(values) => {
-            let (term, scope) = decided_term(hole, world).await?;
-            (term, checker.scope_depth(scope))
-        }
-        Node::FunctionType { closure, .. } | Node::TupleType(closure)
-            if matches!(closure.source, Source::Written) && in_place(closure.environment) =>
-        {
-            (closure.term, store.length(closure.environment))
-        }
-        _ => return None,
+    let (written, depth) = reader.written_at(type_)?;
+    let mut term = match written {
+        luminus_checker::WrittenAt::Hole(hole) => decided_term(hole, world).await?.0,
+        luminus_checker::WrittenAt::Term(term) => term,
     };
     // A hole mentioned in place is held as that hole (`World::solved`):
     // the term it stands for, as deep.
