@@ -159,16 +159,34 @@ pub(crate) fn decided<'w, 'b>(
                 }
                 false => Closing::Shared {
                     given: Array::new(),
-                    waits_on: (Array::new(), 0),
+                    waits_on: (Array::new(), 0, Array::new()),
                     of_equality: false,
                     unwritten: None,
                 },
             };
+            if std::env::var_os("LUMINUS_DECIDED").is_some() {
+                let case = matches!(hole.stands, Stands::Case { .. });
+                let kind = match closing {
+                    Closing::Proof(_) => "proof".to_owned(),
+                    Closing::Shared {
+                        unwritten,
+                        of_equality,
+                        ..
+                    } => format!("shared unwritten={unwritten:?} of_equality={of_equality}"),
+                };
+                eprintln!(
+                    "TRACE decided case={case} proposition={proposition} of_a_goal={of_a_goal} closing {kind}"
+                );
+            }
             // The arithmetic again, with the facts the checker states: the
             // equations of numbers the closure proves, and what the views
             // say of the numbers read and of the relations in scope.
             let (again, waits_on, unproved) = match closing {
-                Closing::Proof(term) => (Searched::Proved(term), (Array::new(), 0), unproved),
+                Closing::Proof(term) => (
+                    Searched::Proved(term),
+                    (Array::new(), 0, Array::new()),
+                    unproved,
+                ),
                 Closing::Shared {
                     given: shared,
                     waits_on,
@@ -214,11 +232,27 @@ pub(crate) fn decided<'w, 'b>(
             // on, in a trial with the holes of its branches. Numbers that
             // wait on several are split only after the bounds of each
             // atom, which are not written yet.
-            let (waits_on, of_values) = waits_on;
+            let (waits_on, of_values, taken) = waits_on;
             let splits = of_values > 0 || waits_on.len() == 1;
             if !matches!(again, Searched::Proved(_)) && splits {
                 let level = waits_on.read(world)[0];
                 let split = crate::cases::split((cell, hole, goal), level, acting, world);
+                if attempt(acting, split).await.is_ok() {
+                    return Ok(());
+                }
+            }
+            if std::env::var_os("LUMINUS_DECIDED").is_some() {
+                eprintln!(
+                    "TRACE decided waits_on {} taken {} proved {}",
+                    waits_on.len(),
+                    taken.len(),
+                    matches!(again, Searched::Proved(_))
+                );
+            }
+            // A value that is no variable, taken over by a new one.
+            if !matches!(again, Searched::Proved(_)) && !taken.is_empty() {
+                let value = taken.read(world)[0];
+                let split = crate::cases::split_value((cell, hole, goal), value, acting, world);
                 if attempt(acting, split).await.is_ok() {
                     return Ok(());
                 }
@@ -581,7 +615,7 @@ fn closed<'w, 'b>(
 /// The places of the scope `term` names, written under `depth` binders,
 /// one for each place: each variable bound outside it, once, in order.
 /// O(the nodes of `term` that name a variable bound outside them).
-fn places_named(world: &Elaborating<'_>, term: Term, depth: u32) -> Vec<u32> {
+pub(crate) fn places_named(world: &Elaborating<'_>, term: Term, depth: u32) -> Vec<u32> {
     let written = world.world.growing();
     let mut found = Vec::new();
     let mut stack = vec![(term, 0u32)];

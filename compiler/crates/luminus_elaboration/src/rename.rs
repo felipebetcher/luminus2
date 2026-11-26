@@ -326,6 +326,10 @@ pub(crate) struct Inversion<'w> {
     solved: Hole,
     /// The walk of the renamer this inversion writes in (`Renamings`).
     walk: Walk,
+    /// A value written as the binder of the solution at that place
+    /// wherever the walk meets it: what a proof by cases takes over by a
+    /// new variable (`cases.rs`).
+    taken_over: Option<(Value, u32)>,
 }
 
 impl Inversion<'_> {
@@ -486,7 +490,22 @@ impl<'w, 'b> Unifying<'w, 'b> {
             around,
             solved,
             walk: self.renamings.walk(),
+            taken_over: None,
         })
+    }
+
+    /// `inversion`, writing `value` as its binder at `place` wherever the
+    /// walk meets it, in a walk of its own.
+    pub(crate) fn taking_over(
+        &self,
+        inversion: Inversion<'w>,
+        (value, place): (Value, u32),
+    ) -> Inversion<'w> {
+        Inversion {
+            taken_over: Some((value, place)),
+            walk: self.renamings.walk(),
+            ..inversion
+        }
     }
 
     /// `value` written under the binders of the solution `inversion` is
@@ -594,6 +613,17 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// `hole_met` says.
     #[waits]
     fn renamed(self, value: Value, inversion: Inversion<'w>, inner: u32) -> Result<Renamed, Wrong> {
+        // A value taken over is met as written, a hole at a node read
+        // through to what it stands for.
+        if let Some((taken, place)) = inversion.taken_over
+            && place < inversion.binders
+            && self.holes_read(value).await?.value().identical(&taken)
+        {
+            let depth = inversion.binders + inner;
+            return Ok(Ok(written(
+                self.world.growing().variable(depth, depth - 1 - place),
+            )?));
+        }
         let met = self
             .renamings
             .keys

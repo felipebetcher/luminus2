@@ -1056,6 +1056,28 @@ impl Store {
         })))
     }
 
+    /// What the `match` a value at its head waits on takes apart: the
+    /// value at its head under the eliminations before the first `match`
+    /// of its spine; none where no `match` waits. O(the eliminations).
+    pub fn scrutinee<Read>(&self, read: AtItsHead<Read>) -> Option<Value> {
+        let Node::Waits { head, spine } = self.node(read) else {
+            return None;
+        };
+        let eliminations = self.eliminations(spine);
+        let first = eliminations
+            .iter()
+            .position(|elimination| matches!(elimination, Elimination::Match(_)))?;
+        let before = eliminations[..first]
+            .iter()
+            .fold(Spine(None), |spine, &elimination| {
+                self.extend(spine, elimination)
+            });
+        Some(self.value(Node::Waits {
+            head: Waiting::Head(head),
+            spine: before,
+        }))
+    }
+
     /// The eliminations of a spine, outermost first.
     pub fn eliminations(&self, spine: Spine) -> Vec<Elimination> {
         let mut all = Vec::new();

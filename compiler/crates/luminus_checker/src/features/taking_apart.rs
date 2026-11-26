@@ -677,6 +677,10 @@ pub struct Branching {
     pub fields: u32,
     /// How many hypotheses the branch states, after its fields.
     pub hypotheses: u32,
+    /// The equation each hypothesis states, in order, read in `context`
+    /// with the hypotheses before it bound: its type, its left side and
+    /// its right side, three values each.
+    pub equations: ValueList,
 }
 
 /// The `type` a value is taken apart by.
@@ -737,6 +741,7 @@ pub fn branching<'w, 'b>(
         context: entered.context,
         fields: entered.fields as u32,
         hypotheses: entered.equations.len() as u32,
+        equations: stated(world, entered.equations.read(world)),
     })
 }
 
@@ -769,10 +774,20 @@ pub fn branchings<'w, 'b>(
             context: entered.context,
             fields: entered.fields as u32,
             hypotheses: entered.equations.len() as u32,
+            equations: stated(reader.world, entered.equations.read(reader.world)),
         };
         found = reader.with(found, branching);
     }
     Ok(Some((type_, found)))
+}
+
+/// The type and the two sides of each of `equations`, in order.
+fn stated(world: &World<'_>, equations: &[Equation]) -> ValueList {
+    let sides: Vec<Value> = equations
+        .iter()
+        .flat_map(|equation| [equation.left_type, equation.left, equation.right])
+        .collect();
+    world.store.values(&sides)
 }
 
 /// The equations that are hypotheses: those whose two sides have one

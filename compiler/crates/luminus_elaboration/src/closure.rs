@@ -87,7 +87,7 @@ use luminus_decide::closure::{
 };
 use luminus_names::Role;
 use luminus_rules::{Array, Dictionary, Refusal, indices, region, waits};
-use luminus_structures::{Identified, Map};
+use luminus_structures::{Identified, Identity, Map};
 use luminus_terms::{Binder, Declaration, Default, Form, Known, Target, Term};
 
 use crate::Elaborating;
@@ -364,10 +364,12 @@ pub(crate) enum Closing {
     /// the hole's scope with its type, which the arithmetic reads; and
     /// the variables of its scope a value it read waits on a `match` on,
     /// each once in the order read, which cases split (`cases.rs`), with
-    /// how many come first from values that are no numbers.
+    /// how many come first from values that are no numbers, and the values
+    /// that are no variable a value read waits on a `match` on, which
+    /// cases take over.
     Shared {
         given: Array<Hypothesis>,
-        waits_on: (Array<u32>, u32),
+        waits_on: (Array<u32>, u32, Array<Value>),
         /// Whether the goal is one of decided equality, whose error is
         /// its own: an equation, or under the binders of a goal of
         /// function type to `Empty` a difference, of values that are no
@@ -635,6 +637,13 @@ pub(crate) fn proved<'w, 'b>(
         of_equality,
         unwritten,
     };
+    if std::env::var_os("LUMINUS_DECIDED").is_some() {
+        eprintln!(
+            "TRACE closure found {:?} asks {asks:?} given {}",
+            found.as_ref().map(|f| f.0).map_err(|e| *e),
+            reading.given.len()
+        );
+    }
     let Ok((found, steps, pairs)) = found else {
         return Ok(nothing);
     };
@@ -816,15 +825,17 @@ fn names<'w, 'b>(reader: Reader<'w, 'b>, value: Value, level: u32) -> Result<boo
 /// each once, in the order read: first those of the values the closure
 /// reads at their weak heads, then those of its numbers, each opened a
 /// step at a time until it waits or is an operation of a number, which
-/// the arithmetic reads; with how many are the first kind. O(the entries,
-/// and the steps of each number opened).
+/// the arithmetic reads; with how many are the first kind; and the values
+/// that are no variable a value read waits on a `match` on, each once,
+/// which a proof by cases takes over. O(the entries, and the steps of each
+/// number opened).
 #[waits]
 fn waited_on<'w, 'b>(
     reader: Reader<'w, 'b>,
     reading: Reading,
     depth: u32,
     world: &'w Elaborating<'b>,
-) -> Result<(Array<u32>, u32), Wrong> {
+) -> Result<(Array<u32>, u32, Array<Value>), Wrong> {
     let store = reader.store();
     let waiting = move |read: HolesThrough| match store.node(read) {
         Node::Waits {
@@ -842,12 +853,26 @@ fn waited_on<'w, 'b>(
     };
     let mut values: Array<u32> = Array::new();
     let mut numbers: Array<u32> = Array::new();
+    let mut taken: Array<Value> = Array::new();
     for at in indices(0..reading.entries.len()) {
         let entry = reading.entries.read(world)[at];
         if !entry.number {
             let read = reader.holes_read(entry.value).await?;
-            if let Some(level) = waiting(read) {
-                values = values.with(level, world);
+            match waiting(read) {
+                Some(level) => values = values.with(level, world),
+                None => {
+                    if let Some(scrutinee) = store.scrutinee(read)
+                        && store
+                            .variable_level(reader.holes_read(scrutinee).await?)
+                            .is_none()
+                        && !taken
+                            .read(world)
+                            .iter()
+                            .any(|met| met.identical(&scrutinee))
+                    {
+                        taken = taken.with(scrutinee, world);
+                    }
+                }
             }
             continue;
         }
@@ -890,7 +915,7 @@ fn waited_on<'w, 'b>(
             seen
         })
         .len() as u32;
-    Ok((Array::of(found, world), first))
+    Ok((Array::of(found, world), first, taken))
 }
 
 /// The walks that write a value back where `reader` reads, a hole's
@@ -1809,16 +1834,16 @@ fn kept(
 
 /// The lemmas a proof is written with, each a mention at the hole's node.
 #[derive(Clone, Copy)]
-struct Lemmas {
+pub(crate) struct Lemmas {
     symmetry: Term,
     transitivity: Term,
     congruence: Term,
     reflexivity: Term,
-    equal: Term,
+    pub(crate) equal: Term,
 }
 
 impl Lemmas {
-    fn of(world: &Elaborating<'_>, hole: HoleDescription) -> Option<Lemmas> {
+    pub(crate) fn of(world: &Elaborating<'_>, hole: HoleDescription) -> Option<Lemmas> {
         let place = world.made_at(hole.stands).1?;
         let (names, program) = (world.syntax.names, world.syntax.program);
         let written = world.world.growing();
