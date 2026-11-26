@@ -213,6 +213,27 @@ type Decider = (
 );
 
 const DECIDERS: &[Decider] = &[
+    // A feature of the elaborator fills its own node's hole only at the end
+    // of its form, and a hole of its own action's: every other hole is a
+    // part, which its own form fills (`features.md`, R2).
+    (
+        "decide(",
+        "luminus_elaboration/src/features/",
+        &[
+            (
+                "luminus_elaboration/src/features/mod.rs free written",
+                "the end of every form, which fills the node's own hole",
+            ),
+            (
+                "luminus_elaboration/src/features/functions.rs free find_kind",
+                "the kind of a function type, which its own action alone decides",
+            ),
+            (
+                "luminus_elaboration/src/features/proofs/decided.rs free searched",
+                "the search of `luminus_decide`, which decides no hole",
+            ),
+        ],
+    ),
     // A step of a rule that compares reads the bottom of a spine through
     // the one walk (`luminus_kernel`, `spine.rs`): a step that walked its
     // own saw a call under a `match` as none (units 30 and 43). A walk
@@ -2286,21 +2307,6 @@ const ELABORATION: Apart = Apart {
             "roles names table::mention_written",
             "the member of an instance a number's conversion writes (task 6)",
         ),
-        (
-            "table names proofs::mention",
-            "the mention of a hole at its scope, plumbing that proofs holds (the structure \
-             rules of `features.md`)",
-        ),
-        (
-            "tokens names proofs::mention",
-            "the mention of a hole at its scope, plumbing that proofs holds (the structure \
-             rules of `features.md`)",
-        ),
-        (
-            "tokens names proofs::met_in_scope",
-            "what is met in scope where a hole stands, a read of the scope that proofs holds \
-             (the structure rules of `features.md`)",
-        ),
     ],
 };
 
@@ -2314,6 +2320,296 @@ fn a_feature_asks_another_and_runs_none_of_its_functions() {
 fn a_feature_of_the_elaborator_asks_another_and_runs_none_of_its_functions() {
     let found = reached_apart(&ELABORATION);
     assert!(found.is_empty(), "{found:#?}");
+}
+
+/// The roles of the library each named by the one feature of the
+/// elaborator that owns the section of the language the role is of
+/// (`language/library.md`, Roles: no rule names a definition of the
+/// library, it names a role). A role of the core of the language (`Equal`,
+/// `Unit`, `Not`…) is named by whoever writes the core, and is not listed.
+const ROLE_OWNERS: &[(&str, &str)] = &[
+    ("Content", "memory"),
+    ("Natural", "roles"),
+    ("Integer", "roles"),
+    ("NaturalOf", "roles"),
+    ("IntegerOf", "roles"),
+    ("FixedInteger", "roles"),
+    ("Convert", "roles"),
+    ("Width", "roles"),
+    ("Sign", "roles"),
+    ("FromBits", "roles"),
+    ("FloatLiteral", "roles"),
+    ("PartFraction", "roles"),
+    ("RationalFraction", "roles"),
+    ("Replicate", "roles"),
+    ("Addition", "operators"),
+    ("Subtraction", "operators"),
+    ("Multiplication", "operators"),
+    ("Division", "operators"),
+    ("Remainder", "operators"),
+    ("Order", "operators"),
+    ("DecidableOrder", "operators"),
+    ("DecidableEquality", "operators"),
+    ("View", "proofs"),
+    ("ViewDiffer", "proofs"),
+    ("ViewEqual", "proofs"),
+    ("ViewInRange", "proofs"),
+    ("ViewNotDiffer", "proofs"),
+    ("Symmetry", "proofs"),
+    ("Transitivity", "proofs"),
+    ("Congruence", "proofs"),
+];
+
+/// A role of `ROLE_OWNERS` named by a module of the elaborator's features
+/// that does not own it, written `ROLE in MODULE`, with the task of
+/// `scratchpad/kernel-on-machine/concepts.md` that removes it.
+const ROLES_NAMED_ELSEWHERE: &[(&str, &str)] = &[
+    (
+        "Content in entries",
+        "a value at a binder written `Content(T)`, at a call alone: task 1 makes it \
+         memory's rule wherever a value meets its type",
+    ),
+    (
+        "NaturalOf in mod",
+        "a word read by its view where a value meets its type: task 1 makes it the \
+         numbers' rule",
+    ),
+    (
+        "IntegerOf in mod",
+        "a word read by its view where a value meets its type: task 1 makes it the \
+         numbers' rule",
+    ),
+    (
+        "Natural in operators",
+        "the type an operation with no type of its own is at: task 6 asks the numbers",
+    ),
+    (
+        "Integer in operators",
+        "the type an operation with no type of its own is at: task 6 asks the numbers",
+    ),
+    (
+        "NaturalOf in operators",
+        "two number systems meeting by a view in a comparison: task 6",
+    ),
+    (
+        "IntegerOf in operators",
+        "two number systems meeting by a view in a comparison: task 6",
+    ),
+];
+
+/// A role of the library is named by the feature that owns it
+/// (`ROLE_OWNERS`), and by no other module of the elaborator's features
+/// but where `ROLES_NAMED_ELSEWHERE` lists it, which shrinks as each task
+/// moves its part.
+#[test]
+fn a_role_is_named_by_the_feature_that_owns_it() {
+    let (files, _) = apart_modules(ELABORATION.root);
+    let mut found = BTreeSet::new();
+    for (_, module, text) in &files {
+        for (role, owner) in ROLE_OWNERS {
+            let written = format!("Role::{role}");
+            let named = text.match_indices(&written).any(|(at, _)| {
+                !text[at + written.len()..]
+                    .bytes()
+                    .next()
+                    .is_some_and(is_word)
+            });
+            if named && module != owner {
+                found.insert(format!("{role} in {module}"));
+            }
+        }
+    }
+    let listed: BTreeSet<String> = ROLES_NAMED_ELSEWHERE
+        .iter()
+        .map(|(named, _)| (*named).to_owned())
+        .collect();
+    assert_eq!(
+        found, listed,
+        "the roles named by a feature that does not own them"
+    );
+}
+
+/// Each question, action and choice of a feature of the elaborator, and
+/// each kind of its forms, names the feature of its own module as its
+/// owner, but where this lists it, written `MODULE owns by FEATURE`.
+const OWNED_ELSEWHERE: &[(&str, &str)] = &[(
+    "entries owns by Forms",
+    "`Defaulted`, a binder's default, in the shared module of the entries: task 5 \
+     moves it to the feature of what is left out",
+)];
+
+/// What a module of the elaborator's features owns is owned by the
+/// feature it declares (`impl Feature for`): the engine finds a rule by
+/// the owner of what it is for, so an owner named from another file is a
+/// feature whose rules live elsewhere.
+#[test]
+fn an_action_of_a_feature_is_owned_by_the_feature_of_its_module() {
+    let (files, _) = apart_modules(ELABORATION.root);
+    let words_after = |text: &str, keyword: &str| -> Vec<String> {
+        text.match_indices(keyword)
+            .map(|(at, _)| {
+                text[at + keyword.len()..]
+                    .chars()
+                    .take_while(|character| {
+                        character.is_alphanumeric() || *character == '_' || *character == ':'
+                    })
+                    .collect::<String>()
+            })
+            .map(|path| {
+                path.trim_end_matches(':')
+                    .rsplit("::")
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .filter(|name| !name.is_empty())
+            .collect()
+    };
+    let mut features: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (_, module, text) in &files {
+        let declared = features.entry(module.clone()).or_default();
+        for keyword in ["impl Feature for ", "impl luminus_rules::Feature for "] {
+            declared.extend(words_after(text, keyword));
+        }
+    }
+    let mut found = BTreeSet::new();
+    for (_, module, text) in &files {
+        let owners = words_after(text, "type Owner = ")
+            .into_iter()
+            .chain(words_after(text, "node_kinds!("));
+        for owner in owners {
+            if !features[module].contains(&owner) {
+                found.insert(format!("{module} owns by {owner}"));
+            }
+        }
+    }
+    let listed: BTreeSet<String> = OWNED_ELSEWHERE
+        .iter()
+        .map(|(owned, _)| (*owned).to_owned())
+        .collect();
+    assert_eq!(
+        found, listed,
+        "what a feature's module owns by another feature"
+    );
+}
+
+/// What a shared module of the elaborator's features defines that is a
+/// rule's, written `MODULE defines NAME`, with the task that removes it.
+const SHARED_RULES: &[(&str, &str)] = &[
+    (
+        "mod defines Meeting",
+        "the stage at which a node whose types are not known is written as it stands: \
+         task 1 moves it to the meeting",
+    ),
+    (
+        "entries defines Defaulted",
+        "a binder's default: task 5 moves it to the feature of what is left out",
+    ),
+];
+
+/// A shared module is plumbing: it declares no feature, and defines no
+/// question, action, choice or fallback, which a feature would own.
+#[test]
+fn a_shared_module_of_the_elaborator_holds_no_rule() {
+    let (files, _) = apart_modules(ELABORATION.root);
+    let mut found = BTreeSet::new();
+    for (_, module, text) in &files {
+        if !ELABORATION
+            .shared
+            .iter()
+            .any(|(shared, _)| shared == module)
+        {
+            continue;
+        }
+        for keyword in [
+            "impl Feature for ",
+            "impl luminus_rules::Feature for ",
+            "impl Question for ",
+            "impl Action for ",
+            "impl Fallback for ",
+        ] {
+            for (at, _) in text.match_indices(keyword) {
+                let name: String = text[at + keyword.len()..]
+                    .chars()
+                    .take_while(|character| character.is_alphanumeric() || *character == '_')
+                    .collect();
+                found.insert(format!("{module} defines {name}"));
+            }
+        }
+    }
+    let listed: BTreeSet<String> = SHARED_RULES
+        .iter()
+        .map(|(defined, _)| (*defined).to_owned())
+        .collect();
+    assert_eq!(
+        found, listed,
+        "what a shared module defines that a feature would own"
+    );
+}
+
+/// The files of the elaborator that read an absence: a hole's value read
+/// settled, or a body read by a stage (`known_by`). Each is the language's
+/// own default or its "nothing gave one", read by a stage so that it
+/// reads the same in every order; each with what it reads.
+const READS_OF_AN_ABSENCE: &[(&str, &str)] = &[
+    (
+        "luminus_elaboration/src/block.rs",
+        "a hole no rule decided once every choice is taken: LUS2002 where it holds no value",
+    ),
+    (
+        "luminus_elaboration/src/unify.rs",
+        "what a branch taught, where no choice before its stage decided the hole; and a \
+         hole of a stuck pair, read through once every choice is taken",
+    ),
+    (
+        "luminus_elaboration/src/features/mod.rs",
+        "a node whose types are not known but through itself, written as it stands by the \
+         meeting's stage: task 1 moves it to the meeting",
+    ),
+    (
+        "luminus_elaboration/src/features/entries.rs",
+        "a value at a binder written `Content(T)` whose type only that place fixes: task 1 \
+         moves it to memory",
+    ),
+    (
+        "luminus_elaboration/src/features/table.rs",
+        "an instance the table rests on, where nothing decided the binder by the table's stage",
+    ),
+    (
+        "luminus_elaboration/src/features/proofs/decided.rs",
+        "a goal no decider proved, where nothing decided its hole by the last stage",
+    ),
+];
+
+/// An absence is read only by a stage, and only where `READS_OF_AN_ABSENCE`
+/// lists: a file that names `settled`, `settled_value` or `known_by` as
+/// a call is listed, and a listed file names one.
+#[test]
+fn an_absence_is_read_where_it_is_listed() {
+    let mut reading = BTreeSet::new();
+    for source in sources() {
+        let file = name_of(&source);
+        if !file.starts_with("luminus_elaboration/src/") || file.ends_with("/tests.rs") {
+            continue;
+        }
+        let text = strip(&std::fs::read_to_string(&source).expect("a source is read"));
+        let reads = ["settled", "settled_value", "known_by"].iter().any(|verb| {
+            text.match_indices(verb).any(|(at, _)| {
+                let before = at.checked_sub(1).map(|at| text.as_bytes()[at]);
+                let after = &text[at + verb.len()..];
+                !before.is_some_and(|byte| is_word(byte) || byte == b'.')
+                    && (after.starts_with('(') || after.starts_with("::<"))
+            })
+        });
+        if reads {
+            reading.insert(file);
+        }
+    }
+    let listed: BTreeSet<String> = READS_OF_AN_ABSENCE
+        .iter()
+        .map(|(file, _)| (*file).to_owned())
+        .collect();
+    assert_eq!(reading, listed, "the files that read an absence");
 }
 
 /// What a module kept apart defines.

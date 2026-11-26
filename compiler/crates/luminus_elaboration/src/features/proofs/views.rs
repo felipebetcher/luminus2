@@ -173,8 +173,8 @@ pub(crate) fn facts<'w, 'b>(
         return Ok(facts);
     };
     let depth = checker.scope_depth(hole.scope);
-    let type_term = crate::features::proofs::decided::mention(world, type_cell, depth)
-        .map_err(|()| fault(Wrong::Malformed))?;
+    let type_term =
+        crate::holes::mention_of(world, type_cell, depth).map_err(|()| fault(Wrong::Malformed))?;
     let types = Array::of(
         hypotheses.read(world).iter().map(|&(_, type_)| type_),
         world,

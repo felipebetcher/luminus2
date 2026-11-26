@@ -25,7 +25,7 @@
 //!   elaborator made, is decided by its own rule and read through once
 //!   told (`open_argument`). Any other argument is fixed.
 //! - **The candidates** are what is met in scope where the hole stands
-//!   (`hypothesis.rs`, `met_in_scope`): each variable and its fields at any
+//!   (`in_scope.rs`, `met_in_scope`): each variable and its fields at any
 //!   depth, of a record or a tuple, whose type is held `tracked`, of a
 //!   variable not marked `ghost`; a value of another class is not looked
 //!   into but where it is `linear`. Of a fact, those held `ghost`, a proof
@@ -89,9 +89,9 @@ use luminus_structures::Handle;
 use crate::Elaborating;
 use crate::features::At;
 use crate::features::entries::{Callee, Leaving, Naming, One, arguments, constructor_applied};
-use crate::features::proofs::decided::mention;
-use crate::features::proofs::hypothesis::Met;
+use crate::holes::mention_of;
 use crate::holes::{Left, Reading, Stands, entry, place_of};
+use crate::in_scope::Met;
 use crate::ways::Way;
 
 /// A hole the source leaves out, a binder or a `_`, and the type it is
@@ -142,7 +142,7 @@ fn request_type<'w, 'b>(
     };
     let checker = &world.world;
     let depth = checker.scope_depth(hole.scope);
-    let type_term = mention(world, type_hole, depth)
+    let type_term = mention_of(world, type_hole, depth)
         .map_err(|()| checker.member_fault(checker.scope_member(hole.scope), Wrong::Malformed))?;
     let asked = checker.asked_at(hole.scope, type_term);
     Ok(Some((hole, asked, depth, type_)))
@@ -327,7 +327,7 @@ fn searched<'w, 'b>(
         Sought::Token => Met::Tokens,
         Sought::Fact => Met::Facts,
     };
-    let met = crate::features::proofs::hypothesis::met_in_scope(world, (hole, walk)).await?;
+    let met = crate::in_scope::met_in_scope(world, (hole, walk)).await?;
     let mut answers: Array<usize> = Array::new();
     // Whether a candidate that does not answer by conversion might yet,
     // by what the search does not write: its fixed arguments proved the
@@ -496,7 +496,7 @@ fn spent<'w, 'b>(
         };
         let bound = entry(value, world).await;
         let depth = checker.scope_depth(bound.scope);
-        let mention = mention(world, value, depth).map_err(|()| {
+        let mention = mention_of(world, value, depth).map_err(|()| {
             checker.member_fault(checker.scope_member(hole.scope), Wrong::Malformed)
         })?;
         let typing: luminus_checker::TypingQuestion =

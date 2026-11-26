@@ -69,6 +69,13 @@ nothing.
   says such a refusal at the node of the hole written as that term
   (`block.rs`, `Placings`). How each external crosses is told for the
   names (`SymbolsFound`, `said.rs`).
+- **The features** (`features/`, `scratchpad/kernel-on-machine/features.md`)
+  are one for each construct of the language, as the checker's are: each
+  owns its questions, actions and choices, declared in its own module, and
+  talks to another only by asking, which the structure test of the CLI
+  holds, with the shared modules it names and the exceptions it lists
+  against the task that removes each. `Elaborate` is owned by `Forms`
+  (`features/forms.rs`), and each feature performs it for its own forms.
 - **A hole** is made in the work that decides it, by `made`, with
   what it is (`Hole`) as its description, which the engine keeps beside
   it and reads back (`entry`): it lives and dies with the hole. A type
@@ -210,7 +217,7 @@ nothing.
 - **The search for tokens** (`tokens.rs`) is an item of the first stage,
   posted beside a decided hole for a hole the source leaves out asked for
   at a type held `tracked`: of what is in scope, a variable or its fields
-  at any depth (`hypothesis.rs`, `met_in_scope`), the one token of the
+  at any depth (`in_scope.rs`, `met_in_scope`), the one token of the
   request's head whose arguments the request fixes convert with its own,
   and that no statement bound since its variable used, is told, each
   argument it leaves open required the same as the token's. A statement's

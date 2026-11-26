@@ -56,7 +56,7 @@ use luminus_terms::{Form, Target, Term};
 use crate::Elaborating;
 use crate::features::At;
 use crate::features::entries::{applied_to, called};
-use crate::features::proofs::decided::mention;
+use crate::holes::mention_of;
 use crate::holes::{Left, Locals, Reading, Stands, entry};
 use crate::ways::Way;
 
@@ -181,7 +181,7 @@ fn repeats_a_goal<'w, 'b>(
         let (Some(_), Some(type_)) = (applied_in(before.stands), before.type_) else {
             return Ok(false);
         };
-        let term = mention(world, type_, depth).map_err(|()| fault(Wrong::Malformed))?;
+        let term = mention_of(world, type_, depth).map_err(|()| fault(Wrong::Malformed))?;
         let earlier = value_at(checker.asked_at(scope, term), term, checker).await?;
         let one = reader
             .compare(depth, goal, earlier, Comparison::Same)

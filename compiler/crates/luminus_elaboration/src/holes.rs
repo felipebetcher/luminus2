@@ -442,7 +442,7 @@ impl Elaborating<'_> {
 }
 
 impl Action for Elaborate {
-    type Owner = crate::features::Forms;
+    type Owner = crate::features::forms::Forms;
     fn subject(self) -> Option<std::any::TypeId> {
         Some(self.form.kind())
     }
@@ -1862,4 +1862,14 @@ pub(crate) fn node_of(entry: HoleDescription) -> Option<SourcePlace> {
         } => Some(place_of(statement, node)),
         _ => None,
     }
+}
+
+/// The mention of `hole` at its scope, `depth` variables deep.
+pub(crate) fn mention_of(world: &Elaborating<'_>, hole: Hole, depth: u32) -> Result<Term, ()> {
+    let renaming: Vec<u32> = (0..depth).rev().collect();
+    world
+        .world
+        .growing()
+        .unknown(depth, hole, &renaming)
+        .map_err(|_| ())
 }

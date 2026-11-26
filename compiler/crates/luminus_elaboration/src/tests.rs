@@ -14,7 +14,8 @@ use luminus_rules::{
 };
 use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Target, Term, TermBuilder};
 
-use crate::features::{At, Forms, at};
+use crate::features::forms::Forms;
+use crate::features::{At, at};
 use crate::holes::{Elaborate, Stands, TypeOfHole, entry, made};
 use crate::{Elaborating, Frame, Laid, Laying, Syntax, block_question, core};
 
