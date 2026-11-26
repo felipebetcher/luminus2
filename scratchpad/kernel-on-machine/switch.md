@@ -179,9 +179,8 @@ LUS4020, to be read. With it, the unifier solving a pair read under a
 refinement where its value holds without it (C, `rename.rs`), so
 literal types can come first, as the user approved.
 
-**Tasks from `causes.md`** (ranked by what each cause holds). Cause 2,
-a `match` on a local with a definition, is running. Then, as slots free:
-cause 1, the head key's guard in `decide_order_of_integer` (after the
+**Tasks from `causes.md`** (ranked by what each cause holds). As slots
+free: cause 1, the head key's guard in `decide_order_of_integer` (after the
 names session, which changes the head key); cause 6, a word read as its
 number outside a comparison; cause 3, the instance table's "rests on";
 every root error of a definition, with cause 5 (after the engine's
@@ -190,6 +189,19 @@ follow-ups, which change the explanation); cause 4, casts along an
 
 Slots freed while a wave runs take the next tasks that touch no file of
 the tasks still running.
+
+Cause 2 of `causes.md` landed (4cd92e7b): a name a binding defines is its
+value to unification and to the opening of a value
+(`Reader::weak_head_through_names`), so a hole's scope, which keeps the
+name beside its definition, reads as the checker's sequence, which holds
+the value; the elaborator and the checker count one set of hypotheses
+for a branch. 104 programs pass (102 at c6352617), 743 blocks stand
+(651), the library in 260×10⁹ instructions (244×10⁹). `part_fraction`,
+`above_of` and `length_below` stand, so `PartFraction` is played and
+`Access` stands; the blocks over it are checked for the first time, and
+what they reach is in C (cause 9 of `causes.md`, a constant written in a
+branch, `congruence` over a `match` on a call), E (parts) and H
+(`arithmetic/parts` past the cap).
 
 A, trials open where a choice's run first writes, landed (bda5029f):
 a choice's run reads and waits in its frame and its trial opens at its
@@ -386,7 +398,24 @@ computation in force and a default decided in its trial (d71b76ca).
 - a `ghost Type` function with a `match` ends stuck on two node holes in
   a branch (`prelude.lus` `AllFull`);
 - a `match` on a decision (`match k < n {…}`) is `Malformed` with two
-  typed operands, and `c = 0 < n; match c {…}` is `Hypothesis`;
+  typed operands, and `c = 0 < n; match c {…}` ends at `order_of_natural`;
+- a constant written in a branch of a `match` is not closed after it:
+  `n: constant Flag = .Yes; match Flag.No { .Yes { mutable n = .No; } .No
+  { } }; choose(flag = n, …)` is LUS2030 at `n`, and so with `n` written
+  in both branches or the scrutinee a constant local (`constants/writes`
+  `decided`, line 29, reached since a `match` on a defined local stands);
+- `congruence(f, none)` where `f`'s body is a `match` on its binder and
+  the goal is the `match` of a function over a call is LUS2001
+  `ValuesApart` at `none`, with the call written inline or bound to a
+  local alike: `memory.lus` lines 315, 328, 341 and 354
+  (`above_of_exact_division_is_last` and those beside it), reached since
+  `above_of` stands. Smallest: `step` taking `fuel`, `top`, `bottom`, a
+  `match fuel` whose `.Successor(less)` branch is `match
+  natural_total_remainder(top, bottom) { .Zero { .Last(top) }
+  .Successor(r) { .More(top, self(less, bottom, …)) } }`, and `exact`
+  proving `step(.Successor(less), top, bottom) == Above.Last(top)` from
+  `none: natural_total_remainder(top, bottom) == 0` by `congruence`
+  (B or C, the head key, not traced);
 - a block after a statement (`y = t; { y.b }`) is stuck;
 - a lambda given as a default with a binder of no type
   (`function (f: function (a: Natural) -> Natural = function (a) { a })`):
@@ -568,6 +597,13 @@ each row's files and a small case:
     the declaration in the checker (`positivity.rs`, `constructed`),
     where a type variable mentions no mask, unlike the goal `NoMask(S)`,
     where one fails: the walk needs that reading of a value that waits;
+- the arithmetic over parts, reached since `part_fraction` stands:
+  `equality/shared_parts_in_constructor` `halves`
+  (`part_half(q) + part_half(q) == q` inside a constructor) is LUS3002,
+  and its lines 6 and 8 end `stopped: bounded`; `tokens/fixed_part` and
+  `operators/parts` end at the rationals' instances (`rationals.lus`
+  lines 150, 155), and `tokens/fixed_part` line 29 misses its LUS4019;
+  `commutes` of `arithmetic/parts` passes 4 GB (H);
 - the decision of a goal by its **one constructor** (`proofs.md`,
   Decided holes), each field a goal, with the equations of its indices
   decided: a record of goals decided field by field. One value is
@@ -732,6 +768,16 @@ each row's files and a small case:
   `same_children_give_same_subtree` (22.7×10⁹, A) and
   `read_cells_make_valid_array` (20.4×10⁹ in 32,746 steps, explained
   after 11,063);
+- the checker's conversion over parts passes 4 GB: `commutes = function
+  (p: Part, q: Part) -> p + q == q + p { _ }` alone does, so
+  `arithmetic/parts` is counted `past the cap` and a run of
+  `arithmetic/` dies with every program in it. A sample of the stack is
+  all conversion (`Comparing::branches_same`, `number_values.rs`'s
+  computing) under `part_sum`, `part_fraction` and `above_of`, whose
+  recursion is under a `match` on a stuck value: comparing the branches
+  of two such matches opens the recursive call again, its arguments
+  different on each side (E, the arithmetic over parts, which should read
+  the laws, not compute). Reached since `addition_of_part` stands;
 - the census reads the whole block at each step where no task can go
   on, about one in twenty on `Order` (63 tasks, 25 groups and 725
   equations each); kept up to date it would read the groups a step
@@ -773,6 +819,9 @@ each row's files and a small case:
 
 - a filter of the net is a prefix of names, so `traits/` also takes
   `zz_traits/`;
+- `core.py run library=fresh` with no filter runs every program after
+  the library, in one process: under `LUMINUS_MEASURE` it passed 4 GB.
+  And a run takes only its last `definition=`;
 - a push that carries a `.v` change builds the proofs in the hook, heavy
   beside other sessions.
 - a program near its limit is counted `past the cap` or `past its

@@ -3,7 +3,8 @@
 Read at cbd904b7, where 97 of 389 programs pass and 651 of the library's
 1,175 blocks stand. Each cause below was found by running the program,
 shrinking it to the least that fails the same way, and reading the code
-that decides it. Nothing here is fixed.
+that decides it. Nothing here was fixed when it was read; cause 2 has
+landed since.
 
 ## How it was read
 
@@ -32,7 +33,7 @@ that decides it. Nothing here is fixed.
 | # | Cause | Programs | Pass alone | Blocks | Class | Area |
 |---|---|---|---|---|---|---|
 | 1 | The decider of an order on `Integer` panics in the head key's guard | 41 | 7, likely 12 | 105 | b or d, open | B |
-| 2 | A `match` on a local that has a definition is `Hypothesis` | 39 | 7, likely 10 | 173 | b | C |
+| 2 | A `match` on a local that has a definition is `Hypothesis`, landed | 39 | 7, likely 10 | 173 | b | C |
 | 3 | The instance table answers "rests on" where no instance is at the slot | 19 | 5 | 0 | b, and e | E (table) |
 | 4 | Casts along an `Equal` in scope are not written | 13 | 1, likely 8 | 0 | a | E |
 | 5 | A given-up hypothesis trial's mismatch is said in place of the decider's code | 11 | likely 1 | 6 | e | A, F |
@@ -132,64 +133,19 @@ The four largest ways of the count, read against these causes:
 
 ## 2. A `match` on a local that has a definition is `Hypothesis`
 
-- **Holds.** `part_fraction` (memory 183), `above_of` (memory 167) and
-  floats' `length_below` (445) each `match` on a local bound to a call.
-  Without `part_fraction` no declaration plays `PartFraction`, so the
-  literal `1` at `Part` in `Access` (memory 861, `part: Part = 1`) is "a
-  form whose role is not played" (`forms/roles.rs`, `fraction_parts`;
-  `forms/names.rs`, `missing_role`). 173 blocks: everything over
-  `Access`, the part and rational instances, `no_mask_of_*`,
-  `splits_of_*`, `objective_of_allocation`, and the float instances. 39
-  programs: 33 through the library (the 29 of "a form whose role is not
-  played" among them), `literals/float_operations` through
-  `length_below`, `literals/number_systems` through the part instances,
-  and directly `constants/writes` 25, `matching/refinement` 48 (the
-  language's own "a name bound to a value is that value"),
-  `propositions/hypotheses` 68 and, as an opening, `elaboration/tuples`
-  26.
-- **Pass alone.** `arithmetic/in_a_signature`,
-  `constants/key_at_erased_call`, `memory/allocator`,
-  `memory/index_record`, `memory/mend_named`, `tokens/one_answers`,
-  `tokens/record_and_field`. Likely too: `tokens/building`,
-  `tokens/part_went`, `modules/tokens`, whose only other way is a marked
-  code in a definition that rests on `Access`.
-- **What fails.** `language/syntax.md`, `match`, Unification: a local
-  with a definition is no variable unification solves, so the scrutinee's
-  equation with the constructor is left, and the branch has it as a
-  hypothesis with no name; a name is refined as it stands. The elaborator
-  asks the checker how many hypotheses each branch states
-  (`forms/patterns.rs`, `branching`, then `stated`), and the checker
-  refuses the branch at `luminus_checker/src/features/taking_apart.rs`
-  line 213 (`hypotheses`: `stated.len() != entered.equations.len()`),
-  found by a breakpoint. So the elaborator states fewer hypotheses than
-  the checker's `enter` leaves. The reading that fits, not traced: where
-  the elaborator asks, the local reads as a variable with no definition
-  and unification solves it; where the checker checks the `match` in the
-  sequence (`sequences.rs`, `Kept::Defined`), it reads as `g(a, b)` and
-  leaves the equation. Opening a local bound earlier, `pair = both(n);
-  (low, high) = pair; high`, is LUS2002 the same way (`elaboration/tuples`
-  26): likely the same split, not shown.
-- **Class.** A rule written wrong (b): two readings of one scope.
-  `switch.md` C lists one shape of it ("`c = 0 < n; match c {…}` is
-  `Hypothesis`") without its cause or its reach.
-- **Smallest.**
-  ```
-  N = type { Zero, Successor(predecessor: Self) };
-  g = function (a: N, b: N) -> N { match b { .Zero { a } .Successor(d) { d } } };
-  f = function (top: N, bottom: N) -> N {
-      left = g(top, bottom);
-      match left {
-          .Zero { top }
-          .Successor(r) { bottom }
-      }
-  };
-  ```
-  says `line 5: uncoded: Hypothesis`. With `match g(top, bottom)` inline,
-  or with `g` the identity, it passes.
-- **Touches.** `forms/patterns.rs` (`branching`, `stated`, `opened`) and
-  the checker's `taking_apart.rs` (`enter`, `hypotheses`) and
-  `sequences.rs`. Once `part_fraction` stands, the blocks over `Access`
-  are checked for the first time; what they hide is not known.
+Landed at 4cd92e7b (`switch.md`). The elaborator asked `branching` in a
+hole's scope, which keeps a binding's name as a variable with its
+definition beside it (`World::scope_given`), and the checker's unifier
+solved any bare variable; the checker's sequence holds the binding's
+value, which unification leaves. Unification and the opening of a value
+now read a name a binding defines as its value
+(`Reader::weak_head_through_names`). `part_fraction`, `above_of`,
+`length_below` and `Access` stand; 743 blocks stand where 651 did, and
+104 programs pass. `elaboration/tuples` 26 was the same split, and no
+longer reports LUS2002. What the blocks over `Access` reach: cause 9
+(18 blocks), and in `switch.md` C (a constant written in a branch,
+`congruence` over a `match` on a call), E (the arithmetic over parts)
+and H (`arithmetic/parts` past the cap).
 
 ## 3. The instance table answers "rests on" where no instance is at the slot
 
@@ -446,6 +402,16 @@ The four largest ways of the count, read against these causes:
   ```
   says LUS2001 `ValuesApart` at line 2. With a type of the program in
   place of `Content` it passes.
+- **Reached since cause 2 landed.** The instances and functions over
+  `Access` are checked now, and 18 blocks of `memory.lus` fail at the `T`
+  of `at: Pointer(T)` where a `content: Content(T)` is given to
+  `Access(at, content, …)`: `no_mask_of_access`, `splits_of_access`,
+  `no_mask_of_shell`, `split_part` and the functions after them (lines
+  923 to 2155). `given = function (T: Type, at: Pointer(T), content:
+  Content(T), part: Part) -> tracked Type { Access(at, content, part =
+  part) }` says LUS2001 at that `T`, and passes with
+  `Content(T).Initialized(value)` written; the others are read by their
+  line.
 - **Touches.** `content_argument` (wait for the variable's type, or read
   its binder's written type); a `T` at a `Content(T)` wherever a value
   is expected.
