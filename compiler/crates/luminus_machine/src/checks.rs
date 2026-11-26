@@ -45,6 +45,7 @@ use luminus_rules::engine::Rules;
 use luminus_rules::engine::ValueId;
 
 use crate::engine::{At, Engine, Suspects};
+use crate::groups::Decision;
 
 /// The entries a check may read for each step taken, on average over a
 /// run. A check reads an entry in about 500 instructions, and the rest of
@@ -56,20 +57,22 @@ const ENTRIES_PER_STEP: u64 = 8;
 /// equation: one that runs longer says nothing.
 const EQUATION_STEPS: u32 = 10_000;
 
-/// When the next check is due.
 /// How the guard's run of an equation ends, at rest (`check_refused_at_once`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum AtRest {
-    /// No task it started is left, and nothing failed or faulted.
+    /// No task it started and no group it opened is left, and nothing
+    /// failed or faulted.
     Accepted,
     /// The group it ran in failed.
     Refused,
-    /// A task it started waits, or the bound of steps was reached.
+    /// A task it started waits, a group it opened waits for a barrier's
+    /// decision, or the bound of steps was reached.
     Waits,
     /// The copy holds a fault.
     Faulted,
 }
 
+/// When the next check is due.
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Schedule {
     /// The steps taken when the last check passed.
@@ -88,16 +91,23 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// Where debug assertions are on: two values of two keys, which the
     /// store met in `at` as unequal without the language's equation, are
     /// two the equation refuses (`value_laws`, the law of `unmatched`).
-    /// The equation runs on a copy of the state, with every task it starts
-    /// (the equations of the parts it tells), until none of them can step:
-    /// at rest, it is accepted, refused, waits or faulted (`AtRest`), read
-    /// from the copy and never from a task's absence. Where it is accepted,
-    /// the language gave one value two keys, a datum its equation reads
-    /// beside the parts held in a head, and the check panics there, at the
-    /// pair, not at the refusal it would make far from it. Any other end
-    /// says nothing, and so does the bound of steps. The state is left as
-    /// it was. Cost: one copy of the state and one run of the equation and
-    /// what it starts for each pair, met only where a conflict is.
+    /// The equation runs on a copy of the state, with all it starts, as
+    /// the engine's steps take it: each task it starts (the equations of
+    /// the parts it tells, the actions it posts), the own step of each
+    /// group it opens (a question asked in a round or under an attempt
+    /// ends there), and the end of each step, which finds a cycle. A
+    /// barrier's decision is never taken. At rest, it is accepted,
+    /// refused, waits or faulted (`AtRest`), read from the copy and never
+    /// from a task's absence alone: a task that waits on a group it
+    /// opened is in no list of tasks. Where it is accepted, the language
+    /// gave one value two keys, a datum its equation reads beside the
+    /// parts held in a head, and the check panics there, at the pair, not
+    /// at the refusal it would make far from it. Any other end says
+    /// nothing, and so does the bound of steps. The state is left as it
+    /// was. Cost: one copy of the state and one run of the equation and
+    /// what it starts for each pair, met only where a conflict is, and a
+    /// census of the block at each step where no task it started can
+    /// step.
     pub(crate) fn check_refused_at_once(&mut self, at: At, one: ValueId, other: ValueId) {
         if !cfg!(debug_assertions) || self.explaining {
             return;
@@ -107,7 +117,8 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         let copy = self.copy_state();
         let own = std::mem::replace(&mut self.state, copy);
         self.state.blocks[at.block as usize].store.unfail(at.group);
-        let before = self.task_ids();
+        let tasks_before = self.task_ids();
+        let groups_before = self.groups();
         self.equation_task(at, one, other, None);
         let mut rest = AtRest::Waits;
         for _ in 0..EQUATION_STEPS {
@@ -122,23 +133,39 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             let started: Vec<u32> = self
                 .task_ids()
                 .into_iter()
-                .filter(|id| !before.contains(id))
+                .filter(|id| !tasks_before.contains(id))
                 .collect();
-            if started.is_empty() {
+            let opened: Vec<At> = self
+                .groups()
+                .into_iter()
+                .filter(|group| !groups_before.contains(group))
+                .collect();
+            if started.is_empty() && opened.is_empty() {
                 rest = AtRest::Accepted;
                 break;
             }
-            let Some((id, plan)) = started
+            if let Some((id, plan)) = started
                 .into_iter()
                 .find_map(|id| self.plan(id).map(|plan| (id, plan)))
-            else {
-                break;
-            };
-            self.apply(id, plan);
+            {
+                self.apply(id, plan);
+            } else {
+                let own_step = opened.iter().find_map(|group| {
+                    self.census(group.block)
+                        .deciding()
+                        .find(|(at, decision)| at == group && matches!(decision, Decision::Own(_)))
+                        .map(|(at, decision)| (at, decision.clone()))
+                });
+                let Some((group, decision)) = own_step else {
+                    break;
+                };
+                self.decide_group(group, decision);
+            }
             for held in &mut self.state.blocks {
                 held.store.refused_at_once.clear();
             }
             self.after_tells();
+            self.step_ends();
         }
         let done = std::mem::replace(&mut self.state, own);
         self.drop_state(done);
