@@ -18,9 +18,9 @@ library is checked once for a build and kept, and the count of a commit
 is kept for every worktree. `literals/computed.lus` alone passes 4 GB, so
 a count runs it apart.
 
-At 9c749274: 18 of 389 programs pass, and 241 of the library's 1,175
-blocks stand. The head key, not yet landed, takes the programs to 30 and
-the library's `Malformed` from 192 to 2.
+At 8a39cddd (`core.py count`): 19 of 389 programs pass, and 241 of the
+library's 1,175 blocks stand. The head key, not yet landed, takes the
+programs to 36.
 
 ## How the plan works
 
@@ -73,6 +73,8 @@ It ends when these land:
      a hole's own head carries is the open design.
    - `memory/address_laws.lus` line 3: a `10` whose type is still a hole
      reads as a number head, the `Natural` `10` as a successor.
+
+   The session that built it ended at eleven hours; a new one lands it.
 2. **Termination:** done (753b730b). Measures inferred moved to D: they
    wait on `Less` (E, row 16).
 3. **Trait blocks:** a lambda given as a binder's default inside a
