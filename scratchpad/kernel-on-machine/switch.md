@@ -96,6 +96,11 @@ Chosen from the count at 6ceac23d; each a new session.
    rules of computation the language gives (`memory/address_laws.lus`
    line 3, E), or the conversion lacks another view.
 
+Task 2 landed at 2ba8494f: every root of a refused block is said as a
+fault of a member, so no block ends refused at no member; 45 of 389
+programs pass and 345 blocks stand. What those programs show now is in
+C, and the refusal a nested trial loses in A and F.
+
 Wave 1 landed: the head key (6ceac23d), termination (753b730b), the
 tools (8a39cddd, a6b4016b) and a step's cost (b38c3a96); the trait fix
 waits as task 1 above.
@@ -124,6 +129,14 @@ waits as task 1 above.
   engine's order does not: "block 0 ends apart running and explaining:
   its verdict reads the order" (`core.py run actions/function_values.lus
   seeds=6`);
+- a trial that failed hands no conflict to the group above it
+  (`Engine.v`, `own_step`: `is_failed h` ends it `TakenBack` before the
+  branch that meets `Unanswered a` there), and a conflict met in a trial
+  is not kept (`met_conflict`, `explained`): a choice's refusal two trials
+  down reaches no root, and the block is said stuck on the outer hole
+  (F, `traits/instance_errors.lus` `asks`). A trial's `Unanswered` and a
+  stuck group also come with no place (`[]`, `after_conflicts`); the
+  world reads one off what met (`faults.rs`), and off no action;
 - proofs stated and checked by the search, not proved:
   `closed_at_barrier`, `rises_at_barrier`, the case of `alike_steps_alike`
   for reads of a freeze; removed to be re-proved: `rises_head_of_holds`.
@@ -165,9 +178,31 @@ waits as task 1 above.
   any hole they hold: a hole only the goal's own application tells would
   wait for ever. Believed to arise only in chains that never end, not
   shown;
-- the families the net shows after the fixes above: `Mismatch`, refused
-  at no member, past the step bound, `NewValueInside`. Traced from the
-  net's count, not the census's.
+- the families the net shows after the fixes above: `Mismatch`, past the
+  step bound, `NewValueInside`. Traced from the net's count, not the
+  census's;
+- what the programs once refused at no member show, each said at its
+  place since 2ba8494f (112 lines of the count):
+  - LUS2002 where no mark asks, 43 programs: a block as a value after
+    statements (`elaboration/bindings` 46, `checked_only_parts`); a
+    `function (C) { … }` with a binder of no type, as a field or an
+    argument (`elaboration/function_fields` 25, `propositions/irrelevance`
+    39); the result of a constructor of an indexed type (`Self(.On)` in
+    `tokens/build_indexed` 7, `equality/casts_of_constructors` 5); a part of
+    a tuple after `.Reflexivity` (`matching/pattern_after_woken` 8,
+    `meetings/recursion_through_unknowns` 23);
+  - LUS2002 in the library, 24 programs: the `match` of `contents`,
+    `content_at` and `replicate`, and the `.Nil` branch of `AllFull`, each
+    a recursive function with `T: Type = _`
+    (`core.py run definition=contents`);
+  - a binder left out that unification leaves open, 37 programs and 2 by
+    the library: among them a function defined by `match` that
+    unification does not invert (`elaboration/unify_inverts` 7), a cast's
+    `Family` (`equality/casts_between_sorts` 12), a lambda's binders
+    (`tokens/open_arguments` 25);
+  - a `_` that unification leaves open, 15: a goal decided by cases on an
+    array's cells (`memory/array_cases` 8) and the other deciders (E);
+  - a block with no value at a type of no one value, 4.
 
 ### D. Termination and join points
 
@@ -220,10 +255,10 @@ each row's files and a small case:
   (`termination/fuel.lus`), LUS5001 at the member where the mark names the
   mention, LUS2014 and LUS2006 at the enclosing definition, LUS2034 at
   the branch where the tests mark the `match`;
-- a choice's refusal inside a nested trial is lost, and the block ends
-  stuck, said at no member (`asks`): wave 2, task 2;
-- stuck holes said at no member where they have a node (LUS2002,
-  `faults.rs` `refusal_of`);
+- a choice's refusal inside a nested trial is lost: the block ends stuck
+  on the hole the outer choice was for, said as that hole left open
+  (`traits/instance_errors.lus` `asks`, LUS2001 marked: the inner
+  `FromTable` refuses `GoalRepeated`). The engine's part is in A;
 - a binder resting on an instance whose type failed, said as unwritten
   where it rests on the library;
 - annotations against `language/`: `elaboration/attribute_role.lus` line
@@ -274,6 +309,10 @@ each row's files and a small case:
   `zz_traits/`;
 - a push that carries a `.v` change builds the proofs in the hook, heavy
   beside other sessions.
+- a program near its limit is counted `past the cap` or `past its
+  limit` by the machine's load (`computation/numbers`,
+  `literals/contradiction`, `literals/float_keyed_precision` moved so
+  between f842e02b and 2ba8494f, with no change of theirs).
 
 ## The waves after the first
 
