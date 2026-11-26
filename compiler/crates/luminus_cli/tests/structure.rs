@@ -1176,6 +1176,11 @@ const DECIDERS: &[Decider] = &[
 /// depends on it.
 const CONSTANTS: &[(&str, &[&str], &str)] = &[
     (
+        "luminus_cache/src/lib.rs",
+        &["HASH"],
+        "the bytes of a BLAKE3 hash, kept after a value to tell damage apart: no bound",
+    ),
+    (
         "luminus_terms/src/growing.rs",
         &["HEAD"],
         "the words of a node before its parts, a place in a layout: it bounds nothing",

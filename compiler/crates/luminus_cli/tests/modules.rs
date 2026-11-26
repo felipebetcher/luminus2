@@ -10,6 +10,9 @@
 //!   by path;
 //! - a run over a base takes each module of it that is the same, and
 //!   checks again a module that changed and every module above it;
+//! - a base taken from its record, by the elaborator's core, is the base
+//!   checked: a run over it reports what a run over the base checked
+//!   does, and a record of other files or cut short is refused;
 //! - the queue of a run: a chain of things runs on the caller's thread
 //!   alone, and things side by side on several.
 
@@ -18,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread::ThreadId;
 
-use luminus_cli::{Base, Sources, available_threads, check, in_order};
+use luminus_cli::{Base, Elaborator, Sources, available_threads, check, in_order};
 use luminus_diagnostics::Sources as _;
 use luminus_kernel::Limits;
 use luminus_structures::{Map, Set};
@@ -210,6 +213,63 @@ fn a_run_over_a_base_takes_each_module_that_is_the_same() {
     // A kernel that does not stand on the base takes nothing from it.
     let kernel = luminus_kernel::Kernel::new(Limits::default());
     assert_eq!(luminus_cli::check_with(&sources, &kernel, &base).taken(), 0);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_base_taken_from_its_record_is_the_base_checked() {
+    const LENGTH: usize = 20;
+    let folder = folder("record");
+    chain(&folder, LENGTH);
+    let roots = vec![("lib".to_owned(), folder.join("lib"))];
+    let library = Sources::load(&roots, &[folder.join("lib")], &Map::default(), 4)
+        .expect("the files are read");
+    let limits = Limits::default();
+    let (checked, report, record) = Base::new_recorded(&library, limits);
+    let record = record.expect("the core's blocks have records");
+    let again = |name: &str| name == "value";
+    let (taken, taken_report, agains) =
+        Base::from_record(&library, limits, &record, &again).expect("the record is read");
+    assert_eq!(taken_report.diagnostics(), report.diagnostics());
+    assert_eq!(taken_report.blocks(), report.blocks());
+    // Each block that writes `value` is elaborated again, one a link,
+    // and says what its record says.
+    assert_eq!(agains.len(), LENGTH);
+    assert!(agains.iter().all(|again| again.same));
+    let last = LENGTH - 1;
+    write(
+        &folder.join("main.lus"),
+        &format!("top: lib.link_0.Flag = lib.link_{last}.value;\nother = lib.broken.wrong;\n"),
+    );
+    let sources = load(&folder, "main.lus");
+    let over_checked = checked.check(&sources);
+    let over_taken = taken.check(&sources);
+    assert_eq!(over_taken.taken(), over_checked.taken());
+    assert_eq!(over_taken.diagnostics(), over_checked.diagnostics());
+    let unsaid = |report: &luminus_cli::Report| {
+        let unsaid = report.unsaid().iter();
+        unsaid
+            .map(|unsaid| (unsaid.place, unsaid.why.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(unsaid(&over_taken), unsaid(&over_checked));
+    // The record of a library whose text changed, or cut short, is not
+    // read.
+    let fresh = |name: &str| name.is_empty();
+    assert!(Base::from_record(&library, limits, &record[..record.len() - 1], &fresh).is_err());
+    write(
+        &folder.join("lib/link_3.lus"),
+        "public Flag = lib.link_2.Flag;\n",
+    );
+    let changed = Sources::load(&roots, &[folder.join("lib")], &Map::default(), 4)
+        .expect("the files are read");
+    assert!(Base::from_record(&changed, limits, &record, &fresh).is_err());
+    // A base checked by the core alone is the one the record holds.
+    let (alone, _) = Base::new_by(&library, limits, Elaborator::Core);
+    assert_eq!(
+        alone.check(&sources).diagnostics(),
+        over_taken.diagnostics()
+    );
     let _ = std::fs::remove_dir_all(&folder);
 }
 
