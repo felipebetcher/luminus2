@@ -755,6 +755,16 @@ each row's files and a small case:
 
 ### I. Tools
 
+- no trace of the engine or the elaborator can be turned on without a
+  rebuild: a session that asks why adds a print, which costs a rebuild
+  and a check of the library, and another to take it out (the deciders
+  did so a dozen times, the engine's follow-ups too). A trace chosen at
+  run time, by rule and by block, would answer the same questions from
+  one build;
+- sessions count the whole net several times in a task (the deciders
+  four times), to see whether the library fell: every run already says
+  how many of the library's blocks stand, and the list of those that
+  fail (below) would say which;
 - no tool lists which of the library's blocks fail and why: the count
   keeps only how many stand, so a session that needs them checks the
   library again under `LUMINUS_MEASURE` (layouts, deciders, the trace of
