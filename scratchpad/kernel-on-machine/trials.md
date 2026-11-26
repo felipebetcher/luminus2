@@ -26,7 +26,7 @@ reads its own open hole settled (`read_at_the_barrier`) to let a later
 default decide first. It does not. The later choice's trial is opened
 inside the earlier one and takes every task of it, and the reads are
 answered by place. So the earlier default decides
-(`choices/settled_read_in_choice_after_later_choices`). The cost is the
+(`choices/settled_read_in_choice_before_later_choices`). The cost is the
 depth of trials, below.
 
 ## The design in short
@@ -573,7 +573,7 @@ model at aa43e422, run on them.
 | `trials/waiting_on_a_later_choice_goes_with_it` | refused | refused | work that waits on a later choice goes with it; the explanation's root is to be 60's refusal through 51's hole, where today it is `(stuck ())` |
 | `trials/inner_refusal_reaches_the_root` | refused | refused, `(stuck ())` | `asks`: the inner choice's refusal is the root, at its place (claim 4) |
 | `choices/two_kinds_at_one_hole` | answer 3 | answer 3 | two kinds of choice at one hole, the later kind posted first: the stage alone orders them (claim 3; needs codes 54 and 59 at their hole's place) |
-| `choices/settled_read_in_choice_after_later_choices` | answer 3 | answer 3 | a choice's settled read of its open hole waits for every later choice, nested, and the earlier still decides: the behaviour the design keeps and the rules stop using |
+| `choices/settled_read_in_choice_before_later_choices` | answer 3 | answer 3 | a choice's settled read of its open hole waits for every later choice, nested, and the earlier still decides: the behaviour the design keeps and the rules stop using |
 
 The mark of a reference program says only how block 0 ends. The two
 roots wanted are in the comments. Their models will carry them as

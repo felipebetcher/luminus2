@@ -10,10 +10,20 @@
 //! own step, else, where it is a barrier, one decision (`barrier_step`):
 //! first every read of a class that holds a value is frozen; else the
 //! least choice is taken, a choice posted, whose run starts, or a choice's
-//! run ready to write, whose trial opens; else what each other read at a
-//! barrier waits on is frozen; else the least settled read of an open
-//! hole answers "not proved"; else the stuck groups and the choices' runs
-//! still waiting at the least place are refused or given up, at once.
+//! run ready to write, whose trial opens, or a choice's settled read of an
+//! open hole answers "not proved" where no choice before that choice is
+//! left; else what each other read at a barrier waits on is frozen; else
+//! the least other settled read of an open hole answers "not proved";
+//! else the stuck groups and the choices' runs still waiting at the least
+//! place are refused or given up, at once.
+//!
+//! So a settled read has one meaning, which follows from its reader: what
+//! the choices before it decided. A choice's run reads what the choices
+//! before its own decided, the question "did a choice before mine decide
+//! this hole?"; any other run, which is in no place of that order, reads
+//! what every choice decided. The answer of an open hole moves nothing:
+//! a later choice may still tell it, and the reader's own writes meet that
+//! value by the equation.
 //!
 //! **Trials.** A trial is a level of the search: a choice that wrote. A
 //! choice's run starts in the group the choice was posted in and reads
@@ -1215,8 +1225,22 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             .collect()
     }
 
+    /// The choice whose run `task` is, at any step of it: a settled read of
+    /// an open hole it makes is answered once every choice before that
+    /// choice is taken (`reading_choice`). A run that is no choice's reads
+    /// once every choice is taken.
+    fn reading_choice(&self, task: &Task) -> Option<Posed> {
+        match task.origin {
+            Origin::Performing(action) if self.choosing(task) => Some(action),
+            _ => None,
+        }
+    }
+
     /// The decision of a settled barrier, the first that applies
-    /// (`barrier_step`), the tasks inside it `inside`.
+    /// (`barrier_step`), the tasks inside it `inside`: the reads no choice
+    /// can move; the least of a choice and a choice's settled read of an
+    /// open hole, by the reader's choice; a fact read whole; any other
+    /// settled read of an open hole; the stuck groups.
     pub(crate) fn barrier_step(&self, at: At, inside: &[u32]) -> Option<BarrierStep> {
         // first every read no choice can move: of a hole whose class holds
         // a value, which a value told after meets by the equation
@@ -1256,19 +1280,44 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                         && self.run_before(self.task(choice.0), self.task(least.0)));
                 if before { choice } else { least }
             });
-        match (least, ready) {
+        // the least settled read of an open hole by a choice's run, answered
+        // "not proved" once no choice before its reader's is left
+        let open_read = inside
+            .iter()
+            .copied()
+            .filter(|id| self.reads_open(at, self.task(*id)))
+            .filter_map(|id| {
+                self.reading_choice(self.task(id))
+                    .map(|reader| (id, reader))
+            })
+            .reduce(|least, read| {
+                let before = self.choice_before(read.1, least.1)
+                    || (!self.choice_before(least.1, read.1)
+                        && self.run_before(self.task(read.0), self.task(least.0)));
+                if before { read } else { least }
+            });
+        let choice = match (least, ready) {
             (Some((group, action)), Some((id, ready))) => {
-                return Some(if self.choice_before(ready, action) {
-                    BarrierStep::Open(id)
+                Some(if self.choice_before(ready, action) {
+                    (ready, BarrierStep::Open(id))
                 } else {
-                    BarrierStep::Start(group, action)
-                });
+                    (action, BarrierStep::Start(group, action))
+                })
             }
-            (Some((group, action)), None) => return Some(BarrierStep::Start(group, action)),
-            (None, Some((id, _))) => return Some(BarrierStep::Open(id)),
+            (Some((group, action)), None) => Some((action, BarrierStep::Start(group, action))),
+            (None, Some((id, ready))) => Some((ready, BarrierStep::Open(id))),
+            (None, None) => None,
+        };
+        match (choice, open_read) {
+            (Some((action, _)), Some((id, reader))) if self.choice_before(reader, action) => {
+                return Some(BarrierStep::NotProved(id));
+            }
+            (Some((_, step)), _) => return Some(step),
+            (None, Some((id, _))) => return Some(BarrierStep::NotProved(id)),
             (None, None) => {}
         }
-        // then the reads a choice could still move: a fact read whole
+        // then the reads every choice could still move: a fact read whole,
+        // and a settled read of an open hole by a run that is no choice's
         if !reads.is_empty() {
             return Some(BarrierStep::Freeze(reads));
         }

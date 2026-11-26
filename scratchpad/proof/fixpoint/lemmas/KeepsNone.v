@@ -449,7 +449,7 @@ Qed.
 
 Lemma calm_barrier_step s g s' : calm s -> barrier_step L s g = Some s' -> calm s'.
 Proof.
-  intros C E. unfold barrier_step in E. cbv zeta in E.
+  intros C E. unfold barrier_step, not_proved in E. cbv zeta in E.
   repeat match type of E with
          | (match ?x with _ => _ end) = Some _ => destruct x
          | (if ?b then _ else _) = Some _ => destruct b

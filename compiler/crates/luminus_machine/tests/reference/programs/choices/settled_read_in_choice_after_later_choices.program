@@ -1,6 +1,0 @@
-; two defaults whose holes are one class, each reading its hole settled before it tells (`read_at_the_barrier`): a settled read of an open hole waits for every later choice, so 50's trial takes 51's inside it, and the inner trial, holding every task of the outer, answers both reads by place: 50 decides, Nat; right, but two trials deep for two defaults, where a default that compares opens one at a time
-;~ ANSWER 3
-(rule 10 _ (giving (a b) (60 50 51) (head a h (ret h))))
-(rule 60 (a b) (tell a b (ret 0)))
-(rule 50 (a) (settled a v (ret 0) (tell a Nat (ret 0))))
-(rule 51 (_ b) (settled b v (ret 0) (tell b Bool (ret 0))))

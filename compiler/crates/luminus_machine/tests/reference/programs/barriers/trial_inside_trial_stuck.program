@@ -1,9 +1,9 @@
-; a trial's run posts a check reading ?z's head and a choice of a later stage whose trial tells ?z = Bool, then reads ?z settled and tells ?a nothing: refused as stuck; block 1 leaves beside
+; a trial's run posts a check reading ?z's head and a choice of a later stage whose trial tells ?z = Bool, then reads ?z's head, which only that choice tells, so its trial opens inside the run's, and tells ?a nothing: refused as stuck; block 1 leaves beside
 ;~ REFUSED
 (rule 10 _ (try (giving (a) (30) (head a h (ret h)))))
 (rule 11 _ (try (fact-tell 10 3 (ret 0))))
 (rule 24 (a) (head a _ (ret 0)))
 (rule 30 (a) (hole 100 (list a) z
   (checks (24 58) (list z)
-    (settled z _ (ret 1) (tell a Nat (ret 2))))))
+    (head z _ (ret 1)))))
 (rule 58 (z) (attempt (tell z Bool (ret 0)) _ (ret 0) _ (ret 0)))

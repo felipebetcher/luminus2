@@ -1,4 +1,4 @@
-; what Engine.v says of choices/settled_read_in_choice_after_later_choices.program, written by holes.sh (MODEL=1)
+; what Engine.v says of choices/settled_read_in_choice_before_later_choices.program, written by holes.sh (MODEL=1)
 (block 0 (answer 3))
 (left 0 (settled (hole 0 (0 0)) 3) (settled (hole 0 (0 1)) 3))
 (explanation 0)

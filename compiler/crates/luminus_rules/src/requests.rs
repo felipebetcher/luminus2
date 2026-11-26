@@ -316,8 +316,12 @@ fn put_in_order<T: ContentOrder + Copy + Eq + Hash + 'static>(
 
 /// The hole's imitation read through, at a barrier: what a term is written
 /// with once its holes are decided, the same in every order; or none,
-/// where nothing gives it one, "not proved" to a decider. It reads an
-/// absence, so only what acts reads it.
+/// "not proved", where no choice before the reader gives it one. A
+/// choice's run reads once every choice before its own is taken, so the
+/// answer is what the choices before it decided; any other run reads once
+/// every choice is taken. So "did anything decide this?" is asked by an
+/// action of the last stage (`Stage::LAST`). It reads an absence, so only
+/// what acts reads it.
 pub fn settled_value<S: Datum>(acting: Acting, hole: Hole) -> Handed<Option<S>> {
     once(Verb::SettledValue(acting, hole), |reply| match reply {
         Reply::Settled(value) => value.map(|value| {

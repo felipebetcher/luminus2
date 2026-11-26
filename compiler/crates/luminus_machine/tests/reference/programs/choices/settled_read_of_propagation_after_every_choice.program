@@ -1,0 +1,6 @@
+; a choice posts a choice of a later stage and an action of propagation that reads the choice's hole settled: a run that is no choice's reads after every choice, so it sees the Bool that 58 told, though 58 was posted after it: 1
+;~ ANSWER 1
+(rule 10 _ (giving (a) (50) (head a h (ret 1))))
+(rule 50 (a) (checks (61 58) (list a) (ret 0)))
+(rule 58 (a) (tell a Bool (ret 0)))
+(rule 61 (a) (settled a v (ret 0) (refuse 0)))

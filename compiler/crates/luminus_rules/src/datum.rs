@@ -599,6 +599,9 @@ pub struct Stage(pub u32);
 
 impl Stage {
     pub const PROPAGATION: Stage = Stage(0);
+    /// The stage after every other: a choice of it reads a hole settled
+    /// once every other choice is taken (`settled_value`).
+    pub const LAST: Stage = Stage(u32::MAX);
 }
 
 /// Why a run did not answer: data its rule gives, or the engine's refusal.

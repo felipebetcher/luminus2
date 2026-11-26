@@ -1,0 +1,5 @@
+; a choice reads its hole settled while a choice of a later stage, posted first, would tell it: no choice before the reader's decided the hole, so the read is "not proved" and 50 tells Nat; 58, taken after, meets Nat with Bool and is given up: 3
+;~ ANSWER 3
+(rule 10 _ (giving (a) (58 50) (head a h (ret h))))
+(rule 50 (a) (settled a v (ret 0) (tell a Nat (ret 0))))
+(rule 58 (a) (tell a Bool (ret 0)))

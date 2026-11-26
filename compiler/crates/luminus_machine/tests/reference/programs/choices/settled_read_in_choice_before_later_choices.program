@@ -1,0 +1,6 @@
+; two choices of one stage whose holes are one class, each reading its hole settled before it tells: 50 is before 51, so its read is answered "not proved" before 51 is taken, and 50 tells Nat in a trial of its own; 51 then reads its hole at Nat and tells nothing: 3, one trial deep
+;~ ANSWER 3
+(rule 10 _ (giving (a b) (60 50 51) (head a h (ret h))))
+(rule 60 (a b) (tell a b (ret 0)))
+(rule 50 (a) (settled a v (ret 0) (tell a Nat (ret 0))))
+(rule 51 (_ b) (settled b v (ret 0) (tell b Bool (ret 0))))
