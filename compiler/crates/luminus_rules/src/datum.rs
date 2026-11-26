@@ -636,8 +636,8 @@ pub struct Stage(pub u32);
 
 impl Stage {
     pub const PROPAGATION: Stage = Stage(0);
-    /// The stage after every other: a choice of it reads a hole settled
-    /// once every other choice is taken (`settled_value`).
+    /// The stage after every choice, which no kind takes: a frame of a run
+    /// that is no choice's is answered "not known" there (`Until`).
     pub const LAST: Stage = Stage(u32::MAX);
 }
 

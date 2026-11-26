@@ -1,10 +1,11 @@
 # A read with a default: the frame `known_by`
 
-Area A (`switch.md`). A design, shown to the user before anything is
-built. The model was changed on a copy, as `trials.md` did; the engine
-and the rules are not changed. The trial's change to the model is
-`reads/model.patch`, and its programs and what the model says of each
-are in `reads/programs/` and `reads/model/`.
+Area A (`switch.md`). The design was shown to the user and approved,
+its four questions answered as proposed, and is built: the model, its
+proofs, the search, the engine and the rules follow it, and its programs
+are in `luminus_machine/tests/reference/programs/known_by/`. Where
+building changed it, the change and its reason are in "What building
+changed", at the end, and the sections above say what was designed.
 
 ## The need
 
@@ -432,12 +433,10 @@ reference, named or drawn, is byte for byte the same.
 
 ## 6. The programs
 
-They are in `reads/programs/known_by/` and their models in
-`reads/model/known_by/`. They are not in
-`luminus_machine/tests/reference/` yet: the engine's reference test runs
-every program there, and the engine has no `known-by` yet. The search
-writes `(known-by CODE BODY v FOUND OPEN)`; the frame's stage is the
-code's.
+They are in `luminus_machine/tests/reference/programs/known_by/`, with
+their models. The search writes `(known-by CODE BODY v FOUND OPEN)`; the
+frame's stage is the code's: 91, 93 and 95 name the stages 1, 3 and 5,
+between the kinds of choice, which take 2, 4 and 6.
 
 | Program | Mark | Decisions | What it holds |
 |---|---|---|---|
@@ -474,16 +473,107 @@ code's.
   beside its settled read. That is one scan of the stack per waiting
   task, and only where a block has no task that can step.
 
-## Questions for the user
+## Settled with the user
 
-1. Is what goes on from "not known" a plain continuation (proposed, as
-   Lean forces a postponed elaborator), or a trial given back to the
-   waiting body?
-2. Should a dropped body's writes stand (proposed), or should a write
-   inside a body be a fault of the rules?
-3. Should the three reads of presence (`not_proved`, the table's "rests
-   on", `Taught`'s check) become frames in the same change, so a test of
-   presence has one way?
-4. Should cause 9 land at `met` through the frame, measured first, or
-   should a meeting unify first and coerce where that fails, as Lean and
-   Coq do?
+1. What goes on from "not known" is a plain continuation, not a trial.
+2. What a dropped body wrote stands.
+3. The other reads of presence (`not_proved`, the table's "rests on",
+   `Taught`'s check) are frames.
+4. Cause 9: what reading the type expected of every node costs is
+   measured; where it is high, the route Lean and Coq take.
+5. Added by the user: one mechanism. The settled read by stage is a frame
+   around one read, so there is one way to say "not known by my stage".
+
+## What building changed
+
+- **One mechanism: the settled read is a frame around one read.** The
+  user asked that the settled read by stage (f7f9dafc, d3dc2002) be a
+  frame, so there is one way to say "not known by my stage". A settled
+  read (`settled`, `SettledValue`) now answers only a value, frozen at a
+  barrier; where the class holds none it waits, and a frame around it
+  says "not known". The barrier's two "not proved" (a choice's run's,
+  and any other run's after the facts read whole) go: what is staged is
+  frames alone. The frame names its stage (`Until`): a choice's run names
+  its own choice, so it reads by the stage it read by before, ordered as
+  before (`choice_before` of the reader's choice, then `run_before`); a
+  run that is no choice's names the stage after every choice
+  (`Stage::LAST`, which no kind takes now: `NotProved` moved from it to
+  12); a kind of fallback names its own (`Meeting` 1, `ValueSaid` 11). A
+  rule cannot say "my stage" without naming it, since `Acting` holds no
+  action, so it names it.
+- **Stages, spread in the search.** The engine's listing refuses a kind
+  of fallback at a choice's stage, so the search's codes take apart
+  stages: choices 2, 4 and 6, the frames' codes 91, 93 and 95 the stages
+  1, 3 and 5, and 99 the stage after every choice. Only the order counts:
+  every model of the reference is as it was but its counts, below.
+- **The models that moved, by counts alone.** 38 programs that read
+  settled count one more step (the frame's entry), so more states and,
+  where blocks interleave, more barrier decisions counted over states
+  (`three_blocks_read_settled`: 243 to 300). Every ending, settled hole,
+  explanation and root is as it was.
+- **A frame's body goes on in the run's own names.** It was named as a
+  question's rule is (`0 :: name`), and an attempt at the body's first
+  step was then taken for the block's try (`attempt_in_the_body`, found
+  by the search's `answers_where_the_run_does`).
+- **The proofs.** The verb has its fixed-point file (`fixpoint/KnownBy.v`,
+  its four parts proved), the assembly and `alike_steps_alike` take its
+  case (`alike_steps_alike_known_by_given_holds`, proved), and the case
+  splits over the verbs and the frames take one more each.
+  `frames_cut_in_order` is stated and checked by the search (452 times
+  over the reference); `holds_to_end_kept_last` reads open frames among
+  the choices left. `scratchpad/proof/check.sh` builds.
+- **The reads of presence keep a settled read, in a frame.** A `head`
+  read of a hole its rule decides waits for the rule's decision, where a
+  settled read answers any value its class holds, so `not_proved`, the
+  table's "rests on" and `Taught`'s check read settled inside a frame of
+  their own choice: their meaning is as it was, and they pay a freeze
+  where the hole holds a value. They run on rare paths.
+- **`met`'s body hands back how the node meets its type** (`Meets`), a
+  datum, as a frame's body hands back a datum or a datum or a refusal
+  (`Through`).
+- **Cause 9.** Reading the type expected of every node in `met`, inside
+  the frame, was measured: the library's check took 357×10⁹ instructions
+  where it took 271×10⁹ (+32%), with 1,325 more barrier decisions, and
+  one block fewer stood. That is the wait the cause named, so it is not
+  taken. The binder keeps its rule, the route Lean and Coq take: the
+  argument's type is read with no type expected, as unification reads it
+  first, and only where nothing gives it a head once every choice is
+  taken does only this place fix it, and the value is its
+  `.Initialized` (`memory.md`, Cells). That is a frame after every
+  choice, in place of the read of whether the type stood as a hole,
+  which read an absence in propagation. `update` and the blocks over it
+  stand (826 to 856). A `T` where a `Content(T)` is expected as a block's
+  value (`memory/contents` 10) is still not written: writing it wherever
+  a value is expected needs the node's check to coerce where its
+  comparison fails.
+
+## The cost, measured
+
+The library checked once in the engine's order (`LUMINUS_MEASURE`), the
+base 4df256c7 against the frame without cause 9, then the tip.
+
+| | Base | Frame | Tip (with cause 9) |
+|---|---|---|---|
+| blocks that stand | 826 | 826 | 856 |
+| the process | 259×10⁹ instructions | 271×10⁹ | 276×10⁹ |
+| the engine's runs | 221.1×10⁹ | 229.7×10⁹ | 233.6×10⁹ |
+| barrier decisions | 61,565 | 41,136 | 42,817 |
+| steps of the running pass | 3,271,044 | 3,252,412 | 3,369,834 |
+
+Split between the 816 blocks that stand in both and the 346 refused (and
+explained) in either, base against the frame:
+
+| | Stand in both | Refused |
+|---|---|---|
+| the engine's instructions | 126.2×10⁹ → 123.0×10⁹ (−2.5%) | 95.0×10⁹ → 106.7×10⁹ (+12.3%) |
+| barrier decisions | 47,897 → 31,372 (−34.5%) | 13,668 → 9,764 (−28.6%) |
+| running steps | 2,593,384 → 2,579,203 (−0.5%) | 677,660 → 673,209 (−0.7%) |
+
+The rise is the explanations of refused blocks, chiefly the thirteen
+whose `AsWritten` trial was given up: the as-written decision now meets
+its conflict in the block's own work, which the explanation goes on past,
+where the trial was given back and the block was stuck.
+`read_cells_make_valid_array` alone went from 4.7×10⁹ to 19.3×10⁹, its
+running pass shorter (12,299 steps to 11,665) and its explanation longer
+(12,348 to 22,416). That an explanation costs ten times a run's step is
+H's (`switch.md`).

@@ -489,6 +489,12 @@ say nothing more. What is left of the eleven programs rests elsewhere:
 
 ## 9. A value of a `Content` type at a `Content(T)` binder is wrapped in `.Initialized`
 
+Landed with the frames (`reads.md`) at a call's binder: a name's type is
+read with no type expected, and where nothing gives it a head once every
+choice is taken, the value is its `.Initialized`; `update` and the blocks
+over it stand. A `T` where a `Content(T)` is expected as a block's value
+(`memory/contents` 10) is still not written.
+
 - **Holds.** `update` (prelude 2874) and the 15 blocks over it. 7
   programs: `computation/lists`, `memory/arrays`, `memory/cells`,
   `memory/content_cases`, `memory/filled`, `memory/full` through the

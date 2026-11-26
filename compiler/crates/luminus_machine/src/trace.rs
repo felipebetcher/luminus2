@@ -17,7 +17,7 @@
 //! - `post`: an action posted;
 //! - `group`: a group opened, kept into the group around, or ended;
 //! - `choice`: a barrier's decision (a choice's run started, its trial
-//!   opened, a hole frozen, a read answered "not proved", the stuck
+//!   opened, a hole frozen, a frame answered "not known", the stuck
 //!   groups refused) and a trial that ends, kept or given up and why;
 //! - `conflict`: a conflict met, in its group, on its class or fact, with
 //!   what it comes from (explaining, the places and reads of its runs);
