@@ -847,8 +847,9 @@ each row's files and a small case:
 
 ### I. Tools
 
-- no trace of the engine or the elaborator can be turned on without a
-  rebuild: a session that asks why adds a print, which costs a rebuild
+- **next slot** (every report of waves 2 and 3 names it): the engine's
+  values have no readable form, and no trace of the engine or the
+  elaborator can be turned on without a rebuild: a session that asks why adds a print, which costs a rebuild
   and a check of the library, and another to take it out (the deciders
   did so a dozen times, the engine's follow-ups too). A trace chosen at
   run time, by rule and by block, would answer the same questions from
