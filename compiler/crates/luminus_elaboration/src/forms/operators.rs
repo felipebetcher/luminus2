@@ -104,14 +104,19 @@ pub(crate) fn arithmetic<'w, 'b>(
         return Err(at.fault(world, Wrong::Malformed));
     };
     let operands = Array::of(operands, world);
+    let count = operands.len();
     let checker = &world.world;
-    // Each operand, a hole of a type of its own; the type of the first
-    // with one, read where nothing runs.
-    let mut sides: Array<Term> = Array::new();
-    let mut untyped: Array<Hole> = Array::new();
+    // Each operand with a type of its own, a hole of a type of its own;
+    // the type of the first, read where nothing runs. Then each with none,
+    // made once that type is known and told it: the operand with a type
+    // of its own is read first, and the other is checked against it.
+    let mut sides: Array<Option<Term>> = Array::of(std::iter::repeat_n(None, count), world);
     let mut found: Option<(Asked, Value)> = None;
-    for index in luminus_rules::indices(0..operands.len()) {
+    for index in luminus_rules::indices(0..count) {
         let (_, node) = operands.read(world)[index];
+        if !has_a_type_of_its_own(at, node) {
+            continue;
+        }
         let (cell, mention) = part(
             (at, acting),
             (node, Reading::Value),
@@ -119,18 +124,31 @@ pub(crate) fn arithmetic<'w, 'b>(
             world,
         )
         .await?;
-        sides = sides.with(mention, world);
-        if !has_a_type_of_its_own(at, node) {
-            untyped = untyped.with(cell, world);
-            continue;
-        }
+        sides = placed(sides, (index, mention), world);
         if found.is_none() {
             found = Some(type_of_part(at, (cell, node), world).await?);
         }
     }
+    let mut untyped: Array<Hole> = Array::new();
+    for index in luminus_rules::indices(0..count) {
+        let (_, node) = operands.read(world)[index];
+        if has_a_type_of_its_own(at, node) {
+            continue;
+        }
+        let (cell, mention) = part(
+            (at, acting),
+            (node, Reading::Value),
+            (at.scope, at.locals, TypeOfHole::Made),
+            world,
+        )
+        .await?;
+        sides = placed(sides, (index, mention), world);
+        untyped = untyped.with(cell, world);
+    }
     if let Some(found) = found {
         typed_as(at, untyped, found, world).await?;
     }
+    let sides = Array::of(sides.read(world).iter().flatten().copied(), world);
     let (asked, type_) = match found {
         Some(found) => found,
         // None has a type of its own: the type expected, and where nothing
@@ -254,6 +272,17 @@ fn typed_as<'w, 'b>(
     Ok(())
 }
 
+/// `sides`, with the operand at `index` written `mention`.
+fn placed(
+    sides: Array<Option<Term>>,
+    (index, mention): (usize, Term),
+    world: &Elaborating<'_>,
+) -> Array<Option<Term>> {
+    let read = sides.read(world).iter().enumerate();
+    let placed = read.map(|(at, side)| if at == index { Some(mention) } else { *side });
+    Array::of(placed, world)
+}
+
 /// The field `field` of the instance of the trait `trait_` the table gives
 /// at `former`, applied to `given`, for the node of `at`; none where the
 /// table gives none.
@@ -322,8 +351,9 @@ pub(crate) fn comparison<'w, 'b>(
             played_at(asked, expected, checker).await? == Played::Sort
         }
     };
-    // Each operand, a hole of a type of its own; the type compared is that
-    // of the first with one, read where nothing runs. The other's type is
+    // Each operand with a type of its own, a hole of a type of its own; the
+    // type compared is that of the first, read where nothing runs. One
+    // with none is made once that type is known, and told it. The other's type is
     // read only where the first is a number, to say that two numbers of
     // two systems meet by a view: elsewhere the call checks it against the
     // first's, and its own reading may wait on what that tells it, as a
@@ -338,6 +368,9 @@ pub(crate) fn comparison<'w, 'b>(
     let nodes = [left, right];
     for index in 0..2 {
         let node = nodes[index];
+        if !has_a_type_of_its_own(at, node) {
+            continue;
+        }
         let (cell, mention) = part(
             (at, acting),
             (node, Reading::Value),
@@ -347,10 +380,6 @@ pub(crate) fn comparison<'w, 'b>(
         .await?;
         sides[index] = Some(mention);
         cells[index] = Some(cell);
-        if !has_a_type_of_its_own(at, node) {
-            untyped = untyped.with(cell, world);
-            continue;
-        }
         // Only the systems of two numbers that are no floats are read.
         if !matches!(
             compared,
@@ -426,6 +455,23 @@ pub(crate) fn comparison<'w, 'b>(
                     Some(viewed((operand, acting), (side, system), meeting, world).await?);
             }
         }
+    }
+    // An operand with no type of its own is made once the type compared
+    // is known, and told it.
+    for index in 0..2 {
+        let node = nodes[index];
+        if has_a_type_of_its_own(at, node) {
+            continue;
+        }
+        let (cell, mention) = part(
+            (at, acting),
+            (node, Reading::Value),
+            (at.scope, at.locals, TypeOfHole::Made),
+            world,
+        )
+        .await?;
+        sides[index] = Some(mention);
+        untyped = untyped.with(cell, world);
     }
     if let Some((_, asked, type_)) = compared {
         typed_as(at, untyped, (asked, type_), world).await?;
