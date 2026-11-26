@@ -6,17 +6,15 @@
 //! the table of levels the checker settled in place of the kernel's, so
 //! the blocks after it read the checker's.
 
-use std::io::Write as _;
-
 use luminus_terms::Block;
 
 use crate::oracle::admit::Refused;
 
 /// Writes what the kernel and the checker said of `block`.
 pub(crate) fn measure(block: &mut Block, kernel: Result<(), Refused>) {
-    let Some(path) = std::env::var_os("LUMINUS_MEASURE") else {
+    if luminus_structures::measure_file().is_none() {
         return;
-    };
+    }
     let (checker, described, table) = luminus_checker::admit_stating(block);
     if let Some(table) = table
         && std::env::var_os("LUMINUS_MEASURE_TABLE").is_some()
@@ -41,12 +39,5 @@ pub(crate) fn measure(block: &mut Block, kernel: Result<(), Refused>) {
         }
         luminus_checker::Verdict::Stopped => format!("stopped {described}"),
     };
-    let line = format!("{kernel}\t{checker}\n");
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-    {
-        let _ = file.write_all(line.as_bytes());
-    }
+    luminus_structures::measured(&format!("{kernel}\t{checker}\n"));
 }

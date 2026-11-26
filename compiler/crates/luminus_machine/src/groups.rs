@@ -253,10 +253,14 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             slots.resize_with(group.0 as usize + 1, || None);
         }
         slots[group.0 as usize] = Some(work);
-        At {
+        let at = At {
             block: up.block,
             group,
+        };
+        if self.trace.is_some() {
+            self.trace_opened(at, up);
         }
+        at
     }
 
     // ------------------------------------------------------------ a group ends
@@ -394,6 +398,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// `at` ends with `answer`: cleared, a block's verdict written, what a
     /// trial took given back, and the run waiting for it resumed (`ended`).
     pub(crate) fn ended(&mut self, at: At, answer: Answer) {
+        if self.trace.is_some() {
+            self.trace_ended(at, answer);
+        }
         let block = matches!(self.work(at).kind, GroupKind::Block);
         let aside = self
             .state

@@ -197,6 +197,14 @@ impl luminus_rules::Runs for World<'_> {
         MOST_SPENT.with(|most| most.set(most.get().max(spent)));
     }
 
+    /// The fault a refusal carries, described (`describe.rs`).
+    fn write_refusal(&self, refusal: luminus_rules::Refusal, out: &mut String) {
+        match self.fault_of(refusal) {
+            Some(fault) => out.push_str(&self.describe(fault)),
+            None => out.push_str(&format!("{refusal:?}")),
+        }
+    }
+
     /// A refused block's error: the refusal a requirement or the
     /// language's equation met, as its rule gave it.
     fn fault(&self, conflict: luminus_rules::Conflict<'_>) -> Refusal {

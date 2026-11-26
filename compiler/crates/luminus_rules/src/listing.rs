@@ -35,6 +35,7 @@
 
 use std::any::TypeId;
 use std::cmp::Ordering;
+use std::fmt::Write as _;
 use std::marker::PhantomData;
 use std::ops::{Coroutine, CoroutineState};
 use std::pin::Pin;
@@ -256,7 +257,7 @@ impl<K: 'static> Pattern for Of<K> {
 /// ```compile_fail,E0277
 /// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
 /// # use luminus_rules::*;
-/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 /// # struct Size;
 /// # impl Datum for Size { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Size { Size } }
 /// # impl Question for Size { type Answer = u32; }
@@ -734,6 +735,13 @@ pub trait Rules<'w, W: Runs + 'w>: Listing {
     /// each other where `description` does: what orders two holes of two
     /// kinds, stated once by the language, never a name.
     fn description_rank(&self, kind: TypeId) -> u32;
+    /// A datum of the kind `kind` written for a person: a question, an
+    /// answer, an action or a choice, a fact or what it holds, as `Debug`
+    /// writes them; a value of the solution and a description as the
+    /// language writes them (`Solution::write`, `Description::write`). What
+    /// the trace of a run shows. A kind the listing names nowhere is written
+    /// `unlisted`.
+    fn write(&self, kind: TypeId, word: ValueId, world: &W, out: &mut String);
 
     /// The listing as a `Language`, to which a rule, a fact or the
     /// equation is added.
@@ -1036,7 +1044,7 @@ impl<'w, S, W: 'w, C, F: Fn(S, S, Acting, &'w W) -> C> Fn<(Equated<S>, &'w W)> f
 /// ```compile_fail,E0080
 /// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
 /// # use luminus_rules::*;
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 /// struct Check;
 /// impl Datum for Check { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Check { Check } }
 /// impl Question for Check {
@@ -1082,7 +1090,7 @@ fn a_block<Q: Question>() {
 /// # impl Feature for Mine {}
 /// # struct Theirs;
 /// # impl Feature for Theirs {}
-/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 /// # struct Size;
 /// # impl Datum for Size { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Size { Size } }
 /// # impl Question for Size {
@@ -1103,7 +1111,7 @@ fn a_block<Q: Question>() {
 /// # impl Feature for Mine {}
 /// # struct Theirs;
 /// # impl Feature for Theirs {}
-/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 /// # struct Size;
 /// # impl Datum for Size { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Size { Size } }
 /// # impl Question for Size { type Answer = u32; }
@@ -1123,7 +1131,7 @@ fn a_block<Q: Question>() {
 /// # impl Feature for Mine {}
 /// # struct Theirs;
 /// # impl Feature for Theirs {}
-/// # #[derive(Clone, Copy, PartialEq, Eq, Hash, ContentOrder)]
+/// # #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ContentOrder)]
 /// # struct Seen;
 /// # impl Datum for Seen { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Seen { Seen } }
 /// # impl Fact for Seen {
@@ -1145,7 +1153,7 @@ fn a_block<Q: Question>() {
 /// # impl Feature for Mine {}
 /// # struct Theirs;
 /// # impl Feature for Theirs {}
-/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 /// # struct Pick;
 /// # impl Datum for Pick { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Pick { Pick } }
 /// # impl ContentOrder for Pick {
@@ -1166,7 +1174,7 @@ fn a_block<Q: Question>() {
 /// # use luminus_rules::*;
 /// # struct Theirs;
 /// # impl Feature for Theirs {}
-/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 /// # struct Size;
 /// # impl Datum for Size { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Size { Size } }
 /// # impl Question for Size {
@@ -1444,6 +1452,9 @@ macro_rules! lists_nothing {
         fn solution(&self) -> Option<TypeId> {
             None
         }
+        fn write(&self, _: TypeId, _: ValueId, _: &$world, out: &mut String) {
+            out.push_str("unlisted");
+        }
         fn hole_value(&self, _: Hole, _: &$world) -> ValueId {
             no_solution()
         }
@@ -1632,7 +1643,7 @@ where
 /// ```
 /// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
 /// # use luminus_rules::*;
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash, ContentOrder)]
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ContentOrder)]
 /// struct Tick;
 /// impl Datum for Tick { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Tick { Tick } }
 /// impl Action for Tick {}
@@ -1645,7 +1656,7 @@ where
 /// ```compile_fail,E0277
 /// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
 /// # use luminus_rules::*;
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash, ContentOrder)]
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ContentOrder)]
 /// struct Tick;
 /// impl Datum for Tick { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Tick { Tick } }
 /// impl Action for Tick {}
@@ -1657,7 +1668,7 @@ where
 /// ```compile_fail,E0277
 /// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
 /// # use luminus_rules::*;
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash, Datum)]
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Datum)]
 /// struct Size(u32);
 /// impl Question for Size { type Answer = u32; }
 /// #[waits]
@@ -1668,7 +1679,7 @@ where
 /// ```compile_fail,E0080
 /// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
 /// # use luminus_rules::*;
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash, Datum)]
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Datum)]
 /// struct Size(u32);
 /// impl Question for Size { type Answer = u32; }
 /// impl Placed<Kept> for Size { fn place(self, _: &Kept, _: Descriptions<'_>) -> Option<Place> { None } }
@@ -1683,12 +1694,12 @@ where
 /// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
 /// # use luminus_rules::*;
 /// # use std::cmp::Ordering;
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash, Datum)]
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Datum)]
 /// struct Term(u32);
 /// impl ContentOrder for Term {
 ///     fn content_cmp(&self, other: &Term, _: &Contents<'_>) -> Ordering { self.0.cmp(&other.0) }
 /// }
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash, Datum)]
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Datum)]
 /// struct Said(u32);
 /// impl ContentOrder for Said {
 ///     fn content_cmp(&self, other: &Said, _: &Contents<'_>) -> Ordering { self.0.cmp(&other.0) }
@@ -1733,7 +1744,22 @@ pub struct Language<'w, W, K> {
     /// Every kind of description, the solution's own among them, in the
     /// order listed: what orders two holes of two kinds.
     description_kinds: Vec<TypeId>,
+    /// The entry that writes each kind of datum the language names
+    /// (`Rules::write`).
+    written: Map<TypeId, Writer>,
     keys: PhantomData<fn() -> K>,
+}
+
+/// Which entry writes a kind of datum: a rule's, by its place, for its
+/// question and its answer; a fact's, for its forms and what it holds; the
+/// solution's, for its values, its heads and its own description; or a
+/// kind of description listed besides.
+#[derive(Clone, Copy)]
+enum Writer {
+    Rule(u32),
+    Fact(u32),
+    Solution,
+    Description,
 }
 
 /// The frames of a language's rules: each rule's in a table of its own,
@@ -1808,6 +1834,10 @@ trait Entry<'w, W>: 'w {
     fn candidate(&self, subject: Option<TypeId>) -> Option<(u8, bool)>;
     /// A table for its frames, with its function and its guard.
     fn table(&self) -> Box<dyn RuleTable<'w, W> + 'w>;
+    /// The kinds it writes: its question's and its answer's.
+    fn written(&self) -> [TypeId; 2];
+    /// A datum of its question's kind or its answer's, written.
+    fn write(&self, kind: TypeId, word: ValueId, world: &W, out: &mut String);
 }
 
 /// The frames of one rule, or of the equation: its runs, and its guard's.
@@ -1836,6 +1866,8 @@ trait FactEntry<W> {
     ) -> ValueId;
     /// Two forms of its kind, by the order by structure.
     fn compare(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering;
+    /// A form of its kind, or a value it holds, written.
+    fn write(&self, kind: TypeId, word: ValueId, world: &W, out: &mut String);
 }
 
 /// The language's solution and its equation as the engine asks of them,
@@ -1864,11 +1896,14 @@ trait SolutionEntry<'w, W>: 'w {
     fn compare_heads(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering;
     fn describes(&self, description: Erased, world: &W) -> Option<Place>;
     fn described(&self) -> DescriptionOrder;
+    /// A value, a head or a description of its holes, written.
+    fn write(&self, kind: TypeId, word: ValueId, world: &W, out: &mut String);
 }
 
 /// A kind of description as the engine asks of it, its type erased.
 trait DescriptionEntry<W> {
     fn place(&self, description: Erased, world: &W) -> Option<Place>;
+    fn write(&self, description: Erased, world: &W, out: &mut String);
 }
 
 /// The kind of description `D`.
@@ -1881,6 +1916,12 @@ impl<W, D: Description<W>> DescriptionEntry<W> for DescriptionOf<D> {
             .expect("a description of the kind it is listed as")
             .place(world)
     }
+    fn write(&self, description: Erased, world: &W, out: &mut String) {
+        description
+            .read::<D>()
+            .expect("a description of the kind it is listed as")
+            .write(world, out);
+    }
 }
 
 impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> DescriptionEntry<Whole>
@@ -1888,6 +1929,9 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> DescriptionEntry<Whole>
 {
     fn place(&self, description: Erased, world: &Whole) -> Option<Place> {
         self.entry.place(description, world.as_ref())
+    }
+    fn write(&self, description: Erased, world: &Whole, out: &mut String) {
+        self.entry.write(description, world.as_ref(), out);
     }
 }
 
@@ -1968,6 +2012,16 @@ where
             self.guard.clone(),
             posed_input::<Q>,
         ))
+    }
+    fn written(&self) -> [TypeId; 2] {
+        [TypeId::of::<Q>(), TypeId::of::<Q::Answer>()]
+    }
+    fn write(&self, kind: TypeId, word: ValueId, _: &W, out: &mut String) {
+        let _ = if kind == TypeId::of::<Q>() {
+            write!(out, "{:?}", datum_of::<Q>(word))
+        } else {
+            write!(out, "{:?}", datum_of::<Q::Answer>(word))
+        };
     }
 }
 
@@ -2069,6 +2123,13 @@ impl<W, F: Fact, R: Joining<W, F>> FactEntry<W> for FactOf<F, R> {
     fn compare(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering {
         datum_of::<F>(one).content_cmp(&datum_of::<F>(other), contents)
     }
+    fn write(&self, kind: TypeId, word: ValueId, _: &W, out: &mut String) {
+        let _ = if kind == TypeId::of::<F>() {
+            write!(out, "{:?}", datum_of::<F>(word))
+        } else {
+            write!(out, "{:?}", datum_of::<F::Holds>(word))
+        };
+    }
 }
 
 /// The solution `S`, with its equation `F`, which gives the call `C`.
@@ -2152,6 +2213,15 @@ where
     fn described(&self) -> DescriptionOrder {
         DescriptionOrder::of::<S::Described>()
     }
+    fn write(&self, kind: TypeId, word: ValueId, world: &W, out: &mut String) {
+        if kind == TypeId::of::<S>() {
+            datum_of::<S>(word).write(world, out);
+        } else if kind == TypeId::of::<S::Head>() {
+            let _ = write!(out, "{:?}", datum_of::<S::Head>(word));
+        } else {
+            datum_of::<S::Described>(word).write(world, out);
+        }
+    }
 }
 
 /// A description of a hole of the solution `S`.
@@ -2210,6 +2280,12 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> Entry<'w, Whole>
     fn table(&self) -> Box<dyn RuleTable<'w, Whole> + 'w> {
         Box::new(Lifted::<_, Part, Whole>::of(self.entry.table()))
     }
+    fn written(&self) -> [TypeId; 2] {
+        self.entry.written()
+    }
+    fn write(&self, kind: TypeId, word: ValueId, world: &Whole, out: &mut String) {
+        self.entry.write(kind, word, world.as_ref(), out);
+    }
 }
 
 impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> RuleTable<'w, Whole>
@@ -2260,6 +2336,9 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> FactEntry<Whole>
     }
     fn compare(&self, one: ValueId, other: ValueId, contents: &Contents<'_>) -> Ordering {
         self.entry.compare(one, other, contents)
+    }
+    fn write(&self, kind: TypeId, word: ValueId, world: &Whole, out: &mut String) {
+        self.entry.write(kind, word, world.as_ref(), out);
     }
 }
 
@@ -2314,6 +2393,9 @@ impl<'w, Part: 'w, Whole: AsRef<Part> + 'w> SolutionEntry<'w, Whole>
     fn described(&self) -> DescriptionOrder {
         self.entry.described()
     }
+    fn write(&self, kind: TypeId, word: ValueId, world: &Whole, out: &mut String) {
+        self.entry.write(kind, word, world.as_ref(), out);
+    }
 }
 
 impl<'w, W: Runs + 'w> Language<'w, W, Nil> {
@@ -2328,6 +2410,7 @@ impl<'w, W: Runs + 'w> Language<'w, W, Nil> {
             solution: None,
             descriptions: Map::default(),
             description_kinds: Vec::new(),
+            written: Map::default(),
             keys: PhantomData,
         }
     }
@@ -2344,6 +2427,7 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
             solution: self.solution,
             descriptions: self.descriptions,
             description_kinds: self.description_kinds,
+            written: self.written,
             keys: PhantomData,
         }
     }
@@ -2352,6 +2436,9 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
     fn with_description<D: Description<W>>(mut self) -> Self {
         self.descriptions
             .insert(TypeId::of::<D>(), Box::new(DescriptionOf::<D>(PhantomData)));
+        self.written
+            .entry(TypeId::of::<D>())
+            .or_insert(Writer::Description);
         self.with_description_kind(TypeId::of::<D>())
     }
 
@@ -2409,7 +2496,11 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
             );
         }
         let rules = self.of_question.entry(entry.question()).or_default();
-        rules.push(self.rules.len() as u32);
+        let at = self.rules.len() as u32;
+        rules.push(at);
+        for kind in entry.written() {
+            self.written.entry(kind).or_insert(Writer::Rule(at));
+        }
         self.rules.push(entry);
         self
     }
@@ -2421,7 +2512,11 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
 
     /// The language with the kind of fact `entry`.
     fn listed_fact(mut self, entry: Box<dyn FactEntry<W> + 'w>) -> Self {
-        self.of_fact.insert(entry.fact(), self.facts.len() as u32);
+        let at = self.facts.len() as u32;
+        self.of_fact.insert(entry.fact(), at);
+        for kind in [entry.fact(), entry.holds()] {
+            self.written.entry(kind).or_insert(Writer::Fact(at));
+        }
         self.facts.push(entry);
         self
     }
@@ -2439,6 +2534,13 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
             function,
             marker: PhantomData,
         }));
+        for kind in [
+            TypeId::of::<S>(),
+            TypeId::of::<S::Head>(),
+            TypeId::of::<S::Described>(),
+        ] {
+            self.written.insert(kind, Writer::Solution);
+        }
         self.with_description_kind(TypeId::of::<S::Described>())
             .keyed()
     }
@@ -2457,6 +2559,7 @@ impl<'w, W: Runs + 'w, K: KeySet> Language<'w, W, K> {
             lifted.solution = Some(Box::new(Lifted::<_, W, Whole>::of(entry)));
         }
         lifted.description_kinds = self.description_kinds;
+        lifted.written = self.written;
         for (kind, entry) in self.descriptions {
             lifted
                 .descriptions
@@ -2691,6 +2794,17 @@ impl<'w, W: Runs + 'w, K: KeySet> Rules<'w, W> for Language<'w, W, K> {
         }) as u32
     }
 
+    fn write(&self, kind: TypeId, word: ValueId, world: &W, out: &mut String) {
+        match self.written.get(&kind) {
+            Some(Writer::Rule(at)) => self.rules[*at as usize].write(kind, word, world, out),
+            Some(Writer::Fact(at)) => self.facts[*at as usize].write(kind, word, world, out),
+            Some(Writer::Solution) => self.solved().write(kind, word, world, out),
+            Some(Writer::Description) => {
+                self.descriptions[&kind].write(Erased { kind, word }, world, out);
+            }
+            None => out.push_str("unlisted"),
+        }
+    }
     fn listed(self) -> Language<'w, W, K> {
         self
     }

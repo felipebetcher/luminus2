@@ -42,6 +42,19 @@ pub fn decided_number(hole: DecidedHole) -> u32 {
     hole.word >> 2
 }
 
+/// `write` run while the engine writes what it holds for a person (its
+/// trace): there a hole is written with the engine's number.
+pub fn writing<T>(write: impl FnOnce() -> T) -> T {
+    crate::datum::writing(write)
+}
+
+/// The word of a fact's form, of the kind `Owned::kind`: what the trace
+/// writes of the fact.
+#[must_use]
+pub fn form_of(fact: Owned) -> ValueId {
+    fact.form
+}
+
 /// The engine's refusal (`Engine.v`, `TakenBack`).
 #[must_use]
 pub fn taken_back() -> Refusal {

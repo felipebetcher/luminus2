@@ -1116,17 +1116,7 @@ pub struct Measure {
 /// `block`, then by tabs the name its first statement writes and whether
 /// it stood.
 fn stood_measured(name: &str, stood: bool) {
-    use std::io::Write as _;
-    let Some(path) = std::env::var_os("LUMINUS_MEASURE") else {
-        return;
-    };
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-    {
-        let _ = file.write_all(format!("block\tname={name}\tstood={stood}\n").as_bytes());
-    }
+    luminus_structures::measured(&format!("block\tname={name}\tstood={stood}\n"));
 }
 
 /// Appends the lines of the measure of the elaborator's core to the file

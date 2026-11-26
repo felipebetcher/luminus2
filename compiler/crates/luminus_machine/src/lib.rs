@@ -25,6 +25,7 @@ mod stability;
 mod store;
 mod tasks;
 mod tell;
+mod trace;
 
 use std::any::TypeId;
 
@@ -110,10 +111,33 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// block's: its rule runs in the block's group, and the facts named by
     /// the block's datum are the block's.
     pub fn conduct(rules: R, world: &'w W, blocks: &[Posed]) -> Self {
-        Machine {
+        let mut machine = Machine {
             engine: Engine::start(rules, world, blocks),
             ran: None,
+        };
+        machine.traced(None);
+        machine
+    }
+
+    /// The run labelled `label` in its trace: the names the block it
+    /// checks writes, by commas, any of which `block=` of `LUMINUS_TRACE`
+    /// selects (`trace.rs`). A run no caller labels is traced only where
+    /// no block is selected. Called before the run steps; it changes no
+    /// answer, and where no trace is chosen `label` is not called.
+    pub fn trace_as(&mut self, label: impl FnOnce() -> String) {
+        if trace::chosen() {
+            self.traced(Some(&label()));
         }
+    }
+
+    /// The trace the variable chooses for a run of `label`, where it
+    /// chooses one.
+    fn traced(&mut self, label: Option<&str>) {
+        if let Some(mut old) = self.engine.trace.take() {
+            old.forget();
+        }
+        self.engine.trace = trace::Trace::chosen(label, self.engine.drawn);
+        self.engine.trace_stores();
     }
 
     /// Takes steps until none is left, or `limit` steps were taken. A
@@ -126,6 +150,20 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// the least. The verdicts and Root's facts are the run's: a block
     /// refused running is refused explaining.
     pub fn run(&mut self, limit: u64) -> Ending {
+        let ending = self.run_traced(limit);
+        if self.engine.trace.is_some() {
+            let counts = self.counts();
+            self.engine.trace_run(&format!(
+                "the run ends {ending:?} after {} steps: {counts:?}",
+                self.engine.steps
+            ));
+            self.engine.trace_flush();
+        }
+        ending
+    }
+
+    fn run_traced(&mut self, limit: u64) -> Ending {
+        self.engine.trace_run("the run begins");
         let ended = self.steps_until(limit);
         if ended != Ending::Done || self.engine.explaining || !self.engine.any_taken_back() {
             return ended;
@@ -194,6 +232,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// alike, so it changes no answer.
     pub fn draw_order(&mut self, seed: u64) {
         self.engine.drawn = Some(seed);
+        if let Some(trace) = &mut self.engine.trace {
+            trace.drawn(seed);
+        }
     }
 
     /// The verdict of the block asked as `block`, where it has left. A

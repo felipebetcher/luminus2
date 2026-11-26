@@ -283,6 +283,16 @@ impl<L: Language> Store<L> {
         from: Sources,
         on: Option<SubjectOf<L>>,
     ) {
+        if let Some(traced) = &mut self.traced {
+            traced.push((
+                group,
+                Conflict {
+                    met: met.clone(),
+                    from,
+                    on,
+                },
+            ));
+        }
         if !self.explained(group) {
             // explaining, a choice's trial that fails keeps its cause, with
             // the hole the choice was for: once the trial ends its frame
@@ -826,6 +836,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 .iter()
                 .map(|root| self.said(&root.met, &root.places))
                 .collect();
+            if self.trace.is_some() {
+                for (root, said) in roots.iter().zip(&errors) {
+                    self.trace_root(block, &root.met, &root.places, *said);
+                }
+            }
             self.state.blocks[block as usize].errors = errors;
         }
     }

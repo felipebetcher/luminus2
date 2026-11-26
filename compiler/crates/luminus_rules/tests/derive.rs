@@ -201,7 +201,7 @@ fn a_unit_structure_is_a_datum() {
     assert_eq!(Alone::from_parts(()), Alone);
 }
 
-#[derive(Clone, Copy, Identity, Datum)]
+#[derive(Clone, Copy, Debug, Identity, Datum)]
 struct Marked {
     leaf: Handle<(u32, ())>,
     flag: bool,

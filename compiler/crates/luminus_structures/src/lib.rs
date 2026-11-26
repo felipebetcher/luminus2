@@ -24,6 +24,7 @@ mod order;
 mod persistent;
 mod persistent_maps;
 mod queue;
+mod recorded;
 mod sets;
 mod shareable;
 mod slots;
@@ -54,6 +55,7 @@ pub use order::{Element, Label, LabelSet, OrderList, SetNode};
 pub use persistent::PersistentMap;
 pub use persistent_maps::{MapNode, MapRoot, PersistentMaps};
 pub use queue::Queue;
+pub use recorded::{MEASURE, append, measure_file, measured};
 pub use sets::{InternedSet, InternedSets, TreapNode};
 pub use shareable::{
     Arena, Array, Boxed, Dictionary, Filled, Handle, Interned, Kept, Shareable, Slot, Tally, Trie,

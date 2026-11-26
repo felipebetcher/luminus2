@@ -252,6 +252,13 @@ pub trait Solution<W: ?Sized>: Datum + ContentOrder {
         world: &W,
         descriptions: Descriptions<'_>,
     ) -> Self::Described;
+    /// `self` written for a person, as the language writes it as far as
+    /// its names allow: what a trace of a run shows of a value
+    /// (`luminus_machine`, `trace.rs`). By default, as `Debug` writes it.
+    fn write(self, world: &W, out: &mut String) {
+        let _ = world;
+        let _ = std::fmt::Write::write_fmt(out, format_args!("{self:?}"));
+    }
 }
 
 /// What the holes read of a value.
@@ -290,12 +297,25 @@ pub trait Description<W: ?Sized>: Datum + ContentOrder {
     type Made: Made;
     /// Where the hole stands: a stuck group and a fault are reported there.
     fn place(self, world: &W) -> Option<Place>;
+    /// What the maker said, written for a person: what a trace shows of a
+    /// hole where it is made. By default, as `Debug` writes it.
+    fn write(self, world: &W, out: &mut String) {
+        let _ = world;
+        let _ = std::fmt::Write::write_fmt(out, format_args!("{self:?}"));
+    }
 }
 
 /// An action as the listing holds it: what is listed and posted, beside
 /// questions, with no answer but that it holds.
-#[derive(Clone, Copy, Debug, luminus_rule::Identity, luminus_rule::ContentOrder)]
+#[derive(Clone, Copy, luminus_rule::Identity, luminus_rule::ContentOrder)]
 pub struct Performed<A>(pub A);
+
+/// Written as the action it performs.
+impl<A: std::fmt::Debug> std::fmt::Debug for Performed<A> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
 
 impl<A: Action> Datum for Performed<A> {
     type Parts = A::Parts;

@@ -107,6 +107,15 @@ pub fn propose(syntax: Syntax<'_>, block: &[u32], seed: Option<u64>, steps: u64)
     if let Some(seed) = seed {
         machine.draw_order(seed);
     }
+    machine.trace_as(|| {
+        let names: Vec<&str> = block
+            .iter()
+            .filter_map(|statement| {
+                crate::frame::name_given(syntax.statements[*statement as usize])
+            })
+            .collect();
+        names.join(",")
+    });
     let counted = luminus_structures::thread_counts();
     let ending = machine.run(steps);
     let steps = machine.steps_taken();
@@ -572,10 +581,9 @@ fn measure_run(
     ending: Ending,
     (before, _): (u64, u64),
 ) {
-    use std::io::Write as _;
-    let Some(path) = std::env::var_os("LUMINUS_MEASURE") else {
+    if luminus_structures::measure_file().is_none() {
         return;
-    };
+    }
     let instructions = luminus_structures::thread_counts().0 - before;
     let order = seed.map_or_else(|| "engine".to_owned(), |seed| seed.to_string());
     let name = match written.statement(written.root()) {
@@ -601,11 +609,5 @@ fn measure_run(
         counts.deepest_trial,
     );
     let line = format!("{}{explained}\n", line.trim_end());
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-    {
-        let _ = file.write_all(line.as_bytes());
-    }
+    luminus_structures::measured(&line);
 }

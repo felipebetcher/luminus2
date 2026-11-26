@@ -7,7 +7,7 @@
 
 use luminus_rules::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Makes;
 
 impl Datum for Makes {
@@ -29,7 +29,7 @@ impl Placed<Kept> for Makes {
 }
 
 /// What the maker says of the hole.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Datum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Datum)]
 struct Said(u32);
 
 impl ContentOrder for Said {

@@ -52,13 +52,14 @@ impl fmt::Debug for ValueId {
 /// equal data give one word.
 ///
 /// Its parts are values of their own types: no handle and no hole is made
-/// from a number.
+/// from a number. It is written for a person by `Debug`, which the trace
+/// of a run reads (`luminus_machine`, `trace.rs`).
 ///
 /// ```compile_fail,E0576
 /// # use luminus_rules::*;
 /// let _ = <u32 as Datum>::of;
 /// ```
-pub trait Datum: Copy + Identity + 'static {
+pub trait Datum: Copy + Identity + fmt::Debug + 'static {
     /// What it is made of: a sealed type whose word only this crate reads.
     type Parts: Word;
     fn parts(self) -> Self::Parts;
@@ -473,7 +474,7 @@ impl Name {
 
 impl fmt::Debug for Name {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("Name")
+        written_hole(formatter, "Name", '!', self.word)
     }
 }
 
@@ -493,13 +494,49 @@ impl DecidedHole {
 
 impl fmt::Debug for Hole {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("Hole")
+        written_hole(formatter, "Hole", '?', self.word)
     }
 }
 
 impl fmt::Debug for DecidedHole {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("DecidedHole")
+        written_hole(formatter, "DecidedHole", '?', self.word)
+    }
+}
+
+thread_local! {
+    /// Whether the engine is writing what it holds for a person to read
+    /// (`writing`): a hole is then written with its number.
+    static WRITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `write` run while the engine writes what it holds for a person: a
+/// hole, a decided hole and a name are written `?n`, `?n` and `!n` by the
+/// engine's number of the hole. Elsewhere they print no number, so no
+/// rule reads one. The engine calls it, and only to write a trace.
+pub(crate) fn writing<T>(write: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            WRITING.with(|writing| writing.set(self.0));
+        }
+    }
+    let _restore = Restore(WRITING.with(|writing| writing.replace(true)));
+    write()
+}
+
+/// A hole of the word `word` written: by its number where the engine
+/// writes for a person, else by its kind alone.
+fn written_hole(
+    formatter: &mut fmt::Formatter<'_>,
+    kind: &str,
+    mark: char,
+    word: u32,
+) -> fmt::Result {
+    if WRITING.with(std::cell::Cell::get) {
+        write!(formatter, "{mark}{}", word >> 2)
+    } else {
+        formatter.write_str(kind)
     }
 }
 

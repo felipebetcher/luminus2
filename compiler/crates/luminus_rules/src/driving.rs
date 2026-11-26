@@ -71,6 +71,30 @@ pub trait Runs: Shareable {
         let _ = conflict;
         Refusal::TakenBack(crate::datum::TakenBack(()))
     }
+    /// A place written for a person, as the world reads the source: what
+    /// a trace of a run shows of where a run stands. By default its three
+    /// numbers.
+    fn write_place(&self, place: Place, out: &mut String) {
+        let Place {
+            statement,
+            node,
+            within,
+        } = place;
+        let _ = std::fmt::Write::write_fmt(
+            out,
+            format_args!("statement {statement} node {node}.{within}"),
+        );
+    }
+    /// A refusal written for a person, its data as the world reads them:
+    /// what a trace shows of why a run did not answer. By default, the
+    /// kind of refusal alone, since the engine knows no kind of a rule's
+    /// data.
+    fn write_refusal(&self, refusal: Refusal, out: &mut String) {
+        out.push_str(match refusal {
+            Refusal::Data(_) => "refused",
+            Refusal::TakenBack(_) => "taken back",
+        });
+    }
 }
 
 /// A conflict the explanation found to be a block's error: what met, and

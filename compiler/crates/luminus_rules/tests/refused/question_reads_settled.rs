@@ -8,7 +8,7 @@
 
 use luminus_rules::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Datum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Datum)]
 struct Reads(Hole);
 
 impl Question for Reads {

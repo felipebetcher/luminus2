@@ -45,6 +45,7 @@ mod measure;
 mod one_value;
 mod paths;
 mod proposed;
+mod readable;
 mod rename;
 mod runs;
 mod said;
@@ -279,6 +280,14 @@ impl<'b> Runs for Elaborating<'b> {
     /// (`faults.rs`).
     fn fault(&self, conflict: luminus_rules::Conflict<'_>) -> Refusal {
         faults::refusal_of(self, conflict)
+    }
+
+    fn write_place(&self, place: luminus_rules::Place, out: &mut String) {
+        Elaborating::write_place(self, place, out);
+    }
+
+    fn write_refusal(&self, refusal: Refusal, out: &mut String) {
+        Elaborating::write_refusal(self, refusal, out);
     }
 }
 

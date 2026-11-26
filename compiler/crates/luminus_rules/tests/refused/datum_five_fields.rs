@@ -6,7 +6,7 @@
 
 use luminus_rules::Datum;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Datum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Datum)]
 struct Wide(u8, u8, u8, u8, u8);
 
 fn main() {

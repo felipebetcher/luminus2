@@ -373,6 +373,10 @@ pub(crate) struct Store<L: Language> {
     /// Explaining, the conflicts the block's discarded work met, read
     /// through its store (`Engine.v`, `InWork`).
     pub(crate) explained: Vec<ConflictOf<L>>,
+    /// Where the run is traced, each conflict met since the engine last
+    /// wrote them, with the group it was met in (`trace.rs`); none where it
+    /// is not. Nothing reads it but the trace.
+    pub(crate) traced: Option<Vec<(GroupIndex, ConflictOf<L>)>>,
 }
 
 impl<L: Language> Clone for Store<L> {
@@ -390,6 +394,7 @@ impl<L: Language> Clone for Store<L> {
             refused_at_once: self.refused_at_once.clone(),
             changes: self.changes.clone(),
             work: self.work,
+            traced: None,
         }
     }
 }
@@ -435,6 +440,7 @@ impl<L: Language> Store<L> {
             changes: Vec::new(),
             refused_at_once: Vec::new(),
             work: Work::default(),
+            traced: None,
         }
     }
 

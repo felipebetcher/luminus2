@@ -269,6 +269,9 @@ pub(crate) struct Engine<'w, W: Runs + 'w, R: Rules<'w, W>> {
     pub(crate) explaining: bool,
     /// The blocks asked, to ask them again explaining.
     asked: Vec<Posed>,
+    /// The run's trace, where one is chosen (`trace.rs`). No step reads
+    /// it.
+    pub(crate) trace: Option<Box<crate::trace::Trace>>,
 }
 
 /// A step the engine may take (`Engine.v`, `steps`): a task's, or a
@@ -297,6 +300,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             drawn: None,
             explaining: false,
             asked: blocks.to_vec(),
+            trace: None,
         }
     }
 
@@ -361,6 +365,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         self.drop_state(left);
         self.explaining = true;
         self.merged.clear();
+        if let Some(trace) = &mut self.trace {
+            trace.explaining();
+        }
+        self.trace_stores();
+        self.trace_run("explaining: the run again in one order, keeping each conflict's sources");
     }
 
     // ------------------------------------------------------------ runs
@@ -973,6 +982,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         match chosen {
             Move::Task(id) => {
                 let plan = self.plan(id).expect("a task that may step");
+                if self.trace.is_some() {
+                    self.trace_task(id, plan);
+                }
                 self.apply(id, plan);
                 if self
                     .state
@@ -984,16 +996,23 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 }
             }
             Move::Group(at, decision) => {
+                if self.trace.is_some() {
+                    self.trace_decision(at, &decision);
+                }
                 self.check_barrier_order(at, &decision);
                 self.decide_group(at, decision);
             }
             Move::Fault => {
                 let fault = self.fault_now().expect("a fault the state holds");
+                self.trace_run(&format!("the run ends at the fault {fault:?}"));
                 self.fault(fault);
             }
         }
         self.after_tells();
         self.step_ends();
+        if self.trace.is_some() {
+            self.trace_step_ends();
+        }
         self.check_when_due();
     }
 

@@ -778,6 +778,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// The task at `id` goes on with `reply`, at its next position
     /// (`goes_on`).
     pub(crate) fn goes_on(&mut self, id: u32, reply: Reply) {
+        if self.trace.is_some() {
+            self.trace_reply(reply);
+        }
         let run = self.task_mut(id).run.take();
         let (program, run) = self.continue_with(run, reply);
         let task = self.task_mut(id);

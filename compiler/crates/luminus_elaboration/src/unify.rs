@@ -127,6 +127,10 @@ impl<'b> Solution<Elaborating<'b>> for Solved {
         world.world.solution_depth(self)
     }
 
+    fn write(self, world: &Elaborating<'b>, out: &mut String) {
+        world.write_solved(self, out);
+    }
+
     /// The part `index` of the imitation of `of` at `head`, the parts
     /// before it `before`: a hole any rule may tell, at `of`'s scope under
     /// the binders of the head above the part, each at the type an

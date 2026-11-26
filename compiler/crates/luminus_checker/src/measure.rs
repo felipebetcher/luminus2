@@ -45,7 +45,6 @@
 //!   END { print "blocks", blocks; for (n in total) print n, total[n] }' /tmp/measure
 //! ```
 
-use std::io::Write as _;
 use std::time::Duration;
 
 use luminus_machine::Counts;
@@ -57,9 +56,9 @@ pub(crate) fn measure(
     time: Duration,
     (instructions, cycles): (u64, u64),
 ) {
-    let Some(path) = std::env::var_os("LUMINUS_MEASURE") else {
+    if luminus_structures::measure_file().is_none() {
         return;
-    };
+    }
     let Counts {
         rules_run,
         rounds,
@@ -111,11 +110,5 @@ pub(crate) fn measure(
             .collect::<Vec<_>>()
             .join(","),
     );
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-    {
-        let _ = file.write_all(line.as_bytes());
-    }
+    luminus_structures::measured(&line);
 }

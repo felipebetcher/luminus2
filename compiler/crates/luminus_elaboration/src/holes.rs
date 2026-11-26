@@ -397,12 +397,18 @@ impl<'b> Description<Elaborating<'b>> for Described {
     fn place(self, world: &Elaborating<'b>) -> Option<Place> {
         world.described.get(self.0).at
     }
+    fn write(self, world: &Elaborating<'b>, out: &mut String) {
+        world.write_description(*world.described.get(self.0), out);
+    }
 }
 
 impl<'b> Description<Elaborating<'b>> for DescribedDecided {
     type Made = DecidedHole;
     fn place(self, world: &Elaborating<'b>) -> Option<Place> {
         world.described.get(self.0).at
+    }
+    fn write(self, world: &Elaborating<'b>, out: &mut String) {
+        world.write_description(*world.described.get(self.0), out);
     }
 }
 

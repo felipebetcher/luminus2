@@ -127,7 +127,7 @@ pub fn handed(verb: Verb) -> Handed<Reply> {
 ///
 /// ```compile_fail,E0080
 /// # use luminus_rules::*;
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 /// struct Fits;
 /// impl Datum for Fits { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Fits { Fits } }
 /// impl Question for Fits {
@@ -168,11 +168,11 @@ pub fn post<A: Action>(action: A) -> Handed<()> {
 ///
 /// ```compile_fail,E0080
 /// # use luminus_rules::*;
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 /// struct Size;
 /// impl Datum for Size { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Size { Size } }
 /// impl Question for Size { type Answer = u32; }
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash, ContentOrder)]
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ContentOrder)]
 /// struct Seen;
 /// impl Datum for Seen { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Seen { Seen } }
 /// impl Fact for Seen { type Holds = Single<bool>; }
@@ -236,7 +236,7 @@ pub fn at_least<F: Fact>(fact: BlockFact<F>, value: F::Holds) -> Handed<()> {
 ///
 /// ```compile_fail,E0271
 /// # use luminus_rules::*;
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash, ContentOrder)]
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ContentOrder)]
 /// struct Seen;
 /// impl Datum for Seen { type Parts = (); fn parts(self) {} fn from_parts((): ()) -> Seen { Seen } }
 /// impl Fact for Seen { type Holds = bool; type Read = ReadWhole; }
