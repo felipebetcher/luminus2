@@ -398,9 +398,40 @@ computation in force and a default decided in its trial (d71b76ca).
 
 The census (`unwritten.md` on `origin/research/unwritten-forms`) gives
 each row's files and a small case:
-- tokens: one call's ordering, a path's other result fields, building,
-  opening and moving a token, a token spent earlier in its own
-  statement; a type's one value (stage 2), which `loaded` waits on;
+- tokens, what is left after 59dd90b6 (which wrote building, LUS4018
+  and a fact left to the later ways):
+  - opening a `tracked` value whose indices leave one constructor
+    (`tokens/candidates_indexed`, `tokens/opening_depth`), and a path's
+    other result fields (`tokens/meetings` `head_of_path`): each is a
+    `match` or a binding written in front of the statement, its other
+    fields brought into scope, which nothing in the core writes from a
+    search. Binding by a pattern writes the rest of a block under its
+    tree (`forms/patterns.rs`): one mechanism for both needs a design;
+  - a fixed argument proved the same by decided equality, and the token
+    cast along the proof (`tokens/fixed_arguments` `by_equal`,
+    `by_bounds`, `tokens/facts` `proved`); LUS3002 for a content the
+    address chose;
+  - one call's ordering (`tokens/order`), and a candidate whose open
+    argument cannot be one with the request's (`tokens/open_pattern`
+    `one_unifies`, `.Nil` against `.Prepend(item, _)`);
+  - a token spent earlier in its own statement (`tokens/search` `twice`
+    line 18) or through a field a branch's pattern names
+    (`tokens/branch_field`): the search takes it, the block refuses it in
+    the trial, and the hole is left open where LUS4018 is marked;
+  - a request answered after a built one is left open: in `built =
+    function (key: Key, x: u64) -> u64 { take(); drop(); x }`, `take`'s
+    `Maybe(.On)` is built `.Has(key)` and `drop`'s request is told
+    `take`'s result field, then ends open (`tokens/build_indexed` line
+    11). Telling the built value before its check does not change it;
+    cause not found;
+  - the moves: addresses, parts, cuts, mends, `Frozen`, bytes;
+- a judgment whose walk does not hold is counted apart (`decided.rs`,
+  `UNPROVED`) where `proofs.md` gives its code, LUS3007, LUS4019,
+  LUS4025, LUS3003, LUS3005: `judgments/objective_errors`,
+  `splits_errors`, `no_mask`, `nosize`, `layout_judgments`,
+  `concurrency/masks`; reached since 59dd90b6. A fact of function type
+  answering at the part its result matches (`judgments/objective` `each`,
+  line 36);
 - the decision of a goal by its **one constructor** (`proofs.md`,
   Decided holes), each field a goal, with the equations of its indices
   decided: a record of goals decided field by field. One value is
@@ -482,10 +513,8 @@ each row's files and a small case:
   `FromTable` refuses `GoalRepeated`). The engine's part is in A;
 - a binder resting on an instance whose type failed, said as unwritten
   where it rests on the library;
-- annotations against `language/`: `judgments/objective_errors.lus` line 13 and
-  `judgments/splits_errors.lus` line 7 write `Array(Token(.Zero), 2)`,
-  LUS2019 by `theory.md`, and should take a tuple of tokens; `memory.md`'s
-  "the class of `T`" should say `free` or `linear`.
+- annotations against `language/`: `memory.md`'s "the class of `T`"
+  should say `free` or `linear`.
 
 ### G. The switch
 
