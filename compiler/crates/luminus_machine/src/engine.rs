@@ -36,7 +36,8 @@
 //! target changed. A decision is found by a census of each block
 //! (`stability.rs`), each of its tasks and groups read once. The end of a
 //! step, the walks from the classes it merged (`Store::cycle_through`),
-//! and a view's every equation where one lies on a cycle.
+//! and, where one lies on a cycle, the classes the view's equations reach,
+//! each once (`Store::cycle_in`).
 
 use std::any::TypeId;
 use std::cmp::Ordering;
@@ -847,18 +848,19 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
 
     /// The cycle `at`'s view holds and the view around does not, by the
     /// least hole of its class, where `at`'s view marks it not already
-    /// (`refutation`).
-    fn refutation(&self, at: At) -> Option<Hole> {
-        let store = self.store(at.block);
-        let (hole, _) = store.cycle_in(&self.reading, at.group)?;
-        let cyclic = Subject::Value(self.reading.hole_value(hole));
+    /// (`refutation`). Each view's cycles are read from what it merged
+    /// since they were last read (`Store::cycle_in`).
+    fn refutation(&mut self, at: At) -> Option<Hole> {
+        let (reading, store) = self.split(at.block);
+        let (hole, _) = store.cycle_in(reading, at.group)?;
+        let cyclic = Subject::Value(reading.hole_value(hole));
         if store.marked(at.group, cyclic, |met| matches!(met, Met::Cycle(_))) {
             return None;
         }
         let around = store
             .group(at.group)
             .up
-            .is_some_and(|up| store.cycle_in(&self.reading, up).is_some());
+            .is_some_and(|up| store.cycle_in(reading, up).is_some());
         (!around).then_some(hole)
     }
 

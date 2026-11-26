@@ -1,6 +1,9 @@
 //! The checks of the engine's state, where debug assertions are on, as in
 //! the one profile the tests build: each block's store keeps what a store
-//! keeps (`Store::well_formed`), and the fault the state holds, read from
+//! keeps (`Store::well_formed`), each view whose cycles a step read finds
+//! from what it merged since the one its whole view holds
+//! (`Store::cycle_in`), and the fault the
+//! state holds, read from
 //! every block, is the one read from the blocks the last step marked
 //! (`Suspects`, `faults.rs`). A barrier's decision due a check is taken
 //! again on its tasks in the reverse order, on copies, and must leave a
@@ -29,7 +32,8 @@
 //!   is found at the step that made it.
 //!
 //! Time: a check, O(n log n) in the entries of the stores' views and the
-//! values frozen; a barrier's, two copies of the state and two
+//! values frozen, and for each view whose cycles were read the classes
+//! its equations reach; a barrier's, two copies of the state and two
 //! fingerprints. Over a run, at most `ENTRIES_PER_STEP` entries read per
 //! step taken, and one check of the largest state more.
 
@@ -84,6 +88,21 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             match block.store.well_formed() {
                 Ok(entries) => read += entries,
                 Err(broken) => panic!("a store left broken by {}: {broken}", self.made_by()),
+            }
+        }
+        for block in 0..self.state.blocks.len() {
+            let (reading, store) =
+                self.split(u32::try_from(block).expect("fewer than 2^32 blocks"));
+            let groups: Vec<_> = store.groups().filter(|g| store.cycles_read(*g)).collect();
+            for group in groups {
+                let (whole, entries) = store.cycle_in_whole(reading, group);
+                assert_eq!(
+                    store.cycle_in(reading, group),
+                    whole,
+                    "a view's cycle read from what it merged is not its whole view's, after {}",
+                    self.made_by()
+                );
+                read += entries;
             }
         }
         if self.state.faulted.is_none() {

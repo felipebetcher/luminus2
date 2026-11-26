@@ -174,6 +174,22 @@ pub(crate) struct Group<L: Language> {
     pub(crate) layer: Layer<L>,
     /// The view around refined by this group's layer.
     view: Forest<L::Value, ViewRoot<L>>,
+    /// The roots of the classes this group's view made one, two for each
+    /// union, since the view was built: what the end of a step reads of
+    /// the cycles of the views from here in (`least_cyclic`).
+    merged: Vec<L::Value>,
+    /// What the end of a step has read of the cycles of this view; none
+    /// where it has read nothing since the view was built.
+    cycles: Option<Cycles<L::Value>>,
+}
+
+/// The cycles of a view read so far (`Store::least_cyclic`): for each
+/// group of the chain, how much of its `merged` was read, and the least
+/// side of the view's equations found on a cycle.
+#[derive(Clone)]
+struct Cycles<V> {
+    read: Vec<u32>,
+    least: Option<V>,
 }
 
 impl<L: Language> Clone for Group<L> {
@@ -186,6 +202,8 @@ impl<L: Language> Clone for Group<L> {
             children: self.children.clone(),
             layer: self.layer.clone(),
             view: self.view.clone(),
+            merged: self.merged.clone(),
+            cycles: self.cycles.clone(),
         }
     }
 }
@@ -294,6 +312,10 @@ impl<L: Language> Clone for Store<L> {
     }
 }
 
+/// A cycle of a view (`Engine.v`, `cycle_in`): the least hole of its
+/// class, and the least head on it.
+pub(crate) type Cycle<L> = (<L as Language>::Hole, <L as Language>::Value);
+
 /// What a view holds of a fact (`Engine.v`, `view_value`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Held<V> {
@@ -318,6 +340,8 @@ impl<L: Language> Store<L> {
                 children: Vec::new(),
                 layer: Layer::new(),
                 view: Forest::new(),
+                merged: Vec::new(),
+                cycles: None,
             })],
             makers: Map::new(),
             deciders: Map::new(),
@@ -347,6 +371,8 @@ impl<L: Language> Store<L> {
             children: Vec::new(),
             layer: Layer::new(),
             view: Forest::new(),
+            merged: Vec::new(),
+            cycles: None,
         }));
         index
     }
@@ -537,7 +563,9 @@ impl<L: Language> Store<L> {
             }
             self.changes.push(Change::Class(at, one_root));
             self.changes.push(Change::Class(at, other_root));
-            let view = &mut self.group_mut(at).view;
+            let here = self.group_mut(at);
+            here.merged.extend([one_root, other_root]);
+            let view = &mut here.view;
             let (one_kept, other_kept) =
                 (view.kept(one_root).clone(), view.kept(other_root).clone());
             let mut inside = one_kept.inside.clone();
@@ -667,6 +695,8 @@ impl<L: Language> Store<L> {
             let here = self.group_mut(at);
             here.chain = chain.into_boxed_slice();
             here.view = Forest::new();
+            here.merged = Vec::new();
+            here.cycles = None;
             for index in 0..self.layer(at).equations.len() {
                 let equality = self.layer(at).equations[index];
                 let one = self.class_root(at, equality.one);
@@ -795,15 +825,45 @@ impl<L: Language> Store<L> {
     /// A cycle `group`'s view holds, a value no term is (`Engine.v`,
     /// `cycle_in`): the least value of a head whose parts reach its own
     /// class through classes and parts, a class that holds a hole; with
-    /// the least hole of that class. Cost: for each side of the view's
-    /// equations, a walk of the classes its parts reach, each class once
-    /// and read in its size.
-    pub(crate) fn cycle_in(&self, language: &L, group: GroupIndex) -> Option<(L::Hole, L::Value)> {
+    /// the least hole of that class. Read from what the view merged since
+    /// it was last read (`least_cyclic`).
+    pub(crate) fn cycle_in(&mut self, language: &L, group: GroupIndex) -> Option<Cycle<L>> {
+        let value = self.least_cyclic(language, group)?;
+        self.cycle_of(language, group, value)
+    }
+
+    /// The cycle at `value`, a head on a cycle: the least hole of its class.
+    fn cycle_of(&self, language: &L, group: GroupIndex, value: L::Value) -> Option<Cycle<L>> {
+        let hole = self.summary(language, group, value).least_hole?;
+        match language.shape(hole, &mut Vec::new()) {
+            Shape::Hole(hole) => Some((hole, value)),
+            _ => None,
+        }
+    }
+
+    /// `cycle_in` read from the whole view, as the checks read it against
+    /// what the views kept (`checks.rs`); with the sides and the classes it
+    /// read.
+    ///
+    /// A head's part reaches the head's class exactly where the part's
+    /// class lies in the strongly connected component of the head's class,
+    /// as the head's class reaches the part's through the head. So the
+    /// components of the classes the sides of the view's equations reach
+    /// are found once (`Components`), and each side is read against them.
+    /// Cost: the classes the sides reach, each read in its size once.
+    pub(crate) fn cycle_in_whole(
+        &self,
+        language: &L,
+        group: GroupIndex,
+    ) -> (Option<Cycle<L>>, u64) {
         let mut parts = Vec::new();
+        let mut components = Components::new();
         let mut cyclic: Option<L::Value> = None;
+        let mut read = 0;
         for level in self.group(group).chain.iter() {
             for equality in &self.layer(*level).equations {
                 for side in [equality.one, equality.other] {
+                    read += 1;
                     parts.clear();
                     if !matches!(language.shape(side, &mut parts), Shape::Head(_))
                         || self.summary(language, group, side).least_hole.is_none()
@@ -814,18 +874,127 @@ impl<L: Language> Store<L> {
                         continue;
                     }
                     let root = self.class_root(group, side);
-                    if self.reaches(language, group, &parts, root) {
+                    let component = components.of(self, language, group, root);
+                    if parts.iter().any(|part| {
+                        let at = self.class_root(group, *part);
+                        components.of(self, language, group, at) == component
+                    }) {
                         cyclic = Some(side);
                     }
                 }
             }
         }
-        let value = cyclic?;
-        let hole = self.summary(language, group, value).least_hole?;
-        match language.shape(hole, &mut parts) {
-            Shape::Hole(hole) => Some((hole, value)),
-            _ => None,
+        read += u64::from(components.next);
+        let found = cyclic.and_then(|value| self.cycle_of(language, group, value));
+        (found, read)
+    }
+
+    /// The least side of `group`'s view's equations on a cycle, a head
+    /// whose part reaches its own class, a class that holds a hole: the
+    /// value `cycle_in` finds, read from what the view merged since it was
+    /// last read.
+    ///
+    /// A view only grows until it is built again, so a side on a cycle
+    /// stays on one, and the least only falls. A side found on a cycle
+    /// since the last read lies on a cycle through a class merged since,
+    /// at its own group or around it, or a side new since, whose class
+    /// was merged as it came in: in the strongly connected component of
+    /// such a class. So the components of the classes merged since are
+    /// found, and the head members of their classes read against them.
+    /// A view read for the first time since it was built starts from the
+    /// view around, read now, as it holds the same sides and classes with
+    /// its own merges more; the block's from nothing.
+    ///
+    /// Cost: the classes the classes merged since the last read reach,
+    /// each read in its size once; a view read first, as much for each
+    /// group of its chain read first.
+    pub(crate) fn least_cyclic(&mut self, language: &L, group: GroupIndex) -> Option<L::Value> {
+        let chain = self.group(group).chain.clone();
+        let first = chain
+            .iter()
+            .rposition(|level| self.group(*level).cycles.is_some())
+            .map_or(0, |found| found + 1);
+        if first == 0 {
+            self.group_mut(chain[0]).cycles = Some(Cycles {
+                read: vec![0],
+                least: None,
+            });
+            self.read_cycles(language, chain[0]);
         }
+        for depth in first.max(1)..chain.len() {
+            let around = self.read_cycles(language, chain[depth - 1]);
+            let mut read = around.read;
+            read.push(0);
+            self.group_mut(chain[depth]).cycles = Some(Cycles {
+                read,
+                least: around.least,
+            });
+        }
+        self.read_cycles(language, group).least
+    }
+
+    /// Whether a step read `group`'s cycles since its view was built.
+    pub(crate) fn cycles_read(&self, group: GroupIndex) -> bool {
+        self.group(group).cycles.is_some()
+    }
+
+    /// `group`'s cycles read up to what its chain merged now
+    /// (`least_cyclic`), its view read once already.
+    fn read_cycles(&mut self, language: &L, group: GroupIndex) -> Cycles<L::Value> {
+        let mut cycles = self.group(group).cycles.clone().expect("a view read once");
+        let mut merged = Vec::new();
+        for (depth, level) in self.group(group).chain.iter().enumerate() {
+            let log = &self.group(*level).merged;
+            merged.extend_from_slice(&log[cycles.read[depth] as usize..]);
+            cycles.read[depth] = u32::try_from(log.len()).expect("fewer than 2^32 merges");
+        }
+        let mut components = Components::new();
+        let mut parts = Vec::new();
+        let mut read: Set<u32> = Set::new();
+        for root in merged {
+            let class = self.class_root(group, root);
+            let component = components.of(self, language, group, class);
+            if !read.insert(component) {
+                continue;
+            }
+            for class in components.classes(component).to_vec() {
+                if self.summary(language, group, class).least_hole.is_none() {
+                    continue;
+                }
+                for member in self.class_members(group, class) {
+                    parts.clear();
+                    if !matches!(language.shape(member, &mut parts), Shape::Head(_))
+                        || cycles.least.is_some_and(|least| {
+                            language.compare_values(least, member) != std::cmp::Ordering::Greater
+                        })
+                    {
+                        continue;
+                    }
+                    if parts.iter().any(|part| {
+                        let at = self.class_root(group, *part);
+                        components.of(self, language, group, at) == component
+                    }) {
+                        cycles.least = Some(member);
+                    }
+                }
+            }
+        }
+        self.group_mut(group).cycles = Some(cycles.clone());
+        cycles
+    }
+
+    /// The classes a class of `group`'s view reaches in one move: the
+    /// classes of the parts of each of its members that is a head.
+    fn next_classes(&self, language: &L, group: GroupIndex, root: L::Value) -> Vec<L::Value> {
+        let mut parts = Vec::new();
+        let mut next = Vec::new();
+        for member in self.class_members(group, root) {
+            parts.clear();
+            if let Shape::Head(_) = language.shape(member, &mut parts) {
+                next.extend(parts.iter().map(|part| self.class_root(group, *part)));
+            }
+        }
+        next
     }
 
     /// Whether a walk from `start` through `group`'s classes, each class
@@ -1222,6 +1391,118 @@ impl<L: Language> Store<L> {
                 roots.remove(&inside.root);
                 done = language.with_parts(inside.head, &inside.settled);
             }
+        }
+    }
+}
+
+/// The strongly connected components of the classes of a view, as each
+/// class's moves to the classes of its heads' parts give them, found on
+/// demand from the classes asked (Tarjan, "Depth-first search and linear
+/// graph algorithms", SIAM J. Comput. 1972), as a loop over a stack.
+/// Time: each class reached once, with its members and their parts.
+struct Components<V> {
+    /// Each class reached, by its root: its component once found, else
+    /// the order it was reached in and the least it reaches on the stack.
+    reached: Map<V, Reached>,
+    /// The classes reached whose component is not found yet.
+    open: Vec<V>,
+    next: u32,
+    /// The classes of each component found, by its number.
+    classes: Vec<Vec<V>>,
+}
+
+#[derive(Clone, Copy)]
+enum Reached {
+    Open { order: u32, low: u32 },
+    Found(u32),
+}
+
+impl<V: Copy + Eq + std::hash::Hash> Components<V> {
+    fn new() -> Self {
+        Components {
+            reached: Map::new(),
+            open: Vec::new(),
+            next: 0,
+            classes: Vec::new(),
+        }
+    }
+
+    /// The classes of the component `component`.
+    fn classes(&self, component: u32) -> &[V] {
+        &self.classes[component as usize]
+    }
+
+    /// The component of the class `root`.
+    fn of<L: Language<Value = V>>(
+        &mut self,
+        store: &Store<L>,
+        language: &L,
+        group: GroupIndex,
+        root: V,
+    ) -> u32 {
+        if let Some(Reached::Found(component)) = self.reached.get(&root) {
+            return *component;
+        }
+        // Each frame: a class, the classes it moves to, how many are read.
+        let mut walk: Vec<(V, Vec<V>, usize)> = Vec::new();
+        self.enter(root);
+        walk.push((root, store.next_classes(language, group, root), 0));
+        while let Some((class, next, read)) = walk.last_mut() {
+            let class = *class;
+            if let Some(to) = next.get(*read).copied() {
+                *read += 1;
+                match self.reached.get(&to).copied() {
+                    None => {
+                        self.enter(to);
+                        walk.push((to, store.next_classes(language, group, to), 0));
+                    }
+                    Some(Reached::Open { order, .. }) => self.lower(class, order),
+                    Some(Reached::Found(_)) => {}
+                }
+                continue;
+            }
+            walk.pop();
+            let Some(Reached::Open { order, low }) = self.reached.get(&class).copied() else {
+                unreachable!("a class walked is open until its component is found")
+            };
+            if low == order {
+                let component =
+                    u32::try_from(self.classes.len()).expect("fewer than 2^32 components");
+                let mut classes = Vec::new();
+                while let Some(member) = self.open.pop() {
+                    self.reached.insert(member, Reached::Found(component));
+                    classes.push(member);
+                    if member == class {
+                        break;
+                    }
+                }
+                self.classes.push(classes);
+            }
+            // the class walked from takes the least this one reached; where
+            // this one rooted its component, that is no lower than its own
+            if let Some((around, _, _)) = walk.last() {
+                let around = *around;
+                self.lower(around, low);
+            }
+        }
+        match self.reached.get(&root) {
+            Some(Reached::Found(component)) => *component,
+            _ => unreachable!("the class asked is found when its walk ends"),
+        }
+    }
+
+    fn enter(&mut self, class: V) {
+        let order = self.next;
+        self.next += 1;
+        self.reached
+            .insert(class, Reached::Open { order, low: order });
+        self.open.push(class);
+    }
+
+    /// `class`'s least reached lowered to `to`.
+    fn lower(&mut self, class: V, to: u32) {
+        if let Some(Reached::Open { low, .. }) = self.reached.get_mut(&class) {
+            *low = (*low).min(to);
         }
     }
 }
