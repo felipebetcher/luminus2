@@ -162,7 +162,11 @@ impl<'b> Solution<Elaborating<'b>> for Solved {
 /// That two values of one hole are one, where the engine cannot take the
 /// pair apart: two heads that differ, or a value that is `Other` or
 /// `Waits` (`luminus_checker::same_solutions`, which requires
-/// `Converts`).
+/// `Converts`). A hole its rule decides is what its rule decided
+/// (`decision`): the equation waits for that and compares it, so a hole is
+/// never compared with its own decision as an open hole, whose `Unify`
+/// would solve a hole of the decision as the decided hole, a value that
+/// holds itself.
 #[waits]
 pub(crate) fn equate<'w, 'b>(
     first: Solved,
@@ -170,7 +174,26 @@ pub(crate) fn equate<'w, 'b>(
     _: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
+    let first = decision(first, world).await;
+    let second = decision(second, world).await;
+    if first == second {
+        return Ok(());
+    }
     same_solutions((first, second), &world.world).await
+}
+
+/// `solved`, where it is a hole its rule decides, read as what the rule
+/// decided, hole after hole: the same in every order, as the rule decides
+/// once. Any other value as it is.
+#[waits]
+fn decision<'w, 'b>(solved: Solved, world: &'w Elaborating<'b>) -> Solved {
+    let mut solved = solved;
+    while let SolutionNode::Hole(hole) = world.world.solution(solved)
+        && let Some(decided) = hole.decided()
+    {
+        solved = luminus_rules::bound::<Solved>(decided).await;
+    }
+    solved
 }
 
 #[waits]
