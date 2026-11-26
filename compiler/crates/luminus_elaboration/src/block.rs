@@ -879,7 +879,9 @@ fn declaring(
             checker.token_fault(member, place, wrong)
         }
     };
-    let read = |written, target| attributes::read(statement, written, target).map_err(fault);
+    let library = world.syntax.names.header.library;
+    let read =
+        |written, target| attributes::read(statement, written, (target, library)).map_err(fault);
     match (laid.kind, statement.statement(statement.root())) {
         (Laying::Constructor { former, number, .. }, _) => {
             Ok(Declaring::Constructor { former, number })

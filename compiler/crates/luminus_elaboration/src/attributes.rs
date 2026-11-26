@@ -4,7 +4,8 @@
 //! Each attribute is a row of `TABLE`: its name, the shape of its
 //! arguments and the place it stands. A name that is no row is LUS1014;
 //! an attribute with other arguments, out of the place the form of its
-//! statement shows, or written twice, is LUS1015. Each fault is placed at
+//! statement shows, `role` outside a file under the root `std`, or
+//! written twice, is LUS1015. Each fault is placed at
 //! the attribute, or at the name of one that is no attribute.
 //!
 //! What a declaration holds of them is read here: the tag of a `type`
@@ -82,6 +83,9 @@ enum Place {
     Definition,
     /// Any definition or `external`.
     DefinitionOrExternal,
+    /// Any definition or `external` in a file under the root `std`
+    /// (`language/library.md`, Roles).
+    LibraryDefinitionOrExternal,
     /// An `external`.
     External,
     /// A former: an `external`, or a `type`.
@@ -136,7 +140,7 @@ const TABLE: &[Entry] = &[
     Entry {
         name: "role",
         arguments: Shape::Name,
-        place: Place::DefinitionOrExternal,
+        place: Place::LibraryDefinitionOrExternal,
         reading: Reading::Nothing,
     },
     Entry {
@@ -188,12 +192,12 @@ pub(crate) fn instance(statement: Statement<'_>) -> Option<Node> {
 }
 
 /// The attributes `attributes` of `statement`, which the form `target`
-/// shows: what its declaration holds of them, or the first that does not
-/// fit.
+/// shows, in a file under the root `std` where `library`: what its
+/// declaration holds of them, or the first that does not fit.
 pub(crate) fn read(
     statement: Statement<'_>,
     attributes: Option<Children<'_>>,
-    target: Target,
+    (target, library): (Target, bool),
 ) -> Result<Read, Misread> {
     let mut read = Read::default();
     let mut seen: Vec<&'static str> = Vec::new();
@@ -222,6 +226,7 @@ pub(crate) fn read(
                 | Place::Former,
                 Target::External { .. },
             ) => true,
+            (Place::LibraryDefinitionOrExternal, _) => library,
             (Place::Function | Place::Type | Place::Definition, Target::External { .. })
             | (Place::External, Target::Definition { .. }) => false,
         };
