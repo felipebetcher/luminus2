@@ -1,0 +1,4 @@
+; a body read until the third stage, whose hole a choice of the first stage tells: the choice is taken before the frame is answered, and the body reads its value: 3
+;~ ANSWER 3
+(rule 10 _ (giving (a) (50) (known-by 58 (head a h (ret h)) v (ret v) (tell a Bool (ret 4)))))
+(rule 50 (a) (tell a Nat (ret 0)))

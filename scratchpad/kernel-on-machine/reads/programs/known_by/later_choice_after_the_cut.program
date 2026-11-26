@@ -1,0 +1,4 @@
+; a body read until the first stage, whose hole only a choice of the third stage tells: the frame is answered "not known" first and the run tells Bool; the choice then meets Bool with Nat and is given up: 4
+;~ ANSWER 4
+(rule 10 _ (giving (a) (58) (known-by 51 (head a h (ret h)) v (ret v) (tell a Bool (head a h (ret h))))))
+(rule 58 (a) (tell a Nat (ret 0)))

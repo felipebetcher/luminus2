@@ -1,0 +1,4 @@
+; a body that wrote and then waits is dropped where its frame is answered "not known", and what it wrote stands: it tells b Nat, waits on c, which nothing tells, and the run goes on from the frame and reads b: 3
+;~ ANSWER 3
+(rule 10 _ (giving (a b c) (60) (known-by 51 (head a h (tell b Nat (head c k (ret k)))) v (ret v) (head b k (ret k)))))
+(rule 60 (a) (tell a Nat (ret 0)))
