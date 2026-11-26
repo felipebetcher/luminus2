@@ -809,14 +809,9 @@ each row's files and a small case:
   one build;
 - sessions count the whole net several times in a task (the deciders
   four times), to see whether the library fell: every run already says
-  how many of the library's blocks stand, and the list of those that
-  fail (below) would say which;
-- no tool lists which of the library's blocks fail and why: the count
-  keeps only how many stand, so a session that needs them checks the
-  library again under `LUMINUS_MEASURE` (layouts, deciders, the trace of
-  causes). The record of the library could keep each block's verdict, and
-  the net print those that fail;
-
+  how many of the library's blocks stand, and `core.py run
+  library=failing` says which fail and why, from the kept record, as a
+  count keeps them and `compare` shows where they moved;
 - a filter of the net is a prefix of names, so `traits/` also takes
   `zz_traits/`;
 - `core.py run library=fresh` with no filter runs every program after

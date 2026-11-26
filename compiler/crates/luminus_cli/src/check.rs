@@ -486,6 +486,26 @@ impl Base {
         Kernel::over(&self.admitted, self.limits)
     }
 
+    /// What the check of each module of the base found wrong, at its
+    /// places in the run of the base: each diagnostic, each finding no
+    /// diagnostic says, and how many blocks did not stand with nothing
+    /// said of their own, resting on another that did not.
+    #[must_use]
+    pub fn wrong(&self) -> (Vec<Diagnostic<Location>>, Vec<Unsaid<Location>>, usize) {
+        let (mut diagnostics, mut unsaid, mut resting) = (Vec::new(), Vec::new(), 0);
+        for kept in self.modules.values() {
+            diagnostics.extend(kept.found.diagnostics.iter().cloned());
+            unsaid.extend(kept.found.unsaid.iter().cloned());
+            resting += kept
+                .found
+                .failed
+                .iter()
+                .filter(|failed| failed.said.is_empty() && failed.unsaid.is_empty())
+                .count();
+        }
+        (diagnostics, unsaid, resting)
+    }
+
     /// The blocks the base admitted.
     #[must_use]
     pub fn admitted(&self) -> &AdmittedBlocks {

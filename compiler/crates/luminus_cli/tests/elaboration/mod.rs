@@ -52,6 +52,11 @@
 //! difference is a defect of the core or of its engine, never of the
 //! program. The library is checked in the engine's order alone.
 //!
+//! `library=failing` writes what the library's check found wrong, each
+//! at its file and line with its way, and the blocks not checked for a
+//! name that failed; with no filter it runs no program. `lines=FILE`
+//! writes the same after the line of the library, each `library: `.
+//!
 //! `lines=FILE` writes the count to a file, a line for each program, its
 //! name and `passes` or the ways it fails, by tabs, in the order of the
 //! names, then a line `library` with the library's blocks and those that
@@ -78,6 +83,8 @@ use crate::runner::{self, Checked, Program, caught, on_large_stack};
 pub struct Options {
     /// The library checked, and no record read or kept.
     fresh: bool,
+    /// The library's blocks that do not stand written, each with why.
+    failing: bool,
     /// The name whose blocks of the library are elaborated again.
     definition: Option<String>,
     /// The seeds of the orders the core runs in again, beside the
@@ -100,7 +107,12 @@ impl Options {
             if let Some(library) = argument.strip_prefix("library=") {
                 match library {
                     "fresh" => options.fresh = true,
-                    _ => wrong = Some(format!("`{argument}`: the library is `fresh` or kept")),
+                    "failing" => options.failing = true,
+                    _ => {
+                        wrong = Some(format!(
+                            "`{argument}`: the library is `fresh`, or kept and its `failing` written"
+                        ));
+                    }
                 }
             } else if let Some(name) = argument.strip_prefix("definition=") {
                 options.definition = Some(name.to_owned());
@@ -139,6 +151,10 @@ struct Library {
     blocks: (usize, usize),
     again: Vec<(Option<u64>, Again)>,
     sources: Sources,
+    /// What the library's check found wrong, each at its file and line
+    /// with its way, in the order of the files: what makes a block not
+    /// stand.
+    failures: Vec<String>,
 }
 
 /// The library, under the default limits, made on first use.
@@ -153,11 +169,13 @@ fn library(options: &Options) -> &'static Library {
         } else {
             kept(&sources, limits, options)
         };
+        let failures = failures(&sources, &base);
         Library {
             base: Arc::new(base),
             blocks: report.blocks(),
             again,
             sources,
+            failures,
         }
     })
 }
@@ -264,7 +282,7 @@ struct Found {
 /// Holds the programs the filters name against their marks, the core
 /// checking them, and writes what it found.
 pub fn run(filters: &[String], options: &Options) -> ExitCode {
-    let alone = options.definition.is_some() && filters.is_empty();
+    let alone = (options.definition.is_some() || options.failing) && filters.is_empty();
     let programs: Vec<(String, std::path::PathBuf)> = match alone {
         true => Vec::new(),
         false => runner::programs(filters)
@@ -372,6 +390,12 @@ pub fn run(filters: &[String], options: &Options) -> ExitCode {
     }
     let (blocks, stood) = library.blocks;
     eprintln!("core: of the library's {blocks} blocks, {stood} stand");
+    if options.failing {
+        eprintln!("core: what the library's check found wrong, by file and line");
+        for failure in &library.failures {
+            eprintln!("  {failure}");
+        }
+    }
     eprintln!(
         "core: {} programs, {} pass, {failed} fail",
         programs.len(),
@@ -389,6 +413,9 @@ pub fn run(filters: &[String], options: &Options) -> ExitCode {
             }
         }
         lines.push_str(&format!("library\t{blocks}\t{stood}\n"));
+        for failure in &library.failures {
+            lines.push_str(&format!("library: {failure}\n"));
+        }
         if let Err(error) = std::fs::write(file, lines) {
             eprintln!(
                 "core: the count is not written to {}: {error}",
@@ -503,4 +530,41 @@ fn said(sources: &Sources, report: &luminus_cli::Report) -> Vec<String> {
         ));
     }
     said
+}
+
+/// What the check of the library found wrong, each written `FILE, line
+/// N` and its way, a tab between, as a program's ways are counted: a code
+/// reported, or what no code says by its kind and name; then how many
+/// blocks did not stand with nothing said of their own.
+fn failures(sources: &Sources, base: &Base) -> Vec<String> {
+    let at = |place: luminus_diagnostics::Location| {
+        let source = luminus_diagnostics::Sources::source(sources, place.file);
+        let line = source.line_column(place.start).line;
+        let file = Path::new(source.path)
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        (file, line)
+    };
+    let (diagnostics, unsaid, resting) = base.wrong();
+    let mut found: Vec<((String, u32), String)> = Vec::new();
+    for diagnostic in &diagnostics {
+        found.push((at(diagnostic.place), format!("{}", diagnostic.code)));
+    }
+    for unsaid in &unsaid {
+        let (kind, what) = (unsaid.why.kind(), unsaid.why.what());
+        let what = what.split([':', '(', '{']).next().unwrap_or(what).trim();
+        found.push((at(unsaid.place), format!("{kind}: {what}")));
+    }
+    found.sort();
+    found.dedup();
+    let mut written: Vec<String> = found
+        .into_iter()
+        .map(|((file, line), way)| format!("{file}, line {line}\t{way}"))
+        .collect();
+    written.push(format!(
+        "resting\t{resting} blocks rest on another that did not stand"
+    ));
+    written
 }

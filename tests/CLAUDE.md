@@ -300,6 +300,7 @@ worktree reads:
 python3 -I compiler/core.py run matching/              # a folder, or a program
 python3 -I compiler/core.py run definition=u32         # a block of the library alone
 python3 -I compiler/core.py run matching/ seeds=1,2,3  # and in three drawn orders
+python3 -I compiler/core.py run library=failing       # the library's blocks that fail, and why
 python3 -I compiler/core.py count                      # the worktree's count
 python3 -I compiler/core.py compare BASE               # what moved since BASE
 ```

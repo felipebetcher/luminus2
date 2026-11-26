@@ -27,6 +27,12 @@ options and `LUMINUS_` variables, is answered from what it said: read a
 kept output with `grep` in place of running again to see another part of
 it. A run with `LUMINUS_MEASURE` is always made, for its trace.
 
+`run library=failing` writes what the library's check found wrong,
+each at its file and line with its way, and blocks not checked for a
+name that failed: which of the library's blocks do not stand, and why,
+read from the record of a build with no check again. A count keeps the
+same lines, and `compare` says where they moved.
+
 `count` is the count of a commit: a line for each program, its name and
 `passes` or each way it fails, and a line `library` with the library's
 blocks and those that stand. A commit's count is made once and kept,
@@ -311,7 +317,7 @@ def counted_lines(program):
             written = out.read_text() if out.exists() else None
         return name, bound, code, took, counts, written
 
-    lines, library_lines, found, instructions, held = {}, set(), {}, 0, 0
+    lines, library_lines, failures, found, instructions, held = {}, set(), set(), {}, 0, 0
     with ThreadPoolExecutor(PROCESSES) as pool:
         for name, bound, code, took, counts, written in pool.map(one, names):
             instructions += counts.get("instructions retired", 0)
@@ -327,17 +333,23 @@ def counted_lines(program):
             if written is None:
                 sys.exit(f"core.py: {name} wrote no count (exit {code})")
             found[name] = took - more
+            failed = []
             for line in written.splitlines():
                 if line.split("\t", 1)[0] == "library":
                     library_lines.add(line)
+                elif line.startswith("library: "):
+                    failed.append(line)
                 else:
                     lines[line.split("\t", 1)[0]] = line
+            failures.add("\n".join(failed))
     keep_seconds(found)
-    if len(library_lines) != 1:
+    if len(library_lines) != 1 or len(failures) > 1:
         sys.exit(f"core.py: the runs counted the library differently: {sorted(library_lines)}")
     print(f"core.py: the count took {instructions / 1e9:,.0f}x10^9 instructions, "
           f"{held / 2**30:.2f} GB held at most in one process", file=sys.stderr)
-    return "".join(f"{lines[name]}\n" for name in sorted(lines)) + library_lines.pop() + "\n"
+    failed = failures.pop() if failures else ""
+    return ("".join(f"{lines[name]}\n" for name in sorted(lines)) + library_lines.pop() + "\n"
+            + (failed + "\n" if failed else ""))
 
 
 def programs_under(folder):
@@ -361,15 +373,22 @@ def programs_under(folder):
 
 
 def parse(text):
+    """A count's programs, its line of the library, and what the library's
+    check found wrong, each by its place; a count made before those were
+    kept has none."""
     lines = [line.split("\t") for line in text.splitlines() if line]
-    programs = {line[0]: line[1:] for line in lines if line[0] != "library"}
+    programs = {line[0]: line[1:] for line in lines if not line[0].startswith("library")}
     library = next(line[1:] for line in lines if line[0] == "library")
-    return programs, library
+    failures = {}
+    for line in lines:
+        if line[0].startswith("library: "):
+            failures.setdefault(line[0][len("library: "):], []).extend(line[1:])
+    return programs, library, failures
 
 
 def compare(base, tip):
-    before, library_before = parse(count(base))
-    after, library_after = parse(count(tip))
+    before, library_before, failed_before = parse(count(base))
+    after, library_after, failed_after = parse(count(tip))
     passing = lambda counted: sum(ways == ["passes"] for ways in counted.values())
     print(f"programs that pass: {passing(before)} of {len(before)} -> "
           f"{passing(after)} of {len(after)}")
@@ -381,6 +400,13 @@ def compare(base, tip):
             continue
         written = lambda ways: "absent" if ways is None else "; ".join(ways)
         print(f"  {name}: {written(old)} -> {written(new)}")
+    if failed_before and failed_after:
+        print("what the library's check found wrong, where it moved:")
+        for place in sorted(set(failed_before) | set(failed_after)):
+            old, new = failed_before.get(place), failed_after.get(place)
+            if old != new:
+                written = lambda ways: "nothing" if ways is None else "; ".join(ways)
+                print(f"  {place}: {written(old)} -> {written(new)}")
 
 
 def main():
