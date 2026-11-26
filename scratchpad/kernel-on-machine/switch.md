@@ -68,6 +68,13 @@ here. It does not become work at once, but where:
 - it is grave, breaking the machine or the engine's guarantee for every
   program: it is fixed at once.
 
+**A task is not rebased while it is worked on.** What lands beside it
+meanwhile is no part of its work: it keeps its base until it is done,
+counts its tip against that base, and only then rebases once, runs the
+checks that take seconds (unit tests, the structure test, `fmt`,
+`clippy`) and lands, with no count again. Whoever starts next counts the
+tip as its base, which shows what two changes do together.
+
 **Every task is checked the same way:**
 - the net `core` and the library's blocks that stand, before and after:
   the kept count of the base and the count of the commit (`core.py
