@@ -46,6 +46,7 @@ mod said;
 mod stated;
 mod termination;
 mod unify;
+mod ways;
 
 use luminus_checker::{Blocks, Conversion, Solved, Typing, UnknownForm, World};
 use luminus_names::{Names, Program};

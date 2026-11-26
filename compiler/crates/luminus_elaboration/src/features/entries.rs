@@ -56,16 +56,8 @@ use luminus_terms::{Default, Kind, Term};
 use crate::features::names::{is_former, missing_role, role_written};
 use crate::features::{At, left_out, part};
 use crate::holes::{Binders, Reading, TypeOfHole};
+use crate::ways::Way;
 use crate::{Elaborating, Syntax};
-
-/// The stage of a default: the last of the language's ways of finding
-/// a binder a call leaves out (`language/syntax.md`, What is left out):
-/// tokens, a type's one value, decided holes, the table of instances, a
-/// fact in scope, a hypothesis, then the default; after what a branch
-/// taught and a value's own type too (`unify.rs`, `TAUGHT`; `roles.rs`,
-/// `OWN_TYPE`). Each kind of choice has a stage of its own: the listing
-/// refuses two at one.
-pub(crate) const DEFAULT: Stage = Stage(10);
 
 /// What the entries are applied to, for whether they are named.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -910,7 +902,7 @@ impl Action for Defaulted {
 }
 
 impl<'b> Choice<Elaborating<'b>> for Defaulted {
-    const STAGE: Stage = DEFAULT;
+    const STAGE: Stage = Way::Default.stage();
     fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
         world.term_hole(*world.defaults.get(self.0).arguments.last()?)
     }

@@ -92,6 +92,7 @@ use crate::features::entries::{Callee, Leaving, Naming, One, arguments, construc
 use crate::features::proofs::decided::mention;
 use crate::features::proofs::hypothesis::Met;
 use crate::holes::{Left, Reading, Stands, entry, place_of};
+use crate::ways::Way;
 
 /// A hole the source leaves out, a binder or a `_`, and the type it is
 /// asked for at, as the question that asks for it reads it: the call's
@@ -166,14 +167,6 @@ pub(crate) fn listed<'w, 'b: 'w, R: luminus_rules::Rules<'w, Elaborating<'b>>>(
         .choose(from_facts)
 }
 
-/// The stage of the search for tokens: the first of the language's ways
-/// of finding what the source leaves out.
-pub(crate) const TOKENS: Stage = Stage(2);
-
-/// The stage of a fact in scope: the fifth, after tokens, a type's one
-/// value, decided holes and the table of instances.
-pub(crate) const FACTS: Stage = Stage(5);
-
 /// That a hole the source leaves out, asked for at a type, is a request
 /// where that type is held `tracked`, or a fact's: an action that
 /// propagates, which posts the search (`FromTokens`, `FromFacts`) for
@@ -237,7 +230,7 @@ impl Action for FromTokens {
 }
 
 impl<'b> Choice<Elaborating<'b>> for FromTokens {
-    const STAGE: Stage = TOKENS;
+    const STAGE: Stage = Way::Tokens.stage();
     fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
         Some(world.requests.get(self.0).hole)
     }
@@ -254,7 +247,7 @@ impl Action for FromFacts {
 }
 
 impl<'b> Choice<Elaborating<'b>> for FromFacts {
-    const STAGE: Stage = FACTS;
+    const STAGE: Stage = Way::Facts.stage();
     fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
         Some(world.requests.get(self.0).hole)
     }

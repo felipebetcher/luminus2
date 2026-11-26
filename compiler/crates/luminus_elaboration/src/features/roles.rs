@@ -51,6 +51,7 @@ use crate::features::entries::{Named, role_applied};
 use crate::features::names::{constructor_written, missing_role, role_written};
 use crate::features::{At, at, node_kinds, part, written};
 use crate::holes::{Elaborate, Reading, TypeOfHole};
+use crate::ways::Way;
 
 pub struct Roles;
 impl Feature for Roles {}
@@ -496,17 +497,6 @@ pub(crate) fn repeated<'w, 'b>(
     written(at, term, acting, world).await
 }
 
-/// The stage of a literal's type where nothing gives it: the first of the
-/// defaults, after every way of finding what is left out and what a
-/// branch taught. At the end of a definition a literal's hole is decided
-/// first (`decided.rs`), and `Natural` is its type only where nothing gave
-/// one (`language/values.md`).
-pub(crate) const LITERAL_TYPE: Stage = Stage(8);
-
-/// The stage of a value's own type where nothing tells it, a tuple's or a
-/// block's `Unit`: after a literal's type, before a binder's default.
-pub(crate) const OWN_TYPE: Stage = Stage(9);
-
 /// That the type of a number literal, at a scope, is its default type
 /// where nothing else decides it: the first of the defaults, which
 /// requires it in a trial. Interned in the world.
@@ -540,14 +530,14 @@ impl Action for OwnType {
 }
 
 impl<'b> Choice<Elaborating<'b>> for LiteralType {
-    const STAGE: Stage = LITERAL_TYPE;
+    const STAGE: Stage = Way::LiteralType.stage();
     fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
         world.term_hole(world.term_defaults.get(self.0).term)
     }
 }
 
 impl<'b> Choice<Elaborating<'b>> for OwnType {
-    const STAGE: Stage = OWN_TYPE;
+    const STAGE: Stage = Way::OwnType.stage();
     fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
         world.term_hole(world.term_defaults.get(self.0).term)
     }

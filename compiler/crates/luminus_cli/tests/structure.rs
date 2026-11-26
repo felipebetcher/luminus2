@@ -2076,6 +2076,34 @@ fn a_value_is_read_as_it_stands_where_it_is_listed() {
     assert_eq!(reading, listed, "the files that read a value as it stands");
 }
 
+/// The order among the elaborator's stages is one list
+/// (`luminus_elaboration`, `ways.rs`): a stage is a way's place in it, so
+/// no other file of the crate writes a stage, and two kinds of choice or
+/// fallback cannot take one, which the listing would refuse only when a
+/// machine starts.
+#[test]
+fn a_stage_of_the_elaborator_is_written_in_the_list_of_ways() {
+    let mut writing = BTreeSet::new();
+    for source in sources() {
+        let file = name_of(&source);
+        if !file.starts_with("luminus_elaboration/src/") {
+            continue;
+        }
+        let text = strip(&std::fs::read_to_string(&source).expect("a source is read"));
+        if ["Stage(", "Stage::LAST"]
+            .iter()
+            .any(|written| text.contains(written))
+        {
+            writing.insert(file);
+        }
+    }
+    let listed = BTreeSet::from([String::from("luminus_elaboration/src/ways.rs")]);
+    assert_eq!(
+        writing, listed,
+        "the files that write a stage of the elaborator"
+    );
+}
+
 /// The kernel's driver of a finished term names every part of each form
 /// it reads, in one pattern at least: the one its rule is handed the
 /// parts by. So a part added to a form does not compile there until the

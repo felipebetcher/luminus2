@@ -54,6 +54,7 @@ use crate::holes::{
 };
 use crate::marks::marking;
 use crate::paths::{Misnamed, Spot};
+use crate::ways::Way;
 
 pub(crate) mod calls;
 pub(crate) mod entries;
@@ -528,11 +529,8 @@ pub(crate) fn view_written<'w, 'b>(
 /// unification would have told at once.
 pub struct Meeting;
 
-/// The stage of `Meeting`.
-pub(crate) const MEETING: Stage = Stage(1);
-
 impl Fallback for Meeting {
-    const STAGE: Stage = MEETING;
+    const STAGE: Stage = Way::Meeting.stage();
 }
 
 /// The node an operand is written by: past what only stands around it, a
