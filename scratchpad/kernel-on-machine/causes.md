@@ -172,6 +172,24 @@ changes which rule a `match` reads. The language's own rule for a
 the expected type) is the reading a substitution keeps; a dependent local
 is where Lean generalizes and Luminus would need a cast.
 
+**What it moved** (0fc4cc69 against 20a7b531, `core.py compare`). 109
+programs pass, as before; 760 blocks stand (752). Of the 15 library lines,
+9 stand: `append_keeps_left_contents`, `append_shifts_right_contents`,
+`every_content_of_replicate_is_value`, `contents_hold_initialized_elements`,
+`take_keeps_contents_below_count`, `drop_of_take_is_take_of_drop`,
+`above_of_keeps_ratio` (two lines), `agreed_join_is_associative`'s line
+542. `time_step_mono` and `stamp_step_keeps_lower_bound` (`atomic.lus`
+233, 234, 244, 245) end at the new name: their branches build proofs typed
+by the refinement (invariant 1), which needs the abstraction or the cast
+(`switch.md`, C). `order_of_integer` and `time_in` (`atomic.lus` 151) get
+past the `match` and end at "a proof the checker is not shown": a solution
+holds a `Proof`, which keeps no term (`switch.md`, F and C). So the 43
+programs that read them still fail, each now at that proof, in the
+engine's order and in seeds 1 to 8 alike. Newly reached: `bytes.lus`
+899 and 2287 (`window_matches_after_prefix`,
+`same_bytes_hold_past_prefix`), a binder left out at a `transitivity`;
+`logical.lus` 1907 now ends `bounded` where its explanation stopped.
+
 ## 2. A `match` on a local that has a definition is `Hypothesis`
 
 Landed at 4cd92e7b (`switch.md`). The elaborator asked `branching` in a

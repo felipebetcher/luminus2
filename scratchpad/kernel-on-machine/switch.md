@@ -221,6 +221,16 @@ blocks stand (750). The 41 programs that stopped at their panic now stop
 at `order_of_integer`, which unification cannot write back (C). The same
 guard was B's `operators/not_not_word` line 3 and `eta.lus` `Chain`.
 
+A `match` a solution holds, written on a value that is no name, landed
+(9c390bfc, counted as 0fc4cc69 on 20a7b531; `causes.md`, What stops
+`order_of_integer`): where the rule refined the name the `match` was
+checked on, and the value written in its place is none, each branch
+states the scrutinee's equation the rule now leaves, `Equal(T, e, .C(fields))`, and the motive reads the scrutinee's
+variable as its own; a branch that reads the refinement is refused under
+its own name. 109 programs pass (109), 760 blocks stand (752). The 43
+programs that read `order_of_integer` or `atomic.lus` now stop at the
+next form, "a proof the checker is not shown" (C, below).
+
 B, names and defaults beside the head, landed (d347a8f5, 6211e9c0,
 042a3e78): the head of a function type or a tuple type names no binder
 and gives none a default, and a default `= e` is no part of it, so the
@@ -534,15 +544,18 @@ computation in force and a default decided in its trial (d71b76ca).
   (`left_of_join_is_join_of_lefts`, line 1287, and those beside it) are
   stuck on the binders `K` and `F` left out of the lemma each calls, whose
   arguments' types name them; not cause 11, not traced further;
-- `order_of_integer` (prelude 1567) ends "unwritten: a `match` whose
-  scrutinee leaves other equations than its branches state"
-  (`rename.rs`, `MATCH_RESHAPED`): a solution holds a `match` an
-  unfolding reshaped, which unification does not write back. It stops 41
-  programs, every `<`, `<=` and `match a < b` at `Integer` or at a word,
-  and `Order(Rational)`, since `decide_order_of_integer` stands (cause 1
-  of `causes.md`). Which of the instance's four `_` meets it is not
-  traced; the default bodies of `decide_less` and `decide_less_or_equal`
-  match on `trichotomy`, here `decide_order_of_integer`;
+- a `match` checked on a name, written in a solution on a value that is
+  none, whose branch reads the refinement it was checked with, ends
+  "unwritten: a `match` whose branch reads a refinement its scrutinee,
+  written, leaves to a hypothesis" (`rename.rs`, `MATCH_REFINED`):
+  `atomic.lus` lines 233, 234, 244 and 245 (`time_step_mono`,
+  `stamp_step_keeps_lower_bound`), where `decide_natural_equal`'s branches
+  build proofs typed by the refinement. Writing it needs a cast along the
+  branch's hypothesis, or the scrutinee abstracted, as Lean's matchers and
+  Agda's `with` functions do: a function over the scrutinee applied to it,
+  whose kind is that of where the solution stands, with the locals whose
+  types read the scrutinee generalized with it (`causes.md`, What stops
+  `order_of_integer`);
 - any local function in a body fails to settle (`TooDeep`: a hole's
   solution leads back to itself); it blocks local join points;
 - a `ghost Type` function with a `match` ends stuck on two node holes in
@@ -915,6 +928,17 @@ each row's files and a small case:
   `a % b`) end at "a proof the checker is not shown" (`rename.rs`), where
   they ended at an instance whose type failed: what a decided hole of
   `Natural`'s order owes is written into another hole (C, not traced);
+- `order_of_integer` (prelude 1567) and `time_in` (`atomic.lus` 151) end
+  there too, since a `match` written on a value that is no name states its
+  equation: a solution holds a `Proof`, the value of a proof decided in
+  another block or of a hypothesis of a branch taken, which keeps no term
+  to write. It stops the 43 programs that read `order_of_integer` or
+  `atomic.lus`, every `<`, `<=` and `match a < b` at `Integer` or at a
+  word. Which proof is not traced; `decide_integer_less_or_equal`'s
+  `.Yes` and `absurd()` are each a decided hole. A proof is irrelevant, so
+  any term of its proposition writes it; the decided term it came from,
+  closed and applied to its locals and hypotheses, is one the value would
+  have to keep (C, a design to make);
 - the data of the errors of the deciders: a judgment's type and the part
   where it fails (`judgments/splits_errors` line 6, `objective_errors`
   line 12), an equation's two sides (`matching/hypotheses` line 39), a
