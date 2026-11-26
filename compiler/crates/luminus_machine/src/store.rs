@@ -181,7 +181,61 @@ pub(crate) struct Group<L: Language> {
     /// What the end of a step has read of the cycles of this view; none
     /// where it has read nothing since the view was built.
     cycles: Option<Cycles<L::Value>>,
+    /// What a census has read of the group's script since its view was
+    /// built (`script_holes`).
+    script: std::cell::RefCell<Script<L>>,
 }
+
+/// The sides of a group's equations its script may wait on, as a census
+/// last read them (`Store::script_holes`): the equations of its layer
+/// read, the store's count of groups moved or cleared then, and each
+/// hole on a side of an equation the view around did not hold one,
+/// whose class there held no value, split by whether it was made inside
+/// the group.
+struct Script<L: Language> {
+    read: u32,
+    moved: u64,
+    open: Vec<ScriptSide<L>>,
+    made: Vec<ScriptSide<L>>,
+}
+
+impl<L: Language> Default for Script<L> {
+    fn default() -> Self {
+        Script {
+            read: 0,
+            moved: 0,
+            open: Vec::new(),
+            made: Vec::new(),
+        }
+    }
+}
+
+impl<L: Language> Clone for Script<L> {
+    fn clone(&self) -> Self {
+        Script {
+            read: self.read,
+            moved: self.moved,
+            open: self.open.clone(),
+            made: self.made.clone(),
+        }
+    }
+}
+
+/// A hole on a side of an equation of a group's layer, with the equation.
+struct ScriptSide<L: Language> {
+    one: L::Value,
+    other: L::Value,
+    side: L::Value,
+    hole: L::Hole,
+}
+
+impl<L: Language> Clone for ScriptSide<L> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<L: Language> Copy for ScriptSide<L> {}
 
 /// The cycles of a view read so far (`Store::least_cyclic`): for each
 /// group of the chain, how much of its `merged` was read, and the least
@@ -204,6 +258,7 @@ impl<L: Language> Clone for Group<L> {
             view: self.view.clone(),
             merged: self.merged.clone(),
             cycles: self.cycles.clone(),
+            script: self.script.clone(),
         }
     }
 }
@@ -280,6 +335,9 @@ pub(crate) struct Store<L: Language> {
     deciders: Map<L::Hole, Vec<GroupIndex>>,
     /// The groups whose own layer holds each fact.
     holders: Map<L::Fact, Vec<GroupIndex>>,
+    /// How many times a group was moved or cleared: what may leave a hole
+    /// no longer made inside a group (`script_holes`).
+    moved: u64,
     /// The equations posted and not yet taken by a task.
     pub(crate) tasks: Vec<EquationTask<L>>,
     /// What changed since the engine last read it.
@@ -305,6 +363,7 @@ impl<L: Language> Clone for Store<L> {
             makers: self.makers.clone(),
             deciders: self.deciders.clone(),
             holders: self.holders.clone(),
+            moved: self.moved,
             tasks: self.tasks.clone(),
             changes: self.changes.clone(),
             work: self.work,
@@ -342,10 +401,12 @@ impl<L: Language> Store<L> {
                 view: Forest::new(),
                 merged: Vec::new(),
                 cycles: None,
+                script: std::cell::RefCell::default(),
             })],
             makers: Map::new(),
             deciders: Map::new(),
             holders: Map::new(),
+            moved: 0,
             tasks: Vec::new(),
             changes: Vec::new(),
             work: Work::default(),
@@ -373,6 +434,7 @@ impl<L: Language> Store<L> {
             view: Forest::new(),
             merged: Vec::new(),
             cycles: None,
+            script: std::cell::RefCell::default(),
         }));
         index
     }
@@ -628,6 +690,7 @@ impl<L: Language> Store<L> {
     /// inside, and from the roots of its view that name `group` as holding
     /// an entry. Cost: `group`'s entries.
     fn detach(&mut self, group: GroupIndex) {
+        self.moved += 1;
         let Some(up) = self.group(group).up else {
             return;
         };
@@ -697,6 +760,7 @@ impl<L: Language> Store<L> {
             here.view = Forest::new();
             here.merged = Vec::new();
             here.cycles = None;
+            here.script = std::cell::RefCell::default();
             for index in 0..self.layer(at).equations.len() {
                 let equality = self.layer(at).equations[index];
                 let one = self.class_root(at, equality.one);
@@ -1208,6 +1272,113 @@ impl<L: Language> Store<L> {
     }
 
     /// Whether `group` or a group inside it made `hole`.
+    /// The holes on the sides of `group`'s equations its script waits on
+    /// (`Engine.v`, `script_of`): each hole on a side of an equation of its
+    /// layer that the view around does not hold one, whose class there
+    /// holds no value, and that `made_inside` says was not made inside it.
+    ///
+    /// The view around only grows until `group`'s view is built again, so
+    /// a side it drops stays dropped: the census keeps the sides left
+    /// (`Script`), and reads the equations told since and those sides. A
+    /// hole made inside the group stays so as holes are made, and may stop
+    /// being so only where a group is moved or cleared: the sides found
+    /// made are read again after one.
+    ///
+    /// Cost: the equations told since the last read, and the sides left
+    /// not made inside; after a group moved or cleared, every side left.
+    pub(crate) fn script_holes(
+        &self,
+        language: &L,
+        group: GroupIndex,
+        made_inside: impl Fn(L::Hole) -> bool,
+    ) -> Vec<L::Hole> {
+        let up = self.group(group).up;
+        let open_around = |side: &ScriptSide<L>| {
+            let one_already = match up {
+                Some(around) => self.same_class(around, side.one, side.other),
+                None => side.one == side.other,
+            };
+            !one_already
+                && match up {
+                    Some(around) => self.summary(language, around, side.side).values == 0,
+                    None => true,
+                }
+        };
+        let mut script = self.group(group).script.borrow_mut();
+        let script = &mut *script;
+        if script.moved != self.moved {
+            script.open.append(&mut script.made);
+            script.moved = self.moved;
+        }
+        script.open.retain(open_around);
+        let equations = &self.layer(group).equations;
+        let mut parts = Vec::new();
+        for equality in &equations[script.read as usize..] {
+            for side in [equality.one, equality.other] {
+                parts.clear();
+                if let Shape::Hole(hole) = language.shape(side, &mut parts) {
+                    let side = ScriptSide {
+                        one: equality.one,
+                        other: equality.other,
+                        side,
+                        hole,
+                    };
+                    if open_around(&side) {
+                        script.open.push(side);
+                    }
+                }
+            }
+        }
+        script.read = u32::try_from(equations.len()).expect("fewer than 2^32 equations");
+        let mut holes = Vec::new();
+        let made = &mut script.made;
+        script.open.retain(|side| {
+            if made_inside(side.hole) {
+                made.push(*side);
+                false
+            } else {
+                holes.push(side.hole);
+                true
+            }
+        });
+        holes
+    }
+
+    /// `script_holes` read from every equation of `group`'s layer, as the
+    /// checks read it against what the census kept (`checks.rs`).
+    pub(crate) fn script_holes_whole(
+        &self,
+        language: &L,
+        group: GroupIndex,
+        made_inside: impl Fn(L::Hole) -> bool,
+    ) -> Vec<L::Hole> {
+        let up = self.group(group).up;
+        let mut holes = Vec::new();
+        let mut parts = Vec::new();
+        for equality in &self.layer(group).equations {
+            let one_already = match up {
+                Some(around) => self.same_class(around, equality.one, equality.other),
+                None => equality.one == equality.other,
+            };
+            if one_already {
+                continue;
+            }
+            for side in [equality.one, equality.other] {
+                parts.clear();
+                if let Shape::Hole(hole) = language.shape(side, &mut parts) {
+                    let open_around = match up {
+                        Some(around) => self.summary(language, around, side).values == 0,
+                        None => true,
+                    };
+                    if open_around && !made_inside(hole) {
+                        holes.push(hole);
+                    }
+                }
+            }
+        }
+        holes
+    }
+
     pub(crate) fn made_inside(&self, group: GroupIndex, hole: L::Hole) -> bool {
         self.makers
             .get(&hole)

@@ -31,7 +31,6 @@ use luminus_rules::{Hole, Runs};
 
 use crate::engine::{At, Engine, Target};
 use crate::groups::{Decision, GroupKind, OwnStep};
-use crate::language::{Language, Shape};
 use crate::reading::taken_back;
 use crate::store::{GroupIndex, Kind};
 use crate::tasks::{Frame, Origin, Program, RoundEnd};
@@ -277,38 +276,22 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     /// From which depth of `at`'s chain every home holds what `at` told of
     /// the holes made outside it: its script, each hole it waits on that
     /// the store around holds no value for, made inside the home
-    /// (`script_of`).
+    /// (`script_of`), as the store keeps them (`Store::script_holes`).
     fn script_steady(&self, at: At) -> Steady {
         let store = self.store(at.block);
-        let up = store.group(at.group).up;
         let mut steady = ALWAYS;
-        let mut parts = Vec::new();
-        for equality in &store.layer(at.group).equations {
-            let one_already = match up {
-                Some(around) => store.same_class(around, equality.one, equality.other),
-                None => equality.one == equality.other,
-            };
-            if one_already {
-                continue;
-            }
-            for side in [equality.one, equality.other] {
-                if let Shape::Hole(hole) = self.reading.shape(side, &mut parts) {
-                    let open_around = match up {
-                        Some(around) => store.summary(&self.reading, around, side).values == 0,
-                        None => true,
-                    };
-                    if open_around && !self.made_inside_hole(at, hole) {
-                        steady = steady.min(self.written_inside(at, Target::Hole(hole), &[]));
-                        steady?;
-                    }
-                }
-            }
+        let holes = store.script_holes(&self.reading, at.group, |hole| {
+            self.made_inside_hole(at, hole)
+        });
+        for hole in holes {
+            steady = steady.min(self.written_inside(at, Target::Hole(hole), &[]));
+            steady?;
         }
         steady
     }
 
     /// Whether `hole` is made in `at` or a group inside it.
-    fn made_inside_hole(&self, at: At, hole: Hole) -> bool {
+    pub(crate) fn made_inside_hole(&self, at: At, hole: Hole) -> bool {
         self.reading.holes.block(hole) == at.block
             && self.store(at.block).made_inside(at.group, hole)
     }

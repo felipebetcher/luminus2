@@ -2,7 +2,9 @@
 //! the one profile the tests build: each block's store keeps what a store
 //! keeps (`Store::well_formed`), each view whose cycles a step read finds
 //! from what it merged since the one its whole view holds
-//! (`Store::cycle_in`), and the fault the
+//! (`Store::cycle_in`), each group's script as the census keeps it is the
+//! one its layer's every equation gives (`Store::script_holes`), and the
+//! fault the
 //! state holds, read from
 //! every block, is the one read from the blocks the last step marked
 //! (`Suspects`, `faults.rs`). A barrier's decision due a check is taken
@@ -32,8 +34,8 @@
 //!   is found at the step that made it.
 //!
 //! Time: a check, O(n log n) in the entries of the stores' views and the
-//! values frozen, and for each view whose cycles were read the classes
-//! its equations reach; a barrier's, two copies of the state and two
+//! values frozen, for each view whose cycles were read the classes its
+//! equations reach, and each layer's equations; a barrier's, two copies of the state and two
 //! fingerprints. Over a run, at most `ENTRIES_PER_STEP` entries read per
 //! step taken, and one check of the largest state more.
 
@@ -103,6 +105,28 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                     self.made_by()
                 );
                 read += entries;
+            }
+        }
+        for block in 0..self.state.blocks.len() {
+            let block = u32::try_from(block).expect("fewer than 2^32 blocks");
+            let store = self.store(block);
+            for group in store.groups() {
+                let at = crate::engine::At { block, group };
+                let made = |hole| self.made_inside_hole(at, hole);
+                let kept: luminus_structures::Set<_> = store
+                    .script_holes(&self.reading, group, made)
+                    .into_iter()
+                    .collect();
+                let whole: luminus_structures::Set<_> = store
+                    .script_holes_whole(&self.reading, group, made)
+                    .into_iter()
+                    .collect();
+                assert!(
+                    kept == whole,
+                    "a group's script as the census keeps it is not its layer's, after {}",
+                    self.made_by()
+                );
+                read += store.layer(group).equations.len() as u64;
             }
         }
         if self.state.faulted.is_none() {
