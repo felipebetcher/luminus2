@@ -65,9 +65,10 @@
 //!     pair as it stands tells.
 //!
 //!   The trial of what a branch taught is posted in every order, and decides
-//!   its hole only where nothing else did: it runs at a barrier, where the
-//!   hole's settled value is read once and for all, and compares with a
-//!   hole told there, so it is kept with no change or given up.
+//!   its hole only where no choice before it did: it reads the hole settled,
+//!   which a barrier answers once every choice before its stage is taken,
+//!   and compares with a hole told there, so it is kept with no change or
+//!   given up.
 //! - **The language's equation** (`Solution` for `Solved`): the engine
 //!   meets two values of one hole and takes apart two of one head; a pair
 //!   it cannot take apart, two heads that differ or a value that is
@@ -178,9 +179,9 @@ pub(crate) fn unify<'w, 'b>(
 }
 
 /// That a pair a branch taught, read under a refinement its flexible
-/// hole's scope lacks, decides the hole where nothing else did: an action
-/// of the last stage, which solves it so in a trial, given up where the
-/// hole was decided otherwise (`Unification::Taught`).
+/// hole's scope lacks, decides the hole where no choice before it did: a
+/// choice of its own stage, which solves it so in a trial, given up where
+/// the hole was decided otherwise (`Unification::Taught`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub struct Taught(pub(crate) Unify);
 
@@ -245,10 +246,10 @@ fn unified<'w, 'b>(
                 .filter(|hole| !told.read(checker).contains(hole)),
             checker,
         );
-        // The trial of what a branch taught decides its hole only where
-        // nothing else did: it runs at a barrier, where the hole's settled
-        // value is read once and for all, and a hole with a value there is
-        // read through and compared, so the trial is kept with no change
+        // The trial of what a branch taught decides its hole only where no
+        // choice before it did: the hole's settled value is read once every
+        // choice before its stage is taken, and a hole with a value there
+        // is read through and compared, so the trial is kept with no change
         // or given up. A class of values that all wait settles at its least
         // value by structure, so the hole is read through there and not
         // solved. So is a hole the pair would refuse or prune: a solution
@@ -358,7 +359,8 @@ fn unified<'w, 'b>(
             Unification::Conflict { .. } => {
                 return Err(conflict(question, said_at(question, world).await, world));
             }
-            // What a branch taught waits on the hole, and decides it last.
+            // What a branch taught waits on the hole, and decides it at its
+            // stage where no choice before did.
             Unification::Taught { hole } => {
                 post(Taught(question)).await;
                 told = read_told((Array::of([hole], checker), told), world).await;

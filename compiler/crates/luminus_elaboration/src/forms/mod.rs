@@ -185,6 +185,7 @@ pub(crate) fn listed<'w, 'b: 'w>(
                 .choose(entries::default_required)
                 .choose(crate::table::from_table)
                 .choose(crate::decided::decided)
+                .choose(crate::decided::not_proved)
                 .choose(crate::hypothesis::from_hypothesis)
         })
         .feature::<types::Types, _>(types::listed)

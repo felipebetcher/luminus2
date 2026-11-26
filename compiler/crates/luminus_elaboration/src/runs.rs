@@ -28,7 +28,7 @@ use luminus_rules::{Description, Descriptions, Hole, Name, Place, Placed};
 use luminus_terms::{Form, SourcePlace, Term};
 
 use crate::Elaborating;
-use crate::decided::Decide;
+use crate::decided::{Decide, NotProved};
 use crate::forms::entries::Defaulted;
 use crate::forms::functions::FindKind;
 use crate::forms::roles::{LiteralType, OwnType};
@@ -84,6 +84,12 @@ impl<'b> Placed<Elaborating<'b>> for FindKind {
 impl<'b> Placed<Elaborating<'b>> for Decide {
     fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
         world.hole_place(world.requests.get(self.0).hole, descriptions)
+    }
+}
+
+impl<'b> Placed<Elaborating<'b>> for NotProved {
+    fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
+        world.hole_place(world.unproved.get(self.0).hole, descriptions)
     }
 }
 

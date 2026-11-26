@@ -1616,7 +1616,7 @@ pub enum Wrong {
 
 /// The procedure a goal of a decided hole asks, whose error it is where
 /// none proves it (`language/proofs.md`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, luminus_rules::ContentOrder)]
 pub enum Procedure {
     /// Decided arithmetic, with numbers for the atoms that break the goal
     /// (LUS3001).

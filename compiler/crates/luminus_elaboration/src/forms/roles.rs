@@ -40,7 +40,7 @@ use luminus_checker::{NumberType, Played, Scope, Wrong, fits_word, played_at, va
 use luminus_names::Role;
 use luminus_rules::{
     Acting, Action, Array, Choice, ContentOrder, Datum, Feature, Hole, Refusal, Rules, Stage,
-    Within, indices, post, require, settled_value, waits,
+    Within, indices, post, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_syntax::Expression;
@@ -608,18 +608,10 @@ fn term_is_default<'w, 'b>(
         default,
         ..
     }: TermDefault,
-    acting: Acting,
+    _: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let checker = &world.world;
-    // A type nothing gave is read settled first: where it is open, the
-    // read is answered only once nothing is left to choose and the reads
-    // of open holes before it are answered, so a type a read of the end
-    // of the barrier tells is told before the default
-    // (`constants/pattern_of_key`).
-    if let Some(hole) = world.term_hole(term) {
-        let _: Option<luminus_checker::Solved> = settled_value(acting, hole).await;
-    }
     let asked = checker.asked_at(scope, term);
     let value = value_at(asked, term, checker).await?;
     let default = value_at(checker.asked_at(scope, default), default, checker).await?;
