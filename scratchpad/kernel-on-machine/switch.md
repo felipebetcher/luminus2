@@ -58,8 +58,9 @@ It ends when these three land:
    names in the key; the guard panics the net found (`memory/layouts.lus`,
    `memory/address_laws.lus`, `equality/marks.lus`) and `meet`'s order
    dependence, which block it.
-2. **Termination:** measures inferred (`values.md`, How it ends, rule 2),
-   and the core finding where a definition holds what may not end.
+2. **Termination:** the core finds where a definition holds what may
+   not end (753b730b, done). Measures inferred moved to D: they wait on
+   `Less` (E, row 16).
 3. **Trait blocks:** a lambda given as a binder's default inside a
    signature leaves its node holes undecided (`Addition`, `Subtraction`);
    `Order` reaches the step bound.
@@ -111,7 +112,17 @@ It ends when these three land:
 ### D. Termination and join points
 
 - local join points (`self_of_a_local_function`, `nodes`, `order`), once
-  C's `TooDeep` is fixed.
+  C's `TooDeep` is fixed;
+- measures inferred (`values.md`, How it ends, rule 2), after `Less` as
+  a value and applied (E, row 16), `Order` (wave 1) and the machine
+  numbers stand: every fuel is `Accessible(Less, n)`, which the core
+  cannot write yet. The design the termination session proposes: a
+  single recursion is a join point with a fuel binder whose type the
+  roles write, each call passing `fuel.below(m', _)` with its proof a
+  decided hole; a cycle gets members each the definition with a fuel;
+  the measure is chosen among rule 2's candidates as a choice of the
+  last stage, and LUS5005 comes once none goes down. A member calling
+  one of its cycle that holds what may not end is said apart.
 
 ### E. Constructions not written
 
@@ -142,7 +153,8 @@ each row's files and a small case:
 - a code for each fault the language gives one; the faults with none yet
   are listed by the net (`said.rs`, `code_of`);
 - data fields in diagnostics, which marks name (`expected="…"`);
-- places: LUS2001 at a binder's type where the mark names the line after
+- places: LUS5003 at the definition's statement where the marks name the
+  mention; LUS2001 at a binder's type where the mark names the line after
   (`termination/fuel.lus`), LUS5001 at the member where the mark names the
   mention, LUS2014 and LUS2006 at the enclosing definition, LUS2034 at
   the branch where the tests mark the `match`;
@@ -178,6 +190,9 @@ each row's files and a small case:
 - values interned as they are made.
 
 ### I. Tools
+
+- running now: the library checked once and kept, one count per
+  commit, one program run alone, one runner in the repository;
 
 - one sample runner in the repository, in place of each session's own
   in `/tmp`;
