@@ -35,6 +35,7 @@ mod faults;
 mod features;
 mod frame;
 mod holes;
+mod in_scope;
 mod marks;
 mod measure;
 mod paths;

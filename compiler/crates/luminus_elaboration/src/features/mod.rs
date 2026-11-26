@@ -41,8 +41,8 @@ use luminus_checker::{
 };
 use luminus_names::Role;
 use luminus_rules::{
-    Acting, ContentOrder, Datum, DecidedHole, Fallback, Feature, Hole, Refusal, Rules, Stage,
-    Until, decide, known_by, waits,
+    Acting, ContentOrder, Datum, DecidedHole, Fallback, Hole, Refusal, Rules, Stage, Until, decide,
+    known_by, waits,
 };
 use luminus_syntax::{Expression, Level, Node, NodeKind, Statement, StatementForm, Token};
 use luminus_terms::{SourcePlace, Term};
@@ -58,6 +58,7 @@ use crate::ways::Way;
 
 pub(crate) mod calls;
 pub(crate) mod entries;
+pub(crate) mod forms;
 pub(crate) mod functions;
 pub(crate) mod joins;
 pub(crate) mod loops;
@@ -161,17 +162,10 @@ impl NodeForm {
             (K::Sum | K::Product, Read::Value) => TypeId::of::<operators::ArithmeticForm>(),
             (K::Binders, Read::Value) => TypeId::of::<tuples::TupleTypeForm>(),
             (K::Tuple, Read::Value) => TypeId::of::<tuples::TupleForm>(),
-            _ => TypeId::of::<UnwrittenForm>(),
+            _ => TypeId::of::<forms::UnwrittenForm>(),
         }
     }
 }
-
-/// The feature that owns `Elaborate`: what a node is written as.
-pub struct Forms;
-impl Feature for Forms {}
-
-/// The nodes of a form no function reads yet: no function is for them.
-pub struct UnwrittenForm;
 
 /// Declares the kinds of nodes a feature's rules are for.
 macro_rules! node_kinds {
@@ -192,9 +186,9 @@ pub(crate) fn listed<'w, 'b: 'w>(
 ) -> impl Rules<'w, Elaborating<'b>> {
     rules
         .fallback::<Meeting>()
-        .feature::<Forms, _>(|forms| forms.perform(unwritten))
+        .feature::<forms::Forms, _>(forms::listed)
         .feature::<tokens::Tokens, _>(tokens::listed)
-        .feature::<Forms, _>(|forms| forms.choose(entries::default_required))
+        .feature::<forms::Forms, _>(|forms| forms.choose(entries::default_required))
         .feature::<table::Table, _>(table::listed)
         .feature::<proofs::Proofs, _>(proofs::listed)
         .feature::<types::Types, _>(types::listed)
@@ -206,17 +200,6 @@ pub(crate) fn listed<'w, 'b: 'w>(
         .feature::<operators::Operators, _>(operators::listed)
         .feature::<tuples::Tuples, _>(tuples::listed)
         .feature::<loops::Loops, _>(loops::listed)
-}
-
-/// A form no function reads yet: refused with its name.
-#[waits]
-pub(crate) fn unwritten<'w, 'b>(
-    action: Elaborate,
-    _: Acting,
-    world: &'w Elaborating<'b>,
-) -> Result<(), Refusal> {
-    let at = at(action, world).await?;
-    Err(at.fault(world, Wrong::Unwritten(action.form.name())))
 }
 
 /// What a function for a node reads of the hole it writes: the hole, the

@@ -84,7 +84,7 @@ use luminus_terms::{Binder, Default, Form, Judgment, Kind, Term};
 use crate::Elaborating;
 use crate::features::proofs::closure::Closing;
 use crate::features::tokens::Request;
-use crate::holes::{HoleDescription, Stands, entry};
+use crate::holes::{HoleDescription, Stands, entry, mention_of};
 use crate::rename::Unifying;
 use crate::ways::Way;
 use luminus_structures::Handle;
@@ -132,7 +132,7 @@ pub(crate) fn decided<'w, 'b>(
     let member = checker.scope_member(hole.scope);
     let fault = move |()| checker.member_fault(member, Wrong::Malformed);
     let depth = checker.scope_depth(hole.scope);
-    let type_term = mention(world, type_, depth).map_err(fault)?;
+    let type_term = mention_of(world, type_, depth).map_err(fault)?;
     let asked = checker.asked_at(hole.scope, type_term);
     // The goal is the hole's type, as unification wrote it where the hole
     // stands; a judgment a definition states, `NoSize(T)`, is read off
@@ -490,16 +490,6 @@ pub(crate) fn not_proved<'w, 'b>(
         Some(place) => checker.node_fault(member, place, wrong),
         None => checker.member_fault(member, wrong),
     })
-}
-
-/// The mention of `hole` at its scope, `depth` variables deep.
-pub(crate) fn mention(world: &Elaborating<'_>, hole: Hole, depth: u32) -> Result<Term, ()> {
-    let renaming: Vec<u32> = (0..depth).rev().collect();
-    world
-        .world
-        .growing()
-        .unknown(depth, hole, &renaming)
-        .map_err(|_| ())
 }
 
 /// Which places of the scope of `hole` are written through: those a
