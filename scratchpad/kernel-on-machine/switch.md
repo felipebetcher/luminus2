@@ -186,8 +186,37 @@ each row's files and a small case:
 
 ## The waves after the first
 
-Chosen at each wave's end from the count; the expected order:
-- **library and mechanics:** C's open holes, E's tokens and memory, F;
-- **the rows left and the engine:** E by its groups, A, B's names;
-- **the switch:** G;
-- **after it:** H and the review.
+Each wave is confirmed at the end of the one before by the count: a task
+moves up or down with how much its backlog holds. The expected waves:
+
+**Wave 2, holes that stay open, tokens and diagnostics.**
+1. C: holes that stay open, from the smallest case of each: local
+   functions (`TooDeep`), `AllFull`, a `match` on a decision, a block
+   after a statement, the left-out binder; then the families the count
+   shows largest (`Mismatch`, refused at no member).
+2. E: what is left of tokens and a type's one value, then what reads
+   memory (row 3).
+3. F: diagnostics and the annotations, so the net counts a right
+   verdict as a pass.
+
+**Wave 3, the deciders, numbers and the engine.**
+1. E: `decide` (4) with the goal not decided (17).
+2. E: arrays (7), `constant` values (9) and the machine operators (8).
+3. A: the engine's order and the proofs left open.
+
+**Wave 4, the rows left and names.**
+1. E: a sort at a level no site writes (11) with what unification cannot
+   write back (13); a `type` inside a term (12), a constructor read
+   against its type (14), a function of an operation (16).
+2. E: a some-type (1), the or-pattern, a mark on `_` (18), the loops
+   left, a rule of another module, the forms no sample met.
+3. B: names beside the type and a default out of the head; D: the local
+   join points.
+
+**Wave 5, the switch.**
+1. G: the library within the cap, and what the core does not state yet.
+2. G: the CLI on the new pipeline with blocks as the unit of its pool,
+   `luminus_names` without the kernel, the six calls across features.
+3. G, after 1 and 2: the old crates deleted and `check.sh` whole.
+
+**After the switch:** H, I, the review, and the round closed.
