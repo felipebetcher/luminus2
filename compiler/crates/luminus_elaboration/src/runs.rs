@@ -30,6 +30,7 @@ use luminus_terms::{Form, SourcePlace, Term};
 use crate::Elaborating;
 use crate::features::entries::Defaulted;
 use crate::features::functions::FindKind;
+use crate::features::meeting::Meet;
 use crate::features::proofs::decided::{Decide, NotProved};
 use crate::features::proofs::hypothesis::FromHypothesis;
 use crate::features::roles::{LiteralType, OwnType};
@@ -127,6 +128,12 @@ impl<'b> Placed<Elaborating<'b>> for Defaulted {
     fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
         let arguments = &world.defaults.get(self.0).arguments;
         world.term_place(*arguments.last()?, descriptions)
+    }
+}
+
+impl<'b> Placed<Elaborating<'b>> for Meet {
+    fn place(self, world: &Elaborating<'b>, descriptions: Descriptions<'_>) -> Option<Place> {
+        world.hole_place(world.met_hole(self), descriptions)
     }
 }
 

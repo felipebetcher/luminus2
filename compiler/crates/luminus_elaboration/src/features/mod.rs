@@ -36,13 +36,10 @@
 
 use std::any::TypeId;
 
-use luminus_checker::{
-    NumberType, Played, Scope, SolutionNode, Value, Wrong, played_at, type_written, value_at,
-};
+use luminus_checker::{Scope, SolutionNode, Value, Wrong, value_at};
 use luminus_names::Role;
 use luminus_rules::{
-    Acting, ContentOrder, Datum, DecidedHole, Fallback, Hole, Refusal, Rules, Stage, Until, decide,
-    known_by, waits,
+    Acting, ContentOrder, Datum, DecidedHole, Hole, Refusal, Rules, decide, post, waits,
 };
 use luminus_syntax::{Expression, Level, Node, NodeKind, Statement, StatementForm, Token};
 use luminus_terms::{SourcePlace, Term};
@@ -54,7 +51,6 @@ use crate::holes::{
 };
 use crate::marks::marking;
 use crate::paths::{Misnamed, Spot};
-use crate::ways::Way;
 
 pub(crate) mod calls;
 pub(crate) mod entries;
@@ -63,6 +59,7 @@ pub(crate) mod functions;
 pub(crate) mod joins;
 pub(crate) mod loops;
 pub(crate) mod matches;
+pub(crate) mod meeting;
 pub(crate) mod mentions;
 pub(crate) mod names;
 pub(crate) mod operators;
@@ -185,8 +182,9 @@ pub(crate) fn listed<'w, 'b: 'w>(
     rules: impl Rules<'w, Elaborating<'b>>,
 ) -> impl Rules<'w, Elaborating<'b>> {
     rules
-        .fallback::<Meeting>()
+        .fallback::<meeting::Meeting>()
         .feature::<forms::Forms, _>(forms::listed)
+        .feature::<meeting::Meetings, _>(meeting::listed)
         .feature::<tokens::Tokens, _>(tokens::listed)
         .feature::<forms::Forms, _>(|forms| forms.choose(entries::default_required))
         .feature::<table::Table, _>(table::listed)
@@ -308,6 +306,16 @@ pub(crate) fn at<'w, 'b>(action: Elaborate, world: &'w Elaborating<'b>) -> Resul
         world.world.node_fault(member, place, Wrong::Malformed)
     };
     let hole = world.elaborated_hole(action).hole();
+    at_of(hole, world).await?.ok_or_else(malformed)
+}
+
+/// Where the node of `hole` stands, read off its description; none where
+/// the hole stands for no node.
+#[waits]
+pub(crate) fn at_of<'w, 'b>(
+    hole: Hole,
+    world: &'w Elaborating<'b>,
+) -> Result<Option<At<'b>>, Refusal> {
     let entry = entry(hole, world).await;
     let Stands::Node {
         statement,
@@ -316,9 +324,9 @@ pub(crate) fn at<'w, 'b>(action: Elaborate, world: &'w Elaborating<'b>) -> Resul
         locals,
     } = entry.stands
     else {
-        return Err(malformed());
+        return Ok(None);
     };
-    Ok(At {
+    Ok(Some(At {
         hole,
         statement: world.syntax.statements[statement as usize],
         index: statement,
@@ -327,7 +335,7 @@ pub(crate) fn at<'w, 'b>(action: Elaborate, world: &'w Elaborating<'b>) -> Resul
         locals,
         scope: entry.scope,
         type_: entry.type_,
-    })
+    }))
 }
 
 /// The type expected of the node `at` writes, as a value at its scope: its
@@ -359,9 +367,15 @@ pub(crate) fn expected<'w, 'b>(
 }
 
 /// The end of every form: `term`, the layer written for the node of `at`,
-/// fills its hole, as it meets the type expected of it (`met`). The
+/// fills its hole. A node with a type of its own, read where a type is
+/// expected, meets that type first, in a run of its own
+/// (`features/meeting.rs`, `Meet`); any other is written as it is. The
 /// question that asks of the hole checks it, where it is asked
 /// (`holes.rs`).
+///
+/// A node read with no type expected (`Reading::Inferred`, `Subject`),
+/// and a form that writes the hole of another node (an operand with no
+/// postfix), meet no type here: the node they stand for does.
 #[waits]
 pub(crate) fn written<'w, 'b>(
     at: At<'b>,
@@ -369,117 +383,38 @@ pub(crate) fn written<'w, 'b>(
     acting: Acting,
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
-    let checker = &world.world;
     // The hole of a node is one its form decides (`Elaborate`).
     let Some(hole) = at.hole.decided() else {
         return Err(at.fault(world, Wrong::Malformed));
     };
-    let term = met((at, acting), (hole, term), world).await?;
-    decide(
-        acting,
-        hole,
-        checker.solved(SolutionNode::Scoped(term, at.scope)),
-    )
-    .await;
+    let meets = matches!(
+        (at.type_, at.reading),
+        (Some(_), Reading::Value | Reading::Result(_))
+    ) && world.term_hole(term).is_none()
+        && has_a_type_of_its_own(at, at.node);
+    match meets {
+        true => post(world.meet(hole, term)).await,
+        false => written_as_it_stands(acting, (hole, at.scope), term, world).await?,
+    }
     Ok(())
 }
 
-/// What a node with a type of its own is written as where it meets the
-/// type expected of it, `term` being what its form wrote, for the hole
-/// `hole` (`language/values.md`, Numbers): a word where the `Natural` is
-/// expected is read by `natural`, and where the `Integer` is by `integer`,
-/// wherever it stands; anything else is written as it is. A signed word
-/// where the `Natural` is expected is written as it is, and its check says
-/// it is LUS2001.
-///
-/// Every form ends here, so this is the one place a value meets its type,
-/// as Lean's `ensureHasType` is the one place a coercion is inserted
-/// (`Lean.Elab.Term`), and Coq's `inh_conv_coerce_to` (`pretyping/coercion.ml`). Both
-/// unify first and coerce where the two types are both known and differ;
-/// a type still open takes the value's as it is. Here the term's own type
-/// is read first, off its head as Lean's `inferType` reads it, and the
-/// type expected only where the term is a word: a type not known waits,
-/// where unification would have guessed.
-/// What tells neither a meeting through an open type nor a type found
-/// through the type expected (an argument at a binder whose type only it
-/// gives, a call whose result only the type expected gives) is not known
-/// by the meeting's stage, the first (`Meeting`): the node is then written
-/// as it is, which is unification's guess, and the types then flow as they
-/// would have. Lean forces a postponed elaborator so, plainly
-/// (`synthesizeSyntheticMVars`, postponement disabled).
-///
-/// A node read with no type expected (`Reading::Inferred`, `Subject`),
-/// and a form that writes the hole of another node (an operand with no
-/// postfix), meet no type here: the node they stand for does.
-///
-/// Time: the type of the term read off its head and one weak head of it;
-/// where it is a word, one weak head of the type expected, and the view.
+/// The node of `hole`, at `scope`, filled with `term` as it stands.
 #[waits]
-fn met<'w, 'b>(
-    (at, acting): (At<'b>, Acting),
-    (_, term): (DecidedHole, Term),
+pub(crate) fn written_as_it_stands<'w, 'b>(
+    acting: Acting,
+    (hole, scope): (DecidedHole, Scope),
+    term: Term,
     world: &'w Elaborating<'b>,
-) -> Result<Term, Refusal> {
-    let (Some(type_hole), Reading::Value | Reading::Result(_)) = (at.type_, at.reading) else {
-        return Ok(term);
-    };
-    if world.term_hole(term).is_some() || !has_a_type_of_its_own(at, at.node) {
-        return Ok(term);
-    }
-    let meets = known_by(
-        acting,
-        Until::fallback::<Meeting>(),
-        meets(at, (type_hole, term), world),
-    )
-    .await
-    .transpose()?;
-    match meets.unwrap_or(Meets::Written) {
-        Meets::Written => Ok(term),
-        Meets::Natural => view_written((at, acting), (term, Role::NaturalOf), world).await,
-        Meets::Integer => view_written((at, acting), (term, Role::IntegerOf), world).await,
-    }
-}
-
-/// How a node meets the type expected of it (`met`): as it is written, or
-/// read by `natural` or `integer`.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
-pub enum Meets {
-    Written,
-    Natural,
-    Integer,
-}
-
-/// How a node meets the type expected of it, where both are known
-/// (`met`). The term's own type first, read off its
-/// head with its parts not checked (they are checked once, by the term's
-/// check): a term of no word is written as it is at once, whatever type
-/// is expected of it, and so is one whose type is not read so, whose check
-/// says what is wrong with it.
-#[waits]
-fn meets<'w, 'b>(
-    at: At<'b>,
-    (type_hole, term): (Hole, Term),
-    world: &'w Elaborating<'b>,
-) -> Result<Meets, Refusal> {
+) -> Result<(), Refusal> {
     let checker = &world.world;
-    let own = at.standing(world, checker.asked_at(at.scope, term));
-    let Ok(Some(found)) = type_written(own, checker).await else {
-        return Ok(Meets::Written);
-    };
-    let signed = match played_at(own, found, checker).await? {
-        Played::Number(NumberType::Fixed { signed, .. }) => Some(signed),
-        Played::Number(NumberType::Open) => None,
-        _ => return Ok(Meets::Written),
-    };
-    let expected = at.mention(world, type_hole)?;
-    let asked = checker.asked_at(at.scope, expected);
-    let expected = value_at(asked, expected, checker).await?;
-    Ok(match (played_at(asked, expected, checker).await?, signed) {
-        (Played::Number(NumberType::Natural(_)), Some(true)) => Meets::Written,
-        (Played::Number(NumberType::Natural(_)), _) => Meets::Natural,
-        (Played::Number(NumberType::Integer { .. }), _) => Meets::Integer,
-        _ => Meets::Written,
-    })
+    decide(
+        acting,
+        hole,
+        checker.solved(SolutionNode::Scoped(term, scope)),
+    )
+    .await;
+    Ok(())
 }
 
 /// `term`, written for the node of `at`, read by the view `view`
@@ -504,16 +439,6 @@ pub(crate) fn view_written<'w, 'b>(
     };
     let x = luminus_rules::Array::of([("x", term)], world);
     entries::role_applied((over, acting), view, x, world).await
-}
-
-/// The stage at which a node whose types are not known but through
-/// itself is written as its form wrote it (`met`): the first, before every
-/// way of finding what is left out, since what it tells is what
-/// unification would have told at once.
-pub struct Meeting;
-
-impl Fallback for Meeting {
-    const STAGE: Stage = Way::Meeting.stage();
 }
 
 /// The node an operand is written by: past what only stands around it, a

@@ -221,8 +221,9 @@ const DECIDERS: &[Decider] = &[
         "luminus_elaboration/src/features/",
         &[
             (
-                "luminus_elaboration/src/features/mod.rs free written",
-                "the end of every form, which fills the node's own hole",
+                "luminus_elaboration/src/features/mod.rs free written_as_it_stands",
+                "a node's own hole filled with what its form wrote, at the end of its form or \
+                 of its meeting",
             ),
             (
                 "luminus_elaboration/src/features/functions.rs free find_kind",
@@ -2370,12 +2371,12 @@ const ROLES_NAMED_ELSEWHERE: &[(&str, &str)] = &[
          memory's rule wherever a value meets its type",
     ),
     (
-        "NaturalOf in mod",
+        "NaturalOf in meeting",
         "a word read by its view where a value meets its type: task 1 makes it the \
          numbers' rule",
     ),
     (
-        "IntegerOf in mod",
+        "IntegerOf in meeting",
         "a word read by its view where a value meets its type: task 1 makes it the \
          numbers' rule",
     ),
@@ -2495,17 +2496,10 @@ fn an_action_of_a_feature_is_owned_by_the_feature_of_its_module() {
 
 /// What a shared module of the elaborator's features defines that is a
 /// rule's, written `MODULE defines NAME`, with the task that removes it.
-const SHARED_RULES: &[(&str, &str)] = &[
-    (
-        "mod defines Meeting",
-        "the stage at which a node whose types are not known is written as it stands: \
-         task 1 moves it to the meeting",
-    ),
-    (
-        "entries defines Defaulted",
-        "a binder's default: task 5 moves it to the feature of what is left out",
-    ),
-];
+const SHARED_RULES: &[(&str, &str)] = &[(
+    "entries defines Defaulted",
+    "a binder's default: task 5 moves it to the feature of what is left out",
+)];
 
 /// A shared module is plumbing: it declares no feature, and defines no
 /// question, action, choice or fallback, which a feature would own.
@@ -2562,9 +2556,9 @@ const READS_OF_AN_ABSENCE: &[(&str, &str)] = &[
          hole of a stuck pair, read through once every choice is taken",
     ),
     (
-        "luminus_elaboration/src/features/mod.rs",
+        "luminus_elaboration/src/features/meeting.rs",
         "a node whose types are not known but through itself, written as it stands by the \
-         meeting's stage: task 1 moves it to the meeting",
+         meeting's stage",
     ),
     (
         "luminus_elaboration/src/features/entries.rs",
