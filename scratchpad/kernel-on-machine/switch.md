@@ -199,6 +199,22 @@ not stand; the 12 that do are the additions, subtractions,
 multiplications, divisions and remainders of `Natural` and `Integer`,
 `decidable_equality_of_fixed_integer` and `no_size_of_array`.
 
+Task 4 landed (`trials.md`): the barrier answers every read of a value
+before it takes a choice, a trial is kept once no such read is left in
+it, two actions are ordered by stage, place, kind and content, with one
+stage for each kind of choice, a given-up trial's cause is a root of the
+stuck read of its hole, and every conflict has a place; the head key's
+guard runs to rest. Model, proofs, search and engine together; the
+seven programs and `;~ ROOT` marks in the reference. On c2791b09: 91
+programs pass (86), 646 blocks stand (582); the library in 1,668×10⁹
+instructions, against 660×10⁹ at b4800aad, the rise all in 33 blocks
+that reach the bound (A, H); the 1,127 that end in both cost what they
+did (201.7 to 206.9×10⁹, trials at a mean depth of 8.2 where it was
+10.6). 39 programs and 9
+library ways lose "an instance whose type failed", and 19 programs and 9
+library ways then report LUS2001 where no mark asks, nearly all at a
+decided hole's `_` whose goal is an order of `Natural` (E).
+
 Wave 2 landed: the traits on the head key, `Order` and every operator
 trait (fd1258c4); every refusal said at a member (2ba8494f); the rules of
 computation in force and a default decided in its trial (d71b76ca).
@@ -213,58 +229,21 @@ computation in force and a default decided in its trial (d71b76ca).
 - two runs of one `Decide` read a hole's settled value at one barrier
   (`concurrency/orders` `released`);
 - `tokens/meetings` `read_back` ends by the order, at the base too;
-- a choice taken at a barrier ahead of a read that would tell its hole
-  (an early default): its barrier order in `Engine.v` and the search
-  first. The comparison's case is fixed by its operand order (309ac4e8);
-  the general case is not;
 - the search's well-formedness broken where a hole is read settled beside
   a choice whose trial takes the block's tasks
   (`one_action_open_in_two_trials.program`);
-- the engine orders two actions within one kind only, where the model's
-  order is total;
 - the index of readers files a task that reads a class under another
   class too, where a member names a hole whose value lies there; one key
   for each class moved a block of the library from 16,826 to 16,654
   steps. Whether the model means those keys is open;
 - `actions/function_values.lus` panicked in seeds 6 and 8 at f842e02b;
   at de5c2979 seed 6 says what the engine's order says (seed 8 not run);
-- the Rust orders two actions of two kinds by the order they were posted:
-  `choice_before` (`groups.rs:786-796`) and `run_before` (`groups.rs:924`)
-  order within one kind only, and `reduce` keeps the earlier in
-  `state.choices` (`groups.rs:1031-1041`), which is in posting order,
-  where `Engine.v:259` asks a strict total order of actions. `Taught`
-  (`unify.rs`), `DefaultTerm` (`roles.rs`) and `Defaulted`
-  (`entries.rs`) share the stage `DEFAULT` and take their place from a
-  hole, so two of them at one hole tie, and the barrier's choice reads
-  the run's order. Likely what made `congruence_with`,
-  `part_of_valid_is_valid` and `update` refuse in the engine's order
-  alone once a wait was added (not tested). A rank of kinds the rules
-  give, as `description_rank` gives one for holes, makes the order total;
-- the model's barrier takes the least choice before it freezes the reads
-  that wait (`Engine.v:2294-2301`): a default opens while a read a freeze
-  would answer, and that would tell its hole, is pending. The same in
-  every order, but too early. Lean (`synthesizeSyntheticMVars`), GHC
-  (`simplifyTopWanteds`) and Oz's spaces answer every forced read before
-  they choose;
-- a trial that failed hands no conflict to the group above it
-  (`Engine.v`, `own_step`: `is_failed h` ends it `TakenBack` before the
-  branch that meets `Unanswered a` there), and a conflict met in a trial
-  is not kept (`met_conflict`, `explained`): a choice's refusal two trials
-  down reaches no root, and the block is said stuck on the outer hole
-  (F, `traits/instance_errors.lus` `asks`). A trial's `Unanswered` and a
-  stuck group also come with no place (`[]`, `after_conflicts`); the
-  world reads one off what met (`faults.rs`), and off no action;
-- the guard of the head key (`check_refused_at_once`, `checks.rs:97-113`)
-  steps the new task alone and takes "the task is gone" for "accepted":
-  a task gone after posting the equations of its parts, which the guard
-  never steps and may refuse, or after a fault that drops every task, is
-  taken as accepted (`eta.lus` line 60). Run to rest, with an answer of
-  its own kind (accepted, refused, waits, faulted), it infers nothing;
 - a wait added to the reference of a variable (a read of its binder's
   decided type) makes `congruence_with`, `part_of_valid_is_valid` and
   `update` refuse (`TakenBack`) in the engine's order alone; the run that
-  explains and eight drawn orders stand. The early default above is the
-  likely cause, not shown;
+  explains and eight drawn orders stand. The early default and the tie of
+  two kinds of choice were the likely causes; both are gone (task 4), and
+  the wait is not tried again yet;
 - the order guarantee rests on the search over the reference programs:
   every statement of layers 3 and 4 of `EngineStatements.v` is stated and
   not proved, and three of layer 1 are proved (`EngineLayer1.v`);
@@ -277,22 +256,22 @@ computation in force and a default decided in its trial (d71b76ca).
 - proofs stated and checked by the search, not proved:
   `closed_at_barrier`, `rises_at_barrier`, the case of `alike_steps_alike`
   for reads of a freeze; removed to be re-proved: `rises_head_of_holds`;
-- a trial is kept once its run answers (`stability.rs`, own step 4), with
-  the work it posted that waits on a read only a barrier answers: what
-  that work meets is met in the frame, where a refusal is the block's. A
-  choice that compares a hole with what it would tell posts a `Unify`
-  that may wait so. The defaults read the hole's settled value in their
-  own run first, so the `Unify` reads it frozen in the trial
-  (`read_at_the_barrier`); the table's choice (`FromTable`,
-  `require(converts)`) does not yet. The model means it (`engine.md`, own
-  step 4, "kept, at once"; `Engine.v:2165` reads no `busy`, where step 6
-  at 2176 does), and no proof reads it. GHC commits a default only where
-  nothing is left unsolved (`tryDefaultGroup`); Lean, with several
-  candidates, forces each one's postponed work in it and drops those that
-  fail (`getSuccesses`), added after regressions. The same mistake met
-  twice (the defaults, the table's choice) is a defect of the structure:
-  a rule's writer should not have to know when a trial is kept. It opens
-  wave 4, ahead of the count's order.
+- held trials search by halves: `FromHypothesis` trials, held to the
+  end, nest every later choice and retry their candidates where any later
+  one fails, so a block reaches 31 deep and 18,190 trials
+  (`offset_into_range_meets_later_start`, past its instance since task
+  4). A failure gives back the latest choice whatever it read; a search
+  that backtracks to the choice whose hole the failure read would not;
+- a term default (`LiteralType`, `OwnType`) still reads its type settled
+  first: in `constants/pattern_of_key` (`name_of_key`) a literal's type is
+  told only by a read the barrier answers after every choice, which read
+  is not traced. While the type is open the read nests every later choice
+  in the default's trial. `Taught` reads its hole so too, to decide;
+- an explaining decision reads a census of the block, about ten times a
+  running step's instructions where the explanation runs to the bound;
+- `trial_failure_is_its_own` and `stuck_rests_on_given_up` are not stated
+  (`trials.md`); the `ROOT` marks of `trials/` check the second program by
+  program.
 
 ### B. Heads and equality (`luminus_checker/src/holes.rs`)
 
@@ -601,10 +580,14 @@ each row's files and a small case:
   that reach the bound of 131,072 steps were refused by the run within
   1,145 to 10,483 steps (two in 80,649 and 99,843), and the explaining
   run spent the rest, 245×10⁹ of the library's 701×10⁹ instructions;
-  those blocks are said `bounded` in place of their errors. Over the
-  library, 632 blocks of 1,162 are explained, in 1.32M steps against
-  the 0.81M of their runs (`LUMINUS_MEASURE`, `explained_after`). An
-  explanation kept in the first run (below) removes it;
+  since task 4 they are said "refused, explanation stopped"
+  (`Ending::Unexplained`), 17 blocks at the end of it, and the verdict is
+  the run's. Over the library, 632 blocks of 1,162 are explained, in
+  1.32M steps against the 0.81M of their runs (`LUMINUS_MEASURE`,
+  `explained_after`). A cause kept in the first run does not remove the
+  explaining run: which conflict the run meets first follows the order,
+  and the error is the least root of what only the explaining run meets
+  (`trials.md`, section 4);
 - the 13 other blocks that reach the bound are searches the run itself
   does not end (`decide_order_of_natural`: 4,208 decisions at barriers,
   16,144 rules, 26,706 meetings); of a step there, the census takes 38%,
@@ -632,7 +615,6 @@ each row's files and a small case:
 
 - a question that needs no wait as a call in its asker: about 11% of
   instructions; needs `Engine.v`'s `step_task` first;
-- an explanation kept in the first run: 31 to 45% of steps;
 - values interned as they are made.
 
 ### I. Tools
