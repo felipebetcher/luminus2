@@ -194,7 +194,7 @@ impl Action for Taught {}
 /// The stage of what a branch taught: after every way of finding what
 /// is left out, before the defaults: a literal's type, a value's own type
 /// and a binder's default.
-pub(crate) const TAUGHT: Stage = Stage(6);
+pub(crate) const TAUGHT: Stage = Stage(7);
 
 impl<'b> Choice<Elaborating<'b>> for Taught {
     const STAGE: Stage = TAUGHT;

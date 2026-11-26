@@ -43,7 +43,7 @@ use crate::holes::entry;
 
 /// The stage of a hypothesis: the sixth of the language's ways of finding
 /// what the source leaves out.
-pub(crate) const HYPOTHESIS: Stage = Stage(5);
+pub(crate) const HYPOTHESIS: Stage = Stage(6);
 
 /// That a hole the source leaves out takes a hypothesis in scope where its
 /// type is a proposition: an action of the sixth stage, posted by the

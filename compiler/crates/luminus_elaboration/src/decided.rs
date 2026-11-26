@@ -91,7 +91,7 @@ use luminus_syntax::NodeKind;
 
 /// The stage of decided holes: the third of the language's ways of
 /// finding what the source leaves out.
-pub(crate) const DECIDED: Stage = Stage(2);
+pub(crate) const DECIDED: Stage = Stage(3);
 
 /// The operations on the words of its numbers the search of one goal
 /// makes (`luminus_decide`, `simplex.rs`, `Tableau::operations`), the

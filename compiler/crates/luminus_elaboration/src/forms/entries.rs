@@ -65,7 +65,7 @@ use crate::{Elaborating, Syntax};
 /// taught and a value's own type too (`unify.rs`, `TAUGHT`; `roles.rs`,
 /// `OWN_TYPE`). Each kind of choice has a stage of its own: the listing
 /// refuses two at one.
-pub(crate) const DEFAULT: Stage = Stage(9);
+pub(crate) const DEFAULT: Stage = Stage(10);
 
 /// What the entries are applied to, for whether they are named.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

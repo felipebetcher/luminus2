@@ -99,7 +99,7 @@ pub use crate::features::block::{
 pub use crate::features::conversion::{Conversion, Converts, Unify, unify_rigid};
 pub use crate::features::copies::{Crossed, CrossesAs};
 pub use crate::features::decided::{Arithmetic, GoalRead, atoms_read, goal_read, reads_a_goal};
-pub use crate::features::functions::{FoundKind, KindAt, KindRead, kind_read};
+pub use crate::features::functions::{FoundKind, KindAt, KindRead, kind_read, type_written};
 pub use crate::features::one_value_built;
 pub use crate::features::properties::inside::MarkInside;
 pub use crate::features::sequences::{Gives, binding_gives, opening};

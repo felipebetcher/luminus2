@@ -681,6 +681,23 @@ pub(crate) fn check_application<'w, 'b>(
     crate::features::typing::check_by_type(question, world).await
 }
 
+/// The type of the term `asked` asks of, read off its head with none of
+/// its parts checked: of a call, its result read from its arguments as
+/// they are written (`application_result`), which its check reads first
+/// too; of any other term, what inference finds. None where a call's
+/// result is not read so. Lean's `inferType` beside `elabTerm`: what a
+/// rule reads to choose how a value meets the type expected of it
+/// (`luminus_elaboration`, `forms/mod.rs`, `met`), which checks nothing,
+/// so a call's arguments are checked once, by the call's check.
+#[waits]
+pub fn type_written<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Option<Value>, Refusal> {
+    if let Form::Application { .. } = world.source(asked.source).form(asked.term) {
+        return application_result(asked, world).await;
+    }
+    let typed = ask(world.infer(asked)).await?;
+    Ok(Some(world.type_found(typed)))
+}
+
 /// The type of the result of the call `asked` asks of, read from its
 /// arguments as they are written, none of them checked: none for the call
 /// of a join point, or one whose result memory gives (`OuterResult`), or

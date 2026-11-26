@@ -501,11 +501,11 @@ pub(crate) fn repeated<'w, 'b>(
 /// branch taught. At the end of a definition a literal's hole is decided
 /// first (`decided.rs`), and `Natural` is its type only where nothing gave
 /// one (`language/values.md`).
-pub(crate) const LITERAL_TYPE: Stage = Stage(7);
+pub(crate) const LITERAL_TYPE: Stage = Stage(8);
 
 /// The stage of a value's own type where nothing tells it, a tuple's or a
 /// block's `Unit`: after a literal's type, before a binder's default.
-pub(crate) const OWN_TYPE: Stage = Stage(8);
+pub(crate) const OWN_TYPE: Stage = Stage(9);
 
 /// That the type of a number literal, at a scope, is its default type
 /// where nothing else decides it: the first of the defaults, which

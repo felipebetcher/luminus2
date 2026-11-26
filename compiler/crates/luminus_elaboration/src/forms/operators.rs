@@ -6,8 +6,11 @@
 //! checks the call it writes as any call.
 //!
 //! - **The type an operation is at** is that of its first operand with a
-//!   type of its own, inferred where nothing runs; an operand with none
-//!   takes the type of the other. An operator of arithmetic with none takes
+//!   type of its own, read with no type expected (`Reading::Subject`) and
+//!   inferred where nothing runs; each other operand is checked against it,
+//!   and meets it as any value meets the type expected of it, a word by its
+//!   view (`forms/mod.rs`, `met`); an operand with none takes the type of
+//!   the other. An operator of arithmetic with none takes
 //!   the type expected of it, and where nothing tells it, the `Natural`, or
 //!   the `Integer` below zero, in the first of the defaults, as a number
 //!   does (`LiteralType`). A comparison with none is over numbers: the
@@ -31,15 +34,16 @@
 //!   or a number below zero, and in the `Natural` otherwise. Each is read
 //!   by its view there, written where the operand stands: a word by
 //!   `natural` or `integer`, a `Natural` in the `Integer` by
-//!   `.NonNegative`. A part or a rational meets no other number.
+//!   `.NonNegative`. A part or a rational meets no other number. An
+//!   operator of arithmetic there counts as each of its leaves: it is read
+//!   over numbers (`Reading::OverNumbers`), at the meeting of its leaves,
+//!   each read by its view, and a block that only groups is read as its
+//!   value is.
 //!
 //! Not in it, each counted apart with what it needs: an operator of the
 //! machine or of floats, whose call gives a tuple bound in front of its
 //! statement (the moves); an operator of arithmetic at a type that is no
-//! number, which stands only where nothing runs; an operator of
-//! arithmetic read at a meeting by each of its leaves, and so a
-//! proposition whose arithmetic is not at the `Natural` or the `Integer`;
-//! two addresses.
+//! number, which stands only where nothing runs; two addresses.
 //!
 //! Time: for each operator, one question of the type of an operand, one
 //! weak head of that type, one lookup of the table and what reading the
@@ -61,7 +65,9 @@ use crate::Elaborating;
 use crate::forms::entries::role_applied;
 use crate::forms::entries::{Named, applied_to, called};
 use crate::forms::names::{constructor_written, missing_role, role_written};
-use crate::forms::{At, at, expected, node_kinds, part, written};
+use crate::forms::{
+    At, at, expected, has_a_type_of_its_own, node_kinds, part, view_written, written, written_by,
+};
 use crate::holes::{Elaborate, Reading, TypeOfHole, place_of};
 use crate::table::{held_written, holds, instance_at};
 
@@ -92,7 +98,9 @@ fn operation_of(operator: TokenKind) -> Option<(Role, &'static str)> {
 }
 
 /// Operands joined by operators of arithmetic, read from the left, at the
-/// type of the first with a type of its own.
+/// type of the first with a type of its own; as an operand of a
+/// proposition over numbers (`Reading::OverNumbers`), at the meeting of
+/// its leaves, each read by its view there.
 #[waits]
 pub(crate) fn arithmetic<'w, 'b>(
     action: Elaborate,
@@ -112,21 +120,76 @@ pub(crate) fn arithmetic<'w, 'b>(
     // of its own is read first, and the other is checked against it.
     let mut sides: Array<Option<Term>> = Array::of(std::iter::repeat_n(None, count), world);
     let mut found: Option<(Asked, Value)> = None;
+    // Over numbers, every operand with a type of its own is read first,
+    // with the number each is of.
+    let over_numbers = at.reading == Reading::OverNumbers;
+    let mut leaves: Array<(usize, Hole, Node, NumberType)> = Array::new();
+    let mut numbers = over_numbers;
     for index in luminus_rules::indices(0..count) {
         let (_, node) = operands.read(world)[index];
         if !has_a_type_of_its_own(at, node) {
             continue;
         }
+        // The first is read with no type expected, its type read here; each
+        // other is checked against it, which it meets as any value meets the
+        // type expected of it (`forms/mod.rs`, `met`). Over numbers each is
+        // read first, an operator of arithmetic by its leaves too.
+        let reading = match (over_numbers, found) {
+            (true, _) if is_arithmetic(at, node) => Reading::OverNumbers,
+            (true, _) | (false, None) => Reading::Subject,
+            (false, Some(_)) => Reading::Value,
+        };
         let (cell, mention) = part(
             (at, acting),
-            (node, Reading::Value),
+            (node, reading),
             (at.scope, at.locals, TypeOfHole::Made),
             world,
         )
         .await?;
         sides = placed(sides, (index, mention), world);
-        if found.is_none() {
-            found = Some(type_of_part(at, (cell, node), world).await?);
+        if found.is_none() || over_numbers {
+            let (asked, type_) = type_of_part(at, (cell, node), world).await?;
+            if over_numbers {
+                match played_at(asked, type_, checker).await? {
+                    Played::Number(number) => {
+                        leaves = leaves.with((index, cell, node, number), world);
+                    }
+                    _ => numbers = false,
+                }
+            }
+            found = found.or(Some((asked, type_)));
+        }
+    }
+    // A proposition over numbers: the operands meet in the `Integer` or
+    // the `Natural`, each read by its view there (`language/values.md`,
+    // Propositions over numbers). Numbers that meet in neither, as parts,
+    // are at the type of the first as anywhere else.
+    let negative = operands
+        .read(world)
+        .iter()
+        .any(|&(_, node)| below_zero(at, node));
+    let meeting = match numbers {
+        true => meeting_of(leaves.read(world).iter().map(|leaf| leaf.3), negative),
+        false => None,
+    };
+    if let Some(meeting) = meeting {
+        let type_ = role_written(at, meeting, world)
+            .ok_or_else(|| at.fault(world, Wrong::Unwritten(missing_role(meeting))))?;
+        let asked = checker.asked_at(at.scope, type_);
+        found = Some((asked, value_at(asked, type_, checker).await?));
+        for leaf in luminus_rules::indices(0..leaves.read(world).len()) {
+            let (index, hole, node, number) = leaves.read(world)[leaf];
+            let Some(side) = sides.read(world)[index] else {
+                return Err(at.fault(world, Wrong::Malformed));
+            };
+            let operand = At {
+                hole,
+                node,
+                type_: entry(hole, world).await.type_,
+                ..at
+            };
+            let side = viewed((operand, acting), (side, number), meeting, world).await?;
+            sides = placed(sides, (index, side), world);
         }
     }
     let mut untyped: Array<Hole> = Array::new();
@@ -158,10 +221,6 @@ pub(crate) fn arithmetic<'w, 'b>(
                 return Err(at.fault(world, Wrong::Malformed));
             };
             let mention = at.mention(world, type_hole)?;
-            let negative = operands
-                .read(world)
-                .iter()
-                .any(|&(_, node)| below_zero(at, node));
             let default = if negative {
                 Role::Integer
             } else {
@@ -371,9 +430,17 @@ pub(crate) fn comparison<'w, 'b>(
         if !has_a_type_of_its_own(at, node) {
             continue;
         }
+        // Read with no type expected: the comparison reads its type, and
+        // two numbers of two systems meet by the view it writes. In a
+        // proposition, an operator of arithmetic counts as each of its
+        // leaves: it is at their meeting.
+        let reading = match proposition && is_arithmetic(at, node) {
+            true => Reading::OverNumbers,
+            false => Reading::Subject,
+        };
         let (cell, mention) = part(
             (at, acting),
-            (node, Reading::Value),
+            (node, reading),
             (at.scope, at.locals, TypeOfHole::Made),
             world,
         )
@@ -413,12 +480,12 @@ pub(crate) fn comparison<'w, 'b>(
     // A proposition over numbers of two systems: its operands meet in the
     // `Integer` or the `Natural`, each read by its view.
     let meeting = match (proposition, systems) {
-        (true, [Some(one), Some(other)]) if !same_system(one, other) => Some(
-            meeting_of([Some(one), Some(other)], negative).ok_or_else(|| {
+        (true, [Some(one), Some(other)]) if !same_system(one, other) => {
+            Some(meeting_of([one, other], negative).ok_or_else(|| {
                 let wrong = Wrong::Unwritten("two numbers of two systems, which meet by a view");
                 at.fault(world, wrong)
-            })?,
-        ),
+            })?)
+        }
         (true, [Some(NumberType::Natural(_)), None] | [None, Some(NumberType::Natural(_))])
             if negative =>
         {
@@ -435,20 +502,17 @@ pub(crate) fn comparison<'w, 'b>(
         compared = Some((played, asked, value));
         for index in 0..2 {
             if let (Some(side), Some(system)) = (sides[index], systems[index]) {
-                // An operator of arithmetic is read at the meeting by each
-                // of its leaves, which its own form does not yet.
-                if !of_meeting(system, meeting) && is_arithmetic(at, nodes[index]) {
-                    let wrong =
-                        Wrong::Unwritten("two numbers of two systems, which meet by a view");
-                    return Err(at.fault(world, wrong));
-                }
-                // The view stands where its operand stands.
+                // The view stands where its operand stands: an operator of
+                // arithmetic, at the meeting of its own leaves, is read in
+                // the `Integer` by `.NonNegative` where that meeting is the
+                // `Natural`.
                 let Some(hole) = cells[index] else {
                     return Err(at.fault(world, Wrong::Malformed));
                 };
                 let operand = At {
                     hole,
                     node: nodes[index],
+                    type_: entry(hole, world).await.type_,
                     ..at
                 };
                 sides[index] =
@@ -628,14 +692,15 @@ pub(crate) fn comparison<'w, 'b>(
     written(at, term, acting, world).await
 }
 
-/// Where two numbers of two systems meet in a proposition
-/// (`language/values.md`, Propositions over numbers): in the `Integer`
-/// where one is an `Integer`, a word of a signed type or of a sign not
-/// known, or where an operand is below zero; else in the `Natural`. A part
-/// or a rational meets no other number: none.
-fn meeting_of(systems: [Option<NumberType>; 2], negative: bool) -> Option<Role> {
+/// Where numbers of two systems meet in a proposition, or the leaves of
+/// an operator of arithmetic there (`language/values.md`, Propositions
+/// over numbers): in the `Integer` where one is an `Integer`, a word of a
+/// signed type or of a sign not known, or where an operand is below zero;
+/// else in the `Natural`. A part or a rational meets no other number:
+/// none.
+fn meeting_of(systems: impl IntoIterator<Item = NumberType>, negative: bool) -> Option<Role> {
     let mut integer = negative;
-    for system in systems.into_iter().flatten() {
+    for system in systems {
         match system {
             NumberType::Integer { .. }
             | NumberType::Open
@@ -676,13 +741,12 @@ fn viewed<'w, 'b>(
     meeting: Role,
     world: &'w Elaborating<'b>,
 ) -> Result<Term, Refusal> {
-    let x = Array::of([("x", side)], world);
     match (system, meeting) {
         (NumberType::Fixed { .. } | NumberType::Open, Role::Natural) => {
-            role_applied((at, acting), Role::NaturalOf, x, world).await
+            view_written((at, acting), (side, Role::NaturalOf), world).await
         }
         (NumberType::Fixed { .. } | NumberType::Open, _) => {
-            role_applied((at, acting), Role::IntegerOf, x, world).await
+            view_written((at, acting), (side, Role::IntegerOf), world).await
         }
         (NumberType::Natural(_), Role::Integer) => {
             let (block, member) = world
@@ -720,68 +784,6 @@ fn same_system(one: NumberType, other: NumberType) -> bool {
             NumberType::Fixed { signed: other_signed, bits: other_bits },
         ) if signed == other_signed && bits == other_bits
     )
-}
-
-/// The node an operand is written by: past what only stands around it, a
-/// mark or an operand with no postfix, which are of the type of what
-/// they hold.
-fn written_by(at: At<'_>, node: Node) -> Node {
-    let statement = at.statement;
-    let mut node = node;
-    loop {
-        node = match statement.expression(node) {
-            Expression::Operand { primary, .. } => primary,
-            Expression::Marked { operand, .. } => operand,
-            _ => return node,
-        };
-    }
-}
-
-/// Whether an operand has a type of its own (`language/values.md`,
-/// Operators): one written by a form that reads the type expected of it
-/// has none, and takes the type of the other; an operator of arithmetic
-/// has the type of its first leaf with one, and a block that only groups,
-/// its value's. A loop over a stack of its own.
-fn has_a_type_of_its_own(at: At<'_>, node: Node) -> bool {
-    let statement = at.statement;
-    let mut work = vec![node];
-    while let Some(node) = work.pop() {
-        let node = written_by(at, node);
-        match statement.expression(node) {
-            Expression::Operation { level, operands } if level != Level::Comparison => {
-                work.extend(operands.map(|(_, operand)| operand));
-            }
-            Expression::Block {
-                mut items,
-                has_value: true,
-            } => {
-                if let (Some(value), None) = (items.next(), items.next()) {
-                    work.push(value);
-                }
-            }
-            _ if !matches!(
-                statement.kind(node),
-                NodeKind::Number
-                    | NodeKind::Float
-                    | NodeKind::String
-                    | NodeKind::Hole
-                    | NodeKind::Constructor
-                    | NodeKind::UnnamedConstructor
-                    | NodeKind::Tuple
-                    | NodeKind::List
-                    | NodeKind::Array
-                    | NodeKind::Block
-                    | NodeKind::Match
-                    | NodeKind::Lambda
-                    | NodeKind::Comparison
-            ) =>
-            {
-                return true;
-            }
-            _ => {}
-        }
-    }
-    false
 }
 
 /// Whether an operand is a number below zero, or an operator of

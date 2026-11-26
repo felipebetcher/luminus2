@@ -989,10 +989,16 @@ fn block_written<'w, 'b>(
         }
         None => {
             let last = items.read(world)[count];
-            // The last expression of an end is an end.
-            let reading = match ends {
-                Some(ends) => Reading::End(ends),
-                None => Reading::Value,
+            // The last expression of an end is an end. A block with no
+            // statement only groups (`language/values.md`, Hoisting): its
+            // value is read as the block is, where no type is expected of
+            // it or it is an operand of a proposition over numbers.
+            let reading = match (ends, at.reading) {
+                (Some(ends), _) => Reading::End(ends),
+                (None, reading @ (Reading::Subject | Reading::OverNumbers)) if count == 0 => {
+                    reading
+                }
+                (None, _) => Reading::Value,
             };
             let (_, result) = part(
                 (at, acting),

@@ -31,11 +31,15 @@
 
 use std::any::TypeId;
 
-use luminus_checker::{Scope, SolutionNode, Value, Wrong, value_at};
-use luminus_rules::{
-    Acting, ContentOrder, Datum, DecidedHole, Feature, Hole, Refusal, Rules, decide, waits,
+use luminus_checker::{
+    NumberType, Played, Scope, SolutionNode, Value, Wrong, played_at, type_written, value_at,
 };
-use luminus_syntax::{Node, NodeKind, Statement, StatementForm, Token};
+use luminus_names::Role;
+use luminus_rules::{
+    Acting, Action, Choice, ContentOrder, Datum, DecidedHole, Feature, Hole, Refusal, Rules, Stage,
+    decide, post, settled_value, waits,
+};
+use luminus_syntax::{Expression, Level, Node, NodeKind, Statement, StatementForm, Token};
 use luminus_terms::{SourcePlace, Term};
 
 use crate::Elaborating;
@@ -84,9 +88,11 @@ impl Read {
     /// found from it is a value to its form.
     fn of(reading: Reading) -> Read {
         match reading {
-            Reading::Value | Reading::Result(_) | Reading::Inferred | Reading::Subject => {
-                Read::Value
-            }
+            Reading::Value
+            | Reading::Result(_)
+            | Reading::Inferred
+            | Reading::Subject
+            | Reading::OverNumbers => Read::Value,
             Reading::Signature => Read::Signature,
             Reading::Rest(..) => Read::Rest,
             Reading::End(_) => Read::End,
@@ -179,6 +185,7 @@ pub(crate) fn listed<'w, 'b: 'w>(
         .feature::<Forms, _>(|forms| {
             forms
                 .perform(unwritten)
+                .choose(as_written_taken)
                 .perform(crate::tokens::token_asked)
                 .choose(crate::tokens::from_tokens)
                 .choose(crate::tokens::from_facts)
@@ -367,8 +374,9 @@ pub(crate) fn expected<'w, 'b>(
 }
 
 /// The end of every form: `term`, the layer written for the node of `at`,
-/// fills its hole. The question that asks of the hole checks it, where it
-/// is asked (`holes.rs`).
+/// fills its hole, as it meets the type expected of it (`met`). The
+/// question that asks of the hole checks it, where it is asked
+/// (`holes.rs`).
 #[waits]
 pub(crate) fn written<'w, 'b>(
     at: At<'b>,
@@ -381,6 +389,7 @@ pub(crate) fn written<'w, 'b>(
     let Some(hole) = at.hole.decided() else {
         return Err(at.fault(world, Wrong::Malformed));
     };
+    let term = met((at, acting), (hole, term), world).await?;
     decide(
         acting,
         hole,
@@ -388,6 +397,234 @@ pub(crate) fn written<'w, 'b>(
     )
     .await;
     Ok(())
+}
+
+/// What a node with a type of its own is written as where it meets the
+/// type expected of it, `term` being what its form wrote, for the hole
+/// `hole` (`language/values.md`, Numbers): a word where the `Natural` is
+/// expected is read by `natural`, and where the `Integer` is by `integer`,
+/// wherever it stands; anything else is written as it is. A signed word
+/// where the `Natural` is expected is written as it is, and its check says
+/// it is LUS2001.
+///
+/// Every form ends here, so this is the one place a value meets its type,
+/// as Lean's `ensureHasType` is the one place a coercion is inserted
+/// (`Lean.Elab.Term`), and Coq's `inh_conv_coerce_to` (`pretyping/coercion.ml`). Both
+/// unify first and coerce where the two types are both known and differ;
+/// a type still open takes the value's as it is. Here the term's own type
+/// is read first, off its head as Lean's `inferType` reads it, and the
+/// type expected only where the term is a word: a type not known waits,
+/// where unification would have guessed.
+/// What tells neither a meeting through an open type nor a type found
+/// through the type expected (an argument at a binder whose type only it
+/// gives, a call whose result only the type expected gives) is the choice
+/// of the first stage (`AsWritten`): where nothing else decided the node,
+/// it is written as it is, outer nodes first, which is unification's
+/// guess, and the types then flow as they would have.
+///
+/// A node read with no type expected (`Reading::Inferred`, `Subject`),
+/// and a form that writes the hole of another node (an operand with no
+/// postfix), meet no type here: the node they stand for does.
+///
+/// Time: the type of the term read off its head and one weak head of it;
+/// where it is a word, one weak head of the type expected, and the view.
+#[waits]
+fn met<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (hole, term): (DecidedHole, Term),
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let checker = &world.world;
+    let (Some(type_hole), Reading::Value | Reading::Result(_)) = (at.type_, at.reading) else {
+        return Ok(term);
+    };
+    if world.term_hole(term).is_some() || !has_a_type_of_its_own(at, at.node) {
+        return Ok(term);
+    }
+    post(world.as_written(hole, at.scope, term)).await;
+    // The term's own type first, read off its head with its parts not
+    // checked (they are checked once, by the term's check): a term of no
+    // word is written as it is at once, whatever type is expected of it,
+    // and so is one whose type is not read so, whose check says what is
+    // wrong with it.
+    let own = at.standing(world, checker.asked_at(at.scope, term));
+    let Ok(Some(found)) = type_written(own, checker).await else {
+        return Ok(term);
+    };
+    let signed = match played_at(own, found, checker).await? {
+        Played::Number(NumberType::Fixed { signed, .. }) => Some(signed),
+        Played::Number(NumberType::Open) => None,
+        _ => return Ok(term),
+    };
+    let expected = at.mention(world, type_hole)?;
+    let asked = checker.asked_at(at.scope, expected);
+    let expected = value_at(asked, expected, checker).await?;
+    let view = match (played_at(asked, expected, checker).await?, signed) {
+        (Played::Number(NumberType::Natural(_)), Some(true)) => return Ok(term),
+        (Played::Number(NumberType::Natural(_)), _) => Role::NaturalOf,
+        (Played::Number(NumberType::Integer { .. }), _) => Role::IntegerOf,
+        _ => return Ok(term),
+    };
+    view_written((at, acting), (term, view), world).await
+}
+
+/// `term`, written for the node of `at`, read by the view `view`
+/// (`natural` or `integer`): the call of the member that plays it, on
+/// `term`. The view's application is written over the node's type hole,
+/// so the binders it leaves out are its own, apart from those of the
+/// application the node's form wrote in the node's hole at the same node
+/// (`holes.rs`, `Left::Binder`), which would otherwise be described alike
+/// and so be one hole.
+#[waits]
+pub(crate) fn view_written<'w, 'b>(
+    (at, acting): (At<'b>, Acting),
+    (term, view): (Term, Role),
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let Some(type_hole) = at.type_ else {
+        return Err(at.fault(world, Wrong::Malformed));
+    };
+    let over = At {
+        hole: type_hole,
+        ..at
+    };
+    let x = luminus_rules::Array::of([("x", term)], world);
+    entries::role_applied((over, acting), view, x, world).await
+}
+
+/// That the node of a hole, with a type of its own, is written as its
+/// form wrote it where nothing else decided how it meets the type
+/// expected of it (`met`): a choice of the first stage, which reads the
+/// hole settled and decides it only where it is open. Interned in the
+/// world.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
+pub struct AsWritten(pub(crate) luminus_structures::Handle<Meeting>);
+
+/// What an `AsWritten` carries: the hole, the scope it is written at and
+/// what its form wrote, a term of the store that grows.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
+pub struct Meeting {
+    #[store]
+    terms: luminus_checker::GrownTerms,
+    pub(crate) hole: DecidedHole,
+    pub(crate) scope: Scope,
+    pub(crate) term: Term,
+}
+
+/// The stage of a node written as its form wrote it: the first of the
+/// choices, before every way of finding what is left out, since what it
+/// tells is what unification would have told at once.
+pub(crate) const MEETING: Stage = Stage(1);
+
+impl Action for AsWritten {
+    type Owner = Forms;
+}
+
+impl<'b> Choice<Elaborating<'b>> for AsWritten {
+    const STAGE: Stage = MEETING;
+    fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
+        Some(world.meetings.get(self.0).hole.hole())
+    }
+}
+
+impl Elaborating<'_> {
+    /// That the node of `hole`, at `scope`, is `term` where nothing else
+    /// decided it.
+    pub(crate) fn as_written(&self, hole: DecidedHole, scope: Scope, term: Term) -> AsWritten {
+        AsWritten(self.meetings.intern(Meeting {
+            terms: luminus_checker::GrownTerms,
+            hole,
+            scope,
+            term,
+        }))
+    }
+}
+
+/// That the node of `action` is written as its form wrote it, where its
+/// hole is open once the choices before it are taken: a decided hole
+/// answers the read and nothing is written, so no trial opens.
+#[waits]
+pub(crate) fn as_written_taken<'w, 'b>(
+    action: AsWritten,
+    acting: Acting,
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let Meeting {
+        hole, scope, term, ..
+    } = *world.meetings.get(action.0);
+    let decided: Option<luminus_checker::Solved> = settled_value(acting, hole.hole()).await;
+    if decided.is_none() {
+        let checker = &world.world;
+        decide(
+            acting,
+            hole,
+            checker.solved(SolutionNode::Scoped(term, scope)),
+        )
+        .await;
+    }
+    Ok(())
+}
+
+/// The node an operand is written by: past what only stands around it, a
+/// mark, an operand with no postfix or a block with no statement, which
+/// only groups (`language/values.md`, Hoisting), which are of the type of
+/// what they hold.
+pub(crate) fn written_by(at: At<'_>, node: Node) -> Node {
+    let statement = at.statement;
+    let mut node = node;
+    loop {
+        node = match statement.expression(node) {
+            Expression::Operand { primary, .. } => primary,
+            Expression::Marked { operand, .. } => operand,
+            Expression::Block {
+                mut items,
+                has_value: true,
+            } => match (items.next(), items.next()) {
+                (Some(value), None) => value,
+                _ => return node,
+            },
+            _ => return node,
+        };
+    }
+}
+
+/// Whether a node has a type of its own (`language/values.md`,
+/// Operators): one written by a form that reads the type expected of it
+/// has none; an operator of arithmetic has the type of its first leaf with
+/// one, and a block that only groups, its value's (`written_by`). A loop
+/// over a stack of its own.
+pub(crate) fn has_a_type_of_its_own(at: At<'_>, node: Node) -> bool {
+    let statement = at.statement;
+    let mut work = vec![node];
+    while let Some(node) = work.pop() {
+        let node = written_by(at, node);
+        match statement.expression(node) {
+            Expression::Operation { level, operands } if level != Level::Comparison => {
+                work.extend(operands.map(|(_, operand)| operand));
+            }
+            _ if !matches!(
+                statement.kind(node),
+                NodeKind::Number
+                    | NodeKind::Float
+                    | NodeKind::String
+                    | NodeKind::Hole
+                    | NodeKind::Constructor
+                    | NodeKind::UnnamedConstructor
+                    | NodeKind::Tuple
+                    | NodeKind::List
+                    | NodeKind::Array
+                    | NodeKind::Block
+                    | NodeKind::Match
+                    | NodeKind::Lambda
+                    | NodeKind::Comparison
+            ) =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 impl<'b> Elaborating<'b> {

@@ -129,6 +129,9 @@ pub struct Elaborating<'b> {
     /// What each goal no decider proved carries: its hole and why
     /// (`decided.rs`, `NotProved`).
     unproved: Interned<decided::Unproved>,
+    /// What each node written as its form wrote it carries: its hole, its
+    /// scope and the term (`forms/mod.rs`, `AsWritten`).
+    meetings: Interned<forms::Meeting>,
     /// The lists the block's members go down by, as its try found them
     /// (`block.rs`, `ListsFound`).
     lists: Interned<block::Lists>,
@@ -180,6 +183,7 @@ impl<'b> Elaborating<'b> {
             defaults: Interned::new(),
             term_defaults: Interned::new(),
             unproved: Interned::new(),
+            meetings: Interned::new(),
             instance_slots: Interned::new(),
             table_items: Interned::new(),
             requests: Interned::new(),
@@ -236,7 +240,7 @@ impl AsRef<Kept> for Elaborating<'_> {
 // structure: the elaboration's own stores, and the checker's world for
 // the rest.
 luminus_rules::contents!(Elaborating<'_>:
-    described, stands, patterned, loopings, ends, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, sayings, table_items, requests, term_defaults, unproved, lists, instance_slots, holds, placings, symbols;
+    described, stands, patterned, loopings, ends, written, locals, prunings, elaborations, members_read, defaults, kinds, givings, sayings, table_items, requests, term_defaults, unproved, meetings, lists, instance_slots, holds, placings, symbols;
     within: world
 );
 

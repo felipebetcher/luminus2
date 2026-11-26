@@ -149,11 +149,11 @@ fn request_type<'w, 'b>(
 
 /// The stage of the search for tokens: the first of the language's ways
 /// of finding what the source leaves out.
-pub(crate) const TOKENS: Stage = Stage(1);
+pub(crate) const TOKENS: Stage = Stage(2);
 
 /// The stage of a fact in scope: the fifth, after tokens, a type's one
 /// value, decided holes and the table of instances.
-pub(crate) const FACTS: Stage = Stage(4);
+pub(crate) const FACTS: Stage = Stage(5);
 
 /// That a hole the source leaves out, asked for at a type, is a request
 /// where that type is held `tracked`, or a fact's: an action that

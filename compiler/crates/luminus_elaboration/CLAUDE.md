@@ -88,6 +88,16 @@ nothing.
   feature of its form, one layer each: the form, and a new hole for each
   part; the hole is filled with that layer. A hole that stands for a node
   is decided by its form alone: unification waits on it (`unify.rs`).
+- **A value meets the type expected of it** where every form ends
+  (`forms/mod.rs`, `written`, `met`): a node with a type of its own, read
+  where a type is expected, is written as its form wrote it, but a word
+  where the `Natural` or the `Integer` is expected, which is written read
+  by `natural` or `integer` (`language/values.md`, Numbers). Its own type
+  is read off its head with its parts not checked
+  (`luminus_checker::type_written`), and the type expected only where it
+  is a word. Where neither is told but through the node, a choice of the
+  first stage writes it as it is (`AsWritten`), outer nodes first, as
+  unification would have.
 - **An operand** is its primary, then each postfix taking what stands
   before it, in one loop (`forms/calls.rs`): a call applies it, a field
   projects it by the name the checker's reading of its fields gives

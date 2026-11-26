@@ -244,6 +244,11 @@ pub enum KindOf {
 /// A block with no value has a value still, read off its node
 /// (`NoValue`): the value of the type expected with every entry left out
 /// (`language/syntax.md`, Blocks; `forms/entries.rs`).
+///
+/// An operator of arithmetic that is an operand of a proposition over
+/// numbers is read as a subject whose type is the meeting of its leaves
+/// (`OverNumbers`; `language/values.md`, Propositions over numbers;
+/// `forms/operators.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, ContentOrder)]
 pub enum Reading {
     Value,
@@ -252,6 +257,7 @@ pub enum Reading {
     Signature,
     Inferred,
     Subject,
+    OverNumbers,
     Rest(u32, Option<Handle<Ends>>),
     Patterned(Handle<Box<[(u32, luminus_syntax::Node)]>>),
     /// An end of a part whose value goes on elsewhere (`forms/joins.rs`,
