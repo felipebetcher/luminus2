@@ -448,10 +448,10 @@ fn met<'w, 'b>(
     )
     .await
     .transpose()?;
-    match meets.unwrap_or(Meets::AsWritten) {
-        Meets::AsWritten => Ok(term),
-        Meets::AsNatural => view_written((at, acting), (term, Role::NaturalOf), world).await,
-        Meets::AsInteger => view_written((at, acting), (term, Role::IntegerOf), world).await,
+    match meets.unwrap_or(Meets::Written) {
+        Meets::Written => Ok(term),
+        Meets::Natural => view_written((at, acting), (term, Role::NaturalOf), world).await,
+        Meets::Integer => view_written((at, acting), (term, Role::IntegerOf), world).await,
     }
 }
 
@@ -459,9 +459,9 @@ fn met<'w, 'b>(
 /// read by `natural` or `integer`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub enum Meets {
-    AsWritten,
-    AsNatural,
-    AsInteger,
+    Written,
+    Natural,
+    Integer,
 }
 
 /// How a node meets the type expected of it, where both are known
@@ -479,21 +479,21 @@ fn meets<'w, 'b>(
     let checker = &world.world;
     let own = at.standing(world, checker.asked_at(at.scope, term));
     let Ok(Some(found)) = type_written(own, checker).await else {
-        return Ok(Meets::AsWritten);
+        return Ok(Meets::Written);
     };
     let signed = match played_at(own, found, checker).await? {
         Played::Number(NumberType::Fixed { signed, .. }) => Some(signed),
         Played::Number(NumberType::Open) => None,
-        _ => return Ok(Meets::AsWritten),
+        _ => return Ok(Meets::Written),
     };
     let expected = at.mention(world, type_hole)?;
     let asked = checker.asked_at(at.scope, expected);
     let expected = value_at(asked, expected, checker).await?;
     Ok(match (played_at(asked, expected, checker).await?, signed) {
-        (Played::Number(NumberType::Natural(_)), Some(true)) => Meets::AsWritten,
-        (Played::Number(NumberType::Natural(_)), _) => Meets::AsNatural,
-        (Played::Number(NumberType::Integer { .. }), _) => Meets::AsInteger,
-        _ => Meets::AsWritten,
+        (Played::Number(NumberType::Natural(_)), Some(true)) => Meets::Written,
+        (Played::Number(NumberType::Natural(_)), _) => Meets::Natural,
+        (Played::Number(NumberType::Integer { .. }), _) => Meets::Integer,
+        _ => Meets::Written,
     })
 }
 

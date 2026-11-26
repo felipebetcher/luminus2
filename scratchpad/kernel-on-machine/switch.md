@@ -316,8 +316,8 @@ the tasks still running.
 A read with a default landed (`reads.md`): a frame around a body of
 reads (`known_by`) that a barrier answers "not known" at the stage it
 names, the one way a rule reads what is not known by a stage; the settled
-read by stage is a frame around one read, and `AsWritten`, `SayValue` and
-the barrier's "not proved" go (model, proofs, search, engine and rules).
+read by stage is a frame around one read, and `AsWritten` and the
+barrier's "not proved" go (model, proofs, search, engine and rules).
 Cause 9 of `causes.md` landed with it: a `Content` argument read by its
 type is its `.Initialized` where nothing gives that type a head once every
 choice is taken. 111 programs pass (110 at 4df256c7), 856 blocks stand

@@ -498,7 +498,7 @@ between the kinds of choice, which take 2, 4 and 6.
   before (`choice_before` of the reader's choice, then `run_before`); a
   run that is no choice's names the stage after every choice
   (`Stage::LAST`, which no kind takes now: `NotProved` moved from it to
-  12); a kind of fallback names its own (`Meeting` 1, `ValueSaid` 11). A
+  12); a kind of fallback names its own (`Meeting`, 1). A
   rule cannot say "my stage" without naming it, since `Acting` holds no
   action, so it names it.
 - **Stages, spread in the search.** The engine's listing refuses a kind
@@ -506,6 +506,10 @@ between the kinds of choice, which take 2, 4 and 6.
   stages: choices 2, 4 and 6, the frames' codes 91, 93 and 95 the stages
   1, 3 and 5, and 99 the stage after every choice. Only the order counts:
   every model of the reference is as it was but its counts, below.
+- **The said value is no frame.** Built as a frame (`ValueSaid`), it went
+  at the rebase with `SayValue` itself: names beside the type (B) said a
+  node's type with no write-back, so no question says a value where none
+  writes one.
 - **The models that moved, by counts alone.** 38 programs that read
   settled count one more step (the frame's entry), so more states and,
   where blocks interleave, more barrier decisions counted over states
