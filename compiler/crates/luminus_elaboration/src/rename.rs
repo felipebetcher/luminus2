@@ -53,8 +53,11 @@
 //!   one is: a solution writes a hole's mention, never a copy of its value.
 //!   It is read through only where the pair waits on it, as a hole met
 //!   whose scope holds a value that is no variable or whose spine takes it
-//!   apart, and only once the step's reading has it told (`HolesRead`). A
-//!   hole the run pruned reads as the hole it pruned it to.
+//!   apart, and only once the step's reading has it told (`HolesRead`). It
+//!   is read folded, as the walk reads a closure: a call its term holds
+//!   stays the call, applied to the spine, and opens only where it cannot
+//!   be written as it stands. A hole the run pruned reads as the hole it
+//!   pruned it to.
 //! - **No hole is read as told** but through `HolesRead`, which the rule
 //!   for `Unify` builds from the holes it read by their head
 //!   (`luminus_rules::head`), one at a time, and from what its run filled:
@@ -1365,7 +1368,9 @@ impl<'w, 'b> Unifying<'w, 'b> {
         // A walk that waits on each hole it meets writes none: it reads it
         // through once told.
         if self.reading.waiting
-            && let Some(opened) = self.opened_hole((cell, scope, spine)).await?
+            && let Some(opened) = self
+                .opened_hole((cell, scope, spine), self.folded())
+                .await?
         {
             return self.renamed(opened, inversion, inner).await;
         }
@@ -1423,7 +1428,11 @@ impl<'w, 'b> Unifying<'w, 'b> {
             }
             _ => false,
         };
-        if through && let Some(opened) = self.opened_hole((cell, scope, spine)).await? {
+        if through
+            && let Some(opened) = self
+                .opened_hole((cell, scope, spine), self.folded())
+                .await?
+        {
             return self.renamed(opened, inversion, inner).await;
         }
         Ok(written_spine)
@@ -1580,7 +1589,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             Node::Waits {
                 head: Waiting::Hole { hole: cell, scope },
                 spine,
-            } => self.opened_hole((cell, scope, spine)).await,
+            } => self.opened_hole((cell, scope, spine), self.reader).await,
             Node::Waits {
                 head:
                     Waiting::KindHole {
@@ -1611,10 +1620,14 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// it told: by what the run told it, where the run filled it, so the
     /// run reads its own solution, else read through its imitation. A hole
     /// the run told it is that hole, with the values of the same scope.
+    /// `reader` reads the hole's term and its spine: the walk's own
+    /// reading is folded (`hole_met`), so a call the term holds stays the
+    /// call, and the walk opens it only where it cannot write it.
     #[waits]
     fn opened_hole(
         self,
         (cell, scope, spine): (Hole, Environment, Spine),
+        reader: Reader<'w, 'b>,
     ) -> Result<Option<Value>, Wrong> {
         if !self.reading.told(cell) {
             return Ok(None);
@@ -1625,16 +1638,17 @@ impl<'w, 'b> Unifying<'w, 'b> {
             .map(|solved| self.world.solution(solved))
         {
             Some(SolutionNode::Scoped(term, _)) => {
-                self.evaluate(Source::Written, Instance::OWN, scope, term)
+                reader
+                    .evaluate(Source::Written, Instance::OWN, scope, term)
                     .await?
             }
             Some(SolutionNode::Hole(told)) => self.store().value(Node::Waits {
                 head: Waiting::Hole { hole: told, scope },
                 spine: Spine::NONE,
             }),
-            _ => return Ok(Some(self.hole_opened(cell, scope, spine).await?)),
+            _ => return Ok(Some(reader.hole_opened(cell, scope, spine).await?)),
         };
-        Ok(Some(self.eliminated(filled, spine).await?))
+        Ok(Some(reader.eliminated(filled, spine).await?))
     }
 
     /// Whether the hole `cell` is decided by its rule alone: never solved
