@@ -35,13 +35,14 @@
 //! termination proofs in Isabelle/HOL", 2007: the certificate is checked,
 //! not searched). A mention that is no call is refused.
 //!
-//! **The block the elaborator writes** states no lists while its members
-//! are read: they are found from the calls of its whole cycle, so a
-//! member's attempt cannot read them. It checks what needs no list, a
-//! mention that is no call and a callee whose cycle closed earlier, and
-//! tells each other call with what its arguments are of the caller's
-//! parameters (`CallsTold`), one fact of the block read whole by its try,
-//! which finds the lists. So for a join point: its order in the term is
+//! **The block the elaborator writes** states no lists and no places
+//! while its members are read: they are found from the calls of its whole
+//! cycle and what its bodies hold, so a member's attempt cannot read them.
+//! It checks what needs no list, a mention that is no call and a callee
+//! whose cycle closed earlier, and tells each other call with what its
+//! arguments are of the caller's parameters (`CallsTold`), and each place
+//! its value holds what may not end (`HoldsTold`), facts of the block read
+//! whole by its try, which finds the lists and gathers the places. So for a join point: its order in the term is
 //! not read, and the calls of it inside its function are told by the hole
 //! its function's kind is (`JoinCallsTold`), read whole by its member's
 //! work, which writes the order found into the term it settles. A loop
@@ -882,14 +883,15 @@ pub(crate) fn written_binders<'w, 'b>(
 /// of the block in work, reached against what the block states of how it
 /// ends: each with how many binders it is written with
 /// (`written_binders`). Where the elaborator writes the block, which
-/// states no lists yet, each call of the cycle is given back to be told
-/// (`CallsTold`) in place of being read against them.
+/// states no lists and no places yet, each call of the cycle and each
+/// place its value holds are given back to be told (`CallsTold`,
+/// `HoldsTold`) in place of being read against them.
 pub(crate) fn member_ends(
     world: &World<'_>,
     member: Member,
     declared: (Typed, u32),
     body: (Typed, u32),
-) -> Result<CallsToldSet, Refusal> {
+) -> Result<EndsTold, Refusal> {
     let refuse = |wrong| world.member_fault(member, wrong);
     let block = world.block;
     let own = block
@@ -954,16 +956,36 @@ pub(crate) fn member_ends(
             return Err(refuse(Wrong::Malformed));
         }
     }
-    if world.may_not_end(world.answer(body.0).ends.reached) && !world.holds_whole(global) {
+    let calls = CallsToldSet(world.call_sets.of(told));
+    let may_not_end = world.may_not_end(world.answer(body.0).ends.reached);
+    let places = world
+        .places(world.answer(body.0).ends.held)
+        .into_iter()
+        .filter(|place| world.place_holds(place));
+    // Where the block states no places, each is told: the whole value
+    // where the body may not end, and each place it holds, through the
+    // definition it names where it is of that one's called result.
+    if unstated {
+        let whole = may_not_end.then_some(HoldTold {
+            member,
+            at: Box::default(),
+            through: None,
+        });
+        let held = places.map(|place| HoldTold {
+            member,
+            through: place.applied.then(|| (place.global, place.path.clone())),
+            at: place.at,
+        });
+        let holds = HoldsToldSet(world.hold_sets.of(whole.into_iter().chain(held)));
+        return Ok(EndsTold { calls, holds });
+    }
+    if may_not_end && !world.holds_whole(global) {
         return Err(refuse(Wrong::MayNotEnd));
     }
     // What its value, or its function's result, holds is stated: a
     // stated path is a prefix of each place, with everything below it,
     // or the same path through the same definition.
-    for place in world.places(world.answer(body.0).ends.held) {
-        if !world.place_holds(&place) {
-            continue;
-        }
+    for place in places {
         let covered = own.holds.iter().any(|stated| {
             place.at.starts_with(&stated.at)
                 && match &stated.through {
@@ -980,7 +1002,96 @@ pub(crate) fn member_ends(
             return Err(refuse(Wrong::MayNotEnd));
         }
     }
-    Ok(CallsToldSet(world.call_sets.of(told)))
+    Ok(EndsTold {
+        calls,
+        holds: HoldsToldSet(InternedSet::EMPTY),
+    })
+}
+
+/// What a member's attempt tells of how it ends, where the elaborator's
+/// block states nothing of it yet.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct EndsTold {
+    pub(crate) calls: CallsToldSet,
+    pub(crate) holds: HoldsToldSet,
+}
+
+/// A place a member's value, or its function's result, holds what may
+/// not end, where the block states no places: at the fields `at`,
+/// everything below them, or what that definition, of an earlier cycle,
+/// holds below that path of its own.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, luminus_rules::ContentOrder)]
+pub struct HoldTold {
+    pub member: Member,
+    pub at: Box<[u32]>,
+    pub through: Option<(Global, Box<[u32]>)>,
+}
+
+/// The places the members' attempts told: one fact of the elaborator's
+/// block, read whole by its try, a set whose join is the union.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, luminus_rules::ContentOrder)]
+pub(crate) struct HoldsTold;
+
+/// A set of places told, one handle for equal items (`World::hold_sets`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct HoldsToldSet(InternedSet<HoldTold>);
+
+impl HoldsToldSet {
+    pub(crate) fn is_empty(self) -> bool {
+        self.0 == InternedSet::EMPTY
+    }
+}
+
+impl Fact for HoldsTold {
+    type Holds = HoldsToldSet;
+    type Read = luminus_rules::ReadWhole;
+}
+
+impl<'b> Total<World<'b>> for HoldsToldSet {
+    fn least() -> HoldsToldSet {
+        HoldsToldSet(InternedSet::EMPTY)
+    }
+    fn union(self, other: HoldsToldSet, world: &World<'b>) -> HoldsToldSet {
+        HoldsToldSet(world.hold_sets.union(self.0, other.0))
+    }
+}
+
+impl World<'_> {
+    /// Tells the elaborator's block the places `told` of a member's
+    /// attempt, where it states none.
+    pub(crate) fn tell_holds(&self, told: HoldsToldSet) -> luminus_rules::Handed<()> {
+        tells::<HoldsTold>().tell(ElaborateBlock, HoldsTold, told)
+    }
+
+    /// The places the members' attempts told, in the order by structure.
+    pub fn holds_told_items(&self, told: HoldsToldSet) -> Vec<HoldTold> {
+        let contents = Contents::of(luminus_rules::Runs::stores(self));
+        self.hold_sets
+            .items_by(told.0, |one, other| one.content_cmp(other, &contents))
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+
+    /// The block and the member a definition another block holds is, for
+    /// a block that names it by an import; none for one of the block in
+    /// work.
+    pub fn global_block(
+        &self,
+        global: Global,
+    ) -> Option<(&std::sync::Arc<luminus_terms::Block>, Member)> {
+        match global.source {
+            Source::Imported(held) => Some((self.store.held(held), global.member)),
+            Source::Work | Source::Written => None,
+        }
+    }
+}
+
+/// The places the members' attempts told, read whole by the elaborator's
+/// try once every attempt has ended.
+#[waits]
+pub fn holds_told<'w, 'b>(acting: luminus_rules::Acting, _: &'w World<'b>) -> HoldsToldSet {
+    whole_value(acting, owned(ElaborateBlock, HoldsTold)).await
 }
 
 /// A call of a member of the cycle in work, where the block states no

@@ -103,7 +103,8 @@ pub use crate::features::properties::inside::MarkInside;
 pub use crate::features::sequences::{Gives, binding_gives, opening};
 pub use crate::features::taking_apart::{Branching, Former, branching, branchings, taken_former};
 pub use crate::features::termination::{
-    ArgumentRead, CallTold, CallsToldSet, JoinCallsSet, calls_told, join_calls_told,
+    ArgumentRead, CallTold, CallsToldSet, HoldTold, HoldsToldSet, JoinCallsSet, calls_told,
+    holds_told, join_calls_told,
 };
 pub use crate::features::tuples::{Fielded, Fields, TupleExpected, fielded, tuple_expected};
 pub use crate::features::typing::{
@@ -255,6 +256,7 @@ pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
         .fact::<actions::ActionsStated>()
         .whole_fact::<crate::features::termination::CallsTold>()
         .whole_fact::<crate::features::termination::JoinCallsTold>()
+        .whole_fact::<crate::features::termination::HoldsTold>()
         .fact::<member_facts::MemberFact>()
         .feature::<Typing, _>(|typing| {
             typing

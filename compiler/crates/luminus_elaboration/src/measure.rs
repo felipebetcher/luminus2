@@ -28,7 +28,7 @@ use luminus_syntax::Statement;
 use luminus_terms::{Block, Declaration, Form, Member, Read, Target, Term};
 
 use crate::Syntax;
-use crate::frame::{Frame, Laying, Stated};
+use crate::frame::Frame;
 use crate::proposed::{Ended, Erred, propose};
 use crate::said::wrong_name;
 
@@ -113,29 +113,7 @@ pub fn measure(
     (today, exports): (Option<&Arc<Block>>, &[Export]),
     seeds: &[u64],
 ) -> Vec<Measured> {
-    // Where each definition holds what may not end is found by a search
-    // the core does not run yet: it is today's.
-    let today_frame =
-        today.map(|_| Frame::of(statements, block, &|_| Default::default(), (names, program)));
-    let order = |statement: u32| -> Stated {
-        let (Some(today), Some(frame)) = (today, &today_frame) else {
-            return Default::default();
-        };
-        if frame.members.len() != today.members().count() {
-            return Default::default();
-        }
-        frame
-            .members
-            .iter()
-            .position(|laid| laid.statement == statement && laid.kind == Laying::Definition)
-            .and_then(|index| today.termination(Member::of_index(index)))
-            .map(|termination| Stated {
-                holds: termination.holds.clone(),
-                from: Some(Arc::clone(today)),
-            })
-            .unwrap_or_default()
-    };
-    let frame = Frame::of(statements, block, &order, (names, program));
+    let frame = Frame::of(statements, block, (names, program));
     let syntax = Syntax {
         statements,
         frame: &frame,
@@ -144,7 +122,7 @@ pub fn measure(
     };
     let in_order = |seed| {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            conducted(syntax, block, (today, exports), &order, seed)
+            conducted(syntax, block, (today, exports), seed)
         }))
         .unwrap_or_else(|panic| {
             let said = panic
@@ -197,7 +175,6 @@ fn conducted(
     syntax: Syntax<'_>,
     block: &[u32],
     (today, exports): (Option<&Arc<Block>>, &[Export]),
-    order: &dyn Fn(u32) -> Stated,
     seed: Option<u64>,
 ) -> (Vec<Measured>, Option<Arc<Block>>) {
     let frame = syntax.frame;
@@ -219,7 +196,7 @@ fn conducted(
             .collect();
         return (lines, None);
     }
-    let proposed = propose(syntax, block, order, seed, STEPS);
+    let proposed = propose(syntax, block, seed, STEPS);
     let line = |statement, core| Measured {
         statement,
         seed,

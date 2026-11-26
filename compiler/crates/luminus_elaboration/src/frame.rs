@@ -18,10 +18,10 @@
 //!   `external`s, then declares each definition ahead, defines each, and
 //!   closes their one cycle.
 //! - **Termination.** The frame states no list a definition or a join
-//!   point goes down by: they are found from the calls the bodies make,
-//!   which the checker tells while the block states none
-//!   (`termination.rs`). Where a definition holds what may not end is
-//!   given by whoever makes the frame.
+//!   point goes down by, and no place a definition holds what may not
+//!   end: they are found from the calls the bodies make and the places
+//!   they hold, which the checker tells while the block states none
+//!   (`termination.rs`, `block.rs`).
 //!
 //! The terms the frame holds are placeholders that nothing reads: each
 //! declaration is told by the try. The members of other blocks the terms
@@ -43,37 +43,6 @@ use luminus_names::{Names, Program};
 
 use crate::marks::{Marking, marking};
 use crate::paths::Bound;
-
-/// What termination states of a definition beside its list, which a
-/// search finds from what its body holds: where it holds what may not
-/// end, as the block `from` states it, whose imports its places name.
-#[derive(Clone, Default)]
-pub struct Stated {
-    pub holds: Box<[luminus_terms::Holds]>,
-    pub from: Option<std::sync::Arc<Block>>,
-}
-
-impl Stated {
-    /// The places it holds what may not end, each member of another block
-    /// named by an import of `builder`.
-    pub fn holds_in(&self, builder: &mut TermBuilder) -> Box<[luminus_terms::Holds]> {
-        let Some(from) = &self.from else {
-            return Box::default();
-        };
-        self.holds
-            .iter()
-            .map(|holds| {
-                holds.renamed(&mut |target| match target {
-                    luminus_terms::Target::Imported(import) => {
-                        let (block, member) = from.imported(import);
-                        builder.import(&std::sync::Arc::clone(block), member)
-                    }
-                    own => own,
-                })
-            })
-            .collect()
-    }
-}
 
 /// What the frame of a block holds.
 pub struct Frame {
@@ -289,14 +258,8 @@ fn stated_parameters(
 
 impl Frame {
     /// The frame of the block of `block`'s statements, among `statements`,
-    /// whose names are read in `names`; `order` gives what termination
-    /// states of each definition.
-    pub fn of(
-        statements: &[Statement<'_>],
-        block: &[u32],
-        order: &dyn Fn(u32) -> Stated,
-        names: (&Names, &Program),
-    ) -> Frame {
+    /// whose names are read in `names`.
+    pub fn of(statements: &[Statement<'_>], block: &[u32], names: (&Names, &Program)) -> Frame {
         let mut builder = TermBuilder::new();
         let mut bound = Map::new();
         let mut members: Vec<Laid> = Vec::new();
@@ -420,15 +383,7 @@ impl Frame {
             .filter(|(_, laid)| laid.kind == Laying::Definition)
             .map(|(index, laid)| (Member::of_index(index), laid.statement))
             .collect();
-        let stated: Vec<Stated> = definitions
-            .iter()
-            .map(|&(_, statement)| order(statement))
-            .collect();
-        let holds: Vec<Box<[luminus_terms::Holds]>> = stated
-            .iter()
-            .map(|stated| stated.holds_in(&mut builder))
-            .collect();
-        let ending = |at: usize| (definitions[at].0, &[][..], holds[at].clone());
+        let ending = |at: usize| (definitions[at].0, &[][..], Box::default());
         match definitions.len() {
             0 => {}
             1 => {

@@ -34,7 +34,7 @@ use luminus_syntax::{Node, Statement, StatementForm, Token};
 use luminus_terms::{Block, Member};
 
 use crate::Syntax;
-use crate::frame::{Frame, Laying, Stated, name_token};
+use crate::frame::{Frame, Laying, name_token};
 use crate::proposed::{Ended, Erred, propose};
 
 /// What the core says of the block of the statements `block` among
@@ -47,7 +47,7 @@ pub fn elaborate(
     block: &[u32],
     (names, program): (&Names, &Program),
 ) -> Elaborated {
-    let frame = Frame::of(statements, block, &|_| Stated::default(), (names, program));
+    let frame = Frame::of(statements, block, (names, program));
     let syntax = Syntax {
         statements,
         frame: &frame,
@@ -194,13 +194,7 @@ impl Said {
 fn proposed(syntax: Syntax<'_>, block: &[u32], said: &mut Said) -> Option<Arc<Block>> {
     let first = member_place(syntax, block[0]);
     let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        propose(
-            syntax,
-            block,
-            &|_| Stated::default(),
-            None,
-            crate::measure::STEPS,
-        )
+        propose(syntax, block, None, crate::measure::STEPS)
     }));
     let proposed = match run {
         Ok(proposed) => proposed,

@@ -108,6 +108,13 @@ pub(crate) fn elaborate_block<'w, 'b>(
     luminus_rules::tells::<ListsFound>()
         .tell(question, ListsFound, Single(lists))
         .await;
+    // Where each member holds what may not end, found from the places
+    // every member's work told, and told for freezing to state.
+    let held = luminus_checker::holds_told(acting, checker).await;
+    let (holds, through_own) = holds_found((held, told), world);
+    luminus_rules::tells::<HoldsFound>()
+        .tell(question, HoldsFound, Single(holds))
+        .await;
     // What the block asks of its members at its end. A refusal there that
     // names a member is the one error of its statement, and the ends are
     // asked again over the members of the other statements; one that
@@ -120,12 +127,15 @@ pub(crate) fn elaborate_block<'w, 'b>(
         let refusal = checker.member_fault(member, Wrong::Unwritten(INFERRED_MEASURE));
         said = refused_where(said, &members, &|other| *other == member, refusal, world);
     }
+    for index in indices(0..through_own.len()) {
+        let member = through_own.read(checker)[index];
+        let refusal = checker.member_fault(member, Wrong::Unwritten(HELD_THROUGH_OWN));
+        said = refused_where(said, &members, &|other| *other == member, refusal, world);
+    }
     let mut stood = Array::of(
-        members
-            .read(checker)
-            .iter()
-            .copied()
-            .filter(|member| !refused.read(checker).contains(member)),
+        members.read(checker).iter().copied().filter(|member| {
+            !refused.read(checker).contains(member) && !through_own.read(checker).contains(member)
+        }),
         checker,
     );
     loop {
@@ -271,6 +281,68 @@ fn lists_found(
         .map(|list| list.unwrap_or_default().into())
         .collect();
     (FoundLists(world.lists.intern(lists)), refused)
+}
+
+/// What a member that calls one of its own cycle that holds what may not
+/// end is said as: what that one holds reaches the caller only once the
+/// cycle's places are stated, which its attempt does not read.
+pub(crate) const HELD_THROUGH_OWN: &str =
+    "a call of a member of its own cycle that holds what may not end";
+
+/// Where each member of the block holds what may not end, from the places
+/// `held` its work told, each stated once, a place below one that holds
+/// everything below it left out; and the members that call one of their
+/// own cycle that holds something (`HELD_THROUGH_OWN`), by the calls
+/// `called`. O(the places and the calls told, and the sort of them).
+fn holds_found(
+    (held, called): (luminus_checker::HoldsToldSet, luminus_checker::CallsToldSet),
+    world: &Elaborating<'_>,
+) -> (FoundHolds, Array<Member>) {
+    let checker = &world.world;
+    let places = checker.holds_told_items(held);
+    let kept: Box<[luminus_checker::HoldTold]> = places
+        .iter()
+        .filter(|place| {
+            !places.iter().any(|other| {
+                other.member == place.member
+                    && other.through.is_none()
+                    && other.at.len() < place.at.len()
+                    && place.at.starts_with(&other.at)
+            }) && !(place.through.is_some()
+                && places.iter().any(|other| {
+                    other.member == place.member
+                        && other.through.is_none()
+                        && place.at.starts_with(&other.at)
+                }))
+        })
+        .cloned()
+        .collect();
+    let mut through_own: Vec<Member> = checker
+        .calls_told_items(called)
+        .into_iter()
+        .filter(|call| places.iter().any(|place| place.member == call.callee))
+        .map(|call| call.caller)
+        .collect();
+    through_own.sort_unstable();
+    through_own.dedup();
+    (
+        FoundHolds(world.holds.intern(kept)),
+        Array::of(through_own, checker),
+    )
+}
+
+/// Where the block's members hold what may not end, as its try found it
+/// (`holds_found`), told once for freezing to state.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, luminus_rules::ContentOrder)]
+pub struct HoldsFound;
+
+/// What `HoldsFound` holds: each place, with the member that holds it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum)]
+pub struct FoundHolds(pub(crate) luminus_structures::Handle<Box<[luminus_checker::HoldTold]>>);
+
+/// Told once.
+impl Fact for HoldsFound {
+    type Holds = Single<FoundHolds>;
 }
 
 /// The lists the block's members go down by, as its try found them

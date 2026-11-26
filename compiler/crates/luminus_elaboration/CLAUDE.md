@@ -270,7 +270,11 @@ nothing.
   tells them for freezing to state (`ListsFound`); the checker checks
   them where it admits the block. A member of a part that goes down by
   no list may go down by a measure the checker infers, which the core
-  does not: it is counted apart.
+  does not: it is counted apart. Where a definition holds what may not
+  end is found the same way: each member's work tells the places its value
+  holds (`HoldsTold`), and the try gathers them for freezing to state
+  (`HoldsFound`). A member that calls one of its own cycle that holds
+  something is counted apart: its work read that one as holding nothing.
 - **The block's ends** are asked by the try in rounds: a refusal there
   that names a member is the one error of its statement, and the ends are
   asked again over the members of the other statements; one that names

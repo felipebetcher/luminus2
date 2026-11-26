@@ -710,17 +710,20 @@ pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(
     let here = Here::new(world, body_asked).in_run(region().await);
     let declared_binders = termination::written_binders(here, (source, type_)).await?;
     let body_binders = termination::written_binders(here, (source, body)).await?;
-    let calls = termination::member_ends(
+    let told = termination::member_ends(
         world,
         member,
         (declared_typed, declared_binders),
         (body_typed, body_binders),
     )?;
-    // The calls of the cycle, where the elaborator's block states no
-    // lists, told by the attempt that reads before its statements; one
-    // asked again at the end reads the same calls.
-    if !calls.is_empty() && !clock.sees_actions() {
-        world.tell_calls(calls).await;
+    // The calls of the cycle and the places held, where the elaborator's
+    // block states no lists and no places, told by the attempt that reads
+    // before its statements; one asked again at the end reads the same.
+    if !told.calls.is_empty() && !clock.sees_actions() {
+        world.tell_calls(told.calls).await;
+    }
+    if !told.holds.is_empty() && !clock.sees_actions() {
+        world.tell_holds(told.holds).await;
     }
     let type_value = body_asked
         .expected

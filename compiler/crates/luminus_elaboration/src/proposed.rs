@@ -21,7 +21,7 @@ use luminus_names::NoRule;
 use luminus_rules::{Refusal, posed};
 use luminus_terms::{Block, Declaration, Member, Term, TermBuilder, WrittenSites};
 
-use crate::frame::{Frame, Stated};
+use crate::frame::Frame;
 use crate::{Elaborating, Syntax, block_question, language};
 
 /// What the core did with a block.
@@ -78,15 +78,8 @@ pub enum Erred {
 }
 
 /// The core's run over the statements `block` laid in `syntax`, bounded
-/// by `steps`, in the order drawn from `seed` or the engine's; `order`
-/// gives the list each definition goes down by.
-pub fn propose(
-    syntax: Syntax<'_>,
-    block: &[u32],
-    order: &dyn Fn(u32) -> Stated,
-    seed: Option<u64>,
-    steps: u64,
-) -> Proposed {
+/// by `steps`, in the order drawn from `seed` or the engine's.
+pub fn propose(syntax: Syntax<'_>, block: &[u32], seed: Option<u64>, steps: u64) -> Proposed {
     let frame = syntax.frame;
     // What the block reads in a role, from its names; its mentions written
     // at the root of its first statement.
@@ -152,12 +145,12 @@ pub fn propose(
         .collect();
     let kinds = kinds_found(&machine);
     let bodies = bodies(&machine, &world);
-    let lists = lists_found(&machine, &world);
+    let ends = ends_found(&machine, &world);
     drop(machine);
     let frozen = elaborated
         .and_then(|elaborated| {
-            let found = (frame, &bodies[..], &kinds, &lists, &instances[..]);
-            freeze(&mut world, found, elaborated, order)
+            let found = (frame, &bodies[..], &kinds, &ends, &instances[..]);
+            freeze(&mut world, found, elaborated)
         })
         .map(Arc::new);
     let admitted = frozen
@@ -256,17 +249,28 @@ fn kinds_found<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
         .collect()
 }
 
-/// The lists the block's try found (`block::ListsFound`), each member's
-/// by its index: none where it found none.
-fn lists_found<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
+/// How the block's definitions end, as its try found it: the list each
+/// member goes down by, by its index (`block::ListsFound`), and each
+/// place a member holds what may not end (`block::HoldsFound`).
+type EndsFound = (crate::block::Lists, Box<[luminus_checker::HoldTold]>);
+
+/// How the block's definitions end, as its try told it; none where it
+/// told nothing.
+fn ends_found<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
     machine: &Machine<'w, Elaborating<'w>, R>,
     world: &'w Elaborating<'w>,
-) -> Option<crate::block::Lists> {
-    machine.facts().into_iter().find_map(|(fact, value)| {
-        fact.form::<crate::block::ListsFound>()?;
-        let luminus_rules::Single(crate::block::FoundLists(lists)) = value.read()?;
-        Some(world.lists.get(lists).clone())
-    })
+) -> Option<EndsFound> {
+    let (mut lists, mut holds) = (None, None);
+    for (fact, value) in machine.facts() {
+        if fact.form::<crate::block::ListsFound>().is_some() {
+            let luminus_rules::Single(crate::block::FoundLists(found)) = value.read()?;
+            lists = Some(world.lists.get(found).clone());
+        } else if fact.form::<crate::block::HoldsFound>().is_some() {
+            let luminus_rules::Single(crate::block::FoundHolds(found)) = value.read()?;
+            holds = Some(world.holds.get(found).clone());
+        }
+    }
+    Some((lists?, holds?))
 }
 
 /// An instance of the block: its member, and the trait and the former of
@@ -295,19 +299,18 @@ fn instances_found<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
 /// The block the core froze: each member's declaration as its fact holds
 /// it, `bodies`, written into a builder laid as the frame is, with the
 /// table of its levels the block's end settled and the actions its try
-/// stated, and the lists its try found; none where a member has none,
-/// the lists were not found, or the levels did not settle.
+/// stated, and how its definitions end as its try found it; none where a
+/// member has none, that was not found, or the levels did not settle.
 fn freeze(
     world: &mut Elaborating<'_>,
-    (frame, bodies, kinds, lists, instances): (
+    (frame, bodies, kinds, ends, instances): (
         &Frame,
         &[Option<Declaration>],
         &KindsFound,
-        &Option<crate::block::Lists>,
+        &Option<EndsFound>,
         &[Instance],
     ),
     elaborated: luminus_checker::Elaborated,
-    order: &dyn Fn(u32) -> Stated,
 ) -> Option<Block> {
     // Each member the block read in a role its names said, as the block
     // in work read it, read once nothing else reads the world.
@@ -380,12 +383,31 @@ fn freeze(
             _ => None,
         })
         .collect();
-    let stated: Vec<Stated> = definitions.iter().map(|d| order(d.3)).collect();
-    let holds: Vec<Box<[luminus_terms::Holds]>> = stated
+    let (lists, places) = ends.as_ref()?;
+    // Each place a definition holds, the definition it reads through
+    // named by an import of the block.
+    let holds: Vec<Box<[luminus_terms::Holds]>> = definitions
         .iter()
-        .map(|stated| stated.holds_in(&mut builder))
-        .collect();
-    let lists = lists.as_ref()?;
+        .map(|&(member, ..)| {
+            places
+                .iter()
+                .filter(|place| place.member == member)
+                .map(|place| {
+                    let through = match &place.through {
+                        None => None,
+                        Some((global, path)) => {
+                            let (block, held) = world.world().global_block(*global)?;
+                            Some((builder.import(&Arc::clone(block), held), path.clone()))
+                        }
+                    };
+                    Some(luminus_terms::Holds {
+                        at: place.at.clone(),
+                        through,
+                    })
+                })
+                .collect::<Option<Box<[_]>>>()
+        })
+        .collect::<Option<_>>()?;
     let ending = |at: usize| {
         let member = definitions[at].0;
         (member, &lists[member.index()][..], holds[at].clone())
