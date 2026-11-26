@@ -258,8 +258,9 @@ fn told<'w, 'b>(hole: Hole, acting: Acting, world: &'w Elaborating<'b>) -> Resul
 }
 
 /// The term `hole` is settled at, with each hole it reaches read through
-/// to the term that hole settles at, as a member's work freezes it
-/// (`block.rs`, `settled_through`): a value no head takes apart, as a
+/// to what that hole settles at, as a member's work freezes it
+/// (`block.rs`, `settled_through`): a term, or a kind for a hole a
+/// function type's kind waits on; a value no head takes apart, as a
 /// function is, settles as it stands, its holes inside it unread.
 #[waits]
 fn told_through<'w, 'b>(
@@ -271,7 +272,7 @@ fn told_through<'w, 'b>(
     let written = checker.growing();
     let term = told(hole, acting, world).await?;
     let depth = checker.scope_depth(entry(hole, world).await.scope);
-    let mut settled: Dictionary<Hole, Term> = Dictionary::new();
+    let mut settled: Dictionary<Hole, Solved> = Dictionary::new();
     let mut pending = Array::of(written.unknowns(term), checker);
     let mut next = 0;
     while next < pending.len() {
@@ -280,16 +281,31 @@ fn told_through<'w, 'b>(
         if settled.get(&inner, checker).is_some() {
             continue;
         }
-        let read = told(inner, acting, world).await?;
+        let read: Option<Solved> = settled_value(acting, inner).await;
+        let read = read.expect("the hole is told");
         settled = settled.insert(inner, read, checker);
-        pending = pending.extended(written.unknowns(read), checker);
+        if let Some(inner_term) = checker.solution_term(read) {
+            pending = pending.extended(written.unknowns(inner_term), checker);
+        }
     }
+    let solution = |inner| {
+        settled
+            .get(&inner, checker)
+            .map(|read| checker.solution(read))
+    };
     Ok(written
         .written_through(
             depth,
             term,
-            &mut |inner| settled.get(&inner, checker),
-            &mut |_| None,
+            &mut |inner| {
+                settled
+                    .get(&inner, checker)
+                    .and_then(|read| checker.solution_term(read))
+            },
+            &mut |inner| match solution(inner) {
+                Some(SolutionNode::Kind(kind)) => Some(luminus_terms::Kinded::Is(kind)),
+                _ => None,
+            },
             &mut |_| None,
         )
         .expect("every hole the term reaches is settled"))
@@ -345,6 +361,10 @@ fn scenario_played<'w, 'b>(
     let checker = world.world();
     let written = checker.growing();
     let sort = written.sort_at(None, None);
+    // The type of a hole pruned, which the prune writes again: a type of
+    // no level, so a scenario of holes tells nothing of the levels, which
+    // only a block's work holds.
+    let unit = written.tuple_type(&[]);
     let arrow = written.function_type(Kind::Runs, &[binder(sort)], sort);
     let variable = |depth, index| written.variable(depth, index).expect("under its binders");
     let mention = |depth, hole, renaming: &[u32]| {
@@ -363,7 +383,7 @@ fn scenario_played<'w, 'b>(
         }
         Case::Prune => {
             let a = test_hole_at((one, None), 13, acting, world).await?;
-            let c = test_hole_at((two, Some(sort)), 14, acting, world).await?;
+            let c = test_hole_at((two, Some(unit)), 14, acting, world).await?;
             let pair = written.tuple(&[mention(2, c, &[1, 0]), variable(2, 1)]);
             same(two, (mention(2, a, &[1]), pair), world).await?;
             let pruned = told(c, acting, world).await?;
@@ -467,7 +487,7 @@ fn scenario_played<'w, 'b>(
         }
         Case::PruneAgain => {
             let a = test_hole_at((one, None), 28, acting, world).await?;
-            let c = test_hole_at((two, Some(sort)), 29, acting, world).await?;
+            let c = test_hole_at((two, Some(unit)), 29, acting, world).await?;
             let pair = written.tuple(&[mention(2, c, &[1, 0]), variable(2, 1)]);
             same(two, (mention(2, a, &[1]), pair), world).await?;
             let pruned = pruned_to(a, acting, world).await?;
