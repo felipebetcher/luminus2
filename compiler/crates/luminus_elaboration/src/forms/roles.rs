@@ -10,10 +10,12 @@
 //! a comparison read the head the same way, then the table of instances
 //! (`operators.rs`).
 //!
-//! - **A number** (`language/values.md`, Literals): at the `Natural` and
-//!   at an integer type of a closed sign and width that holds it, one node
-//!   that states its type as the mention of its type hole, which its
-//!   member's attempt reads through at the value the hole is settled at;
+//! - **A number** (`language/values.md`, Literals): at the `Natural`, one
+//!   node at the `Natural`'s mention, so that its term alone says it is a
+//!   zero or a successor; at an integer type of a closed sign and width
+//!   that holds it, one node that states its type as the mention of its
+//!   type hole, which its member's attempt reads through at the value the
+//!   hole is settled at;
 //!   at the `Integer`, the constructor of its sign over a number of the
 //!   `Natural`; at an integer type of a sign or a width not closed, or one
 //!   that does not hold it, `convert(x = n).to`, its fit two holes left
@@ -129,7 +131,14 @@ fn number_written(
     let writer = world.world.growing();
     let (negative, magnitude) = luminus_syntax::number_value(at.statement.token_text(token));
     Ok(match number_type {
-        NumberType::Natural(_) => writer.number(type_, negative, &magnitude),
+        // At the `Natural`, its mention: a number of it is read as the zero
+        // or the successor it is, as conversion takes it, by its term
+        // alone (`luminus_checker`, `solution_shape`).
+        NumberType::Natural(natural) => writer.number(
+            crate::table::mention_written(at, natural, world),
+            negative,
+            &magnitude,
+        ),
         NumberType::Fixed { signed, bits } if fits_word(signed, bits, negative, &magnitude) => {
             writer.number(type_, negative, &magnitude)
         }
