@@ -235,6 +235,27 @@ its own name. 109 programs pass (109), 760 blocks stand (752). The 43
 programs that read `order_of_integer` or `atomic.lus` now stop at the
 next form, "a proof the checker is not shown" (C, below).
 
+A proof written back landed (23a83a57, eccc9014; `causes.md`, What stops
+`order_of_integer` next): the walk reads a told hole through folded, as
+it reads every closure, so `decide_order_of_integer(b, a)` stays the call
+where it was unfolded into `decide_integer_less_or_equal`'s decided
+proof; and read folded, a `decided` term is a head that waits
+(`Head::Decided`), which the walk writes as the term itself, goal and
+certificate, applied to its locals and hypotheses. The opened reading
+makes the same values, so conversion and the engine see no change, and
+no node grows. Before it, 49f260e9: two stages numbered 10 (below, A)
+made every program panic. 114 programs pass (110 at 49f260e9), 870
+blocks stand (826). `order_of_integer` and `time_in` stand, in seeds 1
+to 8. Of the 47 programs that met a proof, 4 pass
+(`arithmetic/quotients`, `constants/checked_convert_literal`,
+`literals/computed`, `operators/propositions`), 3 still meet one (C,
+below), and the rest end at what the blocks first checked now say:
+LUS2001 at `fixed_integers.lus` 910 to 986 (`integer(a) < integer(a)`
+against `a < a`, a word by its view, E or B) and `atomic.lus` 747 and
+757, LUS3001 at `prelude.lus` 1894 and `atomic.lus` 235 to 266 (E, a
+`match` on a value that is no variable), LUS3008 at `rationals.lus` 875,
+a binder left out at `fixed_integers.lus` 156.
+
 B, names and defaults beside the head, landed (d347a8f5, 6211e9c0,
 042a3e78): the head of a function type or a tuple type names no binder
 and gives none a default, and a default `= e` is no part of it, so the
@@ -456,6 +477,13 @@ computation in force and a default decided in its trial (d71b76ca).
   50,105 and its steps up 7% (its instructions down 1.5%). A read with a
   default the engine posts only where the read waits would cost only
   there: a verb of the engine and of its model;
+- the stages of the kinds of choice are numbers written in nine files
+  of `luminus_elaboration` (`DEFAULT`, `SAID`, `TAUGHT`, …). fe873575
+  moved every stage up by one, rebased over e3f122d2, which took stage 10 for
+  `SAID`; both landed, the listing refused two kinds at one stage, and
+  every program panicked from fe873575 to 49f260e9, the counts of
+  f5a97a8a and b3a6eb6a among them. One list of the stages, in order, in
+  one place, would make two such changes meet in its text;
 - `trial_failure_is_its_own` and `stuck_rests_on_given_up` are not stated
   (`trials.md`); the `ROOT` marks of `trials/` check the second program by
   program.
@@ -552,14 +580,29 @@ computation in force and a default decided in its trial (d71b76ca).
   none, whose branch reads the refinement it was checked with, ends
   "unwritten: a `match` whose branch reads a refinement its scrutinee,
   written, leaves to a hypothesis" (`rename.rs`, `MATCH_REFINED`):
-  `atomic.lus` lines 233, 234, 244 and 245 (`time_step_mono`,
-  `stamp_step_keeps_lower_bound`), where `decide_natural_equal`'s branches
-  build proofs typed by the refinement. Writing it needs a cast along the
+  `loops/measure` (not traced). `atomic.lus` 233 to 245 ended so while
+  the walk read a told hole through opened; read folded, they write the
+  call and reach their deciders (E). Writing it needs a cast along the
   branch's hypothesis, or the scrutinee abstracted, as Lean's matchers and
   Agda's `with` functions do: a function over the scrutinee applied to it,
   whose kind is that of where the solution stands, with the locals whose
   types read the scrutinee generalized with it (`causes.md`, What stops
   `order_of_integer`);
+- a proof the opened reading made, in a value the walk writes, still
+  ends "a proof the checker is not shown": `prefix_is_retype` (`bytes.lus`
+  1893), `arithmetic/in_a_loop` 7, 12, 18, `equality/quotients_errors`
+  11, `propositions/classical` 54, 73, 94, 102. Traced in the first two:
+  the proof is a `_` of the block itself, told a `decided` term, but the
+  value given to the walk was read before it, opened, so the hole's
+  mention is gone: a pair's side the checker computed (the `fits` of
+  `retype_retype(…, whole, _, _)` in its result type), and a binding's
+  definition read in place of its name (`m` in `in_a_loop`). The walk
+  writes a told hole as its mention, and a `decided` term it reads folded
+  as the term (eccc9014); here it gets neither. What would hold: the
+  reader that reads a told hole through keeps what it read where the
+  value is to be written, or the walk writes such a proof as a `_` of its
+  proposition where it stands, which searches again (no prover does the
+  second: Lean, Rocq and Agda keep the proof term, `causes.md`);
 - any local function in a body fails to settle (`TooDeep`: a hole's
   solution leads back to itself); it blocks local join points;
 - a `ghost Type` function with a `match` ends stuck on two node holes in
@@ -928,21 +971,6 @@ each row's files and a small case:
   the quotient's `Same` (`prelude.lus` line 560) stands, which the task
   of deciders made it do; it rested on that block's LUS2001 before
   (H, or C: not traced);
-- `operators/numbers` lines 26 and 34 (`a - b` with `fits: b <= a`,
-  `a % b`) end at "a proof the checker is not shown" (`rename.rs`), where
-  they ended at an instance whose type failed: what a decided hole of
-  `Natural`'s order owes is written into another hole (C, not traced);
-- `order_of_integer` (prelude 1567) and `time_in` (`atomic.lus` 151) end
-  there too, since a `match` written on a value that is no name states its
-  equation: a solution holds a `Proof`, the value of a proof decided in
-  another block or of a hypothesis of a branch taken, which keeps no term
-  to write. It stops the 43 programs that read `order_of_integer` or
-  `atomic.lus`, every `<`, `<=` and `match a < b` at `Integer` or at a
-  word. Which proof is not traced; `decide_integer_less_or_equal`'s
-  `.Yes` and `absurd()` are each a decided hole. A proof is irrelevant, so
-  any term of its proposition writes it; the decided term it came from,
-  closed and applied to its locals and hypotheses, is one the value would
-  have to keep (C, a design to make);
 - the data of the errors of the deciders: a judgment's type and the part
   where it fails (`judgments/splits_errors` line 6, `objective_errors`
   line 12), an equation's two sides (`matching/hypotheses` line 39), a
@@ -1028,6 +1056,11 @@ each row's files and a small case:
   35×10⁹ instructions and 0.75 GB, so its eight drawn orders in one
   process pass 4 GB;
 - the language's rules run in a step (`take_up`): 27% of the library;
+- `matching/refined_call` (11 lines, two `_` under a `match a == b`)
+  takes 96,710 steps and 55.6×10⁹ instructions, 0.46 GB, to end at two
+  LUS3001; its explanation starts at step 48,352. Its eight drawn orders
+  in one process took 510×10⁹ and 3.55 GB. It ended at a proof before
+  eccc9014;
 - the checker's conversion in `equality/deep_rows.lus`: 4,715 steps of
   2.9×10^7 instructions each (`Comparing::plain_*`);
 

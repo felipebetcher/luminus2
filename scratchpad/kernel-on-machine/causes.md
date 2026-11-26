@@ -286,6 +286,16 @@ the checker is not shown". A branch's hypothesis that computation took
 holds by conversion and could be written `.Reflexivity`; no line of the
 count was seen to need it.
 
+**What it moved** (`core.py compare 49f260e9` at eccc9014). Step 1 alone
+writes `match decide_order_of_integer(b, a) { … }`, and
+`order_of_integer` and `time_in` stand; step 2 writes the decided proof
+`time_step_mono`, `stamp_step_keeps_lower_bound` and `matching/refined_call`
+met, which then end at their own `_` (LUS3001, E). 114 programs pass
+(110), 870 blocks stand (826), in seeds 1 to 8 for the blocks and
+programs it moved. What still ends at a proof is a proof the opened
+reading made from a `_` of the block itself, before the walk got the
+value (`prefix_is_retype`, `arithmetic/in_a_loop`; `switch.md`, C).
+
 ## 2. A `match` on a local that has a definition is `Hypothesis`
 
 Landed at 4cd92e7b (`switch.md`). The elaborator asked `branching` in a
