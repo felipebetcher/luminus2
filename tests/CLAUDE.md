@@ -299,6 +299,7 @@ worktree reads:
 ```text
 python3 -I compiler/core.py run matching/              # a folder, or a program
 python3 -I compiler/core.py run definition=u32         # a block of the library alone
+python3 -I compiler/core.py run matching/ seeds=1,2,3  # and in three drawn orders
 python3 -I compiler/core.py count                      # the worktree's count
 python3 -I compiler/core.py compare BASE               # what moved since BASE
 ```
@@ -307,17 +308,21 @@ python3 -I compiler/core.py compare BASE               # what moved since BASE
 block that writes `NAME` is elaborated again beside its record, and what
 it says is written; with no filter no program runs, so the engine's
 traces (`LUMINUS_MEASURE`, `LUMINUS_NUMBERING`,
-`LUMINUS_CHECK_EVERY_STEP`) are of that block alone. `count` makes the
+`LUMINUS_CHECK_EVERY_STEP`) are of that block alone. With `seeds=A,B`
+each program is checked again in the order drawn from each seed, and
+each block `definition=` names elaborated again so: the engine says the
+same in every order, so a program whose report differs from the
+engine's order fails, `says otherwise in a drawn order`, with what each
+order says that the other does not. `count` makes the
 count of the worktree's head once and keeps it, or reads it where it is
 kept; a worktree that differs from its head is counted and not kept. A
 task's before is the kept count of its base, and its after the count of
 its commit: `compare` says how many programs pass and how many of the
 library's blocks stand in each, and every program whose line moved.
 
-A count runs each folder in a process of its own. `literals/computed.lus`
-alone passes 4 GB, so its folder is run program by program and it is
-counted `past the cap`; the whole net but it holds about 1 GB in one
-process.
+A count runs each program in a process of its own, on one thread, four
+at a time, under the cap of 4 GB: a program the cap stops is counted
+`past the cap`, one its limit stops `past its limit`.
 
 ## The run that closes a phase
 

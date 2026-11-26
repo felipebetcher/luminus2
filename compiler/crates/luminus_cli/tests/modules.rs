@@ -229,7 +229,7 @@ fn a_base_taken_from_its_record_is_the_base_checked() {
     let record = record.expect("the core's blocks have records");
     let again = |name: &str| name == "value";
     let (taken, taken_report, agains) =
-        Base::from_record(&library, limits, &record, &again).expect("the record is read");
+        Base::from_record(&library, limits, &record, &again, None).expect("the record is read");
     assert_eq!(taken_report.diagnostics(), report.diagnostics());
     assert_eq!(taken_report.blocks(), report.blocks());
     // Each block that writes `value` is elaborated again, one a link,
@@ -256,14 +256,16 @@ fn a_base_taken_from_its_record_is_the_base_checked() {
     // The record of a library whose text changed, or cut short, is not
     // read.
     let fresh = |name: &str| name.is_empty();
-    assert!(Base::from_record(&library, limits, &record[..record.len() - 1], &fresh).is_err());
+    assert!(
+        Base::from_record(&library, limits, &record[..record.len() - 1], &fresh, None).is_err()
+    );
     write(
         &folder.join("lib/link_3.lus"),
         "public Flag = lib.link_2.Flag;\n",
     );
     let changed = Sources::load(&roots, &[folder.join("lib")], &Map::default(), 4)
         .expect("the files are read");
-    assert!(Base::from_record(&changed, limits, &record, &fresh).is_err());
+    assert!(Base::from_record(&changed, limits, &record, &fresh, None).is_err());
     // A base checked by the core alone is the one the record holds.
     let (alone, _) = Base::new_by(&library, limits, Elaborator::Core);
     assert_eq!(

@@ -40,12 +40,15 @@ use crate::proposed::{Ended, Erred, propose};
 /// What the core says of the block of the statements `block` among
 /// `statements`, read under the names of the blocks before it and the
 /// modules of the run: what it gives the names of the file, and its
-/// diagnostics. A run that panics is said stopped for the block.
+/// diagnostics. The core runs in the order drawn from `drawn`, or the
+/// engine's where none: every order says the same. A run that panics is
+/// said stopped for the block.
 #[must_use]
 pub fn elaborate(
     statements: &[Statement<'_>],
     block: &[u32],
     (names, program): (&Names, &Program),
+    drawn: Option<u64>,
 ) -> Elaborated {
     let frame = Frame::of(statements, block, (names, program));
     let syntax = Syntax {
@@ -79,7 +82,7 @@ pub fn elaborate(
     }
     let admitted = match frame.members.is_empty() {
         true => None,
-        false => proposed(syntax, block, &mut said),
+        false => proposed(syntax, block, drawn, &mut said),
     };
     // The names each statement that makes a member gives: its member where
     // the block was admitted, or its failure, seen from its first statement.
@@ -191,10 +194,15 @@ impl Said {
 
 /// The core's run over the block, said into `said`: the block, where the
 /// checker admitted what the core froze.
-fn proposed(syntax: Syntax<'_>, block: &[u32], said: &mut Said) -> Option<Arc<Block>> {
+fn proposed(
+    syntax: Syntax<'_>,
+    block: &[u32],
+    drawn: Option<u64>,
+    said: &mut Said,
+) -> Option<Arc<Block>> {
     let first = member_place(syntax, block[0]);
     let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        propose(syntax, block, None, crate::measure::STEPS)
+        propose(syntax, block, drawn, crate::measure::STEPS)
     }));
     let proposed = match run {
         Ok(proposed) => proposed,

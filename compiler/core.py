@@ -7,7 +7,7 @@
 
 `run` runs the net over the programs the filters name, as
 `cargo test -p luminus_cli --test programs -- net=core` takes them, and
-its options (`library=fresh`, `definition=NAME`), then says the
+its options (`library=fresh`, `definition=NAME`, `seeds=A,B`), then says the
 instructions it took and the most memory it held. `seconds=N` sets the
 run's limit, for a run meant to take long. The library is checked
 once for a build of the compiler and kept; every later run of that build
@@ -17,6 +17,8 @@ the library alone:
     core.py run matching/deep.lus
     core.py run definition=u32                  # the block of the library that writes u32
     LUMINUS_MEASURE=/tmp/m core.py run definition=u32    # its engine traced
+    core.py run matching/deep.lus definition=u32 seeds=1,2,3,4,5,6,7,8
+                                                # both again in eight drawn orders
 
 `count` is the count of a commit: a line for each program, its name and
 `passes` or each way it fails, and a line `library` with the library's

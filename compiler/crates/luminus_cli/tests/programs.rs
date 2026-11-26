@@ -18,7 +18,7 @@
 //! - `core`: what the elaborator's core says of each program, with no run
 //!   of today's elaborator or kernel, against its marks, and the count of
 //!   the programs that pass by folder (`elaboration/`). It runs alone, and
-//!   takes `library=fresh`, `definition=` and `lines=`.
+//!   takes `library=fresh`, `definition=`, `seeds=` and `lines=`.
 //!
 //! A filter is a part of a path under `tests/`, so it names one program or
 //! one folder; with none, every program runs. `tunings=all` takes every

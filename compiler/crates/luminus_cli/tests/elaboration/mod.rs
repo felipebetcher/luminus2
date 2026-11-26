@@ -43,6 +43,15 @@
 //! written `library:`: the program rests on a definition of the library
 //! the core did not stand. It fails where a program fails.
 //!
+//! `seeds=A,B` runs the core again in each order drawn from each seed:
+//! each program is checked again over the library in that order, and
+//! fails where what it reports differs from the engine's order, by what
+//! each order says that the other does not; each block `definition=`
+//! names is elaborated again in that order beside its record. The engine
+//! promises the same verdict in every order (`luminus_machine`), so a
+//! difference is a defect of the core or of its engine, never of the
+//! program. The library is checked in the engine's order alone.
+//!
 //! `lines=FILE` writes the count to a file, a line for each program, its
 //! name and `passes` or the ways it fails, by tabs, in the order of the
 //! names, then a line `library` with the library's blocks and those that
@@ -50,7 +59,7 @@
 //!
 //! ```text
 //! cargo test -p luminus_cli --test programs -- net=core [FILTER]... [library=fresh]
-//!     [definition=NAME] [lines=FILE]
+//!     [definition=NAME] [seeds=A,B] [lines=FILE]
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -71,6 +80,9 @@ pub struct Options {
     fresh: bool,
     /// The name whose blocks of the library are elaborated again.
     definition: Option<String>,
+    /// The seeds of the orders the core runs in again, beside the
+    /// engine's.
+    seeds: Vec<u64>,
     /// The file the count is written to.
     lines: Option<PathBuf>,
 }
@@ -92,6 +104,16 @@ impl Options {
                 }
             } else if let Some(name) = argument.strip_prefix("definition=") {
                 options.definition = Some(name.to_owned());
+            } else if let Some(written) = argument.strip_prefix("seeds=") {
+                for seed in written.split(',').filter(|seed| !seed.is_empty()) {
+                    match seed.parse() {
+                        Ok(seed) => options.seeds.push(seed),
+                        Err(_) => {
+                            wrong =
+                                Some(format!("`{argument}`: seeds are numbers apart by commas"));
+                        }
+                    }
+                }
             } else if let Some(file) = argument.strip_prefix("lines=") {
                 options.lines = Some(PathBuf::from(file));
             } else {
@@ -111,11 +133,11 @@ impl Options {
 
 /// The library under the core: its base, how many of its blocks the core
 /// elaborated and how many stood, and what each block elaborated again
-/// said.
+/// said, with the seed of the order it ran in, none for the engine's.
 struct Library {
     base: Arc<Base>,
     blocks: (usize, usize),
-    again: Vec<Again>,
+    again: Vec<(Option<u64>, Again)>,
     sources: Sources,
 }
 
@@ -129,7 +151,7 @@ fn library(options: &Options) -> &'static Library {
             let (base, report) = Base::new_by(&sources, limits, Elaborator::Core);
             (base, report, Vec::new())
         } else {
-            kept(&sources, limits, options.definition.as_deref())
+            kept(&sources, limits, options)
         };
         Library {
             base: Arc::new(base),
@@ -141,16 +163,28 @@ fn library(options: &Options) -> &'static Library {
 }
 
 /// The library taken from its record, which is kept first where none
-/// is: the base, its report and what each block named again said.
+/// is: the base, its report and what each block named again said, in
+/// the engine's order and then in each order of `options.seeds`.
 fn kept(
     sources: &Sources,
     limits: Limits,
-    definition: Option<&str>,
-) -> (Base, luminus_cli::Report, Vec<Again>) {
-    let again = |name: &str| definition == Some(name);
+    options: &Options,
+) -> (Base, luminus_cli::Report, Vec<(Option<u64>, Again)>) {
+    let again = |name: &str| options.definition.as_deref() == Some(name);
     let cache = cache();
     let key = key(sources);
-    let take = |record: &[u8]| Base::from_record(sources, limits, record, &again);
+    let take = |record: &[u8]| {
+        let (base, report, again_said) = Base::from_record(sources, limits, record, &again, None)?;
+        let mut said: Vec<(Option<u64>, Again)> =
+            again_said.into_iter().map(|said| (None, said)).collect();
+        if options.definition.is_some() {
+            for &seed in &options.seeds {
+                let (_, _, drawn) = Base::from_record(sources, limits, record, &again, Some(seed))?;
+                said.extend(drawn.into_iter().map(|said| (Some(seed), said)));
+            }
+        }
+        Ok::<_, luminus_structures::Damaged>((base, report, said))
+    };
     if let (Some(cache), Some(key)) = (&cache, &key)
         && let Some(record) = cache.get(KIND, key)
     {
@@ -248,12 +282,14 @@ pub fn run(filters: &[String], options: &Options) -> ExitCode {
     let library = library(options);
     let found = in_parallel(&programs, available_threads(), |(name, path)| {
         on_large_stack(|| {
-            caught(|| checked(name, path, &library.base)).unwrap_or_else(|message| {
-                Ok(Found {
-                    how: format!("  the compiler panicked: {message}\n"),
-                    kinds: vec!["panicked".to_owned()],
-                })
-            })
+            caught(|| checked(name, path, &library.base, &options.seeds)).unwrap_or_else(
+                |message| {
+                    Ok(Found {
+                        how: format!("  the compiler panicked: {message}\n"),
+                        kinds: vec!["panicked".to_owned()],
+                    })
+                },
+            )
         })
         .unwrap_or_else(|how| Found {
             how,
@@ -294,7 +330,7 @@ pub fn run(filters: &[String], options: &Options) -> ExitCode {
         eprintln!("  {}\t{way}", names.len());
     }
     let mut again_differs = false;
-    for again in &library.again {
+    for (seed, again) in &library.again {
         let said = match (again.whole, again.same) {
             (true, true) => "stands, as its record says",
             (false, true) => "does not stand, as its record says",
@@ -302,8 +338,12 @@ pub fn run(filters: &[String], options: &Options) -> ExitCode {
             (false, false) => "does not stand, and its record says otherwise",
         };
         again_differs |= !again.same;
+        let order = match seed {
+            Some(seed) => format!(" in the order drawn from seed {seed}"),
+            None => String::new(),
+        };
         eprintln!(
-            "core: `{}` of {} elaborated again {said}",
+            "core: `{}` of {} elaborated again{order} {said}",
             again.name, again.module
         );
         let mut how = String::new();
@@ -365,11 +405,47 @@ pub fn run(filters: &[String], options: &Options) -> ExitCode {
 }
 
 /// Checks one program with the core over its library, and holds the
-/// report against the marks.
-fn checked(name: &str, path: &std::path::Path, base: &Base) -> Result<Found, String> {
+/// report against the marks; then checks it again in the order drawn
+/// from each of `seeds`, and holds each report against the engine's.
+fn checked(
+    name: &str,
+    path: &std::path::Path,
+    base: &Base,
+    seeds: &[u64],
+) -> Result<Found, String> {
     let program = Program::new(name, path)?;
     let sources = program.sources(&Map::default())?;
     let report = base.check(&sources);
+    let mut drawn_differs = String::new();
+    for &seed in seeds {
+        let drawn = base.check_drawn(&sources, seed);
+        let (engine, drawn) = (said(&sources, &report), said(&sources, &drawn));
+        let only = |these: &[String], those: &[String]| {
+            let mut left: Vec<&String> = those.iter().collect();
+            let mut only = Vec::new();
+            for this in these {
+                match left.iter().position(|that| *that == this) {
+                    Some(at) => _ = left.swap_remove(at),
+                    None => only.push(this.clone()),
+                }
+            }
+            only
+        };
+        let (engine_only, drawn_only) = (only(&engine, &drawn), only(&drawn, &engine));
+        if engine_only.is_empty() && drawn_only.is_empty() {
+            continue;
+        }
+        drawn_differs.push_str(&format!(
+            "  in the order drawn from seed {seed}, against the engine's:\n"
+        ));
+        for (sign, lines) in [("-", engine_only), ("+", drawn_only)] {
+            for said in lines {
+                for line in said.lines() {
+                    drawn_differs.push_str(&format!("  {sign} {}\n", line.trim_start()));
+                }
+            }
+        }
+    }
     let checked = Checked {
         program: &program,
         sources,
@@ -396,5 +472,35 @@ fn checked(name: &str, path: &std::path::Path, base: &Base) -> Result<Found, Str
         let whose = if of_library { "library: " } else { "" };
         kinds.push(format!("{whose}{kind}: {what}"));
     }
+    if !drawn_differs.is_empty() {
+        how.push_str(&drawn_differs);
+        kinds.push("says otherwise in a drawn order".to_owned());
+    }
     Ok(Found { how, kinds })
+}
+
+/// What a report says, each diagnostic and each finding no diagnostic
+/// says in its text form, so that two reports are compared by what they
+/// say.
+fn said(sources: &Sources, report: &luminus_cli::Report) -> Vec<String> {
+    let mut said = Vec::new();
+    for diagnostic in report.diagnostics() {
+        let mut written = String::new();
+        runner::write(sources, diagnostic, &mut written);
+        said.push(written);
+    }
+    for unsaid in report.unsaid() {
+        let source = luminus_diagnostics::Sources::source(sources, unsaid.place.file);
+        let line = source.line_column(unsaid.place.start).line;
+        let file = Path::new(source.path)
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy();
+        said.push(format!(
+            "{file}, line {line}: {}: {}",
+            unsaid.why.kind(),
+            unsaid.why.what()
+        ));
+    }
+    said
 }

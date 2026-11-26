@@ -278,7 +278,7 @@ pub fn check_within(sources: &Sources, limits: Limits) -> Report {
 /// kernel stands on the base and checks within its bounds.
 #[must_use]
 pub fn check_with(sources: &Sources, kernel: &Kernel, base: &Base) -> Report {
-    let run = run(sources, kernel, base, None, Records::Used);
+    let run = run(sources, kernel, base, None, Records::Used, None);
     run.report(sources)
 }
 
@@ -366,7 +366,7 @@ impl Base {
     pub fn new_by(sources: &Sources, limits: Limits, elaborator: Elaborator) -> (Self, Report) {
         let none = Self::none_by(limits, elaborator);
         let kernel = none.kernel();
-        let run = run(sources, &kernel, &none, None, Records::Used);
+        let run = run(sources, &kernel, &none, None, Records::Used, None);
         Self::of_run(sources, (limits, elaborator), kernel, run)
     }
 
@@ -383,7 +383,7 @@ impl Base {
     ) -> (Self, Report, Result<Vec<u8>, Unrecorded>) {
         let none = Self::none_by(limits, Elaborator::Core);
         let kernel = none.kernel();
-        let mut run = run(sources, &kernel, &none, None, Records::Kept);
+        let mut run = run(sources, &kernel, &none, None, Records::Kept, None);
         let recordings = std::mem::take(&mut run.recordings);
         let files: Vec<(File, &Recording)> = run
             .order
@@ -399,9 +399,10 @@ impl Base {
 
     /// The base of the files taken from the record `new_recorded` wrote
     /// of the same files, by the same compiler, elaborating no block but
-    /// those that write a name `again` holds, each beside its record:
-    /// what each of those says is given back. The base is the one the
-    /// record was written of, and the report is that check's.
+    /// those that write a name `again` holds, each beside its record and
+    /// in the order drawn from `drawn`, or the engine's where none: what
+    /// each of those says is given back. The base is the one the record
+    /// was written of, and the report is that check's.
     ///
     /// # Errors
     ///
@@ -411,6 +412,7 @@ impl Base {
         limits: Limits,
         record: &[u8],
         again: &(dyn Fn(&str) -> bool + Sync),
+        drawn: Option<u64>,
     ) -> Result<(Self, Report, Vec<Again>), Damaged> {
         let record = Record::read(record)?;
         let none = Self::none_by(limits, Elaborator::Core);
@@ -421,6 +423,7 @@ impl Base {
             &none,
             None,
             Records::Taken(&record, again),
+            drawn,
         );
         let mut agains = Vec::new();
         for file in &run.order.files {
@@ -494,12 +497,37 @@ impl Base {
         check_with(sources, &self.kernel(), self)
     }
 
+    /// Checks the files over the base as `check` does, the elaborator's
+    /// core running each block it elaborates in the order drawn from
+    /// `seed`: every order says the same, so a report that differs from
+    /// `check`'s is a defect of the core or its engine.
+    #[must_use]
+    pub fn check_drawn(&self, sources: &Sources, seed: u64) -> Report {
+        run(
+            sources,
+            &self.kernel(),
+            self,
+            None,
+            Records::Used,
+            Some(seed),
+        )
+        .report(sources)
+    }
+
     /// Checks the files over the base, and measures the elaborator's core
     /// on each block of each file checked: a module taken from the base
     /// is not checked, so not measured.
     #[must_use]
     pub fn measure(&self, sources: &Sources, measure: &Measure) -> Report {
-        run(sources, &self.kernel(), self, Some(measure), Records::Used).report(sources)
+        run(
+            sources,
+            &self.kernel(),
+            self,
+            Some(measure),
+            Records::Used,
+            None,
+        )
+        .report(sources)
     }
 
     /// The module a file is, where it is one of the base: what its file
@@ -737,12 +765,15 @@ struct Taken {
     reached: Option<Vec<Arc<Module>>>,
 }
 
+/// The run of a check over `base`, each block the core elaborates in the
+/// order drawn from `drawn`, or the engine's where none.
 fn run(
     sources: &Sources,
     kernel: &Kernel,
     base: &Base,
     measure: Option<&Measure>,
     records: Records<'_>,
+    drawn: Option<u64>,
 ) -> Run {
     let limits = kernel.limits();
     let base_elaborator = base.elaborator;
@@ -851,7 +882,7 @@ fn run(
                 let (found, module, recording) = check_file(
                     sources,
                     (taken.file, taken.header, &taken.program),
-                    (limits, base_elaborator),
+                    (limits, base_elaborator, drawn),
                     kernel,
                     (measure, records, &files_by_name),
                 );
@@ -898,7 +929,7 @@ fn run(
 #[must_use]
 pub fn dump_core(sources: &Sources, limits: Limits) -> (Report, String) {
     let base = Base::none(limits);
-    let run = run(sources, &base.kernel(), &base, None, Records::Used);
+    let run = run(sources, &base.kernel(), &base, None, Records::Used, None);
     let mut out = String::new();
     for file in &run.order.files {
         let Some(module) = &run.modules[file.index()] else {
@@ -1143,7 +1174,7 @@ fn measure_lines(
 fn check_file(
     sources: &Sources,
     (file, header, program): (File, Header, &Program),
-    (limits, elaborator): (Limits, Elaborator),
+    (limits, elaborator, drawn): (Limits, Elaborator, Option<u64>),
     kernel: &Kernel,
     (measure, records, files_by_name): (Option<&Measure>, Records<'_>, &Map<&str, u32>),
 ) -> (Found, Arc<Module>, Recording) {
@@ -1212,9 +1243,12 @@ fn check_file(
                 region = used;
                 elaborated
             }
-            (None, Elaborator::Core) => {
-                luminus_elaboration::elaborate(&statements, &block.statements, (&names, program))
-            }
+            (None, Elaborator::Core) => luminus_elaboration::elaborate(
+                &statements,
+                &block.statements,
+                (&names, program),
+                drawn,
+            ),
         };
         let place = |place: luminus_elaborator::Place| {
             at(place.bytes(statements[place.statement as usize]))
@@ -1250,8 +1284,12 @@ fn check_file(
                 names.iter().any(|name| again(statement.token_text(*name)))
             })
         {
-            let fresh =
-                luminus_elaboration::elaborate(&statements, &block.statements, (&names, program));
+            let fresh = luminus_elaboration::elaborate(
+                &statements,
+                &block.statements,
+                (&names, program),
+                drawn,
+            );
             let unsaid_of = |elaborated: &luminus_elaborator::Elaborated| {
                 let unsaid = elaborated.unsaid.iter();
                 unsaid
