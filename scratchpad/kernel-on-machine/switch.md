@@ -222,7 +222,14 @@ computation in force and a default decided in its trial (d71b76ca).
 - names beside the type: `syntax.md` compares types up to the names of
   their fields, and the root `CLAUDE.md` keeps a name beside the
   structure; the head key keeps names, so types that differ only in names
-  are refused (`pairs`, `first_down`, `on_functions`);
+  are refused (`pairs`, `first_down`, `on_functions`). Two heads of two
+  keys met in one class are LUS2001 since the task of places (F,
+  `Wrong::ValuesApart`), where they were `Malformed`, so these right
+  programs now say LUS2001: `equality/casts` (`on_functions`,
+  `on_tuples`, `on_constructors`, `on_sorts`), `equality/marks` (`names`,
+  `no_change`); and marks the same way, `usage/marks_inside`
+  (`Option(tracked Token)` against `Option(Token)`), `usage/class_errors`
+  `k` (`Option(ghost Word)`);
 - a given default is still a part of a head (`syntax.md`: no part of the
   type);
 - eta, two values of a type of one value that are no constructor's
@@ -292,6 +299,14 @@ computation in force and a default decided in its trial (d71b76ca).
 - the families the net shows after the fixes above: `Mismatch`, past the
   step bound, `NewValueInside`. Traced from the net's count, not the
   census's;
+- two heads of two keys met in one class where the language accepts,
+  `Malformed` before and LUS2001 since the task of places (F), cause not
+  read: `arithmetic/lexicographic` `neither`, `arithmetic/view_of_a_type`,
+  `levels/structures` `climb`, `matching/refinement` `inside`,
+  `matching/written_under_refinement`, `memory/contents` `held` (`x`
+  where `Content(u64)` is asked, as `.Initialized(x)`),
+  `constants/keys_errors` line 35, `equality/casts_of_one_type` line 40,
+  `equality/casts_open` (E, the casts);
 - what the programs once refused at no member show, each said at its
   place since 2ba8494f (112 lines of the count):
   - LUS2002 where no mark asks, 43 programs: a block as a value after
@@ -380,33 +395,42 @@ each row's files and a small case:
 - a code for each fault the language gives one; the faults with none yet
   are listed by the net (`said.rs`, `code_of`);
 - data fields in diagnostics, which marks name (`expected="…"`);
-- a root that is two values of two keys the store refused at once
-  (`Met::Unequal` with no refusal) is said `Malformed` (`faults.rs`),
-  where the language says LUS2001: `eta.lus` `two_points`,
-  `equality/casts_dependent` lines 9 and 14 (`n` against `k`);
-- places: LUS5003 at the definition's statement where the marks name the
-  mention; LUS2001 at the signature's type, or a binder's, where a body
-  does not check against it and the mark names the body (`errors.md`: the
-  first error the definition's steps meet in the order of the source):
-  a `Unify`'s conflict stands at the hole at its heads first in the
-  source (`unify.rs`, `met_at`), the signature's. It is 19 of the 23
-  programs that report a LUS2001 and miss a marked one (`computation/order`,
-  `termination/fuel`, `matching/waiting_errors`, …); LUS5001 at the member where the mark names the
-  mention, LUS2014 and LUS2006 at the enclosing definition, LUS2034 at
-  the branch where the tests mark the `match`;
+- LUS5001, LUS5003 and LUS5005 at the function or the member where the
+  marks name the mention, the loop or the call (`loops/may_not_end`,
+  `termination/errors`): they are found where a member or a function
+  reads what its body reached (`termination/mod.rs`, `member_ends`,
+  `ends_here`), and a leaf of `Reached` carries no place. A leaf would
+  carry the node its question stands for (`Asked::node`), and the refusal
+  stand at the first leaf in the order of the source; what a value holds
+  taken where it stands (`taken`, `standing`) reads no question yet;
+- LUS4001 where the counting places it (`features/uses.rs`): a path two
+  branches disagree on at its first use (`count.first`), where the step
+  that meets it is the branch that leaves it (`usage/count_errors`
+  `uneven` line 25); a local never used at its binder's term, which the
+  core says at the body's `{`, where the marks name the binding (`leak`
+  line 44). The join of two counts would keep the site of the branch
+  that lacks the path, and a binder the node of its binding;
+- LUS2034 at the branch, where `values.md` (Constants that change) says
+  once, at the `match` or the loop (`constants/writes_errors`);
+- LUS2006 at the definition where the mark names the `T = Type;` inside
+  it (`levels/cycles` line 7);
+- a leaf of a row reached on two paths is checked inside the row's join
+  point, by questions that stand for no node of the body: its conflict is
+  said at the signature's result type (`matching/rows_errors` `learned`,
+  69:52, marked at line 71); and a type naming a field one path lacks is
+  LUS2001 at the `match` where the language says LUS2056 (`paths`, line
+  55);
+- what unification leaves open of a binder left out or a `_` is counted
+  apart, not LUS2002, while the stages after unification (E: one value,
+  one constructor) are not all written: 20 programs that miss a marked
+  LUS2002 end so;
 - a choice's refusal inside a nested trial is lost: the block ends stuck
   on the hole the outer choice was for, said as that hole left open
   (`traits/instance_errors.lus` `asks`, LUS2001 marked: the inner
   `FromTable` refuses `GoalRepeated`). The engine's part is in A;
-- two different numbers met in one class (`Equal(T = Natural, 7, 8) =
-  .Reflexivity`, at the top level or in a body) are `Malformed` at no
-  member, where the language gives LUS2001 (`faults.rs`, `refusal_of`):
-  `equality/integers_errors.lus` line 10, which a literal's default
-  wrongly refused with LUS2001 before;
 - a binder resting on an instance whose type failed, said as unwritten
   where it rests on the library;
-- annotations against `language/`: `elaboration/attribute_role.lus` line
-  6 lacks LUS2017; `judgments/objective_errors.lus` line 13 and
+- annotations against `language/`: `judgments/objective_errors.lus` line 13 and
   `judgments/splits_errors.lus` line 7 write `Array(Token(.Zero), 2)`,
   LUS2019 by `theory.md`, and should take a tuple of tokens; `memory.md`'s
   "the class of `T`" should say `free` or `linear`.
