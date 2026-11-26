@@ -1349,8 +1349,9 @@ impl World<'_> {
 
     /// Whether a call of what `target` names, a term of the store that
     /// grows names, may open: a member of the block in work, whose
-    /// definition is the elaborator's to find, or a definition of another
-    /// block not held shut (`#[unfolds_only_when_closed]`).
+    /// definition is the elaborator's to find, a definition of another
+    /// block not held shut (`#[unfolds_only_when_closed]`), or a member a
+    /// rule of computation in force reads (`computation.rs`).
     fn call_opens(&self, target: luminus_terms::Target) -> bool {
         let luminus_terms::Target::Imported(import) = target else {
             return true;
@@ -1361,10 +1362,12 @@ impl World<'_> {
             member,
         };
         match self.declaration_at_once(global) {
-            Some((luminus_terms::Declaration::Definition { .. }, _)) => {
-                !self.source(global.source).only_when_closed(member)
+            Some((luminus_terms::Declaration::Definition { .. }, _))
+                if !self.source(global.source).only_when_closed(member) =>
+            {
+                true
             }
-            Some(_) => false,
+            Some(_) => !self.rules_on(global).is_empty(),
             None => true,
         }
     }
