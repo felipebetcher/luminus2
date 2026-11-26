@@ -1343,33 +1343,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// (`language/theory.md`, Eta).
     #[waits]
     pub fn record_fields(self, constructor: Global) -> Result<Option<usize>, Wrong> {
-        let block = self.world.source(constructor.source);
-        let Some((Declaration::Constructor { former, .. }, _)) =
-            self.declaration_whole(constructor).await?
-        else {
-            return Ok(None);
-        };
-        let former_global = Global {
-            source: constructor.source,
-            member: former,
-        };
-        let Some((Declaration::Former { parameters, .. }, _)) =
-            self.declaration_whole(former_global).await?
-        else {
-            return Ok(None);
-        };
-        let Some(binders) = self.declared_binders(former_global).await? else {
-            return Ok(None);
-        };
-        let indexed = binders != parameters as usize;
-        let quotient = matches!(block.known(former), Some(Known::Quotient { .. }));
-        if indexed || quotient || block.constructors(former).len() != 1 {
-            return Ok(None);
-        }
-        Ok(self
-            .declared_binders(constructor)
-            .await?
-            .and_then(|binders| binders.checked_sub(parameters as usize)))
+        Ok(self.record(constructor).await?.map(|record| record.fields))
     }
 
     /// How many fields a constructor has, where a value of its `type`
@@ -1378,27 +1352,78 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// directly or through tuple types (`language/theory.md`, Eta).
     #[waits]
     pub fn eta_fields(self, constructor: Global) -> Result<Option<usize>, Wrong> {
-        let Some(fields) = self.record_fields(constructor).await? else {
+        Ok(self
+            .record(constructor)
+            .await?
+            .filter(|record| !record.holds_itself)
+            .map(|record| record.fields))
+    }
+
+    /// The record a constructor builds, read off its declaration and its
+    /// former's (`World::record`).
+    #[waits]
+    fn record(self, constructor: Global) -> Result<Option<Record>, Wrong> {
+        let Some(declared) = self.declaration_whole(constructor).await? else {
             return Ok(None);
         };
-        let Some((declaration, source)) = self.declaration_whole(constructor).await? else {
-            return Ok(None);
-        };
-        let Declaration::Constructor { former, .. } = declaration else {
+        let Declaration::Constructor { former, .. } = declared.0 else {
             return Ok(None);
         };
         let former = Global {
             source: constructor.source,
             member: former,
         };
-        let Some((Declaration::Former { parameters, .. }, _)) =
-            self.declaration_whole(former).await?
-        else {
+        let Some(former_declared) = self.declaration_whole(former).await? else {
             return Ok(None);
         };
-        let terms = self.world.source(source);
-        let holds = declaration.holds_its_former(parameters, |term| terms.form(term));
-        Ok((!holds).then_some(fields))
+        Ok(self.world.record(former, former_declared, declared))
+    }
+}
+
+/// A `type` of one constructor and no index that is no quotient, as
+/// conversion reads it (`language/theory.md`, Eta): how many fields its
+/// constructor has, and whether one of them holds a value of the `type`,
+/// directly or through tuple types, which leaves it no eta.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Record {
+    pub(crate) fields: usize,
+    pub(crate) holds_itself: bool,
+}
+
+impl World<'_> {
+    /// The record `former` is, from its declaration and its
+    /// constructor's, each with the store its terms are of; none where it
+    /// is no record. O(the field types, and the types of the fields of
+    /// the tuple types in them).
+    pub(crate) fn record(
+        &self,
+        former: Global,
+        (former_declared, former_source): (Declaration, Source),
+        (constructor, source): (Declaration, Source),
+    ) -> Option<Record> {
+        let Declaration::Former { parameters, .. } = former_declared else {
+            return None;
+        };
+        let block = self.source(former.source);
+        let binders = |declared: Declaration, source: Source| match self
+            .source(source)
+            .form(declared.type_())
+        {
+            Form::FunctionType { binders, .. } => binders.len(),
+            _ => 0,
+        };
+        let indexed = binders(former_declared, former_source) != parameters as usize;
+        let quotient = matches!(block.known(former.member), Some(Known::Quotient { .. }));
+        if indexed || quotient || block.constructors(former.member).len() != 1 {
+            return None;
+        }
+        let fields = binders(constructor, source).checked_sub(parameters as usize)?;
+        let terms = self.source(source);
+        let holds_itself = constructor.holds_its_former(parameters, |term| terms.form(term));
+        Some(Record {
+            fields,
+            holds_itself,
+        })
     }
 }
 

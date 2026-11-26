@@ -107,10 +107,15 @@ pub enum SolutionNode {
     /// A part of a value under the binders its node opens (`Binding`),
     /// read where those binders stand.
     Bound(Term, Binding),
-    /// A proof of the proposition its hole's type states, written at the
-    /// scope, told by a rule that read the type as a proposition: any two
-    /// proofs of one proposition are one, so no rule reads one by its head.
-    Proof(Term, Scope),
+    /// The value it holds, of a type compared whole: a proof of the
+    /// proposition its hole's type states, told by a rule that read the
+    /// type as a proposition, or an argument at a binder of a type compared
+    /// whole (`World::whole_arguments`). It converts with values of other
+    /// heads (any two proofs of one proposition are one, a value of a
+    /// record with eta is its constructor at its projections), so no rule
+    /// reads one by its head. What it holds is a term, never a hole or
+    /// another value compared whole (`World::solved`).
+    Whole(Solved),
     /// A kind, told to a hole a function type's kind waits on.
     Kind(Kind),
     /// The kind at a site of the block, which the block whole decides
@@ -415,15 +420,21 @@ impl World<'_> {
     /// a value whose shape is a hole to be that hole's value, and joins no
     /// two classes for it (`Engine.v`, the laws of `shape_of`). So the class
     /// it is told to is the hole's, whatever makes or decides it, and no
-    /// value of a class reaches the class again through a mention. O(the
-    /// scope's depth).
+    /// value of a class reaches the class again through a mention. A hole,
+    /// and a value compared whole, held whole is itself. O(the scope's
+    /// depth).
     pub fn solved(&self, solution: SolutionNode) -> Solved {
+        if let SolutionNode::Whole(held) = solution
+            && let SolutionNode::Hole(_) | SolutionNode::Whole(_) = self.solution(held)
+        {
+            return held;
+        }
         let written = match solution {
             SolutionNode::Scoped(term, scope) => Some((term, Standing::Scope(scope))),
             SolutionNode::Rebuilt(term, depth) => Some((term, Standing::Depth(depth))),
             SolutionNode::Bound(term, binding) => Some((term, Standing::Binding(binding))),
             SolutionNode::Hole(_)
-            | SolutionNode::Proof(..)
+            | SolutionNode::Whole(..)
             | SolutionNode::Kind(_)
             | SolutionNode::KindAt(_) => None,
         };
@@ -644,7 +655,7 @@ impl World<'_> {
             SolutionNode::Kind(kind) => {
                 return Shape::Head(self.solved_head(HeadOfSolution::Kind(kind)));
             }
-            SolutionNode::Proof(..) | SolutionNode::KindAt(_) => return Shape::Other,
+            SolutionNode::Whole(..) | SolutionNode::KindAt(_) => return Shape::Other,
             SolutionNode::Scoped(term, scope) => (term, Standing::Scope(scope)),
             SolutionNode::Rebuilt(term, depth) => (term, Standing::Depth(depth)),
             SolutionNode::Bound(term, binding) => (term, Standing::Binding(binding)),
@@ -661,20 +672,14 @@ impl World<'_> {
             }
             TermShape::Chain => {
                 let arguments = self.chain_arguments(term);
-                let proofs = self.proof_arguments(term);
+                let whole = self.whole_arguments(term);
                 for (index, argument) in arguments.iter().enumerate() {
-                    let part = match (proofs.get(index), place) {
-                        (Some(true), Standing::Scope(scope))
-                            if self.mentioned_in_place(*argument, depth).is_none() =>
-                        {
-                            self.solved(SolutionNode::Proof(*argument, scope))
-                        }
-                        _ => {
-                            let index = u32::try_from(index).expect("fewer than 2^32 parts");
-                            self.part_value(solved, (place, depth), (*argument, index, 0))
-                        }
-                    };
-                    parts.push(part);
+                    let index_of = u32::try_from(index).expect("fewer than 2^32 parts");
+                    let part = self.part_value(solved, (place, depth), (*argument, index_of, 0));
+                    parts.push(match whole.get(index) {
+                        Some(true) => self.solved(SolutionNode::Whole(part)),
+                        _ => part,
+                    });
                 }
                 let lowest = written.sort_at(None, None);
                 let chain = self.chain_with(term, &vec![lowest; arguments.len()]);
@@ -734,10 +739,8 @@ impl World<'_> {
                 Standing::Scope(scope) => return Some(scope),
                 Standing::Depth(_) => return None,
                 Standing::Binding(binding) => {
-                    at = match self.solution(self.binding_parts(binding).0) {
-                        SolutionNode::Scoped(_, scope) | SolutionNode::Proof(_, scope) => {
-                            Standing::Scope(scope)
-                        }
+                    at = match self.solution_written(self.binding_parts(binding).0) {
+                        SolutionNode::Scoped(_, scope) => Standing::Scope(scope),
                         SolutionNode::Bound(_, binding) => Standing::Binding(binding),
                         _ => return None,
                     }
@@ -796,6 +799,146 @@ impl World<'_> {
             _ => return false,
         };
         self.former_is_proposition(global)
+    }
+
+    /// Whether a value of `type_`, a type written in `source`, that is no
+    /// constructor's converts with values of other heads: a proof, a value
+    /// of a type of one value, and one of a tuple type or a record that
+    /// has eta, which converts with its constructor applied to its
+    /// projections (`language/theory.md`, Eta, Propositions). Such a value
+    /// is no head beside a constructor or another of its type, as a
+    /// function is none beside a lambda: the language's equation compares
+    /// it. Of a function type where its result has one value; of a tuple
+    /// type, or a former applied, as `whole` asks. False where it is not
+    /// read at once: of a type that is a variable, or a `type` of the block
+    /// in work, or a hole. `seen` are the formers whose fields the walk is
+    /// in, met again inside them: a `type` met again inside its own fields
+    /// has no value built of them, and so not one
+    /// (`features/properties/one_value.rs`).
+    fn written_compared_whole(
+        &self,
+        (source, type_): (Source, Term),
+        whole: Whole,
+        seen: &mut Vec<crate::values::Global>,
+    ) -> bool {
+        match self.source(source).form(type_) {
+            Form::TupleType { binders } => match whole {
+                Whole::Eta => true,
+                Whole::OneValue => (0..binders.len()).all(|index| {
+                    self.written_compared_whole((source, binders.get(index).type_), whole, seen)
+                }),
+            },
+            Form::FunctionType { result, .. } => {
+                self.written_compared_whole((source, result), Whole::OneValue, seen)
+            }
+            _ => self
+                .former_named(source, type_)
+                .is_some_and(|former| self.former_compared_whole(former, whole, seen)),
+        }
+    }
+
+    /// `written_compared_whole` of the former `global` applied, read off the
+    /// declarations at once: a proposition and a token former have one
+    /// value; a record that does not hold itself has eta, and one value
+    /// where each field has one.
+    fn former_compared_whole(
+        &self,
+        global: crate::values::Global,
+        whole: Whole,
+        seen: &mut Vec<crate::values::Global>,
+    ) -> bool {
+        if self.former_is_proposition(global) || self.token_former_at_once(global) {
+            return true;
+        }
+        let Some(former_declared) = self.declaration_at_once(global) else {
+            return false;
+        };
+        let &[constructor] = self.source(global.source).constructors(global.member) else {
+            return false;
+        };
+        let constructor = crate::values::Global {
+            source: global.source,
+            member: constructor,
+        };
+        let Some((declared, source)) = self.declaration_at_once(constructor) else {
+            return false;
+        };
+        let Some(record) = self.record(global, former_declared, (declared, source)) else {
+            return false;
+        };
+        if record.holds_itself {
+            return false;
+        }
+        if whole == Whole::Eta {
+            return true;
+        }
+        if seen.contains(&global) {
+            return false;
+        }
+        seen.push(global);
+        let Form::FunctionType { binders, .. } = self.source(source).form(declared.type_()) else {
+            return true;
+        };
+        let parameters = binders.len() - record.fields;
+        (parameters..binders.len()).all(|index| {
+            self.written_compared_whole((source, binders.get(index).type_), whole, seen)
+        })
+    }
+
+    /// Whether the former `global` of another block is a token's, of one
+    /// value, read at once: an `external` whose type ends in `tracked
+    /// Type`, none of whose binders has that sort
+    /// (`features/properties/one_value.rs`).
+    fn token_former_at_once(&self, global: crate::values::Global) -> bool {
+        let Some((Declaration::External { type_, .. }, source)) = self.declaration_at_once(global)
+        else {
+            return false;
+        };
+        let terms = self.source(source);
+        let tracked = |at: Term| {
+            matches!(
+                terms.form(at),
+                Form::Sort(Some(luminus_terms::Class::Tracked), _)
+            )
+        };
+        let mut at = type_;
+        loop {
+            match terms.form(at) {
+                Form::FunctionType {
+                    binders, result, ..
+                } => {
+                    if (0..binders.len()).any(|index| tracked(binders.get(index).type_)) {
+                        return false;
+                    }
+                    at = result;
+                }
+                _ => return tracked(at),
+            }
+        }
+    }
+
+    /// The former a type written in `source` names at its head, under
+    /// its applications.
+    fn former_named(&self, source: Source, type_: Term) -> Option<crate::values::Global> {
+        let terms = self.source(source);
+        let mut at = type_;
+        while let Form::Application { function, .. } = terms.form(at) {
+            at = function;
+        }
+        match terms.form(at) {
+            Form::Mention(Target::Own(member), _) => Some(crate::values::Global {
+                source: source.members(),
+                member,
+            }),
+            Form::Mention(Target::Imported(import), _) => {
+                let (block, member) = terms.imported(import);
+                Some(crate::values::Global {
+                    source: self.store.source(block),
+                    member,
+                })
+            }
+            _ => None,
+        }
     }
 
     /// Whether the former `global` of another block is a proposition: the
@@ -934,12 +1077,23 @@ impl World<'_> {
 
     /// The term a solution writes, where it is one.
     pub fn solution_term(&self, solved: Solved) -> Option<Term> {
-        match self.solution(solved) {
+        match self.solution_written(solved) {
             SolutionNode::Scoped(term, _)
             | SolutionNode::Rebuilt(term, _)
-            | SolutionNode::Bound(term, _)
-            | SolutionNode::Proof(term, _) => Some(term),
-            SolutionNode::Hole(_) | SolutionNode::Kind(_) | SolutionNode::KindAt(_) => None,
+            | SolutionNode::Bound(term, _) => Some(term),
+            SolutionNode::Hole(_)
+            | SolutionNode::Whole(_)
+            | SolutionNode::Kind(_)
+            | SolutionNode::KindAt(_) => None,
+        }
+    }
+
+    /// The case of `solved` as it is written: of a value compared whole,
+    /// the value it holds.
+    pub fn solution_written(&self, solved: Solved) -> SolutionNode {
+        match self.solution(solved) {
+            SolutionNode::Whole(held) => self.solution(held),
+            written => written,
         }
     }
 
@@ -1110,13 +1264,58 @@ impl World<'_> {
     }
 
     /// Which arguments of the chain `term`, the innermost first
-    /// (`chain_arguments`), stand at a binder of a proof: of a member
-    /// another block declares, read off its declared type at once, a
-    /// binder written `proposition` or whose type's former is a
-    /// proposition. Any two proofs of one proposition are one, so such an
-    /// argument is compared by the equation alone, never by a head. Past a
-    /// projection none is read. O(the chain and the binders of the type).
-    fn proof_arguments(&self, term: Term) -> Vec<bool> {
+    /// (`chain_arguments`), stand at a binder of a type compared whole: of
+    /// a member another block declares, read off its declared type at
+    /// once (`chain_typed`), a binder written `proposition`, or whose type
+    /// is a proposition, has one value or has eta
+    /// (`written_compared_whole`). Two such arguments convert where their
+    /// heads differ, so such an argument is compared by the equation
+    /// alone, never by a head. O(the chain and the binders of the type).
+    fn whole_arguments(&self, term: Term) -> Vec<bool> {
+        let declared = self.member_type_at_once(self.chain_base(term));
+        self.chain_typed(term, declared)
+            .0
+            .into_iter()
+            .map(|binder| {
+                binder.is_some_and(|(source, binder)| {
+                    binder.mark == Some(luminus_terms::Class::Proposition)
+                        || self.written_compared_whole(
+                            (source, binder.type_),
+                            Whole::Eta,
+                            &mut Vec::new(),
+                        )
+                })
+            })
+            .collect()
+    }
+
+    /// The declared type of the member a term of the store that grows
+    /// mentions, with the store its terms are of, read at once: none for
+    /// a member of the block in work and for any other term.
+    fn member_type_at_once(&self, term: Term) -> Option<(Source, Term)> {
+        let Form::Mention(Target::Imported(import), _) = self.growing().form(term) else {
+            return None;
+        };
+        let (block, member) = self.source(Source::Written).imported(import);
+        let global = crate::values::Global {
+            source: self.store.source(block),
+            member,
+        };
+        self.declaration_at_once(global)
+            .map(|(declaration, source)| (source, declaration.type_()))
+    }
+
+    /// The chain `term` walked through `type_`, the type of what it is
+    /// down to, at once: for each argument, the innermost first, the
+    /// binder it stands at with the store its terms are of, and the type
+    /// of the whole chain. Past a projection, or an application of another
+    /// number of arguments than the function type it applies has binders,
+    /// none is read. O(the chain and the binders of the type).
+    fn chain_typed(
+        &self,
+        term: Term,
+        type_: Option<(Source, Term)>,
+    ) -> (Vec<Option<(Source, Binder)>>, Option<(Source, Term)>) {
         let written = self.growing();
         // Each elimination, the innermost first: an application of so
         // many arguments, or a projection.
@@ -1138,77 +1337,48 @@ impl World<'_> {
                 _ => break,
             }
         }
-        eliminations.reverse();
-        let declared = match written.form(at) {
-            Form::Mention(Target::Imported(import), _) => {
-                let (block, member) = self.source(Source::Written).imported(import);
-                let global = crate::values::Global {
-                    source: self.store.source(block),
-                    member,
-                };
-                self.declaration_at_once(global)
-            }
-            _ => None,
-        };
-        let mut type_ = declared.map(|(declaration, source)| (declaration.type_(), source));
-        let mut proofs = Vec::new();
-        for elimination in eliminations {
+        let mut type_ = type_;
+        let mut binders = Vec::new();
+        for elimination in eliminations.into_iter().rev() {
             let Some(count) = elimination else {
                 type_ = None;
                 continue;
             };
-            let binders = type_.and_then(|(at, source)| match self.source(source).form(at) {
+            let applied = type_.and_then(|(source, at)| match self.source(source).form(at) {
                 Form::FunctionType {
                     binders, result, ..
-                } if binders.len() == count => {
-                    let marked: Vec<bool> = (0..count)
-                        .map(|index| {
-                            let binder = binders.get(index);
-                            binder.mark == Some(luminus_terms::Class::Proposition)
-                                || self.type_is_proposition(source, binder.type_)
-                        })
-                        .collect();
-                    Some((marked, result, source))
-                }
+                } if binders.len() == count => Some((source, binders, result)),
                 _ => None,
             });
-            match binders {
-                Some((marked, result, source)) => {
-                    proofs.extend(marked);
-                    type_ = Some((result, source));
+            match applied {
+                Some((source, applied, result)) => {
+                    binders.extend((0..count).map(|index| Some((source, applied.get(index)))));
+                    type_ = Some((source, result));
                 }
                 None => {
-                    proofs.extend(std::iter::repeat_n(false, count));
+                    binders.extend(std::iter::repeat_n(None, count));
                     type_ = None;
                 }
             }
         }
-        proofs
+        (binders, type_)
     }
 
-    /// Whether `type_`, a term of `source`, names a former that is a
-    /// proposition, read at once (`former_is_proposition`).
-    fn type_is_proposition(&self, source: Source, type_: Term) -> bool {
-        let terms = self.source(source);
-        let mut at = type_;
-        while let Form::Application { function, .. } = terms.form(at) {
-            at = function;
-        }
-        let global = match terms.form(at) {
-            Form::Mention(Target::Own(member), _) => crate::values::Global {
-                source: source.members(),
-                member,
-            },
-            Form::Mention(Target::Imported(import), _) => {
-                let (block, member) = terms.imported(import);
-                crate::values::Global {
-                    source: self.store.source(block),
-                    member,
-                }
-            }
-            _ => return false,
-        };
-        self.former_is_proposition(global)
+    /// Whether the chain `term`, down to what has the type `type_`, is of
+    /// a type compared whole (`written_compared_whole`), read at once.
+    fn chain_compared_whole(&self, term: Term, type_: (Source, Term)) -> bool {
+        self.chain_typed(term, Some(type_))
+            .1
+            .is_some_and(|type_| self.written_compared_whole(type_, Whole::Eta, &mut Vec::new()))
+    }
+
+    /// Whether the chain `term` down to the member `target` names is of a
+    /// type compared whole (`written_compared_whole`), read at once. A
+    /// constructor applied is too: eta compares any value of its type with
+    /// it, so it is no head beside them.
+    fn member_chain_compared_whole(&self, term: Term) -> bool {
+        self.member_type_at_once(self.chain_base(term))
+            .is_some_and(|type_| self.chain_compared_whole(term, type_))
     }
 
     /// The chain `term` is with its arguments, the innermost first,
@@ -1319,6 +1489,9 @@ impl World<'_> {
                     }
                     // A member mentioned alone opens as a call of it does.
                     return match eliminations {
+                        _ if !self.call_opens(target) && self.member_chain_compared_whole(term) => {
+                            TermShape::Other
+                        }
                         0 if !self.call_opens(target) => TermShape::Node,
                         _ if self.known_at(target) == Some(KnownAt::Equal) => TermShape::Other,
                         // A call the rules compute stands for what it
@@ -1345,10 +1518,11 @@ impl World<'_> {
                     applied = None;
                     at = value;
                 }
+                // A tuple is compared with any value of its type by eta.
+                Form::Tuple { .. } if eliminations == 0 => return TermShape::Other,
                 Form::Sort(..)
                 | Form::FunctionType { .. }
                 | Form::TupleType { .. }
-                | Form::Tuple { .. }
                 | Form::Number { .. }
                 | Form::Offset { .. }
                 | Form::List { .. }
@@ -1488,6 +1662,16 @@ enum TermShape {
     Successor(Target, Term),
     Waits,
     Other,
+}
+
+/// What `World::written_compared_whole` asks of a type: that its values
+/// that are no constructor's convert with values of other heads, by eta
+/// or by one value; or that it has one value, as the result of a function
+/// type must for a function of it to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Whole {
+    Eta,
+    OneValue,
 }
 
 /// What a member is to the holes (`World::known_at`).

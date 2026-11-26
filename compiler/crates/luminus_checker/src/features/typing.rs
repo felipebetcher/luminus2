@@ -159,8 +159,8 @@ pub fn same_solutions<'w, 'b>(
     if binders_apart {
         return Err(apart());
     }
-    let written = |solved| match world.solution(solved) {
-        SolutionNode::Scoped(_, scope) | SolutionNode::Proof(_, scope) => Some(scope),
+    let written = |solved| match world.solution_written(solved) {
+        SolutionNode::Scoped(_, scope) => Some(scope),
         _ => None,
     };
     let scope = match (written(first), written(second)) {
@@ -226,8 +226,8 @@ pub(crate) fn solution_scope<'w, 'b>(
     let mut bindings = luminus_rules::Array::new();
     let mut at = solved;
     let mut scope = loop {
-        match world.solution(at) {
-            SolutionNode::Scoped(_, scope) | SolutionNode::Proof(_, scope) => break scope,
+        match world.solution_written(at) {
+            SolutionNode::Scoped(_, scope) => break scope,
             SolutionNode::Bound(_, binding) => {
                 bindings = bindings.with(binding, world);
                 at = world.binding_parts(binding).0;
