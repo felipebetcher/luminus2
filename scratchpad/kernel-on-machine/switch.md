@@ -142,6 +142,30 @@ where it took 762×10⁹. Where the rest goes is in H.
    programs.
 9. **G, layouts and externals**: the LUS6xxx checks in the new pipeline.
 
+**Next, in this order:**
+- I, the next slot freed: a rebuild checks the whole library again,
+  about 670×10⁹ instructions and five minutes, and every session of
+  waves 2 and 3 names it first in what kept going wrong. A run of a
+  program should cost what that program reaches, not the library.
+- After the engine lands, the root causes it blocks, each a task:
+  - F and the language: every root error of a definition, in the order
+    of the source, where `errors.md` says one (approved by the user). A
+    root is a conflict that rests on no other, so a cascade is not said;
+    the five LUS4001 marks 2df732f2 removed come back where they are
+    roots. Lean (`sorry` and its suppressed messages) and Rust (the
+    error type) are the references to read;
+  - C: a value true only under a branch's refinement leaks to a hole
+    made outside it, which stops `order_of_natural` and through it
+    about 96 programs;
+  - E: the role `Access` reads, 29 programs;
+  - B: names and given defaults out of the head key, which needs every
+    reader of names to read where the type is written.
+- A task is chosen by its root cause, not by the way the count says a
+  program fails: of wave 3's ways, "a token no candidate answers" was
+  mostly facts, and "an instance whose type failed" a refinement that
+  leaks. Each wave starts by tracing the largest ways to the causes in
+  the code, read-only, before its tasks are written.
+
 Slots freed while a wave runs take the next tasks that touch no file of
 the tasks still running.
 
