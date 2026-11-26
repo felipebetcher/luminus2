@@ -92,11 +92,12 @@ pub fn typed_alone<'w, 'b>(
 /// the one a solution names: a term written at a scope, then a part of a
 /// value under binders, whose scope is read here (`solution_scope`); a
 /// hole and a term a head over parts wrote are read at the other's. Two
-/// terms written at two scopes, a term and a kind, or two solutions
-/// neither of which names a scope, refuse; but two heads of one key are
-/// compared by their heads alone, at the scope either names, and a term
-/// that reads nothing of its scope is read at the other's
-/// (`World::reads_no_scope`).
+/// terms written at two scopes of two depths, a term and a kind, or two
+/// solutions neither of which names a scope, refuse; but two heads of one
+/// key are compared by their heads alone, at the scope either names, two
+/// of one head are one, and a term that reads nothing of its scope
+/// (`World::reads_no_scope`), or one written at a scope as deep, is read
+/// at the other's.
 #[waits]
 pub fn same_solutions<'w, 'b>(
     (first, second): (crate::holes::Solved, crate::holes::Solved),
@@ -143,9 +144,15 @@ pub fn same_solutions<'w, 'b>(
             world.solution_shape(first, &mut one_parts),
             world.solution_shape(second, &mut other_parts),
         ) {
+            // One head: nothing is left beside the parts, whatever scope
+            // each value is written at.
             (luminus_rules::Shape::Head(one), luminus_rules::Shape::Head(other))
-                if one != other
-                    && world.head_key(one) == world.head_key(other)
+                if one == other && one_parts.len() == other_parts.len() =>
+            {
+                return Ok(());
+            }
+            (luminus_rules::Shape::Head(one), luminus_rules::Shape::Head(other))
+                if world.head_key(one) == world.head_key(other)
                     && one_parts.len() == other_parts.len() =>
             {
                 (world.head_term(one).zip(world.head_term(other)), false)
@@ -164,7 +171,11 @@ pub fn same_solutions<'w, 'b>(
         _ => None,
     };
     let scope = match (written(first), written(second)) {
-        // A term that reads nothing of its scope is read at the other's.
+        // A term that reads nothing of its scope is read at the other's,
+        // and so is one written at a scope as deep: a class holds them
+        // where a term mentions a hole with each variable in place, which
+        // reads each variable of the one as the variable of the other at
+        // its place (`World::solved`).
         (Some(scope), Some(other)) if scope != other && heads.is_none() => {
             let reads_none = |solved| {
                 world
@@ -174,6 +185,7 @@ pub fn same_solutions<'w, 'b>(
             match world.scope_member(scope) == world.scope_member(other) {
                 true if reads_none(first) => other,
                 true if reads_none(second) => scope,
+                _ if world.scope_depth(scope) == world.scope_depth(other) => scope,
                 _ => return Err(apart()),
             }
         }
