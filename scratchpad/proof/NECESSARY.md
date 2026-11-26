@@ -318,6 +318,13 @@ rests on the search (the table of what the set rests on, above).
 - `reads_of_a_value_first`: it holds by the definition of `barrier_step`,
   which answers every read of a class that holds a value before it
   takes a choice; the search checks it (`reads_of_a_value_first`).
+- `frames_cut_in_order`: it holds by the definition of `barrier_step`,
+  which cuts a frame only after every read of a value and only where its
+  action is the least of the choices, the choices' runs ready to write
+  and the frames; the search checks it (`frames_cut_in_order`). That only
+  a barrier answers a frame "not known" holds by construction: `cut` is
+  called by `barrier_step` alone, and a task's step returns to a frame
+  only with its body's answer (`back_to`).
 - `held_trial_leaves_no_cause`: it holds by the definition of
   `opened_trial`, whose trial names its cause's hole by `cause_hole`, and
   no step writes `for_hole` after; the search checks it

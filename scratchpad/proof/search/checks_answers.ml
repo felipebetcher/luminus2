@@ -94,7 +94,7 @@ let refuses_stuck s g =
   own_step language s g = None && ready_barrier language s g
   && not (List.exists (fun (c, _) -> within s c g) s.choices)
   && not (List.exists (fun t -> within s t.group_of g && reads_whole language s g t <> None) s.tasks)
-  && not (List.exists (fun t -> within s t.group_of g && reads_open language s g t) s.tasks)
+  && not (List.exists (fun t -> within s t.group_of g && staged language t <> None) s.tasks)
 let stuck_check s next =
   List.iter (fun h ->
       let g = h.gid in

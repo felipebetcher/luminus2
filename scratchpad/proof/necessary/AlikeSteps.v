@@ -22,7 +22,7 @@
      fault alike, which the assembly needs of every case. *)
 From Stdlib Require Import List Relations.
 From Proof Require Import Engine EngineStatements fixpoint.Information fixpoint.Tell fixpoint.Ret fixpoint.MakeHole
-  fixpoint.MakeDecided fixpoint.Post fixpoint.Require fixpoint.lemmas.Foundations fixpoint.lemmas.AlikeEdits.
+  fixpoint.MakeDecided fixpoint.Post fixpoint.Require fixpoint.KnownBy fixpoint.lemmas.Foundations fixpoint.lemmas.AlikeEdits.
 From Proof Require fixpoint.lemmas.Assembly fixpoint.lemmas.Reads fixpoint.lemmas.Heads.
 Import ListNotations.
 
@@ -222,6 +222,32 @@ Proof.
     + constructor; [now apply goes_on_alike|]. constructor; [|constructor].
       unfold ask. repeat split; cbn; try congruence; apply Du.
     + intros w [<-|[<-|[]]]; [exact Jt|reflexivity].
+    + exact (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 A)))))).
+    + apply (made_same s1 s2); [exact A|intros; apply made_around_with_tasks..].
+  - apply (fun E => proj2 (step_ends_edit L (fun _ => []) s1 _ E (wf_refuted_failed L s1 W1))); exact (edits_same s1).
+  - apply (fun E => proj2 (step_ends_edit L (fun _ => []) s2 _ E (wf_refuted_failed L s2 W2))); exact (edits_same s2).
+Qed.
+
+Theorem alike_steps_alike_known_by_given_holds : alike_steps_alike_by_given is_known_by.
+Proof.
+  intros s1 s2 i t r _ _ M A F1 W1 W2 F2 Qt Ht (a & body & k & Hp) Hs. pose proof (plain_joined t Qt) as Jt. frame Hs Ht A W1 W2 Jt.
+  pose proof Tu as (Pu & Su & Au & Gu & Nu & Wu & Ou & Du).
+  assert (Ju : joined_by u = None) by (rewrite (joined_alike t u Tu); exact Jt).
+  assert (Qu : in_equation (stack u) = false) by (rewrite <- (proj1 (proj2 Tu)); exact Qt).
+  assert (U2 : failed_at s2 (group_of u) = false)
+    by (rewrite <- Gu; exact (failed_same L s1 s2 W1 W2 A _ (group_found s1 t W1 (nth_error_In _ _ Ht)) U)).
+  set (entered t := Task body (KnownByOf a k (asked t) :: stack t) (asked t) (group_of t) (advance (name t))
+                         (works_for t) (origin_of t) (depends t)).
+  assert (S1 : r = replace s1 i [entered t]).
+  { unfold step_task in Hs. cbv zeta in Hs. rewrite (waits_plain t Qt), Rt, U, Hp in Hs. cbv beta iota zeta in Hs. unfold entered. congruence. }
+  assert (S2 : step_task L s2 j u = Some (replace s2 j [entered u])).
+  { unfold step_task. cbv zeta. rewrite (waits_plain u Qu), (eq_trans (ready_alike t u Tu) Rt), U2, <- Pu, Hp. reflexivity. }
+  subst r. apply (finish s2 j u _ _ F2 (eq_trans (eq_sym (alike_mode s1 s2 A)) M) Hu S2).
+  - apply (alike_after L s1 s2 (replace s1 i [entered t]) (replace s2 j [entered u])
+             (fun _ => []) i j t u [entered t] [entered u] W1 W2 A (edits_same s1) (edits_same s2) Ht Hu Tu Jt);
+      try routine.
+    + constructor; [|constructor]. unfold entered. repeat split; cbn; try congruence; apply Du.
+    + intros w [<-|[]]. unfold entered, joined_by. cbn. exact Jt.
     + exact (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 A)))))).
     + apply (made_same s1 s2); [exact A|intros; apply made_around_with_tasks..].
   - apply (fun E => proj2 (step_ends_edit L (fun _ => []) s1 _ E (wf_refuted_failed L s1 W1))); exact (edits_same s1).

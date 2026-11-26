@@ -153,7 +153,7 @@ Proof.
   intros Hstays s s2 i t i2 Hl Hr Hi Hnone Hf Hstep Hi2 Hf2 Hchain Hun.
   unfold step_task in *. destruct (waits_for_ever t); [reflexivity|]. destruct (ready_choice L t); [reflexivity|]. rewrite Hf in Hnone. rewrite Hf2.
   unfold waits_on in Hun.
-  destruct (program t) as [r|q k|q a k|f v k|f k|x k|x k|w k|w k|x v k|f v k|x v k|a k|body k|x k|f k] eqn:Hp;
+  destruct (program t) as [r|q k|q a k|f v k|f k|x k|x k|w k|w k|x v k|f v k|x v k|a k|body k|x k|f k|a body k] eqn:Hp;
     try discriminate Hnone; try reflexivity.
   - (* Ret *) destruct (stack t) as [|[] rest]; first [discriminate | reflexivity | idtac].
     destruct (same_path (group_of t) g); [discriminate|reflexivity].

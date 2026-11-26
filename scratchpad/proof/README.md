@@ -30,10 +30,10 @@ extracts to OCaml as it stands.
 - Propagation needs no order: a rule only tells, and reads only by a
   threshold that stays true as the store grows, or waits in place.
 - A decision reads an absence, and is taken only at a barrier, one at a
-  time: the least choice (stage, place, then the order by structure)
-  opens its trial; else what is read whole is frozen; else the least
-  settled read of an open hole answers "not proved"; else the stuck
-  groups at the least place are refused, at once.
+  time: the least of a choice (stage, place, then the order by
+  structure), which opens its trial, and a frame, which is answered "not
+  known" at the stage it names; else what is read whole is frozen; else
+  the stuck groups at the least place are refused, at once.
 - A failed definition runs again in an explanation, which keeps each
   conflict on the class or fact it met, and each tell's place and the
   names of what its run read; read through the store at its end, the
@@ -43,7 +43,7 @@ extracts to OCaml as it stands.
 
 | What | Count |
 |---|---|
-| verbs (`prog`) | 16 with `Ret`: tell 3 (`Tell`, `TellFact`, `Decide`); read by threshold 4 (`AtLeast`, `FinalValue`, `HeadOf`, `Bound`) and `Ask`; `Require`, `Post`, `Attempt`, `MakeHole`, `MakeDecided`; at a barrier 2 (`SettledValue`, `WholeValue`) |
+| verbs (`prog`) | 17 with `Ret`: tell 3 (`Tell`, `TellFact`, `Decide`); read by threshold 4 (`AtLeast`, `FinalValue`, `HeadOf`, `Bound`) and `Ask`; `Require`, `Post`, `Attempt`, `MakeHole`, `MakeDecided`; at a barrier 2 (`SettledValue`, `WholeValue`); a body until a stage (`KnownBy`) |
 | what a language gives (`language`) | 18: `shape_of`, `rebuild`, `of_hole`; each fact's `join`, `is_final`, `whole`, `owner`; each question's `rule`, `answer_join`, `assumption`, and `block_question`; each action's `perform`, `stage`, `place_of_action`, `holds_to_end`; `equation`; the orders by structure `value_before`, `action_before` |
 | shapes of a value | 4: a hole, a head over parts, `Other`, `Waits` |
 | kinds of hole | 2: a hole a maker describes (open or decided, by type), a part of an imitation |
@@ -92,7 +92,7 @@ the engine too.
 | a fact read whole, frozen at a barrier; `FedBack` | a set many rules add to is read once complete | relative | `frozen_stays` (EngineStatements); `freeze_before_a_choice_moves_it` (Necessity) | |
 | an order only among choices: stage, place, then structure | determinism by the interface | over every design (abstract) | `ties_need_an_order`, `least_is_order_free`, `creation_follows_the_schedule` (Necessity) | about one node walked per tie (`../kernel-on-machine/engine.md` §4) |
 | one decision per barrier | every program the theory allows; determinism | over every design (abstract) | `two_at_once_conflict` (Necessity): two defaults of one hole taken at once refuse a program every order of one at a time answers | one barrier per choice and per freeze |
-| the barrier's order: choice, then freeze, then "not proved", then stuck | determinism | relative | `freeze_before_a_choice_moves_it` (Necessity); "not proved" after the freeze: argued (the readers a freeze lets go on may fill the hole) | |
+| the barrier's order: freeze of a value, then choice or frame by stage, then freeze of a fact read whole, then stuck | determinism | relative | `freeze_before_a_choice_moves_it` (Necessity); `frames_cut_in_order` (EngineStatements, checked by the search) | |
 | the stuck groups at the least place refused at once | determinism | not forced against one at a time in a total order of groups; kept because it needs no such order | argued | |
 | a choice's trial, opened by the engine, holding its frame | a language that searches can back out; the frame's work is not done twice | relative | `trial_holds_its_frame`, `trial_given_back_or_kept`, `trial_ends_alike` (EngineStatements); `undo_restores` (DCore) | `restoring_writes_every_change` (Lower) |
 | an attempt in a choice's run is a trial of its own, opened once its group is settled (`open_candidate`) | every program: a hypothesis whose candidate fails a later choice tries the next | relative | the search's `trials/hypotheses_to_the_end` and `trials/hypotheses_to_the_end_choice_told`: without it a choice's candidates are attempts kept at once, and p never takes h2 | |

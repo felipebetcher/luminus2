@@ -2,7 +2,7 @@
 (block 0 (answer 1))
 (left 0 (settled (hole 0 (0 0)) (node 7 4)))
 (explanation 0)
-(states 76)
+(states 107)
 (meetings 2)
 (equations 1)
 (parts 1)

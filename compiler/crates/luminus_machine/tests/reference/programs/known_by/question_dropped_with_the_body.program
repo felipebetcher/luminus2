@@ -1,4 +1,4 @@
 ; a body asks a question whose rule waits on a hole nothing tells: the frame is answered "not known" and the question's run is dropped with the body, which wrote nothing: 5
 ;~ ANSWER 5
-(rule 10 _ (holes 0 (list) (a) (known-by 51 (asks 80 (list a) v (ret v)) w (ret w) (ret 5))))
+(rule 10 _ (holes 0 (list) (a) (known-by 91 (asks 80 (list a) v (ret v)) w (ret w) (ret 5))))
 (rule 80 (a) (head a h (ret h)))

@@ -1,5 +1,0 @@
-; two runs read one hole until the first stage, and each tells it where it is not known: the run of 60 stands first, so its frame is answered first and tells Nat; the run of 61 then reads Nat and tells nothing: 3
-;~ ANSWER 3
-(rule 10 _ (giving (a) (60 61) (head a h (ret h))))
-(rule 60 (a) (known-by 51 (head a h (ret h)) v (ret 0) (tell a Nat (ret 0))))
-(rule 61 (a) (known-by 51 (head a h (ret h)) v (ret 0) (tell a Bool (ret 0))))

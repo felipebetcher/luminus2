@@ -166,15 +166,20 @@ let equation a b =
   go [ (a, b) ]
 
 (* Codes: 10 the block; 25, 26 and 40 to 49 questions that ask
-   themselves, from 0; 30, 50, 51 and 54 to 57 choices of stage 1, 52 and
-   53 of stage 2, tried to the end of their frame, 58 and 59 of stage 3,
+   themselves, from 0; 30, 50, 51 and 54 to 57 choices of stage 2, 52 and
+   53 of stage 4, tried to the end of their frame, 58 and 59 of stage 6,
    each kind of choice a stage of its own; a choice is for the hole that
    is its first argument, and 54 to 57 and 59 stand at that hole's place; 60 to 69 actions
-   that propagate; every other code a question. Two answers of a question
+   that propagate; 91, 93 and 95 the stages 1, 3 and 5 a frame names
+   (`known-by`), each a kind of its own between the kinds of choice; 99
+   the stage after every choice, at which a frame of a run that is no
+   choice's is answered; every other code a question. Two answers of a
+   question
    join by the greatest, but of 70 to 79, which join only where they are
    one: a requirement of one answered otherwise is a conflict (`Unmet`). *)
 let is_action c = c = 30 || (c >= 50 && c < 70)
-let stage_of c = if c = 52 || c = 53 then 2 else if c = 30 || (c >= 50 && c < 58) then 1 else if c = 58 || c = 59 then 3 else 0
+let stage_of c = if c = 52 || c = 53 then 4 else if c = 30 || (c >= 50 && c < 58) then 2 else if c = 58 || c = 59 then 6
+  else if c = 91 || c = 93 || c = 95 then c - 90 else if c = 99 then 9 else 0
 let rules : (int * (int list -> prog)) list ref = ref []
 let rule_of w = let (c, args) = undatum w in
   match List.assoc_opt c !rules with Some r -> r args | None -> Ret (Refused (atom 77))
@@ -352,8 +357,15 @@ let rec run env p =
   | Group [ Word "head"; x; n; k ] -> HeadOf (hole_of x, fun w -> go n (Value (head_value w)) k)
   | Group [ Word "parts"; x; n; k ] ->
       HeadOf (hole_of x, fun w -> go n (Values (List.map (fun p -> Value p) (match term w with Node (_, ps) -> ps | _ -> []))) k)
+  (* a settled read until the stage of the rule it is written in: its
+     choice's, or the stage after every choice *)
   | Group [ Word "settled"; x; n; found; open_ ] ->
-      SettledValue (hole_of x, function Some w -> go n (Value w) found | None -> run env open_)
+      let stage = match List.assoc_opt "%stage" env with Some (Value a) -> a | _ -> datum 99 [] in
+      KnownBy (stage, SettledValue (hole_of x, fun w -> Ret (Ok w)),
+               function Some (Ok w) -> go n (Value w) found | Some r -> Ret r | None -> run env open_)
+  | Group [ Word "known-by"; code; body; n; found; open_ ] ->
+      KnownBy (datum (number_of code) [], run env body,
+               function Some (Ok w) -> go n (Value w) found | Some r -> Ret r | None -> run env open_)
   | Group [ Word "hole"; code; args; n; k ] -> MakeHole (datum (number_of code) (vs args), fun x -> go n (Value (hv x)) k)
   | Group [ Word "holes"; site; args; ns; k ] ->
       let site = number_of site and args = vs args in
@@ -414,7 +426,11 @@ let program_of_text name text =
         | _ -> failwith (name ^ ": a mark is ANSWER v, REFUSED, FAULT or UNDECIDED"))
     | _ -> failwith (name ^ ": a program has one mark") in
   let rules = List.map (function
-      | Group [ Word "rule"; c; pattern; body ] -> (number_of c, fun args -> run (bind [] pattern (Values (List.map (fun a -> Value a) args))) body)
+      | Group [ Word "rule"; c; pattern; body ] ->
+          let c = number_of c in
+          (c, fun args ->
+              let stage = if stage_of c > 0 then datum c args else datum 99 [] in
+              run (bind [ ("%stage", Value stage) ] pattern (Values (List.map (fun a -> Value a) args))) body)
       | e -> bad (name ^ ": a rule") e) (read_sexps text) in
   let named = if description = "" then name else name ^ ": " ^ description in
   if roots <> [] then Hashtbl.replace root_marks named roots;
@@ -523,6 +539,7 @@ let rec prog_text = function
   | Tell (x, v, _) -> "tell ?" ^ hole_text x ^ " = " ^ content v | TellFact _ -> "tell fact"
   | Decide (_, v, _) -> "decide " ^ content v | Post (a, _) -> "post " ^ datum_text a
   | Attempt _ -> "attempt" | SettledValue (x, _) -> "settled ?" ^ hole_text x | WholeValue _ -> "whole"
+  | KnownBy (a, _, _) -> "known by " ^ datum_text a
 let kind_text = function
   | Root -> "root" | OfBlock _ -> "block" | Try _ -> "try" | Frame -> "frame" | Trial a -> "trial " ^ datum_text a | Round _ -> "round"
 let show_state s =
@@ -590,7 +607,7 @@ let verb = function
   | Ret _ -> "Ret" | Ask _ -> "Ask" | Require _ -> "Require" | AtLeast _ -> "AtLeast" | FinalValue _ -> "FinalValue"
   | HeadOf _ -> "HeadOf" | Bound _ -> "Bound" | MakeHole _ -> "MakeHole" | MakeDecided _ -> "MakeDecided" | Tell _ -> "Tell"
   | TellFact _ -> "TellFact" | Decide _ -> "Decide" | Post _ -> "Post" | Attempt _ -> "Attempt"
-  | SettledValue _ | WholeValue _ -> "AtBarrier"
+  | SettledValue _ | WholeValue _ -> "AtBarrier" | KnownBy _ -> "KnownBy"
 (* A template's check, counted for every step and for the verb's. *)
 let record_verb name t run show =
   let v = measured name run in count (tally name) v name show;

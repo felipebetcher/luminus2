@@ -75,7 +75,7 @@
 //! order. Cost: a lookup in each group of the chain, at each read.
 
 use luminus_rules::engine::{Answer, Owned, Posed, Posing, Reply, Rules, ValueId, Verb};
-use luminus_rules::{Place, Refusal, Runs};
+use luminus_rules::{Place, Refusal, Runs, Until};
 use luminus_structures::Map;
 
 use crate::engine::{At, Engine, Name, Target, Words};
@@ -218,7 +218,8 @@ pub(crate) enum BarrierStep {
     /// The least choice whose run is ready to write, whose trial opens.
     Open(u32),
     Freeze(Vec<(At, Target)>),
-    NotProved(u32),
+    /// The least frame, answered "not known" at its stage.
+    NotKnown(u32, Until),
     /// The stuck groups and the waiting choices at the least place.
     Refuse(Vec<At>, Vec<u32>),
 }
@@ -916,6 +917,53 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         }
     }
 
+    /// The stage a frame is answered at, and the choice it names where it
+    /// names one: a fallback's stage is the listing's, and no choice holds
+    /// it, nor the stage after every choice.
+    fn until_stage(&self, until: Until) -> (u32, Option<Posed>) {
+        match until {
+            Until::Choice(action) => (self.stage_of(action), Some(action)),
+            Until::Fallback(kind) => (
+                self.reading
+                    .rules
+                    .fallback_stage(kind)
+                    .expect("a frame names a kind of fallback the language lists")
+                    .0,
+                None,
+            ),
+            Until::EveryChoice => (luminus_rules::Stage::LAST.0, None),
+        }
+    }
+
+    /// Two stages a frame or a choice names, as `choice_before` orders
+    /// their actions: by stage, then, two choices of one stage, by place
+    /// and structure. A fallback shares its stage with no other kind.
+    fn named_before(&self, one: (u32, Option<Posed>), other: (u32, Option<Posed>)) -> bool {
+        match (one, other) {
+            ((a, Some(x)), (b, Some(y))) if a == b => self.choice_before(x, y),
+            ((a, _), (b, _)) => a < b,
+        }
+    }
+
+    /// The frame of `task` the barrier answers first: the least by its
+    /// stage, the innermost of two alike (`staged`).
+    pub(crate) fn staged(&self, task: &Task) -> Option<Until> {
+        task.stack
+            .iter()
+            .rev()
+            .filter_map(|frame| match frame {
+                Frame::KnownBy { until, .. } => Some(*until),
+                _ => None,
+            })
+            .reduce(|least, until| {
+                if self.named_before(self.until_stage(until), self.until_stage(least)) {
+                    until
+                } else {
+                    least
+                }
+            })
+    }
+
     /// The order of choices: the least stage, then the earliest place, then
     /// the order by structure (`choice_before`).
     fn choice_before(&self, one: Posed, other: Posed) -> bool {
@@ -1025,21 +1073,6 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 self.wake_task(id);
             }
         }
-    }
-
-    /// A settled read of a hole that leads to no value (`reads_open`).
-    fn reads_open(&self, at: At, task: &Task) -> bool {
-        let Program::Verb(Verb::SettledValue(_, hole)) = task.program else {
-            return false;
-        };
-        crate::tasks::equation_run(&task.stack).is_none()
-            && self.chain(task.group).into_iter().any(|y| {
-                let store = self.store(y.block);
-                self.within(y, at)
-                    && store.group(y.group).kind != Kind::Round
-                    && store.made_around(y.group, hole)
-                    && store.settled_value(&self.reading, y.group, hole).is_none()
-            })
     }
 
     /// Two runs at one place, by their actions, then by their names
@@ -1232,22 +1265,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             .collect()
     }
 
-    /// The choice whose run `task` is, at any step of it: a settled read of
-    /// an open hole it makes is answered once every choice before that
-    /// choice is taken (`reading_choice`). A run that is no choice's reads
-    /// once every choice is taken.
-    fn reading_choice(&self, task: &Task) -> Option<Posed> {
-        match task.origin {
-            Origin::Performing(action) if self.choosing(task) => Some(action),
-            _ => None,
-        }
-    }
-
     /// The decision of a settled barrier, the first that applies
     /// (`barrier_step`), the tasks inside it `inside`: the reads no choice
-    /// can move; the least of a choice and a choice's settled read of an
-    /// open hole, by the reader's choice; a fact read whole; any other
-    /// settled read of an open hole; the stuck groups.
+    /// can move; the least of a choice and a frame, by the stage each
+    /// names; a fact read whole; the stuck groups.
     pub(crate) fn barrier_step(&self, at: At, inside: &[u32]) -> Option<BarrierStep> {
         // first every read no choice can move: of a hole whose class holds
         // a value, which a value told after meets by the equation
@@ -1287,19 +1308,16 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                         && self.run_before(self.task(choice.0), self.task(least.0)));
                 if before { choice } else { least }
             });
-        // the least settled read of an open hole by a choice's run, answered
-        // "not proved" once no choice before its reader's is left
+        // the least frame, answered "not known" once no choice before its
+        // stage is left
         let open_read = inside
             .iter()
             .copied()
-            .filter(|id| self.reads_open(at, self.task(*id)))
-            .filter_map(|id| {
-                self.reading_choice(self.task(id))
-                    .map(|reader| (id, reader))
-            })
+            .filter_map(|id| self.staged(self.task(id)).map(|until| (id, until)))
             .reduce(|least, read| {
-                let before = self.choice_before(read.1, least.1)
-                    || (!self.choice_before(least.1, read.1)
+                let (one, other) = (self.until_stage(read.1), self.until_stage(least.1));
+                let before = self.named_before(one, other)
+                    || (!self.named_before(other, one)
                         && self.run_before(self.task(read.0), self.task(least.0)));
                 if before { read } else { least }
             });
@@ -1316,31 +1334,21 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             (None, None) => None,
         };
         match (choice, open_read) {
-            (Some((action, _)), Some((id, reader))) if self.choice_before(reader, action) => {
-                return Some(BarrierStep::NotProved(id));
+            (Some((action, _)), Some((id, until)))
+                if self.named_before(
+                    self.until_stage(until),
+                    (self.stage_of(action), Some(action)),
+                ) =>
+            {
+                return Some(BarrierStep::NotKnown(id, until));
             }
             (Some((_, step)), _) => return Some(step),
-            (None, Some((id, _))) => return Some(BarrierStep::NotProved(id)),
+            (None, Some((id, until))) => return Some(BarrierStep::NotKnown(id, until)),
             (None, None) => {}
         }
-        // then the reads every choice could still move: a fact read whole,
-        // and a settled read of an open hole by a run that is no choice's
+        // then the reads every choice could still move: a fact read whole
         if !reads.is_empty() {
             return Some(BarrierStep::Freeze(reads));
-        }
-        let open = inside
-            .iter()
-            .copied()
-            .filter(|id| self.reads_open(at, self.task(*id)))
-            .reduce(|least, id| {
-                if self.run_before(self.task(id), self.task(least)) {
-                    id
-                } else {
-                    least
-                }
-            });
-        if let Some(id) = open {
-            return Some(BarrierStep::NotProved(id));
         }
         let waiting: Vec<u32> = inside
             .iter()
@@ -1389,10 +1397,10 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                             }
                         }
                     }
-                    BarrierStep::NotProved(id) => {
+                    BarrierStep::NotKnown(id, until) => {
                         let group = self.task(id).group;
                         self.read_after_conflicts(id, group);
-                        self.goes_on(id, Reply::Settled(None));
+                        self.cut(id, until);
                         self.wake_task(id);
                     }
                     BarrierStep::Refuse(groups, waiting) => self.refuse_stuck(groups, waiting),

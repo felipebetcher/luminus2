@@ -38,7 +38,7 @@ pub use datum::{
     TakenBack, Word, refusal, refused,
 };
 pub use declared::{
-    Action, Choice, Description, Fact, FactLaw, Feature, Kind, Lattice, Placed, Question,
+    Action, Choice, Description, Fact, FactLaw, Fallback, Feature, Kind, Lattice, Placed, Question,
     ReadAsTold, ReadWhole, Shape, Single, Solution, Total, Unowned,
 };
 pub use driving::{Conflict, Met, RunMeasure, Runs, Waited, run_measure};
@@ -53,9 +53,9 @@ pub use luminus_structures::{
     NamesLocalStore, NoStores, Shareable, Stores, contents,
 };
 pub use requests::{
-    Attempt, BlockFact, Handed, Tells, ask, at_least, attempt, bound, decide, description,
-    final_value, handed, head, hole, in_order, owned, post, require, settled_value, tell, tells,
-    whole_value,
+    Attempt, BlockFact, Handed, KnownBy, Tells, Through, ask, at_least, attempt, bound, decide,
+    description, final_value, handed, head, hole, in_order, known_by, owned, post, require,
+    settled, tell, tells, whole_value,
 };
 pub use runs::{
     Begins, Begun, Call, Chain, Driven, Entry, Frame, FrozenArray, FrozenList, FrozenMap, Fuel,
@@ -64,4 +64,4 @@ pub use runs::{
     Waiting, begin, drive, held_bucket, held_of_bucket, region, region_in_use, region_measure,
     take_up, taken,
 };
-pub use verbs::{Acting, Owned, Posed, Reply, Request, Verb, posed};
+pub use verbs::{Acting, Owned, Posed, Reply, Request, Until, Verb, posed};

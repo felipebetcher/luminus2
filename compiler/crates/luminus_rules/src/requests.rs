@@ -9,7 +9,9 @@
 //! `head`, `bound`, `description`), reads content in order
 //! (`in_order`), tells (`tell`, `decide`, `post`,
 //! `Tells::tell`, `hole`), and reads at a barrier only with what acts
-//! (`settled_value`, `whole_value`). No read says what is missing now.
+//! (`settled`, `whole_value`). No read says what is missing now: what a
+//! run has not found by a stage, a frame around its reads says
+//! (`known_by`), at a barrier.
 //!
 //! Time: O(1) for each verb, with the work the engine does for it.
 
@@ -28,7 +30,7 @@ use crate::declared::{Action, Description, Fact, Question, ReadAsTold, ReadWhole
 use crate::runs::{
     Frame, InOrder, Mark, Pushed, ReadDescription, ReadInOrder, Run, Start, Waitable, begin, taken,
 };
-use crate::verbs::{Acting, Owned, Reply, Verb, posed_of};
+use crate::verbs::{Acting, Owned, Reply, Until, Verb, posed_of};
 
 /// `operand` awaited in the frame coroutine of a bracket, as `#[waits]`
 /// writes an `.await` (`luminus_rule`, `waits.rs`).
@@ -315,25 +317,99 @@ fn put_in_order<T: ContentOrder + Copy + Eq + Hash + 'static>(
 }
 
 /// The hole's imitation read through, at a barrier: what a term is written
-/// with once its holes are decided, the same in every order; or none,
-/// "not proved", where no choice before the reader gives it one. A
-/// choice's run reads once every choice before its own is taken, so the
-/// answer is what the choices before it decided; any other run reads once
-/// every choice is taken. So "did anything decide this?" is asked by an
-/// action of the last stage (`Stage::LAST`). It reads an absence, so only
+/// with once its holes are decided, the same in every order. It is
+/// answered once the hole's class holds a value, and waits while it
+/// holds none: a frame around it says "not known" at its stage
+/// (`known_by`). It reads what a barrier froze, so only what acts reads
+/// it.
+pub fn settled<S: Datum>(acting: Acting, hole: Hole) -> Handed<S> {
+    once(Verb::SettledValue(acting, hole), erased::<S>)
+}
+
+/// What a frame's body gives, handed through the engine: a datum, or a
+/// datum or a refusal.
+pub trait Through: Sized {
+    #[doc(hidden)]
+    fn into_answer(self) -> Answer;
+    #[doc(hidden)]
+    fn from_answer(answer: Answer) -> Self;
+}
+
+impl<T: Datum> Through for T {
+    fn into_answer(self) -> Answer {
+        Ok(word_of(self))
+    }
+    fn from_answer(answer: Answer) -> Self {
+        datum_of(answer.expect("a datum a body gave"))
+    }
+}
+
+impl<T: Datum> Through for Result<T, Refusal> {
+    fn into_answer(self) -> Answer {
+        self.map(word_of)
+    }
+    fn from_answer(answer: Answer) -> Self {
+        answer.map(datum_of)
+    }
+}
+
+/// What `body` gives, where it gives it; none where a barrier finds it
+/// still waiting once no choice before the stage `until` is left
+/// (`Engine.v`, `KnownBy`). The run goes on from here either way: the
+/// body is dropped where it is not known, and what it wrote stands, as
+/// any run's work does. The engine keeps the run as it is where the frame
+/// opens (a copy of its frames) and gives that copy the answer; the run
+/// that went on with the body is dropped. It reads an absence, so only
 /// what acts reads it.
-pub fn settled_value<S: Datum>(acting: Acting, hole: Hole) -> Handed<Option<S>> {
-    once(Verb::SettledValue(acting, hole), |reply| match reply {
-        Reply::Settled(value) => value.map(|value| {
-            value.read().unwrap_or_else(|| {
-                panic!(
-                    "a settled value read as `{}`, which it is not",
-                    std::any::type_name::<S>()
-                )
-            })
-        }),
-        other => unreachable!("a settled value is read: {other:?}"),
-    })
+pub fn known_by<B>(acting: Acting, until: Until, body: B) -> KnownBy<B> {
+    KnownBy {
+        body,
+        acting,
+        until,
+    }
+}
+
+/// A frame, as `known_by` makes it.
+#[derive(Clone, Copy)]
+pub struct KnownBy<B> {
+    body: B,
+    acting: Acting,
+    until: Until,
+}
+
+impl<'run, B> Waitable<'run> for KnownBy<B>
+where
+    B: Waitable<'run> + Frame + 'run,
+    B::Output: Through,
+{
+    type Output = Option<B::Output>;
+
+    fn start_at(self, run: Run<'run, '_>, mark: Mark) -> Start<Option<B::Output>> {
+        let KnownBy {
+            body,
+            acting,
+            until,
+        } = self;
+        begin(run, mark, move || {
+            #[coroutine]
+            move |run: Run<'run, '_>| match awaited!(run, handed(Verb::KnownBy(acting, until))) {
+                Reply::Ended(answer) => Some(B::Output::from_answer(answer)),
+                Reply::NotKnown => None,
+                Reply::Run => {
+                    let given = awaited!(run, body);
+                    let _ = awaited!(run, handed(Verb::Close(given.into_answer())));
+                    unreachable!(
+                        "a frame that closed is dropped: the copy kept where it opened is taken up"
+                    )
+                }
+                other => {
+                    unreachable!(
+                        "a frame opened is answered `Run`, its answer or `NotKnown`: {other:?}"
+                    )
+                }
+            }
+        })
+    }
 }
 
 /// The hole `description` names: two makers in one block that say the

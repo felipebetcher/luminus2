@@ -1,4 +1,0 @@
-; a frame inside a choice's trial is answered by the trial's barrier: 58 tells b, which opens its trial, then reads a until the first stage; nothing tells a, so the frame is answered "not known" inside the trial and the run tells Bool, which the trial keeps: 4
-;~ ANSWER 4
-(rule 10 _ (giving (a b) (58) (head b k (head a h (ret h)))))
-(rule 58 (a b) (tell b Nat (known-by 51 (head a h (ret h)) v (ret 0) (tell a Bool (ret 0)))))

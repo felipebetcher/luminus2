@@ -696,7 +696,8 @@ action per hole (732, 86, 5,661 and 3,497 states against 147,162 to
 | `head(hole)` | any rule | the hole's imitation, once its class holds a head; until then it waits in place |
 | `bound(decided)` | any rule | what its rule decided, once it has |
 | `description(hole)` | any rule | what its maker said; never changes |
-| `settled_value(acting, hole)` | an action, at a barrier | the imitation read through; none where nothing gives it one |
+| `settled(acting, hole)` | an action, at a barrier | the imitation read through, once the class holds a value; until then it waits in place |
+| `known_by(acting, until, body)` | an action | what `body` gives; none where a barrier finds it still waiting at the stage `until` names |
 | `whole_value(acting, fact)` | an action, at a barrier | the fact frozen |
 
 `lead`, `every_value`, `Absence`, `ReadsAbsence`, `as_they_are` and
@@ -1058,10 +1059,10 @@ choice that tries several candidates in order, a hypothesis, opens an
 attempt for each inside its trial, in the order of its candidates.
 
 The barrier takes one decision at a time, as Instants says: every read
-of a value no choice can move; else the least choice, or a choice's
-"not proved" where no choice before it is left; else every other freeze
-(facts read whole); else any other "not proved"; else the stuck spaces
-at the least place. A space's place is its opener's run's.
+of a value no choice can move; else the least choice, or the least
+frame's "not known" where no choice before its stage is left; else
+every other freeze (facts read whole); else the stuck spaces at the
+least place. A space's place is its opener's run's.
 
 **Weighed.**
 - *A choice as a request inside a rule (`choose(place, body)`),* not a
@@ -1382,16 +1383,16 @@ first that applies (`barrier_step`):
    and that no equation's run on the reader's chain settles, each frozen
    at the innermost group on the reader's line where it was told or made
    (`freeze`);
-2. else the least of a choice and a choice's settled read of an open
-   hole: the least choice inside it, by stage, then place, then the order
-   by structure, starts its run or opens its trial; a choice's settled
-   read of an open hole answers "not proved" where no choice before its
-   reader's is left, so it says what the choices before it decided;
+2. else the least of a choice and a frame: the least choice inside it,
+   by stage, then place, then the order by structure, starts its run or
+   opens its trial; the least frame (`known_by`) is answered "not known"
+   where no choice before the stage it names is left: a choice's run
+   names its own choice, so it reads what the choices before it decided;
+   a run that is no choice's names the stage after every choice; a kind
+   of fallback names a stage of its own (`reads.md`);
 3. else every fact read whole is frozen; a frozen value that moves after
    is the fault `FedBack`;
-4. else the least other settled read of an open hole, by place, answers
-   "not proved", after every choice; an equation's run is never given it;
-5. else the stuck groups inside it are refused, every one at the least
+4. else the stuck groups inside it are refused, every one at the least
    place at once: those with nothing open inside, a trial counted whole
    (`refuse_stuck`).
 
@@ -1619,7 +1620,7 @@ Counts are at `explore/one-store`, outside tests, in `luminus_checker`
 | `attempt` | 0 | 9 | 3 that open a choice's trial go (`defaulted`, `roles.rs`, `Taught`); 6 stay |
 | `decide`, `bound` | 0 | 4, 1 | on a `DecidedHole` |
 | `hole` | 0 | 3 | of a typed description |
-| `settled_value`, `whole_value`, `final_value`, `owned`, `tells` | 0, 3, 4, 4, 4 | 2, 0, 3, 3, 3 | as they are |
+| `settled_value`, `whole_value`, `final_value`, `owned`, `tells` | 0, 3, 4, 4, 4 | 2, 0, 3, 3, 3 | as they are; `settled_value` is since `settled` in a frame (`known_by`, `reads.md`) |
 | `ask`, `require`, `post` | 118, 25, 1 | 23, 13, 15 | as they are |
 | `every_value`, `ask_on`, `post_on`, `under`, `depth`, `variable_*`, `in_force` | 0 | 0 | gone, with `Uses`, `ScopeChange`, the views and the machine's tests of them; no crate calls them, the old kernel included |
 

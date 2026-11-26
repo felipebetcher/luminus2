@@ -397,6 +397,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             Frame::Action => hashed(5_u8),
             Frame::Block(block) => hashed((6_u8, block)),
             Frame::Choice(action) => hashed((7_u8, action)),
+            Frame::KnownBy { until, asked, .. } => hashed((8_u8, until, asked)),
         }
     }
 

@@ -92,7 +92,8 @@ one constructor of `Engine.v`'s `prog`:
 | `WholeValue(acting, fact)` | `WholeValue` | `Value` |
 | `Head(hole)` | `HeadOf` | `Datum`, of the `solution()` kind |
 | `Bound(decided)` | `Bound` | `Datum`, of the `solution()` kind |
-| `SettledValue(acting, hole)` | `SettledValue` | `Settled` |
+| `SettledValue(acting, hole)` | `SettledValue` | `Datum`, of the `solution()` kind |
+| `KnownBy(acting, until)` | `KnownBy` | `Run` to the body; `Ended` or `NotKnown` to the run as the frame kept it |
 | `MakeHole { description, making, order, .. }` | `MakeHole`, `MakeDecided`; a name is a `MakeHole` no rule tells; `order` is the description's kind's order by structure (`engine::compare_described`, `described_kind`) | `Made` |
 | `Tell(acting, hole, value)` | `Tell` | `Done` |
 | `TellFact(fact, value)` | `TellFact` | `Done` |

@@ -100,8 +100,9 @@ nothing.
   by `natural` or `integer` (`language/values.md`, Numbers). Its own type
   is read off its head with its parts not checked
   (`luminus_checker::type_written`), and the type expected only where it
-  is a word. Where neither is told but through the node, a choice of the
-  first stage writes it as it is (`AsWritten`), outer nodes first, as
+  is a word. Those reads run in a frame (`known_by`) of the first stage,
+  `Meeting`: where neither type is told but through the node, the frame
+  is answered "not known" there, and the node is written as it is, as
   unification would have.
 - **An operand** is its primary, then each postfix taking what stands
   before it, in one loop (`forms/calls.rs`): a call applies it, a field

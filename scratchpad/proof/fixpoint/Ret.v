@@ -101,7 +101,7 @@ Proof.
   intros HA TA NB. pose proof (proj1 HA) as G.
   pose proof (beside_start s i t A [] HA TA) as R.
   unfold back_to. rewrite (sources_alike L s A t HA). destruct (stack t) as [|fr rest] eqn:St; [exact (beside_start s i t A _ HA TA)|].
-  destruct fr as [k op nm|q0 x0 k op nm m|g|q a|a b about kept|a|b|a]; try exact (beside_start s i t A _ HA TA).
+  destruct fr as [k op nm|q0 x0 k op nm m|g|q a|a b about kept|a|b|a|a k op]; try exact (beside_start s i t A _ HA TA).
   - destruct (round_end_of L q0 x0 r); exact (beside_start s i t A _ HA TA).
   - replace (find_group A g) with (find_group s g) by (unfold find_group; now rewrite G).
     destruct (find_group s g) as [h|]; [|exact R]. destruct (is_failed h); [exact R|].
@@ -338,7 +338,7 @@ Proof.
                  covered L (step_ends L s') j).
   { intros NB E. assert (E' : s' = back_to L s i t r) by congruence. clear E.
     unfold back_to in E'. destruct (stack t) as [|fr rest] eqn:St; [exact (End (replace s i _) D (Rep _) E')|].
-    destruct fr as [k op nm|q0 x0 k op nm m|g|q a|a b about kept|a|b|a].
+    destruct fr as [k op nm|q0 x0 k op nm m|g|q a|a b about kept|a|b|a|a k op].
     - exact (End (replace s i _) D (Rep _) E').
     - destruct (round_end_of L q0 x0 r); exact (End (replace s i _) D (Rep _) E').
     - destruct (find_group s g) as [h|] eqn:F; [|exact (End (replace s i _) D (Rep _) E')].
@@ -386,7 +386,8 @@ Proof.
     - exfalso. exact (NB b rest eq_refl).
     - destruct r as [v|d|]; [exact (End (replace s i _) D (Rep _) E')|..];
         (match type of E' with _ = met_conflict _ ?g ?c ?o =>
-           destruct (grown_covers _ _ j D0 (met_conflict_grown _ _ g c o D0) (Rep _)) as [Dr Cr]; exact (End _ Dr Cr E') end). }
+           destruct (grown_covers _ _ j D0 (met_conflict_grown _ _ g c o D0) (Rep _)) as [Dr Cr]; exact (End _ Dr Cr E') end).
+    - exact (End (replace s i _) D (Rep _) E'). }
   destruct (stack t) as [|fr rest] eqn:St; [apply Back; [intros b rest E; discriminate E|exact Hs]|].
   destruct fr; try (apply Back; [intros b' rest' E; injection E as E; discriminate E|exact Hs]).
   - destruct (same_path (group_of t) g); [|discriminate]. apply Back; [intros b' rest' E; injection E as E; discriminate E|exact Hs].

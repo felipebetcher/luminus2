@@ -76,8 +76,8 @@ use luminus_checker::{
 };
 use luminus_decide::{Answer, broken, decide};
 use luminus_rules::{
-    Acting, Action, Array, Choice, ContentOrder, Datum, Hole, Refusal, Stage, ask, attempt,
-    indices, post, region, settled_value, tell, waits,
+    Acting, Action, Array, Choice, ContentOrder, Datum, Hole, Refusal, Stage, Until, ask, attempt,
+    indices, known_by, post, region, settled, tell, waits,
 };
 use luminus_terms::{Binder, Default, Form, Judgment, Kind, Term};
 
@@ -392,8 +392,8 @@ fn told<'w, 'b>(
 }
 
 /// That a goal no decider proves is refused where nothing decided its
-/// hole: an action of the last stage, so its read of the hole settled is
-/// answered once every other choice is taken (`settled_value`).
+/// hole: a choice after every other, which reads the hole settled by its
+/// own stage, so "not known" says no other choice gave it a value.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Datum, ContentOrder)]
 pub struct NotProved(pub(crate) Handle<Unproved>);
 
@@ -434,8 +434,12 @@ impl Action for NotProved {
     type Owner = crate::forms::Forms;
 }
 
+/// The stage of `NotProved`: after every other choice, the value a node's
+/// question says among them.
+pub(crate) const NOT_PROVED: Stage = Stage(12);
+
 impl<'b> Choice<Elaborating<'b>> for NotProved {
-    const STAGE: Stage = Stage::LAST;
+    const STAGE: Stage = NOT_PROVED;
     fn hole(self, world: &Elaborating<'b>) -> Option<Hole> {
         Some(world.unproved.get(self.0).hole)
     }
@@ -451,8 +455,11 @@ pub(crate) fn not_proved<'w, 'b>(
     world: &'w Elaborating<'b>,
 ) -> Result<(), Refusal> {
     let Unproved { hole: cell, why } = *world.unproved.get(action.0);
-    let decided: Option<luminus_checker::Solved> = settled_value(acting, cell).await;
-    if decided.is_some() {
+    let read = settled::<luminus_checker::Solved>(acting, cell);
+    if known_by(acting, Until::choice(action), read)
+        .await
+        .is_some()
+    {
         return Ok(());
     }
     let hole = entry(cell, world).await;

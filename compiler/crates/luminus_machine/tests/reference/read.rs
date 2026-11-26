@@ -326,6 +326,13 @@ pub enum Run {
         found: Box<Run>,
         open: Box<Run>,
     },
+    KnownBy {
+        code: u32,
+        body: Box<Run>,
+        value: Pattern,
+        found: Box<Run>,
+        open: Box<Run>,
+    },
     Hole {
         code: u32,
         arguments: Value,
@@ -620,6 +627,13 @@ impl Run {
             },
             ("settled", [x, v, found, open]) => Run::Settled {
                 hole: value(x)?,
+                value: pattern(v)?,
+                found: run(found)?,
+                open: run(open)?,
+            },
+            ("known-by", [c, body, v, found, open]) => Run::KnownBy {
+                code: c.number()?,
+                body: run(body)?,
                 value: pattern(v)?,
                 found: run(found)?,
                 open: run(open)?,

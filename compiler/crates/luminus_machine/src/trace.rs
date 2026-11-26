@@ -635,6 +635,11 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 None,
             ),
             Plan::Open => (Class::Group, "open an attempt".to_owned(), None),
+            Plan::KnownBy(until) => (
+                Class::Read,
+                format!("read until {}", self.written_until(until)),
+                None,
+            ),
         };
         if !self.tracing(class) {
             return;
@@ -654,6 +659,21 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         }
     }
 
+    /// The stage a frame names: a choice, a kind of fallback, or every
+    /// choice.
+    fn written_until(&self, until: luminus_rules::Until) -> String {
+        match until {
+            luminus_rules::Until::Choice(action) => self.written_posed(action),
+            luminus_rules::Until::Fallback(kind) => {
+                format!(
+                    "the fallback of stage {:?}",
+                    self.reading.rules.fallback_stage(kind)
+                )
+            }
+            luminus_rules::Until::EveryChoice => "every choice".to_owned(),
+        }
+    }
+
     /// A reply, of the kind `kind` where it is a word.
     fn written_reply(&self, reply: Reply, kind: Option<TypeId>) -> String {
         match reply {
@@ -662,8 +682,7 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                 || "a value".to_owned(),
                 |kind| self.written_datum(kind, value),
             ),
-            Reply::Settled(Some(datum)) => self.written_erased(datum),
-            Reply::Settled(None) => "not proved".to_owned(),
+            Reply::NotKnown => "not known".to_owned(),
             Reply::Answer(answer) | Reply::Ended(answer) => self.written_answer(kind, answer),
             Reply::Made(hole) => Self::written_hole(hole),
             Reply::Start | Reply::Done | Reply::Run => "done".to_owned(),
@@ -762,13 +781,17 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
                         .collect();
                     (Class::Choice, format!("freeze {}", targets.join(", ")))
                 }
-                BarrierStep::NotProved(id) => {
+                BarrierStep::NotKnown(id, until) => {
                     let task = self.task(*id);
                     let target = crate::tasks::barrier_target(task.program)
                         .map_or_else(String::new, |target| self.written_target(target));
                     (
                         Class::Choice,
-                        format!("not proved: {target}  {}", self.written_run(task)),
+                        format!(
+                            "not known by {}: {target}  {}",
+                            self.written_until(*until),
+                            self.written_run(task)
+                        ),
                     )
                 }
                 BarrierStep::Refuse(groups, waiting) => {

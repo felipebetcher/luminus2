@@ -41,6 +41,24 @@ let () = add_barrier_check (fun s g mine ->
     note reads_of_a_value_first (List.length mine.choices = List.length s.choices) (fun () ->
         Printf.printf "  group %s took a choice with a read of a value inside it:\n" (ints g); show_state s))
 
+(* Layer 2: a barrier answers a frame "not known" only in its turn: no
+   read of a value left, and no choice before the frame's action posted
+   inside it (`frames_cut_in_order`). *)
+let frames_cut_in_order = tally "frames_cut_in_order"
+let () = add_barrier_check (fun s g mine ->
+  List.iteri (fun i t ->
+      if within s t.group_of g then
+        match staged language t with
+        | Some a ->
+            (match cut s i a with
+             | Some r when fingerprint (step_ends language r) = fingerprint mine ->
+                 note frames_cut_in_order
+                   (not (reads_first language s g)
+                    && List.for_all (fun (c, b) -> not (within s c g) || not (choice_before language b a)) s.choices)
+                   (fun () -> Printf.printf "  group %s cut a frame out of its turn:\n" (ints g); show_state s)
+             | _ -> ())
+        | None -> ()) s.tasks)
+
 (* Layer 3: a trial is kept only once no read of a value is left inside
    it (`trial_kept_after_its_reads`). *)
 let trial_kept_after_its_reads = tally "trial_kept_after_its_reads"

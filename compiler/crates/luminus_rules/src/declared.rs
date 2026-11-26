@@ -108,6 +108,14 @@ pub trait Choice<W: ?Sized>: Action + Placed<W> + ContentOrder {
     fn hole(self, world: &W) -> Option<Hole>;
 }
 
+/// A stage at which what a run has not found by then is taken as not
+/// found (`known_by`): a kind the language lists (`Listing::fallback`)
+/// with a stage no other kind holds, as a kind of choice is. It is never
+/// posted: it names a stage, and the run that reads by it goes on itself.
+pub trait Fallback: 'static {
+    const STAGE: Stage;
+}
+
 /// A fact a block owns, by its form. How it is read is in its type
 /// (`Read`): as it is told (`ReadAsTold`, its value a `Lattice`), or whole
 /// (`ReadWhole`, its value a `Total`), which reads that nothing more is

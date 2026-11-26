@@ -47,8 +47,8 @@ use luminus_checker::{
 };
 use luminus_names::{InstanceAt, Key, Role};
 use luminus_rules::{
-    Acting, Action, Array, Choice, ContentOrder, Datum, Hole, Refusal, Stage, ask, region, require,
-    settled_value, waits,
+    Acting, Action, Array, Choice, ContentOrder, Datum, Hole, Refusal, Stage, Until, ask, known_by,
+    region, require, settled, waits,
 };
 use luminus_structures::Handle;
 use luminus_terms::{Form, Target, Term};
@@ -354,7 +354,11 @@ pub(crate) fn from_table<'w, 'b>(
         // before the table found the binder: nothing then rests on it.
         // What reads it rests on that failure and says nothing of its own.
         InstanceAt::RestsOn(..) => {
-            if settled_value::<Solved>(acting, cell).await.is_some() {
+            let read = settled::<Solved>(acting, cell);
+            if known_by(acting, Until::choice(action), read)
+                .await
+                .is_some()
+            {
                 return Ok(());
             }
             return Err(at.fault(world, Wrong::RestsOnInstance(trait_, former)));

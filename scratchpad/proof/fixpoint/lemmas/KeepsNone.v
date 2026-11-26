@@ -432,6 +432,7 @@ Proof.
   - destruct (choosing L t); [discriminate|]. take E. now apply calm_attempted.
   - destruct (frozen_read s t) as [[p0 from0]|]; [take E; exact C|discriminate].
   - destruct (frozen_read s t) as [[p0 from0]|]; [take E; exact C|discriminate].
+  - take E. exact C.
 Qed.
 
 Lemma calm_freeze s e : calm s -> calm (freeze L s e).
@@ -449,7 +450,7 @@ Qed.
 
 Lemma calm_barrier_step s g s' : calm s -> barrier_step L s g = Some s' -> calm s'.
 Proof.
-  intros C E. unfold barrier_step, not_proved in E. cbv zeta in E.
+  intros C E. unfold barrier_step, cut in E. cbv zeta in E.
   repeat match type of E with
          | (match ?x with _ => _ end) = Some _ => destruct x
          | (if ?b then _ else _) = Some _ => destruct b

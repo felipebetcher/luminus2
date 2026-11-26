@@ -203,7 +203,9 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
             .tasks
             .iter()
             .flatten()
-            .filter(|task| crate::tasks::choice_run(task).is_some())
+            .filter(|task| {
+                crate::tasks::choice_run(task).is_some() || crate::tasks::reads_until(task)
+            })
             .map(|task| task.group);
         for group in self
             .state

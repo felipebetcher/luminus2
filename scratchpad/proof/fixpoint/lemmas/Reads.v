@@ -539,6 +539,13 @@ Proof.
   split; [reflexivity|exact (tasks_replace_alone A t 0 _ TA eq_refl)].
 Qed.
 
+Lemma known_by_alike : steps_alike (fun p => exists a body k, p = KnownBy a body k).
+Proof.
+  intros s i t s' A Hm Ht (a & body & k & Hp) HA TA Hs. open_step HA Hs Hp. injection Hs as <-.
+  eexists; eexists; split; [reflexivity|]. split; [now apply replace_alike|].
+  split; [reflexivity|exact (tasks_replace_alone A t 0 _ TA eq_refl)].
+Qed.
+
 (* A step that edits the task's group, then replaces the task. *)
 Lemma edited_alike s A i t g e ts : same_but_tasks s A -> tasks A = [t] ->
   same_but_tasks (replace (edit_group s g e) i ts) (replace (edit_group A g e) 0 ts) /\

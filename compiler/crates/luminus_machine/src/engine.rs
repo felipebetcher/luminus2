@@ -517,11 +517,12 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
         let mut copy = task.clone();
         copy.run = task.run.map(|run| self.copy_run(run));
         for frame in &mut copy.stack {
-            if let Frame::Back { asker, .. } | Frame::Round { asker, .. } = frame {
-                *asker = asker.map(|run| Run {
-                    frame: self.reading.rules.copy(&mut self.frames, run.frame),
-                    rule: run.rule,
-                });
+            match frame {
+                Frame::Back { asker, .. } | Frame::Round { asker, .. } => {
+                    *asker = asker.map(|run| self.copy_run(run));
+                }
+                Frame::KnownBy { copy: held, .. } => *held = self.copy_run(*held),
+                _ => {}
             }
         }
         copy
@@ -531,9 +532,16 @@ impl<'w, W: Runs + 'w, R: Rules<'w, W>> Engine<'w, W, R> {
     pub(crate) fn drop_task(&mut self, task: Task) {
         self.remove_run(task.run);
         for frame in task.stack {
-            if let Frame::Back { asker, .. } | Frame::Round { asker, .. } = frame {
-                self.remove_run(asker);
-            }
+            self.drop_frame(frame);
+        }
+    }
+
+    /// The run a frame holds given back to the listing's tables.
+    pub(crate) fn drop_frame(&mut self, frame: Frame) {
+        match frame {
+            Frame::Back { asker, .. } | Frame::Round { asker, .. } => self.remove_run(asker),
+            Frame::KnownBy { copy, .. } => self.remove_run(Some(copy)),
+            _ => {}
         }
     }
 

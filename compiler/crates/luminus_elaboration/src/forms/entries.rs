@@ -46,8 +46,8 @@ use luminus_checker::{
 };
 use luminus_names::Role;
 use luminus_rules::{
-    Acting, Action, Array, Choice, ContentOrder, Datum, Hole, Refusal, Stage, ask, indices, post,
-    require, waits,
+    Acting, Action, Array, Choice, ContentOrder, Datum, Hole, Refusal, Stage, Until, ask, indices,
+    known_by, post, require, waits,
 };
 use luminus_structures::Handle;
 use luminus_syntax::{Expression, Node, Statement, Token};
@@ -715,13 +715,35 @@ enum AsContent {
     ByItsType,
 }
 
+/// Whether `type_`, read at `at`'s scope, is a `Content` of a type: its
+/// head, once it has one.
+#[waits]
+fn typed_content<'w, 'b>(
+    at: At<'b>,
+    type_: luminus_checker::Value,
+    world: &'w Elaborating<'b>,
+) -> Result<bool, Refusal> {
+    let checker = &world.world;
+    let (under, _) = checker.scope_parts(at.scope);
+    let reader = luminus_checker::Reader::of(checker, under).in_run(luminus_rules::region().await);
+    let head = reader
+        .weak_head(type_)
+        .await
+        .map_err(|wrong| at.fault(world, wrong))?;
+    let known = reader
+        .applied(head)
+        .and_then(|(global, ..)| reader.known(global));
+    Ok(known == Some(luminus_terms::Known::Content))
+}
+
 /// The argument for a binder written `Content(T)` of the value the node
 /// `node` writes (`language/memory.md`, Cells): a `T` there is its
 /// `.Initialized`, and so is a constructor of `T`, a literal or a call
 /// whose type only that place fixes, each taken at `T`. A constructor of
 /// `Content` stands as written; a name or an operand is read with no type
 /// expected, and stands as written where it is of a `Content`, its type
-/// read at its head; any other form is checked against the `Content`.
+/// read at its head, or where nothing else fixes that type, its
+/// `.Initialized`; any other form is checked against the `Content`.
 #[waits]
 fn content_argument<'w, 'b>(
     (at, acting): (At<'b>, Acting),
@@ -780,23 +802,14 @@ fn content_argument<'w, 'b>(
             let checker = &world.world;
             let found = ask(checker.infer(checker.asked_at(at.scope, value))).await?;
             let type_ = checker.type_found(found);
-            let (under, _) = checker.scope_parts(at.scope);
-            let reader =
-                luminus_checker::Reader::of(checker, under).in_run(luminus_rules::region().await);
-            // A type that stands as a hole is one only this place fixes.
-            match reader.store().hole_as_it_stands(type_) {
-                Some(_) => true,
-                None => {
-                    let head = reader
-                        .weak_head(type_)
-                        .await
-                        .map_err(|wrong| at.fault(world, wrong))?;
-                    let known = reader
-                        .applied(head)
-                        .and_then(|(global, ..)| reader.known(global));
-                    known != Some(luminus_terms::Known::Content)
-                }
-            }
+            // Its type read with no type expected, as unification reads it
+            // first; where nothing gives that type a head once every choice
+            // is taken, only this place fixes it, and the value is its
+            // `.Initialized`.
+            let a_content = known_by(acting, Until::EveryChoice, typed_content(at, type_, world))
+                .await
+                .transpose()?;
+            a_content != Some(true)
         }
     };
     if !initialized {

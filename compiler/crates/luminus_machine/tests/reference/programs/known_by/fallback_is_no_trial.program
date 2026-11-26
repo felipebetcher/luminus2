@@ -1,0 +1,5 @@
+; what goes on from a frame answered "not known" is no trial: the run tells Bool, 60, which needs Nat, refuses, and the block is refused, though 58, a choice of a later stage, would tell Nat. A choice of stage 2 telling Bool would be given up in its trial, and 58 would answer 3
+;~ REFUSED
+(rule 10 _ (giving (a) (60 58) (known-by 93 (head a h (ret h)) v (ret v) (tell a Bool (ret 0)))))
+(rule 60 (a) (head a h (if (= h Nat) (ret 0) (refuse 1))))
+(rule 58 (a) (tell a Nat (ret 0)))
