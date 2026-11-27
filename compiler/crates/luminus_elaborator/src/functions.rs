@@ -78,6 +78,39 @@ pub(crate) fn function_over<'s>(
     function_with(check, node, None, Before::Settled(declare), closed)
 }
 
+/// A `function` as its rule reads it. A lambda of no parameter where
+/// nothing is expected is a function with no binder and no `->`
+/// (`language/syntax.md`, Functions), and reads so too.
+struct Form {
+    label: Option<luminus_syntax::Token>,
+    binders: Vec<Node>,
+    result: Option<Node>,
+    body: Option<Node>,
+}
+
+fn form(statement: luminus_syntax::Statement<'_>, node: Node) -> Option<Form> {
+    match statement.expression(node) {
+        Expression::Function {
+            name,
+            binders,
+            result,
+            body,
+        } => Some(Form {
+            label: name,
+            binders: binders.collect(),
+            result,
+            body,
+        }),
+        Expression::Lambda { parameters, body } if parameters.is_empty() => Some(Form {
+            label: None,
+            binders: Vec::new(),
+            result: None,
+            body: Some(body),
+        }),
+        _ => None,
+    }
+}
+
 /// The type the binders and the result of a function write, with its
 /// binders as its rule sees them, those it closes over first.
 fn signature(
@@ -87,9 +120,9 @@ fn signature(
     closed: Vec<Item>,
 ) -> Elab<(Typed, Vec<Item>)> {
     let statement = check.elaboration.statement;
-    let Expression::Function {
+    let Some(Form {
         binders, result, ..
-    } = statement.expression(node)
+    }) = form(statement, node)
     else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -117,7 +150,6 @@ fn signature(
         true => Some(Kind::Checked),
         false => kind.or(result.is_none().then_some(Kind::Runs)),
     };
-    let binders: Vec<Node> = binders.collect();
     let mut binders_of = closed;
     binders_of.extend(of_signature(check, &binders));
     let binders = binders_of;
@@ -154,10 +186,7 @@ fn function_with<'s>(
     closed: Vec<Item>,
 ) -> Elab<Written> {
     let statement = check.elaboration.statement;
-    let Expression::Function {
-        name: label, body, ..
-    } = statement.expression(node)
-    else {
+    let Some(Form { label, body, .. }) = form(statement, node) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let since = Since::begin(check);
