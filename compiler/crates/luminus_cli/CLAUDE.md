@@ -45,8 +45,8 @@ The program `luminus`, and the library it is made of.
   a block is elaborated its key is made and the store read; the first
   value that holds is taken, shown to the kernel on the thread that
   would have elaborated it; a block elaborated gets a record. With the
-  switch of records off (`Shortcuts::records`), a record that holds is
-  held against an elaboration, and where they part the run says LUS9003
+  switch of records off (`Shortcuts::records`), each record that holds
+  is held against an elaboration, and where they part the run says LUS9003
   with the first read where they do. The top of the module says what the
   threads of a run share and what each holds, and the cost.
 - `arguments`: the command line, read by hand. A command is a variant of

@@ -1114,7 +1114,8 @@ of a run; the names of the shapes and the hashes of the parts
 from the run's pool and gives back, so a run holds one for each thread
 at work. Two threads that write the record of one block each write it
 whole, and the store keeps one row of one value. With the switch of
-records off (`Shortcuts::records`) a record that holds is held against
-the record of the block elaborated again, which must be the same bytes,
+records off (`Shortcuts::records`) each record of the key that holds is
+held against the record of the block elaborated again, which must be
+the same bytes,
 and where they part the run says LUS9003 at the block with the first
 read where they do.

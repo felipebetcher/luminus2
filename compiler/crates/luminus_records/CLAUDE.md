@@ -53,9 +53,10 @@ By the types, a record is taken only once it holds: `verify` gives a
 `Holding`, which no one else makes, of the scope it was verified in,
 and `take` takes only a `Holding`. `take` decodes the block and gives an
 `Elaborated` only once the kernel admits it. `parting` says where two
-records of one key first differ, a read or what the blocks give: a run
-with the switch of records off holds a record that holds against the
-record of the block elaborated again, which must be the same bytes.
+records of one key first differ, a read or a part of what the blocks
+give: a run with the switch of records off holds each record that holds
+against the record of the block elaborated again, which must be the
+same bytes.
 
 The test that every block of the base and of the programs of `tests/`
 is its record read back is `luminus_cli/tests/records.rs`; it hashes

@@ -14,9 +14,10 @@
 //! dropped is a miss for the next run: no answer depends on what the
 //! store held.
 //!
-//! With the switch of records off (`Shortcuts::records`), a record that
-//! holds is not taken: the block is elaborated, and the record of what
-//! that gives must be the bytes kept. Where it is not, the run says
+//! With the switch of records off (`Shortcuts::records`), no record is
+//! taken: the block is elaborated, and the record of what that gives
+//! must be the bytes of each value of its key that holds, whichever a
+//! run would meet first. Where it is not, the run says
 //! LUS9003 at the block, with the first read where the two part
 //! (`luminus_records::parting`): the elaboration read something no read
 //! of the record asks, between that read and the one before.
@@ -221,7 +222,7 @@ pub(crate) struct Keeping<'r> {
 }
 
 /// What looking a block up found: the block taken, or its key and why
-/// none was, with the bytes of the record that holds where the switch of
+/// none was, with the bytes of the records that hold where the switch of
 /// records is off.
 pub(crate) enum Looked {
     Taken(Box<Elaborated>),
@@ -231,7 +232,8 @@ pub(crate) enum Looked {
 pub(crate) struct Missed {
     keyed: Keyed,
     why: String,
-    held: Option<Vec<u8>>,
+    /// The records that hold, to hold against the elaboration.
+    held: Vec<Vec<u8>>,
 }
 
 impl<'r> Keeping<'r> {
@@ -275,19 +277,20 @@ impl<'r> Keeping<'r> {
                 return Looked::Missed(Missed {
                     keyed,
                     why: format!("no value under the key: {miss:?}"),
-                    held: None,
+                    held: Vec::new(),
                 });
             }
         };
-        /// A value that holds: taken, with what it cost to make, or held
-        /// against an elaboration.
+        /// A value that holds, taken with what it cost to make; or those
+        /// that hold, to hold against an elaboration.
         enum Holds {
             Taken(Box<Elaborated>, Steps),
-            Against(Vec<u8>),
+            Against(Vec<Vec<u8>>),
         }
         let mut why = None;
         let (mut reads, before) = (0, hashes.nodes_hashed());
         let mut found = None;
+        let mut against = Vec::new();
         for value in &values {
             let holding =
                 match luminus_records::verify(value.bytes(), &keyed, naming, scope, hashes) {
@@ -302,8 +305,8 @@ impl<'r> Keeping<'r> {
                 };
             reads += holding.reads();
             if !limits.tuning.shortcuts.records {
-                found = Some(Holds::Against(value.bytes().to_vec()));
-                break;
+                against.push(value.bytes().to_vec());
+                continue;
             }
             match luminus_records::take(holding, naming, kernel) {
                 Ok(taken) => {
@@ -315,6 +318,9 @@ impl<'r> Keeping<'r> {
                     why.get_or_insert_with(|| format!("not taken: {miss:?}"));
                 }
             }
+        }
+        if !against.is_empty() {
+            found = Some(Holds::Against(against));
         }
         let hashed = (hashes.nodes_hashed() - before) as u64;
         self.records.count(|counts| {
@@ -334,12 +340,12 @@ impl<'r> Keeping<'r> {
             Some(Holds::Against(held)) => Looked::Missed(Missed {
                 keyed,
                 why: "held against an elaboration".to_owned(),
-                held: Some(held),
+                held,
             }),
             None => Looked::Missed(Missed {
                 keyed,
                 why: why.unwrap_or_default(),
-                held: None,
+                held: Vec::new(),
             }),
         }
     }
@@ -355,7 +361,6 @@ impl<'r> Keeping<'r> {
     ) -> Option<String> {
         let Missed { keyed, why, held } = missed;
         let keyed = &keyed;
-        let held = held.as_deref();
         let Memo { naming, hashes } = &mut self.memo;
         let made = luminus_records::write(elaborated, keyed, naming, scope, hashes);
         let written = made.as_ref().map(|bytes| {
@@ -365,12 +370,13 @@ impl<'r> Keeping<'r> {
                 self.records.store.write(&keyed.key, bytes, cost),
             )
         });
-        let parted = match (held, &made) {
-            (None, _) => None,
-            (Some(held), Ok(made)) => {
-                luminus_records::parting(held, made).map(|parting| parting.to_string())
-            }
-            (Some(_), Err(refused)) => Some(format!(
+        let parted = match &made {
+            _ if held.is_empty() => None,
+            Ok(made) => held
+                .iter()
+                .find_map(|held| luminus_records::parting(held, made))
+                .map(|parting| parting.to_string()),
+            Err(refused) => Some(format!(
                 "the elaboration has no record ({refused:?}) where one held"
             )),
         };

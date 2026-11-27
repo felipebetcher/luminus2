@@ -520,6 +520,7 @@ fn a_key_names_no_member_and_holds_its_interfaces() {
         first["named"], parameter["named"],
         "the key of named mentions no `Sized`"
     );
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 /// A store of records of a test's own, in a folder made for it.

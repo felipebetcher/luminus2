@@ -136,8 +136,9 @@ where what it read is the same (`compiler/architecture.md`, What a run
 keeps); the run writes at its end what the records took and saved. The
 key of a record holds the tuning, so a tuning's check elaborates and
 never takes the elaboration of another. The tuning with records off has
-the key of the check as written: where a record holds it elaborates the
-block all the same, and the record of that must be the record kept.
+the key of the check as written: where records hold it elaborates the
+block all the same, and the record of that must be each record kept
+that holds.
 Where it is not, the check says LUS9003 at the block with the first
 read where the two part, and the run fails naming them, wherever the
 block is: a base's report and a file a program only reaches say

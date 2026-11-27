@@ -44,7 +44,7 @@ use crate::words::{In, Out, Unreadable};
 /// The format of a record. It changes whenever what a record holds, or
 /// how it is written, changes; the format of a block is written beside
 /// it (`luminus_terms::FORMAT`).
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 
 /// Why a block has no record.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -209,13 +209,17 @@ pub(crate) fn write(
     let block_bytes =
         block.to_bytes(|imported, member| outside.member(imported, member, naming, scope));
     let mut out = Out::default();
+    // Where each part ends, in the order of `PARTS`.
+    let mut ends = Vec::with_capacity(PARTS.len());
     out.count(shape_bytes.len());
     for (number, bytes, key) in &shape_bytes {
         out.word(*number);
         out.bytes(bytes);
         out.bytes(key);
     }
+    ends.push(out.0.len());
     out.bytes(&block_bytes);
+    ends.push(out.0.len());
     out.count(elaborated.exports.len());
     for Export {
         name,
@@ -244,6 +248,7 @@ pub(crate) fn write(
             Gives::Alias(Stands::Failed(_)) => return Err(Refused::NotWhole),
         }
     }
+    ends.push(out.0.len());
     out.count(elaborated.types.len());
     for (of, former, constructors) in &elaborated.types {
         if Arc::ptr_eq(of, block) {
@@ -274,15 +279,18 @@ pub(crate) fn write(
             out.flag(*public);
         }
     }
+    ends.push(out.0.len());
     out.count(elaborated.places.len());
     for place in &elaborated.places {
         write_place(&mut out, *place, place_of(place.statement)?);
     }
+    ends.push(out.0.len());
     out.count(elaborated.roles.len());
     for (role, member) in &elaborated.roles {
         out.text(role.name());
         out.word(member.index() as u32);
     }
+    ends.push(out.0.len());
     out.count(elaborated.instances.len());
     for (slot, member) in &elaborated.instances {
         for (address, of) in [slot.0, slot.1] {
@@ -304,6 +312,7 @@ pub(crate) fn write(
         }
         out.word(member.index() as u32);
     }
+    ends.push(out.0.len());
     out.count(elaborated.symbols.len());
     for ExternalSymbol {
         symbol,
@@ -326,10 +335,37 @@ pub(crate) fn write(
         }
         write_place(&mut out, *place, place_of(place.statement)?);
     }
+    ends.push(out.0.len());
     if outside.unnamed {
         return Err(Refused::Unnamed);
     }
-    Ok(out.0)
+    // Each part framed on its own, so that two records are compared a
+    // part at a time (`parting`).
+    let mut framed = Out::default();
+    let mut start = 0;
+    for end in ends {
+        framed.bytes(&out.0[start..end]);
+        start = end;
+    }
+    Ok(framed.0)
+}
+
+/// The parts of what a record gives, in the order written, each framed
+/// on its own.
+pub(crate) const PARTS: [&str; 8] = [
+    "the shapes set apart",
+    "the block",
+    "the exports",
+    "the constructors of its types",
+    "the places",
+    "the roles",
+    "the instances",
+    "the externals",
+];
+
+/// The parts of what a record gives, each as its bytes.
+pub(crate) fn parts<'b>(from: &mut In<'b>) -> Result<Vec<&'b [u8]>, Unreadable> {
+    PARTS.iter().map(|_| from.bytes()).collect()
 }
 
 /// A place, its statement written as its place in the block.
@@ -357,8 +393,8 @@ fn read_place(from: &mut In<'_>, statements: &[u32]) -> Result<Place, Miss> {
     Ok(Place { statement, at })
 }
 
-/// Reads what `write` wrote, finds each block it names in the scope, and
-/// shows the kernel the block read back.
+/// Reads what `write` wrote, its parts joined again, finds each block it
+/// names in the scope, and shows the kernel the block read back.
 pub(crate) fn take(
     from: &mut In<'_>,
     statements: &[u32],

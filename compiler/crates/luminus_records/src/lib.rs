@@ -7,7 +7,9 @@
 //! the texts of the mentions of its source; the table of the members of
 //! other blocks it names, each block by the name another run finds it
 //! by (`naming.rs`); its reads, each a question and the hash of its
-//! answer (`reads.rs`); and what the block gives (`record.rs`). So
+//! answer (`reads.rs`); and what the block gives (`record.rs`), each part
+//! framed on its own, so two records are compared a part at a time
+//! (`parting`). So
 //! verification reads the head of the bytes and stops before the block.
 //! The hash of an answer is kept to its first `ANSWER` bytes, 128 bits,
 //! the width of rustc's fingerprints: the reads are most of a record.
@@ -263,7 +265,12 @@ pub fn take(
     naming: &mut Naming,
     kernel: &mut Kernel,
 ) -> Result<Elaborated, Miss> {
-    let mut from = In::from(holding.bytes, holding.gives);
+    let mut framed = In::from(holding.bytes, holding.gives);
+    let joined: Vec<u8> = record::parts(&mut framed)?.concat();
+    if !framed.ended() {
+        return Err(Miss::Unreadable);
+    }
+    let mut from = In::new(&joined);
     let taken = record::take(
         &mut from,
         &holding.statements,
@@ -298,8 +305,9 @@ pub enum Parting {
         recorded: Option<String>,
         made: Option<String>,
     },
-    /// The reads are the same and what the blocks give is not.
-    Gives,
+    /// The reads are the same, and this part of what the blocks give is
+    /// not (`record::PARTS`).
+    Gives(&'static str),
 }
 
 impl std::fmt::Display for Parting {
@@ -320,9 +328,9 @@ impl std::fmt::Display for Parting {
                     or_none(made)
                 )
             }
-            Self::Gives => write!(
+            Self::Gives(part) => write!(
                 formatter,
-                "the reads agree and what the blocks give differs"
+                "the reads agree and {part} of what the blocks give differ"
             ),
         }
     }
@@ -335,7 +343,8 @@ pub fn parting(recorded: &[u8], made: &[u8]) -> Option<Parting> {
     if recorded == made {
         return None;
     }
-    let (Ok(one), Ok(other)) = (head(&mut In::new(recorded)), head(&mut In::new(made))) else {
+    let (mut first, mut second) = (In::new(recorded), In::new(made));
+    let (Ok(one), Ok(other)) = (head(&mut first), head(&mut second)) else {
         return Some(Parting::Unreadable);
     };
     if one.texts != other.texts {
@@ -362,7 +371,15 @@ pub fn parting(recorded: &[u8], made: &[u8]) -> Option<Parting> {
             });
         }
     }
-    Some(Parting::Gives)
+    let (Ok(given), Ok(again)) = (record::parts(&mut first), record::parts(&mut second)) else {
+        return Some(Parting::Unreadable);
+    };
+    let part = given
+        .iter()
+        .zip(&again)
+        .position(|(one, other)| one != other)
+        .map_or("the end", |part| record::PARTS[part]);
+    Some(Parting::Gives(part))
 }
 
 /// The kind of each read of a record, in the order made, for counting.

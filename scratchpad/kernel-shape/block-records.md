@@ -45,15 +45,32 @@ stage 2 closes.
   process makes thousands of runs over one base, and each hashes again
   the parts of the base's blocks its records read. Frozen with the base,
   they would be made once a process.
-- **A parting seen once and not again.** One run before a commit
-  counted a record that held and parted from its elaboration, and no
-  test failed, since a base's report is dropped and a file only reached
-  says no fault. The run of the tests now fails on any parting and names
-  the block and the read; two runs since showed none. Where it came
-  from is not known. A likely way follows the order of the threads: a
-  key holds a record a check of a rewrite wrote, which a check with
-  records off meets first. Two records of one key that both hold in one
-  scope and differ say the elaboration read something no read asks.
+- **A parting that comes and goes.** Twice in seven runs of the tests a
+  record held and parted from its elaboration with records off: once
+  in a run before a commit, which no test then failed on (a base's
+  report is dropped and a file only reached says no fault), and once in
+  a closing run, `tests/levels/variance.lus`, the block of
+  `one_type_of_kinds = same(List(Type), kinds, more_kinds);`, its reads
+  agreeing and what it gives differing. The statement is in no other
+  program, so the other record came from a check of the same text: a
+  rewrite of the program, or the program under the other check. It did
+  not come again alone, nor over the store of its meetings, nor in a
+  closing run since. Two records of one key that both hold in one
+  scope and differ say the elaboration read something no read asks, or
+  that it depends on the order of the threads, as a shape admitted
+  first by another may. The run of the tests now fails on any parting,
+  holds every value of a key that holds, and names the part of what the
+  block gives that differs, so the next one says where.
+- **Before a commit, records save little.** The run before a commit
+  took 4,876 blocks and elaborated 45,663: 1.8 M steps saved of 230.9 M.
+  Each tuning has its own key, so its checks take nothing, and most
+  programs are about an error, so their failed blocks have no record.
+  It wrote 31,600 records, 123 MB. The closing run, where meetings check
+  every rewrite and pair, is where they save: 904 M steps of 3,437 M.
+- **Eight values a key, and the meetings.** In a closing run 33,716 of
+  249,373 writes were let go as the ninth value of a key: a statement
+  every rewrite of a program leaves as it was, with reads that differ
+  between rewrites, as a name of the file before it.
 - **The records-off tuning checks the programs as written, not their
   rewrites.** A record that holds where it should not shows only where a
   check holds it against an elaboration. The defect this piece found (a
