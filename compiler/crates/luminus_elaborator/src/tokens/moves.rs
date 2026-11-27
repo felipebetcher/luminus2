@@ -578,21 +578,10 @@ fn content_proved(
     }
 }
 
-/// Whether a content is `.Uninitialized`.
+/// Whether a content is `.Uninitialized`, as the kernel reads a content
+/// (`Check::content_value`).
 pub(super) fn is_empty(check: &mut Elaborator<'_>, content: Value) -> Elab<bool> {
-    let weak = check.weak_head(content)?;
-    let (Shape::Rigid(written, _), _) = check.shape(weak)? else {
-        return Ok(false);
-    };
-    let Some((block, member)) = check.elaboration.role(Role::Content) else {
-        return Ok(false);
-    };
-    let empty = check
-        .elaboration
-        .constructors(Some(block), member)
-        .and_then(|constructors| constructors.first())
-        .map(|constructor| constructor.member);
-    Ok(Some(written.member) == empty)
+    Ok(matches!(check.content_value(content)?, Some(None)))
 }
 
 /// What the address of a request points to: `T` of its `Pointer(T)`.

@@ -454,23 +454,13 @@ pub(crate) fn access_address(check: &mut Elaborator<'_>, type_: Value) -> Elab<O
     Ok(access_parts(check, type_)?.map(|(at, _)| at))
 }
 
-/// The address and the content of an `Access`; none for any other type.
+/// The address and the content of an `Access`; none for any other type,
+/// as the kernel knows it (`Check::access_parts`).
 pub(super) fn access_parts(
     check: &mut Elaborator<'_>,
     type_: Value,
 ) -> Elab<Option<(Value, Value)>> {
-    if !former_is(check, type_, Role::Access)? {
-        return Ok(None);
-    }
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
-        return Ok(None);
-    };
-    if arguments.count() < 3 {
-        return Ok(None);
-    }
-    Ok(Some((
-        check.argument_at(arguments, 1)?,
-        check.argument_at(arguments, 2)?,
-    )))
+    Ok(check
+        .access_parts(type_)?
+        .map(|[_, at, content, _]| (at, content)))
 }

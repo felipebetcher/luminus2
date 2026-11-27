@@ -177,12 +177,16 @@ pub(super) fn read(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Aske
             return Ok(None);
         }
         let binder = check.parameter(&telescope)?;
-        if roles.address.is_none() && former_is(check, binder, Role::Pointer)? {
-            roles.address = Some(position);
-        } else if roles.part.is_none() && former_is(check, binder, Role::Part)? {
-            roles.part = Some(position);
-        } else if roles.content.is_none() && former_is(check, binder, Role::Content)? {
-            roles.content = Some(position);
+        // Each read by what the kernel knows the binder's type to be.
+        use luminus_terms::{Known, Memory};
+        match check.known_head(binder)? {
+            Some(Known::Former {
+                memory: Some(Memory::Pointer),
+                ..
+            }) if roles.address.is_none() => roles.address = Some(position),
+            Some(Known::Part) if roles.part.is_none() => roles.part = Some(position),
+            Some(Known::Content) if roles.content.is_none() => roles.content = Some(position),
+            _ => {}
         }
         types.push(binder);
         crate::unify::give_fitted(check, &mut telescope, value)?;
@@ -373,18 +377,6 @@ fn data_member(
                 | luminus_terms::Declaration::Constructor { .. }
         )
     )
-}
-
-/// Whether a type is an application of the former of the library `name`.
-pub(super) fn former_is(check: &mut Elaborator<'_>, type_: Value, name: Role) -> Elab<bool> {
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(of, _), _) = check.shape(weak)? else {
-        return Ok(false);
-    };
-    let Some((block, member)) = check.elaboration.role(name) else {
-        return Ok(false);
-    };
-    Ok(of.member == member && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block)))
 }
 
 /// The address of a token type, where its former has one.
