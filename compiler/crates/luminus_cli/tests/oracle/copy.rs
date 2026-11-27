@@ -1392,11 +1392,11 @@ impl<'b> Copy<'b> {
             } => {
                 let parts: Vec<Term> = parts.iter().collect();
                 let (type_, written) = match primitive {
-                    Primitive::FieldAddress(_) | Primitive::Cut => {
+                    Primitive::FieldAddress(_) | Primitive::Cut { .. } => {
                         let at = self.term(parts[0]);
                         (self.term(type_), vec![at])
                     }
-                    Primitive::Mend => {
+                    Primitive::Mend { .. } => {
                         let type_ = self.term(type_);
                         let mut written: Vec<Term> =
                             parts.iter().map(|part| self.term(*part)).collect();
@@ -1686,8 +1686,8 @@ pub fn shape(form: &Form<'_, Never>) -> &'static str {
         Form::Projection { .. } => "Projection",
         Form::Primitive { primitive, .. } => match primitive {
             Primitive::FieldAddress(_) => "FieldAddress",
-            Primitive::Cut => "Cut",
-            Primitive::Mend => "Mend",
+            Primitive::Cut { .. } => "Cut",
+            Primitive::Mend { .. } => "Mend",
             Primitive::Array { .. } => "Array",
             Primitive::Sized => "Sized",
         },

@@ -1363,7 +1363,7 @@ impl Quote {
                 HeadShape::Unopened(closure) => {
                     let node = check.state.region.closures[closure.0];
                     let luminus_terms::Form::Primitive {
-                        primitive: primitive @ (Primitive::Cut | Primitive::Mend),
+                        primitive: primitive @ (Primitive::Cut { .. } | Primitive::Mend { .. }),
                         type_,
                         parts,
                     } = check.state.form(&check.work, node.instance, node.term)

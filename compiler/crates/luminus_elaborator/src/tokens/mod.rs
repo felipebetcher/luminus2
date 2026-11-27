@@ -137,6 +137,7 @@ use crate::roles::Role;
 use crate::unknowns::Purpose;
 
 mod address;
+mod divided;
 mod facts;
 mod frozen;
 pub(crate) mod index;
@@ -834,7 +835,7 @@ pub(crate) fn answer(
         Some(at) => by_address(
             check,
             node,
-            &asked,
+            (type_, &asked),
             at,
             Asking {
                 moves: true,
@@ -889,7 +890,7 @@ pub(super) fn find_among(
         Some(at) => by_address(
             check,
             node,
-            &asked,
+            (type_, &asked),
             at,
             Asking {
                 moves,

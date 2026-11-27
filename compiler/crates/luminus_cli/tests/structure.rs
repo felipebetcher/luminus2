@@ -69,6 +69,18 @@ const RECURSIONS: &[(&str, &str)] = &[
          named, so `name` finds those it asks of `shape` named already",
     ),
     (
+        "luminus_elaborator/src/tokens/divided.rs mended_through",
+        "one level for each field of a record held in place in a cell, mended through an \
+         instance of `Divisible` from the token at each field: the nesting of the cell type \
+         as written",
+    ),
+    (
+        "luminus_elaborator/src/tokens/divided.rs piece_of",
+        "one level for each field of a record held in place in a cell, mended through an \
+         instance of `Divisible` from the token at each field: the nesting of the cell type \
+         as written",
+    ),
+    (
         "luminus_elaborator/src/tokens/mend.rs mended_at",
         "one level for each field of a record held in place in a cell, mended from the \
          pieces of its cut: the nesting of the cell type as written",
@@ -626,6 +638,16 @@ const DECIDERS: &[Decider] = &[
                 "luminus_elaborator/src/tokens/moves.rs free moved_through",
                 "a move of the search through an instance: the instance, then the call of its \
                  field, each a statement in front walked where the statement in work began",
+            ),
+            (
+                "luminus_elaborator/src/tokens/divided.rs free cut_through",
+                "the cut of a token through its former's instance of `Divisible`, a move of the \
+                 search written in front as any move is",
+            ),
+            (
+                "luminus_elaborator/src/tokens/divided.rs free mended_through",
+                "the mend of a token through its former's instance of `Divisible`, a move of the \
+                 search written in front as any move is",
             ),
             (
                 "luminus_elaborator/src/pieces.rs free cut",
@@ -1500,6 +1522,10 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
     ("PartTop", "the arithmetic of parts"),
     ("Natural", "a closed number of the arithmetic of parts"),
     ("Fractional", "the trait a token splits and joins through"),
+    (
+        "Divisible",
+        "the trait a token is cut by field and mended through, with no shell",
+    ),
     ("Forgettable", "the trait a token is forgotten through"),
     (
         "Freezable",

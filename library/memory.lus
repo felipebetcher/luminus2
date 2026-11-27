@@ -1894,7 +1894,7 @@ public Freezable = free type (
 // checker's, and an instance is the assumption that its former is so cut.
 // Its constructor is this file's: an instance elsewhere is an `external`.
 #[role(Divisible)]
-public Divisible = free type (Token: function (T: Type, at: Pointer(T), part: Part) -> tracked Type) { () };
+public Divisible = ghost type (Token: function (T: Type, at: Pointer(T), part: Part) -> tracked Type) { () };
 
 #[instance]
 public freezable_of_access: Freezable(

@@ -656,7 +656,7 @@ impl<'s> Check<'s> {
                 parts: of,
                 ..
             } => match primitive {
-                Primitive::FieldAddress(_) | Primitive::Cut | Primitive::Mend => {
+                Primitive::FieldAddress(_) | Primitive::Cut { .. } | Primitive::Mend { .. } => {
                     parts.extend(of.iter().map(at));
                 }
                 Primitive::Array { .. } => parts.extend(of.from(1).iter().map(at)),

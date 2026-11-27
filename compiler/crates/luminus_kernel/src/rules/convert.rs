@@ -2361,8 +2361,8 @@ impl<'s> Check<'s> {
                         let stated = match self.state.form(&self.work, node.instance, node.term) {
                             luminus_terms::Form::Primitive {
                                 primitive:
-                                    luminus_terms::Primitive::Cut
-                                    | luminus_terms::Primitive::Mend
+                                    luminus_terms::Primitive::Cut { .. }
+                                    | luminus_terms::Primitive::Mend { .. }
                                     | luminus_terms::Primitive::Array { .. },
                                 type_,
                                 ..

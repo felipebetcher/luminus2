@@ -632,7 +632,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
     }
     match seen.form {
         Form::Primitive {
-            primitive: Primitive::Mend,
+            primitive: Primitive::Mend { .. },
             parts,
             ..
         } if parts.len() > 1 => {

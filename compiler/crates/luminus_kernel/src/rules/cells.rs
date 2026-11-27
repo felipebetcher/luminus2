@@ -46,6 +46,7 @@ use luminus_terms::{Class, Form, Known, Memory, Operation, Primitive, Read, Stat
 use crate::rules::check::Check;
 use crate::rules::count::Spot;
 use crate::rules::count::{Given, Obligation};
+use crate::rules::divided::{Divided, Whole};
 use crate::rules::parts::{PartAt, PartStep, Parts};
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::typed::{Expected, Fresh, Typed};
@@ -1130,11 +1131,44 @@ impl<'s> Check<'s> {
     /// content, and the shell, which names each such token that is not
     /// single (`cut_pieces`). It takes the access and gives new values.
     /// Its first step asks the type stated (`Cut`). O(the fields).
-    pub fn cut(&mut self, node: Fresh) -> PartStep<Cut> {
+    ///
+    /// `through` an instance of `Divisible`, the cut is of a token of its
+    /// family, into the token at each field in the program at its part,
+    /// and no shell (`divided.rs`): it asks the instance after the type,
+    /// where nothing is counted, then the token.
+    pub fn cut(&mut self, node: Fresh, through: bool) -> PartStep<Cut> {
         // What it moves stands where it begins, not where its parts end.
         let place = self.count.place;
         self.enter_type();
-        PartStep::asks(Box::new(Cut::Pieces { node, place }), PartAt::Any)
+        PartStep::asks(
+            Box::new(Cut::Pieces {
+                node,
+                place,
+                through,
+            }),
+            PartAt::Any,
+        )
+    }
+
+    /// The tokens the cut through an instance of `Divisible` gives,
+    /// against the type of the pieces stated: the token of the family at
+    /// each field in the program, at the part of the whole.
+    fn cut_through_stands(&mut self, stated: Value, token: Value, divided: Divided) -> Rule<()> {
+        let whole = self.divided_whole(divided, token)?;
+        let fields = self.divided_fields(whole[0])?;
+        let Value::TupleType(closure) = self.weak_head(stated)? else {
+            return Err(Wrong::Cut.into());
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        if telescope.count() as usize != fields.len() {
+            return Err(Wrong::Cut.into());
+        }
+        for field in fields {
+            let binder = self.parameter(&telescope)?;
+            self.divided_piece(divided, whole, field, binder)?;
+            self.bind(&mut telescope)?;
+        }
+        Ok(())
     }
 
     /// The tokens the cut of an access gives, against the type of the
@@ -1203,11 +1237,46 @@ impl<'s> Check<'s> {
     /// names where that field is the shell's. It takes the shell and the
     /// `count` pieces and gives a new value. Its first step asks the type
     /// stated (`Mend`). O(the fields).
-    pub fn mend(&mut self, node: Fresh, count: usize) -> PartStep<Mend> {
+    ///
+    /// `through` an instance of `Divisible`, the mend is of the token of
+    /// its family at the record, from the token at each field in the
+    /// program at its part: it asks the instance after the type, where
+    /// nothing is counted, in the place of the shell (`divided.rs`).
+    pub fn mend(&mut self, node: Fresh, count: usize, through: bool) -> PartStep<Mend> {
         // What it moves stands where it begins, not where its parts end.
         let place = self.count.place;
         self.enter_type();
-        PartStep::asks(Box::new(Mend::Type { node, place, count }), PartAt::Any)
+        PartStep::asks(
+            Box::new(Mend::Type {
+                node,
+                place,
+                count,
+                through,
+            }),
+            PartAt::Any,
+        )
+    }
+
+    /// What the mend through an instance of `Divisible` reads off it,
+    /// against the token it states: the fields whose tokens it takes.
+    fn mend_through_stands(
+        &mut self,
+        token: Value,
+        instance: Value,
+        count: usize,
+    ) -> Rule<Mending> {
+        let divided = self.divided(instance)?;
+        let whole = self.divided_whole(divided, token)?;
+        let fields = self.divided_fields(whole[0])?;
+        if fields.len() != count {
+            return Err(Wrong::Mend.into());
+        }
+        Ok(Mending {
+            parts: whole,
+            derived: Vec::new(),
+            known: Vec::new(),
+            through: Some((divided, fields)),
+        })
     }
 
     /// What a mend reads off its shell, against the access it states:
@@ -1262,6 +1331,7 @@ impl<'s> Check<'s> {
             parts: [of, at, part],
             derived,
             known,
+            through: None,
         })
     }
 
@@ -1269,6 +1339,10 @@ impl<'s> Check<'s> {
     /// type, and a token not single the one the cut of the content gave,
     /// or the one the shell names for that field.
     fn piece_mends(&mut self, given: &Typed, mending: &Mending, position: usize) -> Rule<()> {
+        if let Some((divided, fields)) = &mending.through {
+            let field = *fields.get(position).ok_or(Wrong::Mend)?;
+            return self.divided_piece(*divided, mending.parts, field, given.type_());
+        }
         let expected = *mending.derived.get(position).ok_or(Wrong::Mend)?;
         self.piece_stands(given.type_(), expected, mending.parts)?;
         if let Piece::Token {
@@ -1299,7 +1373,11 @@ impl<'s> Check<'s> {
 pub enum CutPart {
     /// The type of the pieces it states, where nothing is counted.
     Pieces,
-    /// The access, a token held as an argument of a tracked function.
+    /// The instance of `Divisible` it cuts through, where nothing is
+    /// counted.
+    Instance,
+    /// The access, or the token cut through an instance, held as an
+    /// argument of a tracked function.
     Access,
 }
 
@@ -1308,12 +1386,20 @@ pub enum Cut {
     Pieces {
         node: Fresh,
         place: Spot,
+        through: bool,
+    },
+    Instance {
+        node: Fresh,
+        place: Spot,
+        pieces: Typed,
+        stated: Value,
     },
     Access {
         node: Fresh,
         place: Spot,
         pieces: Typed,
         stated: Value,
+        instance: Option<(Typed, Divided)>,
     },
 }
 
@@ -1325,6 +1411,7 @@ impl Parts for Cut {
     fn asked(&self) -> CutPart {
         match self {
             Self::Pieces { .. } => CutPart::Pieces,
+            Self::Instance { .. } => CutPart::Instance,
             Self::Access { .. } => CutPart::Access,
         }
     }
@@ -1335,11 +1422,25 @@ impl Parts for Cut {
     /// the pieces stated are not those; and what `cut_pieces` refuses.
     fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
         match *self {
-            Self::Pieces { node, place } => {
+            Self::Pieces {
+                node,
+                place,
+                through,
+            } => {
                 check.take(&part)?;
                 check.is_sort(part.type_())?;
                 check.leave();
                 let stated = check.value(&part)?;
+                if through {
+                    check.enter_type();
+                    let next = Self::Instance {
+                        node,
+                        place,
+                        pieces: part,
+                        stated,
+                    };
+                    return Ok(PartStep::asks(Box::new(next), PartAt::Any));
+                }
                 // The access is given as to a binder of its type, a token.
                 check.token_begins(stated)?;
                 let next = Self::Access {
@@ -1347,6 +1448,26 @@ impl Parts for Cut {
                     place,
                     pieces: part,
                     stated,
+                    instance: None,
+                };
+                Ok(PartStep::asks(Box::new(next), PartAt::Any))
+            }
+            Self::Instance {
+                node,
+                place,
+                pieces,
+                stated,
+            } => {
+                check.take(&part)?;
+                check.leave();
+                let divided = check.divided(part.type_())?;
+                check.token_begins(stated)?;
+                let next = Self::Access {
+                    node,
+                    place,
+                    pieces,
+                    stated,
+                    instance: Some((part, divided)),
                 };
                 Ok(PartStep::asks(Box::new(next), PartAt::Any))
             }
@@ -1355,17 +1476,33 @@ impl Parts for Cut {
                 place,
                 pieces,
                 stated,
+                instance,
             } => {
                 check.take(&part)?;
                 check.leave();
-                check.cut_stands(stated, part.type_())?;
+                match instance {
+                    Some((_, divided)) => {
+                        check.cut_through_stands(stated, part.type_(), divided)?
+                    }
+                    None => check.cut_stands(stated, part.type_())?,
+                }
                 check.moved(place);
                 let [access, pieces] = [&part, &pieces].map(|part| check.here(part));
+                let instance = instance.map(|(instance, _)| check.here(&instance));
                 Ok(PartStep::Typed(check.typed(
                     node,
                     stated,
                     None,
-                    |builder| builder.primitive(Primitive::Cut, pieces, &[access]),
+                    |builder| match instance {
+                        Some(instance) => builder.primitive(
+                            Primitive::Cut { through: true },
+                            pieces,
+                            &[instance, access],
+                        ),
+                        None => {
+                            builder.primitive(Primitive::Cut { through: false }, pieces, &[access])
+                        }
+                    },
                 )))
             }
         }
@@ -1374,11 +1511,24 @@ impl Parts for Cut {
 
 /// What a mend reads off its shell: the access's cell type, address and
 /// part, the pieces the cut gives, and the tokens the shell names of the
-/// content it was cut from, by field.
+/// content it was cut from, by field. Through an instance of
+/// `Divisible`, what it tells and the fields whose tokens the mend
+/// takes, the parts those of the token stated.
 pub struct Mending {
-    parts: [Value; 3],
+    parts: Whole,
     derived: Vec<Piece>,
     known: Vec<(u32, Named)>,
+    through: Option<(Divided, Vec<(u32, Value)>)>,
+}
+
+impl Mending {
+    /// How many pieces the mend takes.
+    fn count(&self) -> usize {
+        match &self.through {
+            Some((_, fields)) => fields.len(),
+            None => self.derived.len(),
+        }
+    }
 }
 
 /// Which part the rule of a mend asks.
@@ -1388,6 +1538,9 @@ pub enum MendPart {
     Type,
     /// The shell, a token held as an argument of a tracked function.
     Shell,
+    /// The instance of `Divisible` it mends through, where nothing is
+    /// counted.
+    Instance,
     /// The piece of this position, a token held so.
     Piece(usize),
 }
@@ -1398,6 +1551,7 @@ pub enum Mend {
         node: Fresh,
         place: Spot,
         count: usize,
+        through: bool,
     },
     Shell {
         node: Fresh,
@@ -1405,6 +1559,7 @@ pub enum Mend {
         count: usize,
         type_: Typed,
         access: Value,
+        through: bool,
     },
     Pieces {
         node: Fresh,
@@ -1425,7 +1580,8 @@ impl Parts for Mend {
     fn asked(&self) -> MendPart {
         match self {
             Self::Type { .. } => MendPart::Type,
-            Self::Shell { .. } => MendPart::Shell,
+            Self::Shell { through: false, .. } => MendPart::Shell,
+            Self::Shell { through: true, .. } => MendPart::Instance,
             Self::Pieces { pieces, .. } => MendPart::Piece(pieces.len()),
         }
     }
@@ -1437,18 +1593,28 @@ impl Parts for Mend {
     /// content changes below the whole.
     fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
         match *self {
-            Self::Type { node, place, count } => {
+            Self::Type {
+                node,
+                place,
+                count,
+                through,
+            } => {
                 check.take(&part)?;
                 check.is_sort(part.type_())?;
                 check.leave();
                 let access = check.value(&part)?;
-                check.token_begins(access)?;
+                if through {
+                    check.enter_type();
+                } else {
+                    check.token_begins(access)?;
+                }
                 let next = Self::Shell {
                     node,
                     place,
                     count,
                     type_: part,
                     access,
+                    through,
                 };
                 Ok(PartStep::asks(Box::new(next), PartAt::Any))
             }
@@ -1458,10 +1624,14 @@ impl Parts for Mend {
                 count,
                 type_,
                 access,
+                through,
             } => {
                 check.take(&part)?;
                 check.leave();
-                let mending = check.mend_stands(access, part.type_(), count)?;
+                let mending = match through {
+                    true => check.mend_through_stands(access, part.type_(), count)?,
+                    false => check.mend_stands(access, part.type_(), count)?,
+                };
                 let next = Self::Pieces {
                     node,
                     place,
@@ -1516,7 +1686,7 @@ impl<'s> Mend {
         else {
             return Err(Wrong::Malformed.into());
         };
-        if pieces.len() < mending.derived.len() {
+        if pieces.len() < mending.count() {
             check.token_begins(access)?;
             let next = Self::Pieces {
                 node,
@@ -1530,6 +1700,7 @@ impl<'s> Mend {
             return Ok(PartStep::asks(Box::new(next), PartAt::Any));
         }
         check.moved(place);
+        let through = mending.through.is_some();
         let type_here = check.here(&type_);
         let written: Vec<luminus_terms::Term> = std::iter::once(&shell)
             .chain(&pieces)
@@ -1539,7 +1710,7 @@ impl<'s> Mend {
             node,
             access,
             None,
-            |builder| builder.primitive(Primitive::Mend, type_here, &written),
+            |builder| builder.primitive(Primitive::Mend { through }, type_here, &written),
         )))
     }
 }

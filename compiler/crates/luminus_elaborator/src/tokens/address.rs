@@ -13,7 +13,7 @@ use super::*;
 pub(super) fn by_address(
     check: &mut Elaborator<'_>,
     node: Node,
-    asked: &Asked,
+    (type_, asked): (Value, &Asked),
     at: usize,
     asking: Asking,
 ) -> Elab<Found> {
@@ -62,6 +62,11 @@ pub(super) fn by_address(
         && let content = asked_content(check, asked)?
         && let target = crate::addresses::read(check, address)?
         && let Some(mended) = mended_at(check, node, content, &target)?
+    {
+        same.push((mended, None, true));
+    } else if moves
+        && !asks_access(check, asked)
+        && let Some(mended) = super::divided::mended_through(check, node, type_, asked)?
     {
         same.push((mended, None, true));
     }
@@ -207,6 +212,14 @@ fn asks_access(check: &mut Elaborator<'_>, asked: &Asked) -> bool {
     role_head(check, Role::Access).is_some_and(|access| asked.head == access)
 }
 
+/// Whether a token is an `Access`, which is cut with its shell.
+fn is_access(check: &mut Elaborator<'_>, held: &Held) -> Elab<bool> {
+    Ok(match read(check, held.type_)? {
+        Some(asked) => asks_access(check, &asked),
+        None => false,
+    })
+}
+
 /// A token proved at the address asked: the proof where its address does
 /// not convert, and whether it answers where some address converts.
 pub(super) type AtAddress = (Held, Option<Value>, bool);
@@ -302,13 +315,25 @@ pub(super) fn cut_down(
                 ));
             }
         };
-        let pieces = crate::pieces::cut(check, node, &held)?;
+        // An access is cut with its shell; a token of another former
+        // through its instance of `Divisible`, with none.
+        let pieces: Vec<(u32, Held)> = if is_access(check, &held)? {
+            crate::pieces::cut(check, node, &held)?
+                .into_iter()
+                .filter_map(|(piece, piece_held)| match piece {
+                    luminus_kernel::Piece::Cell { field, .. } => Some((field, piece_held)),
+                    luminus_kernel::Piece::Token { .. } => None,
+                })
+                .collect()
+        } else {
+            match super::divided::cut_through(check, node, &held)? {
+                Some(pieces) => pieces,
+                None => return Err(missing(check, node, None, None)),
+            }
+        };
         let Some(piece) = pieces
             .into_iter()
-            .find_map(|(piece, piece_held)| match piece {
-                luminus_kernel::Piece::Cell { field, .. } if field == asked => Some(piece_held),
-                _ => None,
-            })
+            .find_map(|(field, piece_held)| (field == asked).then_some(piece_held))
         else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };

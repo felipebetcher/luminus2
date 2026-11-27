@@ -1758,7 +1758,7 @@ impl<'s> State<'s> {
                     self.region.cast(node)
                 }
                 // A move of tokens nothing opens.
-                Primitive::Cut | Primitive::Mend => {
+                Primitive::Cut { .. } | Primitive::Mend { .. } => {
                     let closure = self.region.closure(inside(term));
                     self.region.neutral(Head::Unopened(closure), None, None)
                 }
@@ -2646,7 +2646,8 @@ impl<'s> State<'s> {
             | Form::Match { .. }
             | Form::Projection { .. }
             | Form::Primitive {
-                primitive: Primitive::FieldAddress(_) | Primitive::Cut | Primitive::Mend,
+                primitive:
+                    Primitive::FieldAddress(_) | Primitive::Cut { .. } | Primitive::Mend { .. },
                 ..
             }
             | Form::Cast { .. }

@@ -1096,14 +1096,18 @@ pub enum Primitive {
     /// part; its type is `Pointer` of the cell of the field
     /// (`language/memory.md`, A record in a cell).
     FieldAddress(u32),
-    /// The cut of an access to a record, its one part, into the access to
-    /// the cell of each field in the program, the `tracked` fields of its
-    /// content and the shell: a tuple of its type (`language/memory.md`,
-    /// A record in a cell).
-    Cut,
-    /// The mend of an access to a record, of its type: its parts are the
-    /// shell, then a piece for each field the cut gives, in order.
-    Mend,
+    /// The cut of a token of a record by field, a tuple of its type: of an
+    /// access, its one part, into the access to the cell of each field in
+    /// the program, the `tracked` fields of its content and the shell
+    /// (`language/memory.md`, A record in a cell); `through` an instance of
+    /// `Divisible`, its first part, of the token, its second, into the
+    /// token at each field in the program (`language/tokens.md`, Cutting
+    /// and mending).
+    Cut { through: bool },
+    /// The mend of a token of a record by field, of its type: its parts
+    /// are the shell, or the instance of `Divisible` where `through`, then
+    /// a piece for each field the cut gives, in order.
+    Mend { through: bool },
     /// The values of an array where code runs, of its type,
     /// `Array(T, n)` written out. Its first part is the type of its
     /// cells, `List(Content(T))` written out, and the others its items:
@@ -1124,9 +1128,10 @@ impl Primitive {
     #[must_use]
     pub fn takes(self, parts: usize) -> bool {
         match self {
-            Self::FieldAddress(_) | Self::Cut => parts == 1,
-            Self::Array { repeated: true } => parts == 2,
-            Self::Mend | Self::Array { repeated: false } => parts >= 1,
+            Self::FieldAddress(_) | Self::Cut { through: false } => parts == 1,
+            Self::Array { repeated: true } | Self::Cut { through: true } => parts == 2,
+            Self::Mend { through: false } | Self::Array { repeated: false } => parts >= 1,
+            Self::Mend { through: true } => parts >= 2,
             Self::Sized => parts == 3,
         }
     }

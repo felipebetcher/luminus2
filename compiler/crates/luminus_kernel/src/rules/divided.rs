@@ -39,13 +39,13 @@ type Rule<T> = Result<T, Refusal>;
 /// the cell type, the address and the part among the arguments of the
 /// former the family is of.
 #[derive(Clone, Copy)]
-pub(crate) struct Divided {
+pub struct Divided {
     family: Value,
     places: [usize; 3],
 }
 
 /// The cell type, the address and the part of a token of the family.
-pub(crate) type Whole = [Value; 3];
+pub type Whole = [Value; 3];
 
 impl Check<'_> {
     /// What an instance of the type `instance` tells, where it is
@@ -176,5 +176,37 @@ impl Check<'_> {
         self.fits_alone(cell, type_)?;
         self.fits_alone(whole[2], part)?;
         Ok(())
+    }
+}
+
+/// What the cut through an instance of `Divisible` gives of a token, as a
+/// proposer reads it: the cell type, the address and the part of the
+/// token, the places of each among the arguments of its former, and each
+/// field in the program with its cell type. A piece is the token with
+/// the cell type and the address of its field at their places.
+pub struct DividedPieces {
+    pub whole: Whole,
+    pub places: [u32; 3],
+    pub fields: Vec<(u32, Value)>,
+}
+
+impl Check<'_> {
+    /// What the cut of `token` through an instance of the type `instance`
+    /// gives (`DividedPieces`), as the rule checks it.
+    ///
+    /// # Errors
+    ///
+    /// `Cut` where the instance or the token is not of the family, or the
+    /// record has no field in the program; `CellType` where a field
+    /// mentions another.
+    pub fn divided_pieces(&mut self, instance: Value, token: Value) -> Rule<DividedPieces> {
+        let divided = self.divided(instance)?;
+        let whole = self.divided_whole(divided, token)?;
+        let fields = self.divided_fields(whole[0])?;
+        Ok(DividedPieces {
+            whole,
+            places: divided.places.map(|place| place as u32),
+            fields,
+        })
     }
 }

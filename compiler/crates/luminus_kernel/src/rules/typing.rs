@@ -2221,8 +2221,8 @@ impl<'s> Check<'s> {
             } if !primitive.takes(parts.len()) => Err(Wrong::Malformed.into()),
             Form::Primitive { primitive, .. } => match primitive {
                 Primitive::FieldAddress(_) => self.infer_field(term, environment),
-                Primitive::Cut => self.infer_cut(term, environment),
-                Primitive::Mend => self.infer_mend(term, environment),
+                Primitive::Cut { .. } => self.infer_cut(term, environment),
+                Primitive::Mend { .. } => self.infer_mend(term, environment),
                 Primitive::Array { .. } => self.infer_array(term, environment),
                 Primitive::Sized => self.infer_sized(term, environment),
             },
@@ -2509,18 +2509,22 @@ impl<'s> Check<'s> {
     #[inline(never)]
     fn infer_cut(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Primitive {
-            primitive: Primitive::Cut,
+            primitive: Primitive::Cut { through },
             type_: pieces,
             parts,
         } = self.work.form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
-        let access = parts.get(0);
-        let step = self.cut(Self::read_node(term, environment));
+        let (instance, access) = match through {
+            true => (Some(parts.get(0)), parts.get(1)),
+            false => (None, parts.get(0)),
+        };
+        let step = self.cut(Self::read_node(term, environment), through);
         self.parts_driven(step, |check, part, _| {
             let term = match part {
                 CutPart::Pieces => pieces,
+                CutPart::Instance => instance.ok_or(Wrong::Malformed)?,
                 CutPart::Access => access,
             };
             check.infer(term, environment)
@@ -2531,7 +2535,7 @@ impl<'s> Check<'s> {
     #[inline(never)]
     fn infer_mend(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Primitive {
-            primitive: Primitive::Mend,
+            primitive: Primitive::Mend { through },
             type_,
             parts,
         } = self.work.form(term)
@@ -2540,11 +2544,11 @@ impl<'s> Check<'s> {
         };
         let shell = parts.get(0);
         let pieces: Vec<Term> = parts.from(1).iter().collect();
-        let step = self.mend(Self::read_node(term, environment), pieces.len());
+        let step = self.mend(Self::read_node(term, environment), pieces.len(), through);
         self.parts_driven(step, |check, part, _| {
             let term = match part {
                 MendPart::Type => type_,
-                MendPart::Shell => shell,
+                MendPart::Shell | MendPart::Instance => shell,
                 MendPart::Piece(position) => *pieces.get(position).ok_or(Wrong::Malformed)?,
             };
             check.infer(term, environment)

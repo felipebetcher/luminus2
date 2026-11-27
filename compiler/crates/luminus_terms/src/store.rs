@@ -319,8 +319,8 @@ const PRIMITIVE_BITS: u32 = 4;
 pub(crate) fn pack_primitive(primitive: Primitive) -> u32 {
     let (kind, number) = match primitive {
         Primitive::FieldAddress(field) => (0, field),
-        Primitive::Cut => (1, 0),
-        Primitive::Mend => (2, 0),
+        Primitive::Cut { through } => (1, u32::from(through)),
+        Primitive::Mend { through } => (2, u32::from(through)),
         Primitive::Array { repeated } => (3, u32::from(repeated)),
         Primitive::Sized => (4, 0),
     };
@@ -335,8 +335,12 @@ pub(crate) fn unpack_primitive(word: u32) -> Primitive {
     let number = word >> PRIMITIVE_BITS;
     match word & ((1 << PRIMITIVE_BITS) - 1) {
         0 => Primitive::FieldAddress(number),
-        1 => Primitive::Cut,
-        2 => Primitive::Mend,
+        1 => Primitive::Cut {
+            through: number != 0,
+        },
+        2 => Primitive::Mend {
+            through: number != 0,
+        },
         3 => Primitive::Array {
             repeated: number != 0,
         },
