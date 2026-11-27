@@ -100,7 +100,7 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
-    BinderPart, DefaultPart, Expected, Fresh, Held, Standing, Subject, Typed, Value,
+    Began, BinderPart, DefaultPart, Expected, Fresh, Held, Standing, Subject, Typed, Value,
 };
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 use luminus_terms::Unknown;
@@ -1953,19 +1953,37 @@ fn opened<'s>(
     let began = subject.began();
     // The tuple is a name in front, and the statement opens the name:
     // its fields are those of the name's slot, held as the tuple is.
-    let Some(local) = front::bound_local(check, node, &began, result)? else {
-        return Err(check.run_mut().error(
-            Code::CallIsNoTerm,
-            at_node(node),
-            Message::new("this writes a local, and nothing runs here"),
-        ));
+    let Some(local) =
+        front::bound_local(check, node, &began, result, front::Written::InItsOwnFront)?
+    else {
+        return Err(writes_where_nothing_runs(check, node));
     };
+    opened_name(check, node, &began, local, written, carried)
+}
+
+/// A part that writes a local where no sequence stands to take a
+/// statement: nothing runs there.
+fn writes_where_nothing_runs(check: &mut Ck<'_>, node: Node) -> Stop {
+    check.run_mut().error(
+        Code::CallIsNoTerm,
+        at_node(node),
+        Message::new("this writes a local, and nothing runs here"),
+    )
+}
+
+/// The name of a tuple bound in front, opened in front of the statement
+/// in work: each name written and carried bound again, and the value.
+/// The answer is the value.
+fn opened_name<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    began: &Began,
+    local: luminus_kernel::Local<Unknown>,
+    written: &[&'s str],
+    carried: &[Option<Handed<'s>>],
+) -> Elab<Typed<Unknown>> {
     let Some(mut writing) = front::take(check) else {
-        return Err(check.run_mut().error(
-            Code::CallIsNoTerm,
-            at_node(node),
-            Message::new("this writes a local, and nothing runs here"),
-        ));
+        return Err(writes_where_nothing_runs(check, node));
     };
     writing.reserve(check, written.len() + 1 + carried.len());
     let mut names: Vec<Option<&'s str>> = written.iter().map(|name| Some(*name)).collect();
@@ -2303,7 +2321,6 @@ pub(crate) fn writing_part<'s>(
     if written.is_empty() && !meets {
         return Ok(None);
     }
-    let subject = check.subject();
     let value = match expected {
         Some(expected) => expected,
         None => {
@@ -2348,26 +2365,41 @@ pub(crate) fn writing_part<'s>(
         .filter(|name| matches!(local_of(check, name), Some((Value::Local(local), _)) if check.is_constant(local)))
         .collect();
     // The part is bound in front of the statement, as the value of a
-    // name of its tuple: it is walked apart, as that value, and stands
-    // where the statement in front takes it.
-    let walked = check.walked_apart(|check| {
+    // name: the statement is opened before the part is walked, so the
+    // part stands in it where it is walked, and is written into it once
+    // the meeting has decided its type. Its type is the result of the
+    // meeting until then.
+    let given = |check: &mut Ck<'s>| {
         check
             .given_to_name(asked.type_(), |check| walk(check, asked))
             .map_err(Stop::from)
             .and_then(|walked| walked)
-    });
-    end_ends(check);
-    let walked = walked?;
-    let after = match meeting {
-        Some(meeting) => {
-            if !crate::meetings::decide(check, node, meeting)? {
-                return crate::expression::checked(check, node, walked, value).map(Some);
-            }
-            crate::meetings::opened_fields(check, meeting)
-        }
-        None => Vec::new(),
     };
-    let opened = opened(check, node, &subject, walked, &written, &after)?;
+    let Some(statement) = front::statement_began(check) else {
+        // No sequence stands to take a statement: the part stays where it
+        // is, and one that gives a tuple is refused.
+        let walked = check.walked_apart(given);
+        end_ends(check);
+        let walked = walked?;
+        if let Some(meeting) = meeting
+            && !crate::meetings::decide(check, node, meeting)?
+        {
+            return crate::expression::checked(check, node, walked, value).map(Some);
+        }
+        check.given_up(walked);
+        return Err(writes_where_nothing_runs(check, node));
+    };
+    let front = check.front_opens(statement);
+    let began = check.began();
+    let walked = check.walked(given);
+    end_ends(check);
+    let bound = bound_where_walked(check, node, &began, walked, meeting);
+    check.front_closes(front);
+    let (local, after) = bound?;
+    let opened = match after {
+        Some(after) => opened_name(check, node, &began, local, &written, &after)?,
+        None => check.variable(Fresh::NEW, local)?,
+    };
     for name in constants {
         let Some((Value::Local(local), _)) = local_of(check, name) else {
             return Err(luminus_kernel::Wrong::Malformed.into());
@@ -2377,6 +2409,31 @@ pub(crate) fn writing_part<'s>(
         front::bound_constant(check, (node, name), &began, part)?;
     }
     crate::expression::checked(check, node, opened, value).map(Some)
+}
+
+/// A part that writes locals or whose ends meet, walked where its
+/// statement in front stands open: its meeting decided, and the part
+/// bound into that statement. The answer is the name, and the fields
+/// of its tuple where it gives one, to open.
+fn bound_where_walked<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    began: &Began,
+    walked: Elab<Typed<Unknown>>,
+    meeting: Option<usize>,
+) -> Elab<(
+    luminus_kernel::Local<Unknown>,
+    Option<Vec<Option<Handed<'s>>>>,
+)> {
+    let walked = walked?;
+    let after = match meeting {
+        Some(meeting) => crate::meetings::decide(check, node, meeting)?
+            .then(|| crate::meetings::opened_fields(check, meeting)),
+        None => Some(Vec::new()),
+    };
+    let local = front::bound_local(check, node, began, walked, front::Written::InTheOpenFront)?
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    Ok((local, after))
 }
 
 /// `mutable name = value;` (`language/syntax.md`, Blocks): a new local

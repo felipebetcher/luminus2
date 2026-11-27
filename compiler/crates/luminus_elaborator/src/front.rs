@@ -238,6 +238,7 @@ pub(crate) fn bound_local(
     node: Node,
     began: &Began,
     typed: Typed<Unknown>,
+    written: Written,
 ) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
     let mark = began.raised();
     let verdict = match check.verdict_since(mark) {
@@ -248,19 +249,39 @@ pub(crate) fn bound_local(
     let Some(mut writing) = take(check) else {
         return Ok(None);
     };
-    let bound = bind(
-        check,
-        &mut writing,
-        (node, began, None),
-        typed,
-        (verdict, false),
-        &members,
-    );
+    let bound = match written {
+        Written::InItsOwnFront => bind(
+            check,
+            &mut writing,
+            (node, began, None),
+            typed,
+            (verdict, false),
+            &members,
+        ),
+        Written::InTheOpenFront => bind_into(
+            check,
+            &mut writing,
+            (node, began, None),
+            typed,
+            (verdict, false),
+            &members,
+        ),
+    };
     put(check, writing);
     let local = bound?;
     check.bound_since(mark);
     stand_at(check, at_node(node));
     Ok(Some(local))
+}
+
+/// Where the statement that binds a part is written: in a front of its
+/// own, opened once the part was walked, or in the front the driver
+/// opened before it walked the part (`Check::front_opens`), where the
+/// part stands where it was walked.
+#[derive(Clone, Copy)]
+pub(crate) enum Written {
+    InItsOwnFront,
+    InTheOpenFront,
 }
 
 /// Where the statement in work began, in the innermost front that takes
@@ -286,7 +307,7 @@ pub(crate) fn opened(
     count: usize,
 ) -> Elab<Option<Vec<luminus_kernel::Local<Unknown>>>> {
     let tuple = matches!(check.weak_head(typed.type_())?, Value::TupleType(_));
-    let Some(local) = bound_local(check, node, began, typed)? else {
+    let Some(local) = bound_local(check, node, began, typed, Written::InItsOwnFront)? else {
         return Ok(None);
     };
     if !tuple {
@@ -491,8 +512,31 @@ pub(crate) fn bound_constant<'s>(
 }
 
 /// Adds the statement that binds a part to a sequence, by its rule, as a
-/// constant where it is one. The answer is the local of the name.
+/// constant where it is one, in a front of its own. The answer is the
+/// local of the name.
 fn bind<'s>(
+    check: &mut Ck<'s>,
+    writing: &mut Writing<'s>,
+    (node, began, name): (Node, &Began, Option<&'s str>),
+    typed: Typed<Unknown>,
+    (verdict, constant): (Verdict, bool),
+    members: &[Leaned],
+) -> Elab<luminus_kernel::Local<Unknown>> {
+    write_in_front(check, writing.statement, typed, |check, typed| {
+        bind_into(
+            check,
+            writing,
+            (node, began, name),
+            typed,
+            (verdict, constant),
+            members,
+        )
+    })
+}
+
+/// As `bind`, into the front open where the statement in work began
+/// (`Check::front_opens`).
+fn bind_into<'s>(
     check: &mut Ck<'s>,
     writing: &mut Writing<'s>,
     (node, began, name): (Node, &Began, Option<&'s str>),
@@ -502,17 +546,14 @@ fn bind<'s>(
 ) -> Elab<luminus_kernel::Local<Unknown>> {
     writing.reserve(check, 1);
     let text = as_written(check.run().statement, node);
-    let sequence = &mut writing.sequence;
-    let binding = write_in_front(check, writing.statement, typed, |check, typed| {
-        check.bind_in_front(
-            sequence,
-            (typed, began),
-            verdict,
-            members,
-            Some(&text),
-            constant,
-        )
-    })?;
+    let binding = check.bind_in_front(
+        &mut writing.sequence,
+        (typed, began),
+        verdict,
+        members,
+        Some(&text),
+        constant,
+    )?;
     // Entered once, under the name it has from here on.
     check.run_mut().enter(name, binding);
     let Value::Local(local) = binding else {

@@ -775,8 +775,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Runs the engine over the statements finished so far, where it can
     /// read them as the replay of the whole member would: where whoever
     /// runs the rules has solved every unknown so far (`solved`), no
-    /// attempt is open, and each part being walked around was walked
-    /// where its rule asked it (`Count::place_early`). It reads each
+    /// attempt is open, no statement in front is open around it, whose
+    /// part is taken where its statement is written (`front_opens`), and
+    /// each part being walked around was walked where its rule asked it
+    /// (`Count::place_early`). It reads each
     /// event once, and stops at the end of a record whose walk is in
     /// work or waits to be taken up, and at a subject no rule took yet,
     /// whose rule says where what follows it stands: the rest is read at
@@ -784,7 +786,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// reads is as it was: where the rules blame, and the refinements in
     /// force, which the engine keeps its own of. O(the events read).
     pub fn count_finished(&mut self, solved: bool) {
-        if !solved || self.attempts > 0 {
+        if !solved || self.attempts > 0 || self.front_open() {
             return;
         }
         // What was read ahead for a search is read again, for every

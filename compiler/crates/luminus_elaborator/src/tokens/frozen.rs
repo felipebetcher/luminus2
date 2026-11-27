@@ -106,7 +106,15 @@ pub(crate) fn refrozen_in_front(check: &mut Ck<'_>, since: usize) -> Elab<()> {
     for (address, node) in thawed {
         let began = check.began();
         let call = frozen_again(check, node, address)?;
-        if crate::front::bound_local(check, node, &began, call)?.is_none() {
+        if crate::front::bound_local(
+            check,
+            node,
+            &began,
+            call,
+            crate::front::Written::InItsOwnFront,
+        )?
+        .is_none()
+        {
             return Err(luminus_kernel::Wrong::Malformed.into());
         }
     }
