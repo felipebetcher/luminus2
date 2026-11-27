@@ -675,6 +675,12 @@ impl Names {
         &self.header.name
     }
 
+    /// What the file is in its run.
+    #[must_use]
+    pub fn header(&self) -> &Header {
+        &self.header
+    }
+
     /// Whether a block added gives the file a name.
     #[must_use]
     pub fn defines(&self, name: &str) -> bool {

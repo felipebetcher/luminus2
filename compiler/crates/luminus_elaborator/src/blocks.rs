@@ -268,6 +268,30 @@ pub(crate) fn walk_from<'s>(
     walk_with(statement, Some(part), followed, found, None)
 }
 
+/// Each name a statement mentions that no local of it hides, in the
+/// order written, with the fields that follow it where it heads a path:
+/// what the key of a record of its block names (`luminus_records`), read
+/// by the walk that groups the blocks. O(the nodes of the statement).
+#[must_use]
+pub fn mentions(statement: Statement<'_>) -> Vec<(Token, Vec<Token>)> {
+    let mut found = Vec::new();
+    walk(statement, &|_| true, &mut |token, after| {
+        let fields = after
+            .map(|steps| {
+                steps
+                    .map_while(|step| match statement.postfix(step) {
+                        Postfix::Field(name) => Some(name),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        found.push((token, fields));
+        false
+    });
+    found
+}
+
 /// What a statement does with its locals (`Uses`). O(the nodes of the
 /// statement, and for each write the parts it is written by).
 pub(crate) fn uses(statement: Statement<'_>) -> Uses<'_> {

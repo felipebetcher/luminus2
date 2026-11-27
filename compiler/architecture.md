@@ -13,7 +13,7 @@ crate depends on one below it.
 | `luminus_decide` | the search that decides a hole | terms, kernel, structures |
 | `luminus_elaborator` | the source into terms | syntax, terms, kernel, decide, diagnostics, structures |
 | `luminus_cache` | what a run keeps for the next: bytes under the hash of a question | nothing |
-| `luminus_records` | the record of a block: the block with what it read, as bytes | elaborator, kernel, syntax, terms, structures |
+| `luminus_records` | the record of a block: the block with what it read, as bytes, and its key | elaborator, kernel, syntax, terms, cache, structures |
 | `luminus_backend` | erasure and code | nothing |
 | `luminus_cli` | the program `luminus` | elaborator, decide, kernel, syntax, diagnostics, terms, structures |
 
@@ -1080,4 +1080,9 @@ mention as the name of what it names; whether rules are in force, and
 whether each block it imports has levels, are read off the scope.
 Verifying a record asks each question again, in the order made, and
 stops at the first that answers otherwise: it costs the reads, never
-the block.
+the block. A record is kept under the key of its block, made before
+the block is elaborated: its statements with each name of another block
+written as its number in the order of mention, and the interface of
+each member mentioned, its kind, its type and its constructors, without
+its own name and its body; the texts of the mentions are kept in the
+record and compared when it is verified.

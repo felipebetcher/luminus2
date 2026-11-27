@@ -245,6 +245,8 @@ pub fn check_with(sources: &Sources, kernel: &Kernel, base: &Base) -> Report {
 /// it gave, and the kernel it was admitted by. A test reads it; no stage
 /// does.
 pub struct Elaborating<'a> {
+    pub statements: &'a [luminus_syntax::Statement<'a>],
+    pub source: &'a luminus_elaborator::BlockSource,
     pub names: &'a Names,
     pub program: &'a Program,
     pub elaborated: &'a Elaborated,
@@ -906,6 +908,8 @@ fn check_file(
         region = used;
         if let Some(observer) = observer {
             observer(Elaborating {
+                statements: &statements,
+                source: &block,
                 names: &names,
                 program,
                 elaborated: &elaborated,

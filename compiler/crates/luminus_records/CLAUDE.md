@@ -19,6 +19,13 @@ the two into a run.
   cannot hold is refused where it is made (`Refused`), and a record that
   cannot be taken says why (`Miss`). Taking one shows the kernel the
   block, and the shapes it set apart as shapes.
+- `key`: the key a record is kept under, made before the block is
+  elaborated: the formats, the compiler's identity, the limits, what the
+  file is, the skeleton of the statements with each name of another
+  block written as its number in the order of mention
+  (`luminus_elaborator::mentions`), and the interface of each member
+  mentioned. The texts of the mentions are kept in the record and
+  compared when it is verified (`Keyed::texts`).
 - `hashes`: the hash of each part of a member a rule reads
   (`luminus_kernel`, `Part`), a mention of another block hashed as the
   name another run finds its member by; made the first time a part of a
@@ -40,7 +47,9 @@ the two into a run.
 The test that every block of the base and of the programs of `tests/`
 is its record read back is `luminus_cli/tests/records.rs`; it hashes
 each part of each block and of its copy read back, and of the base in
-two runs, and asks that they agree; that each record verifies in the
+two runs, and asks that they agree; that a rename and a change of a body leave
+the keys of the users as they were and a parameter renamed does not;
+that each record verifies in the
 run that made it; and that a body changed in a copy of a program drops
 the record that unfolded it and keeps those that read only its type.
 It writes the counts of the base: the bytes of the records and of their
@@ -48,4 +57,5 @@ blocks, the reads of each kind, and the steps a hit saves against the
 reads and the nodes hashed to verify.
 
 It depends on `luminus_elaborator`, `luminus_kernel`, `luminus_syntax`,
-`luminus_terms`, `luminus_structures` and BLAKE3.
+`luminus_terms`, `luminus_structures`, `luminus_cache` for the type of a
+key, and BLAKE3.

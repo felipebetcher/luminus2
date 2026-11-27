@@ -61,7 +61,7 @@ mod valid;
 mod views;
 mod walk;
 
-pub use blocks::{BlockSource, PathWritten, blocks, exported, reaches, written};
+pub use blocks::{BlockSource, PathWritten, blocks, exported, mentions, reaches, written};
 pub use definition::{elaborate, shape_key_of};
 pub use names::{
     At, Below, Constructor, Elaborated, Export, ExternalSymbol, Failure, Found, Gives, Header,

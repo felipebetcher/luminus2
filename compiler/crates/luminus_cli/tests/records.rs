@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use luminus_cli::{Base, Elaborating, Sources, check_observed};
 use luminus_elaborator::{Elaborated, Gives, Stands};
 use luminus_kernel::{Limits, Part};
-use luminus_records::{Hashes, Naming, Refused, Scope, Verified};
+use luminus_records::{Hashes, Keyed, Naming, Refused, Scope, Verified};
 use luminus_structures::Map;
 use luminus_terms::Digest;
 
@@ -52,6 +52,28 @@ struct Tally {
     steps: u64,
     reads: usize,
     verify_hashed: usize,
+    /// How many blocks have each key.
+    keys: Map<[u8; 32], usize>,
+}
+
+/// The identity of the compiler the keys of the tests are made with.
+const COMPILER: &[u8] = b"the compiler of the tests";
+
+/// The key of a block seen, made in the scope it was elaborated in.
+fn keyed(seen: &Elaborating<'_>, naming: &mut Naming, hashes: &mut Hashes) -> Keyed {
+    let scope = Scope {
+        names: seen.names,
+        program: seen.program,
+    };
+    luminus_records::key(
+        seen.statements,
+        seen.source,
+        scope,
+        Limits::default(),
+        COMPILER,
+        naming,
+        hashes,
+    )
 }
 
 /// Writes the record of a block elaborated, takes it back, and notes
@@ -62,7 +84,9 @@ fn round_trip(seen: &Elaborating<'_>, naming: &mut Naming, tally: &mut Tally) {
         program: seen.program,
     };
     let mut hashes = Hashes::new();
-    let bytes = match luminus_records::write(seen.elaborated, naming, scope, &mut hashes) {
+    let keyed = keyed(seen, naming, &mut hashes);
+    *tally.keys.entry(*keyed.key.as_bytes()).or_insert(0) += 1;
+    let bytes = match luminus_records::write(seen.elaborated, &keyed, naming, scope, &mut hashes) {
         Ok(bytes) => bytes,
         Err(refused) => {
             *tally.refused.entry(format!("{refused:?}")).or_insert(0) += 1;
@@ -79,7 +103,7 @@ fn round_trip(seen: &Elaborating<'_>, naming: &mut Naming, tally: &mut Tally) {
     // The reads hold in the run that made them; a verification costs
     // the reads, and the parts it hashes in a run that hashed none.
     let mut fresh = Hashes::new();
-    let verified = luminus_records::verify(&bytes, naming, scope, &mut fresh);
+    let verified = luminus_records::verify(&bytes, &keyed, naming, scope, &mut fresh);
     if verified != Verified::Holds {
         tally.wrong.push(format!(
             "{}: its reads do not hold in its own run: {verified:?}",
@@ -262,6 +286,15 @@ fn every_block_is_its_record_read_back() {
         base_tally.hashed,
         base_tally.held
     );
+    let shared = base_tally.keys.values().filter(|&&count| count > 1).count();
+    let sharing: usize = base_tally.keys.values().filter(|&&count| count > 1).sum();
+    eprintln!(
+        "the base: {} blocks under {} keys; {} keys are shared, by {} blocks",
+        base_tally.keys.values().sum::<usize>(),
+        base_tally.keys.len(),
+        shared,
+        sharing
+    );
     eprintln!(
         "the base: {} records of {} bytes, holding blocks of {} bytes; {} reads, {:?}; \
          {} steps of elaboration saved against {} reads and {} nodes and starts hashed \
@@ -378,7 +411,8 @@ fn still_holding(changed: &str) -> Map<String, bool> {
                 names: seen.names,
                 program: seen.program,
             };
-            luminus_records::write(seen.elaborated, naming, scope, hashes).ok()
+            let keyed = keyed(seen, naming, hashes);
+            luminus_records::write(seen.elaborated, &keyed, naming, scope, hashes).ok()
         },
     );
     let records: Map<String, Vec<u8>> = records
@@ -394,7 +428,8 @@ fn still_holding(changed: &str) -> Map<String, bool> {
             names: seen.names,
             program: seen.program,
         };
-        let held = luminus_records::verify(records.get(&name)?, naming, scope, hashes);
+        let keyed = keyed(seen, naming, hashes);
+        let held = luminus_records::verify(records.get(&name)?, &keyed, naming, scope, hashes);
         Some(vec![u8::from(held == Verified::Holds)])
     });
     let _ = std::fs::remove_dir_all(&folder);
@@ -432,4 +467,49 @@ fn a_parameter_renamed_drops_the_records_that_read_its_type() {
             "the record of {name}, which read the type of `Sized`, holds"
         );
     }
+}
+
+#[test]
+fn a_key_names_no_member_and_holds_its_interfaces() {
+    // Each key by the first name its block exports, the block named in
+    // the program as first written.
+    // The programs are one module, one after another in one folder.
+    let folder = std::env::temp_dir().join(format!("luminus-keys-{}", std::process::id()));
+    let keys = |text: &str| -> Map<String, Vec<u8>> {
+        let found = each_block(&folder, text, |seen, naming, hashes| {
+            Some(keyed(seen, naming, hashes).key.as_bytes().to_vec())
+        });
+        found
+            .into_iter()
+            .map(|(name, key)| (name.replace("uno", "one"), key.expect("a key")))
+            .collect()
+    };
+    let first = keys(&counting(".More(.Zero)", "size"));
+    // A body changed: no key changes but that of the block changed.
+    let body = keys(&counting(".More(.More(.Zero))", "size"));
+    // A definition renamed, and each user writing the new name.
+    let renamed = keys(&counting(".More(.Zero)", "size").replace("one", "uno"));
+    // A parameter renamed: who mentions its `type` has another key.
+    let parameter = keys(&counting(".More(.Zero)", "count"));
+    for name in ["named", "fixed", "read"] {
+        assert_eq!(
+            first[name], body[name],
+            "the key of {name} after a body changed"
+        );
+        assert_eq!(
+            first[name], renamed[name],
+            "the key of {name} after a rename"
+        );
+    }
+    assert_ne!(first["one"], body["one"], "the key of the block changed");
+    for name in ["fixed", "read"] {
+        assert_ne!(
+            first[name], parameter[name],
+            "the key of {name} after a parameter renamed"
+        );
+    }
+    assert_eq!(
+        first["named"], parameter["named"],
+        "the key of named mentions no `Sized`"
+    );
 }

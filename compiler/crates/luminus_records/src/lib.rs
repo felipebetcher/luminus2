@@ -2,7 +2,9 @@
 //! it read, taken again where the reads answer the same
 //! (`compiler/architecture.md`, What a run keeps).
 //!
-//! A record is, in this order: its format; the table of the members of
+//! A record is kept under the key of its block (`key.rs`), made before
+//! the block is elaborated. It is, in this order: its format; the hash of
+//! the texts of the mentions of its source; the table of the members of
 //! other blocks it names, each block by the name another run finds it
 //! by (`naming.rs`); its reads, each a question and the hash of its
 //! answer (`reads.rs`); and what the block gives (`record.rs`). So
@@ -12,6 +14,7 @@
 //!
 //! - `c_types`: the C type of an external that crosses to C, as words.
 //! - `hashes`: the hash of each part of a member a rule reads.
+//! - `key`: the key a record is kept under, the content of the question.
 //! - `naming`: how a record names a block of another run, and how a run
 //!   finds it again.
 //! - `reads`: each way the block depended on what is outside it, and
@@ -22,6 +25,7 @@
 
 mod c_types;
 mod hashes;
+mod key;
 mod naming;
 mod reads;
 mod record;
@@ -34,6 +38,7 @@ use luminus_kernel::Kernel;
 use luminus_terms::{Block, Digest, Member};
 
 pub use hashes::Hashes;
+pub use key::{Keyed, key};
 pub use naming::{BlockName, Naming, Scope};
 pub use record::{FORMAT, Miss, Refused};
 pub use words::Unreadable;
@@ -63,6 +68,7 @@ fn kept(digest: &Digest) -> Answer {
 /// Where the block has no record (`Refused`).
 pub fn write(
     elaborated: &Elaborated,
+    keyed: &Keyed,
     naming: &mut Naming,
     scope: Scope<'_>,
     hashes: &mut Hashes,
@@ -93,6 +99,7 @@ pub fn write(
     let mut out = Out::default();
     out.word(FORMAT);
     out.word(luminus_terms::FORMAT);
+    out.0.extend_from_slice(&keyed.texts);
     out.count(outside.blocks.len());
     for name in &outside.blocks {
         name.write(&mut out);
@@ -114,6 +121,7 @@ pub fn write(
 /// The head of a record: the blocks it names, its members, and its
 /// reads.
 struct Head {
+    texts: [u8; 16],
     blocks: Vec<BlockName>,
     members: Vec<(u32, u32)>,
     reads: Vec<(Question, Answer)>,
@@ -123,6 +131,7 @@ fn head(from: &mut In<'_>) -> Result<Head, Unreadable> {
     if from.word()? != FORMAT || from.word()? != luminus_terms::FORMAT {
         return Err(Unreadable);
     }
+    let texts = from.answer()?;
     let count = from.count()?;
     let blocks = (0..count)
         .map(|_| BlockName::read(from))
@@ -136,6 +145,7 @@ fn head(from: &mut In<'_>) -> Result<Head, Unreadable> {
         .map(|_| Ok((Question::read(from)?, from.answer()?)))
         .collect::<Result<Vec<_>, Unreadable>>()?;
     Ok(Head {
+        texts,
         blocks,
         members,
         reads,
@@ -147,6 +157,9 @@ fn head(from: &mut In<'_>) -> Result<Head, Unreadable> {
 pub enum Verified {
     /// Every read gives what it gave.
     Holds,
+    /// The source names other members than it did: its key is the same
+    /// and the texts of its mentions are not.
+    Rewritten,
     /// The read of this number, in the order made, is the first that
     /// gives otherwise, or names what the run no longer holds.
     Changed(usize),
@@ -159,6 +172,7 @@ pub enum Verified {
 /// the hash of its terms, made once in a run (`Hashes`).
 pub fn verify(
     bytes: &[u8],
+    keyed: &Keyed,
     naming: &mut Naming,
     scope: Scope<'_>,
     hashes: &mut Hashes,
@@ -166,6 +180,9 @@ pub fn verify(
     let Ok(head) = head(&mut In::new(bytes)) else {
         return Verified::Unreadable;
     };
+    if head.texts != keyed.texts {
+        return Verified::Rewritten;
+    }
     let resolved: Vec<Option<Arc<Block>>> = head
         .blocks
         .iter()
