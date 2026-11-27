@@ -123,6 +123,9 @@ pub(crate) struct Entries<U> {
     /// The entries given a value while a checkpoint is open, in the
     /// order given: giving it up takes each value back.
     given: Vec<U>,
+    /// The entries given a value since the driver last took them, in the
+    /// order given (`Check::take_given`): what waits on each wakes.
+    told: Vec<U>,
 }
 
 /// Where the table stood at a checkpoint.
@@ -130,6 +133,7 @@ pub(crate) struct Entries<U> {
 pub(crate) struct EntriesMark {
     rows: usize,
     given: usize,
+    told: usize,
 }
 
 impl<U: Numbered> Entries<U> {
@@ -138,6 +142,7 @@ impl<U: Numbered> Entries<U> {
             rows: Vec::new(),
             open: 0,
             given: Vec::new(),
+            told: Vec::new(),
         }
     }
 
@@ -189,25 +194,31 @@ impl<U: Numbered> Entries<U> {
         self.rows[unknown.number()] = Entry::GivenUp;
     }
 
-    /// Notes an entry given a value, for a checkpoint open to take back.
+    /// Notes an entry given a value, for a checkpoint open to take back
+    /// and for the driver to take.
     pub(crate) fn note_given(&mut self, unknown: U, attempts: u32) {
         self.open -= 1;
         if attempts > 0 {
             self.given.push(unknown);
         }
+        self.told.push(unknown);
     }
 
     pub(crate) fn mark(&self) -> EntriesMark {
         EntriesMark {
             rows: self.rows.len(),
             given: self.given.len(),
+            told: self.told.len(),
         }
     }
 
     /// Gives back, newest first, the entries given since a mark, whose
     /// values `take_back` takes, and gives up the rows made since: one
-    /// made and given since is open no more either way.
+    /// made and given since is open no more either way. What the driver
+    /// was not told of them it is never told; what it took inside the
+    /// attempt it takes back itself.
     pub(crate) fn back(&mut self, mark: EntriesMark, mut take_back: impl FnMut(U)) {
+        self.told.truncate(mark.told);
         for unknown in self.given.drain(mark.given..).rev() {
             take_back(unknown);
             self.open += 1;
@@ -245,6 +256,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// type not found yet. O(1).
     pub(crate) fn kind_entry_made(&mut self, unknown: R::Unknown) {
         self.entries.make(unknown, Entry::Kind);
+    }
+
+    /// The entries given a value since this was last asked, in the order
+    /// given: what waits on each may go on. An attempt given up takes back
+    /// those it gave. O(1) beside the list.
+    pub fn take_given(&mut self) -> Vec<R::Unknown> {
+        std::mem::take(&mut self.entries.told)
     }
 
     /// How many entries of a type are open: made, not given up, and given

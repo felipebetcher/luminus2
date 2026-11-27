@@ -285,7 +285,6 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                     read.term,
                     crate::rules::entries::Showing::part(&read),
                 )?;
-                self.run.now_solved(unknown);
                 Ok(Ok(()))
             }
             Err(refusal) => {

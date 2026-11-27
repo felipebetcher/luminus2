@@ -1219,7 +1219,7 @@ impl Quote {
         builder.attach(detached);
         // An entry made at the unknown's own type, read in a scope inside
         // its own, shows the solution's type.
-        check.solve_unknown(
+        check.give_entry(
             unknown,
             solution,
             crate::rules::entries::Showing::of_type(type_),

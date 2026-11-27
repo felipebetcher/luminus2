@@ -101,7 +101,7 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
             blame(check, refusal.into(), at);
         }
     }
-    check.run_mut().unknowns.clear_ready();
+    crate::unknowns::clear_ready(check);
     for kept in check.run_mut().logs.late_comparisons.take() {
         let from = stand_under(check, kept.refined);
         let compared = crate::unify::converted_at_last(check, kept.found, kept.expected);

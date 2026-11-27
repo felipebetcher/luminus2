@@ -51,9 +51,11 @@
 //! attempt given up.
 //!
 //! A comparison that waits is kept in a list threaded from the unknown it
-//! waits on, with the walks that wait on it (`walk.rs`); solving the
-//! unknown moves the list to a queue, which the driver empties after each
-//! comparison it asks. O(1) to wait and to wake; a comparison is asked
+//! waits on, with the walks that wait on it (`walk.rs`); the kernel
+//! tells the unknowns it gave a value (`Check::take_given`), and each
+//! one's list moves to a queue before the queue is read
+//! (`unknowns::told`), which the driver empties after each comparison it
+//! asks. O(1) to wait and to wake; a comparison is asked
 //! again once for each unknown it waited on. This is the list of goals of
 //! an attributed variable (Holzbaur, "Metastructures vs. attributed
 //! variables in the context of extensible unification", 1992): what a
@@ -827,7 +829,7 @@ pub(crate) fn drain_since(check: &mut Ck<'_>, mark: usize) -> Elab<()> {
     if check.run().unknowns.holds_woken(woken) {
         return Ok(());
     }
-    while let Some(kept) = check.run_mut().unknowns.next_ready(mark, woken) {
+    while let Some(kept) = crate::unknowns::next_ready(check, mark, woken) {
         let waiting = &check.run().unknowns.step(kept);
         match waiting.what {
             Waits::Done => {}

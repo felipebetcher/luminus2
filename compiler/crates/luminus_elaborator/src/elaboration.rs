@@ -1052,10 +1052,6 @@ impl<'s> Writes<'s> for Elaboration<'s> {
         self.unknowns.push(entry, false);
     }
 
-    fn now_solved(&mut self, unknown: Unknown) {
-        self.unknowns.woken(unknown);
-    }
-
     fn made_here(&mut self, unknown: Unknown) {
         let place = self.place(self.standing_at);
         self.noted(unknown, place, Purpose::Made);
@@ -1196,6 +1192,8 @@ pub(crate) fn attempt<'s, T, L: Leaves>(
 /// Marks the state of the check, of the unknowns, of the logs and of
 /// where the writer stands, to come back to.
 pub(crate) fn begin_attempt<'s>(check: &mut Ck<'s>) -> Attempt<'s> {
+    // What was given before the attempt wakes outside it.
+    crate::unknowns::told(check);
     let kernel = check.checkpoint();
     let run = check.run_mut();
     let unknowns = run.unknowns.mark();

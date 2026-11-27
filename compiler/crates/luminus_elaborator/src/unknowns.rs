@@ -45,7 +45,7 @@ use luminus_kernel::{KindQuestion, Refinement, Value, Woken, Writer};
 use luminus_terms::Read as _;
 use luminus_terms::{Class, Kind, Unknown};
 
-use crate::elaboration::Standing;
+use crate::elaboration::{Ck, Standing};
 use crate::names::Place;
 use crate::walk::Walk;
 use luminus_structures::Set;
@@ -328,13 +328,9 @@ impl<'s> Unknowns<'s> {
         }
     }
 
-    /// Wakes what waits on an unknown given its value. The kernel's
-    /// checkpoint takes the value back where an attempt is given up.
-    pub(crate) fn woken(&mut self, unknown: Unknown) {
-        self.wake(unknown);
-    }
-
-    /// Moves the list of an unknown to `ready`.
+    /// Moves the list of an unknown given its value to `ready`. The
+    /// kernel's checkpoint takes the value back where an attempt is
+    /// given up, and the trail what it woke.
     fn wake(&mut self, unknown: Unknown) {
         let mut next = self.entries[unknown.index()].waiting.take();
         if self.attempts > 0 {
@@ -435,7 +431,7 @@ impl<'s> Unknowns<'s> {
 
     /// How many steps are woken and not taken up: a mark for
     /// `next_ready`, of what is woken from here on.
-    pub(crate) fn woken_so_far(&self) -> usize {
+    fn woken_so_far(&self) -> usize {
         self.ready.len()
     }
 
@@ -444,7 +440,7 @@ impl<'s> Unknowns<'s> {
     /// The next step woken since `mark` to take up, in the order the run
     /// says (`Woken`): the last woken first, or, as a test of that order,
     /// the first, which costs the steps woken after it.
-    pub(crate) fn next_ready(&mut self, mark: usize, woken: Woken) -> Option<u32> {
+    fn next_ready(&mut self, mark: usize, woken: Woken) -> Option<u32> {
         let from = self.floor.ready.max(mark);
         if self.ready.len() <= from {
             return None;
@@ -455,7 +451,7 @@ impl<'s> Unknowns<'s> {
         }
     }
 
-    pub(crate) fn clear_ready(&mut self) {
+    fn clear_ready(&mut self) {
         self.ready.truncate(self.floor.ready);
     }
 
@@ -572,4 +568,35 @@ impl<'s> Unknowns<'s> {
             self.trail.clear();
         }
     }
+}
+
+/// Wakes what waits on each entry the kernel gave a value since this was
+/// last done (`Check::take_given`), in the order given. Every reader of
+/// what is woken below goes through it first, so none reads `ready`
+/// short of a value given. O(the entries given and what waited on them).
+pub(crate) fn told(check: &mut Ck<'_>) {
+    for unknown in check.take_given() {
+        check.run_mut().unknowns.wake(unknown);
+    }
+}
+
+/// How many steps are woken and not taken up, what the kernel gave since
+/// woken first: a mark for `next_ready`, of what is woken from here on.
+pub(crate) fn woken_so_far(check: &mut Ck<'_>) -> usize {
+    told(check);
+    check.run().unknowns.woken_so_far()
+}
+
+/// The next step woken since `mark` to take up (`Unknowns::next_ready`),
+/// what the kernel gave since woken first.
+pub(crate) fn next_ready(check: &mut Ck<'_>, mark: usize, woken: Woken) -> Option<u32> {
+    told(check);
+    check.run_mut().unknowns.next_ready(mark, woken)
+}
+
+/// Drops what is woken above the floor of the innermost attempt, what
+/// the kernel gave since woken first.
+pub(crate) fn clear_ready(check: &mut Ck<'_>) {
+    told(check);
+    check.run_mut().unknowns.clear_ready();
 }

@@ -44,10 +44,6 @@ pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer<'s>> {
     /// Told of an unknown the writer made in the scope of another.
     fn made_beside(&mut self, unknown: Unknown, other: Unknown);
 
-    /// Told that an unknown was solved in the writer: what waits on it
-    /// wakes.
-    fn now_solved(&mut self, unknown: Unknown);
-
     /// Told of an unknown the writer made in the scope now, which the end
     /// of its statement must see filled.
     fn made_here(&mut self, unknown: Unknown);
@@ -186,7 +182,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             let home = self.entry_environment(unknown).ok_or(Wrong::Malformed)?;
             self.written_read(term, home)?;
         }
-        Ok(self.solve_unknown(unknown, term, Showing::nothing())?)
+        Ok(self.give_entry(unknown, term, Showing::nothing())?)
     }
 
     /// The decided term (`language/proofs.md`, The `decided` term),
@@ -312,23 +308,6 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             Ok(_) | Err(Refusal::Stuck(_)) => Ok(()),
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
         }
-    }
-
-    /// Gives an open entry its value (`Check::give_entry`), with what showed
-    /// its type, and wakes what waits on it.
-    ///
-    /// # Errors
-    ///
-    /// What `give_entry` refuses, and the unknown its check waits on.
-    pub(crate) fn solve_unknown(
-        &mut self,
-        unknown: Unknown,
-        solution: Term,
-        showing: Showing<'_, Unknown>,
-    ) -> Result<(), Refusal<Unknown>> {
-        self.give_entry(unknown, solution, showing)?;
-        self.run.now_solved(unknown);
-        Ok(())
     }
 }
 
@@ -589,7 +568,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         // A function or a tuple is bound with the unknown's type, which
         // the part fits.
         let term = self.with_its_type(unknown, part.term());
-        self.solve_unknown(unknown, term, Showing::of_type(type_))?;
+        self.give_entry(unknown, term, Showing::of_type(type_))?;
         Ok(fitted)
     }
 
@@ -878,7 +857,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         // The name and the part are each of the type of the name, at
         // which `reserve` made the entry: the statement shows it.
         let shown = self.state.region.locals[local.0].type_;
-        self.solve_unknown(reserved.value, term, Showing::of_type(shown))
+        self.give_entry(reserved.value, term, Showing::of_type(shown))
     }
 }
 
@@ -950,7 +929,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         // The name and its value are each of the type of the binding, at
         // which `decide_late` made the entry: the binding shows it.
         let shown = self.state.region.locals[late.local.0].type_;
-        self.solve_unknown(late.unknown, term, Showing::of_type(shown))
+        self.give_entry(late.unknown, term, Showing::of_type(shown))
     }
 }
 

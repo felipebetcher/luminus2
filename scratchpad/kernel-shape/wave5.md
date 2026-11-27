@@ -173,6 +173,7 @@ context holds.
 | step 5, a value given once its type is shown | 22.12 to 22.14 G | 44.7 to 45.9 MB |
 | the records of a block merged (`23ae4c15`) | 22.95 to 23.09 G | 45.7 to 51.2 MB |
 | step 5, the given up read off the table | 22.96 to 23.00 G | 45.0 to 45.3 MB |
+| step 5, the entries given told | 22.92 to 22.96 G | 44.8 to 44.9 MB |
 
 The footprint moves by about a megabyte between two runs of the same
 binary, so step 1 holds nothing new: a `Standing` is twelve bytes in
@@ -622,14 +623,12 @@ run of one binary does not move.
   needs of where it stood is the spot (`Check::standing`), the
   refinement in force and `Standing`, of which the scope is the point
   above. They go with the scope.
-- `Writes::now_solved`: waking moves the steps that wait to `ready`
-  inside the trail of an attempt; a list on the check read before the
-  elaborator takes up a step would do, read in the same attempt.
+- `Writes::now_solved`: done, see "The entries given are told" below.
 - The kinds (`kind_unknown`, `kind_found`, `kind_stands`,
   `kind_waits`): the row is made (`Entry::Kind`); the kind found is the
   builder's (`find_kind`), so `kind_found` can be read off the block in
   work as the value is; `kind_stands` and `kind_waits` are tells as
-  `now_solved` is.
+  the entries given are.
 - `reserved_decided`, which reads the elaborator's log of statements
   reserved in front.
 - The elaborator's `UnknownEntry::standing`, whose environment is the
@@ -701,6 +700,22 @@ is one function, given the value and what showed its type
   by the kernel's driver; a pair with the type it was compared at would
   let a value conversion met be shown, but conversion is untyped, and
   giving it types is no part of this wave.
+
+**Done: the entries given are told.** `Writes::now_solved` is gone, and
+so is the kernel's `solve_unknown`, which was `give_entry` and the tell.
+The check keeps each entry given since the driver last took them, in
+the order given (`Check::take_given`); the checkpoint names the list, so
+an attempt given up takes back what it gave before the driver took it,
+and the elaborator's trail what it woke after. The elaborator's queue
+of steps woken (`ready`) is read only through functions over the check
+that take the list first (`unknowns::told`, `woken_so_far`,
+`next_ready`, `clear_ready`), and an attempt takes it before it marks,
+so what was given before an attempt wakes outside it; the methods of
+`Unknowns` that read the queue are private, so no reader can skip the
+list. A step that links itself to an unknown given and not yet told is
+woken with the rest, where before it would have hung on a list already
+moved; no pair waits on an unknown solved (`Check::waiting_on`), so
+none did. No program changed what it says; nothing in the cost moves.
 
 ## What the next step needs
 
