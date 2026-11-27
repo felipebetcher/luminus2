@@ -293,11 +293,9 @@ impl<'s> Check<'s> {
     fn written_fitted(&mut self, value: Value, binder: Value) -> Result<(), Refusal> {
         let term = self.stated_value(value, binder, &[])?;
         let environment = self.work.environment_now();
-        let held = self.hold_body();
         self.enter_erased();
         let checked = self.check(term, environment, binder);
         self.leave();
-        self.body_awaited_again(held);
         match checked {
             Ok(_) => Ok(()),
             Err(refusal) if refusal.is_mismatch() => Err(refusal.unfitted()),

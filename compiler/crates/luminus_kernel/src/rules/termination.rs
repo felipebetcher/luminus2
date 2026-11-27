@@ -138,8 +138,9 @@ struct Caller {
     body: Body,
     /// Where its parameters are, in `Recursion::parameters`.
     parameters: usize,
-    /// Whether the body is a function whose rule has not started.
-    awaits_function: bool,
+    /// Its number among the bodies begun, which the function it awaits
+    /// is given (`AwaitedBody`).
+    serial: u64,
     /// Whether the walk begins with the declared type of the member, a
     /// function type whose rule has not started: its binders are the
     /// parameters its calls are read against, at the positions of those
@@ -149,12 +150,26 @@ struct Caller {
     calls: Vec<Box<[Argument]>>,
 }
 
-/// The calls of the bodies in work.
+/// The function a body in work is, before its rule starts: the one
+/// function whose binders are the parameters the calls of that body are
+/// read against. The step that begins the body makes it, and the rule of
+/// a function is given it (`Check::function`): a function that is not
+/// given it, as one written back or one walked in a type, is no body.
+/// It is moved into the one rule that takes it, so no second function
+/// claims the body.
+#[must_use]
+#[derive(Debug)]
+pub struct AwaitedBody {
+    serial: u64,
+}
+
 /// The arguments of a call of a label, in the order of its parameters.
 type LabelCall = Box<[Value]>;
 
 pub(crate) struct Recursion {
     callers: Vec<Caller>,
+    /// How many bodies were begun: the serial of the next.
+    begun: u64,
     /// The binders of each body begun since the mentions were last
     /// taken, which what an argument is is read against.
     parameters: Vec<Vec<Local>>,
@@ -207,6 +222,7 @@ impl Recursion {
     pub(crate) fn new() -> Self {
         Self {
             callers: Vec::new(),
+            begun: 0,
             parameters: Vec::new(),
             mentions: Vec::new(),
             calls: Vec::new(),
@@ -227,6 +243,7 @@ impl Recursion {
 where {
         let Self {
             callers,
+            begun: _,
             parameters,
             mentions,
             calls,
@@ -287,22 +304,32 @@ where {
 
 impl<'s> Check<'s> {
     /// Says that what is walked until `caller_ends` is the body of a
-    /// definition of the block in work. `function` says the body is a
-    /// function: the binders of the next function typed are then the
-    /// parameters its calls are compared with.
-    pub fn caller_begins(&mut self, member: Member, function: bool) {
-        self.body_begins(Body::Member(member), function);
+    /// definition of the block in work.
+    pub fn caller_begins(&mut self, member: Member) {
+        let _ = self.body_begins(Body::Member(member));
     }
 
-    fn body_begins(&mut self, body: Body, function: bool) {
-        self.recursion.parameters.push(Vec::new());
-        self.recursion.callers.push(Caller {
+    /// Says that what is walked until `caller_ends` is the body of a
+    /// definition of the block in work, a function: the answer is given
+    /// to its rule, whose binders are then the parameters its calls are
+    /// compared with.
+    pub fn function_caller_begins(&mut self, member: Member) -> AwaitedBody {
+        self.body_begins(Body::Member(member))
+    }
+
+    fn body_begins(&mut self, body: Body) -> AwaitedBody {
+        let recursion = &mut self.recursion;
+        recursion.parameters.push(Vec::new());
+        let serial = recursion.begun;
+        recursion.begun += 1;
+        recursion.callers.push(Caller {
             body,
-            parameters: self.recursion.parameters.len() - 1,
-            awaits_function: function,
+            parameters: recursion.parameters.len() - 1,
+            serial,
             awaits_signature: false,
             calls: Vec::new(),
         });
+        AwaitedBody { serial }
     }
 
     /// Says that the walk of the body in work begins with the declared
@@ -319,10 +346,10 @@ impl<'s> Check<'s> {
         self.recursion.callers.pop();
     }
 
-    /// Says that what is walked until `join_body_ends` is the function
-    /// of the join point `local`.
-    pub(crate) fn join_body_begins(&mut self, local: Local) {
-        self.body_begins(Body::Join(local), true);
+    /// Says that what is walked until `join_body_calls` ends it is the
+    /// function of the join point `local`, which is given the answer.
+    pub(crate) fn join_body_begins(&mut self, local: Local) -> AwaitedBody {
+        self.body_begins(Body::Join(local))
     }
 
     /// What each argument of each call of the join point in work in its
@@ -408,19 +435,19 @@ impl<'s> Check<'s> {
         Ok(std::mem::take(&mut self.recursion.mentions))
     }
 
-    /// Whether the function whose rule starts is the body of the
-    /// definition in work.
-    /// The answer says what that body is: of a definition, or of a
-    /// join point, whose function is counted as one (`count.rs`).
-    pub(crate) fn function_of_caller(&mut self) -> Option<bool> {
-        let caller = self.recursion.callers.last_mut()?;
-        if !std::mem::take(&mut caller.awaits_function) {
-            return None;
-        }
+    /// The function whose rule starts is the body `awaited`, which must
+    /// be the body in work. The answer says what that body is: of a
+    /// definition, or of a join point, whose function is counted as one
+    /// (`count.rs`).
+    pub(crate) fn function_of_caller(&mut self, awaited: AwaitedBody) -> Result<bool, Wrong> {
+        let caller = match self.recursion.callers.last_mut() {
+            Some(caller) if caller.serial == awaited.serial => caller,
+            _ => return Err(Wrong::Malformed),
+        };
         caller.awaits_signature = false;
         let join = matches!(caller.body, Body::Join(_));
         self.fresh_parameters();
-        Some(join)
+        Ok(join)
     }
 
     /// Whether the function type whose rule starts is the declared type
@@ -434,24 +461,6 @@ impl<'s> Check<'s> {
         }
         self.fresh_parameters();
         true
-    }
-
-    /// Holds back the function the body in work awaits while its declared
-    /// type is walked: a function written inside that type, as an order
-    /// given unapplied, is no body. Says whether one was awaited, for
-    /// `body_awaited_again`.
-    pub(crate) fn hold_body(&mut self) -> bool {
-        self.recursion
-            .callers
-            .last_mut()
-            .is_some_and(|caller| std::mem::take(&mut caller.awaits_function))
-    }
-
-    /// The declared type is walked: the function the body is comes next.
-    pub(crate) fn body_awaited_again(&mut self, held: bool) {
-        if held && let Some(caller) = self.recursion.callers.last_mut() {
-            caller.awaits_function = true;
-        }
     }
 
     /// Gives the body in work a new list of parameters, which the binders

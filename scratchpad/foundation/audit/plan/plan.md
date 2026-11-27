@@ -316,23 +316,6 @@ Stage 1, the defects and the structures their fixes need, is done.
 - **Needs.** Units 32, 33 and 37.
 - **Size.** L, about 3,500 lines (phases 24e).
 
-#### 41b. Join points as the kernel holds them
-
-- **Subject.** **From unit 12.** The kernel decides which function is
-  "the body awaited" by order: a flag on the caller in work
-  (`awaits_function`), held back while a declared type is walked and
-  set again after (`termination.rs`, `hold_body`, `body_awaited_again`,
-  called from `binders.rs`, `entries.rs`, `writer/applied.rs` and
-  `writer/proof.rs`), so the next function rule claims the binders.
-  Unit 12 fixed the instance (`meetings.rs`, `read_back`). The awaited
-  body becomes a value the rule is given, not a position, so a function
-  written back cannot claim it. The rule of a definition and of a join
-  point are values their driver advances (`oracle/admit.rs`, `join.rs`), so
-  where the body is given is a step of one of them; which, the unit
-  designs.
-- **Needs.** Nothing. Before 41, which builds on join points.
-- **Size.** S.
-
 #### 41. Loops carry types
 
 - **Subject.** 1.10 at a loop's head, by `s3 f5`:
@@ -1024,7 +1007,7 @@ that change the same mechanism or the same large file:
 | 37 records by branch | places (13), rule 5 (4): `Check::built` | 4, 38 (`rows.rs`) |
 | 38 a variant in a cell | places, steps, `needs_tag`, `Full` (32), the fields of a value by its constructor and the cut of an index record (37) | 36, 37 (`rows.rs`, `places.rs`) |
 | 39 niches | the walk (3), copies (10), `Check::constructors_built` (4) | 4, 10, 36 (`layout.rs`) |
-| 41 loops carry types | meetings (15), the search, `Logs` (11), open entries (`entries.rs`), join points as rules (`join.rs`, 41b) | 12, 15 (`loops.rs`); 42 |
+| 41 loops carry types | meetings (15), the search, `Logs` (11), open entries (`entries.rs`), join points as rules (`join.rs`), the body a join point awaits (`AwaitedBody`, given to `function_driven`) | 12, 15 (`loops.rs`); 42 |
 | 42 logs and the trace | meetings (15), the attribute table | 41 |
 | 43 measures | views (29), `Limits` (2) | 44, 45 (`termination.rs`) |
 | 44 waits I | the walk's property (20), measures (43), a lambda's environment (`environment.rs`) | 43, 45 |
@@ -1046,7 +1029,7 @@ out of the lanes: units with no section left.
 
 1. **Tokens and memory:** 26b, 26c, 26d, 34, 35 [34], 36, 38, 47 and
    48 [47], one at a time.
-2. **Functions, loops and waits:** 41b → 41 → 42 → 44 → 45 [42, 44] →
+2. **Functions, loops and waits:** 41 → 42 → 44 → 45 [42, 44] →
    46 [45].
 3. **Alone:** 65.
 

@@ -31,7 +31,9 @@
 
 use luminus_diagnostics::{Code, Message};
 
-use luminus_kernel::{Asked, Environment, Expected, Fresh, FunctionStep, Refusal, Typed, Value};
+use luminus_kernel::{
+    Asked, AwaitedBody, Environment, Expected, Fresh, FunctionStep, Refusal, Typed, Value,
+};
 use luminus_syntax::{BinderForm, Children, Expression, Node, Pattern};
 use luminus_terms::{Kind, Unknown};
 
@@ -141,11 +143,14 @@ impl Signature {
 /// A `function` with its binders and its result written: a function type
 /// where it has no body, and otherwise a function, whose type is the one
 /// its binders and its result write, read before the body (`Before`).
+/// `awaited` is given where it is the body a member in work awaits
+/// (`luminus_kernel`, `AwaitedBody`).
 pub(crate) fn function<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
     kind: Option<Kind>,
     before: Before<'_, 's>,
+    awaited: Option<AwaitedBody>,
 ) -> Elab<Written> {
     // With no body it is the function type its signature writes.
     if let Some(Form { body: None, .. }) = form(check.elaboration.statement, node) {
@@ -160,7 +165,7 @@ pub(crate) fn function<'s>(
         });
     }
     let signature = signature(check, node, kind)?;
-    function_read(check, node, before, signature)
+    function_read(check, node, (before, awaited), signature)
 }
 
 /// A `function` as its rule reads it. A lambda of no parameter where
@@ -289,7 +294,7 @@ fn signature_walked(
 pub(crate) fn function_read<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
-    before: Before<'_, 's>,
+    (before, awaited): (Before<'_, 's>, Option<AwaitedBody>),
     signature: Signature,
 ) -> Elab<Written> {
     let statement = check.elaboration.statement;
@@ -346,7 +351,7 @@ pub(crate) fn function_read<'s>(
         .collect();
     // The function is of the kind of the type its signature writes.
     let function = check
-        .function_of(Fresh::NEW, &signature, binders.len())
+        .function_of(Fresh::NEW, &signature, binders.len(), awaited)
         .map_err(Stop::from);
     let function = function.and_then(|step| {
         driven(
@@ -434,17 +439,18 @@ pub(crate) fn driven<'s>(
 
 /// The rule of a function against the type expected, of the kind
 /// `stated` where it states one and of `count` binders, driven
-/// (`driven`).
+/// (`driven`); `awaited` is given where it is the body a member or a join
+/// point in work awaits (`luminus_kernel`, `AwaitedBody`).
 pub(crate) fn function_driven<'s>(
     check: &mut Elaborator<'s>,
-    expected: Expected,
+    (expected, awaited): (Expected, Option<AwaitedBody>),
     stated: Option<Kind>,
     count: usize,
     name: impl FnMut(&mut Elaborator<'s>, usize) -> Option<luminus_terms::Name>,
     entered: impl FnMut(&mut Elaborator<'s>, usize, Value, Option<luminus_terms::Class>),
     body: impl FnOnce(&mut Elaborator<'s>, Environment, Expected) -> Elab<Typed>,
 ) -> Elab<Typed> {
-    let step = check.function(Fresh::NEW, expected, stated, count)?;
+    let step = check.function(Fresh::NEW, expected, (stated, count), awaited)?;
     driven(check, step, name, entered, body)
 }
 
@@ -477,9 +483,9 @@ fn compared_ahead(check: &mut Elaborator<'_>, written: Value, expected: Value) -
 pub(crate) fn lambda<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
-    parameters: Children<'s>,
-    body: Node,
+    (parameters, body): (Children<'s>, Node),
     expected: Expected,
+    awaited: Option<AwaitedBody>,
 ) -> Elab<Typed> {
     let statement = check.elaboration.statement;
     let telescope = check
@@ -537,7 +543,7 @@ pub(crate) fn lambda<'s>(
     // A lambda states no kind: it takes that of the type expected.
     let function = crate::functions::function_driven(
         check,
-        expected,
+        (expected, awaited),
         None,
         names.len(),
         |check, position| names[position].map(|name| check.writer_mut().name(name)),

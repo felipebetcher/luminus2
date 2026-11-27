@@ -72,6 +72,7 @@ use crate::rules::class::Held;
 use crate::rules::count::{Framed, Obligation};
 use crate::rules::level::Found;
 use crate::rules::run::{Refusal, Wrong};
+use crate::rules::termination::AwaitedBody;
 use crate::rules::typed::{Expected, Fresh, Typed};
 use crate::rules::typing::{BinderPart, DefaultPart, Telescope};
 use crate::rules::undecided::{Compared, GoesOn, Waiting};
@@ -123,8 +124,6 @@ pub struct OfFunctionType {
     /// Whether they are the parameters of the declared type of a member
     /// in work, which the calls in it are read against.
     of_signature: bool,
-    /// Whether the body of the member was held while the type is walked.
-    held: bool,
 }
 
 /// The binders of a tuple type.
@@ -477,7 +476,6 @@ impl<'s> AskingResult {
         } = *self.binders;
         let taken = check.take(&result);
         check.leave();
-        check.body_awaited_again(of.held);
         check.work.stand_in(node, environment);
         taken?;
         let result_level = check.is_sort(result.type_())?;
@@ -592,13 +590,10 @@ impl<'s> Check<'s> {
         self.enter_type();
         let ghost = stated == Some(Kind::Erased);
         let of_signature = self.signature_of_caller();
-        // A function written inside the declared type is not the body.
-        let held = of_signature && self.hold_body();
         let of = OfFunctionType {
             stated,
             builds,
             of_signature,
-            held,
         };
         self.binders(node, count, (ghost, builds.is_none()), of)
     }
@@ -1062,20 +1057,22 @@ impl crate::rules::undecided::sealed::Sealed for FunctionWaits {}
 impl<'s> Check<'s> {
     /// The rule of a function (the top of this module): its first step.
     /// The type expected is a function type of its kind, `stated` where
-    /// it states one, and of `count` binders.
+    /// it states one, and of `count` binders. `body` is given where the
+    /// function is the body in work (`termination.rs`, `AwaitedBody`):
+    /// its binders are then the parameters its calls are read against.
     ///
     /// # Errors
     ///
-    /// `FunctionUnexpected`, `Kind`, `BinderCount`, and the unknown the
-    /// type waits on.
+    /// `FunctionUnexpected`, `Kind`, `BinderCount`, the unknown the type
+    /// waits on, and `Malformed` where `body` is not the body in work.
     pub fn function(
         &mut self,
         node: Fresh,
         expected: Expected,
-        stated: Option<Kind>,
-        count: usize,
+        (stated, count): (Option<Kind>, usize),
+        body: Option<AwaitedBody>,
     ) -> Rule<FunctionStep> {
-        self.function_over(node, expected, stated, count, None)
+        self.function_over(node, expected, (stated, count), None, body)
     }
 
     /// The rule of a function against the function type its signature
@@ -1090,7 +1087,13 @@ impl<'s> Check<'s> {
     /// `Misplaced` where a name was bound in front since the type was
     /// written, or where it was walked in place at another position, and
     /// what the rule of a function refuses.
-    pub fn function_of(&mut self, node: Fresh, type_: &Typed, count: usize) -> Rule<FunctionStep> {
+    pub fn function_of(
+        &mut self,
+        node: Fresh,
+        type_: &Typed,
+        count: usize,
+        body: Option<AwaitedBody>,
+    ) -> Rule<FunctionStep> {
         if type_.depth() != self.work.depth() {
             return Err(Wrong::Misplaced.into());
         }
@@ -1101,7 +1104,7 @@ impl<'s> Check<'s> {
         let written: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
         let expected = self.value(type_)?;
         let expected = self.expected(expected);
-        self.function_over(node, expected, None, count, Some(written))
+        self.function_over(node, expected, (None, count), Some(written), body)
     }
 
     /// The rule of a function, from the binders of its type where it
@@ -1110,9 +1113,9 @@ impl<'s> Check<'s> {
         &mut self,
         node: Fresh,
         expected: Expected,
-        stated: Option<Kind>,
-        count: usize,
+        (stated, count): (Option<Kind>, usize),
         of_type: Option<Vec<Binder>>,
+        body: Option<AwaitedBody>,
     ) -> Rule<FunctionStep> {
         let environment = self.work.environment(node);
         let telescope = self.telescope_or(expected.type_(), Wrong::FunctionUnexpected)?;
@@ -1151,7 +1154,10 @@ impl<'s> Check<'s> {
         // is compiled once for each value of its keys.
         let whole_value = self.at_value_of_definition();
         let called = self.called_through(telescope.closure())?;
-        let of_caller = self.function_of_caller();
+        let of_caller = match body {
+            Some(body) => Some(self.function_of_caller(body)?),
+            None => None,
+        };
         let framed = match of_caller {
             Some(true) => Framed::Loop,
             _ => Framed::Function,
