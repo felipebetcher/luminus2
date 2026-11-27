@@ -1074,13 +1074,10 @@ impl<'s> Check<'s> {
             let binder = self.parameter(&telescope)?;
             self.piece_stands(binder, piece, [of, at, part])?;
             let local = self.bind(&mut telescope)?;
-            if let Piece::Token {
-                type_,
-                single: false,
-                ..
-            } = piece
-            {
-                named.push((type_, local));
+            // A token is named at the type of its piece, which a cut below
+            // the whole scales.
+            if let Piece::Token { single: false, .. } = piece {
+                named.push((binder, local));
             }
         }
         let shell = self.parameter(&telescope)?;
