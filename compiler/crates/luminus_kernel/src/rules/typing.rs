@@ -86,6 +86,7 @@ use crate::rules::class::Held;
 use crate::rules::count::{Given, Obligation, Raised, Subject, SubjectKind};
 use crate::rules::equality::{ApPart, CastPart};
 use crate::rules::evaluate::Arm;
+use crate::rules::holds::Holding;
 use crate::rules::level::Found;
 use crate::rules::matching::{
     BranchPart, Hypothesis, MatchEnds, Motive, Offer, RestStep, SplitKind, SplitStep, StatedStep,
@@ -1943,8 +1944,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mut sequence: Sequence<R::Unknown>,
         mut result: Typed<R::Unknown>,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        // What the result holds that may not end is the sequence's.
-        let holding = result.holding_taken();
+        // What the result holds that may not end is the sequence's, and so
+        // is what the other branches of a statement that takes a value
+        // apart hold (`take_ends`).
+        let mut held: Vec<Holding> = result
+            .holding_taken()
+            .map(|held| *held)
+            .into_iter()
+            .collect();
         // The result is compared under what the statements learned, which
         // ends whatever the answer.
         let type_ = match sequence.expected {
@@ -1959,7 +1966,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut closed = Ok(());
         for opened in sequence.opened.drain(..).rev() {
             match opened {
-                Opened::Taking(taking) => self.take_ends(taking),
+                Opened::Taking(taking) => held.extend(self.take_ends(taking).map(|held| *held)),
                 Opened::Refined(before) => self.state.region.restore(before),
                 Opened::Label(frame) => {
                     let ended = self.label_frame_ends(frame);
@@ -1967,6 +1974,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
             }
         }
+        let holding = Holding::joined(held);
         self.run.writing().stand_in(node, sequence.outside);
         let type_ = type_?;
         closed?;
@@ -3895,7 +3903,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let mut sequence = sequence;
                 for opened in sequence.opened.drain(..).rev() {
                     match opened {
-                        Opened::Taking(taking) => self.take_ends(taking),
+                        Opened::Taking(taking) => {
+                            let _ = self.take_ends(taking);
+                        }
                         Opened::Refined(before) => self.state.region.restore(before),
                         // The member is refused whole: the label's body
                         // ends as it is.

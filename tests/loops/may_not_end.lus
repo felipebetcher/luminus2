@@ -155,3 +155,27 @@ holds_in_record = ghost function (start: u64) -> u64 {
     ops = make(start);
     ops.size
 };
+
+// The other branches of a statement that takes a value apart give the
+// value of its block, and what they hold with it: a field that ends is
+// read, and the block whole is a mention.
+Maybe = free type { Nothing, Just(value: u64) };
+taken_size = ghost function (maybe: Maybe, start: u64) -> u64 {
+    taken = {
+        .Just(value = n) = maybe else { _ { make(start) } };
+        Ops.(forge = ends, size = n)
+    };
+    taken.size
+};
+taken_whole = ghost function (maybe: Maybe, start: u64) -> Ops {
+    .Just(value = n) = maybe else { _ { make(start) } };
+    Ops.(forge = ends, size = n) //~ ERROR LUS5003
+};
+taken_by_constructor = ghost function (maybe: Maybe, start: u64) -> Ops {
+    .Just(value = n) = maybe else { .Nothing { make(start) } };
+    Ops.(forge = ends, size = n) //~ ERROR LUS5003
+};
+taken_runs = function (maybe: Maybe, start: u64) -> Ops {
+    .Just(value = n) = maybe else { _ { make(start) } };
+    Ops.(forge = ends, size = n)
+};
