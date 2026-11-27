@@ -39,7 +39,10 @@ freezes one. An `Admitted` is a block the kernel checked, and only
 `Kernel::admit` makes one, in one walk of the terms: it is shown the
 block before the block is shared, and gives it back shared, stating what
 the walk derived of its levels. What must read only checked definitions, as the
-backend and a verdict kept for another run, takes an `Admitted`.
+backend and a verdict kept for another run, takes an `Admitted`. What a
+block gives the file (`luminus_elaborator`, `Elaborated`) holds the
+`Admitted` of a block that stood and reads its block from it; one that
+did not stand holds its block bare, and no record is made of it.
 
 A `type` that nothing binds is its shape (`language/syntax.md`, A `type`
 inside another value), and a block is the one object of a shape: each

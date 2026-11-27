@@ -54,7 +54,9 @@ bytes it makes are kept by `luminus_cache` under a key, and a run of
 By the types, a record is taken only once it holds: `verify` gives a
 `Holding`, which no one else makes, of the scope it was verified in,
 and `take` takes only a `Holding`. `take` decodes the block and gives an
-`Elaborated` only once the kernel admits it. `parting` says where two
+`Elaborated` only once the kernel admits it, which only the kernel's
+`Admitted` makes (`Elaborated::admitted_as`), and `write` writes only
+the record of one that holds an `Admitted`. `parting` says where two
 records of one key first differ, a read or a part of what the blocks
 give: a run with the switch of records off holds each record that holds
 against the record of the block elaborated again, which must be the

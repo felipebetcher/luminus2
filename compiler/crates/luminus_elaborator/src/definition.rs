@@ -70,7 +70,7 @@ use crate::functions::function;
 use crate::marks::{Marking, marking};
 use crate::names::{
     At, Constructor, Elaborated, Export, Failure, Found, Gives, Names, NotChecked, Place, Program,
-    ReadOf, Reads, Stands,
+    ReadOf, Reads, Standing, Stands,
 };
 use crate::resolve::{no_field, stands_for};
 use crate::roles::Role;
@@ -326,21 +326,24 @@ pub fn elaborate<'s>(
             // before it is shared: the kernel's walk keeps what the
             // block states of its levels, with the ranks found
             // here, and admits it or says why not.
-            let block = if whole {
+            let (block, admitted) = if whole {
                 let shown = run.kernel.admit(block, LeastRanks::new(limits));
-                if let Err(refused) = shown.admitted {
-                    whole = false;
-                    diagnostics.extend(kernel_refused(
-                        refused,
-                        shown.blamed,
-                        &run.places,
-                        &sites_made,
-                        &sites,
-                    ));
+                match shown.admitted {
+                    Ok(admitted) => (shown.block, Some(admitted)),
+                    Err(refused) => {
+                        whole = false;
+                        diagnostics.extend(kernel_refused(
+                            refused,
+                            shown.blamed,
+                            &run.places,
+                            &sites_made,
+                            &sites,
+                        ));
+                        (shown.block, None)
+                    }
                 }
-                shown.block
             } else {
-                Arc::new(block)
+                (Arc::new(block), None)
             };
             // A lemma that states a rule of computation is asked what
             // keeps conversion a decision, with the rules in force
@@ -427,7 +430,7 @@ pub fn elaborate<'s>(
                     }
                 }
             }
-            Some(block)
+            Some((block, admitted))
         }
         Some(Err(NotFrozen::Open)) => {
             whole = false;
@@ -461,12 +464,20 @@ pub fn elaborate<'s>(
         }
     };
     let types = match &block {
-        Some(block) => types_of(&run.own_types, (block, &members), &set_apart),
+        Some((block, _)) => types_of(&run.own_types, (block, &members), &set_apart),
         None => Vec::new(),
     };
+    // A block that stood is the one the kernel admitted; one that did not
+    // holds no admission, though the kernel admitted it before a lemma
+    // of it was found to state no rule.
+    let standing = match block {
+        Some((_, Some(admitted))) if whole => Standing::Stands(Some(admitted)),
+        Some((block, _)) => Standing::Failed(Some(block)),
+        None if whole => Standing::Stands(None),
+        None => Standing::Failed(None),
+    };
     let elaborated = Elaborated {
-        block,
-        whole,
+        standing,
         exports,
         types,
         shapes: set_apart.into_iter().map(|(block, _)| block).collect(),
