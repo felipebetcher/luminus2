@@ -44,3 +44,11 @@ twice = function (t: Token) -> Token {
     once(step = function (kept) { spend(); spend(); }); //~ ERROR LUS4018
     _
 };
+
+// A binding by a pattern opens the value once its statement has read the
+// lambda: the environment is fixed before the pattern takes it apart. Its
+// fields are found where left out, so the pattern names them.
+split = function (t: Token, o: Other) -> (t: Token, o: Other) {
+    (t = a, o = b) = once(step = function (kept) { both(t = t, o = o); });
+    (t = a, o = b)
+};

@@ -490,9 +490,7 @@ Stage 1, the defects and the structures their fixes need, is done.
     `external` of the visibility of stores.
 - **Needs.**
   - Units 20 and 43. `spawn` takes the environment of a lambda as
-    `once` does (`luminus_elaborator`, `environment.rs`); a call whose
-    environment is left open is a statement of its own, since a binding
-    by a pattern opens its value before the lambda is read.
+    `once` does (`luminus_elaborator`, `environment.rs`).
   - The sentence of the rule in `language/concurrency.md`, Waits, which
     #959 is writing. Until it lands, the text still says the signal
     counts as owed for the rest of the turn.
