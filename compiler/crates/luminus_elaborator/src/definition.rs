@@ -1692,22 +1692,41 @@ fn untyped(check: &mut Ck<'_>, name: &str, outcome: Elab<()>) -> Elab<()> {
     outcome
 }
 
+/// The rule of a type a declaration writes, driven: `walk` walks it where
+/// nothing is counted, and the answer is the type typed.
+pub(crate) fn declared_driven<'s>(
+    check: &mut Ck<'s>,
+    walk: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>>,
+) -> Elab<Typed<Unknown>> {
+    let declaring = check.declared_type();
+    let typed = walk(check)?;
+    declaring.answer(check, &typed)?;
+    Ok(typed)
+}
+
+/// The rule of the body of a definition, driven: `walk` walks it at the
+/// type the member declares.
+pub(crate) fn body_driven<'s>(
+    check: &mut Ck<'s>,
+    member: Member,
+    walk: impl FnOnce(&mut Ck<'s>, luminus_kernel::Expected<Unknown>) -> Elab<Typed<Unknown>>,
+) -> Elab<Typed<Unknown>> {
+    let defining = check.body_of(member)?;
+    let walked = walk(check, defining.expected())?;
+    Ok(defining.answer(check, walked)?)
+}
+
 /// A declared type: a type in which nothing is left to find.
 fn declared(
     check: &mut Ck<'_>,
     node: Node,
     first: usize,
 ) -> Elab<(Typed<Unknown>, Value<Unknown>)> {
-    let typed = check
-        .declared_type(|check| {
-            let typed = match crate::some::formed(check, node)? {
-                Some(some) => some,
-                None => crate::expression::type_form(check, node)?,
-            };
-            let sort = typed.type_();
-            Ok::<_, Stop>((typed, sort))
-        })
-        .map_err(|stop| blame(check, stop, at_node(node)))?;
+    let typed = declared_driven(check, |check| match crate::some::formed(check, node)? {
+        Some(some) => Ok(some),
+        None => crate::expression::type_form(check, node),
+    })
+    .map_err(|stop| blame(check, stop, at_node(node)))?;
     let type_ = check.value(&typed)?;
     finish(check, first)?;
     Ok((typed, type_))
@@ -1802,11 +1821,10 @@ fn body(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -> Elab<(
     if function {
         check.signature_first();
     }
-    let body = check
-        .body_of(member, |check, expected| {
-            check_against(check, value, expected)
-        })
-        .and_then(|body| finish(check, first).map(|()| body));
+    let body = body_driven(check, member, |check, expected| {
+        check_against(check, value, expected)
+    })
+    .and_then(|body| finish(check, first).map(|()| body));
     check.caller_ends();
     let body = body?;
     let run = check.run_mut();

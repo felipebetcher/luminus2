@@ -708,10 +708,8 @@ fn compared(
     first: usize,
     constructor: bool,
 ) -> Elab<bool> {
-    let typed = check.declared_type(|check| {
-        let typed = crate::expression::type_form(check, node)?;
-        let sort = typed.type_();
-        Ok::<_, Stop>((typed, sort))
+    let typed = crate::definition::declared_driven(check, |check| {
+        crate::expression::type_form(check, node)
     })?;
     let expected = check.value(&typed)?;
     let declared = check.evaluate(declared, Environment::EMPTY)?;

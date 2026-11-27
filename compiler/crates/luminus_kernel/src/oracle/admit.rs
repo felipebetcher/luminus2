@@ -122,10 +122,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             _ => {
                 self.leave();
-                self.declared_type(|check| {
-                    let sort = check.infer(type_, Environment::EMPTY)?.type_();
-                    Ok::<_, Refusal<R::Unknown>>(((), sort))
-                })?;
+                let declaring = self.declared_type();
+                let walked = self.infer(type_, Environment::EMPTY)?;
+                declaring.answer(self, &walked)?;
                 self.enter_erased();
                 Ok(Vec::new())
             }
@@ -199,23 +198,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The rule of a type a declaration writes: it stands where nothing
-    /// is counted, and it is a type. `type_` walks it and answers what
-    /// its driver keeps of it, and its type.
-    ///
-    /// # Errors
-    ///
-    /// `NotAType`, the unknown its type waits on, and what `type_`
-    /// refuses.
-    pub fn declared_type<T, E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        type_: impl FnOnce(&mut Self) -> Result<(T, Value<R::Unknown>), E>,
-    ) -> Result<T, E> {
+    /// is counted, and it is a type. Its first step: the erased position
+    /// is entered, and the driver walks the type there and keeps it
+    /// (`DeclaringType::answer`).
+    pub fn declared_type(&mut self) -> DeclaringType {
         self.enter_erased();
-        let walked = type_(self);
-        self.leave();
-        let (kept, sort) = walked?;
-        self.is_sort(sort)?;
-        Ok(kept)
+        DeclaringType { entered: () }
     }
 
     /// What the class of its type asks of a declared member or of a
@@ -369,35 +357,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let function = self.run.root().tag(body) == Tag::Function;
         self.caller_begins(member, function);
-        let checked = self.body_of(member, |check, expected| {
-            if check.acts_by_type(expected.type_())? {
-                check.own_reason();
+        let checked = self.body_of(member).and_then(|defining| {
+            let expected = defining.expected();
+            if self.acts_by_type(expected.type_())? {
+                self.own_reason();
             }
-            check.check(body, Environment::EMPTY, expected.type_())
+            let walked = self.check(body, Environment::EMPTY, expected.type_())?;
+            defining.answer(self, walked)
         });
         self.caller_ends();
         checked.map(|_| ())
     }
 
     /// The rule of the body of a definition: it is walked at the type the
-    /// member declares, where nothing runs. `body` walks it.
+    /// member declares, where nothing runs. Its first step: the position
+    /// of the value is entered, and the driver walks the body there at the
+    /// type it asks (`DefiningBody::answer`).
     ///
     /// # Errors
     ///
-    /// `Undeclared`, and what `body` refuses.
-    pub fn body_of<E: From<Refusal<R::Unknown>>>(
+    /// `Undeclared`.
+    pub fn body_of(
         &mut self,
         member: Member,
-        body: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E> + Send,
-    ) -> Result<Typed<R::Unknown>, E> {
+    ) -> Result<DefiningBody<R::Unknown>, Refusal<R::Unknown>> {
         let type_ = match self.run.root().declaration(member) {
             Some(Declaration::Declared { type_ } | Declaration::Definition { type_, .. }) => type_,
-            _ => return Err(E::from(Refusal::Wrong(Wrong::Undeclared))),
+            _ => return Err(Wrong::Undeclared.into()),
         };
-        let expected = self
-            .evaluate(type_, Environment::EMPTY)
-            .map_err(|error| E::from(Refusal::from(error)))?;
-        self.definition(expected, |check| body(check, Expected::of(expected)))
+        let expected = self.evaluate(type_, Environment::EMPTY)?;
+        let begun = self.definition_begins(expected);
+        Ok(DefiningBody { expected, begun })
     }
 
     /// Whether a definition of a type is an action by that type alone: it
@@ -1364,4 +1354,61 @@ pub enum Declared {
     Function(luminus_terms::Kind),
     /// Any other value.
     Value,
+}
+
+/// The first step of the rule of a type a declaration writes
+/// (`Check::declared_type`): the erased position is entered.
+#[must_use]
+pub struct DeclaringType {
+    entered: (),
+}
+
+impl DeclaringType {
+    /// The type, walked in the position entered, which the driver keeps:
+    /// it is a type.
+    ///
+    /// # Errors
+    ///
+    /// `NotAType`, and the unknown its type waits on.
+    pub fn answer<'s, R: Run<'s>>(
+        self,
+        check: &mut Check<'s, R>,
+        type_: &Typed<R::Unknown>,
+    ) -> Result<(), Refusal<R::Unknown>> {
+        let Self { entered: () } = self;
+        check.leave();
+        check.is_sort(type_.type_())?;
+        Ok(())
+    }
+}
+
+/// The first step of the rule of the body of a definition
+/// (`Check::body_of`): the position of its value is entered.
+#[must_use]
+pub struct DefiningBody<U> {
+    expected: Value<U>,
+    begun: crate::rules::count::DefinitionBegun<U>,
+}
+
+impl<U: Copy> DefiningBody<U> {
+    /// The type the body is asked at: the one the member declares.
+    #[must_use]
+    pub fn expected(&self) -> Expected<U> {
+        Expected::of(self.expected)
+    }
+
+    /// The body, walked at the type asked: taken in the position of the
+    /// value, and computed where the definition is of class `free`.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced`.
+    pub fn answer<'s, R: Run<'s, Unknown = U>>(
+        self,
+        check: &mut Check<'s, R>,
+        body: Typed<U>,
+    ) -> Result<Typed<U>, Refusal<U>> {
+        check.definition_ends(self.begun, &body)?;
+        Ok(body)
+    }
 }

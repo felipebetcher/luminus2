@@ -5,7 +5,9 @@ mod rules;
 mod writer;
 
 pub use luminus_structures::Stacks;
-pub use oracle::admit::{Admitted, AdmittedBlocks, Declared, Kernel, Refused, Shown};
+pub use oracle::admit::{
+    Admitted, AdmittedBlocks, Declared, DeclaringType, DefiningBody, Kernel, Refused, Shown,
+};
 pub use oracle::facts::{Facts, Node, Ranks};
 pub use oracle::tries::Tried;
 pub use rules::action::{Leaned, Ran, Reason, Verdict};

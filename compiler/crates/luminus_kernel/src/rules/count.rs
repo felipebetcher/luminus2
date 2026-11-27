@@ -1327,36 +1327,57 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Some(event)
     }
 
-    /// The rule of the value of a definition: nothing runs at the top
-    /// level, and the checker computes the value of a definition of
-    /// class `free` (`language/syntax.md`, Definitions).
+    /// The value of a definition begins: it stands in a position of its
+    /// own, where a function may have keys, and nothing runs at the top
+    /// level (`definition_ends`).
+    pub(crate) fn definition_begins(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> DefinitionBegun<R::Unknown> {
+        let entry = self.enter_constant(type_, Computes::WhereFree);
+        let mark = self.raised();
+        let around = self
+            .count
+            .definition
+            .replace((self.count.flows.len(), self.count.erased));
+        DefinitionBegun {
+            entry,
+            mark,
+            around,
+            type_,
+        }
+    }
+
+    /// The value of a definition, walked: it stands in the position
+    /// entered for it, its events there where it was walked apart, and
+    /// the checker computes it where the definition is of class `free`
+    /// (`language/syntax.md`, Definitions). What it holds that may not
+    /// end is the definition's to state (`holds.rs`).
     ///
     /// # Errors
     ///
-    /// What `class_of` and `value` refuse.
-    pub fn definition<E: From<Refusal<R::Unknown>>>(
+    /// `Misplaced`.
+    pub(crate) fn definition_ends(
         &mut self,
-        type_: Value<R::Unknown>,
-        value: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
-    ) -> Result<Typed<R::Unknown>, E> {
-        let entry = self.enter_constant(type_, Computes::WhereFree);
-        let mark = self.raised();
-        // The value stands in the position entered for it, its events
-        // there where it was walked apart. What it holds that may not end
-        // is the definition's to state (`holds.rs`).
-        let value = self.definition_walked(value).and_then(|value| {
-            self.take_place(&value)
-                .map_err(|wrong| E::from(Refusal::Wrong(wrong)))?;
-            Ok(value)
-        });
-        if let Ok(value) = &value
+        begun: DefinitionBegun<R::Unknown>,
+        value: &Typed<R::Unknown>,
+    ) -> Result<(), Wrong> {
+        let DefinitionBegun {
+            entry,
+            mark,
+            around,
+            type_,
+        } = begun;
+        self.count.definition = around;
+        let taken = self.take_place(value);
+        if taken.is_ok()
             && let Ok(computed) = self.value(value)
         {
             self.constant_ends(entry, computed, type_);
         }
         self.leave();
         self.nothing_runs_since(mark);
-        value
+        taken
     }
 
     /// Walks the value of a definition at the top level, where a
@@ -2959,6 +2980,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.count.built_at = Some(self.count.events.len());
         }
     }
+}
+
+/// The value of a definition in work (`Check::definition_begins`): where
+/// its constant standing was entered, the calls since, the definition
+/// around, and its type.
+pub(crate) struct DefinitionBegun<U> {
+    entry: Entry,
+    mark: Raised,
+    around: Option<(usize, u32)>,
+    type_: Value<U>,
 }
 
 /// Values, each with its type, still to read.

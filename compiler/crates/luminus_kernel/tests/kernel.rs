@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use luminus_kernel::{
     Blocked, Check, Comparison, Conversion, Environment, Facts, Fresh, Kernel, LeastRanks, Limits,
-    Node, Ranks, Refusal, Refused, Region, Run, Shown, Value, Writer, Wrong,
+    Node, Ranks, Refused, Region, Run, Shown, Value, Writer, Wrong,
 };
 use luminus_structures::Map;
 use luminus_terms::{
@@ -624,13 +624,9 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
     assert!(matches!(check.again(&apart.part()), Err(Wrong::Misplaced)));
 
     // Walked where nothing is counted, it has no events, and stands again.
-    let erased = check
-        .declared_type(|check| {
-            let typed = check.sort(Fresh::NEW, None, false)?;
-            let sort = typed.type_();
-            Ok::<_, Refusal<Unknown>>((typed, sort))
-        })
-        .unwrap();
+    let declaring = check.declared_type();
+    let erased = check.sort(Fresh::NEW, None, false).unwrap();
+    declaring.answer(&mut check, &erased).unwrap();
     assert!(check.again(&erased).is_ok());
 }
 
