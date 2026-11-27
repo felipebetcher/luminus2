@@ -226,8 +226,9 @@ pub(crate) fn cut(check: &mut Ck<'_, '_>, node: Node, held: &Held) -> Elab<Vec<(
     if let Some(record) = check.cell_record(of)?
         && crate::unify::private_constructor(check, record)?
     {
-        return Err(check.elaboration.error(
+        return Err(check.elaboration.error_found_by(
             luminus_diagnostics::Code::TokensOpenedOutsideModule,
+            "memory.md#the-cut",
             crate::elaboration::node(node),
             luminus_diagnostics::Message::new(
                 "the cell holds a record whose constructor only its module writes: only that module reaches its fields",
@@ -240,8 +241,9 @@ pub(crate) fn cut(check: &mut Ck<'_, '_>, node: Node, held: &Held) -> Elab<Vec<(
         // Below the whole a content that holds a token with no part is
         // not cut (`language/memory.md`, The cut).
         Err(luminus_kernel::Refusal::Wrong(luminus_kernel::Wrong::Cut)) if !whole => {
-            return Err(check.elaboration.error(
+            return Err(check.elaboration.error_found_by(
                 luminus_diagnostics::Code::AccessNotWhole,
+                "memory.md",
                 crate::elaboration::node(node),
                 luminus_diagnostics::Message::new(
                     "the cell holds a token that has no part, so its record is cut at part 1 only",
@@ -487,8 +489,9 @@ fn record_of_cell(
                             ));
                         }
                         crate::tokens::Proved::No(_) | crate::tokens::Proved::Stopped(_) => {
-                            return Err(check.elaboration.error(
+                            return Err(check.elaboration.error_found_by(
                                 luminus_diagnostics::Code::ArithmeticHoleFails,
+                                "proofs.md#decided-arithmetic",
                                 crate::elaboration::node(node),
                                 luminus_diagnostics::Message::new(
                                     "a record is mended from the fields as they are, and a fact of it does not hold of them",

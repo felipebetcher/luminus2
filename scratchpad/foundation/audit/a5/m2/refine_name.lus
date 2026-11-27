@@ -1,0 +1,10 @@
+// Valid by syntax.md, Refinement ("a name or a path is refined as it
+// stands") and library.md, The target ("each branch is checked at the type
+// of its own machine"): refused today with LUS2024 at `.A` in `v`, since
+// the branch `.B` is checked at `F(flag)`, which is `u64`, and not at
+// `F(.B)`. `w`, the same over a local, stands.
+Flag = free type { A, B };
+flag: Flag = .A;
+F = function (f: Flag) -> Type { match f { .A { u64 } .B { Flag } } };
+v = function () -> F(flag) { match flag { .A { 1 } .B { .A } } };
+w = function (g: Flag) -> F(g) { match g { .A { 1 } .B { .A } } };

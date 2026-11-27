@@ -51,7 +51,8 @@
 //!   program checked again, and the fix holds as `luminus check --fix`
 //!   asks (`language/errors.md`, Fixes): what was fixed is gone, and the
 //!   round brings no error that has no fix;
-//! - each tuning of the run reports what the check as written reports.
+//! - each tuning of the run reports what the check as written reports;
+//! - each diagnostic names the one section of its rule it was found by.
 //!
 //! Only the programs that fail are written, each with what was expected
 //! and with the whole text of a diagnostic nobody marked. The run holds
@@ -62,12 +63,12 @@ mod oracle;
 mod runner;
 
 use std::fmt::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use luminus_cli::{Report, available_threads, check_with, in_parallel};
-use luminus_diagnostics::{Diagnostic, FixRound, Location, Sources as _};
+use luminus_cli::{Elaborating, Report, available_threads, check_observed, in_parallel};
 use luminus_kernel::Limits;
 use luminus_structures::Map;
 use runner::{
@@ -110,6 +111,9 @@ struct First {
     /// How long its check took, which the estimates of its work read.
     took: Duration,
     units: Vec<oracle::Unit>,
+    /// What the kernel answered of each block the check refused for a
+    /// rule (`oracle::refusals_hold`).
+    refusals: oracle::Found,
     met: Option<Result<(meetings::Original, meetings::Outcome), meetings::Outcome>>,
 }
 
@@ -210,6 +214,7 @@ fn main() -> ExitCode {
     });
 
     let mut work: Vec<(Work, Duration)> = Vec::new();
+    let mut found = oracle::Found::default();
     let mut failed: Vec<String> = Vec::new();
     let mut kept = Vec::new();
     let mut units = Vec::new();
@@ -235,6 +240,7 @@ fn main() -> ExitCode {
         }
         kept.push(first.kept);
         units.extend(first.units);
+        found.join(first.refusals);
         read.extend(first.met);
     }
     let mutants = oracle::select(&mut units);
@@ -255,7 +261,6 @@ fn main() -> ExitCode {
         Work::Piece(piece) => Done::Oracle(oracle::piece(&units, piece, &run.oracle)),
         Work::Job(job) => Done::Meetings(meetings::job(&originals, job, &run.meetings)),
     });
-    let mut found = oracle::Found::default();
     for done in done {
         match done {
             Done::Program(index, how) => failed[index].push_str(&how),
@@ -309,8 +314,26 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
     let base = runner::base(Limits::default());
     let mut kernel = base.kernel();
     let poison = run.nets.oracle.then(|| oracle::poison(&mut kernel));
+    // Each block refused for a rule the kernel checks again, with where it
+    // stands, for the oracle.
+    let refused = Mutex::new(Vec::new());
+    let observer = |elaborating: Elaborating<'_>| {
+        if run.nets.oracle
+            && elaborating.elaborated.refused_for_a_rule()
+            && let Some(block) = elaborating.elaborated.block()
+        {
+            let first = elaborating.source.statements[0] as usize;
+            let statement = elaborating.statements[first];
+            let name = meetings::name_of(statement).unwrap_or("a statement");
+            let place = format!("`{name}` of {}", elaborating.names.module_name());
+            refused
+                .lock()
+                .expect("no observer panics under the lock")
+                .push((Arc::clone(block), place));
+        }
+    };
     let start = Instant::now();
-    let report = check_with(&sources, &kernel, &base);
+    let report = check_observed(&sources, &kernel, &base, &observer);
     first.took = start.elapsed();
     let checked = Checked {
         program: &program,
@@ -330,6 +353,8 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
         ));
     }
     if let Some(poison) = poison {
+        let refused = refused.into_inner().expect("no observer panicked");
+        first.refusals = oracle::refusals_hold(name, &kernel, &poison, &refused);
         first.units = oracle::units(name, kernel, &poison, &run.oracle);
     }
     if run.nets.programs {
@@ -405,64 +430,51 @@ fn written(program: &Program, checked: &Checked<'_>, tunings: Tunings) -> Result
         how.push_str("  reported and not marked:\n");
         checked.write(diagnostic, &mut how);
     }
+    // A diagnostic names the one section whose rule the program broke at
+    // its place (`language/errors.md`): its maker names it where its code
+    // has several (`Diagnostic::found_by`).
+    for diagnostic in checked.report.diagnostics() {
+        if diagnostic.rules().len() > 1 {
+            how.push_str(
+                "  reported with every section of its code, not the one it was found by:\n",
+            );
+            checked.write(diagnostic, &mut how);
+        }
+    }
     fixes_hold(program, checked, tunings, &mut how)?;
     Ok(how)
 }
 
-/// Applies one round of the fixes of a program and checks it again. What
-/// the new check reports may be what was not fixed, where the round moved
-/// it to, and a new diagnostic that has a fix of its own. Anything else is
-/// written to `how`: a fix that left its diagnostic, or a round that
-/// brought an error with no fix, which `--fix` would take back.
+/// Applies one round of the fixes of a program and checks it again, as
+/// `luminus check --fix` does (`luminus_cli::round`). What the new check
+/// reports may be what was not fixed, where the round moved it to, and a
+/// new diagnostic that has a fix of its own. Anything else is written to
+/// `how`: a fix that left its diagnostic, or a round that brought an
+/// error with no fix, which `--fix` would take back.
 fn fixes_hold(
     program: &Program,
     before: &Checked<'_>,
     tunings: Tunings,
     how: &mut String,
 ) -> Result<(), String> {
-    let diagnostics = before.report.diagnostics();
-    let round = FixRound::choose(diagnostics);
-    let mut texts = Map::default();
-    for file in round.files() {
-        let source = before.sources.source(file);
-        texts.insert(real(Path::new(source.path)), round.apply(file, source.text));
-    }
-    if texts.is_empty() {
+    let checked = |texts: &Map<PathBuf, String>| {
+        let Checked {
+            sources, report, ..
+        } = Checked::new(program, texts, tunings)?;
+        Ok::<_, String>(luminus_cli::Checked { sources, report })
+    };
+    let texts = Map::default();
+    let Some(round) = luminus_cli::round(&before.sources, &before.report, &texts, checked)? else {
         return Ok(());
-    }
-    let after = Checked::new(program, &texts, tunings)?;
-    let path = |checked: &Checked<'_>, place: Location| {
-        real(Path::new(checked.sources.source(place.file).path))
     };
-    let moved = |diagnostic: &Diagnostic<Location>| {
-        let place = diagnostic.place;
-        (
-            path(before, place),
-            round.moved(place.file, place.start),
-            diagnostic.code,
-        )
-    };
-    let (mut fixed, mut kept) = (Vec::new(), Vec::new());
-    for (index, diagnostic) in diagnostics.iter().enumerate() {
-        if round.fixes(index) {
-            fixed.push(moved(diagnostic));
-        } else {
-            kept.push(moved(diagnostic));
-        }
+    let diagnostics = round.after.report.diagnostics();
+    for index in round.judged.left {
+        how.push_str("  its fix leaves it where it was:\n");
+        runner::write(&round.after.sources, &diagnostics[index], how);
     }
-    kept.sort();
-    for diagnostic in after.report.diagnostics() {
-        let place = diagnostic.place;
-        let found = (path(&after, place), place.start, diagnostic.code);
-        if let Ok(index) = kept.binary_search(&found) {
-            kept.remove(index);
-        } else if fixed.contains(&found) {
-            how.push_str("  its fix leaves it where it was:\n");
-            after.write(diagnostic, how);
-        } else if diagnostic.edits.is_empty() {
-            how.push_str("  the fixes bring an error that has no fix:\n");
-            after.write(diagnostic, how);
-        }
+    for index in round.judged.brought {
+        how.push_str("  the fixes bring an error that has no fix:\n");
+        runner::write(&round.after.sources, &diagnostics[index], how);
     }
     Ok(())
 }

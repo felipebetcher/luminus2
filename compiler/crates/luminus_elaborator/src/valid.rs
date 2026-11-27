@@ -93,6 +93,7 @@ pub(crate) fn valid(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
 fn fails(asked: &str, reason: &str) -> Answer {
     Answer::Fails(Failure::refuted(
         Code::ValidFails,
+        "proofs.md#valid",
         Message::new("`{asked}` fails: {reason}")
             .with("asked", Named::Text(asked.to_owned()))
             .with("reason", Named::Text(reason.to_owned())),

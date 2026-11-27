@@ -130,6 +130,16 @@ impl SyntaxErrorKind {
         }
     }
 
+    /// The section of `language/` whose rule the error breaks.
+    #[must_use]
+    pub fn section(self) -> &'static str {
+        match self {
+            Self::UnnamedConstructorBesideAnother => "syntax.md#inductive-types",
+            Self::SymbolNotC => "syntax.md#definitions",
+            _ => "syntax.md#grammar",
+        }
+    }
+
     /// What the error says beyond the title of its code.
     fn message(self) -> Message {
         Message::new(match self {
@@ -214,7 +224,8 @@ impl SyntaxError {
     #[must_use]
     pub fn diagnostic(self) -> Diagnostic<Range<u32>> {
         let Self { kind, start, end } = self;
-        let diagnostic = Diagnostic::new(kind.code(), start..end, kind.message());
+        let diagnostic =
+            Diagnostic::new(kind.code(), start..end, kind.message()).found_by(kind.section());
         match kind {
             // The error stands at `(e)`, from its `(` to its `)`.
             SyntaxErrorKind::Grouped => diagnostic

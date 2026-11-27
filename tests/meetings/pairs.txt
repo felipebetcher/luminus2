@@ -18,7 +18,7 @@ cast              p r r r r r p p r r p r r p p r
 hypothesis        p p r p p r p p r . p r p p p . r
 quotient          p r r p r r . r r . . r r p . . r .
 computation       p r r r r r . p r r p . r p . . p . .
-proposition       p p p p p p p p p p p p p p p r p p p .
+proposition       p p p p p p p p p p p p p p p . p p p .
 level             p r p p p p p p p p p p p p p p p p p p p
 used-once         p p p p p p p p p r p p p p p p r p . . p p
 ghost             p p p p p p p p p r p p p p p p p p p . p p p

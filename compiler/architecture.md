@@ -1067,7 +1067,9 @@ the diagnostic over bytes. The elaborator keeps a token or a node of a
 statement. `Diagnostic::map_places` turns either into a `Location`, a file
 of the run and bytes in it, and that form is the one sorted into a report,
 written as text or as JSON, and fixed: a `FixRound` chooses the fixes
-that go together and gives each new text. A term in a message is written
+that go together and gives each new text, and `--fix` applies rounds of
+them to the files the paths name, each round checked again over a base
+of the first check and held against it (`luminus_cli`, `fix.rs`). A term in a message is written
 by the elaborator, which knows what each name resolves to where the error
 stands; a diagnostic holds its text.
 

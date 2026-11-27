@@ -928,8 +928,9 @@ pub(crate) fn misplaced_name<'s>(
 ) -> Stop {
     match postfixes {
         [Postfix::Call(_), ..] | [Postfix::Break, Postfix::Call(_), ..] => not_a_jump(check, node),
-        _ => check.elaboration.error(
+        _ => check.elaboration.error_found_by(
             Code::NoSuchField,
+            "values.md#loop",
             at_node(node),
             Message::new(
                 "the name of a loop is no value: it is called, `name()`, or left, `name.break(value)`",
@@ -949,9 +950,12 @@ pub(crate) fn not_a_jump(check: &mut Ck<'_, '_>, node: Node) -> Stop {
             "a call of a loop and `name.break(...)` are jumps: each stands as the last expression, or the last statement, of a block that ends a path of the loop's body",
         ),
     };
-    check
-        .elaboration
-        .error(Code::LoopCallNotInTailPosition, at_node(node), message)
+    check.elaboration.error_found_by(
+        Code::LoopCallNotInTailPosition,
+        "values.md#loop",
+        at_node(node),
+        message,
+    )
 }
 
 /// What `name.break(...)` leaves its loop with: the one value, or none.
@@ -1165,8 +1169,9 @@ fn join_point<'s>(
     body: Node,
 ) -> Elab<InWork<'s>> {
     let Some(mut writing) = front::take(check) else {
-        return Err(check.elaboration.error(
+        return Err(check.elaboration.error_found_by(
             Code::CallIsNoTerm,
+            "theory.md#rules",
             at_node(node),
             Message::new("a loop runs, and nothing runs here"),
         ));
@@ -1322,11 +1327,12 @@ fn join_in<'s>(
     let place = check.elaboration.place(at_node(node));
     let order = match (unbounded, fueled) {
         (true, _) => Ok(None),
-        (false, true) => crate::measure::ends(check, &calls, place, "loop").map(Some),
+        (false, true) => crate::measure::ends(check, &calls, place, crate::measure::Recursion::Loop).map(Some),
         (false, false) => match crate::termination::join_order(&calls, place) {
             Some(order) => Ok(Some(order)),
-            None => Err(check.elaboration.error(
+            None => Err(check.elaboration.error_found_by(
                 Code::CannotProveItEnds,
+                "values.md#loop",
                 at_node(node),
                 Message::new(
                     "cannot prove that this loop ends: no written variable is a piece of what it held at the head of the turn at every call; write a `fuel`, or `unbounded`",
@@ -1536,8 +1542,9 @@ fn invariant_erased(check: &mut Ck<'_, '_>, part: &BinderPart, item: Item) -> El
     let type_ = check.value(&part.type_)?;
     match check.held(part.mark, type_, Held::Linear) {
         Ok(Held::Ghost | Held::Tracked) => Ok(()),
-        Ok(Held::Free | Held::Linear) => Err(check.elaboration.error(
+        Ok(Held::Free | Held::Linear) => Err(check.elaboration.error_found_by(
             Code::DefaultDoesNotFit,
+            "values.md#loop",
             at_node(item.node()),
             Message::new(
                 "an invariant does not run: a value that runs is a local bound before the loop and written in its body",
@@ -1949,15 +1956,17 @@ fn opened<'s>(
     // The tuple is a name in front, and the statement opens the name:
     // its fields are those of the name's slot, held as the tuple is.
     let Some(local) = front::bound_local(check, node, &began, result)? else {
-        return Err(check.elaboration.error(
+        return Err(check.elaboration.error_found_by(
             Code::CallIsNoTerm,
+            "theory.md#rules",
             at_node(node),
             Message::new("this writes a local, and nothing runs here"),
         ));
     };
     let Some(mut writing) = front::take(check) else {
-        return Err(check.elaboration.error(
+        return Err(check.elaboration.error_found_by(
             Code::CallIsNoTerm,
+            "theory.md#rules",
             at_node(node),
             Message::new("this writes a local, and nothing runs here"),
         ));
@@ -2627,7 +2636,7 @@ fn recursive_join<'s>(
     let calls = check.join_calls()?;
     let place = check.elaboration.place(at_node(node));
     let order = match fueled {
-        true => crate::measure::ends(check, &calls, place, "function"),
+        true => crate::measure::ends(check, &calls, place, crate::measure::Recursion::Function),
         false => crate::termination::join_order(&calls, place).ok_or_else(|| {
             check.elaboration.error(
                 Code::RecursionNotStructural,

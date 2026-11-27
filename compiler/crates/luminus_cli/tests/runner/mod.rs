@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-use luminus_cli::{Base, Records, Report, Sources, available_threads, check_syntax};
+use luminus_cli::{Base, Records, Report, Sources, Target, available_threads, check_syntax};
 use luminus_diagnostics::{Code, Diagnostic, Location, Severity, Sources as _, write_text};
 use luminus_kernel::{Collection, Limits, Replayed, Shortcuts, Stacks, Tuning, Woken};
 use luminus_structures::Map;
@@ -138,7 +138,7 @@ pub fn base(limits: Limits) -> Arc<Base> {
     };
     let made = cell.get_or_init(|| {
         let roots = [(LIBRARY.to_owned(), library())];
-        let sources = Sources::load(&roots, &[], &Map::default(), available_threads())
+        let sources = Sources::load(&roots, &[], &Map::default(), TARGET, available_threads())
             .expect("the library of the tests is read");
         Arc::new(Base::new(&sources, limits, records()).0)
     });
@@ -148,6 +148,10 @@ pub fn base(limits: Limits) -> Arc<Base> {
 /// One mark, or one diagnostic, as the two are compared: the file, the
 /// line, and the code, which tells an error from a warning.
 pub type Expected = (PathBuf, u32, Code);
+
+/// The target every program is checked for, on every machine, so that a
+/// program says the same wherever it runs.
+pub const TARGET: Target = Target::Arm64Apple;
 
 /// The file of a program that says what its folder is to the run.
 pub const MAIN: &str = "main.lus";
@@ -285,8 +289,9 @@ impl Program {
     /// the file system names it, where it is not the one on disk; a
     /// build where the program is marked one.
     pub fn sources(&self, texts: &Map<PathBuf, String>) -> Result<Sources, String> {
-        let mut sources = Sources::load(&self.roots, &self.paths, texts, available_threads())
-            .map_err(|error| format!("  {error}\n"))?;
+        let mut sources =
+            Sources::load(&self.roots, &self.paths, texts, TARGET, available_threads())
+                .map_err(|error| format!("  {error}\n"))?;
         if let Some(built) = &self.built
             && !sources.build(built)
         {

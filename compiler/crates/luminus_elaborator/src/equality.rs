@@ -308,6 +308,7 @@ pub(crate) fn closure(check: &mut Ck<'_, '_>, goal: &deciders::Goal<'_>) -> Elab
             };
             Answer::Fails(Failure::refuted_by(
                 Code::EqualityHoleFails,
+                "proofs.md#decided-equality",
                 said,
                 read,
                 undecided

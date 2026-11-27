@@ -235,7 +235,7 @@ fn a_round_takes_each_fix_whole_or_not_at_all() {
         fix(&[(4, 4, "2 + ")]),
         fix(&[]),
     ];
-    let round = FixRound::choose(&diagnostics);
+    let round = FixRound::choose(&diagnostics, |_| true);
     let fixed: Vec<bool> = (0..diagnostics.len())
         .map(|index| round.fixes(index))
         .collect();

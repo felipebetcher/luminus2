@@ -6,24 +6,35 @@ use std::path::PathBuf;
 
 use luminus_kernel::{Budget, Limits};
 
+use crate::Target;
+
+/// The rounds of `--fix` where the command sets none: a bound that only
+/// stops a compiler whose fixes bring each other back, as ruff's 100.
+const ROUNDS: u32 = 100;
+
 /// How the command is used. A command to come, as `build` or `run`, is one
 /// more line here and one more variant of `Command`.
 pub const USAGE: &str = "\
-usage: luminus check [--root NAME=DIRECTORY]... [--budget NAME=N]...
-                     [--records DIRECTORY] [--format text|json]
-                     [--deny-warnings] PATH...
-       luminus dump core [--root NAME=DIRECTORY]... [--budget NAME=N]...
-                         [--records DIRECTORY] PATH...
+usage: luminus check [--root NAME=DIRECTORY]... [--target TARGET]
+                     [--budget NAME=N]... [--records DIRECTORY]
+                     [--format text|json] [--deny-warnings] [--fix] PATH...
+       luminus dump core [--root NAME=DIRECTORY]... [--target TARGET]
+                         [--budget NAME=N]... [--records DIRECTORY] PATH...
        luminus codes
 
 check   reports the errors and the warnings of the files; a PATH that is a
         directory names every .lus file under it, and a root names a
-        directory whose files a path NAME.folder.file reaches; a budget
-        of the run is set to N, NAME one of steps, stack, space,
-        unfoldings, operations, merges and splits, and passing one is LUS9002;
-        with records, the run keeps a record of each block it checks in
-        that directory, and takes a block from its record where what the
-        block read is the same: what the run reports is the same
+        directory whose files a path NAME.folder.file reaches; the run is
+        for a TARGET, arm64-apple or x86_64-linux, this machine where none
+        is given, and the root std holds the module std.target for it; a
+        budget of the run is set to N, NAME one of steps, stack, space,
+        unfoldings, operations, merges and splits, and passing one is
+        LUS9002, or rounds; with records, the run keeps a record of each
+        block it checks in that directory, and takes a block from its
+        record where what the block read is the same: what the run reports
+        is the same; with --fix, the fixes are applied in rounds to the
+        files the paths name, each round checked again, at most rounds
+        rounds, 100 where no budget sets it
 dump core
         checks the files as `check` does, and writes each definition of
         the files the paths name as the core holds it: every call by its
@@ -36,7 +47,8 @@ exit status: 0 with no error, 1 with an error in the files, 2 on a wrong use
 /// What a run was asked to do.
 pub enum Command {
     Check(Check),
-    /// `dump core`, with the arguments of `check`.
+    /// `dump core`, with the arguments of `check`, but `--fix` and its
+    /// rounds.
     DumpCore(Check),
     Codes,
 }
@@ -47,8 +59,13 @@ pub struct Check {
     pub deny_warnings: bool,
     /// The roots, each a name and a directory, in the order given.
     pub roots: Vec<(String, PathBuf)>,
+    /// The machine the run is for.
+    pub target: Target,
     /// The budgets of the run: the default of each, but those given.
     pub limits: Limits,
+    /// Whether the fixes are applied, and in how many rounds at most.
+    pub fix: bool,
+    pub rounds: u32,
     /// Where the run keeps its records, if anywhere.
     pub records: Option<PathBuf>,
     pub paths: Vec<PathBuf>,
@@ -75,7 +92,13 @@ pub fn read(arguments: &[String]) -> Result<Command, WrongUse> {
         "codes" if rest.is_empty() => Ok(Command::Codes),
         "codes" => wrong("`codes` takes no argument".to_owned()),
         "dump" => match rest.split_first() {
-            Some((core, rest)) if core == "core" => Ok(Command::DumpCore(checked(rest)?)),
+            Some((core, rest)) if core == "core" => {
+                let check = checked(rest)?;
+                if check.fix {
+                    return wrong("`dump core` takes no `--fix`".to_owned());
+                }
+                Ok(Command::DumpCore(check))
+            }
             _ => wrong("`dump` takes `core`".to_owned()),
         },
         "check" => Ok(Command::Check(checked(rest)?)),
@@ -86,11 +109,15 @@ pub fn read(arguments: &[String]) -> Result<Command, WrongUse> {
 /// The arguments of `check`, which `dump core` takes too.
 fn checked(rest: &[String]) -> Result<Check, WrongUse> {
     let wrong = |text: String| Err(WrongUse(text));
+    let mut target = None;
     let mut check = Check {
         format: Format::Text,
         deny_warnings: false,
         roots: Vec::new(),
+        target: Target::Arm64Apple,
         limits: Limits::default(),
+        fix: false,
+        rounds: ROUNDS,
         records: None,
         paths: Vec::new(),
     };
@@ -98,6 +125,13 @@ fn checked(rest: &[String]) -> Result<Check, WrongUse> {
     while let Some(argument) = rest.next() {
         match argument.as_str() {
             "--deny-warnings" => check.deny_warnings = true,
+            "--fix" => check.fix = true,
+            "--target" => match rest.next().and_then(|name| Target::named(name)) {
+                Some(named) => target = Some(named),
+                None => {
+                    return wrong("`--target` takes `arm64-apple` or `x86_64-linux`".to_owned());
+                }
+            },
             "--root" => {
                 let root = rest.next().and_then(|root| root.split_once('='));
                 match root {
@@ -112,16 +146,23 @@ fn checked(rest: &[String]) -> Result<Check, WrongUse> {
             "--budget" => {
                 let budget = rest.next().and_then(|budget| budget.split_once('='));
                 let read = budget.and_then(|(name, value)| {
-                    Some((Budget::named(name)?, value.parse::<u64>().ok()?))
+                    let value = value.parse::<u64>().ok()?;
+                    if name == "rounds" {
+                        return Some((None, value));
+                    }
+                    Some((Some(Budget::named(name)?), value))
                 });
                 match read {
-                    Some((budget, value)) => {
+                    Some((Some(budget), value)) => {
                         check.limits = check.limits.with(budget, value);
+                    }
+                    Some((None, value)) => {
+                        check.rounds = u32::try_from(value).unwrap_or(u32::MAX);
                     }
                     None => {
                         return wrong(
                             "`--budget` takes `NAME=N`, NAME one of steps, stack, space, \
-                             unfoldings, operations, merges and splits"
+                             unfoldings, operations, merges, splits and rounds"
                                 .to_owned(),
                         );
                     }
@@ -147,5 +188,15 @@ fn checked(rest: &[String]) -> Result<Check, WrongUse> {
     if check.paths.is_empty() {
         return wrong("`check` takes at least one path".to_owned());
     }
+    check.target = match target.or_else(Target::host) {
+        Some(target) => target,
+        None => {
+            return wrong(
+                "this machine is no target: name one with `--target arm64-apple` or \
+                 `--target x86_64-linux`"
+                    .to_owned(),
+            );
+        }
+    };
     Ok(check)
 }

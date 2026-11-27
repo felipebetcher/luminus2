@@ -212,6 +212,10 @@ pub(crate) enum Failure {
 /// yet (`proved`, `blocked`): a "no" of what is still open is a wait.
 pub(crate) struct Refutation {
     code: Code,
+    /// The section of `language/` whose rule the decider found broken,
+    /// by its place among the sections of the code: a byte, so that an
+    /// answer stays as small as it was (`place_of`).
+    section: u8,
     /// What its message is made from (`Said`).
     said: Said,
     /// The values the decider read that wait on what it cannot see
@@ -314,6 +318,7 @@ impl Refutation {
 pub(crate) enum GivenUp {
     Refuted {
         code: Code,
+        section: &'static str,
         message: Message,
         values: String,
     },
@@ -325,10 +330,12 @@ impl From<GivenUp> for Failure {
         match given_up {
             GivenUp::Refuted {
                 code,
+                section,
                 message,
                 values,
             } => Self::Refuted(Refutation {
                 code,
+                section: place_of(code, section),
                 said: Said::Made(message, values),
                 read: Vec::new(),
                 splits: Vec::new(),
@@ -403,10 +410,16 @@ impl Failure {
     /// its message made before the attempt is.
     pub(crate) fn given_up(self, check: &mut Ck<'_, '_>) -> GivenUp {
         match self {
-            Self::Refuted(Refutation { code, said, .. }) => {
+            Self::Refuted(Refutation {
+                code,
+                section,
+                said,
+                ..
+            }) => {
                 let (message, values) = said.made(check);
                 GivenUp::Refuted {
                     code,
+                    section: code.rules()[usize::from(section)],
                     message,
                     values,
                 }
@@ -416,9 +429,10 @@ impl Failure {
     }
 
     /// A refutation whose message is made already.
-    pub(crate) fn refuted(code: Code, message: Message) -> Self {
+    pub(crate) fn refuted(code: Code, section: &'static str, message: Message) -> Self {
         Self::refuted_by(
             code,
+            section,
             Said::Made(message, String::new()),
             Vec::new(),
             Vec::new(),
@@ -427,14 +441,37 @@ impl Failure {
 
     /// A refutation with what its message is made from, the values it
     /// read that wait, and the splits it names.
-    pub(crate) fn refuted_by(code: Code, said: Said, read: Vec<Value>, splits: Vec<Split>) -> Self {
+    pub(crate) fn refuted_by(
+        code: Code,
+        section: &'static str,
+        said: Said,
+        read: Vec<Value>,
+        splits: Vec<Split>,
+    ) -> Self {
         Self::Refuted(Refutation {
             code,
+            section: place_of(code, section),
             said,
             read,
             splits,
         })
     }
+}
+
+/// The place of `section` among the sections of `code`.
+///
+/// # Panics
+///
+/// In a build with debug assertions, where `section` is none of them.
+fn place_of(code: Code, section: &str) -> u8 {
+    let place = code.rules().iter().position(|rule| *rule == section);
+    debug_assert!(
+        place.is_some(),
+        "{section} is no section of the rule of {code}"
+    );
+    place
+        .and_then(|place| u8::try_from(place).ok())
+        .unwrap_or(0)
 }
 
 /// A split a decider names for a proof by cases (`cases.rs`), which may
@@ -1806,10 +1843,16 @@ fn reported(
     at: At,
     failure: Failure,
 ) -> crate::elaboration::Stop {
-    let (code, message) = match failure {
-        Failure::Refuted(Refutation { code, said, .. }) => (code, said.made(check).0),
+    let (code, section, message) = match failure {
+        Failure::Refuted(Refutation {
+            code,
+            section,
+            said,
+            ..
+        }) => (code, code.rules()[usize::from(section)], said.made(check).0),
         Failure::Stopped(budget) => (
             Code::BudgetPassed,
+            "errors.md#limits",
             crate::elaboration::passed("the search for this goal", budget),
         ),
     };
@@ -1829,7 +1872,7 @@ fn reported(
     // A hole a part left to the stages says the part's error.
     match check.elaboration.logs.hole_fails.get(&hole).cloned() {
         Some(Failing::Cast(found, expected)) => {
-            return crate::printer::mismatch(check, found, expected, at);
+            return crate::printer::mismatch(check, found, expected, "proofs.md#equal-types", at);
         }
         Some(Failing::Literal(type_)) => {
             if let At::Node(node) = at
@@ -1839,7 +1882,9 @@ fn reported(
                 return crate::literals::does_not_fit(check, node, token, type_, message);
             }
         }
-        Some(Failing::Said(code, said)) => return check.elaboration.error(code, at, said),
+        Some(Failing::Said(code, section, said)) => {
+            return check.elaboration.error_found_by(code, section, at, said);
+        }
         None => {}
     }
     if computed && owed {
@@ -1858,7 +1903,7 @@ fn reported(
         check.elaboration.logs.diagnostics.push(diagnostic);
         return crate::elaboration::Stop::Reported;
     }
-    check.elaboration.error(code, at, message)
+    check.elaboration.error_found_by(code, section, at, message)
 }
 
 /// What a hole that a part left to the stages says where its decider
@@ -1872,9 +1917,9 @@ pub(crate) enum Failing {
     /// The proof of a cast between two types, found and expected
     /// (`casts.rs`, `waiting_proof`): LUS2001 of them.
     Cast(Value, Value),
-    /// What the part says (`rows.rs`, the proof a `match` on a class of
-    /// a quotient owes).
-    Said(Code, Message),
+    /// What the part says, with the section of its rule (`rows.rs`, the
+    /// proof a `match` on a class of a quotient owes).
+    Said(Code, &'static str, Message),
 }
 
 /// What a proof is to the hole it would stand in.

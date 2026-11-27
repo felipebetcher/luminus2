@@ -441,12 +441,14 @@ impl Roles {
 
     /// The module of roles, by its number, and the statement that
     /// declare a role.
-    pub(crate) fn declaration(&self, role: Role) -> Option<(u32, u32)> {
+    #[must_use]
+    pub fn declaration(&self, role: Role) -> Option<(u32, u32)> {
         self.declared.get(&role).copied()
     }
 
     /// The file of a module of roles, by its number among them.
-    pub(crate) fn file(&self, module: u32) -> u32 {
+    #[must_use]
+    pub fn file(&self, module: u32) -> u32 {
         self.modules[module as usize].0
     }
 
@@ -691,8 +693,9 @@ fn names_fit(check: &mut Ck<'_, '_>, role: Role, member: Member, attribute: Node
     if fits {
         return Ok(());
     }
-    Err(check.elaboration.error(
+    Err(check.elaboration.error_found_by(
         Code::AttributeDoesNotFit,
+        "library.md#roles",
         at_node(attribute),
         Message::new(
             "the role `{role}` reads its constructors by their place: they are `{names}`, in this order",
@@ -710,8 +713,9 @@ pub(crate) fn not_played(
     missing: Role,
     attribute: Node,
 ) -> Stop {
-    check.elaboration.error(
+    check.elaboration.error_found_by(
         Code::UnknownName,
+        "library.md#roles",
         at_node(attribute),
         Message::new(
             "the role `{role}` reads the role `{missing}` beside it, which no declaration of this run plays",
@@ -723,8 +727,9 @@ pub(crate) fn not_played(
 
 /// LUS1015: the declaration is not of the type its role is read at.
 fn differs(check: &mut Ck<'_, '_>, role: Role, attribute: Node, expected: &str) -> Stop {
-    check.elaboration.error(
+    check.elaboration.error_found_by(
         Code::AttributeDoesNotFit,
+        "library.md#roles",
         at_node(attribute),
         Message::new("the role `{role}` is read at `{expected}`, and this declaration is not")
             .with("role", Named::Text(role.name().to_owned()))

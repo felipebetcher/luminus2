@@ -932,7 +932,7 @@ impl<'s> Check<'s> {
                 self.count.place = place;
                 match self.judge_whole(obligation)? {
                     Some(None) => {}
-                    Some(Some(kind)) => self.fault(kind, None, None),
+                    Some(Some(kind)) => self.obligation_fault(kind, &obligation),
                     None => self.count.owed.push((obligation, place)),
                 }
             }

@@ -249,8 +249,9 @@ impl<'a> SourceBinders<'a> {
                 let Some((Value::Local(local), mark)) =
                     parameter.map(|entry| (entry.local, run.binders[entry.binder as usize].mark))
                 else {
-                    return Err(check.elaboration.error(
+                    return Err(check.elaboration.error_found_by(
                         Code::TupleValueWhereTypeIsExpected,
+                        "syntax.md#functions",
                         at_token(given),
                         Message::new("`{name}` names no parameter: a field is `name: type`")
                             .with("name", text(written)),

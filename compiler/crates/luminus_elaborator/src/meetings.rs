@@ -522,8 +522,9 @@ fn answered(
             .iter()
             .any(|answer| answer.local == held.local && answer.path == held.path);
         if !taken {
-            return Err(check.elaboration.error(
+            return Err(check.elaboration.error_found_by(
                 Code::TokensDifferWherePathsMeet,
+                "syntax.md#where-paths-meet",
                 at_node(node),
                 Message::new(
                     "this path leaves a token the first path of the `match` does not: use it, or leave it on every path",
@@ -652,8 +653,9 @@ fn kept_most(
     match best[..] {
         [one] => Ok(candidates.swap_remove(one).0),
         [] if candidates.is_empty() => Err(missing(check, node)),
-        _ => Err(check.elaboration.error(
+        _ => Err(check.elaboration.error_found_by(
             Code::TokensDifferWherePathsMeet,
+            "syntax.md#where-paths-meet",
             at_node(node),
             Message::new(
                 "two tokens here could be the one the first path of the `match` leaves, and neither keeps more of it: use one before the end",
@@ -664,8 +666,9 @@ fn kept_most(
 
 /// The error of a token the first end leaves that this one has none of.
 fn missing(check: &mut Ck<'_, '_>, node: Node) -> Stop {
-    check.elaboration.error(
+    check.elaboration.error_found_by(
         Code::TokensDifferWherePathsMeet,
+        "syntax.md#where-paths-meet",
         at_node(node),
         Message::new(
             "the first path of the `match` leaves a token this one does not: leave it here too, or use it on that path",
@@ -675,8 +678,9 @@ fn missing(check: &mut Ck<'_, '_>, node: Node) -> Stop {
 
 /// The error of a token whose type names what only its branch has.
 fn stays_in_branch(check: &mut Ck<'_, '_>, node: Node) -> Stop {
-    check.elaboration.error(
+    check.elaboration.error_found_by(
         Code::TokensDifferWherePathsMeet,
+        "syntax.md#where-paths-meet",
         at_node(node),
         Message::new(
             "a token here has a type that names what only this branch has: give it in the value of the branch",

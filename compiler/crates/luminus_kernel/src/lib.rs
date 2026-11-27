@@ -26,7 +26,7 @@ pub use rules::class::{Answer, Answered, Answering, Held, TypeClass};
 pub use rules::computation::Matched;
 pub use rules::convert::{No, RestsOn};
 pub use rules::copies::{
-    Copied, Copies, CopiesWalked, Copy, CopyFails, Crossed, Cycles, Demanded, Stopped,
+    Copied, Copies, CopiesWalked, Copy, CopyFails, CopyStopped, Crossed, Cycles, Demanded, Stopped,
 };
 pub use rules::count::{
     Aside, Began, Computing, DefinitionWalk, Fault, FaultKind, Faults, GivenToName, Holds, InFront,

@@ -13,6 +13,10 @@ The program `luminus`, and the library it is made of.
   file under `std` that declares one, is loaded in every run, and a file
   that no module of roles reaches waits on each (`waits_on_roles`); the
   one declaration of each role is read from their syntax (`Sources::roles`).
+  The path `std.target` ends in the module the compiler writes for the
+  target of the run (`target.rs`), and no `target.lus` under `std` is
+  read. `Sources::written_at` is where a fix may write a file: a file a
+  path names, held by the file system.
   A run is a build
   where `Sources::build` names its root module, the file whose `main`
   the program runs, and is checked on the threads its files were read
@@ -53,9 +57,18 @@ The program `luminus`, and the library it is made of.
   threads of a run share and what each holds, and the cost.
 - `arguments`: the command line, read by hand. A command is a variant of
   `Command` and a line of `USAGE`. `--records DIRECTORY` gives a run its
-  records; with none it keeps no record.
+  records; with none it keeps no record. `--target` names the target,
+  this machine by default where it is one; `--fix` applies the fixes, in
+  at most `--budget rounds=N` rounds.
 - `command`: `run`, from the arguments to what is written and the exit
   status: 0, 1 for an error in the files, 2 for a wrong use.
+- `fix`: `--fix`, the fixes of a run in rounds (`language/errors.md`,
+  Fixes). `round` is one round over a check the caller gives, held
+  against the check before it, and `fix` the rounds: the command checks
+  each over a base of its first check, and the net of programs runs one
+  round of the same. The texts are written once the rounds end.
+- `target`: `Target`, the machines a run is for, the host, and the text
+  of the module `std.target` of each.
 - `parallel`: `in_parallel`, the same work over many things on several
   threads, and `in_order`, the same where a thing waits on others: a
   queue of the things whose waits are over, the longest chain first,
@@ -70,8 +83,10 @@ nets over that check: the marks, fixes and tunings of each program;
 a part of it passes through one more feature, and answered as it was
 (`tests/CLAUDE.md`, The test of meetings); and `tests/oracle/`, the
 test of the kernel alone, every block admitted, written again with one
-change that makes it wrong, must be refused (`tests/CLAUDE.md`, The
-oracle). The work of the three is one queue over the threads.
+change that makes it wrong, must be refused, and every block the
+elaborator refused for a rule the kernel judges again must be refused by
+the kernel too (`tests/CLAUDE.md`, The oracle). The net of programs also
+asks that each diagnostic names the one section of its rule. The work of the three is one queue over the threads.
 `tests/runner/` is what they share: which programs there are, what one
 is to a run, one check of it, the tunings each is checked again
 under, the base of the library for each set of limits, made once

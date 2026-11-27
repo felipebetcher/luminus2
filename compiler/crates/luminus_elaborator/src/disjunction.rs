@@ -100,6 +100,7 @@ pub(crate) fn disjunction(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answe
 fn neither() -> Answer {
     Answer::Fails(Failure::refuted(
         Code::ArithmeticHoleFails,
+        "proofs.md#decided-arithmetic",
         Message::new(
             "the goal does not follow from the hypotheses in scope: no case of it does, nor do the hypotheses refute every case together",
         ),

@@ -279,8 +279,9 @@ pub(crate) fn read(
             return Err(unknown(check, attribute.name));
         };
         if seen.contains(&entry.name) {
-            return Err(check.elaboration.error(
+            return Err(check.elaboration.error_found_by(
                 Code::AttributeDoesNotFit,
+                "syntax.md#definitions",
                 at_node(node),
                 Message::new("an attribute is written once"),
             ));
@@ -344,8 +345,9 @@ pub(crate) fn read(
                     unreachable!("the argument of `role` is a name")
                 };
                 let Some(role) = Role::of_name(text) else {
-                    return Err(check.elaboration.error(
+                    return Err(check.elaboration.error_found_by(
                         Code::AttributeDoesNotFit,
+                        "library.md#roles",
                         at_node(node),
                         Message::new("no role is named `{name}`")
                             .with("name", Named::Text(text.to_owned())),
@@ -360,8 +362,9 @@ pub(crate) fn read(
                 let first = run.program.roles.declaration(role);
                 if first != here {
                     let module = first.map_or("", |(module, _)| run.program.roles.name(module));
-                    return Err(check.elaboration.error(
+                    return Err(check.elaboration.error_found_by(
                         Code::NameDefinedTwice,
+                        "library.md#roles",
                         at_node(node),
                         Message::new(
                             "the role `{role}` is declared twice: the declaration of `{module}` before this one plays it",
@@ -557,8 +560,9 @@ fn unknown(check: &mut Ck<'_, '_>, name: Token) -> Stop {
 
 /// LUS1015 at an attribute: where it stands and what it takes.
 fn misplaced(check: &mut Ck<'_, '_>, entry: &Entry, node: Node) -> Stop {
-    check.elaboration.error(
+    check.elaboration.error_found_by(
         Code::AttributeDoesNotFit,
+        "syntax.md#definitions",
         at_node(node),
         Message::new(entry.says),
     )

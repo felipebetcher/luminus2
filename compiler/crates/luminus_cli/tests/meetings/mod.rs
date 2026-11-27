@@ -52,8 +52,9 @@ use features::{Declared, Feature, Features, NO_FEATURE, REWRITTEN, Table, WRITTE
 use luminus_diagnostics::{Code, Severity, Sources as _};
 use luminus_structures::Map;
 use luminus_syntax::{SyntaxTree, parse};
+pub use rewrites::name_of;
 use rewrites::{
-    Expectation, FIRST_MODULE, Moved, Rewrite, Site, cut_of, mentions, name_of, render, sites,
+    Equality, Expectation, FIRST_MODULE, Moved, Rewrite, Site, cut_of, mentions, render, sites,
 };
 
 /// What a run asks of the test of meetings.
@@ -538,12 +539,17 @@ struct Stage {
     program: Program,
     files: Vec<StageFile>,
     folder: Option<Arc<Folder>>,
+    /// The `Equal` of the run, as the program writes it.
+    equality: Option<Equality>,
+    /// The names of the declarations that play `Equal` and `Empty` in
+    /// the run, and of the one that plays `absurd`.
+    propositions: (Vec<String>, Option<String>),
 }
 
 impl Stage {
     /// The program as it is on disk. The files of its own `std` are not
     /// rewritten.
-    fn original(name: &str, path: &Path) -> Result<Self, String> {
+    fn original(name: &str, path: &Path, sources: &luminus_cli::Sources) -> Result<Self, String> {
         let program = Program::new(name, path)?;
         let library = program
             .roots
@@ -571,7 +577,14 @@ impl Stage {
             program,
             files,
             folder: None,
+            equality: Equality::of(sources),
+            propositions: propositions(sources),
         })
+    }
+
+    /// The names of the declarations that play the roles of propositions.
+    fn propositions(&self) -> (&[String], Option<&str>) {
+        (&self.propositions.0, self.propositions.1.as_deref())
     }
 
     /// The roots of the run but the library, which a statement names a
@@ -617,9 +630,15 @@ impl Stage {
             };
             if file.tree.errors().is_empty() {
                 found.extend(
-                    sites(rewrite, &file.tree, prelude, &named_elsewhere)
-                        .into_iter()
-                        .map(|site| (index, site)),
+                    sites(
+                        rewrite,
+                        &file.tree,
+                        prelude,
+                        &named_elsewhere,
+                        self.equality.as_ref(),
+                    )
+                    .into_iter()
+                    .map(|site| (index, site)),
                 );
             }
         }
@@ -646,7 +665,7 @@ impl Stage {
                     .map(|(_, site)| site)
                     .collect();
                 let preamble = (!own.is_empty())
-                    .then(|| rewrite.preamble(&file.tree))
+                    .then(|| rewrite.preamble(&file.tree, self.equality.as_ref()))
                     .flatten();
                 let mut own = own;
                 own.extend(&preamble);
@@ -665,6 +684,8 @@ impl Stage {
             program: self.program.clone(),
             files,
             folder: self.folder.clone(),
+            equality: self.equality.clone(),
+            propositions: self.propositions.clone(),
         }
     }
 
@@ -715,6 +736,8 @@ impl Stage {
             program,
             files,
             folder: Some(Arc::new(Folder(folder))),
+            equality: self.equality.clone(),
+            propositions: self.propositions.clone(),
         }
     }
 }
@@ -1066,7 +1089,7 @@ impl Met<'_> {
         let declared: Vec<Declared<'_>> = stage
             .files
             .iter()
-            .map(|file| Declared::new(&file.tree, &roots))
+            .map(|file| Declared::new(&file.tree, &roots, stage.propositions()))
             .collect();
         sites
             .iter()
@@ -1089,7 +1112,7 @@ impl Met<'_> {
             if !file.tree.errors().is_empty() {
                 continue;
             }
-            let declared = Declared::new(&file.tree, &roots);
+            let declared = Declared::new(&file.tree, &roots, stage.propositions());
             for statement in file.tree.statements() {
                 let start = file.original(statement.node_bytes(statement.root()).start);
                 if !self.refused(file.origin, self.statements.at(file.origin, start)) {
@@ -1241,7 +1264,7 @@ impl Original {
             ..Outcome::default()
         };
         let waits = &options.waits;
-        let stage = Stage::original(name, path).map_err(fails)?;
+        let stage = Stage::original(name, path, &checked.sources).map_err(fails)?;
         let statements = Statements::new(&stage);
         let before = answer(&stage, checked, &statements);
         let mut met = Met {
@@ -1338,4 +1361,22 @@ impl Original {
         }
         met.outcome
     }
+}
+
+/// The names of the declarations that play `Equal` and `Empty` in a run,
+/// and of the one that plays `absurd`, as the run says: a library may play
+/// them under other names (`language/library.md`, Roles).
+fn propositions(sources: &luminus_cli::Sources) -> (Vec<String>, Option<String>) {
+    use luminus_elaborator::Role;
+    let name = |role| {
+        let (_, statement) = sources.role_declaration(role)?;
+        name_of(statement).map(str::to_owned)
+    };
+    (
+        [Role::Equal, Role::Empty]
+            .into_iter()
+            .filter_map(name)
+            .collect(),
+        name(Role::Absurd),
+    )
 }

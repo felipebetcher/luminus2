@@ -21,7 +21,7 @@ pub fn write_json(diagnostic: &Diagnostic<Location>, sources: &impl Sources, out
     .expect(WRITES);
     write_json_string(code.title(), out);
     out.push_str(", \"rules\": [");
-    for (index, rule) in code.rules().iter().enumerate() {
+    for (index, rule) in diagnostic.rules().iter().enumerate() {
         separate(index, out);
         write_json_string(rule, out);
     }

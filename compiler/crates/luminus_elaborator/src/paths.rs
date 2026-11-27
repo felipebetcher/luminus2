@@ -201,8 +201,9 @@ fn broken(
         && let type_ = check.local_type(local)
         && !matches!(check.is_the_unit(type_), Ok(true) | Err(_))
     {
-        return Err(check.elaboration.error(
+        return Err(check.elaboration.error_found_by(
             Code::BlockHasValue,
+            "values.md#loop",
             crate::elaboration::node(node),
             Message::new("this loop gives no value: leave it with `name.break()`"),
         ));

@@ -260,9 +260,15 @@ fn answered_question<T>(
 pub(crate) fn fitted_at<T>(check: &mut Ck<'_, '_>, fitted: Fitted<T>, at: At) -> Elab<T> {
     match answered_question(check, fitted, true) {
         Ok(answer) => Ok(answer),
-        Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => Err(
-            crate::printer::mismatch(check, differ.found, differ.expected, at),
-        ),
+        Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => {
+            Err(crate::printer::mismatch(
+                check,
+                differ.found,
+                differ.expected,
+                "theory.md#conversion-and-equality",
+                at,
+            ))
+        }
         Err(refusal) => Err(blame(check, Stop::Refusal(refusal), at)),
     }
 }
@@ -699,9 +705,13 @@ fn compare(
             }
             Ok(())
         }
-        Err(refusal) if refusal.is_mismatch() => {
-            Err(crate::printer::mismatch(check, found, expected, place.at))
-        }
+        Err(refusal) if refusal.is_mismatch() => Err(crate::printer::mismatch(
+            check,
+            found,
+            expected,
+            "theory.md#conversion-and-equality",
+            place.at,
+        )),
         Err(refusal) => Err(blame(check, Stop::Refusal(refusal), place.at)),
     }
 }
@@ -2683,7 +2693,13 @@ fn ask_at_last(check: &mut Ck<'_, '_>, kept: Vec<usize>, blames: bool) -> Elab<(
             Ok(Some(Err(_))) if !blames => {}
             Ok(Some(Err(_))) => {
                 let from = stand_under(check, refined);
-                let error = crate::printer::mismatch(check, found, expected, place.at);
+                let error = crate::printer::mismatch(
+                    check,
+                    found,
+                    expected,
+                    "theory.md#conversion-and-equality",
+                    place.at,
+                );
                 stand_under(check, from);
                 return Err(error);
             }
@@ -2835,10 +2851,10 @@ fn finished(check: &mut Ck<'_, '_>, first: usize) -> Elab<()> {
                 "nothing gives the type this reads: write it",
             ),
         };
-        return Err(run.error(code, at, Message::new(message)));
+        return Err(run.error_found_by(code, "syntax.md#application", at, Message::new(message)));
     }
     let message = open_message(&entry.role);
-    Err(run.error(Code::CannotInfer, at, message))
+    Err(run.error_found_by(Code::CannotInfer, open_section(&entry.role), at, message))
 }
 
 /// LUS9004 for what a part cannot wait for yet, said at the place of the
@@ -2876,6 +2892,21 @@ fn hole_runs(check: &mut Ck<'_, '_>, unknown: Unknown, at: At) -> Stop {
 /// What LUS2002 says of an unknown nothing fixed, by what it stands for
 /// (`language/syntax.md`, Application): a binder a call leaves out and a
 /// token by name, with the entry that fixes it.
+/// The section whose rule an unknown left open breaks: a token's is the
+/// search for tokens, and every other is found as a binder a call leaves
+/// out is.
+pub(crate) fn open_section(role: &Purpose) -> &'static str {
+    match role {
+        Purpose::Token { .. } => "tokens.md#the-search-for-tokens",
+        Purpose::Binder { .. }
+        | Purpose::Hole { .. }
+        | Purpose::Late
+        | Purpose::Kind
+        | Purpose::Made
+        | Purpose::Part => "syntax.md#application",
+    }
+}
+
 pub(crate) fn open_message(role: &Purpose) -> Message {
     match role {
         Purpose::Binder {

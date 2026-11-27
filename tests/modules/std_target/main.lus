@@ -1,0 +1,11 @@
+// The compiler writes the module `std.target` for the target of the run
+// (library.md, The target): what differs between targets is a `match` on
+// `target`.
+(Target, target) = std.target;
+
+which = function (x: u64) -> u64 {
+    match target {
+        .Arm64Apple { x }
+        .X86_64Linux { x }
+    }
+};

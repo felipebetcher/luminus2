@@ -251,8 +251,9 @@ pub(crate) fn no_field(
     let written = run.statement.token_text(name);
     let named = |text: &str| Named::Text(text.to_owned());
     if found == Found::Private {
-        return run.error(
+        return run.error_found_by(
             Code::NameNotPublic,
+            "syntax.md#modules-and-visibility",
             at_token(name),
             Message::new("`{name}` of `{module}` is not `public`")
                 .with("name", named(written))
@@ -264,8 +265,9 @@ pub(crate) fn no_field(
             .with("closest", named(closest)),
         None => Message::new("`{module}` has no `{name}`"),
     };
-    run.error(
+    run.error_found_by(
         Code::NoSuchField,
+        "syntax.md#modules-and-visibility",
         at_token(name),
         message
             .with("name", named(written))

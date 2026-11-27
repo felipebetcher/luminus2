@@ -127,8 +127,9 @@ pub(crate) fn tuple_of_its_fields<'s>(
             _ => None,
         };
         let Some(name) = form.name.or(bare) else {
-            return Err(check.elaboration.error(
+            return Err(check.elaboration.error_found_by(
                 Code::CannotInfer,
+                "syntax.md#tuple-types",
                 at_node(form.value),
                 Message::new(
                     "a field of a tuple with no type to take is `name = e` or a bare local: declare the type",

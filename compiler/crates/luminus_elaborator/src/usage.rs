@@ -35,7 +35,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::ErasedFunctionRuns => Code::ErasedDefinitionUsedAtRuntime,
         FaultKind::NothingToLookAt => Code::MatchWithNothingToLookAt,
         FaultKind::NoTermWhereNothingRuns | FaultKind::CalledThroughNotKnown => Code::CallIsNoTerm,
-        FaultKind::MarkDoesNotFit => Code::MarkDoesNotFit,
+        FaultKind::MarkDoesNotFit | FaultKind::MarkInsideChangesClass => Code::MarkDoesNotFit,
         FaultKind::FieldNotObjective => Code::FieldNotObjective,
         FaultKind::DataOutOfProof => Code::DataTakenOutOfProof,
         FaultKind::QuotientRead => Code::ClassTakenApartWithoutBranch,
@@ -58,6 +58,51 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::InstructionNotAdmitted => Code::InstructionInvariantDoesNotAdmit,
         FaultKind::NoLayout => Code::NoLayout,
         FaultKind::CaptureOfFactNotObjective => Code::CaptureOfFactNotObjective,
+    }
+}
+
+/// The section of `language/` whose rule a fault breaks, one of the
+/// sections of its code.
+pub(crate) fn section(kind: FaultKind) -> &'static str {
+    match kind {
+        FaultKind::UsedTwice
+        | FaultKind::NeverUsed
+        | FaultKind::BranchesDisagree
+        | FaultKind::Copied
+        | FaultKind::PartLeft
+        | FaultKind::ErasedUsed => "theory.md#classes",
+        FaultKind::TokenWhereValueRuns
+        | FaultKind::CalledThroughMayNotEnd
+        | FaultKind::NothingToLookAt
+        | FaultKind::NoTermWhereNothingRuns
+        | FaultKind::CalledThroughNotKnown
+        | FaultKind::DataOutOfProof
+        | FaultKind::FieldNotObjective => "theory.md#rules",
+        FaultKind::Captured | FaultKind::JoinCaptured | FaultKind::CaptureOfFactNotObjective => {
+            "syntax.md#functions"
+        }
+        FaultKind::JoinNotCalled => "values.md#loop",
+        FaultKind::MayNotEndErased => "syntax.md#termination",
+        FaultKind::ErasedFunctionRuns
+        | FaultKind::MarkDoesNotFit
+        | FaultKind::MarkInsideChangesClass
+        | FaultKind::TrackedOnFree
+        | FaultKind::CountedInGhostFunction => "theory.md#where-marks-are-written",
+        FaultKind::QuotientRead => "syntax.md#match",
+        FaultKind::ClassDoesNotBelong => "theory.md#the-class",
+        FaultKind::BareType | FaultKind::DeclaredValueNothingGives => "syntax.md#definitions",
+        FaultKind::DefaultWhereItRuns | FaultKind::Waits => "syntax.md#application",
+        FaultKind::NotClosed
+        | FaultKind::Stuck
+        | FaultKind::CheckerMemoryEscapes
+        | FaultKind::UndecidedPath
+        | FaultKind::ChosenInProgram => "values.md#constants-and-keys",
+        FaultKind::FrameMarkOutOfPlace => "memory.md",
+        FaultKind::NotInHand => "proofs.md#contents",
+        FaultKind::StepWhereOpened
+        | FaultKind::OpenedPassed
+        | FaultKind::InstructionNotAdmitted => "concurrency.md#invariants",
+        FaultKind::NoLayout => "compilation.md",
     }
 }
 
@@ -116,6 +161,9 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
             "the type of the function calls through this binder: give it a definition or a function that runs no action"
         }
         FaultKind::MarkDoesNotFit => "the type cannot have this mark",
+        FaultKind::MarkInsideChangesClass => {
+            "a mark inside a type holds a value as the class of the type does, and this one changes it"
+        }
         FaultKind::FieldNotObjective => {
             "a field of a proposition is a proposition, a value its indices fix, or a value of a type that has its `Objective`"
         }
@@ -205,7 +253,7 @@ pub(crate) fn stuck(
     if let Some(call) = call {
         message = message.with("call", Named::Text(call));
     }
-    Diagnostic::new(Code::ConstantIsStuck, place, message)
+    Diagnostic::new(Code::ConstantIsStuck, place, message).found_by("values.md#constants-and-keys")
 }
 
 /// What the other place of a fault says.
@@ -298,6 +346,10 @@ fn report(check: &mut Ck<'_, '_>, faults: Vec<Fault>, whole: Place) -> bool {
     let mut stands = true;
     for fault in faults {
         stands &= fault.kind.is_warning();
+        // A refusal the term shows is the kernel's to make again
+        // (`definition.rs`, `judged`).
+        check.elaboration.refused_for_a_rule |=
+            !fault.kind.is_warning() && fault.kind.of_the_term();
         let place = Place::of_spot(fault.place).unwrap_or(whole);
         if fault.kind == FaultKind::Stuck {
             let diagnostic = stuck(check, place, text(fault.kind), Stopped::At(fault.stuck));
@@ -321,6 +373,27 @@ fn report(check: &mut Ck<'_, '_>, faults: Vec<Fault>, whole: Place) -> bool {
                     );
             }
         }
+        if let (FaultKind::MarkDoesNotFit | FaultKind::MarkInsideChangesClass, Some(type_)) =
+            (fault.kind, fault.type_)
+        {
+            // The type and its class, which the mark does not fit.
+            let class = check.class_of(type_).ok().and_then(class_word);
+            let type_ = crate::printer::printed(check, type_);
+            message = message.with("type", Named::Text(type_));
+            if let Some(class) = class {
+                let reworded = match fault.kind {
+                    FaultKind::MarkDoesNotFit => {
+                        "`{type}` is of the class `{class}`, which cannot have this mark"
+                    }
+                    _ => {
+                        "a mark inside a type holds a value as the class of the type does: `{type}` is of the class `{class}`, and this mark changes it"
+                    }
+                };
+                message = message
+                    .with("class", Named::Text(class.to_owned()))
+                    .reworded(reworded);
+            }
+        }
         if let (FaultKind::NothingToLookAt, Some(type_)) = (fault.kind, fault.type_) {
             let type_ = crate::printer::printed(check, type_);
             message = Message::new(
@@ -328,7 +401,8 @@ fn report(check: &mut Ck<'_, '_>, faults: Vec<Fault>, whole: Place) -> bool {
             )
             .with("type", Named::Text(type_));
         }
-        let mut diagnostic = Diagnostic::new(code(fault.kind), place, message);
+        let mut diagnostic =
+            Diagnostic::new(code(fault.kind), place, message).found_by(section(fault.kind));
         if let Some(other) = fault.other.and_then(Place::of_spot) {
             diagnostic = diagnostic.with_note(other, Message::new(note(fault.kind)));
         }
@@ -352,6 +426,21 @@ fn report(check: &mut Ck<'_, '_>, faults: Vec<Fault>, whole: Place) -> bool {
         check.elaboration.logs.diagnostics.push(diagnostic);
     }
     stands
+}
+
+/// The word of a class known whole: whether its values are in the program
+/// and whether they are used once.
+fn class_word(class: luminus_kernel::TypeClass) -> Option<&'static str> {
+    use luminus_kernel::TypeClass;
+    [
+        (TypeClass::FREE, "free"),
+        (TypeClass::LINEAR, "linear"),
+        (TypeClass::TRACKED, "tracked"),
+        (TypeClass::GHOST, "ghost"),
+    ]
+    .into_iter()
+    .find(|(known, _)| (known.in_program, known.used_once) == (class.in_program, class.used_once))
+    .map(|(_, word)| word)
 }
 
 /// Asks, when the block ends, what the rules owed of a class that read a

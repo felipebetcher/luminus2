@@ -259,8 +259,14 @@ fn observing(tally: &Mutex<(Naming, Tally)>) -> impl Fn(Elaborating<'_>) + Sync 
 #[test]
 fn every_block_is_its_record_read_back() {
     let roots = [(runner::LIBRARY.to_owned(), runner::library())];
-    let library = Sources::load(&roots, &[], &Map::default(), available_threads())
-        .expect("the library of the tests is read");
+    let library = Sources::load(
+        &roots,
+        &[],
+        &Map::default(),
+        runner::TARGET,
+        available_threads(),
+    )
+    .expect("the library of the tests is read");
     let base_tally = Mutex::new((Naming::new(), Tally::default()));
     let (base, _) = Base::observed(
         &library,
@@ -378,8 +384,14 @@ fn each_block(
     let file = folder.join("counting.lus");
     std::fs::write(&file, text).expect("the program is written");
     let roots = [(runner::LIBRARY.to_owned(), runner::library())];
-    let sources = Sources::load(&roots, &[file], &Map::default(), available_threads())
-        .expect("the program is read");
+    let sources = Sources::load(
+        &roots,
+        &[file],
+        &Map::default(),
+        runner::TARGET,
+        available_threads(),
+    )
+    .expect("the program is read");
     let base = runner::base(Limits::default());
     let found = Mutex::new((Naming::new(), Hashes::new(), Map::default()));
     let observer = |seen: Elaborating<'_>| {
@@ -537,8 +549,14 @@ fn store(name: &str) -> (std::path::PathBuf, Arc<luminus_cli::Records>) {
 fn a_block_moved_in_its_file_is_taken_where_it_stands_now() {
     let (folder, records) = store("moved");
     let roots = [(runner::LIBRARY.to_owned(), runner::library())];
-    let library = Sources::load(&roots, &[], &Map::default(), available_threads())
-        .expect("the library of the tests is read");
+    let library = Sources::load(
+        &roots,
+        &[],
+        &Map::default(),
+        runner::TARGET,
+        available_threads(),
+    )
+    .expect("the library of the tests is read");
     let (base, _) = Base::new(&library, Limits::default(), Some(Arc::clone(&records)));
     let program = folder.join("program");
     std::fs::create_dir_all(&program).expect("a folder for the program");
@@ -549,6 +567,7 @@ fn a_block_moved_in_its_file_is_taken_where_it_stands_now() {
             &roots,
             std::slice::from_ref(&file),
             &Map::default(),
+            runner::TARGET,
             available_threads(),
         )
         .expect("the program is read");
@@ -586,8 +605,14 @@ fn a_block_moved_in_its_file_is_taken_where_it_stands_now() {
 fn the_base_checked_again_takes_every_record_it_wrote() {
     let (folder, records) = store("again");
     let roots = [(runner::LIBRARY.to_owned(), runner::library())];
-    let library = Sources::load(&roots, &[], &Map::default(), available_threads())
-        .expect("the library of the tests is read");
+    let library = Sources::load(
+        &roots,
+        &[],
+        &Map::default(),
+        runner::TARGET,
+        available_threads(),
+    )
+    .expect("the library of the tests is read");
     let (_, cold) = Base::new(&library, Limits::default(), Some(Arc::clone(&records)));
     let after_cold = records.counts();
     let (_, warm) = Base::new(&library, Limits::default(), Some(Arc::clone(&records)));
@@ -618,12 +643,18 @@ fn held_against(
     second: &[std::path::PathBuf],
 ) -> (usize, Vec<String>) {
     let (folder, records) = store(name);
-    let library = Sources::load(&roots[..1], &[], &Map::default(), available_threads())
-        .expect("the library of the tests is read");
+    let library = Sources::load(
+        &roots[..1],
+        &[],
+        &Map::default(),
+        runner::TARGET,
+        available_threads(),
+    )
+    .expect("the library of the tests is read");
     let check = |limits: Limits, paths: &[std::path::PathBuf], threads: usize| {
         let (base, _) = Base::new(&library, limits, Some(Arc::clone(&records)));
-        let sources =
-            Sources::load(roots, paths, &Map::default(), threads).expect("the program is read");
+        let sources = Sources::load(roots, paths, &Map::default(), runner::TARGET, threads)
+            .expect("the program is read");
         assert_eq!(base.check(&sources).diagnostics(), &[]);
     };
     check(Limits::default(), first, available_threads());

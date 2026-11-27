@@ -642,6 +642,9 @@ pub(crate) struct Elaboration<'s> {
 
     /// The cycles of calls of the block (`termination.rs`).
     pub(crate) cycles: crate::termination::Cycles,
+    /// Whether a judgement the kernel makes again refused the block once
+    /// its statements were written (`definition.rs`, `judged`).
+    pub(crate) refused_for_a_rule: bool,
 
     pub(crate) places: Vec<Place>,
     /// Where each site was written, for what its levels refuse.
@@ -769,6 +772,7 @@ impl<'s> Elaboration<'s> {
             finishing: false,
             conditions_asked: Vec::new(),
             cycles: crate::termination::Cycles::default(),
+            refused_for_a_rule: false,
             places: Vec::new(),
             sequences_ended: Vec::new(),
             closed: Vec::new(),
@@ -1070,8 +1074,9 @@ impl<'s> Elaboration<'s> {
                 .with("name", luminus_diagnostics::Value::Text(name.clone())),
             None => Message::new("`{module}` does not export the constructor of this type"),
         };
-        Err(self.error(
+        Err(self.error_found_by(
             Code::NameNotPublic,
+            "syntax.md#modules-and-visibility",
             at,
             message.with(
                 "module",
@@ -1127,6 +1132,22 @@ impl<'s> Elaboration<'s> {
         self.logs
             .diagnostics
             .push(Diagnostic::new(code, place, message));
+        Stop::Reported
+    }
+
+    /// The error of a code of several sections, found by the rule of
+    /// `section`.
+    pub(crate) fn error_found_by(
+        &mut self,
+        code: Code,
+        section: &str,
+        at: At,
+        message: Message,
+    ) -> Stop {
+        let place = self.place(at);
+        self.logs
+            .diagnostics
+            .push(Diagnostic::new(code, place, message).found_by(section));
         Stop::Reported
     }
 }
@@ -1343,7 +1364,7 @@ pub(crate) fn blame(check: &mut Ck<'_, '_>, stop: Stop, at: At) -> Stop {
     let Stop::Refusal(refusal) = stop else {
         return stop;
     };
-    let (code, message) = match refusal {
+    let (code, section, message) = match refusal {
         // A rule that meets an unknown where the run can wait keeps its
         // step (`walk.rs`): before the definition ends, one that refused
         // instead is a fault of the compiler, whatever rule it was, and
@@ -1362,10 +1383,23 @@ pub(crate) fn blame(check: &mut Ck<'_, '_>, stop: Stop, at: At) -> Stop {
                 || Message::new("nothing fixes what stands here"),
                 |entry| crate::unify::open_message(&entry.role),
             );
-            return check.elaboration.error(Code::CannotInfer, at, message);
+            let section = unknowns(check)
+                .get(unknown)
+                .map_or("syntax.md#application", |entry| {
+                    crate::unify::open_section(&entry.role)
+                });
+            return check
+                .elaboration
+                .error_found_by(Code::CannotInfer, section, at, message);
         }
         Refusal::Differs(Wrong::Mismatch, differ) => {
-            return crate::printer::mismatch(check, differ.found, differ.expected, at);
+            return crate::printer::mismatch(
+                check,
+                differ.found,
+                differ.expected,
+                "theory.md#conversion-and-equality",
+                at,
+            );
         }
         Refusal::Differs(Wrong::Unfitted, differ) => {
             let found = crate::printer::printed(check, differ.found);
@@ -1379,13 +1413,14 @@ pub(crate) fn blame(check: &mut Ck<'_, '_>, stop: Stop, at: At) -> Stop {
         }
         Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => match wrong {
             Wrong::Bound(budget) => {
-                return check.elaboration.error(
+                return check.elaboration.error_found_by(
                     Code::BudgetPassed,
+                    "errors.md#limits",
                     at,
                     passed("the check", budget),
                 );
             }
-            Wrong::Mismatch => (Code::TypeMismatch, ""),
+            Wrong::Mismatch => (Code::TypeMismatch, "theory.md#conversion-and-equality", ""),
             Wrong::Unfitted => {
                 return check.elaboration.error(
                     Code::CompilerFault,
@@ -1397,97 +1432,127 @@ pub(crate) fn blame(check: &mut Ck<'_, '_>, stop: Stop, at: At) -> Stop {
             }
             Wrong::NotRefuted => (
                 Code::CompilerFault,
+                "errors.md#errors",
                 "the checker wrote a decided hole whose certificate does not refute what it reads",
             ),
             Wrong::Misplaced => (
                 Code::CompilerFault,
+                "errors.md#errors",
                 "the checker gave a rule a part walked in another place",
             ),
             Wrong::PartDropped => (
                 Code::CompilerFault,
+                "errors.md#errors",
                 "the checker walked a part that no rule took and none gave up",
             ),
             Wrong::LeftOpen => (
                 Code::CompilerFault,
+                "errors.md#errors",
                 "the checker left a bracket of the rules open",
             ),
             Wrong::ConstantNotClosed => (
                 Code::CompilerFault,
+                "errors.md#errors",
                 "the checker found a constant that is not closed",
             ),
             Wrong::Given(_) => (
                 Code::CompilerFault,
+                "errors.md#errors",
                 "the checker gave an unknown a value it may not hold",
             ),
             Wrong::Unread => (
                 Code::CompilerFault,
+                "errors.md#errors",
                 "the checker wrote a part of a proof its rule does not read",
             ),
-            Wrong::Level => (Code::UniverseCycle, ""),
-            Wrong::NotAType => (Code::TypeMismatch, "a type is expected here"),
+            Wrong::Level => (Code::UniverseCycle, "theory.md#universes", ""),
+            Wrong::NotAType => (
+                Code::TypeMismatch,
+                "theory.md#conversion-and-equality",
+                "a type is expected here",
+            ),
             Wrong::FunctionUnexpected => (
                 Code::TypeMismatch,
+                "theory.md#conversion-and-equality",
                 "a function stands where no function is expected",
             ),
             Wrong::Kind => (
                 Code::TypeMismatch,
+                "theory.md#where-marks-are-written",
                 "the function is not of the kind of its type",
             ),
             Wrong::Mark => (
                 Code::TypeMismatch,
+                "theory.md#where-marks-are-written",
                 "a binder does not have the mark its type gives it",
             ),
             Wrong::KeyOutOfPlace => (
                 Code::MarkDoesNotFit,
+                "values.md#constants-and-keys",
                 "a key stands among the binders of a definition at the top level or of a declared function, and its type names no binder before it that runs",
             ),
-            Wrong::CopyFails => (
-                Code::ConstantIsStuck,
-                "a copy this definition demands does not give what it owes at its values",
-            ),
+            Wrong::CopyFails(stopped) => crate::copies::error_of(stopped),
             Wrong::InstanceGrows => (
                 Code::InstanceGrows,
+                "values.md#constants-and-keys",
                 "an argument of a key or a `Type` binder grows around its cycle of calls",
             ),
             Wrong::TupleUnexpected => (
                 Code::TypeMismatch,
+                "syntax.md#application",
                 "a tuple stands where no tuple type is expected",
             ),
             Wrong::NotARecord => (
                 Code::NoSuchField,
+                "memory.md",
                 "the type of this value has no fields to read",
             ),
-            Wrong::NotAFunction => (Code::CallOfWhatIsNoFunction, ""),
+            Wrong::NotAFunction => (Code::CallOfWhatIsNoFunction, "syntax.md#application", ""),
             Wrong::NoCell => (
                 Code::NotAPlace,
+                "memory.md",
                 "an erased or `tracked` field has no cell, and so no address",
             ),
             Wrong::NotAFieldAddress => (
                 Code::NoSuchField,
+                "memory.md",
                 "`field` of `outer` names the address of a field of a record, as `node.link.pointer`, and this is none",
             ),
             Wrong::ArgumentCount | Wrong::BinderCount | Wrong::FieldCount => {
-                (Code::WrongNumberOfArguments, "")
+                (Code::WrongNumberOfArguments, "syntax.md#application", "")
             }
-            Wrong::NotAnInductive => (Code::MatchOnTypeWithoutConstructors, ""),
-            Wrong::BranchCount | Wrong::MissingBranch(_) => (Code::ConstructorHasNoBranch, ""),
+            Wrong::NotAnInductive => (Code::MatchOnTypeWithoutConstructors, "syntax.md#match", ""),
+            Wrong::BranchCount | Wrong::MissingBranch(_) => {
+                (Code::ConstructorHasNoBranch, "syntax.md#match", "")
+            }
             Wrong::NeverFits => (
                 Code::TypeMismatch,
+                "theory.md#conversion-and-equality",
                 "no value of this type is of the constructor the pattern names",
             ),
-            Wrong::SequenceUnexpected => (Code::CannotInfer, "declare the type of the block"),
-            Wrong::Positivity => (Code::NotStrictlyPositive, ""),
-            Wrong::OfItsThreadStored => (Code::OfItsThreadStored, ""),
-            Wrong::DoesNotFit => (Code::IntegerLiteralDoesNotFit, ""),
+            Wrong::SequenceUnexpected => (
+                Code::CannotInfer,
+                "syntax.md#application",
+                "declare the type of the block",
+            ),
+            Wrong::Positivity => (Code::NotStrictlyPositive, "syntax.md#inductive-types", ""),
+            Wrong::OfItsThreadStored => (Code::OfItsThreadStored, "concurrency.md#invariants", ""),
+            Wrong::DoesNotFit => (Code::IntegerLiteralDoesNotFit, "values.md#literals", ""),
             Wrong::NoNumber => (
                 Code::TypeMismatch,
+                "values.md#literals",
                 "a number stands where no number is expected",
             ),
             Wrong::ListUnexpected => (
                 Code::TypeMismatch,
+                "values.md#literals",
                 "a list stands where no list is expected",
             ),
-            Wrong::Fault(kind) => (crate::usage::code(kind), crate::usage::text(kind)),
+            Wrong::Fault(kind) => (
+                crate::usage::code(kind),
+                crate::usage::section(kind),
+                crate::usage::text(kind),
+            ),
             Wrong::Malformed
             | Wrong::HypothesisType
             | Wrong::KnownShape
@@ -1509,11 +1574,14 @@ pub(crate) fn blame(check: &mut Ck<'_, '_>, stop: Stop, at: At) -> Stop {
             | Wrong::Mend
             | Wrong::ConstructorResult => (
                 Code::CompilerFault,
+                "errors.md#errors",
                 "the checker wrote a term its own rules refuse",
             ),
         },
     };
-    check.elaboration.error(code, at, Message::new(message))
+    check
+        .elaboration
+        .error_found_by(code, section, at, Message::new(message))
 }
 
 /// The budgets of one question of the driver of deciders, spent by the

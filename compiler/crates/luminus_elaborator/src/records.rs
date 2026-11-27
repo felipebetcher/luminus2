@@ -115,15 +115,17 @@ pub(crate) fn field_written(
     value: Node,
 ) -> Elab<()> {
     if crate::unify::private_constructor(check, check.local_type(local))? {
-        return Err(check.elaboration.error(
+        return Err(check.elaboration.error_found_by(
             Code::TokensOpenedOutsideModule,
+            "memory.md#the-cut",
             at_token(field),
             Message::new("the module of this record does not export its constructor: a function of the module writes it"),
         ));
     }
     let Some((number, type_)) = field_of(check, local, field)? else {
-        return Err(check.elaboration.error(
+        return Err(check.elaboration.error_found_by(
             Code::NoSuchField,
+            "memory.md",
             at_token(field),
             Message::new("no field of this name is written: the local holds no record that has it"),
         ));
@@ -257,16 +259,18 @@ fn rebuilt(
 }
 
 fn private(check: &mut Ck<'_, '_>, field: Token) -> crate::elaboration::Stop {
-    check.elaboration.error(
+    check.elaboration.error_found_by(
         Code::TokensOpenedOutsideModule,
+        "memory.md#the-cut",
         at_token(field),
         Message::new("the module of this record does not export its constructor: a function of the module writes it"),
     )
 }
 
 fn no_field(check: &mut Ck<'_, '_>, field: Token) -> crate::elaboration::Stop {
-    check.elaboration.error(
+    check.elaboration.error_found_by(
         Code::NoSuchField,
+        "memory.md",
         at_token(field),
         Message::new("no field of this name is written: the local holds no record that has it"),
     )
@@ -347,8 +351,9 @@ pub(crate) fn whole<'s>(
     let began = check.began();
     let built = crate::constructors::record_of(check, node, type_, parts)?;
     let Some(bound) = crate::front::bound_named(check, node, &began, built, name)? else {
-        return Err(check.elaboration.error(
+        return Err(check.elaboration.error_found_by(
             Code::OperatorCannotBeUsed,
+            "values.md#operators",
             at_node(node),
             Message::new("a record whose fields were written is used whole here, and no statement stands to bind it in front"),
         ));

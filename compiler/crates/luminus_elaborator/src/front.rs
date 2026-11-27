@@ -194,16 +194,18 @@ pub(crate) fn named_in_front(
             return Ok((typed, false));
         }
         return Err(if top_level {
-            check.elaboration.error(
+            check.elaboration.error_found_by(
                 Code::CallIsNoTerm,
+                "theory.md#rules",
                 at_node(node),
                 Message::new(
                     "this gives a new value each time it runs, and nothing runs at the top level: a module hands it out through a function",
                 ),
             )
         } else {
-            check.elaboration.error(
+            check.elaboration.error_found_by(
                 Code::CannotInfer,
+                "syntax.md#application",
                 at_node(node),
                 Message::new(
                     "the type of what is called here was not known when its statement was read, and the call gives a new value: write the type",

@@ -12,7 +12,7 @@
 //! Time: what the kernel's walk costs. Space: the copies walked.
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
-use luminus_kernel::{CopyFails, CrossingRefused};
+use luminus_kernel::{CopyFails, CopyStopped, CrossingRefused};
 
 use crate::elaboration::Ck;
 
@@ -62,7 +62,8 @@ pub(crate) fn settle(check: &mut Ck<'_, '_>) -> bool {
                 Message::new(
                     "the copy this call makes calls a C function with a binder whose type has no layout there",
                 ),
-            ));
+            )
+            .found_by("compilation.md"));
             continue;
         };
         if let Some(&(_, refused)) = prototype.refusals().first() {
@@ -92,6 +93,11 @@ pub(crate) fn settle(check: &mut Ck<'_, '_>) -> bool {
         });
     }
     let none = stopped.is_empty() && check.elaboration.logs.diagnostics.len() == errors;
+    // A copy that stopped the kernel's admission judges again
+    // (`Wrong::CopyFails`); how a declared function crosses is the run's
+    // to judge, since the kernel knows no symbol (`definition.rs`,
+    // `judged`).
+    check.elaboration.refused_for_a_rule |= !stopped.is_empty();
     for (fails, member, place) in stopped {
         let run = &mut *check.elaboration;
         let Some(place) = crate::names::Place::of_spot(place)
@@ -99,29 +105,43 @@ pub(crate) fn settle(check: &mut Ck<'_, '_>) -> bool {
         else {
             continue;
         };
-        let (code, text) = match fails {
-            CopyFails::Stuck(stopped) => {
-                let diagnostic = crate::usage::stuck(
-                    check,
-                    place,
-                    "the copy this call makes, at the values of its keys, computes a constant that is stuck there, at {name}",
-                    crate::usage::Stopped::At(Some(stopped)),
-                );
-                check.elaboration.logs.diagnostics.push(diagnostic);
-                continue;
-            }
-            CopyFails::NoLayout(_) => (
-                Code::NoLayout,
-                "the copy this call makes, at the values of its keys and types, holds a value in the program of a type with no layout there",
-            ),
-            CopyFails::Erases => (
-                Code::InstanceErasesBinderRead,
-                "the copy this call makes erases a binder that its body hands to a declared function, or looks at with a `match` of several arms",
-            ),
-        };
+        if let CopyFails::Stuck(at) = fails {
+            let diagnostic = crate::usage::stuck(
+                check,
+                place,
+                "the copy this call makes, at the values of its keys, computes a constant that is stuck there, at {name}",
+                crate::usage::Stopped::At(Some(at)),
+            );
+            check.elaboration.logs.diagnostics.push(diagnostic);
+            continue;
+        }
+        let (code, section, text) = error_of(fails.stopped());
         run.logs
             .diagnostics
-            .push(Diagnostic::new(code, place, Message::new(text)));
+            .push(Diagnostic::new(code, place, Message::new(text)).found_by(section));
     }
     none
+}
+
+/// The error of a copy that stopped, by what stopped it: its code, the
+/// section of its rule and its message. A constant stuck is said with
+/// what it is stuck at where that is known (`settle`).
+pub(crate) fn error_of(stopped: CopyStopped) -> (Code, &'static str, &'static str) {
+    match stopped {
+        CopyStopped::Stuck => (
+            Code::ConstantIsStuck,
+            "values.md#constants-and-keys",
+            "a copy this definition demands computes a constant that is stuck at its values",
+        ),
+        CopyStopped::NoLayout => (
+            Code::NoLayout,
+            "compilation.md",
+            "the copy this call makes, at the values of its keys and types, holds a value in the program of a type with no layout there",
+        ),
+        CopyStopped::Erases => (
+            Code::InstanceErasesBinderRead,
+            "compilation.md",
+            "the copy this call makes erases a binder that its body hands to a declared function, or looks at with a `match` of several arms",
+        ),
+    }
 }

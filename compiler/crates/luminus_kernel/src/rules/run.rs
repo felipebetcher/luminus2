@@ -172,7 +172,7 @@ pub enum Wrong {
     /// give at its values (`copies.rs`): a constant stuck, a binder with
     /// no layout, a binder erased that a declared function takes, or what
     /// does not cross to C.
-    CopyFails,
+    CopyFails(crate::rules::copies::CopyStopped),
     /// An instance binder of a cycle of the block is given an argument
     /// that grows from a binder it reaches again (`copies.rs`,
     /// `Cycles`): the cycle would make copies without end.

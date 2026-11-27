@@ -35,8 +35,9 @@ pub(crate) fn decided(check: &mut Ck<'_, '_>, node: Node, proposition: Node) -> 
     let proposition = reading.answer(check, proposition)?;
     let Some(decision) = decision(check, node, proposition)? else {
         let printed = crate::printer::printed(check, proposition);
-        return Err(check.elaboration.error(
+        return Err(check.elaboration.error_found_by(
             Code::TypeMismatch,
+            "values.md#operators",
             at_node(node),
             Message::new(
                 "the table gives no decision for `{proposition}`: its head has none, and it computes to none",

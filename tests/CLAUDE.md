@@ -79,11 +79,11 @@ it, and a program with a `std` of its own checks its own.
 **Entries.** A program writes the entries of each call, constructor,
 tuple and pattern in the order of the declaration, named where the callee
 runs (`language/syntax.md`, Application). A program written before that
-rule is brought in line by its fixes, applied in rounds:
-`python3 scratchpad/foundation/fix_entries.py PATH...` over programs or
-folders, and `--std` for `library/`, after `cargo build -p luminus_cli`.
-What it prints as `NOFIX`, the bare name of another binder, is written by
-hand with the meaning it had.
+rule is brought in line by its fixes, applied in rounds: `luminus check
+--root std=library --fix PATH...`, with the roots the program has, where
+each file to write is a path, `library/` among them. An entry that is the
+bare name of another binder has no fix, and is left as an error: it is
+written by hand with the meaning it had.
 
 Run them all, one folder or one program, by a part of the path:
 
@@ -175,6 +175,14 @@ refused, with every shortcut and with none. Each operator says, in
 `mutants.rs`, why what it writes cannot stand, read off the block alone;
 a mutant the kernel admits is a defect of the kernel or of that
 argument, and is read once.
+
+The other way round, each block the elaborator refused for a rule the
+kernel judges again on its own walk, once the block's statements were
+written whole (the count of uses, the actions, positivity, the copies:
+`luminus_elaborator`, `Elaborated::refused_for_a_rule`), is copied as it
+is and shown to the kernel, which must refuse it too. Where it admits
+it, the elaborator refused a valid program, or the kernel admits a wrong
+one.
 
 ```text
 cd compiler

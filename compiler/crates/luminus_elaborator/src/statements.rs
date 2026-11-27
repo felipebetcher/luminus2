@@ -172,8 +172,9 @@ impl<'s> Writing<'s> {
         let written = name.map(|name| run.statement.token_text(name));
         if let (Some(name), Some(written)) = (name, written) {
             if self.in_statement.contains(&written) {
-                return Err(run.error(
+                return Err(run.error_found_by(
                     Code::NameDefinedTwice,
+                    "syntax.md#match",
                     at_token(name),
                     Message::new("`{name}` is bound twice by this pattern")
                         .with("name", text(written)),
@@ -463,8 +464,9 @@ pub(crate) fn block_value(
             {
                 let typed = infer(check, value)?;
                 if !matches!(check.is_the_unit(typed.type_()), Ok(true) | Err(_)) {
-                    return Err(check.elaboration.error(
+                    return Err(check.elaboration.error_found_by(
                         Code::BlockHasValue,
+                        "syntax.md#blocks",
                         at_node(value),
                         Message::new("no value is expected here: end the statement with `;`"),
                     ));
@@ -571,17 +573,21 @@ pub(crate) fn refuted_body(
 /// The error of a block with no value where the type expected has no
 /// value with every entry left out.
 pub(crate) fn no_value(check: &mut Ck<'_, '_>, node: Node) -> Stop {
-    check
-        .elaboration
-        .error(Code::BlockHasNoValue, at_node(node), Message::new(""))
+    check.elaboration.error_found_by(
+        Code::BlockHasNoValue,
+        "syntax.md#blocks",
+        at_node(node),
+        Message::new(""),
+    )
 }
 
 /// The prelude's `Unit` as a type, typed by the rule of a mention.
 pub(crate) fn unit_typed(check: &mut Ck<'_, '_>, node: Node) -> Elab<Typed> {
     match role_mention(check, Role::Unit)? {
         Some(unit) => Ok(unit),
-        None => Err(check.elaboration.error(
+        None => Err(check.elaboration.error_found_by(
             Code::UnknownName,
+            "library.md#roles",
             at_node(node),
             Message::new(
                 "a function with no `->` and a block with no value read the role `Unit`, which no declaration of this run plays",
@@ -776,6 +782,7 @@ pub(crate) fn statement<'s>(check: &mut Ck<'_, 's>, item: Node) -> Elab<()> {
                     let bound = crate::rows::bind_rows(
                         check,
                         &mut writing,
+                        "syntax.md#blocks",
                         item,
                         written,
                         pattern,
@@ -835,8 +842,9 @@ fn module_bound<'s>(check: &mut Ck<'_, 's>, item: Node) -> Elab<bool> {
             for entry in fields {
                 let entry = source.entry(entry);
                 let Pattern::Name(bound) = source.pattern(entry.value) else {
-                    return Err(run.error(
+                    return Err(run.error_found_by(
                         Code::StatementNotAllowedHere,
+                        "syntax.md#modules-and-visibility",
                         at_node(entry.value),
                         Message::new(
                             "an entry of a pattern on a module is `name` or `name = other`",

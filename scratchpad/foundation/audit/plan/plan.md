@@ -644,6 +644,68 @@ Stage 1, the defects and the structures their fixes need, is done.
 - **Needs.** Nothing structural.
 - **Size.** S to M, about 2,000 lines with the net.
 
+#### 65. A `match` on a name whose value is known
+
+- **Subject.** A `match` on a name or a path whose value the checker
+  knows, a top-level definition such as `target`, refines it as it
+  stands in each branch (`syntax.md`, Refinement: "a name or a path is
+  refined as it stands"; "a `match` reads alike where its scrutinee is a
+  variable and where its value is known"). Today the branch of a
+  constructor the value omits is checked at the type expected with the
+  name read as its value: in `match flag { .A { 1 } .B { .A } }` at
+  `F(flag)`, the branch `.B` is checked at `F(.A)`, so `.A` is LUS2024.
+  Over a local the same rows stand.
+- **Compiler.** `luminus_elaborator`: `rows.rs`, `meetings.rs`,
+  `loops.rs`; `luminus_kernel`: `rules/convert.rs` (`occurs_as`),
+  `writer/quote.rs` (`quote_abstracting`).
+- **The causes, as unit 50 found them.**
+  - Where nothing runs, `rows.rs` reads the type expected over the
+    scrutinee (`quote_abstracting`, then `family_motive`) only where the
+    scrutinee waits (`waits`: its weak head is a neutral), and the
+    kernel's `occurs_as` finds only a value that waits, so a mention of
+    a member with a body never occurs.
+  - Where code runs, the ends of every `match` meet
+    (`loops.rs`, `writing_part`; `meetings.rs`, `begin`): the `match` is
+    given an unknown result, so no motive is read off the type expected,
+    and each end is checked against that type as it stands
+    (`meetings.rs`, `end`, `value_asked`). A variable is refined in the
+    branch by the kernel's refinement; a global name has no variable for
+    a refinement to define, so nothing reads it as the constructor.
+- **What unit 50 tried, and took back.** It read the motive off the type
+  expected for every scrutinee (`abstracted` in place of `waits` in
+  `rows.rs`) and let `occurs_as` take a mention of a member alone as an
+  occurrence of a mention of the same member, compared by block and
+  member after forcing both (the scrutinee's value is a suspension, not
+  a rigid). The occurrence is then found (`F(flag)` abstracts to a
+  family), but where code runs the meeting gives the `match` an unknown
+  result first, so no motive is read; and where nothing runs the branch
+  `.B` is still checked at `F(flag)`. So the change of `occurs_as` alone
+  is no fix: a branch is checked at the type expected, not at the
+  motive's instance, wherever the scrutinee is no variable. The cut is a
+  rule of the elaborator's `match` over a scrutinee that is no variable,
+  read in both places: the type each branch and each end is checked at
+  is the type expected with the scrutinee, as it stands, read as the
+  branch's constructor.
+- **Rows.**
+  - a5.37, its sentence "each branch is checked at the type of its own
+    machine" (`library.md`, The target): `a5/m2/refine_name.lus`, and
+    the same over `target` in `tests/modules/std_target`.
+- **Beside it.** The open point of the kernel's round
+  (`scratchpad/kernel-shape/README.md`, Open), whether a name the
+  elaborator adds for a value given straight back is a binder that runs,
+  is in the same code, the ends of a `match` that meet and the name an
+  end is bound as (`meetings.rs`, `EndValue::Named`), but it is another
+  question: the class of a binder the elaborator adds, where this one is
+  the type an end is checked at. A session that changes how ends are
+  checked meets both.
+- **Who reads it.** A program that branches on `target` with a type that
+  differs between targets: the library's (unit 51; `system.lus` today
+  branches only at one type) and code generation, where only the
+  branch of the target is code (unit 57).
+- **Needs.** Step 8 of the kernel's round (`scratchpad/kernel-shape`),
+  which changes `rows.rs`'s kernel calls and `convert.rs`.
+- **Size.** M, about 1,000 lines.
+
 #### 51. The library and the examples check whole
 
 - **Subject.** `library/` and `examples/` check with no error. What the
@@ -914,7 +976,7 @@ Still moving: until the piece wave 4 left and step 8 of wave 5 land (`wave5.md`,
 | What can be built, a property of the walk (never, waits, yes; `Property::either`): `Check::built`, `Check::constructors_built`, `Check::constructor_built`, `Check::alone` | kernel `built.rs`, `matching.rs` (`alone`) | 4 (done) | 10, 16, 37, 39 |
 | A value taken apart in front of its statement, any constructor | elab `front.rs` (`taken_apart`) | 4 (done) | 16, 26, 34 |
 | The one reader of entries, by place; LUS2058, LUS2059 and their fixes | elab `call.rs` | 8 (done) | 16 (binders the search fills), 25 (instance binders), 40 (lambdas) |
-| Bringing an older program in line with the rule of entries | `scratchpad/foundation/fix_entries.py` (`tests/CLAUDE.md`) | 8 (done) | every unit that moves an audit program into `tests/` |
+| Bringing an older program in line with the rule of entries | `luminus check --fix` (`tests/CLAUDE.md`, Entries) | 8, 50 | every unit that moves an audit program into `tests/` |
 | A site read whole: `Read::of_site` gives `OfSite { path, mentioned }` | `luminus_terms`, kernel `level.rs` | 6b (done) | every reader of a site, the oracle's copy |
 | The stack's limit bounds the stacks in use, reset with the budgets at each definition (`Check::within`) | `luminus_structures/src/stack.rs` | 6b (done) | 52 |
 | The fields of a value by its constructor, read one way: `Check::fields_by_constructor`; a branch's field placed at its pattern (`Check::field_stands_at`) | kernel `typing.rs` | 37 (done) | 14, 36 (`cells.rs`, `places.rs`), 38 |
@@ -1061,6 +1123,7 @@ Still moving: this paragraph, and "the piece wave 4 left" in the table below, go
 | 48 the rest of `Valid` | the layout decoder (39), `Full` (32), bytes (47) | 47 |
 | 49 vectors | instances (25), the layout decoder (39), the C prototype (7) | 39 |
 | 50 the command | `Limits` (2), `FixRound` | none |
+| 65 a `match` on a known name | the rows (`rows.rs`), the meetings of ends (`meetings.rs`), `occurs_as` | 50 (`tests/modules/std_target`) |
 | 51 the library as root | everything | everything |
 | 52 conversion | conversion with three answers (`undecided.rs`), the answers the region keeps (`answers.rs`), `GrowingStack` | 2 (`compare_equalities`), 5, 29 (`convert.rs`) |
 | 54, 55 the cache | the records and the store (`luminus_records`, `luminus_cache`), the copies (10), the table of shapes (6), `Kernel::admit_shape` | each other |
@@ -1077,7 +1140,8 @@ out of the lanes: units with no section left.
    38 [33], 47 [33] and 48 [47], one at a time.
 2. **Functions, loops and waits:** 40 → 41b → 41 → 42 → 44 [40] →
    45 [42, 44] → 46 [45].
-3. **Alone:** 49, 50 and 52, one at a time. 49 lands before the
+3. **Alone:** 49, 50, 65 and 52, one at a time; 65 once step 8 of the
+   kernel's round has landed. 49 lands before the
    first lane reaches 36, since both change `layout.rs`.
 
 Then 51 alone, and the language is whole. Then 54 and 55, and the code
@@ -1132,6 +1196,7 @@ unit not yet done. These are starting points, not answers.
 | 47, 48 | CompCert's memory model (Leroy and Blazy). The validity invariants of RustBelt and Miri. RefinedC. |
 | 49 | Rust's `std::simd`. LLVM vector types. |
 | 50 | `rustfix` and `cargo fix`, which apply fixes in rounds. |
+| 65 | Agda's and Lean's elaboration of a `match` on a term that is no variable: the term generalized in the goal (`generalizing`), and Coq's `match ... as ... return`. |
 | 52 | Grégoire and Leroy, *A compiled implementation of strong reduction* (ICFP 2002). The Krivine machine. Lean 4's kernel `whnf`. |
 | 54, 55 | salsa and rustc's red-green. *Build systems à la carte* (Mokhov, Mitchell and Peyton Jones). Hashing modulo alpha (Maziarz et al., PLDI 2021); `cache.md`. |
 | 56 to 61 | Cranelift and `rustc_codegen_llvm`. The LLVM LangRef. The System V AMD64 and AAPCS64 calling conventions. The mapping of C11 atomics to hardware (Batty et al.). |

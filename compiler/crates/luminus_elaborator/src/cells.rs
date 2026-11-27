@@ -171,8 +171,9 @@ fn in_front(
 ) -> Elab<Vec<Local>> {
     match crate::front::opened(check, node, began, call, count)? {
         Some(names) => Ok(names),
-        None => Err(check.elaboration.error(
+        None => Err(check.elaboration.error_found_by(
             Code::OperatorCannotBeUsed,
+            "values.md#operators",
             at_node(node),
             Message::new(
                 "an index of a value in no place binds it to a cell, and no statement stands here to bind it in front: write it in the body of a function",
@@ -211,15 +212,17 @@ pub(crate) fn read(
 ) -> Elab<luminus_kernel::Typed> {
     if matches!(check.standing(), luminus_kernel::Standing::Erased) {
         let Some(held) = crate::tokens::held_at(check, Value::Local(at))? else {
-            return Err(check.elaboration.error(
+            return Err(check.elaboration.error_found_by(
                 Code::NoAccessHere,
+                "memory.md",
                 at_node(node),
                 Message::new("no access to the cell of this local is in scope"),
             ));
         };
         let Some(value) = initialized(check, held)? else {
-            return Err(check.elaboration.error(
+            return Err(check.elaboration.error_found_by(
                 Code::ReadOfCellNotFull,
+                "memory.md",
                 at_node(node),
                 Message::new("the cell of this local holds no value here: write it first"),
             ));
@@ -440,8 +443,9 @@ pub(crate) fn field(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let no_such_field = |check: &mut Ck<'_, '_>| {
-        check.elaboration.error(
+        check.elaboration.error_found_by(
             Code::NoSuchField,
+            "memory.md",
             crate::elaboration::token(name),
             Message::new("the cell has no field `{name}`")
                 .with("name", luminus_diagnostics::Value::Text(written.to_owned())),
@@ -488,8 +492,9 @@ pub(crate) fn content_field(
     };
     let address = check.value(&address)?;
     let no_access = |check: &mut Ck<'_, '_>| {
-        check.elaboration.error(
+        check.elaboration.error_found_by(
             Code::NoAccessHere,
+            "memory.md",
             at_node(node),
             Message::new("no access to this cell is in scope"),
         )
@@ -501,8 +506,9 @@ pub(crate) fn content_field(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let Some(Some(value)) = check.content_value(content)? else {
-        return Err(check.elaboration.error(
+        return Err(check.elaboration.error_found_by(
             Code::ReadOfCellNotFull,
+            "memory.md",
             at_node(node),
             Message::new("the cell holds no value here: write it first"),
         ));

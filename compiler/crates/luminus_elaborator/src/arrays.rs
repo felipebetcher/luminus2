@@ -213,8 +213,9 @@ pub(crate) fn repeated(
             })?;
             return crate::expression::checked(check, node, typed, expected).map(Some);
         }
-        return Err(check.elaboration.error(
+        return Err(check.elaboration.error_found_by(
             Code::NoLayout,
+            "memory.md#arrays",
             at_node(count),
             Message::new(
                 "where code runs, the length of an array is a closed number or a key: this one is neither, so the array has no layout",

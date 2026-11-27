@@ -319,8 +319,9 @@ pub(crate) fn function(check: &mut Ck<'_, '_>, name: Token, node: Node) -> Elab<
     if runs_in_checker(check, node)
         && let Some(local) = names_a_local(check, node)
     {
-        return Err(check.elaboration.error(
+        return Err(check.elaboration.error_found_by(
             Code::MarkDoesNotFit,
+            "values.md#constants-and-keys",
             at_token(local),
             Message::new(
                 "a function the checker runs that a block binds names no local of the scope: give it as an argument",
@@ -672,8 +673,9 @@ fn callee_at_locals<'s>(
 
 /// A member a block bound, named where it is no callee (LUS2018).
 pub(crate) fn not_called(check: &mut Ck<'_, '_>, name: Token) -> Stop {
-    check.elaboration.error(
+    check.elaboration.error_found_by(
         Code::MarkDoesNotFit,
+        "values.md#constants-and-keys",
         at_token(name),
         Message::new(
             "a function with a key, or one the checker runs, that a block binds stands only as a callee: it is a definition of its own",

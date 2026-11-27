@@ -98,8 +98,9 @@ pub(crate) fn library(
 /// What is said where a form reads a role that no declaration of the run
 /// plays, or none the file sees (LUS1004, `language/library.md`, Roles).
 pub(crate) fn missing(check: &mut Ck<'_, '_>, node: Node, name: Role, form: &'static str) -> Stop {
-    check.elaboration.error(
+    check.elaboration.error_found_by(
         Code::UnknownName,
+        "library.md#roles",
         at_node(node),
         Message::new("{form} reads the role `{name}`, which no declaration of this run plays")
             .with("form", Named::Text(form.to_owned()))
@@ -317,8 +318,9 @@ pub(crate) fn number(
         // No integer type is the default: where nothing runs the
         // number is of the numbers the checker reasons with.
         if !matches!(check.standing(), Standing::Erased) {
-            return Err(check.elaboration.error(
+            return Err(check.elaboration.error_found_by(
                 Code::CannotInfer,
+                "values.md#literals",
                 at_node(node),
                 Message::new(
                     "nothing gives the type of this number: no integer type is the default",
@@ -326,8 +328,9 @@ pub(crate) fn number(
             ));
         }
         if check.waits_on(expected.type_())?.is_none() {
-            return Err(check.elaboration.error(
+            return Err(check.elaboration.error_found_by(
                 Code::CannotInfer,
+                "values.md#literals",
                 at_node(node),
                 Message::new("nothing gives the sign and the width of the type of this number"),
             ));
@@ -392,8 +395,9 @@ pub(crate) fn float(check: &mut Ck<'_, '_>, node: Node, expected: Option<Expecte
     }
     match check.numeric(expected.type_())? {
         Numeric::Float { double } => float_at(check, node, expected, double),
-        _ => Err(check.elaboration.error(
+        _ => Err(check.elaboration.error_found_by(
             Code::TypeMismatch,
+            "values.md#literals",
             at_node(node),
             Message::new("a float stands where no float is expected"),
         )),
@@ -584,8 +588,9 @@ pub(crate) fn vector(
                 None => match crate::unify::converted(check, length, counted)? {
                     luminus_kernel::Conversion::Equal => None,
                     _ => {
-                        return Err(check.elaboration.error(
+                        return Err(check.elaboration.error_found_by(
                             Code::TypeMismatch,
+                            "memory.md#vectors",
                             at_node(count),
                             Message::new(
                                 "the count of `[e; n]` where a vector is expected is the count of its lanes, a closed number or `count(lanes)`",
@@ -674,8 +679,9 @@ pub(crate) fn vector(
 
 /// LUS2001: a vector literal of a count no lanes have.
 fn no_lanes(check: &mut Ck<'_, '_>, node: Node, count: &[u32]) -> Stop {
-    check.elaboration.error(
+    check.elaboration.error_found_by(
         Code::TypeMismatch,
+        "memory.md#vectors",
         at_node(node),
         Message::new(
             "no vector has {count} lanes: a vector literal has as many items as its lanes",

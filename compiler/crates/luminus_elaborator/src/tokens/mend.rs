@@ -120,8 +120,9 @@ pub(super) fn mended_at(
                 false => crate::pieces::record_of(check, node, of, before, &changed)?,
             };
             let Some(record) = record else {
-                return Err(check.elaboration.error(
+                return Err(check.elaboration.error_found_by(
                     Code::ReadOfCellNotFull,
+                    "memory.md",
                     at_node(node),
                     Message::new(
                         "a record is asked whole, and a field of it in the program holds no value",
@@ -132,8 +133,9 @@ pub(super) fn mended_at(
         }
     };
     if !check.converts_as_it_stands(content, held_content)? && !whole {
-        return Err(check.elaboration.error(
+        return Err(check.elaboration.error_found_by(
             Code::AccessNotWhole,
+            "memory.md",
             at_node(node),
             Message::new("a record held below part 1 is not changed: its mend asks part 1"),
         ));
@@ -167,8 +169,9 @@ pub(super) fn emptied(check: &mut Ck<'_, '_>, node: Node, held: Held) -> Elab<He
     if class.in_program != luminus_kernel::Answer::Yes
         || class.used_once != luminus_kernel::Answer::No
     {
-        return Err(check.elaboration.error(
+        return Err(check.elaboration.error_found_by(
             Code::CellCannotDie,
+            "memory.md",
             at_node(node),
             Message::new(
                 "an empty cell is asked, and the cell holds a value used once: move it out first",

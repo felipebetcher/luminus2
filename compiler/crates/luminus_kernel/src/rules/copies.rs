@@ -84,6 +84,28 @@ pub enum CopyFails {
     Erases,
 }
 
+impl CopyFails {
+    /// What stopped the copy, with no value of the check.
+    #[must_use]
+    pub fn stopped(&self) -> CopyStopped {
+        match self {
+            Self::Stuck(_) => CopyStopped::Stuck,
+            Self::NoLayout(_) => CopyStopped::NoLayout,
+            Self::Erases => CopyStopped::Erases,
+        }
+    }
+}
+
+/// What stops a copy, as a reason of a refusal names it
+/// (`Wrong::CopyFails`): each is its own error (LUS2029, LUS6002,
+/// LUS6008).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum CopyStopped {
+    Stuck,
+    NoLayout,
+    Erases,
+}
+
 /// A declared function a copy calls, and how it crosses there: its C
 /// type, none where the layout of a part stays stuck. Whether it is a C
 /// function or an instruction of the backend's table, and so what does

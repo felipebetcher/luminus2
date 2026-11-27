@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread::ThreadId;
 
-use luminus_cli::{Base, Sources, available_threads, check, in_order};
+use luminus_cli::{Base, Sources, Target, available_threads, check, in_order};
 use luminus_diagnostics::Sources as _;
 use luminus_kernel::Limits;
 use luminus_structures::{Map, Set};
@@ -40,7 +40,8 @@ fn write(path: &Path, text: &str) {
 fn load(folder: &Path, main: &str) -> Sources {
     let roots = vec![("lib".to_owned(), folder.join("lib"))];
     let paths = vec![folder.join(main)];
-    Sources::load(&roots, &paths, &Map::default(), 4).expect("the files are read")
+    Sources::load(&roots, &paths, &Map::default(), Target::Arm64Apple, 4)
+        .expect("the files are read")
 }
 
 #[test]
@@ -176,8 +177,14 @@ fn a_run_over_a_base_takes_each_module_that_is_the_same() {
     let folder = folder("base");
     chain(&folder, LENGTH);
     let roots = vec![("lib".to_owned(), folder.join("lib"))];
-    let library = Sources::load(&roots, &[folder.join("lib")], &Map::default(), 4)
-        .expect("the files are read");
+    let library = Sources::load(
+        &roots,
+        &[folder.join("lib")],
+        &Map::default(),
+        Target::Arm64Apple,
+        4,
+    )
+    .expect("the files are read");
     let (base, _) = Base::new(&library, Limits::default(), None);
     let last = LENGTH - 1;
     write(

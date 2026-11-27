@@ -1024,8 +1024,9 @@ pub(crate) fn from_table(
                 crate::elaboration::Tried::GivenUp(true)
             );
             if same {
-                return Err(check.elaboration.error(
+                return Err(check.elaboration.error_found_by(
                     Code::TypeMismatch,
+                    "tokens.md#traits-and-instances",
                     at,
                     Message::new(
                         "the instance the table gives here asks, through its premises, for itself: the chain of instances does not end",
@@ -1069,8 +1070,9 @@ pub(crate) fn from_table(
     })?;
     if let Tried::GivenUp(true) = tried {
         let written = crate::printer::printed(check, type_);
-        return Err(check.elaboration.error(
+        return Err(check.elaboration.error_found_by(
             Code::TypeMismatch,
+            "tokens.md#traits-and-instances",
             at,
             Message::new("the instance the table gives at the head of `{type}` is of another type")
                 .with("type", Named::Text(written)),
@@ -1160,8 +1162,9 @@ fn no_instance(
     if role_key(check, domain.former()).is_none() {
         return crate::literals::missing(check, node, domain.former(), spelling.form());
     }
-    check.elaboration.error(
+    check.elaboration.error_found_by(
         Code::TypeMismatch,
+        "values.md#operators",
         at_node(node),
         Message::new("{operator} is no operation of this number: the table gives it no instance of the trait that holds it")
             .with("operator", Named::Text(spelling.form().to_owned())),
@@ -1210,7 +1213,8 @@ fn beyond_numbers(
             "{operator} at a type that is no number runs a call here, which an operator does not hide: write the call",
         )
         .with("operator", Named::Text(spelling.form().to_owned())),
-    );
+    )
+    .found_by("values.md#operators");
     if let Some(fix) = fix {
         diagnostic = diagnostic.with_edit(place, fix);
     }
@@ -1739,8 +1743,9 @@ fn arithmetic<'s>(
                     [&left, &right],
                 ));
             }
-            return Err(check.elaboration.error(
+            return Err(check.elaboration.error_found_by(
                 Code::TypeMismatch,
+                "values.md#operators",
                 at_node(node),
                 Message::new("{operator} takes two numbers: no other type can use it")
                     .with("operator", Named::Text(spelling.form().to_owned())),
@@ -1768,8 +1773,9 @@ fn arithmetic<'s>(
             return function_called(check, node, block, member, left, right);
         }
         None => {
-            return Err(check.elaboration.error(
+            return Err(check.elaboration.error_found_by(
                 Code::CannotInfer,
+                "values.md#literals",
                 at_node(node),
                 Message::new(
                     "nothing gives the type of the operands of {operator}: no integer type is the default",
@@ -1826,8 +1832,9 @@ fn machine_result(
         match crate::front::bound(check, node, began, typed)? {
             Ok(name) => name,
             Err(_) => {
-                return Err(check.elaboration.error(
+                return Err(check.elaboration.error_found_by(
                     Code::OperatorCannotBeUsed,
+                    "values.md#operators",
                     at_node(node),
                     Message::new(
                         "an operator of the machine runs, and no statement stands here to bind it in front: write it in the body of a function",
@@ -1934,8 +1941,9 @@ pub(crate) fn met(
         (operand, Some(Numeric::Fixed { signed, .. })) => {
             let signed = signed != Some(false);
             if signed && meet == Domain::Natural {
-                return Err(check.elaboration.error(
+                return Err(check.elaboration.error_found_by(
                     Code::TypeMismatch,
+                    "values.md#operators",
                     at_node(node),
                     Message::new("a signed integer is no `Natural`: its number is an `Integer`"),
                 ));
@@ -2178,8 +2186,9 @@ pub(crate) fn compared<'s>(
             ));
         }
         return Err(if untyped {
-            check.elaboration.error(
+            check.elaboration.error_found_by(
                 Code::CannotInfer,
+                "values.md#operators",
                 at_node(node),
                 Message::new(
                     "{operator} says nothing of its operands, and neither has a type of its own",
@@ -2187,8 +2196,9 @@ pub(crate) fn compared<'s>(
                 .with("operator", Named::Text(spelling.form().to_owned())),
             )
         } else if proposition || domain.is_none() {
-            check.elaboration.error(
+            check.elaboration.error_found_by(
                 Code::TypeMismatch,
+                "values.md#operators",
                 at_node(node),
                 Message::new("{operator} is of a type that has no order")
                     .with("operator", Named::Text(spelling.form().to_owned())),
@@ -2322,8 +2332,9 @@ fn addresses(
     };
     let [left, right] = operands;
     if matches!(relation, Relation::Less | Relation::LessOrEqual) {
-        return Err(check.elaboration.error(
+        return Err(check.elaboration.error_found_by(
             Code::TypeMismatch,
+            "values.md#operators",
             at_node(node),
             Message::new("{operator} is of a type that has no order")
                 .with("operator", Named::Text(form.to_owned())),
@@ -2402,8 +2413,9 @@ pub(crate) fn read_as_number(
     };
     let reading = match check.numeric(expected.type_())? {
         Numeric::Natural if signed != Some(false) => {
-            return Err(check.elaboration.error(
+            return Err(check.elaboration.error_found_by(
                 Code::TypeMismatch,
+                "values.md#operators",
                 at_node(node),
                 Message::new("a signed integer is no `Natural`: its number is an `Integer`"),
             ));
