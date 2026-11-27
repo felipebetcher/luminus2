@@ -70,3 +70,8 @@ public Sequence = type (T: Type) { public Nil };
 
 #[role(length)] //~ ERROR LUS1004
 public length = function (T: Type = _, items: Sequence(T)) -> Natural { .Zero };
+
+// A judgment is a proposition: declared `ghost`, its proof would be a value a
+// lambda may not capture.
+#[role(Splits)] //~ ERROR LUS1015
+public external Splits: function (T: Type) -> ghost Type;

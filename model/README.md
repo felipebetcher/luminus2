@@ -797,6 +797,9 @@ The model has no lemma for `value_at_of_bytes_is_itself`,
 The definition `pattern` of the library is `pattern` of `widths.v`, with
 `pattern_bound` and `pattern_unsigned`. Each operation is a program over the
 pure operators of the machine, generic in the sign and the width (`widths.v`).
+The judgments `Splits`, `Objective`, `Capturable`, `NoMask` and `OneValue` are
+propositions of the library, and each reads as a proposition of Rocq, which
+holds at every view.
 
 | External | Kind | Lemma | File | Statement | Not used |
 |---|---|---|---|---|---|

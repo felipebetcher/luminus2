@@ -111,13 +111,16 @@ roles! {
     Equal = "Equal",
     Equivalent = "Equivalent",
     Quotient = "Quotient",
-    Objective = "Objective",
-    Splits = "Splits",
-    Capturable = "Capturable",
-    NoSize = "NoSize",
+    // A judgment read off a type holds for good and is no data: its proof is
+    // a proposition, so a lambda captures it and two holes of it convert
+    // (`language/proofs.md`). `Plain` is a function type, objective as one.
+    Objective = "Objective": "function (P: Type) -> proposition Type",
+    Splits = "Splits": "function (T: Type) -> proposition Type",
+    Capturable = "Capturable": "function (P: Type) -> proposition Type",
+    NoSize = "NoSize": "function (T: Type) -> proposition Type",
     Plain = "Plain",
-    NoMask = "NoMask",
-    OneValue = "OneValue",
+    NoMask = "NoMask": "function (S: Type) -> proposition Type",
+    OneValue = "OneValue": "function (T: Type) -> proposition Type",
     Depth = "depth",
     Nodes = "nodes",
     Computes = "Computes",

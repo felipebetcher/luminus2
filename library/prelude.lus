@@ -511,11 +511,13 @@ public Remainder = type (T: Type) {
 
 
 // ---- Judgments on a type --------------------------------------------------
+// Each is a proposition: read off a type, it holds at every view, so a lambda
+// captures a proof of one (proofs.md).
 // Splits(T) says that every token a T holds has a part, so that a T may be
 // held by two at once: an access to a cell of T is split by part only under it
 // (memory.lus). A hole fills it by looking at T.
 #[role(Splits)]
-public external Splits: function (T: Type) -> ghost Type;
+public external Splits: function (T: Type) -> proposition Type;
 
 // Objective(P) says that a P does not depend on what a thread has seen: what
 // one thread holds of it, any other thread holds as it is (lang.md 3.8). It is
@@ -525,7 +527,7 @@ public external Splits: function (T: Type) -> ghost Type;
 // that captures a variable whose type may be of class `ghost` asks it of that type
 // too (lang.md 2.5).
 #[role(Objective)]
-public external Objective: function (P: Type) -> ghost Type;
+public external Objective: function (P: Type) -> proposition Type;
 
 // Capturable(P) says that a P is objective held at `ghost`, as what a lambda
 // captures is: decided as Objective(P), except that a token counts as
@@ -534,14 +536,14 @@ public external Objective: function (P: Type) -> ghost Type;
 // does not decide asks of that type, and that a generic declaration takes for
 // it. Objective(P) gives it too.
 #[role(Capturable)]
-public external Capturable: function (P: Type) -> ghost Type;
+public external Capturable: function (P: Type) -> proposition Type;
 
 // NoMask(S) says that S mentions no Mask or Opened, which are never stored
 // (lang.md 4.8). It is what the state given to a thread, the
 // content of an invariant and the kept part of a trade have to be. A hole fills
 // it by looking at S, as it fills Splits.
 #[role(NoMask)]
-public external NoMask: function (S: Type) -> ghost Type;
+public external NoMask: function (S: Type) -> proposition Type;
 
 // OneValue(T) says that every value of T is one value: two of them convert,
 // and the mend takes any token of T for the one a shell names (lang.md 1.3).
@@ -549,7 +551,7 @@ public external NoMask: function (S: Type) -> ghost Type;
 // former has one where it states an instance. A hole fills it by looking at
 // T; conversion reads no fact of it.
 #[role(OneValue)]
-public external OneValue: function (T: Type) -> ghost Type;
+public external OneValue: function (T: Type) -> proposition Type;
 
 // ---- Quotients -------------------------------------------------------------
 
@@ -2633,7 +2635,7 @@ public align_of = function (layout: Layout) -> Natural {
 // has no byte (lang.md 3.3). A hole of it is proved by computation where the
 // size computes, as `.Reflexivity`, or by a fact in scope.
 #[role(NoSize)]
-public NoSize = function (T: Type) -> ghost Type { size_of(layout(T)) == 0 };
+public NoSize = function (T: Type) -> proposition Type { size_of(layout(T)) == 0 };
 
 // ---- Contents and arrays ---------------------------------------------------
 // A cell is a place in memory that holds a T, and its content is a value of
