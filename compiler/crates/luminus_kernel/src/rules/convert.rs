@@ -121,10 +121,18 @@
 //! by field. Arithmetic and the rules of computation are not here yet.
 //!
 //! **Proofs and tokens** (`language/theory.md`, Conversion and equality).
-//! Two proofs of one proposition convert, and two tokens of one type.
-//! After the test of one value and before anything is opened, two values
-//! that are both known to be such are equal (`single`): a variable by
-//! the class of its type, which is kept; what a member stated to give a
+//! Two proofs of one proposition convert, and two values of any type of
+//! one value: a token whose former states an instance of `OneValue`, a
+//! record of such fields, a function type into one. Whether a type has
+//! one value is the walk of the judgment `OneValue` with no fact
+//! (`judgment.rs`, `one_value_type`), the one reader of it, which the cut
+//! and the mend ask too. It reads no fact in scope: conversion that read
+//! hypotheses would be equality reflection, as Lean's
+//! `isDefEqUnitLike`, Agda's singleton records and Rocq's `SProp` decide
+//! by structure and declaration alone. After the test of one value and
+//! before anything is opened, two values that are both known to be such
+//! are equal (`single`): a variable by the walk of its type, which is
+//! kept; what a member stated to give a
 //! proof gives; a call or a field of one of those, by one bit of the
 //! neutral. Lean runs its test at the same place and pays an inferred
 //! type (`is_def_eq_proof_irrel`, before any reduction since PR #15103);
@@ -206,7 +214,7 @@
 
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
-use luminus_terms::{Declaration, Kinded, Known, OneKind, Polarity, Term};
+use luminus_terms::{Declaration, Kinded, Known, OneKind, Term};
 
 use crate::rules::arithmetic::Cancelled;
 use crate::rules::check::Check;
@@ -214,7 +222,7 @@ use crate::rules::evaluate::Arm;
 use crate::rules::run::{Conversion, Part, Refusal, Wrong};
 use crate::rules::spine::{DefinitionCalled, Spine, Stepped};
 use crate::rules::undecided::{Beside, Blocked, Difference, Side, Undecided};
-use crate::rules::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
+use crate::rules::walk::Shape;
 
 use crate::rules::value::{
     Arguments, Closure, Elimination, Environment, Global, Head, LiteralNode, Neutral, Value,
@@ -896,8 +904,7 @@ impl<'s> Check<'s> {
             if left == right {
                 return Ok(Step::Answer(Conversion::Equal));
             }
-            // Two proofs of one proposition, or two tokens, before either
-            // is opened.
+            // Two values of a type of one value, before either is opened.
             if self.state.shortcuts.single {
                 // It only ends the turn: where it does not, what it read
                 // is no part of the answer.
@@ -3269,10 +3276,10 @@ impl<'s> Check<'s> {
     }
 
     /// Whether a value is known, with no type found, to be of a type
-    /// all of whose values convert: a variable of a proposition or of a
-    /// token type, what a lemma or a constructor of a proposition gives,
-    /// and a call or a field of one of those. O(1) beside the class of
-    /// the type of a variable, which is kept.
+    /// all of whose values convert: a variable of a type known at its head
+    /// to have one value (`single_type`), what a lemma or a constructor of a proposition
+    /// gives, and a call or a field of one of those. O(1) beside the walk
+    /// of the type of a variable, which is kept.
     pub(crate) fn single(&mut self, value: Value) -> Answer<bool> {
         let head = match value {
             Value::Local(local) => Head::Local(local),
@@ -3292,7 +3299,11 @@ impl<'s> Check<'s> {
         match head {
             Head::Local(local) => {
                 let type_ = self.state.region.locals[local.0].type_;
-                self.single_type(type_)
+                match self.single_type(type_) {
+                    Ok(one) => Ok(one),
+                    Err(Refusal::Stuck(_) | Refusal::Wrong(Wrong::NotAType)) => Ok(false),
+                    Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
+                }
             }
             Head::Definition(mention) => Ok(self.state.gives_proof(&self.work, mention.global())),
             Head::Member(rigid) => {
@@ -3304,22 +3315,26 @@ impl<'s> Check<'s> {
         }
     }
 
-    /// Whether a type is known to be a proposition or a token type. A
-    /// type that waits on an unknown is not known to be.
-    pub(crate) fn single_type(&mut self, type_: Value) -> Answer<bool> {
-        match self.class_of(type_) {
-            Ok(class) => Ok(class.single()),
-            Err(crate::rules::run::Refusal::Stuck(_)) => Ok(false),
-            Err(crate::rules::run::Refusal::Wrong(Wrong::NotAType)) => Ok(false),
-            Err(
-                crate::rules::run::Refusal::Wrong(wrong)
-                | crate::rules::run::Refusal::Differs(wrong, _),
-            ) => Err(wrong),
+    /// Whether a type is known at its head to have one value: a
+    /// proposition by its class, which is kept, and a declared former by
+    /// the walk of `OneValue` (`one_value_type`), which there reads its
+    /// instance. Any other type of one value, a record or a function type
+    /// into one, is told by that walk once two values would differ
+    /// (`unless_one_value`): asked here of the type of every variable,
+    /// the walk would read every field of every record the comparison
+    /// meets, and a chain of records through values to the bound of the
+    /// stack. O(1) past the class and the instance.
+    fn single_type(&mut self, type_: Value) -> Result<bool, Refusal> {
+        let (type_, shape) = self.shape_of(type_)?;
+        match shape {
+            Shape::Unknown(unknown) => Err(Refusal::Stuck(unknown)),
+            Shape::Declared(..) => self.one_value_walk(type_),
+            _ => Ok(self.class_of(type_)?.proposition),
         }
     }
 
     /// The positions of the arguments of a member that are declared of
-    /// a proposition or of a token type: where they start in the region's
+    /// a proposition or of a declared former of one value: where they start in the region's
     /// run of them, where the member takes `count` arguments and one at
     /// least is such. Found once for each member in a check, O(its
     /// binders).
@@ -3336,8 +3351,8 @@ impl<'s> Check<'s> {
             let mut telescope = self.telescope_of(closure)?;
             while telescope.given() < telescope.count() {
                 let type_ = self.parameter(&telescope)?;
-                match self.class_of(type_) {
-                    Ok(class) => positions.push(class.single()),
+                match self.single_type(type_) {
+                    Ok(one) => positions.push(one),
                     // Not known yet: nothing is kept.
                     Err(crate::rules::run::Refusal::Stuck(_)) => return Ok(None),
                     Err(
@@ -3774,11 +3789,7 @@ impl<'s> Check<'s> {
         let Some(type_) = self.type_of_waiting(waiting)? else {
             return Ok(written);
         };
-        let one = match self.walk(&mut OneValue, type_) {
-            Ok(one) => one,
-            Err(Refusal::Stuck(_)) => false,
-            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
-        };
+        let one = self.one_value_type(type_)?;
         Ok(self.equal_if(one))
     }
 
@@ -4160,71 +4171,6 @@ impl<'s> Check<'s> {
             | (_, Err(crate::rules::run::Refusal::Stuck(unknown))) => self.blocked_on(unknown),
             (Ok(left), Ok(right)) if left == right => Ok(Conversion::Equal),
             (Ok(_), Ok(_)) => Ok(self.different()),
-        }
-    }
-}
-
-/// Whether every value of a type is one value, read by the walk of a type
-/// (`walk.rs`): a proposition, a token type, a record all of whose fields
-/// are of such types, or a function type into one, which is one by eta. A
-/// record met again inside its own fields has no value, and so not one.
-pub(crate) struct OneValue;
-
-impl<'s> Property<'s> for OneValue {
-    type Answer = bool;
-
-    fn asked(&self) -> Asked {
-        Asked::OneValue
-    }
-
-    fn assumed(&self) -> bool {
-        true
-    }
-
-    fn cycle(&self) -> bool {
-        false
-    }
-
-    fn leaf(
-        &mut self,
-        check: &mut Check<'s>,
-        type_: Value,
-        shape: Shape,
-    ) -> Result<Option<bool>, Refusal> {
-        if let Shape::Unknown(_) = shape {
-            return Ok(Some(false));
-        }
-        if check.single_type(type_)? {
-            return Ok(Some(true));
-        }
-        Ok(match shape {
-            Shape::Function(_) | Shape::Tuple(_) => None,
-            Shape::Former(_) if check.record(type_)?.is_some() => None,
-            _ => Some(false),
-        })
-    }
-
-    // The fields of a record, and the result of a function type.
-    fn enters(&self, part: &WalkPart) -> bool {
-        matches!(part.polarity, Polarity::Contained | Polarity::Positive)
-    }
-
-    fn join(&self, whole: bool, part: bool) -> bool {
-        whole && part
-    }
-
-    fn settled(&self, answer: bool) -> bool {
-        !answer
-    }
-
-    fn kept(&self, answer: bool) -> Option<Kept> {
-        Some(Kept::Holds(answer))
-    }
-
-    fn unkept(&self, kept: Kept) -> Option<bool> {
-        match kept {
-            Kept::Holds(answer) => Some(answer),
-            Kept::Class(_) | Kept::Built(_) => None,
         }
     }
 }

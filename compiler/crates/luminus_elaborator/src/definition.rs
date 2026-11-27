@@ -1412,6 +1412,7 @@ fn state_role(
         Role::NoSize => Some(Known::Judged(luminus_terms::Judgment::NoSize)),
         Role::Plain => Some(Known::Judged(luminus_terms::Judgment::Plain)),
         Role::NoMask => Some(Known::Judged(luminus_terms::Judgment::NoMask)),
+        Role::OneValue => Some(Known::Judged(luminus_terms::Judgment::OneValue)),
         Role::View => Some(Known::View),
         Role::Depth => companion(Role::Natural).map(|natural| Known::Depth { natural }),
         Role::Nodes => companion(Role::Natural).map(|natural| Known::Nodes { natural }),

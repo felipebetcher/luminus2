@@ -67,6 +67,9 @@ local_fields = function () -> u64 {
 external Key: tracked Type;
 #[instance]
 external no_mask_of_key: NoMask(Key);
+// Every `Key` is one value, so the one the mend takes is the one the cut gave.
+#[instance]
+external one_value_of_key: OneValue(Key);
 external turned: function (key: Key = _) -> (key: Key);
 Locked = type { (count: u64, key: Key) };
 unlocked = function (at: Pointer(Locked), value: ghost Locked, held: Access(at, value)) -> (held: Access(at, value)) {
@@ -76,7 +79,7 @@ unlocked = function (at: Pointer(Locked), value: ghost Locked, held: Access(at, 
 
 // A path to a `tracked` field is a projection of the content: the token
 // the cut takes out, never a load. A new token goes back at the mend, and
-// since every `Key` is one, the content is as it was.
+// since `Key` states one value, the content is as it was.
 by_path = function (at: Pointer(Locked), value: ghost Locked, held: Access(at, value)) -> (held: Access(at, value)) {
     turned(key = at.key);
     (held = _)

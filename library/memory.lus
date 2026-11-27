@@ -866,6 +866,12 @@ public external Access: function (T: Type = _, at: Pointer(T), content: Content(
 public external no_mask_of_access: function (T: Type, at: Pointer(T), content: Content(T), part: Part)
     -> NoMask(Access(at, content, part = part));
 
+// It holds no more than its type: two of one type are one value, and the
+// mend takes any for the one a shell names (lang.md 4.6, The moves).
+#[instance]
+public external one_value_of_access: function (T: Type, at: Pointer(T), content: Content(T), part: Part)
+    -> OneValue(Access(at, content, part = part));
+
 // A token with a part splits into two of the parts that sum to it, and two
 // join into one, through its former's instance of `Fractional` (lang.md
 // 4.6, The moves): the token as a function of its part alone, its other
@@ -1351,6 +1357,11 @@ public external no_mask_of_allocation: function (T: Type, at: Pointer(T), by: Re
 #[instance]
 public external objective_of_allocation: function (T: Type, at: Pointer(T), by: Region, part: Part)
     -> Objective(Allocation(at, by = by, part = part));
+
+// It holds no more than its type, as an access does.
+#[instance]
+public external one_value_of_allocation: function (T: Type, at: Pointer(T), by: Region, part: Part)
+    -> OneValue(Allocation(at, by = by, part = part));
 
 // Gives an Allocation up, of any region and of any part. Nobody holds the whole
 // Allocation again, so the allocation is never freed: a leak is written, by name

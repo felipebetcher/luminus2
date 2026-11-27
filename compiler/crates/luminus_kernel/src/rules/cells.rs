@@ -821,7 +821,7 @@ impl<'s> Check<'s> {
                 field,
                 type_: binder.type_,
                 value: binder.local,
-                single: class.single(),
+                single: self.one_value_type(binder.type_)?,
                 scaled,
             });
         }

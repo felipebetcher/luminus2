@@ -882,8 +882,9 @@ The rules, in the order they are tried:
   and the context. Of two variables, the one bound later is solved. A term
   mentions the variable too where the type of a variable of the term, bound
   after it, does: the two would have no order.
-- An equation at a type of one value (a claim, a token, a constructor of a type
-  with no other and no field, or a tuple of those) is dropped
+- An equation at a type of one value (a claim, a token whose former states
+  `OneValue`, a constructor of a type with no other and no field, or a tuple
+  of those) is dropped
   ([Conversion and equality](theory.md#conversion-and-equality)).
 - A variable against a term that has it under constructors only: no unifier.
 - One constructor applied twice, or two tuples of one type: an equation per

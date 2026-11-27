@@ -158,8 +158,6 @@ pub(crate) enum Asked {
     Judgment(crate::rules::judgment::Judgment),
     /// The class of the type (`class.rs`).
     Class,
-    /// Whether every value of the type is one value (`convert.rs`).
-    OneValue,
     /// Whether a value of the type can be built (`built.rs`).
     Built,
 }
@@ -237,7 +235,8 @@ pub(crate) trait Property<'s> {
     /// The answer of a `type` met again inside its own reading: by
     /// default the assumption, the identity of `join`. A property whose
     /// least answer is not that identity says it here.
-    fn cycle(&self) -> Self::Answer {
+    fn cycle(&self, check: &mut Check<'s>, node: RigidNode) -> Self::Answer {
+        let _ = (check, node);
         self.assumed()
     }
 
@@ -331,8 +330,8 @@ pub(crate) trait Property<'s> {
     /// The answer kept in the memo, where the property is kept.
     fn kept(&self, answer: Self::Answer) -> Option<Kept>;
 
-    /// An answer the memo kept.
-    fn unkept(&self, kept: Kept) -> Option<Self::Answer>;
+    /// An answer the memo kept of a type.
+    fn unkept(&self, kept: Kept, type_: Value) -> Option<Self::Answer>;
 
     /// Whether an answer of an argument tells the `type` it is given to
     /// the same answer as another with that answer. A property whose
@@ -609,7 +608,7 @@ impl<'s> Check<'s> {
             && let Some(kept) = self.state.region.walked.get((asked, type_), |unknown| {
                 self.work.solution(unknown).is_none()
             })
-            && let Some(answer) = property.unkept(kept.answer)
+            && let Some(answer) = property.unkept(kept.answer, type_)
         {
             self.state.region.answer(kept);
             return Ok(answer);
@@ -669,7 +668,7 @@ impl<'s> Check<'s> {
                 && self.walked_again(property, arguments, made, node)?
             {
                 self.walking.leaned = self.walking.leaned.min(at);
-                return Ok(property.cycle());
+                return Ok(property.cycle(self, node));
             }
         }
         let depth = self.walking.inside.len();
@@ -1157,7 +1156,7 @@ impl<'s> Property<'s> for HoldsCode {
         Some(Kept::Holds(answer))
     }
 
-    fn unkept(&self, kept: Kept) -> Option<bool> {
+    fn unkept(&self, kept: Kept, _: Value) -> Option<bool> {
         match kept {
             Kept::Holds(answer) => Some(answer),
             Kept::Class(_) | Kept::Built(_) => None,
@@ -1229,7 +1228,7 @@ impl<'s> Property<'s> for Holds {
         Some(Kept::Holds(answer))
     }
 
-    fn unkept(&self, kept: Kept) -> Option<bool> {
+    fn unkept(&self, kept: Kept, _: Value) -> Option<bool> {
         match kept {
             Kept::Holds(answer) => Some(answer),
             Kept::Class(_) | Kept::Built(_) => None,
@@ -1292,7 +1291,7 @@ impl<'s> Property<'s> for HoldsChosen {
         Some(Kept::Holds(answer))
     }
 
-    fn unkept(&self, kept: Kept) -> Option<bool> {
+    fn unkept(&self, kept: Kept, _: Value) -> Option<bool> {
         match kept {
             Kept::Holds(answer) => Some(answer),
             Kept::Class(_) | Kept::Built(_) => None,

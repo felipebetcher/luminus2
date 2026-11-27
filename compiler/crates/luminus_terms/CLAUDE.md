@@ -63,6 +63,7 @@ only way to make one, and the block a finished one is frozen into.
 - A member may be stated to be a name the rules know (`Known`): `Unit`,
   `Empty`, `Equal` with its `Unit` and its `Empty`, `Equivalent`,
   `Quotient` with its `Equivalent`, `Objective`, `Splits`, `Capturable`,
+  `OneValue`,
   `Fractional`, whose instance at a former is the instance of `Splits`
   there (`Judgment::instanced_by`), the instance of a judgment at a former
   (`Instance`), a declared former

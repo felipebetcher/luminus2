@@ -99,6 +99,7 @@ fn statings() -> Vec<Stating> {
         Judgment::Plain,
         Judgment::NoMask,
         Judgment::Depth,
+        Judgment::OneValue,
     ];
     let mut all = vec![Stating::Rule];
     all.extend(judgments.map(Stating::Instance));

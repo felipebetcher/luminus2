@@ -628,9 +628,13 @@ variable, which only induction shows.
 **Lemmas.** A function whose result type is a proposition is a **lemma**. A
 call of it never unfolds: what uses it depends on its type alone.
 
-**Tokens.** Two values of an `external` former of `tracked Type` none of whose
-binders has the sort `tracked Type`, such as `Access`, `Allocation`, `Shell`
-or `Stake`, convert. Each is still used once.
+**Tokens.** Two values of a declared former that has an instance of
+`OneValue`, such as `Access`, `Allocation`, `Shell` or `Stake`, convert, as
+two values of any type of one value do (**Eta**). Each is still used once.
+Conversion reads whether a type has one value with no fact in scope: a
+fact `OneValue(T)` proves a goal and never makes two values of `T` one,
+since a conversion that read hypotheses would make `0` one with `1` under
+a false one.
 
 **Declared formers.** Two applications of one declared former are compared
 by their arguments, and unification takes them apart: a declared former is

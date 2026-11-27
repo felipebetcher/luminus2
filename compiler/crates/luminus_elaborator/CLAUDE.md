@@ -114,7 +114,7 @@ it is for, the rule it runs, its cost and what it does not read yet.
   deepest refinement its reading read (`Stamp`), and where it still
   holds; nothing kept is read again where the run takes no shortcut.
 - `judgment`: the decider of the judgments read off a type, `Objective`,
-  `Splits`, `Capturable`, `NoSize`, `Plain` and `NoMask`: the kernel's
+  `Splits`, `Capturable`, `NoSize`, `Plain`, `NoMask` and `OneValue`: the kernel's
   walk with the facts of the scope as data, and each premise of an
   instance that is no judgment it hands back searched, in its order, as a
   part of the goal (`Goal::named_part`).

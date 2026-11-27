@@ -45,7 +45,7 @@ use crate::store::{Entry, Node, Store, Tag, pack_target, unpack_target};
 
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 
 /// Bytes that are no block of this format.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -660,10 +660,11 @@ fn judgment_word(judgment: Judgment) -> u32 {
         Judgment::Plain => 4,
         Judgment::NoMask => 5,
         Judgment::Depth => 6,
+        Judgment::OneValue => 7,
     }
 }
 
-const JUDGMENTS: [Judgment; 7] = [
+const JUDGMENTS: [Judgment; 8] = [
     Judgment::Objective,
     Judgment::Splits,
     Judgment::Capturable,
@@ -671,6 +672,7 @@ const JUDGMENTS: [Judgment; 7] = [
     Judgment::Plain,
     Judgment::NoMask,
     Judgment::Depth,
+    Judgment::OneValue,
 ];
 
 fn rep_word(word: RepWord) -> u32 {

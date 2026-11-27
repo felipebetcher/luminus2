@@ -66,6 +66,10 @@ public external no_mask_of_stake: function (name: Name, part: Part)
 #[instance]
 public external objective_of_stake: function (name: Name, part: Part) -> Objective(Stake(name, part));
 
+// It holds no more than its type, as an access does.
+#[instance]
+public external one_value_of_stake: function (name: Name, part: Part) -> OneValue(Stake(name, part));
+
 // The invariant lasts for ever. A fact, which opens it as a part of the Stake
 // does.
 public external Permanent: function (name: Name) -> ghost Type;

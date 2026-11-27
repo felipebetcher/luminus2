@@ -117,6 +117,7 @@ roles! {
     NoSize = "NoSize",
     Plain = "Plain",
     NoMask = "NoMask",
+    OneValue = "OneValue",
     Depth = "depth",
     Nodes = "nodes",
     Computes = "Computes",
@@ -1013,6 +1014,7 @@ impl Role {
             Judgment::NoSize => Self::NoSize,
             Judgment::Plain => Self::Plain,
             Judgment::NoMask => Self::NoMask,
+            Judgment::OneValue => Self::OneValue,
             Judgment::Depth => return None,
         })
     }
