@@ -15,7 +15,9 @@ The program `luminus`, and the library it is made of.
   one declaration of each role is read from their syntax (`Sources::roles`).
   A run is a build
   where `Sources::build` names its root module, the file whose `main`
-  the program runs.
+  the program runs, and is checked on the threads its files were read
+  on (`Sources::threads`): on one, its modules are checked in the order
+  of the run, which a test that forces an order asks.
 - `order`: the order of the modules, by height and then by path, and the
   cycles among them, by strongly connected parts with a stack of its
   own.
@@ -87,7 +89,10 @@ programs of `tests/` elaborate (`luminus_records`), takes it back and
 asks that the kernel admits it and that it gives what the block gave;
 and over a store, that a block moved in its file is taken where it
 stands now and that the base checked again takes every record it
-wrote, with the counts of the two checks.
+wrote, with the counts of the two checks; and, a check on one thread
+held against the records of another, that a shape a module not reached
+writes first, and ranks the blocks read state otherwise, change no
+record that holds.
 `tests/modules.rs` holds what no program shows of a run of
 many modules: a chain and a ladder of thousands, a module of thousands
 of names read by one, the order of a report, what a run takes from a
