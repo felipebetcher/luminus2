@@ -836,7 +836,7 @@ pub(crate) type ReadsOf = (u32, Term, bool);
 /// is written by evaluation only with one (`Region::keep_step`,
 /// `keep_weak_head`), so no step is kept without asking what it read.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Since(u32);
+pub(crate) struct Since(u64);
 
 /// Where a reading began: what a rule read from here on, of what may
 /// change, is what its answer rests on (`Check::reads`). Only the region
@@ -844,7 +844,7 @@ pub(crate) struct Since(u32);
 /// each is a place in what the region notes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ReadingStart {
-    dependent: u32,
+    dependent: u64,
     met: u32,
     refined: u32,
 }
@@ -987,8 +987,9 @@ pub struct Region<U> {
     /// How many times an opening read what may rest on a refinement: a
     /// variable a refinement defined, a cell a rule that compares
     /// filled, an answer kept under a refinement (`evaluate.rs`,
-    /// `Pending::Opening`). Read only through `since` and `keeps`.
-    dependent: u32,
+    /// `Pending::Opening`). Read only through `since` and `keeps`, by
+    /// equality, so it is wide enough never to come back to a value.
+    dependent: u64,
     /// Each unknown a read found unsolved where a rule needed its value,
     /// in the order met: one met again is noted again, since a reading
     /// that began between the two reads it too. It
@@ -1025,7 +1026,7 @@ pub(crate) struct RegionMark<U> {
     trail: usize,
     ran: usize,
     settled: u64,
-    dependent: u32,
+    dependent: u64,
     refined: Option<Refinement<U>>,
     refinements: usize,
     provisional: Vec<crate::rules::action::Leaned<U>>,
@@ -1434,7 +1435,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// an answer kept under a refinement. No opening that began before
     /// keeps what it finds.
     pub(crate) fn read_refined(&mut self, by: Option<Local<U>>) {
-        self.dependent = self.dependent.wrapping_add(1);
+        self.dependent += 1;
         // The refinement that defines the variable, or where it is not
         // known which, the innermost in force.
         let refinement = self
