@@ -823,11 +823,11 @@ const DECIDERS: &[Decider] = &[
                 "the printer writes each form as text and decides nothing of it",
             ),
             (
-                "luminus_elaborator/src/printer.rs method fields",
+                "luminus_elaborator/src/printer.rs method fields_of_former",
                 "the printer writes each form as text and decides nothing of it",
             ),
             (
-                "luminus_elaborator/src/printer.rs method fields_of_former",
+                "luminus_elaborator/src/printer.rs method result_of",
                 "the printer writes each form as text and decides nothing of it",
             ),
             (

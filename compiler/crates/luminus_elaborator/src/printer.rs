@@ -854,14 +854,19 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// The former at the head of the result of the type a member is
-    /// declared with, where one is.
-    fn former_of_result(self, member: Member) -> Option<(Self, Member)> {
+    /// The type a member gives: the result of the type it is declared
+    /// with, where that is a function type, or the type itself.
+    fn result_of(self, member: Member) -> Option<Term> {
         let type_ = self.declaration(member)?.type_();
-        let result = match self.form(type_) {
+        Some(match self.form(type_) {
             Form::FunctionType { result, .. } => result,
             _ => type_,
-        };
+        })
+    }
+
+    /// The former at the head of the type a member gives, where one is.
+    fn former_of_result(self, member: Member) -> Option<(Self, Member)> {
+        let result = self.result_of(member)?;
         let head = match self.form(result) {
             Form::Application { function, .. } => function,
             _ => result,
@@ -1100,12 +1105,7 @@ impl Naming for Spelling<'_, '_> {
             }
             FieldsOf::Result(target) => {
                 let (reader, member) = work.target(target);
-                let type_ = reader.declaration(member)?.type_();
-                let result = match reader.form(type_) {
-                    Form::FunctionType { result, .. } => result,
-                    _ => type_,
-                };
-                reader.fields_of_type(result)
+                reader.fields_of_type(reader.result_of(member)?)
             }
         }
     }
@@ -1566,12 +1566,7 @@ impl Naming for Dumped<'_> {
         if !result {
             return reader.fields_of_former(member);
         }
-        let type_ = block.declaration(member)?.type_();
-        let result = match block.form(type_) {
-            Form::FunctionType { result, .. } => result,
-            _ => type_,
-        };
-        reader.fields_of_type(result)
+        reader.fields_of_type(reader.result_of(member)?)
     }
 
     fn constructors(&self, of: FieldsOf) -> Option<Vec<Option<String>>> {
