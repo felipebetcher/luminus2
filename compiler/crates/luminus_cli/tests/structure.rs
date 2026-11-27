@@ -97,6 +97,62 @@ const RECURSIONS: &[(&str, &str)] = &[
         "one level: a field defaulted is judged as one binder defaulted",
     ),
     (
+        "luminus_kernel/src/rules/convert.rs compare",
+        "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
+    ),
+    (
+        "luminus_kernel/src/rules/convert.rs compare_equalities",
+        "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
+    ),
+    (
+        "luminus_kernel/src/rules/convert.rs compare_heads",
+        "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
+    ),
+    (
+        "luminus_kernel/src/rules/convert.rs compare_towards",
+        "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
+    ),
+    (
+        "luminus_kernel/src/rules/convert.rs compare_waiting",
+        "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
+    ),
+    (
+        "luminus_kernel/src/rules/convert.rs equalities_rows",
+        "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
+    ),
+    (
+        "luminus_kernel/src/rules/convert.rs machine",
+        "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
+    ),
+    (
+        "luminus_kernel/src/rules/convert.rs resume",
+        "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
+    ),
+    (
+        "luminus_kernel/src/rules/convert.rs run",
+        "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
+    ),
+    (
+        "luminus_kernel/src/rules/convert.rs turn",
+        "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
+    ),
+    (
+        "luminus_kernel/src/rules/convert.rs turn_steps",
+        "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
+    ),
+    (
+        "luminus_kernel/src/rules/convert.rs equalities_by_rows",
+        "two levels: the sides of two equalities are compared first where no row is in work, and again from the rows only where one is, so the sides begin again from the rows once",
+    ),
+    (
+        "luminus_kernel/src/rules/convert.rs sides_begin",
+        "two levels: the sides of two equalities are compared first where no row is in work, and again from the rows only where one is, so the sides begin again from the rows once",
+    ),
+    (
+        "luminus_kernel/src/rules/convert.rs sides_next",
+        "two levels: the sides of two equalities are compared first where no row is in work, and again from the rows only where one is, so the sides begin again from the rows once",
+    ),
+    (
         "luminus_structures/src/persistent.rs inserted",
         "one level for each five bits of a hash of 64, and one split at each",
     ),

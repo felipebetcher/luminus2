@@ -154,7 +154,7 @@ fn a_call_nested_in_its_own_argument_is_computed() {
 
 #[test]
 fn a_value_nested_through_its_first_field_is_compared_with_another() {
-    const DEPTH: usize = 50_000;
+    const DEPTH: usize = 100_000;
     let mut text = String::from(TYPES);
     for name in ["left", "right"] {
         write!(text, "{name}: Tsil = ").unwrap();
