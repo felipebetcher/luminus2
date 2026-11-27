@@ -9,6 +9,10 @@ pub use oracle::admit::{Admitted, AdmittedBlocks, Declared, Kernel, Refused, Sho
 pub use oracle::facts::{Facts, Node, Ranks};
 pub use oracle::tries::Tried;
 pub use rules::action::{Leaned, Ran, Reason, Verdict};
+pub use rules::binders::{
+    AskingBinder, AskingDefault, AskingResult, Binders, BindersStep, BindersWaits, Closing,
+    FunctionTypeStep, FunctionTyped, OfFunctionType, OfTupleType, TupleTypeStep,
+};
 pub use rules::built::Built;
 pub use rules::call::{Asking, AskingAgain, CallStep, CallWaits, OthersWalked, Parameter};
 pub use rules::cells::{FieldCell, Piece};

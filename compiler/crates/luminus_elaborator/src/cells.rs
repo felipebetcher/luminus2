@@ -542,8 +542,8 @@ pub(crate) fn cell_type(
     let count = check.cell_binder_types(of, field, &[])?.len();
     let depth = check.run().scope.len();
     let bound = std::sync::Mutex::new(Vec::with_capacity(count));
-    let typed = check.tuple_type(
-        Fresh::NEW,
+    let typed = crate::signatures::tuple_type_driven(
+        check,
         count,
         |check, position, _| {
             let given = bound

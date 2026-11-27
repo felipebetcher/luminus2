@@ -79,6 +79,7 @@ use luminus_terms::{
 
 use crate::rules::action::Verdict;
 use crate::rules::asked::Asked;
+use crate::rules::binders::{BindersStep, Closing, written_binders};
 use crate::rules::call::CallStep;
 use crate::rules::check::Check;
 use crate::rules::class::Held;
@@ -682,14 +683,6 @@ impl Record {
     }
 }
 
-/// The mark and the type of a binder that writes a default, and whether
-/// it gives one.
-type Defaulted<U> = (usize, Option<Class>, Value<U>, bool);
-
-/// A function type typed, its kind, and the level of the sort of each of
-/// its binders.
-type FunctionTyped<U> = (Typed<U>, Kinded<U>, Vec<Found>);
-
 /// What a driver answers for a binder of a function type or of a tuple
 /// type: its name, its mark, and its type typed.
 #[derive(Debug)]
@@ -721,15 +714,6 @@ pub enum Binds<U> {
     Stated {
         name: Option<Name>,
     },
-}
-
-/// The binders written, each with the variable the writer opened for it,
-/// for the node of a writer: a run that reads opens none.
-fn written_binders(written: &[(Option<Variable>, Binder)]) -> Vec<(Variable, Binder)> {
-    written
-        .iter()
-        .filter_map(|(variable, binder)| variable.map(|variable| (variable, *binder)))
-        .collect()
 }
 
 /// A statement of a sequence of a finished term, with nothing borrowed.
@@ -2258,328 +2242,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }))
     }
 
-    /// The rule of a function type: each binder's type is a type, under
-    /// variables for the binders before it, and so is the result under
-    /// them all. `binder` is given a position and the environment of the
-    /// binders before it, and answers the type of the binder's type and
-    /// the binder's type; `default` is given the same and the binder's
-    /// type, and answers what the binder writes for a call that leaves it
-    /// out, once a default it gives has that type; `bound` is told the
-    /// variable made for a binder; `result` answers the type of the
-    /// result, and the result.
-    ///
-    /// A default stands on a binder that does not run, or on any binder
-    /// of an erased function, and a token takes `= _` alone
-    /// (`language/syntax.md`, Defaults). `builds` says the binders are
-    /// those of a constructor, the given number of them the binders of
-    /// its former and the rest its fields: its type says nothing of a
-    /// call, a default on a binder of the former is the former's, an
-    /// erased callee, and a default on a field is judged by the class of
-    /// the type it builds, an erased callee where that is `ghost`.
-    ///
-    /// The answer is the type of the function type, a sort, and its kind:
-    /// the one `stated`, or, where none is, erased where the result is a
-    /// type or is `ghost` with no binder declared of a type known to be
-    /// used once, and one that runs otherwise
-    /// (`language/theory.md`, Three kinds of function).
-    ///
-    /// # Errors
-    ///
-    /// `NotAType`, the unknown a type waits on, and what the parts refuse.
-    #[expect(
-        clippy::too_many_arguments,
-        clippy::type_complexity,
-        reason = "the parts of a function type, and the type with its kind"
-    )]
-    pub fn function_type<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        count: usize,
-        stated: Option<Kind>,
-        builds: Option<usize>,
-        binder: impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E> + Send,
-        default: impl FnMut(
-            &mut Self,
-            usize,
-            Environment,
-            Expected<R::Unknown>,
-        ) -> Result<DefaultPart<R::Unknown>, E>,
-        bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
-        result: impl FnOnce(&mut Self, Environment) -> Result<Typed<R::Unknown>, E> + Send,
-    ) -> Result<(Typed<R::Unknown>, Kinded<R::Unknown>), E> {
-        self.function_type_levels(node, count, stated, builds, binder, default, bound, result)
-            .map(|(typed, kind, _)| (typed, kind))
-    }
-
-    /// The rule of a function type, which answers too the level of the
-    /// sort of each binder: the rule of a constructor reads those of its
-    /// fields.
-    #[expect(clippy::too_many_arguments, reason = "the parts of a function type")]
-    pub(crate) fn function_type_levels<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        count: usize,
-        stated: Option<Kind>,
-        builds: Option<usize>,
-        mut binder: impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E>
-        + Send,
-        mut default: impl FnMut(
-            &mut Self,
-            usize,
-            Environment,
-            Expected<R::Unknown>,
-        ) -> Result<DefaultPart<R::Unknown>, E>,
-        mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
-        result: impl FnOnce(&mut Self, Environment) -> Result<Typed<R::Unknown>, E> + Send,
-    ) -> Result<FunctionTyped<R::Unknown>, E> {
-        let environment = self.run.writing().environment(node);
-        let mut binders = Vec::with_capacity(count);
-        let mut defaults = Vec::new();
-        let mut levels = Vec::with_capacity(count);
-        let mut written = Vec::with_capacity(count);
-        self.enter_type();
-        let ghost = stated == Some(Kind::Erased);
-        // The binders of the declared type of a member in work are the
-        // parameters the calls in it are read against.
-        let of_signature = self.signature_of_caller();
-        // A function written inside the declared type is not the body.
-        let held = of_signature && self.hold_body();
-        let mut bound = |check: &mut Self, position: usize, local: Value<R::Unknown>| {
-            if of_signature {
-                check.parameter_of_caller(local);
-            }
-            bound(check, position, local);
-        };
-        let typed = self
-            .binders(
-                node,
-                environment,
-                count,
-                (ghost, builds.is_none()),
-                &mut binder,
-                &mut default,
-                &mut bound,
-                &mut binders,
-                &mut defaults,
-                &mut levels,
-                &mut written,
-            )
-            .and_then(|inside| {
-                let result = result(self, inside)?;
-                self.take(&result).map_err(refusal)?;
-                Ok(result)
-            });
-        self.leave();
-        self.body_awaited_again(held);
-        self.run.writing().stand_in(node, environment);
-        let result = typed?;
-        let result_level = self.is_sort(result.type_())?;
-        let result_value = self.value(&result).map_err(refusal)?;
-        let typed_binders = binders.clone();
-        let kind = match stated {
-            Some(kind) => Kinded::Is(kind),
-            None => self.kind_of(binders, result_value)?,
-        };
-        // A function type with what is chosen at compile time has no
-        // value in the program: a binder in the program that is no key,
-        // and the result, hold none of it, at any depth
-        // (`language/values.md`, What is chosen at compile time). A field
-        // of a `type` may: a value of the `type` is then a key or held
-        // `ghost`.
-        if builds.is_none() && kind == Kinded::Is(Kind::Runs) {
-            let parts = typed_binders
-                .into_iter()
-                .enumerate()
-                .filter(|(position, _)| !written[*position].1.constant)
-                .map(|(_, part)| part)
-                .chain([(None, result_value)]);
-            for (mark, type_) in parts {
-                self.oblige(Obligation::Unchosen { mark, type_ })
-                    .map_err(refusal)?;
-            }
-        }
-        // Only a default asks whether the function runs.
-        let runs = !defaults.is_empty() && self.kind_value(kind)? != Kind::Erased;
-        for (position, mark, type_, given) in defaults {
-            let owed = match builds {
-                // A binder of the former, an erased callee.
-                Some(former) if position < former => continue,
-                Some(_) => Obligation::DefaultedField {
-                    result: result_value,
-                    mark,
-                    type_,
-                    given,
-                },
-                None if runs => Obligation::Defaulted { mark, type_, given },
-                None => continue,
-            };
-            self.oblige(owed).map_err(refusal)?;
-        }
-        // A function type stands at the `max` of the levels of its parts.
-        let mut parts = levels.clone();
-        parts.push(result_level);
-        let level = self.state.region.highest(&parts);
-        let result = self.here(&result);
-        let written_kind = <R::Writing as Writing>::kind(kind);
-        let typed = self.typed(node, Value::Sort(None, level), None, |builder| {
-            builder.function_type(written_kind, &written_binders(&written), result)
-        });
-        Ok((typed, kind, levels))
-    }
-
-    /// The rule of a tuple type: each field's type is a type, under
-    /// variables for the fields before it. `binder`, `default` and `bound`
-    /// are those of `function_type`.
-    ///
-    /// # Errors
-    ///
-    /// `NotAType`, the unknown a type waits on, and what `binder` refuses.
-    pub fn tuple_type<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        count: usize,
-        mut binder: impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E>
-        + Send,
-        mut default: impl FnMut(
-            &mut Self,
-            usize,
-            Environment,
-            Expected<R::Unknown>,
-        ) -> Result<DefaultPart<R::Unknown>, E>,
-        mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
-    ) -> Result<Typed<R::Unknown>, E> {
-        let environment = self.run.writing().environment(node);
-        let mut levels = Vec::with_capacity(count);
-        let mut written = Vec::with_capacity(count);
-        self.enter_type();
-        let typed = self.binders(
-            node,
-            environment,
-            count,
-            (false, false),
-            &mut binder,
-            &mut default,
-            &mut bound,
-            &mut Vec::new(),
-            &mut Vec::new(),
-            &mut levels,
-            &mut written,
-        );
-        self.leave();
-        self.run.writing().stand_in(node, environment);
-        typed?;
-        // A tuple type stands at the `max` of the levels of its fields,
-        // the lowest level for none.
-        let level = self.state.region.highest(&levels);
-        Ok(self.typed(node, Value::Sort(None, level), None, |builder| {
-            builder.tuple_type(&written_binders(&written))
-        }))
-    }
-
-    /// The binders of a function type or of a tuple type: each one's type
-    /// is a type under variables for those before it, its mark is one
-    /// the type can have, and its default, where it gives one, has its
-    /// type. `defaults` holds the mark and the type of each binder that
-    /// writes a default, and whether it gives one; `typed` the mark and
-    /// the type of each; `written` each binder as its node writes it,
-    /// with the variable the writer opened for it. Where they are the
-    /// binders of a function stated erased, one that writes no mark is
-    /// told where its type is known to be used once. Where `keys`, they
-    /// are those of a function type, and one may be a key whose type
-    /// names no binder before it that runs. The writer stands inside
-    /// them all after.
-    #[expect(clippy::too_many_arguments, reason = "the parts of a list of binders")]
-    fn binders<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        environment: Environment,
-        count: usize,
-        (ghost, keys): (bool, bool),
-        binder: &mut impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E>,
-        default: &mut impl FnMut(
-            &mut Self,
-            usize,
-            Environment,
-            Expected<R::Unknown>,
-        ) -> Result<DefaultPart<R::Unknown>, E>,
-        bound: &mut impl FnMut(&mut Self, usize, Value<R::Unknown>),
-        typed: &mut Vec<(Option<Class>, Value<R::Unknown>)>,
-        defaults: &mut Vec<Defaulted<R::Unknown>>,
-        levels: &mut Vec<Found>,
-        written: &mut Vec<(Option<Variable>, Binder)>,
-    ) -> Result<Environment, E> {
-        let frame = self.state.region.frame(environment, count);
-        let start = self.state.region.frames[frame.0].start;
-        let inside = |visible: usize| Environment::of(environment, frame, visible as u32);
-        // The binders before that run, which the type of a key may not
-        // name.
-        let mut running = Vec::new();
-        for position in 0..count {
-            self.run.writing().stand_in(node, inside(position));
-            let part = binder(self, position, inside(position))?;
-            self.take(&part.type_).map_err(refusal)?;
-            levels.push(self.is_sort(part.type_.type_())?);
-            let type_ = self.value(&part.type_).map_err(refusal)?;
-            let mark = part.mark;
-            if part.constant && (!keys || self.names_any(type_, &running).map_err(refusal)?) {
-                return Err(refusal(Wrong::KeyOutOfPlace));
-            }
-            match mark {
-                Some(mark) => self.oblige(Obligation::Fits { mark, type_ }),
-                None if ghost => self.oblige(Obligation::NotCounted { type_ }),
-                None => Ok(()),
-            }
-            .map_err(refusal)?;
-            typed.push((mark, type_));
-            let asked = self.expected(type_);
-            // A key is erased at the call, so it may write a default
-            // (`language/values.md`, Keys).
-            let given = match default(self, position, inside(position), asked)? {
-                DefaultPart::Written => Default::Written,
-                DefaultPart::Found => {
-                    if !part.constant {
-                        defaults.push((position, mark, type_, false));
-                    }
-                    Default::Found
-                }
-                DefaultPart::Given(given) => {
-                    self.part_at::<E>(&given, asked)?;
-                    if !part.constant {
-                        defaults.push((position, mark, type_, true));
-                    }
-                    Default::Given(self.here(&given))
-                }
-            };
-            let type_term = self.here(&part.type_);
-            let local = self.state.region.local(type_);
-            self.state.region.give(start + position as u32, local);
-            if let Value::Local(local) = local
-                && !part.constant
-                && !self.chosen_at_compile_time(type_).map_err(refusal)?
-                && matches!(
-                    self.held(mark, type_, Held::Linear),
-                    Ok(Held::Free | Held::Linear | Held::Tracked)
-                )
-            {
-                running.push(local);
-            }
-            let variable = self.run.writing().bind(node);
-            written.push((
-                variable,
-                Binder {
-                    type_: type_term,
-                    name: part.name,
-                    mark,
-                    constant: part.constant,
-                    default: given,
-                },
-            ));
-            bound(self, position, local);
-        }
-        self.run.writing().stand_in(node, inside(count));
-        Ok(inside(count))
-    }
-
     /// The rule of a function: the type expected is a function type of its
     /// kind and of `count` binders; each binder has the mark and the type
     /// of the binder of that type, under one variable for both; the body
@@ -3188,13 +2850,33 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::Malformed.into());
         };
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
-        self.tuple_type(
-            Self::read_node(term, environment),
-            binders.len(),
-            |check, position, inside| check.binder(binders[position], inside),
-            |check, position, inside, asked| check.default(binders[position], inside, asked),
-            |_, _, _| {},
-        )
+        let step = self.tuple_type(Self::read_node(term, environment), binders.len())?;
+        self.binders_walked(step, &binders)
+    }
+
+    /// The kernel's driver of a telescope of binders (`binders.rs`): each
+    /// binder and its default as the finished term writes them. Its last
+    /// step is the one after the last binder.
+    fn binders_walked<E: Closing<'s, R>>(
+        &mut self,
+        mut step: BindersStep<'s, R, E>,
+        binders: &[Binder],
+    ) -> Rule<'s, E::Closed, R> {
+        loop {
+            step = match step {
+                BindersStep::Binder(asking) => {
+                    let part = self.binder(binders[asking.position()], asking.inside())?;
+                    asking.answer(self, part)?
+                }
+                BindersStep::Default(asking) => {
+                    let binder = binders[asking.position()];
+                    let default = self.default(binder, asking.inside(), asking.expected())?;
+                    asking.answer(self, default)?
+                }
+                BindersStep::Waits(waiting) => self.waited(*waiting)?,
+                BindersStep::Closed(closed) => return Ok(closed),
+            }
+        }
     }
 
     /// The type of a variable of a finished term.
@@ -3706,17 +3388,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::Malformed.into());
         };
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
-        let count = binders.len();
-        let (typed, _, levels) = self.function_type_levels(
-            Self::read_node(term, environment),
-            count,
-            Some(kind),
-            builds,
-            |check, position, inside| check.binder(binders[position], inside),
-            |check, position, inside, asked| check.default(binders[position], inside, asked),
-            |_, _, _| {},
-            |check, inside| check.infer(result, inside),
-        )?;
+        let node = Self::read_node(term, environment);
+        let step = self.function_type(node, binders.len(), Some(kind), builds)?;
+        let asking = self.binders_walked(step, &binders)?;
+        let walked = self.infer(result, asking.inside())?;
+        let (typed, _, levels) = asking.answer(self, walked)?;
         Ok((typed, levels))
     }
 

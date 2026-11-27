@@ -219,8 +219,8 @@ fn family_of(
 ) -> Elab<Typed<Unknown>> {
     let began = check.began();
     let depth = check.run().scope.len();
-    let family_type = check.function_type(
-        Fresh::NEW,
+    let family_type = crate::signatures::function_type_driven(
+        check,
         1,
         Some(Kind::Erased),
         None,

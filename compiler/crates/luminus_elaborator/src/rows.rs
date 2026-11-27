@@ -1514,8 +1514,8 @@ impl Rows {
                 })
                 .collect()
         };
-        let typed = check.function_type(
-            Fresh::NEW,
+        let typed = crate::signatures::function_type_driven(
+            check,
             given.len() + facts.len(),
             Some(kind),
             None,
@@ -2314,8 +2314,8 @@ fn excluded(
     // The fields' telescope, given each binder as it is bound, and the
     // binders bound so far.
     let state = std::sync::Mutex::new((fields, Vec::new()));
-    let typed = check.function_type(
-        Fresh::NEW,
+    let typed = crate::signatures::function_type_driven(
+        check,
         count + 1,
         Some(luminus_terms::Kind::Erased),
         None,
@@ -2381,8 +2381,8 @@ fn indexed_sides(
     let count = indices.len();
     let depth = check.run().scope.len();
     let state = std::sync::Mutex::new((family, Vec::with_capacity(count)));
-    let typed = check.tuple_type(
-        Fresh::NEW,
+    let typed = crate::signatures::tuple_type_driven(
+        check,
         count + 1,
         |check, position, _| {
             let type_ = {
@@ -2608,8 +2608,8 @@ fn pattern_value(
 /// rule of a function type.
 fn difference(check: &mut Ck<'_>, node: Node, sides: [Value<Unknown>; 3]) -> Elab<Value<Unknown>> {
     let depth = check.run().scope.len();
-    let typed = check.function_type(
-        Fresh::NEW,
+    let typed = crate::signatures::function_type_driven(
+        check,
         1,
         Some(luminus_terms::Kind::Erased),
         None,

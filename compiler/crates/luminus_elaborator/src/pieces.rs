@@ -191,8 +191,8 @@ fn pieces_type(
     let bound = std::sync::Mutex::new(Vec::with_capacity(pieces.len()));
     let count = pieces.len() + 1;
     let depth = check.run().scope.len();
-    let typed = check.tuple_type(
-        Fresh::NEW,
+    let typed = crate::signatures::tuple_type_driven(
+        check,
         count,
         |check, position, _| {
             let type_ = match pieces.get(position) {

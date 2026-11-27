@@ -1052,8 +1052,8 @@ fn result_type(check: &mut Ck<'_>, meeting: usize) -> Elab<Typed<Unknown>> {
     // The opened parts are binders of the tuple type, entered in the scope
     // after the written names, the value and what is handed.
     let opened_from = depth + written.len() + 1 + handed.len();
-    let typed = check.tuple_type(
-        Fresh::NEW,
+    let typed = crate::signatures::tuple_type_driven(
+        check,
         first + crosses.len(),
         |check, position, _| {
             let (name, type_, mark) = match position.checked_sub(first) {

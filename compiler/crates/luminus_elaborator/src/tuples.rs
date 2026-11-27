@@ -31,8 +31,8 @@ pub(crate) fn tuple_type(check: &mut Ck<'_>, binders: &[Node]) -> Elab<Typed<Unk
         as_written(binders)
     };
     let source = SourceBinders::new(check, binders);
-    let typed = check.tuple_type(
-        Fresh::NEW,
+    let typed = crate::signatures::tuple_type_driven(
+        check,
         binders.len(),
         |check, position, _| source.binder(check, position),
         |check, position, _, asked| source.default(check, position, asked),
@@ -192,8 +192,8 @@ pub(crate) fn tuple_of<'s>(
     // The type of each field of the type written so far; its variable is
     // the entry of the scope its binder made.
     let mut types: Vec<Value<Unknown>> = Vec::new();
-    let tuple_type = check.tuple_type(
-        Fresh::NEW,
+    let tuple_type = crate::signatures::tuple_type_driven(
+        check,
         fields.len(),
         |check, position, _| {
             let (name, type_) = (fields[position].name, fields[position].type_);

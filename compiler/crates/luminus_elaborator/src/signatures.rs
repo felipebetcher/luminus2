@@ -9,12 +9,14 @@
 
 use luminus_diagnostics::{Code, Message};
 
-use luminus_kernel::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
+use luminus_kernel::{
+    BinderPart, BindersStep, Closing, DefaultPart, Environment, Expected, Fresh, Typed, Value,
+};
 use luminus_syntax::{BinderForm, Expression, Node, Postfix};
 use luminus_terms::{Class, Kind, Kinded, Unknown};
 
 use crate::constructors::marked_type;
-use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
+use crate::elaboration::{Ck, Elab, Elaboration, Stop, node as at_node, token as at_token};
 use crate::expression::{check_against, not_built, stand_at, text, unknown_type, written_type};
 
 /// A binder of a list of the source, as its rule sees it.
@@ -338,6 +340,90 @@ impl<'a> SourceBinders<'a> {
     }
 }
 
+/// The rule of a function type, driven (`luminus_kernel`, `binders.rs`):
+/// `binder` walks the type of each binder in the environment of those
+/// before it, `default` its default at the type of the binder, `bound` is
+/// told each binder bound before the next part is walked, and `result`
+/// walks the result under them all. The answer is the type typed, and
+/// its kind.
+#[expect(clippy::too_many_arguments, reason = "the parts of a function type")]
+pub(crate) fn function_type_driven<'s>(
+    check: &mut Ck<'s>,
+    count: usize,
+    stated: Option<Kind>,
+    builds: Option<usize>,
+    mut binder: impl FnMut(&mut Ck<'s>, usize, Environment) -> Elab<BinderPart<Unknown>>,
+    mut default: impl FnMut(
+        &mut Ck<'s>,
+        usize,
+        Environment,
+        Expected<Unknown>,
+    ) -> Elab<DefaultPart<Unknown>>,
+    mut bound: impl FnMut(&mut Ck<'s>, usize, Value<Unknown>),
+    result: impl FnOnce(&mut Ck<'s>, Environment) -> Elab<Typed<Unknown>>,
+) -> Elab<(Typed<Unknown>, Kinded<Unknown>)> {
+    let step = check.function_type(Fresh::NEW, count, stated, builds)?;
+    let asking = binders_driven(check, step, &mut binder, &mut default, &mut bound)?;
+    if let Some((position, local)) = asking.bound() {
+        bound(check, position, local);
+    }
+    let walked = result(check, asking.inside())?;
+    let (typed, kind, _) = asking.answer(check, walked)?;
+    Ok((typed, kind))
+}
+
+/// The rule of a tuple type, driven as `function_type_driven` drives the
+/// binders of a function type.
+pub(crate) fn tuple_type_driven<'s>(
+    check: &mut Ck<'s>,
+    count: usize,
+    mut binder: impl FnMut(&mut Ck<'s>, usize, Environment) -> Elab<BinderPart<Unknown>>,
+    mut default: impl FnMut(
+        &mut Ck<'s>,
+        usize,
+        Environment,
+        Expected<Unknown>,
+    ) -> Elab<DefaultPart<Unknown>>,
+    mut bound: impl FnMut(&mut Ck<'s>, usize, Value<Unknown>),
+) -> Elab<Typed<Unknown>> {
+    let step = check.tuple_type(Fresh::NEW, count)?;
+    binders_driven(check, step, &mut binder, &mut default, &mut bound)
+}
+
+/// The steps of a telescope of binders, each answered until every binder
+/// is bound: the step after the last.
+fn binders_driven<'s, E: Closing<'s, Elaboration<'s>>>(
+    check: &mut Ck<'s>,
+    mut step: BindersStep<'s, Elaboration<'s>, E>,
+    binder: &mut impl FnMut(&mut Ck<'s>, usize, Environment) -> Elab<BinderPart<Unknown>>,
+    default: &mut impl FnMut(
+        &mut Ck<'s>,
+        usize,
+        Environment,
+        Expected<Unknown>,
+    ) -> Elab<DefaultPart<Unknown>>,
+    bound: &mut impl FnMut(&mut Ck<'s>, usize, Value<Unknown>),
+) -> Elab<E::Closed> {
+    loop {
+        step = match step {
+            BindersStep::Binder(asking) => {
+                if let Some((position, local)) = asking.bound() {
+                    bound(check, position, local);
+                }
+                let part = binder(check, asking.position(), asking.inside())?;
+                asking.answer(check, part)?
+            }
+            BindersStep::Default(asking) => {
+                let position = asking.position();
+                let written = default(check, position, asking.inside(), asking.expected())?;
+                asking.answer(check, written)?
+            }
+            BindersStep::Waits(waiting) => crate::unify::went_on(check, *waiting)?,
+            BindersStep::Closed(closed) => return Ok(closed),
+        }
+    }
+}
+
 /// The rule of a function type over the binders of the source, with what
 /// gives the result: the type typed, and its kind, the one `stated` or
 /// the one the rule finds. `builds` says the binders are those of a
@@ -354,8 +440,8 @@ pub(crate) fn binders_to<'s>(
     let depth = run.scope.len();
     let holes = run.of_statement.signature_holes.len();
     let source = SourceBinders::new(check, binders);
-    let typed = check.function_type(
-        Fresh::NEW,
+    let typed = crate::signatures::function_type_driven(
+        check,
         binders.len(),
         stated,
         builds,

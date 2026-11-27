@@ -607,8 +607,8 @@ fn result_type<'s>(
     let level = WriterLevel::now(check);
     let first = fields.len();
     let count = first + carried.len();
-    let typed = check.tuple_type(
-        Fresh::NEW,
+    let typed = crate::signatures::tuple_type_driven(
+        check,
         count,
         |check, position, _| {
             let (name, type_, mark) = match position.checked_sub(first) {
@@ -1438,8 +1438,8 @@ fn signature<'s>(
     }
     let source = SourceBinders::new(check, invariants);
     let fuel_at = given.len() + invariants.len();
-    let typed = check.function_type(
-        Fresh::NEW,
+    let typed = crate::signatures::function_type_driven(
+        check,
         fuel_at + usize::from(fuel.is_some()),
         Some(kind),
         None,
@@ -2226,8 +2226,8 @@ fn label_signature<'s>(
     let rebinding = Rebinding::of(check, written, true, carried)?;
     let depth = check.run().scope.len();
     let level = WriterLevel::now(check);
-    let typed = check.function_type(
-        Fresh::NEW,
+    let typed = crate::signatures::function_type_driven(
+        check,
         given.len(),
         Some(kind),
         None,

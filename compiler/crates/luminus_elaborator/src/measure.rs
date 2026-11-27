@@ -234,8 +234,8 @@ pub(crate) fn fueled_type<'s>(
     let depth = check.run().scope.len();
     let telescope = std::sync::Mutex::new(telescope);
     let mut made = None;
-    let typed = check.function_type(
-        luminus_kernel::Fresh::NEW,
+    let typed = crate::signatures::function_type_driven(
+        check,
         count + 1,
         kind,
         None,

@@ -165,8 +165,8 @@ pub(crate) fn formed<'s>(
         arguments: Vec::new(),
     };
     let count = left.len() + 1;
-    let type_ = check.tuple_type(
-        Fresh::NEW,
+    let type_ = crate::signatures::tuple_type_driven(
+        check,
         count,
         |check, position, _| {
             // Each field bound since stands for the parameter it was
