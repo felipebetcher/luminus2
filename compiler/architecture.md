@@ -87,10 +87,14 @@ settled, or closed out of turn, is refused in every build
 (`Wrong::LeftOpen`). A question the kernel asks in the middle of a rule
 is a step the driver advances (the reading of a goal's head,
 `Check::goal_read`) or data the driver gives (the defaults no rule finds,
-the members a verdict leans on). What is left is listed with its reason
-(`luminus_cli/tests/structure.rs`, `HANDED_CODE`): the facts of the walk
-of a judgment, the visitors of the facts that whoever finds the ranks
-reads, and the proposer's question whether a lemma states a rule.
+the members a verdict leans on, the facts of the walk of a judgment,
+whose premises the walk hands back where it reads them, owed). The one
+call of the kernel is whoever finds the ranks of levels, asked as each
+fact comes, since its answer steers the walk where a rule asks whether
+two mentions are one: it is handed the facts by a shared reference and
+trusted for nothing. It and the proposer's own search whether a lemma
+states a rule, which the kernel never runs, are listed with their reason
+(`luminus_cli/tests/structure.rs`, `HANDED_CODE`).
 
 The elaborator holds the check and its own state side by side (`Ck`,
 `luminus_elaborator`, `elaboration.rs`): two borrows of what
