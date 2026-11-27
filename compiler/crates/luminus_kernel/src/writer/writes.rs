@@ -11,8 +11,10 @@ use luminus_terms::{Bound, Target as Import, Term, Unknown};
 
 use crate::rules::action::Verdict;
 use crate::rules::check::Check;
+use crate::rules::entries::ReadAs;
 use crate::rules::entries::Showing;
 use crate::rules::run::{Refusal, Wrong};
+use crate::rules::termination::AwaitedSignature;
 use crate::rules::typed::{Expected, Typed};
 use crate::rules::typing::Sequence;
 use crate::rules::undecided::Fitted;
@@ -268,7 +270,7 @@ impl<'s> Check<'s> {
         term: Term,
         environment: Environment,
     ) -> Result<(), Wrong> {
-        let read = self.read_at(term, environment, None);
+        let read = self.read_at(term, environment, ReadAs::Inferred);
         match read {
             Ok(_) | Err(Refusal::Stuck(_)) => Ok(()),
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
@@ -625,6 +627,34 @@ impl<'s> Check<'s> {
         self.written_typed_naming(value, &[])
     }
 
+    /// A type written back as `written_typed` does, read as the declared
+    /// type of the member in work: where it is a function type, its
+    /// binders are the parameters the calls in it are read against
+    /// (`termination.rs`, `AwaitedSignature`).
+    ///
+    /// # Errors
+    ///
+    /// As `written_typed`.
+    pub fn written_signature(
+        &mut self,
+        value: Value,
+        signature: AwaitedSignature,
+    ) -> Result<Typed, Refusal> {
+        let term = self.stated_value(value, Value::sort(None), &[])?;
+        self.written_read_back(term, ReadAs::Signature(signature))
+    }
+
+    /// Reads a type written back where the writer stands: the values were
+    /// made by rules that compared their parts, so what stays blocked is
+    /// handed back (`Check::reading_back`).
+    fn written_read_back(&mut self, term: Term, read: ReadAs) -> Result<Typed, Refusal> {
+        let environment = self.work.environment_now();
+        let reading = std::mem::replace(&mut self.reading_back, true);
+        let read = self.read_at(term, environment, read);
+        self.reading_back = reading;
+        read
+    }
+
     /// A type written back as `written_typed` does, where each local of
     /// `naming` is written as the binder at the level beside it: a
     /// binder opened since that stands for the local.
@@ -638,13 +668,7 @@ impl<'s> Check<'s> {
         naming: &[(crate::rules::value::Local, u32)],
     ) -> Result<Typed, Refusal> {
         let term = self.stated_value(value, Value::sort(None), naming)?;
-        let environment = self.work.environment_now();
-        // The values were made by rules that compared their parts: what
-        // stays blocked here is handed back (`Check::reading_back`).
-        let reading = std::mem::replace(&mut self.reading_back, true);
-        let read = self.read_at(term, environment, None);
-        self.reading_back = reading;
-        read
+        self.written_read_back(term, ReadAs::Inferred)
     }
 
     /// A function type written back with a binder before its own for each
@@ -652,7 +676,8 @@ impl<'s> Check<'s> {
     /// the rules over the term written, as `written_typed` is: the type of
     /// a function read where it is written, as the declared type of a
     /// member of its own over the locals it closes over
-    /// (`quote_over_locals`). O(the term written).
+    /// (`quote_over_locals`), read as the declared type of that member in
+    /// work, which `signature` awaits. O(the term written).
     ///
     /// # Errors
     ///
@@ -663,6 +688,7 @@ impl<'s> Check<'s> {
         &mut self,
         type_: Value,
         closed: &[ClosedBinder],
+        signature: AwaitedSignature,
     ) -> Result<Typed, Refusal> {
         let term = match quote_over_locals(self, type_, closed) {
             Ok(term) => term,
@@ -670,11 +696,7 @@ impl<'s> Check<'s> {
             Err(Escape::Wrong(wrong)) => return Err(wrong.into()),
             Err(Escape::OutOfScope | Escape::Occurs) => return Err(Wrong::Malformed.into()),
         };
-        let environment = self.work.environment_now();
-        let reading = std::mem::replace(&mut self.reading_back, true);
-        let read = self.read_at(term, environment, None);
-        self.reading_back = reading;
-        read
+        self.written_read_back(term, ReadAs::Signature(signature))
     }
 
     /// The type of a sequence, which the other branches of a statement

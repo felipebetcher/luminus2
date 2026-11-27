@@ -1448,7 +1448,7 @@ fn signature<'s>(
         check,
         fuel_at + usize::from(fuel.is_some()),
         Some(kind),
-        None,
+        (None, None),
         |check, position, _| match given.get(position) {
             Some(&(name, type_, mark)) => {
                 // What is carried is typed over the binders before it.
@@ -2242,7 +2242,7 @@ fn label_signature<'s>(
         check,
         given.len(),
         Some(kind),
-        None,
+        (None, None),
         |check, position, _| {
             let (name, type_) = given[position];
             let type_ = rebinding.written(check, type_, level, position)?;

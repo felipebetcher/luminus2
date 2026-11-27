@@ -72,7 +72,7 @@ use crate::rules::class::Held;
 use crate::rules::count::{Framed, Obligation};
 use crate::rules::level::Found;
 use crate::rules::run::{Refusal, Wrong};
-use crate::rules::termination::AwaitedBody;
+use crate::rules::termination::{AwaitedBody, AwaitedSignature};
 use crate::rules::typed::{Expected, Fresh, Typed};
 use crate::rules::typing::{BinderPart, DefaultPart, Telescope};
 use crate::rules::undecided::{Compared, GoesOn, Waiting};
@@ -576,20 +576,31 @@ impl<'s> Check<'s> {
     /// call, a default on a binder of the former is the former's, an
     /// erased callee, and a default on a field is judged by the class of
     /// the type it builds, an erased callee where that is `ghost`.
+    /// `signature` is given where the type is the declared type of the
+    /// member in work (`termination.rs`, `AwaitedSignature`): its binders
+    /// are then the parameters the calls in it are read against.
     ///
     /// # Errors
     ///
-    /// What the class of the first binder refuses.
+    /// What the class of the first binder refuses, and `Malformed` where
+    /// `signature` is not that of the body in work.
     pub fn function_type(
         &mut self,
         node: Fresh,
         count: usize,
         stated: Option<Kind>,
         builds: Option<usize>,
+        signature: Option<AwaitedSignature>,
     ) -> Rule<FunctionTypeStep<'s>> {
+        let of_signature = match signature {
+            Some(signature) => {
+                self.signature_of_caller(signature)?;
+                true
+            }
+            None => false,
+        };
         self.enter_type();
         let ghost = stated == Some(Kind::Erased);
-        let of_signature = self.signature_of_caller();
         let of = OfFunctionType {
             stated,
             builds,
