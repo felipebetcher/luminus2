@@ -87,6 +87,7 @@ use crate::rules::class::Held;
 use crate::rules::count::{Given, Obligation, Raised, Subject, SubjectKind};
 use crate::rules::equality::{ApPart, CastPart};
 use crate::rules::evaluate::Arm;
+use crate::rules::holds::Holding;
 use crate::rules::level::Found;
 use crate::rules::matching::{
     BranchPart, Hypothesis, MatchEnds, Motive, Offer, RestStep, SplitKind, SplitStep, Taking,
@@ -574,13 +575,20 @@ impl<'s, R: Run<'s>> SequenceEnds<'s, R> {
             mut sequence,
             mut result,
         } = self;
-        // What the result holds that may not end is the sequence's.
-        let holding = result.holding_taken();
+        // What the result holds that may not end is the sequence's, and so
+        // is what the other branches of a statement that takes a value
+        // apart hold (`take_ends`).
+        let mut held: Vec<Holding> = result
+            .holding_taken()
+            .map(|held| *held)
+            .into_iter()
+            .collect();
         let type_ = sequence
             .expected
             .map_or(result.type_(), |expected| expected.type_());
         let taken = check.take(&result);
-        let closed = Self::closed(check, node, &mut sequence);
+        let closed = Self::closed(check, node, &mut sequence, &mut held);
+        let holding = Holding::joined(held);
         taken?;
         closed?;
         if sequence.owes {
@@ -597,18 +605,20 @@ impl<'s, R: Run<'s>> SequenceEnds<'s, R> {
         Ok(typed)
     }
 
-    /// What the statements that took a value apart learned ends, and the
-    /// bodies of the labels close, whatever the answer of the result; the
-    /// writer stands where the sequence does.
+    /// What the statements that took a value apart learned ends, with
+    /// what their other branches hold added to `held`, and the bodies of
+    /// the labels close, whatever the answer of the result; the writer
+    /// stands where the sequence does.
     fn closed(
         check: &mut Check<'s, R>,
         node: Over<'s, R>,
         sequence: &mut Sequence<R::Unknown>,
+        held: &mut Vec<Holding>,
     ) -> Result<(), Wrong> {
         let mut closed = Ok(());
         for opened in sequence.opened.drain(..).rev() {
             match opened {
-                Opened::Taking(taking) => check.take_ends(taking),
+                Opened::Taking(taking) => held.extend(check.take_ends(taking).map(|held| *held)),
                 Opened::Refined(before) => check.state.region.restore(before),
                 Opened::Label(frame) => {
                     let ended = check.label_frame_ends(frame);
@@ -627,7 +637,7 @@ impl<'s, R: Run<'s>> SequenceEnds<'s, R> {
         check: &mut Check<'s, R>,
         refusal: Refusal<R::Unknown>,
     ) -> Refusal<R::Unknown> {
-        let _ = Self::closed(check, self.node, &mut self.sequence);
+        let _ = Self::closed(check, self.node, &mut self.sequence, &mut Vec::new());
         refusal
     }
 }
@@ -3390,7 +3400,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let mut sequence = sequence;
                 for opened in sequence.opened.drain(..).rev() {
                     match opened {
-                        Opened::Taking(taking) => self.take_ends(taking),
+                        Opened::Taking(taking) => {
+                            let _ = self.take_ends(taking);
+                        }
                         Opened::Refined(before) => self.state.region.restore(before),
                         // The member is refused whole: the label's body
                         // ends as it is.

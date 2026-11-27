@@ -187,11 +187,14 @@ pub struct Exclusion<U> {
 pub type IndexedExclusion<U> = (Telescope, Vec<Value<U>>);
 
 /// A statement that took a value apart, until the end of its sequence
-/// (`Check::take_ends`).
+/// (`Check::take_ends`): the refinement in force before it, and where
+/// what its other branches hold that may not end begins among the
+/// holdings of branches (`Recursion::branch_held`).
 #[derive(Debug)]
 #[must_use]
 pub struct Taking<U> {
     before: Option<Refinement<U>>,
+    held_before: usize,
 }
 
 /// What a rule does with a constructor of a split.
@@ -356,6 +359,9 @@ pub struct OfTake<U> {
     constructor: u32,
     expected: Value<U>,
     type_term: Term,
+    /// Where what the other branches hold begins among the holdings of
+    /// branches.
+    held_before: usize,
 }
 
 /// What a step of the branches of a `match`, or of a statement that
@@ -1524,11 +1530,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The end of the sequence of a statement that took a value apart:
     /// its branch ends, and what its unification defined is in force no
-    /// more.
-    pub fn take_ends(&mut self, taking: Taking<R::Unknown>) {
+    /// more. The answer is what its other branches hold that may not
+    /// end, which is the sequence's, as what the branches of a `match`
+    /// hold is the `match`'s: they give the value of the sequence.
+    pub(crate) fn take_ends(
+        &mut self,
+        taking: Taking<R::Unknown>,
+    ) -> Option<Box<crate::rules::holds::Holding>> {
         self.state.region.restore(taking.before);
         self.branch_ends();
         self.branches_end();
+        let held = self.recursion.branch_held.split_off(taking.held_before);
+        crate::rules::holds::Holding::joined(held)
     }
 }
 
@@ -1904,6 +1917,7 @@ impl<'s, R: Run<'s>> Split<'s, R, Stating<R::Unknown>> {
             constructor: self.kind.constructor,
             expected: self.kind.expected,
             type_term,
+            held_before: check.recursion.branch_held.len(),
         };
         let mut split = self.with_kind(kind);
         split.taken = taken;
@@ -2280,19 +2294,18 @@ impl<'s, R: Run<'s>, K: SplitKind<'s, R>> AskingBranch<'s, R, K> {
             opened,
             ..
         } = *offered;
+        // What the branch holds that may not end is the value's, the
+        // rule's whatever its run writes.
+        let held = answered.body.holding_taken();
+        check.take(&answered.body)?;
+        check.recursion.branch_held.extend(held.map(|held| *held));
+        check.value_ends_path(expected.type_());
         let written = match node {
             Some(node) => {
-                let held = answered.body.holding_taken();
-                check.take(&answered.body)?;
-                check.recursion.branch_held.extend(held.map(|held| *held));
-                check.value_ends_path(expected.type_());
                 check.run.writing().stand_in(node, split.environment);
                 check.close_branch(opened, &answered.names, &answered.body)
             }
-            None => {
-                check.take(&answered.body)?;
-                None
-            }
+            None => None,
         };
         check.refine_to(entering.before);
         check.branch_ends();
@@ -2677,6 +2690,7 @@ impl<'s, R: Run<'s>> BindingRest<'s, R> {
             names,
             ..
         } = *self;
+        let held_before = split.kind.held_before;
         if <R::Writing as Writing>::WRITES && sequence.writes() {
             let mut types = Vec::with_capacity(bound.len() - fields);
             let mut naming = Vec::with_capacity(bound.len());
@@ -2717,7 +2731,10 @@ impl<'s, R: Run<'s>> BindingRest<'s, R> {
         }
         sequence
             .opened
-            .push(crate::rules::typing::Opened::Taking(Taking { before }));
+            .push(crate::rules::typing::Opened::Taking(Taking {
+                before,
+                held_before,
+            }));
         Ok(RestStep::Bound(bound))
     }
 }
