@@ -108,6 +108,15 @@ pub(crate) enum Step<'s> {
         given: crate::meetings::Given,
         expected: Expected,
     },
+    /// A call of a loop, a path of its head, which is the call of the
+    /// loop's join point once the head is decided (`heads.rs`).
+    Turn {
+        node: Node,
+        head: usize,
+        path: usize,
+        entries: Children<'s>,
+        expected: Expected,
+    },
     /// A token of the scope around a lambda, read through its
     /// environment once the type of the environment is solved: the field
     /// of the environment binder, and how a message names the token
@@ -184,9 +193,11 @@ pub(crate) fn postpone<'s>(
                 None => (typed, None),
             }
         }
-        Step::Check { .. } | Step::Project { .. } | Step::Meet { .. } | Step::Compare { .. } => {
-            (typed, None)
-        }
+        Step::Check { .. }
+        | Step::Project { .. }
+        | Step::Meet { .. }
+        | Step::Turn { .. }
+        | Step::Compare { .. } => (typed, None),
     };
     let run = &mut check.elaboration;
     let walk = Walk {
@@ -463,6 +474,13 @@ impl<'s> Step<'s> {
                 given,
                 expected,
             } => crate::meetings::give(check, node, given, expected),
+            Self::Turn {
+                node,
+                head,
+                path,
+                entries,
+                expected,
+            } => crate::loops::turned(check, node, (head, path, entries), expected),
             Self::Compare {
                 node,
                 relation,

@@ -665,6 +665,25 @@ pub(super) fn same_argument(
     check.aside(|check| decided(check, node, of, theirs, asked, apart))
 }
 
+/// Whether two parts where paths meet are one, as every meeting compares
+/// them (`language/syntax.md`, Where paths meet, Parts that differ): by
+/// conversion, then by decided equality in the scope where the walk
+/// stands. A decision a budget stopped is that budget's error, so no
+/// part opens because a limit ran out.
+pub(crate) fn same_part(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    of: Value,
+    one: Value,
+    other: Value,
+) -> Elab<bool> {
+    match same_argument(check, node, of, one, other, false)? {
+        Same::Converts | Same::Proved(_) => Ok(true),
+        Same::Apart | Same::Doubt(_) => Ok(false),
+        Same::Stopped(spent) => Err(budget(check, node, spent)),
+    }
+}
+
 /// Whether a value is closed and computes to a form at its head.
 fn computed(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
     Ok(check.is_closed(value)? && !matches!(check.weak_head(value)?, Value::Neutral(_)))

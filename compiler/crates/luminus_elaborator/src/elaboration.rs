@@ -665,6 +665,8 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) index: crate::tokens::index::Index,
     /// The `match`es whose ends meet, in work or decided (`meetings.rs`).
     pub(crate) meetings: Vec<crate::meetings::Meeting<'s>>,
+    /// The heads of the loops, in work or decided (`heads.rs`).
+    pub(crate) heads: Vec<crate::heads::Head<'s>>,
     /// How many branches around the walk are for a constructor that does
     /// not fit: an end there is reached by no value (`rows.rs`).
     pub(crate) unreached: u32,
@@ -779,6 +781,7 @@ impl<'s> Elaboration<'s> {
             reservations_open: Vec::new(),
             index: crate::tokens::index::Index::default(),
             meetings: Vec::new(),
+            heads: Vec::new(),
             unreached: 0,
             dependents: crate::loops::Dependents::default(),
         }

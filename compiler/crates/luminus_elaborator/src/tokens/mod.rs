@@ -159,7 +159,7 @@ pub(crate) use facts::{fact, is_fact};
 pub(crate) use frozen::{refrozen, refrozen_in_front};
 pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};
 pub(crate) use report::no_room;
-pub(crate) use request::{Proved, address_of, prove, token_head};
+pub(crate) use request::{Proved, address_of, prove, same_part, token_head};
 
 /// What a request is answered by, and the tokens of the scope are kept
 /// by: the head their type reduces to (`language/tokens.md`, The search).
