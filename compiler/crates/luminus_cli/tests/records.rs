@@ -9,9 +9,19 @@ use std::sync::{Arc, Mutex};
 
 use luminus_cli::{Base, Elaborating, Sources, check_observed};
 use luminus_elaborator::{Elaborated, Gives, Stands};
-use luminus_kernel::Limits;
-use luminus_records::{Naming, Refused, Scope};
+use luminus_kernel::{Limits, Part};
+use luminus_records::{Hashes, Naming, Refused, Scope};
 use luminus_structures::Map;
+use luminus_terms::Digest;
+
+/// The parts a rule reads of a member.
+const PARTS: [Part; 5] = [
+    Part::Kind,
+    Part::Type,
+    Part::Body,
+    Part::Constructors,
+    Part::Acts,
+];
 
 /// What the records of a run came to.
 #[derive(Default)]
@@ -21,6 +31,16 @@ struct Tally {
     /// The blocks read back that differ from the block elaborated, each
     /// with why.
     wrong: Vec<String>,
+    /// The hash of each part of each member of each block recorded, by
+    /// its module, the number of the block there, the member and the
+    /// part.
+    parts: Map<(String, usize, usize, Part), Digest>,
+    /// How many blocks of each module were seen.
+    blocks: Map<String, usize>,
+    /// The pairs of a node and a start hashed, and the structures and
+    /// sites of the blocks hashed.
+    hashed: usize,
+    held: usize,
 }
 
 /// Writes the record of a block elaborated, takes it back, and notes
@@ -59,6 +79,32 @@ fn round_trip(seen: &Elaborating<'_>, naming: &mut Naming, tally: &mut Tally) {
             .wrong
             .push(format!("{}: {why}", seen.names.module_name()));
     }
+    let module = seen.names.module_name().to_owned();
+    let number = *tally.blocks.entry(module.clone()).or_insert(0);
+    *tally.blocks.entry(module.clone()).or_insert(0) += 1;
+    // Each part hashes alike in the block and in its copy read back.
+    let (Some(block), Some(again)) = (&seen.elaborated.block, &taken.block) else {
+        return;
+    };
+    let mut hashes = Hashes::new();
+    for member in block.members() {
+        for part in PARTS {
+            let one = hashes.part(block, member, part, naming, scope);
+            let other = hashes.part(again, member, part, naming, scope);
+            if one != other || one.is_none() {
+                tally.wrong.push(format!(
+                    "{module}: {part:?} of {member:?} hashes otherwise read back"
+                ));
+            }
+            if let Some(digest) = one {
+                tally
+                    .parts
+                    .insert((module.clone(), number, member.index(), part), digest);
+            }
+        }
+    }
+    tally.hashed += hashes.hashed(block);
+    tally.held += block.structures() + block.sites_laid_out();
 }
 
 /// Where a block taken from its record gives otherwise than the block
@@ -159,6 +205,31 @@ fn every_block_is_its_record_read_back() {
     let base_tally = Mutex::new((Naming::new(), Tally::default()));
     let (base, _) = Base::observed(&library, Limits::default(), Some(&observing(&base_tally)));
     let (_, base_tally) = base_tally.into_inner().expect("no record panics");
+    // A second run of the base hashes each part as the first did.
+    let again = Mutex::new((Naming::new(), Tally::default()));
+    let _ = Base::observed(&library, Limits::default(), Some(&observing(&again)));
+    let (_, again) = again.into_inner().expect("no record panics");
+    assert_eq!(base_tally.parts.len(), again.parts.len());
+    let differing = base_tally
+        .parts
+        .iter()
+        .filter(|(key, digest)| again.parts.get(*key) != Some(*digest))
+        .count();
+    assert_eq!(differing, 0, "parts hashed otherwise in another run");
+    assert!(
+        base_tally.hashed <= base_tally.held,
+        "the parts of a block hash {} pairs of a node and a start, past its {} structures \
+         and sites",
+        base_tally.hashed,
+        base_tally.held
+    );
+    eprintln!(
+        "the base: {} parts hashed alike in two runs, {} nodes and starts hashed of {} \
+         structures and sites",
+        base_tally.parts.len(),
+        base_tally.hashed,
+        base_tally.held
+    );
     let mut all = base_tally;
     for (name, path) in runner::programs(&[]) {
         if name.starts_with("syntax/") {
@@ -172,6 +243,8 @@ fn every_block_is_its_record_read_back() {
         let _ = check_observed(&sources, &base.kernel(), &base, &observing(&tally));
         let (_, tally) = tally.into_inner().expect("no record panics");
         all.written += tally.written;
+        all.hashed += tally.hashed;
+        all.held += tally.held;
         for (refused, count) in tally.refused {
             *all.refused.entry(refused).or_insert(0) += count;
         }

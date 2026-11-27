@@ -34,9 +34,9 @@ use luminus_structures::{Id, Table};
 
 use crate::block::Block;
 use crate::form::{
-    Acts, Class, Declaration, FractionLaw, Holds, Instruction, Judgment, Known, Measure, Member,
-    Memory, NumberOf, Operation, Polarities, RepWord, Stated, Table as Laid, TagWidth, Target,
-    Term, Termination, Written,
+    Acts, Class, Declaration, FractionLaw, Holds, Import, Instruction, Judgment, Known, Measure,
+    Member, Memory, NumberOf, Operation, Polarities, RepWord, Stated, Table as Laid, TagWidth,
+    Target, Term, Termination, Written,
 };
 use crate::levels::Levels;
 use crate::store::{Entry, Node, Store, Tag, pack_target, unpack_target};
@@ -55,7 +55,10 @@ impl Block {
     #[must_use]
     pub fn to_bytes(&self, mut import: impl FnMut(&Arc<Block>, Member) -> u32) -> Vec<u8> {
         let store = &self.store;
-        let mut out = Out(Vec::new());
+        let mut out = Out {
+            bytes: Vec::new(),
+            beside: None,
+        };
         out.word(FORMAT);
         out.word(store.nodes.len() as u32);
         for index in 0..store.nodes.len() {
@@ -94,7 +97,26 @@ impl Block {
                 }
             }
         }
-        out.0
+        out.bytes
+    }
+
+    /// What a member is beside its terms, as bytes: its entry as
+    /// `to_bytes` writes it with no term, and each import a target of it
+    /// names written as the number `import` gives it. None for a number
+    /// past the members. O(the words of the entry).
+    #[must_use]
+    pub fn entry_bytes(
+        &self,
+        member: Member,
+        import: &mut dyn FnMut(Import) -> u32,
+    ) -> Option<Vec<u8>> {
+        let entry = self.store.entry(member)?;
+        let mut out = Out {
+            bytes: Vec::new(),
+            beside: Some(import),
+        };
+        out.entry(entry);
+        Some(out.bytes)
     }
 
     /// The block the bytes are, each import the block and the member
@@ -220,12 +242,16 @@ impl Block {
     }
 }
 
-/// The words being written.
-struct Out(Vec<u8>);
+/// The words being written: of a whole block, or of what a member is
+/// beside its terms, each import given its number.
+struct Out<'i> {
+    bytes: Vec<u8>,
+    beside: Option<&'i mut dyn FnMut(Import) -> u32>,
+}
 
-impl Out {
+impl Out<'_> {
     fn word(&mut self, word: u32) {
-        self.0.extend_from_slice(&word.to_le_bytes());
+        self.bytes.extend_from_slice(&word.to_le_bytes());
     }
 
     fn words(&mut self, words: &[u32]) {
@@ -241,15 +267,18 @@ impl Out {
 
     fn text(&mut self, text: &str) {
         self.word(text.len() as u32);
-        self.0.extend_from_slice(text.as_bytes());
-        while !self.0.len().is_multiple_of(4) {
-            self.0.push(0);
+        self.bytes.extend_from_slice(text.as_bytes());
+        while !self.bytes.len().is_multiple_of(4) {
+            self.bytes.push(0);
         }
     }
 
+    /// A term, which what a member is beside its terms leaves out.
     fn term(&mut self, term: Term) {
-        self.word(term.0.word());
-        self.word(term.1);
+        if self.beside.is_none() {
+            self.word(term.0.word());
+            self.word(term.1);
+        }
     }
 
     fn flag(&mut self, flag: bool) {
@@ -258,11 +287,18 @@ impl Out {
 
     /// A number of 64 bits, as two words, the low one first.
     fn wide(&mut self, value: u64) {
-        self.0.extend_from_slice(&value.to_le_bytes());
+        self.bytes.extend_from_slice(&value.to_le_bytes());
     }
 
     fn target(&mut self, target: Target) {
-        self.word(pack_target(target));
+        match (target, &mut self.beside) {
+            (Target::Imported(import), Some(number)) => {
+                let number = number(import);
+                self.words(&[1, number]);
+            }
+            (Target::Own(member), Some(_)) => self.words(&[0, member.0]),
+            (_, None) => self.word(pack_target(target)),
+        }
     }
 
     fn entry(&mut self, entry: &Entry) {

@@ -3,6 +3,7 @@
 //! (`compiler/architecture.md`, What a run keeps).
 //!
 //! - `c_types`: the C type of an external that crosses to C, as words.
+//! - `hashes`: the hash of each part of a member a rule reads.
 //! - `naming`: how a record names a block of another run, and how a run
 //!   finds it again.
 //! - `record`: what a record holds of the block and of what it gives,
@@ -10,6 +11,7 @@
 //! - `words`: the encoding of what a record holds beside the blocks.
 
 mod c_types;
+mod hashes;
 mod naming;
 mod record;
 mod words;
@@ -17,6 +19,7 @@ mod words;
 use luminus_elaborator::Elaborated;
 use luminus_kernel::Kernel;
 
+pub use hashes::Hashes;
 pub use naming::{BlockName, Naming, Scope};
 pub use record::{FORMAT, Miss, Refused};
 pub use words::Unreadable;

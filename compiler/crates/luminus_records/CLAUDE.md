@@ -19,13 +19,19 @@ the two into a run.
   cannot hold is refused where it is made (`Refused`), and a record that
   cannot be taken says why (`Miss`). Taking one shows the kernel the
   block, and the shapes it set apart as shapes.
+- `hashes`: the hash of each part of a member a rule reads
+  (`luminus_kernel`, `Part`), a mention of another block hashed as the
+  name another run finds its member by; made the first time a part of a
+  block is asked, its terms over the shared structure, each node once.
 - `c_types`: the C type of an external that crosses to C, as words, with
   a stack of its own.
 - `words`: the encoding of what a record holds beside the blocks, whose
   reader refuses bytes cut short.
 
 The test that every block of the base and of the programs of `tests/`
-is its record read back is `luminus_cli/tests/records.rs`.
+is its record read back is `luminus_cli/tests/records.rs`; it hashes
+each part of each block and of its copy read back, and of the base in
+two runs, and asks that they agree.
 
 It depends on `luminus_elaborator`, `luminus_kernel`, `luminus_syntax`,
 `luminus_terms`, `luminus_structures` and BLAKE3.

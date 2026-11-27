@@ -149,7 +149,12 @@ only way to make one, and the block a finished one is frozen into.
   (`Block::to_bytes`, `from_bytes`): its tables word for word, each
   import as the number its writer gives it, and no levels, which the
   kernel derives again from the block read back. The bytes begin with
-  `FORMAT`.
+  `FORMAT`. `Block::entry_bytes` is what a member is beside its terms,
+  in the same words.
+- `digest.rs` is what a term of a frozen block is as a digest
+  (`Block::digest`): Merkle hashing over the shared structure, each
+  node at each start of its sites once, a mention of an import hashed
+  as the digest its caller gives the import. The hash is the caller's.
 - `Read` is how a builder and a block are read alike, one form at a time.
   A reader of a block sees no unknown, by type. `Read::tag` is the form
   of a term without its parts (`Tag`), for a rule that asks no more: a
