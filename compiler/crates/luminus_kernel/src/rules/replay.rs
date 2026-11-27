@@ -9,9 +9,9 @@
 //! `match`es around, whether control reaches the point (`never_returns`),
 //! the outermost part the checker computes, and the refinements of the
 //! branch in work. It replays the events in the order of the source:
-//! the events of a part walked later are replayed where the part stands
-//! (`Event::Splice`) and passed over where they were written
-//! (`Event::Spliced`), so the log is still replayed once.
+//! the log is records of events, the member's and one for each part
+//! walked apart or later, and a record is read where the `Part` event
+//! that places it stands (`Event::Part`), so each event is read once.
 //!
 //! **Where control never gets.** A `match` with no branch never returns:
 //! what the path leaves unused there is excused, and nothing else is. So
@@ -456,14 +456,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The bound of the check, and a type no typed term has.
     pub fn settle(&mut self) -> Result<Faults<'s, R>, Wrong> {
         let mut events = std::mem::take(&mut self.count.events);
+        let next = std::mem::take(&mut self.count.next);
+        let records = std::mem::take(&mut self.count.records);
+        self.count.clear_log();
         let captures = std::mem::take(&mut self.count.captures);
         self.count.restart();
-        if let Err(wrong) = walks_placed(&events) {
-            events.clear();
-            self.count.events = events;
-            self.count.faults.clear();
-            return Err(wrong);
-        }
         let mut replay = Replay {
             paths: Paths::new(),
             closed: Closed::new(events.len()),
@@ -474,31 +471,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let mut outcome = Ok(());
         let refined = self.state.region.refined();
-        // The events of a part walked later are replayed where the part
-        // stands: `returns` holds where to go on after each, and where
-        // the events around it end.
-        let (mut index, mut end) = (0, events.len());
-        let mut returns: Vec<(usize, usize)> = Vec::new();
+        // The records are read from the member's, each where its `Part`
+        // stands: `returns` holds where to go on after each.
+        let mut at = records.first().map_or(u32::MAX, |record| record.first);
+        let mut returns: Vec<u32> = Vec::new();
         loop {
-            if index == end {
+            if at == u32::MAX {
                 match returns.pop() {
-                    Some(back) => (index, end) = back,
+                    Some(back) => at = back,
                     None => break,
                 }
                 continue;
             }
+            let index = at as usize;
             replay.closed.visits(index);
-            match events[index] {
-                Event::Splice { start, end: last } => {
-                    returns.push((index + 1, end));
-                    (index, end) = (start as usize, last as usize);
-                    continue;
-                }
-                Event::Spliced { count } => {
-                    index += 1 + count as usize;
-                    continue;
-                }
-                _ => {}
+            if let Event::Part { record } = events[index] {
+                returns.push(next[index]);
+                at = records[record as usize].first;
+                continue;
             }
             match self.replay(&mut replay, &mut events, index) {
                 Ok(()) => {}
@@ -511,7 +501,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     break;
                 }
             }
-            index += 1;
+            at = next[index];
         }
         self.state.region.restore(refined);
         events.clear();
@@ -822,7 +812,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 each_checked!(replay, self, event(events, index))?;
             }
             // Read by the loop of the replay.
-            Event::Splice { .. } | Event::Spliced { .. } | Event::Nowhere { .. } => {}
+            Event::Part { .. } => {}
         }
         Ok(())
     }
@@ -982,55 +972,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 /// program, so a part the checker computes may mention it wherever it
 /// was bound. None where it is closed where its value, or what it is a
 /// field of, is.
-/// Whether each part walked apart or later was placed once: the events
-/// of each `Spliced` head that logged any are replayed by one `Splice`,
-/// or stand nowhere by one `Nowhere`, and each part marked to be walked
-/// later was walked. A walk inside one that stands nowhere stands nowhere
-/// with it. A part a driver walked apart and then dropped would leave its
-/// uses counted nowhere and the term it wrote in no node; one placed
-/// twice would count them twice. O(the events).
-///
-/// # Errors
-///
-/// `Unplaced`.
-fn walks_placed<U, P>(events: &[Event<U, P>]) -> Result<(), Wrong> {
-    let mut placed: Set<u32> = Set::default();
-    // How many spans that stand nowhere begin, less how many end, at
-    // each event: a sum above zero is inside one.
-    let mut nowhere = vec![0i32; events.len() + 1];
-    for event in events {
-        match *event {
-            // Marked by `later` and never walked.
-            Event::Splice { start: 0, end: 0 } => return Err(Wrong::Unplaced),
-            Event::Splice { start, end } if start != end && !placed.insert(start) => {
-                return Err(Wrong::Unplaced);
-            }
-            Event::Nowhere { start } => {
-                if !placed.insert(start) {
-                    return Err(Wrong::Unplaced);
-                }
-                let Some(Event::Spliced { count }) = events.get(start as usize - 1) else {
-                    return Err(Wrong::Unplaced);
-                };
-                nowhere[start as usize] += 1;
-                nowhere[(start + count) as usize] -= 1;
-            }
-            _ => {}
-        }
-    }
-    let mut inside = 0;
-    for (head, event) in events.iter().enumerate() {
-        inside += nowhere[head];
-        if inside == 0
-            && matches!(event, Event::Spliced { count } if *count > 0)
-            && !placed.contains(&(head as u32 + 1))
-        {
-            return Err(Wrong::Unplaced);
-        }
-    }
-    Ok(())
-}
-
 fn closed_by_origin<U>(origin: Origin<U>) -> Option<bool> {
     match origin {
         Origin::Made

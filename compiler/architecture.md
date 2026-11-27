@@ -130,8 +130,8 @@ What crosses between a rule and a driver is made by a rule
 and where it was walked, which no driver can write. A rule takes a part
 only where it was walked, or where a walk apart says its uses stand, and
 a part stands twice only where nothing is counted (`Check::again`). A
-part walked apart is taken once or given up, which the replay of the
-count checks (`Unplaced`). A rule enters the position of a part before
+part walked apart is taken once or given up: its events are a record
+the replay reads only where the rule that takes it places it. A rule enters the position of a part before
 the step that asks it, and takes the part where it is given, so a part
 walked anywhere else is refused there (`Misplaced`). A bracket of the
 count that lets its driver walk inside a position, as `in_front` and

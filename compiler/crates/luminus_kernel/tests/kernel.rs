@@ -652,14 +652,14 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
 }
 
 #[test]
-fn a_part_walked_apart_is_taken_or_given_up() {
+fn a_part_walked_apart_stands_only_where_it_is_taken() {
     let trial = Trial {
         writer: Writer::default(),
         blocks: &[],
         terms: Map::default(),
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
-    // Dropped, its events would be counted nowhere: a fault of the driver.
+    // Dropped, its record is read nowhere: its term is in no node.
     let dropped = check
         .walked_apart(|check| {
             // An event logged: a subject no rule takes stands as nothing.
@@ -668,7 +668,7 @@ fn a_part_walked_apart_is_taken_or_given_up() {
         })
         .unwrap();
     drop(dropped);
-    assert!(matches!(check.settle(), Err(Wrong::Unplaced)));
+    assert!(check.settle().is_ok());
 
     // Given up, they stand nowhere, said so.
     let given_up = check

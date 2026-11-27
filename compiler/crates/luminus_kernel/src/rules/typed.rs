@@ -747,9 +747,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// stand nowhere, and its uses are spent on no path (`spent`). What
     /// else the walk did stays: an unknown it made is one of its
     /// statement, solved by a stage or said open where the statement
-    /// ends, as any other. A part walked apart is taken by a rule or
-    /// given up here, once: the replay refuses one that is neither
-    /// (`Wrong::Unplaced`). A part walked in place has no events to give
+    /// ends, as any other. A part walked in place has no events to give
     /// up. O(the locals the walk used and their uses).
     pub fn given_up(&mut self, part: Typed<R::Unknown>) {
         if let Some(apart) = part.made.apart {

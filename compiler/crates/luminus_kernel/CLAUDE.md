@@ -118,10 +118,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   apart says its events stand (`walked_apart`), and a part stands twice
   only where nothing is counted (`again`). A part walked apart is taken
   by a rule once or given up (`given_up`), and a question a search asks
-  for its answer alone is walked `aside`: the replay refuses a walk apart
-  that no `Splice` or `Nowhere` places, or that two do
-  (`replay.rs`, `walks_placed`, `Unplaced`), at the statement whose
-  walk dropped it. A part and a `Subject` are
+  for its answer alone is walked `aside`: the events of a walk apart
+  are a record of their own, which the replay reads only where a `Part`
+  event places it, so a walk dropped is read nowhere. A part and a `Subject` are
   not `Send`, and the closure of a bracket of the count (`in_front`,
   `resume`, `apart`, `aside`, `computed`, `definition_walked`,
   `walked_apart`, `found_at`) is: so no such closure holds a part made

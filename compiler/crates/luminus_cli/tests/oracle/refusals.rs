@@ -45,10 +45,6 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
             88,
             Never("only a proposer applies a member to values; the kernel's driver reads terms"),
         ),
-        Wrong::Unplaced => (
-            89,
-            Never("the kernel's driver walks each part where it stands, and none apart"),
-        ),
         Wrong::NotAType => (7, Mutant),
         Wrong::NotAFunction => (8, Mutant),
         Wrong::ArgumentCount => (9, Mutant),
@@ -370,7 +366,6 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::OfItsThreadStored);
     reasons.push(Wrong::Unread);
     reasons.push(Wrong::Unfitted);
-    reasons.push(Wrong::Unplaced);
     reasons
 }
 
