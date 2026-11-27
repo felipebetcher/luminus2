@@ -1,0 +1,61 @@
+// A value read under a refinement is read by the rules as anywhere: a
+// step that read what the branch learned keeps nothing past the branch,
+// and the calls it opens are on the way all the same.
+
+Bool = type { No, Yes };
+
+external flip: function (b: Bool) -> Bool;
+external flip_yes: Equal(flip(.Yes), Bool.No);
+
+flip_of_yes = function () -> Computes(flip(.Yes), Bool.No) { flip_yes };
+
+pick = function (c: Bool) -> Bool {
+    match c {
+        .Yes { flip(.Yes) }
+        .No { flip(.No) }
+    }
+};
+
+Is = type (b: Bool) { It: Self(.Yes) };
+
+// Where `x` is `.Yes`, `pick(x)` is `flip(.Yes)`, which the rule reads
+// as `.No`: `.It` does not fit.
+at_the_end = function (x: Bool, p: Is(pick(x))) -> Bool {
+    match x {
+        .Yes { match p { } }
+        .No { .No }
+    }
+};
+
+Natural = type { Zero, Successor(predecessor: Self) };
+
+add = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(c) { .Successor(self(c, b)) }
+    }
+};
+
+external add_one_proved: function (n: Natural) -> Equal(add(n, .Successor(.Zero)), Natural.Successor(n));
+
+add_one = function (n: Natural) -> Computes(add(n, .Successor(.Zero)), Natural.Successor(n)) {
+    add_one_proved(n)
+};
+
+sum = function (c: Bool, n: Natural) -> Natural {
+    match c {
+        .Yes { add(n, .Successor(.Zero)) }
+        .No { n }
+    }
+};
+
+Zeroed = type (n: Natural) { Zero: Self(.Zero) };
+
+// The rule reads a call opened on the way, before the value waits on
+// `n`: where `x` is `.Yes`, `sum(x, n)` is `.Successor(n)`.
+on_the_way = function (x: Bool, n: Natural, p: Zeroed(sum(x, n))) -> Bool {
+    match x {
+        .Yes { match p { } }
+        .No { .No }
+    }
+};

@@ -46,8 +46,8 @@
 //! asks it of the neutral before it marks: conversion of the call at its
 //! head (`Check::rule_step_where_stuck`), `Check::weak_head` on the way
 //! to it from where the reading began (`read_on_the_way`); where that
-//! way ended before it, it is whole where no rule is in force on its head
-//! (`Check::rules_on_head`).
+//! way ended at a value of its own, a step taken again, it is whole where
+//! no rule is in force on its head (`Check::rules_on_head`).
 //!
 //! The mark is a waiting answer of the region (`Region::stuck`,
 //! `answers.rs`), kept with what its reading read. It hangs on each

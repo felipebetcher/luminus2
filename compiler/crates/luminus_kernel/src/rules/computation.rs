@@ -89,9 +89,9 @@ pub(crate) enum OnTheWay<U> {
     Read(Value<U>),
     /// No rule read a call on the way, the value it waits as the last.
     Reached,
-    /// No rule read a call on the way kept, which ended before the value
-    /// it waits as: no cell was kept past its last call. The neutral it
-    /// ended at, where it is one.
+    /// No rule read a call on the way, which ended at a value that does
+    /// not open other than the value it waits as: a step taken again
+    /// makes values of its own. The neutral it ended at, where it is one.
     Ended(Option<Neutral<U>>),
 }
 
@@ -637,13 +637,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.has_rules(global).is_some()
     }
 
-    /// As `read_on_the_way`, to the value given or, with none, to the
-    /// end of what is kept opened. A neutral that was opened through
-    /// the weak head of what it eliminates (`evaluate.rs`,
-    /// `towards_weak_head`) has no cell for each step: the calls opened
-    /// on the way of what it eliminates are asked, and what a rule reads
-    /// there is read under the neutral's own elimination. One level of
-    /// nesting for each such neutral of a spine.
+    /// As `read_on_the_way`, to the value given or, with none, to where
+    /// the way ends, at a value that does not open. Each step is read in
+    /// the cell evaluation kept of it, or taken again where it kept none:
+    /// a step that read a refinement keeps no cell, since a cell outlives
+    /// the refinement, and the calls past it are on the way all the same.
+    /// A neutral that was opened through the weak head of what it
+    /// eliminates (`evaluate.rs`, `towards_weak_head`) has no cell for
+    /// each step: the calls opened on the way of what it eliminates are
+    /// asked, and what a rule reads there is read under the neutral's own
+    /// elimination. One level of nesting for each such neutral of a
+    /// spine.
     ///
     /// A rule reads the call at the bottom of a spine, which every level
     /// at or above it holds (`head_call`), so the rules are asked of a
@@ -719,7 +723,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             }
                             Some(through)
                         }
-                        (None, None) => None,
+                        // A step that read a refinement keeps no cell
+                        // (`Region::keeps`): it is taken again, so the way
+                        // goes on to where the value waits.
+                        (None, None) => self.state.unfolded(&self.work, neutral)?,
                     }
                 }
                 // A value a refinement gave is read as one: what is found
