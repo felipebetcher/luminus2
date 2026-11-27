@@ -220,3 +220,28 @@ fn a_run_has_no_root_its_command_does_not_give() {
     assert!(written.contains("LUS1004"), "{written}");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn dump_core_writes_a_branch_by_its_constructor_a_field_by_its_name_and_the_lowest_sort() {
+    let folder = folder("dump");
+    let main = folder.join("main.lus");
+    std::fs::write(
+        &main,
+        "Shade = free type { Light, Dark };\n\
+         Pair = free type { (first: u64, second: u64) };\n\
+         make = function (n: u64) -> Pair { .(first = n, second = n) };\n\
+         pick = function (s: Shade) -> u64 { match s { .Light { 1 } .Dark { 2 } } };\n\
+         of_call = function (n: u64) -> u64 { make(n).second };\n\
+         flat = function (T: lowest tracked Type, x: T) -> T { x };\n",
+    )
+    .unwrap();
+    let (status, written) = run(&["dump", "core"], &[], &main.display().to_string());
+    assert_eq!(status, 0, "{written}");
+    assert!(
+        written.contains(".Light() { 1 } .Dark() { 2 }"),
+        "{written}"
+    );
+    assert!(written.contains("make(n).second"), "{written}");
+    assert!(written.contains("T: lowest tracked Type"), "{written}");
+    let _ = std::fs::remove_dir_all(&folder);
+}

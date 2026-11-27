@@ -158,3 +158,18 @@ Branch `unit/50-the-command`, cut from `refactor/kernel-shape` at
 ## A defect met, for another unit
 
 Unit 65 in `plan.md`: a `match` on a name whose value is known.
+
+## The faults only the elaborator finds
+
+`FaultKind::of_the_term` puts one kind on the far side:
+`MarkInsideChangesClass`, a mark written inside a type that changes the
+class of the type (`theory.md`, Where marks are written). It is a rule of
+the source: a mark inside a type holds a value as the class of its type
+does, so where it is accepted the term means the same with it or
+without it, and the kernel judges that term rightly. Where it would
+change the class, the source says what no term can mean, and is refused
+as a syntax error is. The list cannot grow unseen in the wrong
+direction: a new kind is of the term unless it is named there, and a new
+fault only the elaborator finds, left of the term, shows the kernel a
+block it admits, which the oracle's net fails at the first program that
+has it.

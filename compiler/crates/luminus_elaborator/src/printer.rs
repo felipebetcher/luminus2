@@ -22,10 +22,14 @@
 //! writes in the mode `Mode::Core`: every call by its name and every
 //! constructor with its type before the dot.
 //!
-//! What it does not read yet: a field read off a value is written by its
-//! number among the fields, `value.0`, and the branch of a `match` by
-//! the number of its constructor, since neither the type of the value nor
-//! that of the scrutinee is in the term.
+//! A field read off a value is written by its name, and the branch of a
+//! `match` by the name of its constructor, where the type of the value is
+//! at hand (`type_at_hand`): a binder of the term, which states its type;
+//! a binder of the scope around it, whose type the naming reads; or a
+//! call or a mention of a member, by the result of its declared type.
+//! Elsewhere, as off a field of a field, the term does not say the type,
+//! and the field is written by its number, `value.0`, and the branch by
+//! the number of its constructor.
 //!
 //! The walk is a loop over a stack of work of its own, so a term nests no
 //! deeper on the thread for its depth. Time: O(the size of the term as a
@@ -70,6 +74,17 @@ pub(crate) trait Naming {
     fn local(&self, level: u32) -> Option<String>;
     /// The names of the fields of a record, by where its type is read.
     fn fields(&self, of: FieldsOf) -> Option<Vec<Option<String>>>;
+    /// The names of the constructors of a `type`, by their numbers, by
+    /// where the type is read.
+    fn constructors(&self, of: FieldsOf) -> Option<Vec<Option<String>>>;
+}
+
+/// Where the type of a value is at hand: written in the term, at a
+/// binder the walk is under, or where the naming reads it.
+#[derive(Clone, Copy)]
+enum TypeAtHand {
+    Written(Term),
+    Read(FieldsOf),
 }
 
 /// Where the type of a record whose field is read is found.
@@ -314,7 +329,13 @@ impl<R: Read> Printer<'_, R> {
                 then.push(Work::Text("match "));
                 then.push(Work::Term(scrutinee, Around::Alone));
                 then.push(Work::Text(" {"));
+                let constructors = self.constructor_names(scrutinee);
                 for (number, branch) in branches.iter() {
+                    let constructor = constructors
+                        .get(number as usize)
+                        .cloned()
+                        .flatten()
+                        .unwrap_or_else(|| number.to_string());
                     let form = self.terms.branch_form(branch);
                     let names: Vec<Option<String>> = (0..form.names.len())
                         .map(|index| form.names.get(index).map(|name| self.text(name)))
@@ -324,7 +345,7 @@ impl<R: Read> Printer<'_, R> {
                         .map(|name| name.clone().unwrap_or_else(|| "_".to_owned()))
                         .collect();
                     then.push(Work::Owned(format!(
-                        " .{number}({}) {{ ",
+                        " .{constructor}({}) {{ ",
                         written.join(", ")
                     )));
                     let count = names.len() as u32;
@@ -483,27 +504,58 @@ impl<R: Read> Printer<'_, R> {
     /// of the scope for a binder around the term; its number where none
     /// says it.
     fn field_name(&self, value: Term, field: u32) -> String {
-        let named = |fields: Option<Vec<Option<String>>>| {
-            fields.and_then(|fields| fields.get(field as usize).cloned().flatten())
+        let fields = match self.type_at_hand(value) {
+            Some(TypeAtHand::Written(type_)) => self.fields_of_type(type_),
+            Some(TypeAtHand::Read(of)) => self.naming.fields(of),
+            None => None,
         };
-        let found = match self.terms.form(value) {
-            Form::Variable(index) if (index as usize) < self.names.len() => self.types
-                [self.names.len() - 1 - index as usize]
-                .and_then(|type_| named(self.fields_of_type(type_))),
+        fields
+            .and_then(|fields| fields.get(field as usize).cloned().flatten())
+            .unwrap_or_else(|| field.to_string())
+    }
+
+    /// The names of the constructors of the type of a value, by their
+    /// numbers, where its type is at hand.
+    fn constructor_names(&self, value: Term) -> Vec<Option<String>> {
+        let of = match self.type_at_hand(value) {
+            Some(TypeAtHand::Written(type_)) => self.head(type_).map(FieldsOf::Former),
+            Some(TypeAtHand::Read(of)) => Some(of),
+            None => None,
+        };
+        of.and_then(|of| self.naming.constructors(of))
+            .unwrap_or_default()
+    }
+
+    /// Where the type of a value is at hand (the top of the module).
+    fn type_at_hand(&self, value: Term) -> Option<TypeAtHand> {
+        match self.terms.form(value) {
+            Form::Variable(index) if (index as usize) < self.names.len() => {
+                self.types[self.names.len() - 1 - index as usize].map(TypeAtHand::Written)
+            }
             Form::Variable(index) => {
                 let out = index - self.names.len() as u32;
-                self.outside
-                    .checked_sub(out + 1)
-                    .and_then(|level| named(self.naming.fields(FieldsOf::Local(level))))
+                let level = self.outside.checked_sub(out + 1)?;
+                Some(TypeAtHand::Read(FieldsOf::Local(level)))
             }
             Form::Application { function, .. } => match self.terms.form(function) {
-                Form::Mention(target, _) => named(self.naming.fields(FieldsOf::Result(target))),
+                Form::Mention(target, _) => Some(TypeAtHand::Read(FieldsOf::Result(target))),
                 _ => None,
             },
-            Form::Mention(target, _) => named(self.naming.fields(FieldsOf::Result(target))),
+            Form::Mention(target, _) => Some(TypeAtHand::Read(FieldsOf::Result(target))),
             _ => None,
+        }
+    }
+
+    /// The member at the head of a type written in the term.
+    fn head(&self, type_: Term) -> Option<Target> {
+        let head = match self.terms.form(type_) {
+            Form::Application { function, .. } => function,
+            _ => type_,
         };
-        found.unwrap_or_else(|| field.to_string())
+        match self.terms.form(head) {
+            Form::Mention(target, _) => Some(target),
+            _ => None,
+        }
     }
 
     /// The names of the fields of a type the term states: a tuple type's
@@ -751,9 +803,18 @@ pub(crate) struct Spelling<'r, 's> {
     writer: &'r luminus_kernel::Writer<'s>,
     /// The name of each binder open, by its level.
     levels: Vec<Option<String>>,
-    /// The names of the fields of the binders whose fields the term
-    /// reads, by level (`local_fields`).
-    local_fields: Vec<(u32, Vec<Option<String>>)>,
+    /// The names of the fields and of the constructors of the types of
+    /// the binders the term reads them of, by level (`local_names`).
+    locals: Vec<(u32, LocalNames)>,
+}
+
+/// The names the type of a binder of the scope gives a term that reads a
+/// field of it or takes it apart: none where it has no fields, or no
+/// constructors.
+#[derive(Clone, Default)]
+struct LocalNames {
+    fields: Option<Vec<Option<String>>>,
+    constructors: Option<Vec<Option<String>>>,
 }
 
 /// Where the terms of a member are read: the block in work or another.
@@ -783,6 +844,32 @@ impl<'a> Reader<'a> {
             Self::Work(writer) => writer.constructors(former),
             Self::Done(block) => block.constructors(former),
         }
+    }
+
+    /// The block read, none for the block in work.
+    fn block(self) -> Option<&'a Arc<Block>> {
+        match self {
+            Self::Work(_) => None,
+            Self::Done(block) => Some(block),
+        }
+    }
+
+    /// The former at the head of the result of the type a member is
+    /// declared with, where one is.
+    fn former_of_result(self, member: Member) -> Option<(Self, Member)> {
+        let type_ = self.declaration(member)?.type_();
+        let result = match self.form(type_) {
+            Form::FunctionType { result, .. } => result,
+            _ => type_,
+        };
+        let head = match self.form(result) {
+            Form::Application { function, .. } => function,
+            _ => result,
+        };
+        let Form::Mention(target, _) = self.form(head) else {
+            return None;
+        };
+        Some(self.target(target))
     }
 
     fn text(self, name: luminus_terms::Name) -> &'a str {
@@ -897,7 +984,7 @@ impl<'r, 's> Spelling<'r, 's> {
             run: &*check.elaboration,
             writer: check.writer(),
             levels,
-            local_fields: Vec::new(),
+            locals: Vec::new(),
         }
     }
 
@@ -1003,10 +1090,10 @@ impl Naming for Spelling<'_, '_> {
         let work = Reader::Work(self.writer);
         match of {
             FieldsOf::Local(level) => self
-                .local_fields
+                .locals
                 .iter()
                 .find(|(at, _)| *at == level)
-                .map(|(_, fields)| fields.clone()),
+                .and_then(|(_, names)| names.fields.clone()),
             FieldsOf::Former(target) => {
                 let (reader, former) = work.target(target);
                 reader.fields_of_former(former)
@@ -1022,20 +1109,59 @@ impl Naming for Spelling<'_, '_> {
             }
         }
     }
+
+    fn constructors(&self, of: FieldsOf) -> Option<Vec<Option<String>>> {
+        let work = Reader::Work(self.writer);
+        let (reader, former) = match of {
+            FieldsOf::Local(level) => {
+                return self
+                    .locals
+                    .iter()
+                    .find(|(at, _)| *at == level)
+                    .and_then(|(_, names)| names.constructors.clone());
+            }
+            FieldsOf::Former(target) => work.target(target),
+            FieldsOf::Result(target) => {
+                let (reader, member) = work.target(target);
+                reader.former_of_result(member)?
+            }
+        };
+        let known = self.run.constructors(reader.block(), former)?;
+        Some(named_by_number(reader.constructors(former), known))
+    }
 }
 
-/// The names of the fields of each binder of the scope whose fields a
-/// term reads, by its level, from the type of its local. O(the term as a
-/// tree, and the type of each such binder).
-fn local_fields(check: &mut Ck<'_, '_>, term: Term) -> Vec<(u32, Vec<Option<String>>)> {
+/// The name of each constructor of a former, by its number.
+fn named_by_number(members: &[Member], known: &[crate::names::Constructor]) -> Vec<Option<String>> {
+    members
+        .iter()
+        .map(|member| {
+            known
+                .iter()
+                .find(|constructor| constructor.member == *member)
+                .and_then(|constructor| constructor.name.clone())
+        })
+        .collect()
+}
+
+/// The names of the fields and of the constructors of the type of each
+/// binder of the scope a term reads a field of or takes apart, by its
+/// level, from the type of its local. O(the term as a tree, and the type
+/// of each such binder).
+fn local_names(check: &mut Ck<'_, '_>, term: Term) -> Vec<(u32, LocalNames)> {
     let depth = check.writer().depth();
     let mut levels = Vec::new();
     let mut work = vec![(term, 0u32)];
     while let Some((term, around)) = work.pop() {
         let writer = &check.writer();
         let form = writer.form(term);
-        if let Form::Projection { value, .. } = form
-            && let Form::Variable(index) = writer.form(value)
+        let read = match form {
+            Form::Projection { value, .. } => Some(value),
+            Form::Match { scrutinee, .. } => Some(scrutinee),
+            _ => None,
+        };
+        if let Some(read) = read
+            && let Form::Variable(index) = writer.form(read)
             && index >= around
             && let Some(level) = depth.checked_sub(index - around + 1)
             && !levels.contains(&level)
@@ -1057,9 +1183,30 @@ fn local_fields(check: &mut Ck<'_, '_>, term: Term) -> Vec<(u32, Vec<Option<Stri
             continue;
         };
         let type_ = check.local_type(local);
-        if let Ok(Some((_, signs))) = crate::expression::field_signs(check, type_) {
-            found.push((level, signs.into_iter().map(|sign| sign.name).collect()));
-        }
+        let fields = match crate::expression::field_signs(check, type_) {
+            Ok(Some((_, signs))) => Some(signs.into_iter().map(|sign| sign.name).collect()),
+            _ => None,
+        };
+        let constructors = match check.weak_head(type_).and_then(|weak| check.shape(weak)) {
+            Ok((luminus_kernel::Shape::Rigid(mentioned, _), _)) => {
+                let reader = match mentioned.block {
+                    None => Reader::Work(check.writer()),
+                    Some(block) => Reader::Done(block),
+                };
+                check
+                    .elaboration
+                    .constructors(mentioned.block, mentioned.member)
+                    .map(|known| named_by_number(reader.constructors(mentioned.member), known))
+            }
+            _ => None,
+        };
+        found.push((
+            level,
+            LocalNames {
+                fields,
+                constructors,
+            },
+        ));
     }
     found
 }
@@ -1091,11 +1238,11 @@ pub(crate) fn printed(check: &mut Ck<'_, '_>, value: Value) -> String {
     else {
         return "_".to_owned();
     };
-    let fields = local_fields(check, term);
+    let locals = local_names(check, term);
     crate::operators::read_number_operations(check);
     let writer = check.writer();
     let mut spelling = Spelling::new(check);
-    spelling.local_fields = fields;
+    spelling.locals = locals;
     print(
         writer,
         &spelling,
@@ -1157,14 +1304,14 @@ pub(crate) fn mismatch(
         luminus_kernel::quote_settled(check, value, luminus_kernel::QuoteTarget::Here).ok()
     };
     let (found_term, expected_term) = (quoted(check, found), quoted(check, expected));
-    let mut fields = Vec::new();
+    let mut locals = Vec::new();
     for term in [found_term, expected_term].into_iter().flatten() {
-        fields.extend(local_fields(check, term));
+        locals.extend(local_names(check, term));
     }
     crate::operators::read_number_operations(check);
     let writer = check.writer();
     let mut spelling = Spelling::new(check);
-    spelling.local_fields = fields;
+    spelling.locals = locals;
     let written = |term: Option<Term>, mode| {
         term.map_or_else(
             || "_".to_owned(),
@@ -1425,5 +1572,24 @@ impl Naming for Dumped<'_> {
             _ => type_,
         };
         reader.fields_of_type(result)
+    }
+
+    fn constructors(&self, of: FieldsOf) -> Option<Vec<Option<String>>> {
+        let (block, former) = match of {
+            FieldsOf::Local(_) => return None,
+            FieldsOf::Former(target) => self.resolve(target),
+            FieldsOf::Result(target) => {
+                let (block, member) = self.resolve(target);
+                let (reader, former) = Reader::Done(block).former_of_result(member)?;
+                (reader.block()?, former)
+            }
+        };
+        let address = Arc::as_ptr(block) as usize;
+        let names = self
+            .program
+            .home(address)
+            .map_or(self.names, |module| &module.names);
+        let known = names.types.get(&(address, former))?;
+        Some(named_by_number(block.constructors(former), known))
     }
 }
