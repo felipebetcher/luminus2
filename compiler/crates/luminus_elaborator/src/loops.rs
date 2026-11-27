@@ -1247,7 +1247,7 @@ fn join_in<'s>(
         (result.type_(), meeting),
         fuel,
     )?;
-    let binding = declaring.answer(check, &mut writing.sequence, signature)?;
+    let (binding, awaited) = declaring.answer(check, &mut writing.sequence, signature)?;
     // A loop none of whose binders takes a value used once carries no
     // token: nothing crosses its exits.
     if let Some(meeting) = check.elaboration.context.get::<Ends>(ends).meeting {
@@ -1284,7 +1284,7 @@ fn join_in<'s>(
     let rebinding = Rebinding::of(check, written, false, carried)?;
     let function = crate::functions::function_driven(
         check,
-        expected,
+        (expected, Some(awaited)),
         Some(kind),
         count,
         |check, position| match names.get(position) {
@@ -2595,7 +2595,7 @@ fn recursive_join<'s>(
             typed
         }
     };
-    let binding = declaring.answer(check, &mut writing.sequence, written)?;
+    let (binding, awaited) = declaring.answer(check, &mut writing.sequence, written)?;
     let Value::Local(join) = binding.name() else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -2614,7 +2614,7 @@ fn recursive_join<'s>(
     let expected = binding.expected();
     let function = crate::functions::function_driven(
         check,
-        expected,
+        (expected, Some(awaited)),
         None,
         fuel_at + usize::from(fueled),
         |check, position| {

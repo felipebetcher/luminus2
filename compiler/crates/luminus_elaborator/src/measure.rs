@@ -1806,7 +1806,7 @@ fn walk_fueled<'s>(
     run.of_statement.self_value = Some(again.member);
     run.of_statement.self_label = label.map(|label| (statement.token_text(label), again.member));
     check.member_begins(again.fueled);
-    check.caller_begins(again.fueled, true);
+    let awaited = check.function_caller_begins(again.fueled);
     check.signature_first();
     let expected = check.as_expected(&again.typed);
     let depth = check.elaboration.scope.len();
@@ -1816,7 +1816,7 @@ fn walk_fueled<'s>(
         check.definition_walked(|check| {
             crate::functions::function_driven(
                 check,
-                expected,
+                (expected, Some(awaited)),
                 None,
                 count,
                 |check, position| {
@@ -1872,7 +1872,7 @@ fn rewritten<'s>(
     let declared = run.places.len();
     run.of_statement.defining = Some(again.member);
     let first_unknown = crate::elaboration::unknowns(check).len();
-    check.caller_begins(again.member, true);
+    let awaited = check.function_caller_begins(again.member);
     check.signature_first();
     let names = &again.names;
     let count = again.position;
@@ -1882,7 +1882,7 @@ fn rewritten<'s>(
         let depth = check.elaboration.scope.len();
         let function = crate::functions::function_driven(
             check,
-            expected,
+            (expected, Some(awaited)),
             None,
             count,
             |check, position| {

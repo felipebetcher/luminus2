@@ -69,7 +69,7 @@ pub use rules::shape::{
     NeutralShape, Opens, SequenceReader, Shape, Shaped, Sign, StatementShape, Step, Stops,
 };
 pub use rules::stated::{RowsByBlock, RowsInForce, StatedRow, StatedRows};
-pub use rules::termination::{CycleMention, Handed, Passed, goes_down};
+pub use rules::termination::{AwaitedBody, CycleMention, Handed, Passed, goes_down};
 pub use rules::tries::Tried;
 pub use rules::typed::{
     Checked, CheckedWaits, Expected, Fresh, Frozen, HoldsWhat, Mismatched, Typed, Work,

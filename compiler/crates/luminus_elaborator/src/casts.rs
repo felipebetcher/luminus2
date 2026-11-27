@@ -245,7 +245,7 @@ fn family_of(check: &mut Elaborator<'_>, of: Value, whole: Value, leaf: Value) -
     let asked = check.as_expected(&family_type)?;
     let family = crate::functions::function_driven(
         check,
-        asked,
+        (asked, None),
         Some(Kind::Erased),
         1,
         |_, _| None,

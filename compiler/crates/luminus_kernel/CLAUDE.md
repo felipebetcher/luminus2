@@ -611,15 +611,18 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   a type it writes back, are read there by the kernel's driver
   (`Check::written_back`, `written_typed`) where they mention a member
   of the block, and so is the solution of an unknown (`solve_to`), so
-  their mentions are logged as the kernel logs them; a function in what
-  is read back is no body in work, and the body a member or a join point
-  awaits is held while it is read (`read_back`);
+  their mentions are logged as the kernel logs them. The function that
+  is the body of a member or of a join point is the one whose rule is
+  given the `AwaitedBody` the step that begins that body makes
+  (`function_caller_begins`, `DeclaringJoin::answer`; `Check::function`,
+  `function_of`): a value moved into one rule, so a function read back,
+  or one written inside a type, is no body;
   the rule of a call adds what each argument is of the parameters of the
   definition in work, read off its value where the call stands, or,
   for an argument still an unknown, when the mentions are taken;
   `stated_termination` compares
   each with the lists. A driver says which body it walks
-  (`caller_begins`, `caller_ends`). A definition of the block in work
+  (`caller_begins` or `function_caller_begins`, `caller_ends`). A definition of the block in work
   unfolds only where its cycle is whole, and a call of one whose list
   names a parameter does not unfold where the argument there is a
   projection or an application of a variable (`evaluate.rs`). The

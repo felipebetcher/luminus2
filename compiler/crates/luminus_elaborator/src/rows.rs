@@ -1442,7 +1442,7 @@ impl Rows {
             (names, carried, facts),
             (expected, true, meeting),
         )?;
-        let binding = declaring.answer(check, &mut writing.sequence, signature)?;
+        let (binding, awaited) = declaring.answer(check, &mut writing.sequence, signature)?;
         // A join point that carries no value used once carries no token:
         // nothing crosses the ends of the `match`.
         if let Some(meeting) = meeting {
@@ -1456,7 +1456,7 @@ impl Rows {
             crate::loops::Rebinding::standing_for(Self::stood_for(check, names, carried)?);
         let function = crate::functions::function_driven(
             check,
-            binding.expected(),
+            (binding.expected(), Some(awaited)),
             Some(kind),
             all.len() + facts.len(),
             |check, position| {

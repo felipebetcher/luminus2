@@ -84,7 +84,7 @@ impl<'s> Check<'s> {
             Declaration::Definition { .. } | Declaration::Declared { .. }
         );
         if own {
-            self.caller_begins(member, false);
+            self.caller_begins(member);
             if self.work.tag(type_) == Tag::FunctionType {
                 self.signature_first();
             }
@@ -347,14 +347,26 @@ impl<'s> Check<'s> {
         let Declaration::Definition { body, .. } = declaration else {
             return Ok(());
         };
-        let function = self.work.tag(body) == Tag::Function;
-        self.caller_begins(member, function);
+        // A body that is a function is the one whose binders are the
+        // parameters its calls are read against.
+        let awaited = match self.work.tag(body) == Tag::Function {
+            true => Some(self.function_caller_begins(member)),
+            false => {
+                self.caller_begins(member);
+                None
+            }
+        };
         let checked = self.body_of(member).and_then(|defining| {
             let expected = defining.expected();
             if self.acts_by_type(expected.type_())? {
                 self.own_reason();
             }
-            let walked = self.check(body, Environment::EMPTY, expected.type_())?;
+            let walked = match awaited {
+                Some(awaited) => {
+                    self.check_body(body, Environment::EMPTY, expected.type_(), awaited)?
+                }
+                None => self.check(body, Environment::EMPTY, expected.type_())?,
+            };
             defining.answer(self, walked)
         });
         self.caller_ends();
