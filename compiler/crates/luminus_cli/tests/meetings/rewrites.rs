@@ -970,6 +970,7 @@ fn stated_types(
         if !written_again(statement, stated)
             || reads_what_is_expected(tree, statement, stated)
             || mentions_declared_ahead(tree, statement, stated)
+            || abstracts_a_name(tree, statement, stated)
         {
             continue;
         }
@@ -984,6 +985,34 @@ fn stated_types(
         });
     }
     sites
+}
+
+/// Whether the statement holds a `match` on a name of the top level that
+/// its stated type mentions. Each branch reads the type expected with the
+/// occurrences of that name, as written, read as its constructor
+/// (`language/syntax.md`, Refinement): behind a name or a local of its
+/// own the type mentions it nowhere, and a branch no value reaches is
+/// checked at the type the name's value gives.
+fn abstracts_a_name(
+    tree: &SyntaxTree,
+    statement: Statement<'_>,
+    stated: luminus_syntax::Node,
+) -> bool {
+    let bytes = statement.node_bytes(stated);
+    (0..statement.node_count())
+        .map(luminus_syntax::Node::from_index)
+        .any(|node| {
+            let Some(Expression::Match { scrutinee, .. }) =
+                (statement.kind(node) == NodeKind::Match).then(|| statement.expression(node))
+            else {
+                return false;
+            };
+            let Expression::Name(name) = statement.expression(scrutinee) else {
+                return false;
+            };
+            let name = statement.token_text(name);
+            defines(tree, name) && mentions(statement, &bytes, name)
+        })
 }
 
 /// Whether a stated type mentions a name declared ahead, which may be of

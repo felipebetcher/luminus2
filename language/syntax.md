@@ -778,7 +778,8 @@ erased.
 Where a binder of that type is of a type of class `tracked` that is not known
 yet, the lambda is read once the rest of its statement is, the search for
 tokens among it, since a token of the statement may fix it; one still not
-known then is its environment (below).
+known then is its environment (below). A pattern the statement binds takes
+the value apart after that, so it opens what the environment fixed.
 Its parameter list is positional: each entry is a name or a pattern, and the
 lambda names its binders as it likes, in the order of its type, whatever
 kind of function it is: its list declares new names and gives none. An
@@ -882,8 +883,9 @@ The rules, in the order they are tried:
   and the context. Of two variables, the one bound later is solved. A term
   mentions the variable too where the type of a variable of the term, bound
   after it, does: the two would have no order.
-- An equation at a type of one value (a claim, a token, a constructor of a type
-  with no other and no field, or a tuple of those) is dropped
+- An equation at a type of one value (a claim, a token whose former states
+  `OneValue`, a constructor of a type with no other and no field, or a tuple
+  of those) is dropped
   ([Conversion and equality](theory.md#conversion-and-equality)).
 - A variable against a term that has it under constructors only: no unifier.
 - One constructor applied twice, or two tuples of one type: an equation per
@@ -916,7 +918,8 @@ and every other one does (LUS2014). A branch for a constructor that
 unification omits is accepted and is no code: its fields are bound as the
 constructor declares them, and the equations of its indices with those of
 the scrutinee are its hypotheses, which contradict. It is checked as a
-branch where code runs, and it never returns, since no value reaches it: a
+branch where code runs, at the expected type with the scrutinee read as
+its constructor, as every branch is, and it never returns, since no value reaches it: a
 call that is no term stands in it, a value used once is used at most once
 in it, and it need not use what the other branches use. So a `match` reads
 alike where its scrutinee is a variable and where its value is known: the
@@ -939,7 +942,10 @@ value mentions nothing the branch bound or refined; otherwise the error is
 "cannot infer", and the binding declares its type.
 
 **Refinement.** In each branch the scrutinee is its constructor in the whole
-context. A name or a path is refined as it stands. Any other expression `e`
+context. A name or a path is refined as it stands. A name of the top level
+has its value, which no branch changes: its occurrences in the expected type,
+as written, are read as the constructor, as those of an expression are
+below, and a branch no value reaches is checked at that type too. Any other expression `e`
 is first a binding with no name: its occurrences in the expected type are
 read as that binding where the abstracted type still checks (where it does
 not, a type mismatch names what stayed unrefined), and in the branch the

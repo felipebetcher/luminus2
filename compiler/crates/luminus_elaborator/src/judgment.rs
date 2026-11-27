@@ -32,13 +32,14 @@ use luminus_kernel::{FactRead, JudgedFacts, Judgment, Premises, Refusal, Value};
 use luminus_terms::Read as _;
 
 /// The judgments a goal or a premise asks, every one but `Depth`.
-const JUDGED: [Judgment; 6] = [
+const JUDGED: [Judgment; 7] = [
     Judgment::Objective,
     Judgment::Splits,
     Judgment::Capturable,
     Judgment::NoSize,
     Judgment::Plain,
     Judgment::NoMask,
+    Judgment::OneValue,
 ];
 
 use crate::deciders::{Answer, Failure, Goal, Proof, Said};
@@ -228,6 +229,11 @@ fn said(judgment: Judgment) -> (Code, &'static str, &'static str) {
             Code::ValidFails,
             "proofs.md#valid",
             "`{part}`, a part of `{type}`, asks more of its bytes than to be numbers, as an address, a tag or an erased field does, or nothing in scope says it is plain",
+        ),
+        Judgment::OneValue => (
+            Code::OneValueFails,
+            "proofs.md#onevalue",
+            "`{part}`, a part of `{type}`, has more than one value, or nothing in scope says it has one",
         ),
         Judgment::NoMask => (
             Code::OfItsThreadStored,

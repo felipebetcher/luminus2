@@ -446,6 +446,41 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
+    // Whether a type has one value is the walk of the judgment
+    // `OneValue` alone (`Check::one_value_type`): the class once held a
+    // second answer for tokens beside the walk of `convert.rs`, and the
+    // two could part (unit 26b). Every reader asks the walk; only its
+    // rules name the judgment.
+    (
+        "Judgment::OneValue",
+        "luminus_kernel/",
+        &[
+            (
+                "luminus_kernel/src/rules/judgment.rs method one_value_walk",
+                "the one answer, with no fact, which conversion and the mend ask",
+            ),
+            (
+                "luminus_kernel/src/rules/judgment.rs method leaf",
+                "the walk at a sort and a function type",
+            ),
+            (
+                "luminus_kernel/src/rules/judgment.rs method enters",
+                "the walk enters the fields of a record and the result of a function type",
+            ),
+            (
+                "luminus_kernel/src/rules/judgment.rs method cycle",
+                "a record met again in its own fields has no value",
+            ),
+            (
+                "luminus_kernel/src/rules/judgment.rs method waiting",
+                "the walk at a type that waits, by its sort",
+            ),
+            (
+                "luminus_kernel/src/rules/judgment.rs method former",
+                "the walk at a `type`, one value only where it is a record",
+            ),
+        ],
+    ),
     (
         "FactRead::Owed",
         "luminus_elaborator/",

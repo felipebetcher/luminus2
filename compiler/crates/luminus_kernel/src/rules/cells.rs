@@ -656,7 +656,7 @@ pub enum Piece {
     },
     /// A `tracked` field out of the content: its number, its type at the
     /// fields of the content, its value there, whether every value of
-    /// its type is one (`TypeClass::single`), so that the shell needs not
+    /// its type is one (`Check::one_value_type`), so that the shell needs not
     /// name it, and, where the access is below the whole, the place of
     /// the part in its type, which comes out scaled by the part of the
     /// access, `part_product(outer, inner)`.
@@ -822,7 +822,7 @@ impl<'s> Check<'s> {
                 field,
                 type_: binder.type_,
                 value: binder.local,
-                single: class.single(),
+                single: self.one_value_type(binder.type_)?,
                 scaled,
             });
         }
@@ -1193,13 +1193,10 @@ impl<'s> Check<'s> {
             let binder = self.parameter(&telescope)?;
             self.piece_stands(binder, piece, [of, at, part])?;
             let local = self.bind(&mut telescope)?;
-            if let Piece::Token {
-                type_,
-                single: false,
-                ..
-            } = piece
-            {
-                named.push((type_, local));
+            // A token is named at the type of its piece, which a cut below
+            // the whole scales.
+            if let Piece::Token { single: false, .. } = piece {
+                named.push((binder, local));
             }
         }
         let shell = self.parameter(&telescope)?;

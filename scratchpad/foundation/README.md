@@ -82,6 +82,11 @@ built yet, and what is open.
 
 ## Open
 
+- The number of the format of a block's bytes (`FORMAT`, `luminus_terms`
+  `bytes.rs`) is raised by hand, and two units that each raise it to the
+  same number merge with no conflict (units 33 and 26b both wrote 3).
+  A number made from what the format is, or a test that fails where the
+  bytes of a kept block changed and the number did not, would refuse it.
 - Nothing proves that a program the checker accepts has a proof in the
   logic of the model. The model proves each `external` and that the logic
   is sound for the machine; the rules of the checker, the pairing of an

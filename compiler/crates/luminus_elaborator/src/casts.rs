@@ -227,7 +227,7 @@ fn family_of(check: &mut Elaborator<'_>, of: Value, whole: Value, leaf: Value) -
         check,
         1,
         Some(Kind::Erased),
-        None,
+        (None, None),
         |check, _, _| {
             Ok::<_, Stop>(BinderPart {
                 name: None,
@@ -252,8 +252,9 @@ fn family_of(check: &mut Elaborator<'_>, of: Value, whole: Value, leaf: Value) -
         |check, _, local, mark| check.elaboration.enter_marked(None, local, mark),
         |check, inside, result| {
             let level = check.writer().depth() - 1;
-            let over =
-                luminus_kernel::quote_abstracting(check, whole, leaf, level).map_err(escaped)?;
+            let over = luminus_kernel::quote_abstracting(check, whole, leaf, level)
+                .map_err(escaped)?
+                .family;
             let typed = check.infer(over, inside)?;
             Ok(crate::expression::by_rule(check, typed, result)??)
         },

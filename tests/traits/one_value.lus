@@ -1,0 +1,49 @@
+// theory.md, What a type is made of: whether a type has one value is
+// `OneValue`, which a declared former has where it states an instance and
+// the premises of the instance hold. Conversion reads it with no fact.
+
+external Any: function (T: Type, value: T) -> ghost Type;
+
+// A token whose former states one value, and one whose former does not.
+external Coin: function (n: Natural) -> tracked Type;
+#[instance]
+external one_value_of_coin: function (n: Natural) -> OneValue(Coin(n));
+external Ticket: function (n: Natural) -> tracked Type;
+// Each is of no thread, so a record may hold it.
+#[instance]
+external no_mask_of_coin: function (n: Natural) -> NoMask(Coin(n));
+#[instance]
+external no_mask_of_ticket: function (n: Natural) -> NoMask(Ticket(n));
+
+// Two values of a type of one value convert; two of a type with none do not.
+coins = function (n: Natural, a: ghost Coin(n), b: ghost Coin(n), any: Any(Coin(n), a)) -> Any(Coin(n), b) { any };
+tickets = function (n: Natural, a: ghost Ticket(n), b: ghost Ticket(n), any: Any(Ticket(n), a)) -> Any(Ticket(n), b) { any }; //~ ERROR LUS2001
+
+// An instance with a premise: a `Box` of a type of one value has one.
+external Box: function (T: Type) -> tracked Type;
+#[instance]
+external one_value_of_box: function (T: Type, one: OneValue(T)) -> OneValue(Box(T));
+boxes = function (a: ghost Box(Coin(1)), b: ghost Box(Coin(1)), any: Any(Box(Coin(1)), a)) -> Any(Box(Coin(1)), b) { any };
+boxed_tickets = function (a: ghost Box(Ticket(1)), b: ghost Box(Ticket(1)), any: Any(Box(Ticket(1)), a)) -> Any(Box(Ticket(1)), b) { any }; //~ ERROR LUS2001
+
+// A record of fields of one value has one, and so has a function type into
+// one, by eta.
+Purse = tracked type { (first: Coin(1), second: Coin(2)) };
+purses = function (a: ghost Purse, b: ghost Purse, any: Any(Purse, a)) -> Any(Purse, b) { any };
+Stub = tracked type { (coin: Coin(1), ticket: Ticket(1)) };
+stubs = function (a: ghost Stub, b: ghost Stub, any: Any(Stub, a)) -> Any(Stub, b) { any }; //~ ERROR LUS2001
+minted = function (
+    f: ghost function (n: Natural) -> Coin(n),
+    g: ghost function (n: Natural) -> Coin(n),
+    any: Any(ghost function (n: Natural) -> Coin(n), f),
+) -> Any(ghost function (n: Natural) -> Coin(n), g) { any };
+
+// A goal of the judgment is decided by the walk, with the facts in scope.
+coin_has_one = function (n: Natural) -> OneValue(Coin(n)) { _ };
+purse_has_one: OneValue(Purse) = _;
+ticket_has_one = function (n: Natural) -> OneValue(Ticket(n)) { _ }; //~ ERROR LUS3004
+by_fact = function (T: Type, one: OneValue(T)) -> OneValue((first: T, second: Coin(3))) { _ };
+
+// A fact proves the goal and never makes two values one: conversion reads
+// no fact.
+by_fact_in_conversion = function (T: Type, one: OneValue(T), a: T, b: T, any: Any(T, a)) -> Any(T, b) { any }; //~ ERROR LUS2001

@@ -890,7 +890,10 @@ where the argument is a piece or the rank is lower
 the function that is the body: the step that begins the body of a
 definition or of a join point makes a value, `AwaitedBody`, which its
 driver gives the rule of that one function. No other function, written
-back or inside a type, can be given it, so none claims the body.
+back or inside a type, can be given it, so none claims the body. The
+binders of a declared type that is a function type as written stand at
+the same positions: `AwaitedSignature` is given so to the rule of that
+one function type.
 
 A block has a clock, which advances at each declaration, each body and
 each cycle closed, and it states where each member was written. A

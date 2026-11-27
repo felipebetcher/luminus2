@@ -18,8 +18,8 @@ position. Proofs come from:
   ([Decided arithmetic](#decided-arithmetic)), equalities
   ([Decided equality](#decided-equality)), the judgments of a type (`depth`,
   [`Splits`](#splits), [`Objective`](#objective),
-  [`Capturable`](#capturable), [`NoSize`](#no-size), [`Plain`](#valid) and
-  `NoMask` ([Invariants](concurrency.md#invariants)))
+  [`Capturable`](#capturable), [`NoSize`](#no-size), [`Plain`](#valid),
+  [`OneValue`](#onevalue) and `NoMask` ([Invariants](concurrency.md#invariants)))
   and the forms of bytes ([`Valid`](#valid)).
 
 ## Decided holes
@@ -753,6 +753,36 @@ what a lambda captures is ([Functions](syntax.md#functions)). It is decided as
 objective, a token held at `ghost` being no resource; a fact of one thread,
 `In`, still does not. A fact `Capturable` or `Objective` in scope answers for a
 part not decided, so only a generic definition writes it.
+
+## `OneValue`
+
+```
+public external OneValue: function (T: Type) -> ghost Type;
+```
+
+`OneValue(T)` of the prelude says that every value of `T` is one value
+([Conversion and equality](theory.md#conversion-and-equality), Eta). It is a
+judgment read off `T` by the walk of
+[What a type is made of](theory.md#what-a-type-is-made-of):
+
+- a type of sort `proposition` has one value;
+- a tuple type, and a `type` of one constructor and no index other than a
+  quotient, have one where each field has, erased fields included; a `type`
+  met again inside its own fields has no value, and so not one. Any other
+  `type` has not;
+- a function type has one where its result has, by eta. A sort has not;
+- a declared former of class `proposition` has one, and any other has one
+  where it has an instance of `OneValue` and the premises of the instance
+  hold: `Access`, `Shell`, `Allocation` and `Stake` have one, an `At(P, v)`
+  has none;
+- a type variable, an application of a variable or a projection, and a
+  call that does not reduce, has one where its sort is `proposition`, and
+  otherwise where a fact `OneValue` in scope answers.
+
+A hole of the judgment reads the facts in scope; conversion and the mend
+read none ([Conversion and equality](theory.md#conversion-and-equality)), so
+a fact `OneValue(T)` proves a goal and never makes two values of `T` one. A
+hole that fails is LUS3004, with the part that has more than one value.
 
 ## The classical module
 

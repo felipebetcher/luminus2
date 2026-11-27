@@ -83,7 +83,7 @@ use crate::casts::{cast_where_equal, transport};
 use crate::constructors::{Which, construct, construct_numbered, former_applied};
 use crate::elaboration::{Elab, Elaborator, Stop, blame, node as at_node, token as at_token};
 use crate::front::{self, named};
-use crate::functions::{Before, function, lambda};
+use crate::functions::{Awaited, Before, function, lambda};
 use crate::marks::{Marking, marking};
 use crate::names::{At, Stands};
 use crate::places::{Place, Root, Step as PlaceStep};
@@ -94,8 +94,8 @@ use crate::tuples::{tuple, tuple_of_its_fields, tuple_type};
 use crate::unify::fits;
 use crate::unknowns::Purpose;
 use crate::walk::{Step, postpone};
-use luminus_kernel::AwaitedBody;
 use luminus_kernel::Escape;
+use luminus_kernel::{AwaitedBody, AwaitedSignature};
 
 pub(crate) fn text(name: &str) -> Named {
     Named::Text(name.to_owned())
@@ -338,10 +338,14 @@ fn infer_other<'s>(check: &mut Elaborator<'s>, node: Node) -> Elab<Typed> {
     let statement = check.elaboration.statement;
     match statement.expression(node) {
         Expression::Marked { .. } => match marking(statement, node) {
-            Marking::Kind(kind, function_node) => {
-                function(check, function_node, Some(kind), Before::Nothing, None)
-                    .map(|written| written.typed)
-            }
+            Marking::Kind(kind, function_node) => function(
+                check,
+                function_node,
+                Some(kind),
+                Before::Nothing,
+                Awaited::default(),
+            )
+            .map(|written| written.typed),
             Marking::Constant(operand) => computed(check, node, operand, None),
             // A `type` that nothing binds, marked with its class.
             Marking::Type(class, operand) => {
@@ -384,7 +388,8 @@ fn infer_other<'s>(check: &mut Elaborator<'s>, node: Node) -> Elab<Typed> {
             Message::new("no `self` is in scope here: it names a function in its body"),
         )),
         Expression::Function { .. } => {
-            function(check, node, None, Before::Nothing, None).map(|written| written.typed)
+            function(check, node, None, Before::Nothing, Awaited::default())
+                .map(|written| written.typed)
         }
         Expression::Match {
             scrutinee,
@@ -426,7 +431,8 @@ fn infer_other<'s>(check: &mut Elaborator<'s>, node: Node) -> Elab<Typed> {
         // `function () { body }` where nothing is expected is a function
         // with no value (`language/syntax.md`, Functions).
         Expression::Lambda { parameters, .. } if parameters.is_empty() => {
-            function(check, node, None, Before::Nothing, None).map(|written| written.typed)
+            function(check, node, None, Before::Nothing, Awaited::default())
+                .map(|written| written.typed)
         }
         Expression::Lambda { .. } => Err(check.elaboration.error_found_by(
             Code::CannotInfer,
@@ -453,14 +459,44 @@ fn infer_other<'s>(check: &mut Elaborator<'s>, node: Node) -> Elab<Typed> {
 
 /// The function a member's value is (`function`, under its mark, a
 /// `function` written with its body or a lambda) against the type the
-/// member declares, walked as `check_form` walks it, with its rule given
-/// the body the member awaits (`luminus_kernel`, `AwaitedBody`). A type
-/// a member declares leaves nothing open, so the walk waits on nothing.
+/// member declares, walked as `check_form` walks it, with its rules given
+/// the body the member awaits and, where it writes its signature, the
+/// signature (`luminus_kernel`, `AwaitedBody`, `AwaitedSignature`). A
+/// type a member declares leaves nothing open, so the walk waits on
+/// nothing.
+/// The type a member declares where it is a function type as written
+/// (`function` with no body, under its mark), walked as `infer` walks it,
+/// with its rule given the signature of the member in work
+/// (`luminus_kernel`, `AwaitedSignature`).
+pub(crate) fn own_signature(
+    check: &mut Elaborator<'_>,
+    (value, function): (Node, Node),
+    awaited: AwaitedSignature,
+) -> Elab<Typed> {
+    stand_at(check, at_node(value));
+    check
+        .walked(|check| {
+            check.nested(|check| {
+                let kind = match marking(check.elaboration.statement, value) {
+                    Marking::Kind(kind, _) => Some(kind),
+                    _ => None,
+                };
+                let awaited = Awaited {
+                    body: None,
+                    signature: Some(awaited),
+                };
+                self::function(check, function, kind, Before::Nothing, awaited)
+                    .map(|written| written.typed)
+            })
+        })
+        .map_err(|stop| blame(check, stop, at_node(value)))
+}
+
 pub(crate) fn own_body<'s>(
     check: &mut Elaborator<'s>,
     (value, function): (Node, Node),
     expected: Expected,
-    awaited: AwaitedBody,
+    awaited: Awaited,
 ) -> Elab<Typed> {
     stand_at(check, at_node(value));
     check
@@ -470,18 +506,19 @@ pub(crate) fn own_body<'s>(
                 match (marking(statement, value), statement.expression(function)) {
                     // As `infer_other` walks a function under its kind.
                     (Marking::Kind(kind, _), _) => {
-                        let (kind, awaited) = (Some(kind), Some(awaited));
+                        let kind = Some(kind);
                         let written =
                             self::function(check, function, kind, Before::Nothing, awaited)?;
                         checked(check, value, written.typed, expected)
                     }
+                    // A lambda writes no signature.
                     (_, Expression::Lambda { parameters, body }) => {
-                        lambda(check, function, (parameters, body), expected, Some(awaited))
+                        lambda(check, function, (parameters, body), expected, awaited.body)
                     }
                     (_, Expression::Function { body: Some(_), .. }) => {
                         let kind = expected_kind(check, expected)?;
                         let before = Before::Expected(expected.type_());
-                        let written = self::function(check, function, kind, before, Some(awaited))?;
+                        let written = self::function(check, function, kind, before, awaited)?;
                         checked(check, value, written.typed, expected)
                     }
                     _ => Err(luminus_kernel::Wrong::Malformed.into()),
@@ -553,7 +590,13 @@ fn check_form<'s>(check: &mut Elaborator<'s>, node: Node, expected: Expected) ->
         // `->` or not (`language/theory.md`, Three kinds of function).
         Expression::Function { body: Some(_), .. } => {
             let kind = expected_kind(check, expected)?;
-            let written = function(check, node, kind, Before::Expected(expected.type_()), None)?;
+            let written = function(
+                check,
+                node,
+                kind,
+                Before::Expected(expected.type_()),
+                Awaited::default(),
+            )?;
             checked(check, node, written.typed, expected)
         }
         Expression::Constructor { name } => {
@@ -1167,19 +1210,20 @@ fn lifts(check: &Elaborator<'_>) -> bool {
 /// is the mention of the member, which the field holds. What the walk
 /// runs is a reason of that member alone. The member has its type from
 /// here on, and its body when the statement stands. The walk is given
-/// the body the member awaits, for the rule of its function.
+/// the body the member awaits and its signature, for the rules of its
+/// function and of its type.
 fn lifted<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
     expected: Expected,
-    walk: impl FnOnce(&mut Elaborator<'s>, AwaitedBody) -> Elab<(Typed, Value, Typed)>,
+    walk: impl FnOnce(&mut Elaborator<'s>, AwaitedBody, AwaitedSignature) -> Elab<(Typed, Value, Typed)>,
 ) -> Elab<Typed> {
     let member = crate::definition::reserve(check, at_node(node));
     check.member_begins(member);
     let awaited = check.function_caller_begins(member);
-    check.signature_first();
+    let signature = check.signature_first();
     let self_value = check.elaboration.of_statement.self_value.take();
-    let walked = walk(check, awaited);
+    let walked = walk(check, awaited, signature);
     check.elaboration.of_statement.self_value = self_value;
     check.caller_ends();
     check.member_ends();
@@ -1224,8 +1268,8 @@ fn lifted_lambda<'s>(
     body: Node,
     expected: Expected,
 ) -> Elab<Typed> {
-    lifted(check, node, expected, |check, awaited| {
-        let signature = check.written_typed(expected.type_())?;
+    lifted(check, node, expected, |check, awaited, signature| {
+        let signature = check.written_signature(expected.type_(), signature)?;
         let function = lambda(check, node, (parameters, body), expected, Some(awaited))?;
         Ok((signature, expected.type_(), function))
     })
@@ -1240,7 +1284,7 @@ fn lifted_function(
     kind: Option<Kind>,
     expected: Expected,
 ) -> Elab<Typed> {
-    lifted(check, node, expected, |check, awaited| {
+    lifted(check, node, expected, |check, body, signature| {
         let kind = match kind {
             None => expected_kind(check, expected)?,
             kind => kind,
@@ -1250,7 +1294,10 @@ fn lifted_function(
             function_node,
             kind,
             Before::Expected(expected.type_()),
-            Some(awaited),
+            Awaited {
+                body: Some(body),
+                signature: Some(signature),
+            },
         )?;
         let signature = written.signature.ok_or(luminus_kernel::Wrong::Malformed)?;
         Ok((signature, written.type_, written.typed))

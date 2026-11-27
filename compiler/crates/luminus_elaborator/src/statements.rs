@@ -785,6 +785,7 @@ pub(crate) fn statement<'s>(check: &mut Elaborator<'s>, item: Node) -> Elab<()> 
                     // The rows decide where the value stands, so it is
                     // walked apart (`rows.rs`).
                     let began = check.began();
+                    let since = Since::begin(check);
                     // A tuple pattern on an operator names its result
                     // and its equation.
                     let walked = check.walked_apart(|check| {
@@ -809,6 +810,15 @@ pub(crate) fn statement<'s>(check: &mut Elaborator<'s>, item: Node) -> Elab<()> 
                             _ => infer(check, value),
                         }
                     })?;
+                    // The pattern is the last thing its statement does with
+                    // the value: where the value's type waits, what the
+                    // statement left open is filled first, as at its end, so
+                    // a lambda that waited for its statement, and its
+                    // environment, fix the type the rows open
+                    // (`language/syntax.md`, Lambdas).
+                    if check.waits_on(walked.type_())?.is_some() {
+                        settle_statement(check, since)?;
+                    }
                     // A value a pattern opens has a name.
                     let typed = named(check, value, &began, walked)?;
                     let typed = with_its_type(check, typed, &began)?;

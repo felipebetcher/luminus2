@@ -488,13 +488,13 @@ fill = function (n: Natural = _, buffer: Pointer(Array(u64, n)), access: Access(
     ) {
         .Yes = i < count else {
             .No {
-                full = filled_prefix_without_spare_is_full(value, i, _, _, n = n, spare = truncated_difference(n, i));
+                full = filled_prefix_without_spare_is_full(value, i, n = n, _, spare = truncated_difference(n, i), _);
                 (access)
             }
         };
         mutable buffer[i] = value;
         next = i + 1;
-        step = writing_next_cell_grows_filled_prefix(value, next, _, _, k = i, spare = truncated_difference(n, i), rest = truncated_difference(n, next));
+        step = writing_next_cell_grows_filled_prefix(value, k = i, next, _, spare = truncated_difference(n, i), rest = truncated_difference(n, next), _);
         mutable i = next;
         cells()                        // `access` is found, with the content `step` names
     }

@@ -99,7 +99,7 @@ use crate::rules::matching::{
 use crate::rules::numbers::Numeric;
 use crate::rules::parts::{PartStep, Parts};
 use crate::rules::run::{Conversion, Differ, Part, Refusal, Wrong};
-use crate::rules::termination::AwaitedBody;
+use crate::rules::termination::{AwaitedBody, AwaitedSignature};
 use crate::rules::typed::{Expected, Fresh, Typed};
 use crate::rules::undecided::{Compared, Comparison, Fitted, GoesOn, Next, Waiting};
 use crate::rules::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
@@ -2116,10 +2116,36 @@ impl<'s> Check<'s> {
     ///
     /// What the rules refuse, and the unknown a rule waits on.
     pub fn infer(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        self.walked(|check| check.walk_inferred(term, environment))
+        self.walked(|check| check.walk_inferred(term, environment, None))
     }
 
-    fn walk_inferred(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
+    /// `infer` of the declared type `signature` awaits, a function type
+    /// as written: its rule is given the signature
+    /// (`termination.rs`, `AwaitedSignature`). A type of another form is
+    /// no signature, and is walked as `infer` walks it.
+    ///
+    /// # Errors
+    ///
+    /// As `infer`.
+    pub(crate) fn infer_signature(
+        &mut self,
+        term: Term,
+        environment: Environment,
+        signature: AwaitedSignature,
+    ) -> Rule<Typed> {
+        let signature = match self.work.form(term) {
+            Form::FunctionType { .. } => Some(signature),
+            _ => None,
+        };
+        self.walked(|check| check.walk_inferred(term, environment, signature))
+    }
+
+    fn walk_inferred(
+        &mut self,
+        term: Term,
+        environment: Environment,
+        signature: Option<AwaitedSignature>,
+    ) -> Rule<Typed> {
         self.try_alternatives(term, environment, None);
         let closed = self.work.free_range(term) == 0;
         let key = (
@@ -2132,7 +2158,9 @@ impl<'s> Check<'s> {
         );
         // A term that is counted is walked where it stands: the type
         // found for it elsewhere says nothing of its uses here.
-        if self.count.erased > 0
+        // A signature's rule is walked, since it binds the parameters.
+        if signature.is_none()
+            && self.count.erased > 0
             && self.state.shortcuts.types
             && let Some(kept) = self
                 .state
@@ -2145,7 +2173,14 @@ impl<'s> Check<'s> {
             return Ok(self.found(term, environment, type_, None));
         }
         let start = self.reading_starts();
-        let typed = self.nested(|check| check.infer_form(term, environment))?;
+        let typed = match signature {
+            Some(signature) => self.nested(|check| {
+                check
+                    .infer_function_type_levels(term, environment, None, Some(signature))
+                    .map(|(typed, _)| typed)
+            })?,
+            None => self.nested(|check| check.infer_form(term, environment))?,
+        };
         // A part that holds what may not end says so where it is taken,
         // which a type found elsewhere would not.
         if typed.holding().is_none() {
@@ -2958,7 +2993,7 @@ impl<'s> Check<'s> {
         environment: Environment,
         builds: Option<usize>,
     ) -> Rule<Typed> {
-        self.infer_function_type_levels(term, environment, builds)
+        self.infer_function_type_levels(term, environment, builds, None)
             .map(|(typed, _)| typed)
     }
 
@@ -2969,6 +3004,7 @@ impl<'s> Check<'s> {
         term: Term,
         environment: Environment,
         builds: Option<usize>,
+        signature: Option<AwaitedSignature>,
     ) -> Rule<(Typed, Vec<Found>)> {
         let Form::FunctionType {
             kind,
@@ -2983,7 +3019,7 @@ impl<'s> Check<'s> {
         // hold a kind not found yet, which the reading waits on.
         let kind = self.kind_value(kind)?;
         let node = Self::read_node(term, environment);
-        let step = self.function_type(node, binders.len(), Some(kind), builds)?;
+        let step = self.function_type(node, binders.len(), Some(kind), builds, signature)?;
         let asking = self.binders_walked(step, &binders)?;
         let walked = self.infer(result, asking.inside())?;
         let (typed, _, levels) = asking.answer(self, walked)?;

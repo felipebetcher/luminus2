@@ -4,12 +4,14 @@
 // where it is in scope.
 (Pointer, Access) = std.memory;
 
-// Two values of an `external` former of `tracked Type` convert
-// (theory.md, Tokens): an `Answer(3)` the program made holds what the
-// shell had, and at part 1 the record is whole again.
+// A token whose former states one value holds no more than its type
+// (theory.md, What a type is made of): an `Answer(3)` the program made
+// holds what the shell had, and at part 1 the record is whole again.
 external Answer: function (n: Natural) -> tracked Type;
 #[instance]
 external no_mask_of_answer: function (n: Natural) -> NoMask(Answer(n));
+#[instance]
+external one_value_of_answer: function (n: Natural) -> OneValue(Answer(n));
 external answer_of: function (n: Natural) -> (answer: Answer(n));
 external drop_answer: function (n: Natural = _, answer: Answer(n) = _) -> Unit;
 Answered = type { (count: u64, answer: Answer(3)) };
@@ -18,6 +20,21 @@ another = function (at: Pointer(Answered), v: ghost Answered, held: Access(at, v
     drop_answer(n = 3);
     (answer) = answer_of(n = 3);
     (held = _)
+};
+
+// One whose former states none holds what it is: the token made is not
+// the one the shell names, and the record holds it.
+external Reply: function (n: Natural) -> tracked Type;
+#[instance]
+external no_mask_of_reply: function (n: Natural) -> NoMask(Reply(n));
+external reply_of: function (n: Natural) -> (reply: Reply(n));
+external drop_reply: function (n: Natural = _, reply: Reply(n) = _) -> Unit;
+Replied = type { (count: u64, reply: Reply(3)) };
+replaced = function (at: Pointer(Replied), v: ghost Replied, held: Access(at, v)) -> (held: Access(at, .(count = 1, reply = v.reply))) {
+    mutable at.count = 1;
+    drop_reply(n = 3);
+    (reply) = reply_of(n = 3);
+    (held = _) //~ ERROR LUS4018
 };
 
 // A token whose values differ: the mend takes the one the shell names,

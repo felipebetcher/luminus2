@@ -378,6 +378,7 @@ has no type. `at_cell` is `retype` of the range of one cell, read as
 |---|---|---|---|---|---|
 | `Pointer` | name | `ref T`: a location, where a cell of `T` ends below `2^64` (`fits_at`) | `types.v` | | |
 | `Access` | name | `access` | `types.v` | | |
+| `one_value_of_access` | fact | `token_one_value`, at the reading `access_token T l c p` of an `Access` in a content, a `token` whose carrier is `unit` | `builtin.v`, `types.v` | same | |
 | `fractional_of_access` | fact | `split_part`, `join_part` | `access.v`, `types.v` | less: the model has no `Fractional`; the instance is the pair of these two moves, `split_part` taking `Splits T`, the premise | |
 | `Frozen` | name | `frozen` | `frozen.v` | | |
 | `Shell` | name | `shell_named`, at a record | `builtin.v` | | |
@@ -385,6 +386,7 @@ has no type. `at_cell` is `retype` of the range of one cell, read as
 | `at_offset` | name | `at_offset` | `types.v` | | |
 | `Exposed` | name | `exposed`: the address is in the set the machine exposed, and its type has a size | `numbers.v` | | |
 | `Allocation` | name | `alloc` | `types.v` | | |
+| `one_value_of_allocation` | fact | `token_one_value`, at the reading `alloc_token T l p`, a `token` | `builtin.v`, `types.v` | same | |
 | `objective_of_allocation` | fact | `block_objective`, of the `block` that `alloc` is | `invariants/tokens.v` | same | |
 | `fractional_of_allocation` | fact | `split_alloc`, `join_alloc` | `heap.v` | less: the model has no `Fractional`; the instance is the pair of `split_allocation` and `join_allocation` | |
 | `heap_instance` | name | a `gname` at which no ghost state is allocated | | | |
@@ -632,6 +634,7 @@ of `Natural`. The model has a lemma of each still, which no external asks.
 | `objective_of_invariant` | fact | `invariant_objective`, with the pure part of `Invariant` | `threads/local.v` | same |
 | `Stake`, `Permanent` | name | `Stake`, `Permanent` | `std/moves.v` | |
 | `objective_of_stake`, `objective_of_permanent` | fact | `stake_objective`, of the `stake` each is | `atomics/shared.v` | same |
+| `one_value_of_stake` | fact | `token_one_value`, at the reading `token (Stake n)` of a `Stake` in a content | `builtin.v`, `types.v` | same |
 | `fractional_of_stake` | fact | `split_stake`, `join_stake` | `std/moves.v` | less: the model has no `Fractional`; the instance is the pair of these two moves |
 | `Mask` | name | `Mask` | `std/invariant.v` | |
 | `Opened` | name | `Opened` | `std/moves.v` | |
@@ -823,6 +826,7 @@ pure operators of the machine, generic in the sign and the width (`widths.v`).
 | `Objective` | name | `Objective P`, and `objective c` on a code | `invariants/tokens.v` | | |
 | `NoMask` | name | `True`: a content of the model may hold a mask, and the rule that none is stored is the checker's | | | |
 | `Capturable` | name | `True`: what a lambda captures is held at 0, which the model erases, and the rule that it is objective is the checker's | | | |
+| `OneValue` | name | `∀ a b : ty_car T, a = b`, which `token_one_value` and `whole_token_one_value` prove of every token of a content | `builtin.v` | | |
 | `depth` | name | `below c l` | | | |
 | `nodes` | name | none: a recursion that goes down in it goes down in its fuel, which the model reads as structural | | | |
 | `Array` | name | `array T n` | `types.v` | | |

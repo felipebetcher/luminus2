@@ -69,7 +69,9 @@ pub use rules::shape::{
     NeutralShape, Opens, SequenceReader, Shape, Shaped, Sign, StatementShape, Step, Stops,
 };
 pub use rules::stated::{RowsByBlock, RowsInForce, StatedRow, StatedRows};
-pub use rules::termination::{AwaitedBody, CycleMention, Handed, Passed, goes_down};
+pub use rules::termination::{
+    AwaitedBody, AwaitedSignature, CycleMention, Handed, Passed, goes_down,
+};
 pub use rules::tries::Tried;
 pub use rules::typed::{
     Checked, CheckedWaits, Expected, Fresh, Frozen, HoldsWhat, Mismatched, Typed, Work,
@@ -92,8 +94,8 @@ pub use writer::builder::{NotFrozen, Writer};
 pub use writer::logged::LoggedEvent;
 pub use writer::proof::{DecidedPart, PartBinder, ProofBinder, ProofCase, ProofPart, ProofStep};
 pub use writer::quote::{
-    ClosedBinder, Escape, Renaming, Target as QuoteTarget, quote, quote_abstracting, quote_naming,
-    quote_renamed, quote_settled,
+    Abstracted, ClosedBinder, Escape, Renaming, Target as QuoteTarget, quote, quote_abstracting,
+    quote_naming, quote_renamed, quote_settled,
 };
 pub use writer::ranks::LeastRanks;
 pub use writer::rule_stands::{Rank, RuleRefused, Stood, rule_stands};

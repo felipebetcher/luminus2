@@ -103,8 +103,8 @@
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
     Arm, BinderPart, BranchPart, DefaultPart, Equation, Exclusion, Expected, Fresh, Hypothesis,
-    MatchEnds, Motive, Next, Offer, QuoteTarget, Refusal, RestStep, Shape, SplitKind, SplitStep,
-    Stated, Subject, Typed, Value, Wrong,
+    MatchEnds, Motive, Next, Offer, Refusal, RestStep, Shape, SplitKind, SplitStep, Stated,
+    Subject, Typed, Value, Wrong,
 };
 use luminus_syntax::{Children, Node, Pattern, Token};
 
@@ -910,20 +910,25 @@ impl Rows {
                 let Place { type_, value, .. } = self.places[place];
                 let (typed, subject) = self.mention(check, place)?;
                 let depth = check.elaboration.scope.len();
-                // A scrutinee that waits and is no variable is refined
-                // nowhere: the type expected is read with each of its
-                // occurrences as the constructor of the branch, where
-                // the type so read still checks.
+                // Each branch is checked at the type expected with the
+                // scrutinee, as it stands, read as the constructor of the
+                // branch (`language/syntax.md`, Refinement). A variable
+                // the kernel's refinement defines in the branch, so the
+                // type expected reads it so as it is. Any other scrutinee,
+                // a call, a name of known value or a value written out,
+                // no refinement reaches: the motive is the type expected
+                // with each occurrence of it abstracted, where the type so
+                // read still checks.
                 // A scrutinee whose type has one value, a proof or a
                 // token, is every value of its type: nothing of the type
                 // expected is read as it.
-                let waits = matches!(check.weak_head(value)?, Value::Neutral(_))
-                    && !matches!(check.class_of(type_), Ok(class) if class.single())
+                let abstracted = !matches!(check.weak_head(value)?, Value::Local(_))
+                    && !check.one_value_type(type_)?
                     && matches!(check.one_value(type_), Ok(None));
                 let node = self.node;
                 // The type expected is read for the scrutinee before any
                 // branch: a meeting of the ends is decided first.
-                if waits {
+                if abstracted {
                     crate::meetings::decided_if_read(check, node, value)?;
                 }
                 let places = self.places.len();
@@ -931,14 +936,11 @@ impl Rows {
                 let asking = check.eliminate(Fresh::NEW, typed, &subject, own, default);
                 let asking = self.answered(check, place, &constructors, asking)?;
                 let constant = Motive::Constant(expected);
-                let motive = if waits {
+                let motive = if abstracted {
                     let level = check.writer().depth() - 1;
-                    let written = luminus_kernel::quote(check, expected.type_(), QuoteTarget::Here);
-                    let family =
-                        luminus_kernel::quote_abstracting(check, expected.type_(), value, level);
-                    match (family, written) {
-                        (Ok(family), Ok(written)) if family != written => {
-                            family_motive(check, family, asking.inside())?.unwrap_or(constant)
+                    match luminus_kernel::quote_abstracting(check, expected.type_(), value, level) {
+                        Ok(read) if read.occurs => {
+                            family_motive(check, read.family, asking.inside())?.unwrap_or(constant)
                         }
                         _ => constant,
                     }
@@ -1558,7 +1560,7 @@ impl Rows {
             check,
             given.len() + facts.len(),
             Some(kind),
-            None,
+            (None, None),
             |check, position, _| {
                 // A fact of the paths, after the names, is no name.
                 if let Some(&fact) = position
@@ -2399,7 +2401,7 @@ fn excluded(check: &mut Elaborator<'_>, node: Node, exclusion: &Exclusion) -> El
         check,
         count + 1,
         Some(luminus_terms::Kind::Erased),
-        None,
+        (None, None),
         |check, position, _| {
             let type_ = {
                 let (fields, bound) = &*state.borrow();
@@ -2696,7 +2698,7 @@ fn difference(check: &mut Elaborator<'_>, node: Node, sides: [Value; 3]) -> Elab
         check,
         1,
         Some(luminus_terms::Kind::Erased),
-        None,
+        (None, None),
         |check, _, _| {
             let equal = crate::expression::equal_of_role(check, at_node(node), sides)?;
             Ok::<_, Stop>(BinderPart {

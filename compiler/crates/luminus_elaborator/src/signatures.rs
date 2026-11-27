@@ -10,7 +10,8 @@
 use luminus_diagnostics::{Code, Message};
 
 use luminus_kernel::{
-    BinderPart, BindersStep, Closing, DefaultPart, Environment, Expected, Fresh, Typed, Value,
+    AwaitedSignature, BinderPart, BindersStep, Closing, DefaultPart, Environment, Expected, Fresh,
+    Typed, Value,
 };
 use luminus_syntax::{BinderForm, Expression, Node, Postfix};
 use luminus_terms::{Class, Kind, Kinded, Unknown};
@@ -310,8 +311,42 @@ impl<'a> SourceBinders<'a> {
     /// Brings the variable of a binder into scope, with the mark it
     /// writes.
     pub(crate) fn bound(&self, check: &mut Elaborator<'_>, position: usize, local: Value) {
+        self.bound_for(check, position, local, None);
+    }
+
+    /// Brings the variable of a binder into scope, with the mark it
+    /// writes, standing for `origin` where one is given: a binder of a
+    /// loop's invariant stands for what the entry found
+    /// (`Elaboration::enter_standing_for`).
+    pub(crate) fn bound_for(
+        &self,
+        check: &mut Elaborator<'_>,
+        position: usize,
+        local: Value,
+        origin: Option<luminus_kernel::Local>,
+    ) {
         let written = self.written_name(check, position);
-        let mark = match self.binders[position] {
+        let mark = self.mark(check, position);
+        let run = &mut check.elaboration;
+        // A local a member closes over is found at its level from here.
+        if let Item::Closed(index, _) = self.binders[position] {
+            run.closed[index as usize].level = Some(run.scope.len() as u32);
+        }
+        if let (Item::Hole(hole), Value::Local(local)) = (self.binders[position], local) {
+            run.of_statement
+                .signature_holes
+                .push((hole, run.scope.len() as u32, local));
+        }
+        match origin {
+            Some(origin) => run.enter_standing_for(written, local, mark, origin),
+            None => run.enter_marked(written, local, mark),
+        }
+    }
+
+    /// The mark a binder writes: of its type, of the parameter it names,
+    /// `ghost` for a `_`, and of the local a member closes over.
+    pub(crate) fn mark(&self, check: &mut Elaborator<'_>, position: usize) -> Option<Class> {
+        match self.binders[position] {
             Item::Binder(binder) => match check.elaboration.statement.binder(binder) {
                 BinderForm::Binder { declared_type, .. } => marked_type(check, declared_type).0,
                 BinderForm::Given { name, .. } => {
@@ -323,21 +358,8 @@ impl<'a> SourceBinders<'a> {
                 _ => None,
             },
             Item::Hole(_) => Some(Class::Ghost),
-            Item::Closed(index, _) => {
-                let run = &mut check.elaboration;
-                let level = run.scope.len() as u32;
-                let closed = &mut run.closed[index as usize];
-                closed.level = Some(level);
-                closed.binder().0
-            }
-        };
-        let run = &mut check.elaboration;
-        if let (Item::Hole(hole), Value::Local(local)) = (self.binders[position], local) {
-            run.of_statement
-                .signature_holes
-                .push((hole, run.scope.len() as u32, local));
+            Item::Closed(index, _) => check.elaboration.closed[index as usize].binder().0,
         }
-        run.enter_marked(written, local, mark);
     }
 }
 
@@ -346,19 +368,20 @@ impl<'a> SourceBinders<'a> {
 /// before it, `default` its default at the type of the binder, `bound` is
 /// told each binder bound before the next part is walked, and `result`
 /// walks the result under them all. The answer is the type typed, and
-/// its kind.
+/// its kind. `signature` is given where it is the declared type of the
+/// member in work (`luminus_kernel`, `AwaitedSignature`).
 #[expect(clippy::too_many_arguments, reason = "the parts of a function type")]
 pub(crate) fn function_type_driven<'s>(
     check: &mut Elaborator<'s>,
     count: usize,
     stated: Option<Kind>,
-    builds: Option<usize>,
+    (builds, signature): (Option<usize>, Option<AwaitedSignature>),
     mut binder: impl FnMut(&mut Elaborator<'s>, usize, Environment) -> Elab<BinderPart>,
     mut default: impl FnMut(&mut Elaborator<'s>, usize, Environment, Expected) -> Elab<DefaultPart>,
     mut bound: impl FnMut(&mut Elaborator<'s>, usize, Value),
     result: impl FnOnce(&mut Elaborator<'s>, Environment) -> Elab<Typed>,
 ) -> Elab<(Typed, Kinded<Unknown>)> {
-    let step = check.function_type(Fresh::NEW, count, stated, builds)?;
+    let step = check.function_type(Fresh::NEW, count, stated, builds, signature)?;
     let asking = binders_driven(check, step, &mut binder, &mut default, &mut bound)?;
     if let Some((position, local)) = asking.bound() {
         bound(check, position, local);
@@ -411,12 +434,13 @@ fn binders_driven<'s, E: Closing>(
 /// The rule of a function type over the binders of the source, with what
 /// gives the result: the type typed, and its kind, the one `stated` or
 /// the one the rule finds. `builds` says the binders are those of a
-/// constructor, with how many of them are the binders of its former. The
-/// scope is left as it was found.
+/// constructor, with how many of them are the binders of its former,
+/// beside the signature its rule is given where the type is the declared
+/// type of the member in work. The scope is left as it was found.
 pub(crate) fn binders_to<'s>(
     check: &mut Elaborator<'s>,
     stated: Option<Kind>,
-    builds: Option<usize>,
+    builds: (Option<usize>, Option<AwaitedSignature>),
     binders: &[Item],
     result: impl FnOnce(&mut Elaborator<'s>) -> Elab<Typed>,
 ) -> Elab<(Typed, Kinded<Unknown>)> {
