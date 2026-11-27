@@ -156,38 +156,16 @@ pub(super) fn mended_at(
     )?))
 }
 
-/// An access emptied where it holds a value: forgotten where the value is
-/// of class `free`, and LUS4006 where it is used once.
+/// An access emptied where it holds a value: forgotten (`moves.rs`,
+/// `forgotten`).
 pub(super) fn emptied(check: &mut Elaborator<'_>, node: Node, held: Held) -> Elab<Held> {
-    let Some([of, at, content, _]) = check.access_parts(held.type_)? else {
+    let Some([_, _, content, _]) = check.access_parts(held.type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     if matches!(check.content_value(content)?, Some(None)) {
         return Ok(held);
     }
-    let class = check.class_of(of)?;
-    if class.in_program != luminus_kernel::Answer::Yes
-        || class.used_once != luminus_kernel::Answer::No
-    {
-        return Err(check.elaboration.error_found_by(
-            Code::CellCannotDie,
-            "memory.md",
-            at_node(node),
-            Message::new(
-                "an empty cell is asked, and the cell holds a value used once: move it out first",
-            ),
-        ));
-    }
-    let at = value_operand(check, node, at)?;
-    let access = token_operand(check, node, &held)?;
-    let made = moved(
-        check,
-        node,
-        Role::Forget,
-        vec![("at", at), ("access", access)],
-        1,
-    )?;
-    held_local(check, made[0])
+    forgotten(check, node, held, true)
 }
 
 /// The token at an address, as it stands: an access there, or one mended

@@ -1695,13 +1695,28 @@ public external alloca: function (T: linear Type, count: u64)
 // A content of class `free` needs nothing to end, so it may be forgotten where
 // .Uninitialized is asked: before a `free`, at the end of a cell. It is a change of
 // the content, as a write is, and not an equation.
-#[role(forget)]
 public external forget: tracked function (
     T: free Type = _,
     at: Pointer(T),
     content: Content(T) = _,
-    access: Access(at, content) = _,
-) -> (access: Access(at, .Uninitialized));
+    token: Access(at, content) = _,
+) -> (token: Access(at, .Uninitialized));
+
+// A token whose content is forgotten where .Uninitialized is asked, through its
+// former's instance of `Forgettable` (lang.md 4.6, The moves): the token as a
+// function of its cell's type, address and content, whole. The checker writes
+// `instance.forget(T, at, content, token)` where the content is of class
+// `free`.
+#[role(Forgettable)]
+public Forgettable = free type (Token: function (T: free Type, at: Pointer(T), content: Content(T)) -> tracked Type) {
+    public (
+        forget: tracked function (T: free Type, at: Pointer(T), content: Content(T), token: Token(T, at, content))
+            -> (token: Token(T, at, .Uninitialized)),
+    ),
+};
+
+#[instance]
+public forgettable_of_access: Forgettable(function (T, at, content) { Access(at, content) }) = .(forget = forget);
 
 // An array that is .Uninitialized is n cells that are .Uninitialized, and back. Both take the
 // whole access: two parts of one cell never spell its content two ways, which

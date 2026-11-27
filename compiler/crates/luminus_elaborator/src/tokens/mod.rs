@@ -568,15 +568,9 @@ fn shared(
                 return Err(luminus_kernel::Wrong::Malformed.into());
             };
             let share = match (request.roles.address, request.roles.content) {
-                (Some(at), Some(content)) => content_taken(
-                    check,
-                    node,
-                    &request,
-                    request.arguments[at],
-                    share,
-                    content,
-                    (true, false),
-                )?,
+                (Some(_), Some(content)) => {
+                    content_taken(check, node, &request, share, content, (true, false))?
+                }
                 _ => share,
             };
             answers[index] = Some(Answer::Held(share));

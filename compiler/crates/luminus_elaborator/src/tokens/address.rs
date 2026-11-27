@@ -143,9 +143,7 @@ pub(super) fn by_address(
     }
     let held = taken(check, node, asked, Some(address), pieces, moves)?;
     Ok(Found::Token(match asked.roles.content {
-        Some(content) => {
-            content_taken(check, node, asked, address, held, content, (moves, meeting))?
-        }
+        Some(content) => content_taken(check, node, asked, held, content, (moves, meeting))?,
         None => held,
     }))
 }

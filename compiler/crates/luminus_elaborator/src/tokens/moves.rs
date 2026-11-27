@@ -32,20 +32,40 @@ enum InstanceOf<'s> {
     Field(Value, u32),
 }
 
-/// The instance of `Fractional` at the head of a token: at a declared
-/// former, the one the table holds at its slot; at a spine `r.f`, as
-/// `A.Owned` of an allocator, the field of the record `r` whose type,
-/// past its binders, is `Fractional` of a family headed by `r.f`, as a
-/// field of a class of Lean that is an instance of another is one at its
-/// own projection (`instance` on a structure's parent projection).
+/// What an instance of a trait of the moves is applied to, of the
+/// arguments of the token's type: all but its part, for `Fractional`,
+/// whose family abstracts the part; none, for one whose family abstracts
+/// every argument it does not fix, as `Forgettable`'s.
+#[derive(Clone, Copy)]
+pub(super) enum Applied {
+    ButPart,
+    Nothing,
+}
+
+/// The instance of `Fractional` at the head of a token.
 pub(super) fn fractional<'s>(
     check: &mut Elaborator<'s>,
     held: &Held,
 ) -> Elab<Option<Instance<'s>>> {
+    instance_of(check, Role::Fractional, held, Applied::ButPart)
+}
+
+/// The instance of a trait of the moves at the head of a token: at a
+/// declared former, the one the table holds at its slot; at a spine `r.f`, as
+/// `A.Owned` of an allocator, the field of the record `r` whose type,
+/// past its binders, is `Fractional` of a family headed by `r.f`, as a
+/// field of a class of Lean that is an instance of another is one at its
+/// own projection (`instance` on a structure's parent projection).
+pub(super) fn instance_of<'s>(
+    check: &mut Elaborator<'s>,
+    trait_: Role,
+    held: &Held,
+    applied: Applied,
+) -> Elab<Option<Instance<'s>>> {
     let Some(asked) = read(check, held.type_)? else {
         return Ok(None);
     };
-    let Some((trait_block, trait_member)) = check.elaboration.role(Role::Fractional) else {
+    let Some((trait_block, trait_member)) = check.elaboration.role(trait_) else {
         return Ok(None);
     };
     let of = match (&asked.head, asked.function) {
@@ -71,13 +91,16 @@ pub(super) fn fractional<'s>(
         }
         (Head::Spine { .. }, None) => return Ok(None),
     };
-    let arguments = asked
-        .arguments
-        .iter()
-        .enumerate()
-        .filter(|&(position, _)| Some(position) != asked.roles.part)
-        .map(|(_, &argument)| argument)
-        .collect();
+    let arguments = match applied {
+        Applied::ButPart => asked
+            .arguments
+            .iter()
+            .enumerate()
+            .filter(|&(position, _)| Some(position) != asked.roles.part)
+            .map(|(_, &argument)| argument)
+            .collect(),
+        Applied::Nothing => Vec::new(),
+    };
     Ok(Some(Instance { of, arguments }))
 }
 
@@ -433,7 +456,6 @@ pub(super) fn content_taken(
     check: &mut Elaborator<'_>,
     node: Node,
     asked: &Asked,
-    address: Value,
     held: Held,
     position: usize,
     (moves, meeting): (bool, bool),
@@ -458,36 +480,68 @@ pub(super) fn content_taken(
         }
         return content_proved(check, node, asked, held, position, has, moves);
     }
-    let Some(of) = pointed(check, asked)? else {
-        return Ok(held);
+    forgotten(check, node, held, moves)
+}
+
+/// A token whose cell holds a value, forgotten to `.Uninitialized`
+/// through its former's instance of `Forgettable`
+/// (`language/memory.md`, Forgetting): `instance.forget(T, at, content,
+/// token)`, where the value is of class `free`, and LUS4006 where it is
+/// used once, which is moved out first. The one rule of forgetting, which
+/// a request that asks a cell empty and the mend of a record asked empty
+/// both ask. A token whose former has no instance is not forgotten:
+/// LUS4006 too.
+pub(super) fn forgotten(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    held: Held,
+    moves: bool,
+) -> Elab<Held> {
+    let Some([of, at, content, _]) = check.access_parts(held.type_)? else {
+        return Err(cannot_die(check, node));
     };
-    // A content used once is not forgotten: it is moved out first.
     let class = check.class_of(of)?;
     if class.in_program != luminus_kernel::Answer::Yes
         || class.used_once != luminus_kernel::Answer::No
     {
-        return Err(check.elaboration.error_found_by(
-            Code::CellCannotDie,
-            "memory.md",
-            at_node(node),
-            Message::new(
-                "an empty cell is asked, and the cell holds a value used once: move it out first",
-            ),
-        ));
+        return Err(cannot_die(check, node));
     }
     if !moves {
         return Err(no_room(check, node));
     }
-    let at = value_operand(check, node, address)?;
-    let access = token_operand(check, node, &held)?;
-    let made = moved(
+    let Some(instance) = instance_of(check, Role::Forgettable, &held, Applied::Nothing)? else {
+        return Err(cannot_die(check, node));
+    };
+    let of = value_operand(check, node, of)?;
+    let at = value_operand(check, node, at)?;
+    let content = value_operand(check, node, content)?;
+    let token = token_operand(check, node, &held)?;
+    let made = moved_through(
         check,
         node,
-        Role::Forget,
-        vec![("at", at), ("access", access)],
+        &instance,
+        "forget",
+        vec![
+            ("T", of),
+            ("at", at),
+            ("content", content),
+            ("token", token),
+        ],
         1,
     )?;
     held_local(check, made[0])
+}
+
+/// LUS4006: an empty cell is asked of one whose value is used once.
+fn cannot_die(check: &mut Elaborator<'_>, node: Node) -> Stop {
+    check.elaboration.error_found_by(
+        Code::CellCannotDie,
+        "memory.md",
+        at_node(node),
+        Message::new(
+            "an empty cell is asked, and the cell holds a value used once: move it out first",
+        ),
+    )
 }
 
 /// A full content asked of a token that holds another: the token cast to
@@ -598,35 +652,39 @@ pub(super) fn moved_through<'s>(
     let Some(statement) = crate::front::statement_began(check) else {
         return Err(no_room(check, node));
     };
-    // The instance is a statement of its own in front, a tracked call
-    // that gives a new value, and the move a call through its field.
-    let mut given = Vec::with_capacity(instance.arguments.len());
-    for &argument in &instance.arguments {
-        given.push((None, value_operand(check, node, argument)?));
-    }
-    let bound = crate::front::write_in_front(check, statement, given, |check, given| {
-        let began = check.began();
-        let at = match instance.of {
-            InstanceOf::Member(block, member) => crate::resolve::member(check, block, member)?,
-            InstanceOf::Field(record, field) => {
-                let record = check.written_typed(record)?;
-                crate::expression::field_written(check, record, field)?
+    // An instance that is a function is applied in a statement of its
+    // own in front, a tracked call that gives a new value; one that is a
+    // value, as a record of the table, is read where the move stands.
+    // The move is then a call through its field.
+    let bound = match (&instance.of, instance.arguments.is_empty()) {
+        (InstanceOf::Member(..), true) => None,
+        _ => {
+            let mut given = Vec::with_capacity(instance.arguments.len());
+            for &argument in &instance.arguments {
+                given.push((None, value_operand(check, node, argument)?));
             }
-        };
-        let applied = crate::expression::call_written(check, node, at, given)?;
-        crate::front::opened(check, node, &began, applied, 1)
-    })?;
-    let Some([bound]) = bound.as_deref() else {
-        return Err(no_room(check, node));
+            let bound = crate::front::write_in_front(check, statement, given, |check, given| {
+                let began = check.began();
+                let at = instance_mentioned(check, instance)?;
+                let applied = crate::expression::call_written(check, node, at, given)?;
+                crate::front::opened(check, node, &began, applied, 1)
+            })?;
+            match bound.as_deref() {
+                Some(&[bound]) => Some(bound),
+                _ => return Err(no_room(check, node)),
+            }
+        }
     };
-    let bound = *bound;
     let operands: Vec<(Option<&'static str>, Operand)> = operands
         .into_iter()
         .map(|(name, operand)| (Some(name), operand))
         .collect();
     let made = crate::front::write_in_front(check, statement, operands, |check, operands| {
         let began = check.began();
-        let applied = check.variable(Fresh::NEW, bound)?;
+        let applied = match bound {
+            Some(bound) => check.variable(Fresh::NEW, bound)?,
+            None => instance_mentioned(check, instance)?,
+        };
         let Some(index) = crate::operators::field_index(check, applied.type_(), field)? else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
@@ -637,6 +695,18 @@ pub(super) fn moved_through<'s>(
     match made {
         Some(made) => Ok(made),
         None => Err(no_room(check, node)),
+    }
+}
+
+/// The instance as a part: the member's mention, or the field of the
+/// record it is.
+fn instance_mentioned<'s>(check: &mut Elaborator<'s>, instance: &Instance<'s>) -> Elab<Typed> {
+    match instance.of {
+        InstanceOf::Member(block, member) => crate::resolve::member(check, block, member),
+        InstanceOf::Field(record, field) => {
+            let record = check.written_typed(record)?;
+            crate::expression::field_written(check, record, field)
+        }
     }
 }
 
