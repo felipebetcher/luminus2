@@ -860,6 +860,9 @@ pub struct ReadingStart {
     positional: u64,
     met: u32,
     refined: u32,
+    /// How many refinements were made: one made since came into force
+    /// inside the reading.
+    refinements: u32,
 }
 
 impl ReadingStart {
@@ -1412,6 +1415,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             positional: self.positional.load(std::sync::atomic::Ordering::Relaxed),
             met: self.met.len() as u32,
             refined: self.refined_reads.len() as u32,
+            refinements: self.refinements.len() as u32,
         }
     }
 
@@ -1434,7 +1438,11 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     /// The depth among those in force of the deepest refinement a reading
     /// that began at `start` read, none where it read none; none at all
-    /// where it read one no longer in force.
+    /// where it read one no longer in force that was in force where it
+    /// began. A refinement the reading made itself and ended, as the walk
+    /// of a type ends that of each branch of a `match` it reads, or made
+    /// in an attempt it gave up, is a step of its own work: what it found
+    /// holds outside it.
     fn deepest_read(&self, start: ReadingStart) -> Option<Option<usize>> {
         let mut deepest = None;
         for read in self
@@ -1442,12 +1450,18 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             .get(start.refined as usize..)
             .unwrap_or(&[])
         {
-            let depth = read.and_then(|refinement| {
-                self.in_force
-                    .iter()
-                    .position(|in_force| in_force.refinement == refinement)
-            })?;
-            deepest = deepest.max(Some(depth));
+            let Some(refinement) = *read else {
+                continue;
+            };
+            match self
+                .in_force
+                .iter()
+                .position(|in_force| in_force.refinement == refinement)
+            {
+                Some(depth) => deepest = deepest.max(Some(depth)),
+                None if refinement.0.index() >= start.refinements as usize => {}
+                None => return None,
+            }
         }
         Some(deepest)
     }
@@ -1456,7 +1470,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// answer to be kept with (`answers.rs`): the deepest refinement in
     /// force it read, whether it read the position, and the unknowns it
     /// met that `unsolved` says are still not solved. None where it read
-    /// a refinement no longer in force, as an attempt given up made. The
+    /// a refinement in force where it began that is no longer (`deepest_read`). The
     /// one maker of `Reads`. O(`read_under`, and the unknowns it met).
     pub(crate) fn reads_since(
         &self,
