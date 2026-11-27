@@ -914,35 +914,29 @@ impl<'s> Check<'s> {
         }
     }
 
-    /// The place of the part among the arguments of a token type: the
-    /// first binder of its former of type `Part`; none where it has
-    /// none.
+    /// The place of the part among the arguments of a token type whose
+    /// former splits by part: the first binder of the former of the known
+    /// `Part` (`Check::part_binder`), where the former has an instance of
+    /// `Fractional`, which is its instance of `Splits` (`known.rs`); none
+    /// otherwise. A token that has a part and no instance has no part that
+    /// comes out of a cut below the whole (`language/memory.md`, The cut).
+    /// O(the binders of the former) past the lookup of its instance.
     pub fn part_position(&mut self, type_: Value) -> Rule<Option<u32>> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let rigid = self.state.region.rigids[rigid.0];
-        let Some(arguments) = rigid.arguments else {
+        let node = self.state.region.rigids[rigid.0];
+        let declared = self.state.type_by_rule(&self.work, node.global())?;
+        let Some((position, _)) = self.part_binder(declared)? else {
             return Ok(None);
         };
-        let declared = self.state.type_by_rule(&self.work, rigid.global())?;
-        let mut telescope = self.telescope(declared)?;
-        for at in 0..arguments.count {
-            if telescope.given() >= telescope.count() {
-                break;
-            }
-            let binder = self.parameter(&telescope)?;
-            if self.known_head(binder)? == Some(Known::Part) {
-                return Ok(Some(at));
-            }
-            let given = self
-                .state
-                .region
-                .value(arguments.start + at)
-                .ok_or(Wrong::Malformed)?;
-            self.give(&mut telescope, given)?;
+        if self
+            .instance_premises(crate::rules::judgment::Judgment::Splits, node)?
+            .is_none()
+        {
+            return Ok(None);
         }
-        Ok(None)
+        Ok(Some(position))
     }
 
     /// Whether a value is the product of two parts as written, a call of

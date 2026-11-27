@@ -18,12 +18,26 @@ use super::*;
 /// the table holds none, or the former is of the block in work, which no
 /// block before it can give an instance.
 pub(super) struct Instance<'s> {
-    block: &'s std::sync::Arc<luminus_terms::Block>,
-    member: luminus_terms::Member,
+    of: InstanceOf<'s>,
     arguments: Vec<Value>,
 }
 
-/// The instance of `Fractional` at the former of a token.
+/// Where an instance is: a member the table holds, or a field of the
+/// record a spine head projects from.
+enum InstanceOf<'s> {
+    Member(
+        &'s std::sync::Arc<luminus_terms::Block>,
+        luminus_terms::Member,
+    ),
+    Field(Value, u32),
+}
+
+/// The instance of `Fractional` at the head of a token: at a declared
+/// former, the one the table holds at its slot; at a spine `r.f`, as
+/// `A.Owned` of an allocator, the field of the record `r` whose type,
+/// past its binders, is `Fractional` of a family headed by `r.f`, as a
+/// field of a class of Lean that is an instance of another is one at its
+/// own projection (`instance` on a structure's parent projection).
 pub(super) fn fractional<'s>(
     check: &mut Elaborator<'s>,
     held: &Held,
@@ -31,19 +45,31 @@ pub(super) fn fractional<'s>(
     let Some(asked) = read(check, held.type_)? else {
         return Ok(None);
     };
-    let weak = check.weak_head(held.type_)?;
-    let (Shape::Rigid(former, _), _) = check.shape(weak)? else {
-        return Ok(None);
-    };
-    let former = crate::operators::key_of(&former);
     let Some((trait_block, trait_member)) = check.elaboration.role(Role::Fractional) else {
         return Ok(None);
     };
-    let trait_ = (std::sync::Arc::as_ptr(trait_block) as usize, trait_member);
-    let crate::operators::InTable::Declared(Some(block), member) =
-        check.elaboration.instance((trait_, former))
-    else {
-        return Ok(None);
+    let of = match (&asked.head, asked.function) {
+        (Head::Former(..), _) => {
+            let weak = check.weak_head(held.type_)?;
+            let (Shape::Rigid(former, _), _) = check.shape(weak)? else {
+                return Ok(None);
+            };
+            let former = crate::operators::key_of(&former);
+            let trait_ = (std::sync::Arc::as_ptr(trait_block) as usize, trait_member);
+            match check.elaboration.instance((trait_, former)) {
+                crate::operators::InTable::Declared(Some(block), member) => {
+                    InstanceOf::Member(block, member)
+                }
+                _ => return Ok(None),
+            }
+        }
+        (Head::Spine { .. }, Some(function)) => {
+            match field_instance(check, function, &asked.head, (trait_block, trait_member))? {
+                Some((record, field)) => InstanceOf::Field(record, field),
+                None => return Ok(None),
+            }
+        }
+        (Head::Spine { .. }, None) => return Ok(None),
     };
     let arguments = asked
         .arguments
@@ -52,11 +78,83 @@ pub(super) fn fractional<'s>(
         .filter(|&(position, _)| Some(position) != asked.roles.part)
         .map(|(_, &argument)| argument)
         .collect();
-    Ok(Some(Instance {
-        block,
-        member,
-        arguments,
-    }))
+    Ok(Some(Instance { of, arguments }))
+}
+
+/// The field of the record a spine `r.f` projects from whose type, past
+/// its binders, is the trait at a family headed by the spine: the record
+/// and the number of the field. None where the spine is no projection
+/// or no field is. O(the fields of the record), each read past its
+/// binders.
+fn field_instance(
+    check: &mut Elaborator<'_>,
+    function: Value,
+    head: &Head,
+    (trait_block, trait_member): (&std::sync::Arc<luminus_terms::Block>, luminus_terms::Member),
+) -> Elab<Option<(Value, u32)>> {
+    use luminus_kernel::{EliminationShape, HeadShape};
+    let (Shape::Neutral(neutral), _) = check.shape(function)? else {
+        return Ok(None);
+    };
+    let shape = check.neutral(neutral);
+    let Some(EliminationShape::Project(projected)) = shape.elimination else {
+        return Ok(None);
+    };
+    let record = match (shape.of, shape.head) {
+        (Some(of), _) => Value::Neutral(of),
+        (None, HeadShape::Local(local)) => Value::Local(local),
+        (None, HeadShape::Member(member)) => member,
+        _ => return Ok(None),
+    };
+    let Some(record_type) = check.type_of_value(record)? else {
+        return Ok(None);
+    };
+    let Some((_, signs)) = crate::expression::field_signs(check, record_type)? else {
+        return Ok(None);
+    };
+    for field in 0..signs.len() as u32 {
+        if field == projected {
+            continue;
+        }
+        // The field is read past its binders, and what reading did is
+        // taken back.
+        let tried = crate::elaboration::attempt(check, |check| {
+            let read = (|| {
+                let value = check.field_of(record, field)?;
+                let Some(mut type_) = check.type_of_value(value)? else {
+                    return Ok::<_, Stop>(false);
+                };
+                while let Value::FunctionType(_) = check.weak_head(type_)? {
+                    let mut telescope = check.telescope(type_)?;
+                    while telescope.given() < telescope.count() {
+                        check.bind(&mut telescope)?;
+                    }
+                    type_ = check.result(&telescope)?;
+                }
+                let weak = check.weak_head(type_)?;
+                let (Shape::Rigid(trait_, Some(arguments)), _) = check.shape(weak)? else {
+                    return Ok(false);
+                };
+                let is_trait = trait_.member == trait_member
+                    && trait_
+                        .block
+                        .is_some_and(|block| std::sync::Arc::ptr_eq(block, trait_block));
+                if !is_trait || arguments.count() != 1 {
+                    return Ok(false);
+                }
+                let family = check.argument_at(arguments, 0)?;
+                let body = check.family_head(family)?;
+                Ok(token_head(check, body)?.as_ref() == Some(head))
+            })();
+            Ok(crate::elaboration::Tried::<(), _>::GivenUp(read))
+        })?;
+        if let crate::elaboration::Tried::GivenUp(read) = tried
+            && read?
+        {
+            return Ok(Some((record, field)));
+        }
+    }
+    Ok(None)
 }
 
 /// The instance of `Fractional` at the former of a token, or LUS4019
@@ -154,7 +252,7 @@ pub(super) fn part_taken(
     check: &mut Elaborator<'_>,
     node: Node,
     asked: &Asked,
-    address: Value,
+    address: Option<Value>,
     held: Held,
     position: usize,
     moves: bool,
@@ -500,30 +598,40 @@ pub(super) fn moved_through<'s>(
     let Some(statement) = crate::front::statement_began(check) else {
         return Err(no_room(check, node));
     };
+    // The instance is a statement of its own in front, a tracked call
+    // that gives a new value, and the move a call through its field.
     let mut given = Vec::with_capacity(instance.arguments.len());
     for &argument in &instance.arguments {
         given.push((None, value_operand(check, node, argument)?));
     }
-    let operands: Vec<(Option<&'static str>, Operand)> = given
+    let bound = crate::front::write_in_front(check, statement, given, |check, given| {
+        let began = check.began();
+        let at = match instance.of {
+            InstanceOf::Member(block, member) => crate::resolve::member(check, block, member)?,
+            InstanceOf::Field(record, field) => {
+                let record = check.written_typed(record)?;
+                crate::expression::field_written(check, record, field)?
+            }
+        };
+        let applied = crate::expression::call_written(check, node, at, given)?;
+        crate::front::opened(check, node, &began, applied, 1)
+    })?;
+    let Some([bound]) = bound.as_deref() else {
+        return Err(no_room(check, node));
+    };
+    let bound = *bound;
+    let operands: Vec<(Option<&'static str>, Operand)> = operands
         .into_iter()
-        .chain(
-            operands
-                .into_iter()
-                .map(|(name, operand)| (Some(name), operand)),
-        )
+        .map(|(name, operand)| (Some(name), operand))
         .collect();
-    let (block, member) = (instance.block, instance.member);
     let made = crate::front::write_in_front(check, statement, operands, |check, operands| {
         let began = check.began();
-        let mut operands = operands.into_iter();
-        let own: Vec<_> = operands.by_ref().take(instance.arguments.len()).collect();
-        let at = crate::resolve::member(check, block, member)?;
-        let applied = crate::expression::call_written(check, node, at, own)?;
+        let applied = check.variable(Fresh::NEW, bound)?;
         let Some(index) = crate::operators::field_index(check, applied.type_(), field)? else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
         let function = crate::expression::field_written(check, applied, index as u32)?;
-        let call = crate::expression::call_written(check, node, function, operands.collect())?;
+        let call = crate::expression::call_written(check, node, function, operands)?;
         crate::front::opened(check, node, &began, call, count)
     })?;
     match made {

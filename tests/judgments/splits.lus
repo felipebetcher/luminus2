@@ -15,3 +15,15 @@ of_ghost = function (T: ghost Type) -> Splits(Tree(T)) { _ };
 
 // Any other answers by a fact.
 fact = function (T: Type, splits: Splits(T)) -> Splits(Tree(T)) { _ };
+
+// A declared former of class `tracked` splits where it has an instance of
+// `Fractional`, whose premises hold at its arguments: an access where its
+// cell's type does, and an `Allocation`, a `Stake` and a `Seen` always.
+(Pointer, Access, Allocation) = std.memory;
+(Name) = std.logical;
+(Stake) = std.invariant;
+(Seen) = std.atomic;
+access = function (at: Pointer(Tree(Natural)), v: ghost Tree(Natural)) -> Splits(Access(at, .Initialized(v), part = 1/2)) { _ };
+allocation = function (at: Pointer(u64)) -> Splits(Allocation(at)) { _ };
+stake = function (name: Name) -> Splits(Stake(name, 1)) { _ };
+seen = function (at: Pointer(u64), id: Name) -> Splits(Seen(at, id, 1/2)) { _ };

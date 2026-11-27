@@ -628,6 +628,11 @@ const DECIDERS: &[Decider] = &[
                  began",
             ),
             (
+                "luminus_elaborator/src/tokens/moves.rs free moved_through",
+                "a move of the search through an instance: the instance, then the call of its \
+                 field, each a statement in front walked where the statement in work began",
+            ),
+            (
                 "luminus_elaborator/src/pieces.rs free cut",
                 "the cut of an access, a move of the search written in front as any move is",
             ),

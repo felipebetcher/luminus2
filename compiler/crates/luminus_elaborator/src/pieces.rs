@@ -250,7 +250,7 @@ pub(crate) fn cut(check: &mut Elaborator<'_>, node: Node, held: &Held) -> Elab<V
                 "memory.md",
                 crate::elaboration::node(node),
                 luminus_diagnostics::Message::new(
-                    "the cell holds a token that has no part, so its record is cut at part 1 only",
+                    "the cell holds a token whose former has no instance of `Fractional`, so its record is cut at part 1 only",
                 ),
             ));
         }

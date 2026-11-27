@@ -931,7 +931,7 @@ public external no_mask_of_shell: function (T: Type, at: Pointer(T), content: Co
 // splits where the access did, and the halves are mended with the halves of
 // the pieces.
 #[instance]
-public external fractional_of_shell: function (
+public external fractional_of_shell: tracked function (
     T: Type,
     at: Pointer(T),
     content: Content(T),
@@ -1388,7 +1388,7 @@ public external join_allocation: tracked function (
 
 // Its instance of `Fractional`: its moves are the two above.
 #[instance]
-public external fractional_of_allocation: function (T: Type, at: Pointer(T), by: Region)
+public external fractional_of_allocation: tracked function (T: Type, at: Pointer(T), by: Region)
     -> Fractional(function (part) { Allocation(at, by = by, part = part) });
 
 // ---- The C allocator -------------------------------------------------------
@@ -1507,9 +1507,9 @@ public external move_array: function (
 //
 // The five that allocate and free have the types of the externs above, with
 // `State(instance)` in the place of Heap and `Owned(instance, ...)` in the place of
-// Allocation. `split`,
-// `join` and `leak` are the moves of `split_allocation`, `join_allocation` and `leak`
-// over `Owned`. The token is the record's, so only that record takes it back:
+// Allocation. `fractional` is the instance of `Fractional` at `Owned`, which
+// the checker splits and joins it through as it does an `Allocation` through
+// its instance (lang.md 4.6, The moves), and `leak` is `leak` over `Owned`. The token is the record's, so only that record takes it back:
 // the `Owned` of two records are two formers, and the token of one does not
 // answer a request of the other (lang.md 4.6). A token that holds another,
 // as one over malloc holds an Allocation, keeps its constructor private, so that
@@ -1578,28 +1578,12 @@ public Allocator = free type {
             access: Access(at, [.Uninitialized; n]) = _,
             allocation: Owned(instance, at, 1) = _,
         ) -> (state),
-        split: tracked function (
-            instance: Instance,
-            T: Type,
-            at: Pointer(T),
-            p: Part,
-            q: Part,
-            allocation: Owned(instance, at, p + q),
-        ) -> (left: Owned(instance, at, p), right: Owned(instance, at, q)),
-        join: tracked function (
-            instance: Instance,
-            T: Type,
-            at: Pointer(T),
-            p: Part,
-            q: Part,
-            left: Owned(instance, at, p),
-            right: Owned(instance, at, q),
-        ) -> (allocation: Owned(instance, at, p + q)),
+        fractional: tracked function (instance: Instance, T: Type, at: Pointer(T))
+            -> Fractional(function (part) { Owned(instance, at, part) }),
         leak: tracked function (instance: Instance, T: Type, at: Pointer(T), part: Part, allocation: Owned(instance, at, part)),
         plain: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part, plain: NoMask(T))
             -> NoMask(Owned(instance, at, part)) = _,
         objective: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part) -> Objective(Owned(instance, at, part)) = _,
-        splits: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part) -> Splits(Owned(instance, at, part)) = _,
         shallow: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part)
             -> depth(Owned(instance, at, part)) < .Successor(depth(T)) = _,
         objective_instance: Objective(Instance) = _,
@@ -1617,27 +1601,9 @@ public HeapAllocation = function (instance: Name, T: Type = _, at: Pointer(T), p
 };
 public HeapFits = function (T: Type) -> ghost Type { Unit };
 
-heap_split = tracked function (
-    instance: Name,
-    T: Type,
-    at: Pointer(T),
-    p: Part,
-    q: Part,
-    allocation: Allocation(at, by = heap, part = p + q),
-) -> (left: Allocation(at, by = heap, part = p), right: Allocation(at, by = heap, part = q)) {
-    split_allocation(at, by = heap, p, q)
-};
-
-heap_join = tracked function (
-    instance: Name,
-    T: Type,
-    at: Pointer(T),
-    p: Part,
-    q: Part,
-    left: Allocation(at, by = heap, part = p),
-    right: Allocation(at, by = heap, part = q),
-) -> (allocation: Allocation(at, by = heap, part = p + q)) {
-    join_allocation(at, by = heap, p, q)
+heap_fractional = tracked function (instance: Name, T: Type, at: Pointer(T))
+    -> Fractional(function (part) { HeapAllocation(instance, at, part) }) {
+    fractional_of_allocation(T, at, by = heap)
 };
 
 heap_leak = tracked function (instance: Name, T: Type, at: Pointer(T), part: Part, allocation: Allocation(at, by = heap, part = part)) {
@@ -1655,8 +1621,7 @@ public malloc: Allocator = .(
     resize = resize_array,
     deallocate,
     deallocate_array,
-    split = heap_split,
-    join = heap_join,
+    fractional = heap_fractional,
     leak = heap_leak,
     home = function (here) { heap_instance },
 );
@@ -1783,7 +1748,7 @@ public external join_part: tracked function (
 // An access splits where what its cell holds does: a part of it is a part of
 // each token the content holds. Its moves are `split_part` and `join_part`.
 #[instance]
-public external fractional_of_access: function (T: Type, at: Pointer(T), content: Content(T), splits: Splits(T))
+public external fractional_of_access: tracked function (T: Type, at: Pointer(T), content: Content(T), splits: Splits(T))
     -> Fractional(function (part) { Access(at, content, part = part) });
 
 // By range: an access to an array is cut at `k` into the accesses to its first

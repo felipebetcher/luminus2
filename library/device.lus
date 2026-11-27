@@ -85,7 +85,7 @@ public join_device = tracked function (
 // instance cannot hold as fields, since an erased record holds no tracked
 // lambda, so it is assumed as they prove it.
 #[instance]
-public external fractional_of_device: function (T: Type, at: Pointer(T))
+public external fractional_of_device: tracked function (T: Type, at: Pointer(T))
     -> Fractional(function (part) { Device(at, part = part) });
 
 // By range and by cell, as an access is: `cut`, `mend`, `as_cell` and

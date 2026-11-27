@@ -6,3 +6,10 @@ Tree = type (T: Type) { Leaf, Node(left: Self(T), value: T, right: Self(T)) };
 token: Splits(Tree(Token(.Zero))) = _; //~ ERROR LUS4019 type="Tree(Token(.Zero))" part="Token(.Zero)"
 tokens: Splits(Array(Token(.Zero), 2)) = _; //~ ERROR LUS4019
 open = function (T: Type) -> Splits(Tree(T)) { _ }; //~ ERROR LUS4019
+
+// A former of class `tracked` with no instance of `Fractional` does not
+// split, and neither does an access to a cell of it.
+(Pointer, Access) = std.memory;
+external Ticket: function (n: Natural) -> tracked Type;
+ticket: Splits(Ticket(1)) = _; //~ ERROR LUS4019
+held = function (at: Pointer(Tree(Ticket(0)))) -> Splits(Access(at, .Uninitialized)) { _ }; //~ ERROR LUS4019

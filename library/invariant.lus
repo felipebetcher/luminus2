@@ -133,7 +133,7 @@ public external join_stake: tracked function (
 
 // Its instance of `Fractional`: its moves are the two above.
 #[instance]
-public external fractional_of_stake: function (name: Name) -> Fractional(function (part) { Stake(name, part) });
+public external fractional_of_stake: tracked function (name: Name) -> Fractional(function (part) { Stake(name, part) });
 
 // ---- The five moves --------------------------------------------------------
 

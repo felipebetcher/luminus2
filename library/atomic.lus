@@ -595,7 +595,7 @@ public external no_mask_of_seen: function (at: Pointer(u64), id: Name, part: Par
 // By part: a Seen splits into two of the parts that sum to it, each of which
 // has seen what the whole had, and two join into one.
 #[instance]
-public external fractional_of_seen: function (at: Pointer(u64), id: Name)
+public external fractional_of_seen: tracked function (at: Pointer(u64), id: Name)
     -> Fractional(function (part) { Seen(at, id, part) });
 
 // Turn(at, id, w) is a token: `w` is the last write, its thread has seen it,
