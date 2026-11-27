@@ -114,7 +114,11 @@ run (`tests/CLAUDE.md`), seven to ten, each once and one at a time, in
 the background. A unit does not land itself. With both passing on the
 tip of its branch, the tree clean and the branch pushed, it hands back
 and reports. The coordinator lands it on the branch it was cut from,
-by a merge that is fast-forward. A commit on `main` by hand of a path a test reads is
+by a merge that is fast-forward, and runs the closing run on what landed
+wherever it lands, a stage branch as `main`: `check.sh` checks each kind
+of meeting once, on the smallest program that has it, and on the round
+on the kernel's shape five pieces each broke a meeting of features that
+showed only on a larger program. A commit on `main` by hand of a path a test reads is
 refused by the hook: `main` moves only by such a merge.
 
 A change that fixes a defect lands with what refuses it (above), in the

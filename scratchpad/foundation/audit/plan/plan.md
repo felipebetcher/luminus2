@@ -46,12 +46,56 @@ repeat the library, units 26, 32 and 48 remove the rest.
      Every check of a run keeps its records in one store, so a rewrite
      takes the record of each block it left as it was
      (`architecture.md`, What a run keeps); in a closing run they save
-     904 M steps of 3,437 M (`scratchpad/kernel-shape/block-records.md`).
-     Measure first what repeats in what is left.
+     904 M steps of 3,437 M. Measure first what repeats in what is
+     left.
    - The programs binary: the first check of each program costs 18%
      more CPU for 5% more programs. No cause found yet.
    - `cargo test` runs its binaries one after another, and one long
      test holds a binary on one thread.
+
+   And of one check, seen on the round on the kernel's shape, each on one
+   check of the base of the library (`luminus check --root std=library
+   library/prelude.lus`, about 21 G instructions in the profile `cargo
+   test` builds), where the clearer design took a few percent:
+   - The value conversion gives an unknown is checked at the entry's
+     type where it is given (`Check::give_entry`, nothing showed its
+     type): 7,319 values, 0.46 G, about 66 thousand instructions each,
+     a walk of a small term under a checkpoint. A pair that kept the
+     type it was compared at would show it, but conversion is untyped.
+   - The notes of what a block reads, which the records need, cost a run
+     that keeps none about 4%; a run that keeps them noted 8.31 M reads
+     of 66,034 parts, 80% the kind of a member (`gives_proof`,
+     `only_when_closed`, `height`, `known`). The merge of the records
+     moved the base from 22.1 G to 23.0 G, not read further.
+   - A quiet question of the closure of equality is a whole decision
+     over every hypothesis in scope, and the reading of hypotheses into
+     arithmetic repeats.
+   - The class of a type is asked for a new key where one former stands
+     in two frames that hold equal values (6,910 of 7,680 such misses):
+     an environment known by its values, a frame keyed by its parent and
+     its values, would make them one. The memo of values keeps an entry
+     for a term asked once to the end of the check, up to 23,686 entries
+     and 2 to 4 MB; Rocq keeps the type of a subterm only where the term
+     holds it twice (`kernel/typeops.ml`, `HConstr.refcount`).
+   - A read of a variable with no value is noted nowhere, so an answer
+     that waits is hidden under every refinement that came in after it,
+     not only under one that defines what it read: 20,712 class
+     questions and 6,066 stuck ones. Noting such reads as the unknowns
+     met are noted would make it exact.
+   - The engine of the count waits on any unknown open, not only on
+     those the count reads, so a quarter of the statements of the base
+     are counted later than where they end (262 of 1,119 ends). Telling
+     which would need the replay to say it waits before an analysis
+     changes its state.
+   - A message's term gives each value it settles a whole budget of
+     steps.
+   - A walk of a spine spends no step (`Check::spine`, `head_call`), so
+     no bound of steps catches a walk repeated at each level, and only
+     the time of the tests of depth shows it. A step for each level
+     would, and moves every count of steps.
+   - One value of a term costs about 400 instructions an evaluation
+     against the run of the machine it saves: with it off the base takes
+     0.3 G fewer instructions and 0.55 M more steps.
 
 ## 1. The units, in order
 
@@ -120,7 +164,9 @@ Stage 1, the defects and the structures their fixes need, is done.
   use of `h` until the reserved part is walked, so a later request
   would take `h` again. How a reserved move is read by a later request
   is to be designed again on the count the search reads.
-  Still moving: until the piece wave 4 left lands (`scratchpad/kernel-shape/README.md`), the search keeps its own account (`Check::spent`, `writer/search.rs`) and a statement in front is written after its part.
+  The search keeps its own account of what a path used, an index of
+  the kernel's log (`tokens/index.rs`), which the count of the finished
+  statement judges, and a statement in front is written after its part.
 - **From unit 62.** An equation picks its instance at once where no
   operand has a type known, while an order waits as a walk for the type
   (`operators.rs`, `Step::Compare`): `_ == _` in a role's type is fitted
@@ -380,7 +426,8 @@ Stage 1, the defects and the structures their fixes need, is done.
   `meetings.rs`). The parts at a loop's head as unknowns are to be
   designed on that: what an entry of a part is, and where the loop's
   meeting solves it.
-  Still moving: until the piece wave 4 left lands (`scratchpad/kernel-shape/README.md`), a statement in front is written after its part, with its type the meeting's result.
+  A statement in front is written after its part, with its type the
+  meeting's result.
 - **Rows.**
   - a3.24, a3.25, a3.26, a3.27: `a3/p2/loop_tally.lus`.
   - a3.18: `a3/p2/token_invariant.lus`.
@@ -690,8 +737,8 @@ Stage 1, the defects and the structures their fixes need, is done.
   - a5.37, its sentence "each branch is checked at the type of its own
     machine" (`library.md`, The target): `a5/m2/refine_name.lus`, and
     the same over `target` in `tests/modules/std_target`.
-- **Beside it.** The open point of the kernel's round
-  (`scratchpad/kernel-shape/README.md`, Open), whether a name the
+- **Beside it.** An open point (`scratchpad/foundation/README.md`,
+  Open), whether a name the
   elaborator adds for a value given straight back is a binder that runs,
   is in the same code, the ends of a `match` that meet and the name an
   end is bound as (`meetings.rs`, `EndValue::Named`), but it is another
@@ -702,8 +749,7 @@ Stage 1, the defects and the structures their fixes need, is done.
   differs between targets: the library's (unit 51; `system.lus` today
   branches only at one type) and code generation, where only the
   branch of the target is code (unit 57).
-- **Needs.** Step 8 of the kernel's round (`scratchpad/kernel-shape`),
-  which changes `rows.rs`'s kernel calls and `convert.rs`.
+- **Needs.** Nothing structural.
 - **Size.** M, about 1,000 lines.
 
 #### 51. The library and the examples check whole
@@ -753,7 +799,11 @@ each unit researches before it builds.
   is an answer the region keeps with what it read (`answers.rs`). A work
   list keeps all of that; how is to be designed again on it. Today a
   walk that nests grows its own stack (`luminus_structures`,
-  `GrowingStack`), bounded by `Limits::stack`.
+  `GrowingStack`), bounded by `Limits::stack`. What a pair read needs
+  no frame: a reading is a place in what the region notes
+  (`ReadingStart`), and a pair read what was noted between its first
+  turn and its answer. The frame "the answer of this pair goes to key
+  k" takes the place of `first` in `compare_pairs`.
 - **Rows.**
   - A value nested 100,000 deep through its first field, compared with
     itself.
@@ -766,14 +816,19 @@ each unit researches before it builds.
 - **Subject.** A record of a block, its key, its reads, the store and
   how a run takes one exist (`luminus_records`, `luminus_cache`,
   `luminus_cli` `records.rs`; `architecture.md`, What a run keeps). What
-  is left, each with its measure in
-  `scratchpad/kernel-shape/block-records.md` while that file stands:
+  is left:
   - a record of a block that did not stand, or said anything: its
     diagnostics with their places, and the terms they print as the
     elaborator wrote them. It is most of what records leave to
-    elaborate, on a warm check of the base and before a commit;
+    elaborate: on a warm check of the base, 40 blocks of 67 and 874,895
+    of 977,292 steps; before a commit, 8,259 blocks and 96.5 M of 229 M
+    steps, since most programs of `tests/` are about an error. Before a
+    commit records save 1.8 M steps of 230.9 M (4,876 blocks taken,
+    45,663 elaborated, 31,600 records written, 123 MB), each tuning
+    having its own key; in a closing run, 904 M of 3,437 M;
   - a record of a lemma that states a rule of computation
-    (`rule_stands`): the order it found, kept or asked again on a hit;
+    (`rule_stands`): the order it found, kept or asked again on a hit.
+    On a warm check of the base, 26 blocks and 92,700 steps;
   - a record of a module (`Below`, the text of its file) above the
     records of its blocks, and the names of blocks held once, not in
     full in each record;
@@ -782,9 +837,24 @@ each unit researches before it builds.
   - what the levels of a block read of another block
     (`Facts::read_rank`, `Facts::read`) as reads of its record;
   - whether every parting seen between a record and its elaboration had
-    one of the two causes found; the cost of noting reads in a run with
-    records; the ninth value of a key that the meetings let go; the
-    records-off tuning checking the rewrites too;
+    one of the two causes found (a shape a module not reached wrote
+    first, and the paths of ranks in the bytes): one run of the tests in
+    four parted before both were fixed, the first in a run before a
+    commit naming nothing; the cost of noting reads in a run with
+    records; the ninth value of a key that the meetings let go, 33,716
+    of 249,373 writes in a closing run; the records-off tuning checking
+    the rewrites too, since a record that holds where it should not
+    shows only where a check holds it against an elaboration, and the
+    one defect of this kind found showed in the meetings alone;
+  - the levels a block reads of another block: if an answer of the
+    search of ranks (a fact that closes a cycle) ever steered what the
+    elaborator writes, the edges an imported block's body gives would
+    be a read the record misses;
+  - the store (`luminus_cache`): files of an older format
+    (`store-<n>.sqlite` of another `n`) are never removed, since deleting
+    one another run holds open is undefined
+    (sqlite.org/howtocorrupt.html, 2.5); a read costs the depth of the
+    B-tree, and one truly constant would need a hash table on the disk;
   - a queue of the blocks whose mentions are ready: a block waits on
     what it read, not on every block before it in its file. Today the
     modules wait on their imports (`check.rs`), and the blocks of a file
@@ -949,9 +1019,10 @@ The rules are the methods of one `Check`, over one type of value, and
 an unknown is an open entry of its context. The elaborator holds the
 check and its own state side by side (`Ck`). No function of the kernel
 runs a closure of the driver: what brackets the driver's code is a mark
-the kernel gives and only its close takes, or a step of a rule.
-Still moving: until step 8 of wave 5 (`scratchpad/kernel-shape/wave5.md`), the kernel is generic over its unknowns (`Check<R>`, `Run` with one associated type, `Unknown`), and `Ck` is `Check<Elaboration>`.
-Still moving: until the piece wave 4 left and step 8 of wave 5 land (`wave5.md`, Step 8: who holds whom), a dozen functions of the kernel run a closure of the driver (`walked`, `walked_apart`, `aside`, `as_at`, `at_last`, `nested`, `answered`, `computed`, `found_at`, `given_to_name`, `definition_walked`, `as_asked`).
+the kernel gives and only its close takes (`count.rs`, `Bracket`), a
+step of a rule, or data, as the facts of a judgment are. The one code
+the kernel calls is whoever finds the ranks of levels
+(`luminus_cli/tests/structure.rs`, `HANDED_CODE`).
 
 ### The shared mechanisms
 
@@ -1023,7 +1094,7 @@ Still moving: until the piece wave 4 left and step 8 of wave 5 land (`wave5.md`,
 | The one meeting of a part with its type expected, which casts where the two are one function at arguments proved equal: `expression::checked` (`fit_or_cast` is gone); a value read as a function at its arguments, `Check::application`, and a path through applications, `Step` (`Unfold`, `Function`, `Argument`) for `Check::at_path` and `Check::replaced` | elab `expression.rs`, `casts.rs`; kernel `shape.rs` | 27 (done) | every unit that adds a form (`checked`), 16 (`cast_where_equal`, `replaced`) |
 | The two procedures as one reasoner: the closure and the arithmetic exchange equalities until nothing is new (`equality.rs`, `exchanged`), a call of an operation of a number kept as one number (`Check::is_number_operation`), a call meeting a constructor computed (`reduced`); the splits a decider names for cases, an inverted variable first and two undecided numbers last (`deciders::Split`, `cases::inverse`, `split_decision`); a failure out of an attempt given up drops what it read (`deciders::given_up`) | elab `equality.rs`, `deciders.rs`, `cases.rs`; kernel `reading.rs` | 28 | 29 (a view's number is a node), 30, 31, 32 |
 | Unification of a `match` on an unknown met by a constructor (`unify.rs`, `inverted`), and of an unknown applied to distinct variables (`spine`, kernel `solve_to_spine`, `quote_over_spine`); an equation goal stated in one place at a place (`casts::equation_goal(check, at, ..)`); equations in scope by their sides (`unify::equations_of_sides`) | elab `unify.rs`, `casts.rs`; kernel `writer/` | 28 | 16b (open arguments), 30, 40 |
-| The search: a request read (`request.rs`, `read`, `Asked { types }`), each fixed argument by conversion then decided equality (`same_argument`, `answering`), facts (`facts.rs`), the requests of a call planned before any move: one candidate first, fixed parts, shares (`mod.rs`, `search_call`, `shared`), a fixed part's rest `part_rest` of `memory.lus`, a token cast in front (`address.rs`, `cast_in_front`); what a path used is what the count of uses holds of the path where the search stands, read ahead of the engine, and a token left out is given in its turn<br>Still moving: until the piece wave 4 left lands (`scratchpad/kernel-shape/README.md`), the search reads its own account (`Check::spent`, `writer/search.rs`) and a token left out is given last (`given_last`, `answer_last`) | elab `tokens/`; kernel `writer/search.rs` | 16 (done), then 16b | 26, 33, 34, 35, 40, 41, 47 |
+| The search: a request read (`request.rs`, `read`, `Asked { types }`), each fixed argument by conversion then decided equality (`same_argument`, `answering`), facts (`facts.rs`), the requests of a call planned before any move: one candidate first, fixed parts, shares (`mod.rs`, `search_call`, `shared`), a fixed part's rest `part_rest` of `memory.lus`, a token cast in front (`address.rs`, `cast_in_front`); what a path used is the search's own account, an index of the kernel's log (`tokens/index.rs`), which the count of the finished statement judges, and a token left out is given last (`given_last`, `answer_last`) | elab `tokens/`; kernel `writer/search.rs`, `writer/logged.rs` | 16 (done), then 16b | 26, 33, 34, 35, 40, 41, 47 |
 | Meetings: anti-unification at the ends of a block and a `match`, the read back over a variable; the destination of a block by its node (`loops::hand_on`, `ends_at`); a level of the writer (`loops::WriterLevel`) | elab `meetings.rs`, `paths.rs`, `loops.rs` | 15 (done) | 41 (a loop's head), 42 (logs) |
 | A part decided unless a loop carries it (`meetings::decided_unless_carried`); a branch no value reaches gives its result by refutation | elab `meetings.rs` | 15 (done) | 41, 42 |
 | `Check::inferable_term`, `Check::motive_matters`; the count's records, each placed where its part is taken (`Event::Part`) | kernel | 15 (done) | 19, 21, 40, 41 |
@@ -1069,14 +1140,6 @@ that change the same mechanism or the same large file:
   `definition.rs`, `tokens/`, `unify.rs`;
 - kernel: `typing.rs`, `count.rs`, `convert.rs`, `layout.rs`.
 
-The round on the kernel's shape still changes `front.rs`, how a
-sequence writes its statements, `meetings.rs`, `rows.rs` and
-`writer/search.rs` (the piece wave 4 left), then the type of every
-check and every function of the kernel that runs a closure of the
-driver (step 8 of wave 5). Every unit open while one of these lands
-rebases over it; 26, 38, 40, 41 and 42 touch what the piece changes.
-Still moving: this paragraph, and "the piece wave 4 left" in the table below, go once step 8 of wave 5 has landed (`scratchpad/kernel-shape/README.md`).
-
 | Unit | Stands on | Meets |
 |---|---|---|
 | 22 printer | codes; `data` of a report | every unit, lightly, at its messages; 17 (the rename) |
@@ -1098,7 +1161,7 @@ Still moving: this paragraph, and "the piece wave 4 left" in the table below, go
 | 23 numbers | roles (17) | 3, 33 (`form.rs`); 17 (`state_known`); `typing.rs` |
 | 24 cases | deciders (18) | 30, 31 |
 | 25 instances | the attribute table (1), roles, numbers (23) | 26, 49 (`operators.rs`) |
-| 26 moves | `Elaboration::instance` and `Check::instance_at` (25), declared leaves (20), the search (16b), a statement reserved in front (`Check::reserve`) | 33, 34, 47 (`tokens/`); the piece wave 4 left (`writer/search.rs`, `front.rs`) |
+| 26 moves | `Elaboration::instance` and `Check::instance_at` (25), declared leaves (20), the search (16b), a statement reserved in front (`Check::reserve`) | 33, 34, 47 (`tokens/`) |
 | 27 casts | deciders (18) | 28 (`equality.rs`); `casts.rs` |
 | 28 shared equalities | deciders, numbers (23) | 27 (`equality.rs`); 18, 30 (`unify.rs`) |
 | 29 views | numbers (23), the attribute table | 5, 52 (`convert.rs`) |
@@ -1110,11 +1173,11 @@ Still moving: this paragraph, and "the piece wave 4 left" in the table below, go
 | 35 facts | arrays (34) | 34, 47 |
 | 36 some-types | places (13), steps (33), the layout decoder (39) | 14, 38 (`places.rs`); 37 (the fields of a value by its constructor) |
 | 37 records by branch | places (13), rule 5 (4): `Check::built` | 4, 38 (`rows.rs`) |
-| 38 a variant in a cell | places, steps, `needs_tag`, `Full` (32), the fields of a value by its constructor and the cut of an index record (37) | 36, 37 (`rows.rs`, `places.rs`); the piece wave 4 left (`rows.rs`) |
+| 38 a variant in a cell | places, steps, `needs_tag`, `Full` (32), the fields of a value by its constructor and the cut of an index record (37) | 36, 37 (`rows.rs`, `places.rs`) |
 | 39 niches | the walk (3), copies (10), `Check::constructors_built` (4) | 4, 10, 36, 49 (`layout.rs`) |
-| 40 functions and lambdas | entries (8), the search (16b), judgments (19), the engine over each finished statement (21 and the round), `Given::tracked_binder` (5) | `functions.rs`; 19, 21, 37 (`count.rs`); the piece wave 4 left (`count.rs`) |
-| 41 loops carry types | meetings (15), the search, `Logs` (11), open entries (`entries.rs`), join points as rules (`join.rs`, 41b) | 12, 15 (`loops.rs`); 42; the piece wave 4 left (`front.rs`, `meetings.rs`) |
-| 42 logs and the trace | meetings (15), the attribute table | 41; the piece wave 4 left (`meetings.rs`) |
+| 40 functions and lambdas | entries (8), the search (16b), judgments (19), the engine over each finished statement (21 and the round), `Given::tracked_binder` (5) | `functions.rs`; 19, 21, 37 (`count.rs`) |
+| 41 loops carry types | meetings (15), the search, `Logs` (11), open entries (`entries.rs`), join points as rules (`join.rs`, 41b) | 12, 15 (`loops.rs`); 42 |
+| 42 logs and the trace | meetings (15), the attribute table | 41 |
 | 43 measures | views (29), `Limits` (2) | 44, 45 (`termination.rs`) |
 | 44 waits I | the walk's property (20), measures (43), lambdas (40) | 43, 45 |
 | 45 waits II | logs (42), waits I (44) | 44 |
@@ -1140,9 +1203,7 @@ out of the lanes: units with no section left.
    38 [33], 47 [33] and 48 [47], one at a time.
 2. **Functions, loops and waits:** 40 → 41b → 41 → 42 → 44 [40] →
    45 [42, 44] → 46 [45].
-3. **Alone:** 49, 50, 65 and 52, one at a time; 65 once step 8 of the
-   kernel's round has landed. 49 lands before the
-   first lane reaches 36, since both change `layout.rs`.
+3. **Alone:** 65 and 52, one at a time.
 
 Then 51 alone, and the language is whole. Then 54 and 55, and the code
 (56 to 61) in sequence.
@@ -1150,7 +1211,6 @@ Then 51 alone, and the language is whole. Then 54 and 55, and the code
 These share a large file, so one after another saves rebases:
 - 16 and 18, both in `unify.rs`. 18 started first, so 16 waits for it.
 - 16, 16b, 26, 33, 34, 35 and 47, all in `tokens/`.
-- 40, and the piece wave 4 left, in `count.rs`.
 - 36 and 49, in `layout.rs`.
 
 This is the order units are launched in, not a limit on what a session

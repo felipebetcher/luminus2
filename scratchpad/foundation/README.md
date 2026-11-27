@@ -363,3 +363,48 @@ built yet, and what is open.
 - The search chooses a candidate by its address for a list of formers of the
   library (`tokens.md`). A loop's choice of the token that comes back is
   general; the search's could be the same.
+- Whether a name the elaborator adds for a value given straight back is
+  a binder that runs. The search for tokens asks what a path used inside
+  a statement not finished, where some parts are walked before the rule
+  that places them takes them: the value of an inner block, which the
+  meeting at the block's end reads first, a part bound in front, a
+  scrutinee the rows take. Placing each where it is walked means binding
+  it in front whatever its rule decides, a binder the program did not
+  write, and such a binder runs and needs a layout: under the meetings
+  net, `inductive/unbound.lus` with `under-match+called-function` then
+  says LUS6002. GHC meets the same where binder swap adds a binder
+  (Core Lint, Note [Linting linearity]). So today the search keeps its
+  own account (`tokens/index.rs`). `wip/writing-part-opened-first` and
+  `wip/search-reads-the-count-ahead` hold what was built toward the
+  other answer: the writing part opened before its walk, and a reading
+  of the count ahead of the engine, which agreed on every program as
+  written and parted on ten checks of the meetings.
+- What the round on the kernel's shape left of the structure:
+  - A comparison kept to wait (`Waits::Comparison`) holds the two types
+    whole and is asked whole when woken; its pairs would be enough.
+  - The places a cast goes along come from the cast's own walk of the
+    two types (`casts.rs`, `differing`), not from the pairs conversion
+    found apart, which carry no place in the type as written.
+  - A rule logs an event where it enters a position (`EnterHeld`,
+    `EnterResult`, `EnterConstant`, the placeholder of a subject), and
+    the take of the part could write it, at about seventy places: a
+    position and its part would be one event, and the placeholder that
+    `take_subject` rewrites would go.
+  - A read of the value of an open entry answers `Refusal::Stuck`, and
+    each rule branches on it. A wait made where the value is read and
+    carried by its type to the step that waits would make the branch one
+    that cannot be forgotten.
+  - The elaborator borrows the check and the elaboration side by side
+    (`Ck`, two references) because a callback of the kernel once had to
+    make one again from the two; none does now, so it could own both
+    and drop a lifetime.
+  - A branch of cases refuted at closed values, and a failure that
+    crosses an attempt inside a decision, still make their message
+    under a quiet question.
+  - The oracle never tries an `OwnSort` mutant in place, so each is
+    checked whole.
+  - The tables of the region past 2^32 entries: a magnitude refuses
+    where the table of words cannot index it (`State::magnitude`), but
+    the other tables and the runs of values (`Region::reserve`) stop
+    with a fault there, as `luminus_structures::Id` does. For them to
+    refuse, each maker of a value answers a `Result`.
