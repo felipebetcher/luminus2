@@ -27,27 +27,14 @@ The user's order: the defects of structure the reviews and the joining
 of the branches showed are fixed first, one at a time, in this order.
 Each piece ends with what refuses the defect written again
 (`units.md`), and starts from a program or a measure that shows it.
-What the units of §1 wait for is item 4 and the first point of item 3,
-which is an algorithm. The other points of item 3 are costs of the
-tests, kept for the round on speed that comes when the language is
-whole. Item 5 needs no piece: units 26, 32 and 48 remove the tables. `audit/s4/review.md` holds the causes with their
+What the units of §1 wait for is item 4. The points of item 3 are costs
+of the tests, kept for the round on speed that comes when the language
+is whole. Item 5 needs no piece: units 26, 32 and 48 remove the tables. `audit/s4/review.md` holds the causes with their
 instances.
 
 3. **The cost follows what is read.** Measured on one machine of 4
    cores, the morning of November 15 against `main` that evening:
    `check.sh` grew 14% and the closing run 22%.
-   - A spine of calls and projections on a variable or an unknown
-     waits on its head, read in O(1) (`State::waits_on_its_head`,
-     `evaluate.rs`). A spine with a `match` on the way is not such a
-     spine: `Check::waits_whole` (`convert.rs`) marks one level of it
-     where any rule of computation is in force in the run
-     (`InForce::any`), which is every run since 6abeb89f: O(depth²).
-     `two_values_that_wait_through_deep_spines_are_compared` takes 85 s
-     there, and 10 s with the whole spine marked. `Check::weak_head`
-     (`typing.rs`) skips `waits_whole` under the same switch and runs
-     `read_on_the_way` on every stuck value. "Whole" is to be decided by
-     the rules in force on the heads on the way (`InForce::on(head)`),
-     not by the run.
    - The oracle: a try walks its whole block, so a block costs its
      mutants times its size. One block of `arithmetic/midpoint.lus`,
      three blocks before ed531f58, holds 19,720 mutants and takes 241 of

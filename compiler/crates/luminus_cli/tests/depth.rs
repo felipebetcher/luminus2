@@ -11,7 +11,8 @@
 //! - a value nested through its first field, compared with another;
 //! - a level read under a chain of mentions as long as a chain of
 //!   definitions;
-//! - two values that each wait through a spine of `match`es, compared;
+//! - two values that each wait through a spine of `match`es, compared,
+//!   over a variable and over a call a rule of computation is on;
 //! - a rule of computation whose left side nests as deep, read for the
 //!   order that shows it ends;
 //! - two definitions of one cycle, one under a larger budget that grows
@@ -207,6 +208,31 @@ fn two_values_that_wait_through_deep_spines_are_compared() {
     }
     text.push_str(") { .Reflexivity };\n");
     assert_eq!(diagnostics("spines", &text), 0);
+}
+
+#[test]
+fn two_values_that_wait_through_deep_spines_on_a_call_a_rule_is_on_are_compared() {
+    // As above, over a call of a member that a rule of computation is on
+    // and does not read: each level is found to wait once, and the rule
+    // is asked of each spine once, not of each level.
+    const DEPTH: usize = 20_000;
+    let mut text = String::from(TYPES);
+    text.push_str(
+        "identity = function (b: Bool) -> Bool { b };
+external opaque: function (b: Bool) -> Bool;
+external opaque_yes: Equal(opaque(.Yes), .No);
+opaque_rule = function () -> Computes(opaque(.Yes), .No) { opaque_yes };
+",
+    );
+    text.push_str("same = function (x: Bool) -> Equal(");
+    for inner in ["opaque(x)", "opaque(identity(x))"] {
+        text.push_str(&"not(".repeat(DEPTH));
+        text.push_str(inner);
+        text.push_str(&")".repeat(DEPTH));
+        text.push_str(if inner == "opaque(x)" { ", " } else { "" });
+    }
+    text.push_str(") { .Reflexivity };\n");
+    assert_eq!(diagnostics("ruled-spines", &text), 0);
 }
 
 #[test]

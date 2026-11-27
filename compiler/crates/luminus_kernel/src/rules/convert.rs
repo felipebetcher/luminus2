@@ -1627,11 +1627,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// open. A call that is stuck is read by a rule of computation
     /// before it is opened to what it waits on (`computation.rs`).
     ///
-    /// A neutral that nothing opens is kept as such while what it read
-    /// holds (`Region::stuck`), and one that waits on its head is told
-    /// so by its head (`State::waits_on_its_head`): finding it out walks
-    /// its spine to the head, and a comparison of two spines asks at
-    /// each level, the square of the depth where each level walked.
+    /// A neutral that nothing opens is marked whole with the levels under
+    /// it while what it read holds (`spine.rs`, Whole), and one that
+    /// waits on its head is told so by its head
+    /// (`State::waits_on_its_head`): finding it out walks its spine to
+    /// the head, and a comparison of two spines asks at each level, the
+    /// square of the depth where each level walked.
     fn opened(&mut self, neutral: Neutral<R::Unknown>) -> Result<Option<Value<R::Unknown>>, Wrong> {
         if self.state.waits_on_its_head(&self.work, neutral)
             || self.state.waits(&self.work, neutral, true)
@@ -1650,34 +1651,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.waits_whole(neutral, start);
         }
         Ok(opened)
-    }
-
-    /// Keeps that nothing opens a neutral, with what was read since
-    /// `start`. What it eliminates has the same head, the same calls on
-    /// the way to it and the same `match` nearest it, so nothing opens
-    /// that either: the spine is marked down to where it is marked
-    /// already, once for all its levels. A cast computes with what
-    /// eliminates it, and a rule of computation reads what is on the
-    /// way from where it is asked: there only the neutral asked is
-    /// known not to open.
-    pub(crate) fn waits_whole(
-        &mut self,
-        neutral: Neutral<R::Unknown>,
-        start: crate::rules::value::ReadingStart,
-    ) {
-        // A rule of computation reads the calls on the way from the
-        // neutral asked, so where rules are in force only that one is
-        // known not to open.
-        let rules = self.in_force.any();
-        let whole = !rules && !matches!(self.state.region.neutrals[neutral.0].head, Head::Cast(_));
-        let mut at = Some(neutral);
-        while let Some(here) = at {
-            if here != neutral && self.state.waits(&self.work, here, true) {
-                break;
-            }
-            self.state.keep_waiting(&self.work, here, start, true);
-            at = self.state.region.neutrals[here.0].of.filter(|_| whole);
-        }
     }
 
     /// A value that waits, opened one step: a binding as its value, and a

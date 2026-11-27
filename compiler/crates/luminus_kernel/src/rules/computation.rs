@@ -43,8 +43,9 @@
 //! Time: O(1) for a head with no rule. Otherwise one read of each
 //! position the left sides on the head name, each tried as its member
 //! and as a parameter, then one comparison of the call with the left
-//! side and one evaluation of the right side. Space: the values those
-//! make.
+//! side and one evaluation of the right side. On the way from a value
+//! the rules are asked once for each spine the way passes, not once a
+//! level (`read_until`). Space: the values those make.
 
 use luminus_terms::Read as _;
 use std::sync::Arc;
@@ -79,6 +80,19 @@ pub(crate) enum Reading<U> {
     Read(Value<U>),
     /// A rule may read it once this unknown is solved.
     Waits(U),
+}
+
+/// What the rules read on the way from a value to where it waits
+/// (`Check::read_on_the_way`).
+pub(crate) enum OnTheWay<U> {
+    /// A rule read a call on the way, as this value.
+    Read(Value<U>),
+    /// No rule read a call on the way, the value it waits as the last.
+    Reached,
+    /// No rule read a call on the way kept, which ended before the value
+    /// it waits as: no cell was kept past its last call. The neutral it
+    /// ended at, where it is one.
+    Ended(Option<Neutral<U>>),
 }
 
 /// The call at the head of a value, and what eliminates it, innermost
@@ -599,13 +613,28 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// A value read by a rule where it is stuck: `to` is the value
     /// opened by the definitions to the end, which waits. The calls
-    /// opened on the way are asked in order, the value itself first.
+    /// opened on the way are asked in order, the value itself first and
+    /// `to` last, where the way kept reaches it.
     pub(crate) fn read_on_the_way(
         &mut self,
         from: Value<R::Unknown>,
         to: Value<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        self.read_until(from, Some(to))
+    ) -> Result<OnTheWay<R::Unknown>, Wrong> {
+        self.read_until(from, Some(to), false)
+    }
+
+    /// Whether a rule may read a neutral: a rule is in force on the
+    /// member at the head of its spine, which every level holds. A rule
+    /// reads the call at the bottom of a spine (`head_call`), so where
+    /// none is in force on the head none reads any level. O(1) where no
+    /// rule is in force; otherwise O(log32 of the blocks with rules).
+    pub(crate) fn rules_on_head(&self, neutral: Neutral<R::Unknown>) -> bool {
+        let global = match self.state.region.neutrals[neutral.0].head {
+            Head::Definition(mention) => mention.global(),
+            Head::Member(rigid) => self.state.region.rigids[rigid.0].global(),
+            _ => return false,
+        };
+        self.has_rules(global).is_some()
     }
 
     /// As `read_on_the_way`, to the value given or, with none, to the
@@ -615,20 +644,50 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// on the way of what it eliminates are asked, and what a rule reads
     /// there is read under the neutral's own elimination. One level of
     /// nesting for each such neutral of a spine.
+    ///
+    /// A rule reads the call at the bottom of a spine, which every level
+    /// at or above it holds (`head_call`), so the rules are asked of a
+    /// spine once: not of what a neutral asked eliminates (`below`), not
+    /// of a neutral over one asked that has an elimination (what is found
+    /// through a spine is the weak head the walk inside ended at,
+    /// eliminated once more), and not of a neutral found whole
+    /// (`spine.rs`, Whole). Asking at each level would walk the spine to
+    /// its call each time, the square of its depth.
     fn read_until(
         &mut self,
         from: Value<R::Unknown>,
         to: Option<Value<R::Unknown>>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        below: bool,
+    ) -> Result<OnTheWay<R::Unknown>, Wrong> {
         let mut at = from;
+        // The neutral whose spine the rules were last asked of.
+        let mut asked: Option<Neutral<R::Unknown>> = None;
+        let mut first = true;
         loop {
             self.state.step()?;
             at = self.state.force(&self.work, at)?;
-            if let Reading::Read(read) = self.rule_step(at)? {
-                return Ok(Some(read));
+            let known = match at {
+                Value::Neutral(neutral) => {
+                    let node = self.state.region.neutrals[neutral.0];
+                    (first && below)
+                        || asked.is_some_and(|asked| {
+                            node.of == Some(asked)
+                                && self.state.region.neutrals[asked.0].elimination.is_some()
+                        })
+                        || self.state.waits(&self.work, neutral, true)
+                }
+                _ => false,
+            };
+            if !known && let Reading::Read(read) = self.rule_step(at)? {
+                return Ok(OnTheWay::Read(read));
             }
+            first = false;
+            asked = match at {
+                Value::Neutral(neutral) => Some(neutral),
+                _ => None,
+            };
             if Some(at) == to {
-                return Ok(None);
+                return Ok(OnTheWay::Reached);
             }
             let next = match at {
                 Value::Neutral(neutral) => {
@@ -646,12 +705,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 return Err(Wrong::Malformed);
                             };
                             let inside = Value::Neutral(of);
-                            if let Some(read) =
-                                self.nested(|check| check.read_until(inside, None))?
-                            {
-                                let read =
-                                    self.state.eliminate_value(&self.work, read, elimination)?;
-                                return Ok(Some(read));
+                            match self.nested(|check| check.read_until(inside, None, true))? {
+                                OnTheWay::Read(read) => {
+                                    let read = self.state.eliminate_value(
+                                        &self.work,
+                                        read,
+                                        elimination,
+                                    )?;
+                                    return Ok(OnTheWay::Read(read));
+                                }
+                                OnTheWay::Ended(Some(ended)) => asked = Some(ended),
+                                _ => asked = None,
                             }
                             Some(through)
                         }
@@ -665,7 +729,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             };
             match next {
                 Some(next) => at = next,
-                None => return Ok(None),
+                None => return Ok(OnTheWay::Ended(asked)),
             }
         }
     }
@@ -676,13 +740,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         neutral: Neutral<R::Unknown>,
     ) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        let head = self.state.region.neutrals[neutral.0].head;
-        let global = match head {
-            Head::Definition(mention) => mention.global(),
-            Head::Member(rigid) => self.state.region.rigids[rigid.0].global(),
-            _ => return Ok(None),
-        };
-        if self.has_rules(global).is_none() {
+        if !self.rules_on_head(neutral) {
             return Ok(None);
         }
         let value = Value::Neutral(neutral);
