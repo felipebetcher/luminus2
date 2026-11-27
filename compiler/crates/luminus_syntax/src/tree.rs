@@ -27,6 +27,10 @@
 //! A node of a kind other than `Error` has the whole shape of its form and
 //! no syntax error inside it. What the parser could not finish, and
 //! everything around an error up to its statement, is an `Error` node.
+//!
+//! Time: a node, a child or a token is read in O(1) but where said; the
+//! text of a token in O(its length). Space: what the nodes and the tokens
+//! hold, above.
 
 use std::ops::Range;
 

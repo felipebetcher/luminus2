@@ -1,5 +1,8 @@
 //! A run of the command: its arguments in, what it writes and its exit
 //! status out.
+//!
+//! Time: reading the arguments, O(the arguments), and the run they ask
+//! for (`check.rs`).
 
 use std::io::Write;
 use std::sync::Arc;

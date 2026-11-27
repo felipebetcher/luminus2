@@ -33,6 +33,10 @@
 //!
 //! The certificate is held as words in a node of a term (`to_words`),
 //! read back in one loop with no nesting (`from_words`).
+//!
+//! Time: a form is added or scaled in O(its terms); a certificate is
+//! written and read in O(its words), with no nesting. Space: O(the
+//! words).
 
 use luminus_structures::{Integer, Rational, natural};
 

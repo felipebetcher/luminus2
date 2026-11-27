@@ -1,6 +1,10 @@
 //! The writer of a block in work: the builder, where only the rules write
 //! a term, and the environment of the scope the next node stands in. A
 //! check of a finished block has `Frozen` in its place (`typed.rs`).
+//!
+//! Time: each node written is O(1) beside what its rule costs; freezing
+//! is O(the nodes and the unknowns of the block). Space: the nodes of the
+//! block in work.
 
 use std::sync::Arc;
 

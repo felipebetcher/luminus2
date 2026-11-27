@@ -1,5 +1,8 @@
 //! The errors of the search: where a token went, several that answer, a
 //! part short, a budget passed.
+//!
+//! Time: on the way to an error, O(the tokens of the former in scope) to
+//! name them, and O(the scope) to name a binder held `ghost`.
 
 use super::*;
 

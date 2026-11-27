@@ -24,6 +24,11 @@
 //! - `record`: what a record holds of the block and of what it gives,
 //!   written as bytes and taken back.
 //! - `words`: the encoding of what a record holds beside the blocks.
+//!
+//! Time: verifying a record is O(its reads), each a lookup or the hash of
+//! a part of a member, never its block; taking one is O(its bytes) and
+//! the kernel's check of its block; two records are compared in O(their
+//! bytes). Space: the bytes of the record.
 
 mod c_types;
 mod hashes;

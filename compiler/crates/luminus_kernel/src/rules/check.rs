@@ -1,4 +1,9 @@
 //! One check: who runs the rules, and the state the rules work in.
+//!
+//! Time: a check is made in O(1); a checkpoint costs the depth of the
+//! walk and the region's checkpoint, a rollback O(1) for each cell,
+//! answer and value made since, and a commit O(1). Space: the state of
+//! the walk and the region (`value.rs`).
 
 use luminus_structures::deeper;
 use luminus_terms::Term;

@@ -37,10 +37,11 @@
 //! first whose answer differs, as rustc marks a node green by its reads
 //! in order (rustc-dev-guide, "Incremental compilation", The
 //! try-mark-green algorithm): any order is sound, since every read must
-//! hold, and the order made puts first what decided the later ones. It
-//! costs the reads: each a lookup, and a part the hash of its terms,
-//! made once in a run for every record that reads it; never the block
-//! recorded.
+//! hold, and the order made puts first what decided the later ones.
+//!
+//! Time: verifying is O(the reads), each a lookup, and a part the hash
+//! of its terms, made once in a run for every record that reads it;
+//! never the block recorded.
 
 use std::sync::Arc;
 
