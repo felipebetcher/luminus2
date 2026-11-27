@@ -1189,7 +1189,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   while what it eliminates is opened, and what its elimination then
   gives is an answer of the region (`Region::through`), kept with what
   it read. A rule of computation reads the calls
-  opened on the way through both (`computation.rs`, `read_until`).
+  opened on the way through both, and through a step taken again where
+  it read a refinement and so kept no cell (`computation.rs`,
+  `read_until`).
   Conversion opens a value that waits through a spine to its weak head
   in one pass, and a call one step (`convert.rs`, `opened_side`). A
   spine of calls and projections whose head is a variable with no value
