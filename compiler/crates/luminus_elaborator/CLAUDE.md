@@ -212,7 +212,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   through it: ranges, equations and differences of numbers, and a goal
   `a == b` read as one of numbers.
 - `walk`: a step of the walk that reads a type not known yet, kept on the
-  unknown it waits on.
+  unknown it waits on, and what one chooses for itself where its
+  statement or its definition ends (`Chosen`), walked by the rule of its
+  form, which cannot wait again.
 
 ## Across modules
 
