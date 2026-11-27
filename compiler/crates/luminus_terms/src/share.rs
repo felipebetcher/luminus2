@@ -51,10 +51,10 @@ use luminus_structures::Map;
 /// A child of a node: where its word is in the record of the node, the
 /// number of its offset, and whether the word packs it above a mark.
 #[derive(Clone, Copy)]
-struct Child {
-    at: u32,
-    ordinal: u32,
-    packed: bool,
+pub(crate) struct Child {
+    pub(crate) at: u32,
+    pub(crate) ordinal: u32,
+    pub(crate) packed: bool,
 }
 
 /// What a node of the copy came to.
@@ -249,181 +249,12 @@ impl Sharer {
     /// The children of a node of the copy, in the order their sites are
     /// laid out, and how many offsets its form has.
     fn children(&self, node: Node) -> (Vec<Child>, u32) {
-        let extra = self.from.words(node);
-        let mut children = Vec::new();
-        let mut child = |at: usize, ordinal: usize, packed: bool| {
-            let present = if packed {
-                crate::store::default_word(extra[at]) > 1
-            } else {
-                extra[at] != 0
-            };
-            if present {
-                children.push(Child {
-                    at: at as u32,
-                    ordinal: ordinal as u32,
-                    packed,
-                });
-            }
-        };
-        let ordinals = match node.tag() {
-            Tag::Application => {
-                let count = extra[1] as usize;
-                child(0, 0, false);
-                for argument in 0..count {
-                    child(2 + argument, 1 + argument, false);
-                }
-                1 + count
-            }
-            Tag::FunctionType | Tag::Function | Tag::TupleType => {
-                let count = crate::store::head_count(extra[0]) as usize;
-                for binder in 0..count {
-                    child(2 + 3 * binder, 1 + 2 * binder, false);
-                    child(4 + 3 * binder, 2 + 2 * binder, true);
-                }
-                child(1, 0, false);
-                1 + 2 * count
-            }
-            Tag::Branch => {
-                let (names, hypotheses) = (extra[0] as usize, extra[1] as usize);
-                for hypothesis in 0..hypotheses {
-                    child(3 + names + hypothesis, 1 + hypothesis, false);
-                }
-                child(2, 0, false);
-                1 + hypotheses
-            }
-            Tag::Match => {
-                let count = extra[4] as usize;
-                for part in 0..4 {
-                    child(part, part, false);
-                }
-                for branch in 0..count {
-                    child(6 + 2 * branch, 4 + branch, false);
-                }
-                4 + count
-            }
-            Tag::Sequence => {
-                // A word of the statements at `at` has the offset
-                // `at - 3`: the result has the first.
-                let mut at = 4;
-                for _ in 0..extra[2] {
-                    let names = crate::store::head_count(extra[at]) as usize;
-                    match crate::store::statement_kind(extra[at]) {
-                        StatementKind::Bind => {
-                            child(at + 1, at - 2, false);
-                            child(at + 4, at + 1, false);
-                            at += 5;
-                        }
-                        StatementKind::Open => {
-                            child(at + 1, at - 2, false);
-                            at += 2 + names;
-                        }
-                        StatementKind::Join => {
-                            child(at + 1, at - 2, false);
-                            child(at + 4, at + 1, false);
-                            at += 5 + names;
-                        }
-                        StatementKind::Take => {
-                            child(at + 1, at - 2, false);
-                            child(at + 3, at, false);
-                            child(at + 5, at + 2, false);
-                            let hypotheses = extra[at + 4] as usize;
-                            let others = 2 * extra[at + 6] as usize;
-                            for pair in (0..others).step_by(2) {
-                                child(at + 8 + pair, at + 5 + pair, false);
-                            }
-                            let types = at + 7 + others + names;
-                            for hypothesis in 0..hypotheses {
-                                child(types + hypothesis, types + hypothesis - 3, false);
-                            }
-                            at = types + hypotheses;
-                        }
-                    }
-                }
-                child(1, 0, false);
-                1 + extra[3] as usize
-            }
-            Tag::Tuple => {
-                let count = extra[0] as usize;
-                for field in 0..count {
-                    child(1 + field, field, false);
-                }
-                count
-            }
-            Tag::Projection | Tag::Number => {
-                child(0, 0, false);
-                1
-            }
-            Tag::Offset | Tag::Field | Tag::Cut => {
-                child(0, 0, false);
-                child(1, 1, false);
-                2
-            }
-            Tag::List => {
-                let count = extra[1] as usize;
-                child(0, 0, false);
-                for item in 0..count {
-                    child(2 + item, 1 + item, false);
-                }
-                1 + count
-            }
-            Tag::Mend => {
-                let count = extra[2] as usize;
-                child(0, 0, false);
-                child(1, 1, false);
-                for piece in 0..count {
-                    child(3 + piece, 2 + piece, false);
-                }
-                2 + count
-            }
-            Tag::Array => {
-                let count = (extra[2] >> 1) as usize;
-                child(0, 0, false);
-                child(1, 1, false);
-                for item in 0..count {
-                    child(3 + item, 2 + item, false);
-                }
-                2 + count
-            }
-            Tag::Cast | Tag::Ap | Tag::Sized => {
-                for part in 0..4 {
-                    child(part, part, false);
-                }
-                4
-            }
-            Tag::Decided => {
-                child(0, 0, false);
-                1
-            }
-            // A leaf has no child, and a frozen block holds no unknown.
-            Tag::Variable | Tag::Mention | Tag::Sort | Tag::Unknown => 0,
-        };
-        (children, ordinals as u32)
+        children(node, self.from.words(node))
     }
 
     /// How many words the record of a node of the copy has.
     fn record_length(&self, node: Node) -> usize {
-        let extra = self.from.words(node);
-        match node.tag() {
-            Tag::Application => 2 + extra[1] as usize,
-            Tag::FunctionType | Tag::Function | Tag::TupleType => {
-                2 + 3 * crate::store::head_count(extra[0]) as usize
-            }
-            Tag::Branch => 3 + (extra[0] + extra[1]) as usize,
-            Tag::Match => 5 + 2 * extra[4] as usize,
-            Tag::Sequence => 4 + extra[3] as usize,
-            Tag::Tuple => 1 + extra[0] as usize,
-            Tag::Projection => 2,
-            Tag::Field => 3,
-            Tag::Cut => 2,
-            Tag::Mend => 3 + extra[2] as usize,
-            Tag::Number | Tag::Offset => 3 + extra[2] as usize,
-            Tag::List => 2 + extra[1] as usize,
-            Tag::Array => 3 + (extra[2] >> 1) as usize,
-            Tag::Cast | Tag::Ap | Tag::Sized => 4,
-            Tag::Decided => 3 + extra[2] as usize,
-            // A leaf is its head and its payload.
-            Tag::Variable | Tag::Mention | Tag::Sort | Tag::Unknown => 0,
-        }
+        record_length(node, self.from.words(node))
     }
 
     /// The node of the block for a node of the copy whose children are
@@ -485,5 +316,186 @@ impl Sharer {
         });
         self.known.insert(key, id);
         shared(id)
+    }
+}
+
+/// The children of a node, in the order their sites are laid out, and
+/// how many offsets its form has: `extra` is the words of the store from
+/// where its record starts. A node of a builder and of a shared store
+/// keep their children at the same words.
+pub(crate) fn children(node: Node, extra: &[u32]) -> (Vec<Child>, u32) {
+    let mut children = Vec::new();
+    let mut child = |at: usize, ordinal: usize, packed: bool| {
+        let present = if packed {
+            crate::store::default_word(extra[at]) > 1
+        } else {
+            extra[at] != 0
+        };
+        if present {
+            children.push(Child {
+                at: at as u32,
+                ordinal: ordinal as u32,
+                packed,
+            });
+        }
+    };
+    let ordinals = match node.tag() {
+        Tag::Application => {
+            let count = extra[1] as usize;
+            child(0, 0, false);
+            for argument in 0..count {
+                child(2 + argument, 1 + argument, false);
+            }
+            1 + count
+        }
+        Tag::FunctionType | Tag::Function | Tag::TupleType => {
+            let count = crate::store::head_count(extra[0]) as usize;
+            for binder in 0..count {
+                child(2 + 3 * binder, 1 + 2 * binder, false);
+                child(4 + 3 * binder, 2 + 2 * binder, true);
+            }
+            child(1, 0, false);
+            1 + 2 * count
+        }
+        Tag::Branch => {
+            let (names, hypotheses) = (extra[0] as usize, extra[1] as usize);
+            for hypothesis in 0..hypotheses {
+                child(3 + names + hypothesis, 1 + hypothesis, false);
+            }
+            child(2, 0, false);
+            1 + hypotheses
+        }
+        Tag::Match => {
+            let count = extra[4] as usize;
+            for part in 0..4 {
+                child(part, part, false);
+            }
+            for branch in 0..count {
+                child(6 + 2 * branch, 4 + branch, false);
+            }
+            4 + count
+        }
+        Tag::Sequence => {
+            // A word of the statements at `at` has the offset
+            // `at - 3`: the result has the first.
+            let mut at = 4;
+            for _ in 0..extra[2] {
+                let names = crate::store::head_count(extra[at]) as usize;
+                match crate::store::statement_kind(extra[at]) {
+                    StatementKind::Bind => {
+                        child(at + 1, at - 2, false);
+                        child(at + 4, at + 1, false);
+                        at += 5;
+                    }
+                    StatementKind::Open => {
+                        child(at + 1, at - 2, false);
+                        at += 2 + names;
+                    }
+                    StatementKind::Join => {
+                        child(at + 1, at - 2, false);
+                        child(at + 4, at + 1, false);
+                        at += 5 + names;
+                    }
+                    StatementKind::Take => {
+                        child(at + 1, at - 2, false);
+                        child(at + 3, at, false);
+                        child(at + 5, at + 2, false);
+                        let hypotheses = extra[at + 4] as usize;
+                        let others = 2 * extra[at + 6] as usize;
+                        for pair in (0..others).step_by(2) {
+                            child(at + 8 + pair, at + 5 + pair, false);
+                        }
+                        let types = at + 7 + others + names;
+                        for hypothesis in 0..hypotheses {
+                            child(types + hypothesis, types + hypothesis - 3, false);
+                        }
+                        at = types + hypotheses;
+                    }
+                }
+            }
+            child(1, 0, false);
+            1 + extra[3] as usize
+        }
+        Tag::Tuple => {
+            let count = extra[0] as usize;
+            for field in 0..count {
+                child(1 + field, field, false);
+            }
+            count
+        }
+        Tag::Projection | Tag::Number => {
+            child(0, 0, false);
+            1
+        }
+        Tag::Offset | Tag::Field | Tag::Cut => {
+            child(0, 0, false);
+            child(1, 1, false);
+            2
+        }
+        Tag::List => {
+            let count = extra[1] as usize;
+            child(0, 0, false);
+            for item in 0..count {
+                child(2 + item, 1 + item, false);
+            }
+            1 + count
+        }
+        Tag::Mend => {
+            let count = extra[2] as usize;
+            child(0, 0, false);
+            child(1, 1, false);
+            for piece in 0..count {
+                child(3 + piece, 2 + piece, false);
+            }
+            2 + count
+        }
+        Tag::Array => {
+            let count = (extra[2] >> 1) as usize;
+            child(0, 0, false);
+            child(1, 1, false);
+            for item in 0..count {
+                child(3 + item, 2 + item, false);
+            }
+            2 + count
+        }
+        Tag::Cast | Tag::Ap | Tag::Sized => {
+            for part in 0..4 {
+                child(part, part, false);
+            }
+            4
+        }
+        Tag::Decided => {
+            child(0, 0, false);
+            1
+        }
+        // A leaf has no child, and a frozen block holds no unknown.
+        Tag::Variable | Tag::Mention | Tag::Sort | Tag::Unknown => 0,
+    };
+    (children, ordinals as u32)
+}
+
+/// How many words the record of a node has, `extra` read as `children`
+/// reads it.
+pub(crate) fn record_length(node: Node, extra: &[u32]) -> usize {
+    match node.tag() {
+        Tag::Application => 2 + extra[1] as usize,
+        Tag::FunctionType | Tag::Function | Tag::TupleType => {
+            2 + 3 * crate::store::head_count(extra[0]) as usize
+        }
+        Tag::Branch => 3 + (extra[0] + extra[1]) as usize,
+        Tag::Match => 5 + 2 * extra[4] as usize,
+        Tag::Sequence => 4 + extra[3] as usize,
+        Tag::Tuple => 1 + extra[0] as usize,
+        Tag::Projection => 2,
+        Tag::Field => 3,
+        Tag::Cut => 2,
+        Tag::Mend => 3 + extra[2] as usize,
+        Tag::Number | Tag::Offset => 3 + extra[2] as usize,
+        Tag::List => 2 + extra[1] as usize,
+        Tag::Array => 3 + (extra[2] >> 1) as usize,
+        Tag::Cast | Tag::Ap | Tag::Sized => 4,
+        Tag::Decided => 3 + extra[2] as usize,
+        // A leaf is its head and its payload.
+        Tag::Variable | Tag::Mention | Tag::Sort | Tag::Unknown => 0,
     }
 }

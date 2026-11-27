@@ -509,8 +509,17 @@ fn types_of(
 /// each constructor, which the program reads it by. The label is in no
 /// table, so two `type`s that differ only by it are one.
 pub(crate) fn shape_key(own_types: &Map<Member, Vec<Constructor>>, former: Member) -> Vec<u8> {
+    shape_key_of(own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]))
+}
+
+/// What a proposer adds to the key of a shape (`Kernel::admit_shape`):
+/// whether each constructor is `public`, and its name. Two `type`s of
+/// one shape whose constructors are named or seen otherwise are two
+/// blocks.
+#[must_use]
+pub fn shape_key_of(constructors: &[Constructor]) -> Vec<u8> {
     let mut key = Vec::new();
-    for constructor in own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]) {
+    for constructor in constructors {
         key.push(u8::from(constructor.public));
         match &constructor.name {
             Some(name) => {

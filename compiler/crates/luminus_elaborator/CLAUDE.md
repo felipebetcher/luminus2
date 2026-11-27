@@ -126,7 +126,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `meetings`: where the paths of a block, a `match` and a loop meet,
   and the tokens their ends leave.
 - `names`: the names of a file, the module a file is once checked, and
-  the modules of a run.
+  the modules of a run; the name of each block of a file that another
+  run finds it by (`Names::block_name`, the first name of a member it
+  exports and how many blocks before it have that name), and a module by
+  its name.
 - `operators`: an operation as the field of an instance, and the table
   of instances: its slots, its lookup and its stage.
 - `parts`: the one driver of a rule whose premises are parts

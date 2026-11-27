@@ -30,7 +30,9 @@ The program `luminus`, and the library it is made of.
   `check_within` takes the bounds of each check. A `Base` is modules
   checked once; a run over it takes each that is the same (its name,
   its text, and each path reaching the same module) and checks the
-  rest. `dump_core` is a check that writes each file the paths name as
+  rest. `check_observed` and `Base::observed` show an `Observer` each
+  block a run elaborates, with the names and the program it was
+  elaborated under, for a test that reads it. `dump_core` is a check that writes each file the paths name as
   the core holds it, through the elaborator's printer
   (`luminus_elaborator::dump_core`). Once every module is checked, the run reads the externals each
   kept, in the order it reports, and a symbol whose C type differs
@@ -65,6 +67,9 @@ a run, which every program is checked over: what every run loads of
 integer constants, and the places that decide a question
 (`DECIDERS`), each with its reason. `check_with` checks with a
 kernel the caller gives, which then reads what was admitted.
+`tests/records.rs` writes the record of every block the base and the
+programs of `tests/` elaborate (`luminus_records`), takes it back and
+asks that the kernel admits it and that it gives what the block gave.
 `tests/modules.rs` holds what no program shows of a run of
 many modules: a chain and a ladder of thousands, a module of thousands
 of names read by one, the order of a report, what a run takes from a

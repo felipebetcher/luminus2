@@ -1,6 +1,6 @@
 # Architecture
 
-The compiler is ten crates. A dependency points down this table, and no
+The compiler is eleven crates. A dependency points down this table, and no
 crate depends on one below it.
 
 | Crate | Holds | Depends on |
@@ -13,6 +13,7 @@ crate depends on one below it.
 | `luminus_decide` | the search that decides a hole | terms, kernel, structures |
 | `luminus_elaborator` | the source into terms | syntax, terms, kernel, decide, diagnostics, structures |
 | `luminus_cache` | what a run keeps for the next: bytes under the hash of a question | nothing |
+| `luminus_records` | the record of a block: the block with what it read, as bytes | elaborator, kernel, syntax, terms, structures |
 | `luminus_backend` | erasure and code | nothing |
 | `luminus_cli` | the program `luminus` | elaborator, decide, kernel, syntax, diagnostics, terms, structures |
 
@@ -1055,3 +1056,15 @@ WAL mode, and no lock is held while a check runs. The store keeps under a
 limit in bytes. When it is full it drops the value whose saved steps per
 byte held, aged by a clock, are least (`worth.rs`). No run reads or
 writes the store yet.
+
+What a run keeps of a block is its record (`luminus_records`): the
+block proposed and what the module needs of it, as `Elaborated` holds
+them, written as bytes that depend on no address and no order of a map.
+A member of another block is written as the name another run finds it
+by: its module, the first name of a member its block exports and how
+many blocks of the module before it have that name, as rustc names an
+item by its path and a disambiguator; a block of a shape by the hash of
+what it is. Taking a record gives back an `Elaborated` whose block the
+kernel was shown as it is shown any block, so nothing of a record is
+trusted. A block that did not stand, that said anything, or that states
+a rule of computation has no record.

@@ -35,7 +35,7 @@ pub struct Block {
     pub(crate) levels: Levels,
     /// The site of each path, by the site it stands under and the site
     /// read there.
-    path_sites: Map<(u32, u32), u32>,
+    pub(crate) path_sites: Map<(u32, u32), u32>,
 }
 
 impl Drop for Block {

@@ -145,6 +145,11 @@ only way to make one, and the block a finished one is frozen into.
   block, or a slot of the block's imports, which holds the other block. So
   there is no signature here: a block reaches all it mentions, and which
   blocks stand is the kernel's to say (`Admitted`).
+- `bytes.rs` writes a frozen block as bytes and reads it back
+  (`Block::to_bytes`, `from_bytes`): its tables word for word, each
+  import as the number its writer gives it, and no levels, which the
+  kernel derives again from the block read back. The bytes begin with
+  `FORMAT`.
 - `Read` is how a builder and a block are read alike, one form at a time.
   A reader of a block sees no unknown, by type. `Read::tag` is the form
   of a term without its parts (`Tag`), for a rule that asks no more: a

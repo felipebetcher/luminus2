@@ -111,7 +111,7 @@ pub enum Tag {
 
 impl Tag {
     /// Every tag, by its number.
-    const ALL: [Self; 24] = [
+    pub(crate) const ALL: [Self; 24] = [
         Self::Variable,
         Self::Mention,
         Self::Sort,
@@ -276,7 +276,7 @@ pub(crate) fn pack_target(target: Target) -> u32 {
     }
 }
 
-fn unpack_target(field: u32) -> Target {
+pub(crate) fn unpack_target(field: u32) -> Target {
     if field & 1 == 0 {
         Target::Own(Member(field >> 1))
     } else {

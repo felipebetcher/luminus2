@@ -9,7 +9,8 @@ mod parallel;
 mod sources;
 
 pub use check::{
-    Base, NotChecked, Report, check, check_syntax, check_with, check_within, dump_core,
+    Base, Elaborating, NotChecked, Observer, Report, check, check_observed, check_syntax,
+    check_with, check_within, dump_core,
 };
 pub use command::run;
 pub use parallel::{available_threads, in_order, in_parallel};

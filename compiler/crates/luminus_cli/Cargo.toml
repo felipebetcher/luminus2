@@ -29,3 +29,6 @@ name = "programs"
 path = "tests/programs.rs"
 harness = false
 
+
+[dev-dependencies]
+luminus_records = { path = "../luminus_records" }
