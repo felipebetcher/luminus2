@@ -772,7 +772,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let mut value = self.state.weak_head(&self.run, from)?;
             // A call opened on the way that a rule reads
             // (`computation.rs`).
-            if self.run.any_rules()
+            if self.in_force.any()
                 && self.is_stuck(value)
                 && let Some(read) = self.nested(|check| check.read_on_the_way(from, value))?
             {
@@ -807,7 +807,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             match stepped {
                 Some(stepped) => from = stepped,
                 None => {
-                    if !self.run.any_rules() {
+                    if !self.in_force.any() {
                         self.waits_whole(neutral, start);
                     }
                     value = Value::Neutral(neutral);

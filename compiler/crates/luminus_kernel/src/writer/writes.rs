@@ -799,7 +799,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.state.region.locals[local.0].value = Some(read);
         // A function whose body holds the statement leans on it until it
         // is settled: a call through the function asks then whether the
-        // part gave a new value (`Run::decided`).
+        // part gave a new value (`Run::reserved_decided`).
         self.count.leans.push(Leaned::Reserved(value));
         Ok((
             binding,

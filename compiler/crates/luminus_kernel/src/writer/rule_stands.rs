@@ -88,7 +88,8 @@ use luminus_structures::{GrowingStack, deeper, natural};
 
 use crate::rules::check::Check;
 use crate::rules::rules_in_force::{
-    Assignment, Key, Rule, Rules, Status, Symbol, Written, list_constructors, named,
+    Assignment, InForce, Key, Rule, Rules, RulesByBlock, Status, Symbol, Written,
+    list_constructors, named,
 };
 use crate::rules::run::{Conversion, Limits, Refusal, Run, Wrong};
 use crate::rules::value::{Environment, Instance, Local, Region, Value};
@@ -140,18 +141,19 @@ pub type Rank = ((u32, Arc<str>), u32, u32);
 /// Checks that a lemma which states a rule of computation is one, with
 /// the rules in force where it is declared, and gives the rule. `scope`
 /// is the rules of the lemmas of its file that stand before it, and
-/// `beyond` answers the rules on a head of another module, none for a
-/// head of the file. `precedence` is asked the rank of each definition
-/// and declared member the two sides name.
+/// `beyond` the rules of the module of each block of another file
+/// (`InForce`). `own` says whether a head is of the file. `precedence`
+/// is asked the rank of each definition and declared member the two
+/// sides name.
 ///
 /// # Errors
 ///
 /// Why it is none.
-pub fn rule_stands<'a>(
+pub fn rule_stands(
     block: &Arc<Block>,
     member: Member,
     scope: &Rules,
-    beyond: &'a dyn Fn(Symbol) -> Option<&'a Rules>,
+    beyond: &RulesByBlock,
     own: &dyn Fn(Symbol) -> bool,
     precedence: &dyn Fn(&Arc<Block>, Member) -> Rank,
     limits: Limits,
@@ -165,10 +167,9 @@ pub fn rule_stands<'a>(
         writer: Writer::new(),
         imported: Vec::new(),
         mentions: Map::default(),
-        rules: &with,
-        beyond: &|head| beyond(head),
     };
     let mut check = Check::new(run, Region::new(), limits);
+    check.rules_in_force(InForce::new(&with, Some(beyond)));
     // A rule with a condition is read by the decided procedures alone,
     // as an equation: nothing of conversion is asked of it.
     if !rule.read_by_conversion() {
@@ -190,7 +191,9 @@ pub fn rule_stands<'a>(
         if own(symbol) {
             return None;
         }
-        let chosen = beyond(symbol).and_then(|rules| rules.statuses(None, bound));
+        let chosen = beyond
+            .get(&symbol.block())
+            .and_then(|rules| rules.statuses(None, bound));
         Some(
             chosen
                 .and_then(|chosen| {
@@ -239,15 +242,13 @@ pub fn rule_stands<'a>(
 }
 
 /// The run of the questions asked of a rule: a block of no member, which
-/// mentions the lemma of each rule it reads. It keeps no level.
+/// mentions the lemma of each rule it reads. It keeps no level. The
+/// rules in force are those of the file, the one asked about among
+/// them, and those of the other modules.
 struct Proposal<'s> {
     writer: Writer,
     imported: Vec<(&'s Arc<Block>, Member)>,
     mentions: Map<Symbol, Term>,
-    /// The rules of the file, the one asked about among them.
-    rules: &'s Rules,
-    /// The rules on a head of another module.
-    beyond: &'s dyn Fn(Symbol) -> Option<&'s Rules>,
 }
 
 impl<'s> Run<'s> for Proposal<'s> {
@@ -270,14 +271,6 @@ impl<'s> Run<'s> for Proposal<'s> {
 
     fn solution(&self, unknown: Unknown) -> Option<Term> {
         self.writer.builder.solution(unknown)
-    }
-
-    fn rules(&self, head: Symbol) -> Option<&'s Rules> {
-        (self.beyond)(head).or(Some(self.rules))
-    }
-
-    fn any_rules(&self) -> bool {
-        true
     }
 
     fn stated(
@@ -1029,9 +1022,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut pairs: Vec<(&'s Arc<Rule>, usize, &'s Arc<Rule>)> = Vec::new();
         // The rule as the term read: each rule on its head at its root,
         // and each rule on the head of a call it holds, there.
-        let run = &self.run;
+        let in_force = self.in_force;
         let on = |symbol| {
-            run.rules(symbol)
+            in_force
+                .on(symbol)
                 .and_then(|rules| rules.head(symbol))
                 .map_or(&[][..], |head| &head.rules[..])
         };

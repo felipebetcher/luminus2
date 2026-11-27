@@ -40,13 +40,14 @@
 //! so what such a call gives is always the name of a statement.
 //!
 //! **Not decided yet.** An elaborator does not know, while it writes a
-//! cycle, which of its members are actions by their bodies. It answers
-//! "not decided" for those (`Run::acts`), and a rule then goes on as if
+//! cycle, which of its members are actions by their bodies. The block in
+//! work answers "not decided" for those until it states them
+//! (`Read::acts`), and a rule then goes on as if
 //! the member were none and says where it leaned on that: the verdict
 //! `Undecided` with the members, the binding marked provisional and
 //! whether its value was opened (`Check::relied`), and `Run::leans` where
-//! the call stands where nothing runs. The kernel's run decides every
-//! member, so none of this is reached in it.
+//! the call stands where nothing runs. A frozen block decides every
+//! member, so none of this is reached in the kernel's run.
 
 use luminus_terms::{Acts, Declaration, Form, Kind, Member, Read, Term};
 
@@ -125,10 +126,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match self.state.declaration(&self.run, global, Part::Kind) {
             Some(Declaration::Definition { .. } | Declaration::Declared { .. }) => {
                 Ok(match self.state.block_of(global) {
-                    None => self.run.acts(global.member),
+                    None => self.run.root().acts(global.member).map(Acts::is_action),
                     Some(block) => {
                         self.run.read(block, global.member, Part::Acts);
-                        Some(block.acts(global.member).is_action())
+                        block.acts(global.member).map(Acts::is_action)
                     }
                 })
             }
@@ -310,6 +311,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(verdict)
     }
 
+    /// Whether what a verdict leaned on makes the call a new value; none
+    /// where it is not decided yet: a member as the block in work states
+    /// it, a statement reserved in front as whoever reserved it says.
+    fn leaned_decided(&self, leaned: Leaned<R::Unknown>) -> Option<bool> {
+        match leaned {
+            Leaned::Member(member) => self.run.root().acts(member).map(Acts::is_action),
+            Leaned::Reserved(reserved) => self.run.reserved_decided(reserved),
+        }
+    }
+
     /// What a call through a function written in place runs.
     fn ran_by(&mut self, closure: Closure, members: &mut Vec<Leaned<R::Unknown>>) -> Verdict {
         let node = self.state.region.closures[closure.0];
@@ -330,7 +341,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let mut verdict = Verdict::Term;
                 for at in start..end {
                     let leaned = self.leaned(at, at + 1)[0];
-                    match self.run.decided(leaned) {
+                    match self.leaned_decided(leaned) {
                         Some(true) => return Verdict::NoTerm,
                         Some(false) => {}
                         None => {
@@ -487,8 +498,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// action; `ActionNotWitnessed` where it is stated an action and no
     /// reason shows it at its rank.
     pub fn stated_action(&mut self, member: Member, reasons: &[Reason]) -> Result<(), Wrong> {
-        let stated = self.run.root().acts(member);
-        let of = |other: Member| self.run.root().acts(other);
+        let of = |other: Member| self.run.root().acts(other).unwrap_or_default();
+        let stated = of(member);
         match stated {
             Acts::No => {
                 let holds = reasons.iter().any(|reason| match reason {

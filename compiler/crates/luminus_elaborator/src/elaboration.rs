@@ -62,12 +62,14 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
-    Budget, Check, Checkpoint, Environment, KindQuestion, Local, Part, Refinement, Refusal, Rules,
-    Run, Symbol, Value, Writer, Writes, Writing, Wrong,
+    Budget, Check, Checkpoint, Environment, KindQuestion, Local, Part, Refinement, Refusal, Run,
+    Value, Writer, Writes, Writing, Wrong,
 };
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
-use luminus_terms::{Block, Class, Import, Kind, Member, Site, Target, Term, Unknown};
+use luminus_terms::{
+    Acts, Block, Class, Import, Kind, Member, Read as _, Site, Target, Term, Unknown,
+};
 
 use crate::context::Context;
 use crate::logs::Logs;
@@ -404,9 +406,6 @@ pub(crate) struct Elaboration<'s> {
     /// The locals of the scope by the locals their types name
     /// (`loops.rs`, `Dependents`).
     pub(crate) dependents: crate::loops::Dependents,
-    /// The members decided while the block is written: an action by its
-    /// type, or an erased function, which is none.
-    pub(crate) decided: Map<Member, bool>,
 }
 
 /// What lives for the statement in work: `start` makes it anew, so
@@ -528,7 +527,6 @@ impl<'s> Elaboration<'s> {
             meetings: Vec::new(),
             unreached: 0,
             dependents: crate::loops::Dependents::default(),
-            decided: Map::default(),
         }
     }
 
@@ -1070,10 +1068,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
         self.writer.solution(unknown)
     }
 
-    fn acts(&self, member: Member) -> Option<bool> {
-        self.decided.get(&member).copied()
-    }
-
     fn fitted(check: &mut Ck<'s>, differ: Option<luminus_kernel::Differ<Unknown>>) {
         check.run_mut().differ = differ;
     }
@@ -1105,23 +1099,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
         let refined = self.refined;
         self.unknowns
             .wait_new(on, Waiting::new(Waits::Kind(question), place, refined));
-    }
-
-    fn rules(&self, head: Symbol) -> Option<&'s Rules> {
-        let names: &'s Names = self.names;
-        let program: &'s Program = self.program;
-        // A head of the block in work or of the file is read by the
-        // rules of the lemmas before this block; any other by those of
-        // its module, which are all the rules on it.
-        if head.block() == 0 || names.holds(head.block()) {
-            (!names.rules.is_empty()).then_some(&names.rules)
-        } else {
-            program.rules(head)
-        }
-    }
-
-    fn any_rules(&self) -> bool {
-        !self.names.rules.is_empty() || self.names.rules_below()
     }
 
     fn stated(
@@ -1179,8 +1156,12 @@ impl<'s> Run<'s> for Elaboration<'s> {
         Some(self.stated_read(block, member))
     }
 
-    fn decided(&self, leaned: crate::front::Leaned) -> Option<bool> {
-        crate::front::decided(self.logs.reserved.map(), leaned, |member| self.acts(member))
+    fn reserved_decided(&self, reserved: Unknown) -> Option<bool> {
+        crate::front::decided(
+            self.logs.reserved.map(),
+            crate::front::Leaned::Reserved(reserved),
+            |member| self.writer.acts(member).map(Acts::is_action),
+        )
     }
 
     fn leans(&mut self, leaned: crate::front::Leaned, place: Option<Place>) {

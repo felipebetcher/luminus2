@@ -39,6 +39,8 @@ pub struct Check<'s, R: Run<'s>> {
     /// How many checkpoints are open: the engine of the replay runs only
     /// where none is (`count_finished`), so none has to take it back.
     pub(crate) attempts: u32,
+    /// The rules of computation in force for the block in work.
+    pub(crate) in_force: crate::rules::rules_in_force::InForce<'s>,
 }
 
 /// The state of a check to come back to (`Check::checkpoint`).
@@ -70,6 +72,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             level_refused: false,
             recursion: Recursion::new(),
             comparing: None,
+            in_force: crate::rules::rules_in_force::InForce::default(),
         }
     }
 
@@ -119,6 +122,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             frame_taken,
             layout_stuck,
             attempts,
+            // The driver gives it, between its attempts.
+            in_force: _,
         } = self;
         *attempts += 1;
         Checkpoint {
@@ -181,6 +186,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn stand_at(&mut self, position: u32, declared: u32) {
         self.state.stand_at(position, declared);
         self.position_moved();
+    }
+
+    /// Gives the rules of computation in force for the block in work,
+    /// which a check reads from then on. A check has none until given.
+    pub fn rules_in_force(&mut self, in_force: crate::rules::rules_in_force::InForce<'s>) {
+        self.in_force = in_force;
     }
 
     /// Says which `type` of the block in work has its constructors being

@@ -379,8 +379,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   stated against them. `Check::call` has a verdict for the call: a term,
   or a new value. A definition that is an action does not unfold, and a
   part a rule looks at or gives to a binder holds no call that is no term,
-  so what such a call gives is the name of a statement. Where whoever runs
-  the rules has not decided a member (`Run::acts`), a rule reads it as no
+  so what such a call gives is the name of a statement. Where the block in
+  work has not decided a member (`Read::acts`, which a builder answers
+  none until `set_acts`), a rule reads it as no
   action and says where it leaned on that: the verdict `Undecided`, the
   binding marked provisional, and `Run::leans`. A run that writes the
   block sets the value of such a binding aside until the block ends
@@ -388,7 +389,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   rule opens it meanwhile. What a verdict leans on is a `Leaned`: such a
   member, or a statement reserved in front whose part is not walked yet,
   on which a function whose body holds the statement leans too
-  (`Ran::Leans`); `Run::decided` answers each once it is decided.
+  (`Ran::Leans`); the block in work answers a member once it states it,
+  and `Run::reserved_decided` a statement once it is decided.
 - `constant.rs` is what the checker computes (`language/values.md`,
   Constants and keys). A binder and a statement of a sequence hold
   whether their type is written `constant T`. The argument of a key at
@@ -1064,11 +1066,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `Rules`, a persistent map from a head to a discrimination tree of the
   left sides on it, with a tree of its own for the rules with a condition,
   which no conversion reads, and the statuses each rule of the file ends
-  under (`Rules::statuses`). `Run::rules`
-  gives those in force on a head for the block in work: whoever runs the
-  rules for a file finds the rules of another module by the head, since
-  a rule is stated in the file of its head, and the kernel's own run
-  answers with the rules the block states. `computation.rs` reads a stuck call
+  under (`Rules::statuses`). `InForce` is the rules in force for the
+  block in work, data its driver gives the check before a rule runs
+  (`Check::rules_in_force`): the rules of the file, and the rules of the
+  module of each block of another file by the address of the block,
+  since a rule is stated in the file of its head; the kernel's own run
+  gives the rules the block states, for every head. `computation.rs` reads a stuck call
   by one: `Check::weak_head` and conversion share the step, which asks
   the first call opened on the way whose head has a rule. The tree only
   proposes; the call is compared with the left side at the values found

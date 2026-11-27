@@ -28,7 +28,8 @@
 //!
 //! The names hold the rules of computation in force: those of the lemmas
 //! of the blocks before, in the order of the blocks of the file; the rules
-//! on a head of another module are that module's (`Elaboration::rules`). A
+//! on a head of another module are that module's, which the program keeps
+//! by the address of each of its blocks (`Program::rules`). A
 //! lemma whose type states `Computes` is asked `rule_stands` once its
 //! block is frozen (`definition.rs`), LUS2051 where it is none or where
 //! the head of its left side is of another module, and a rule a comparison
@@ -45,7 +46,7 @@ use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::Diagnostic;
-use luminus_kernel::{Part, Rules, Symbol};
+use luminus_kernel::{Part, Rules, RulesByBlock};
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{Block, Known, Member, Read as _, Stating, Target};
@@ -715,6 +716,10 @@ pub struct Program {
     modules: PersistentMap<u32, Stands>,
     /// The module of each block, by the address of the block.
     homes: PersistentMap<usize, Arc<Module>>,
+    /// The rules of the module of each block of a module that states a
+    /// rule, by the address of the block: what the rules read on a head
+    /// of another file (`luminus_kernel`, `InForce`).
+    rules: RulesByBlock,
     /// A module that writes each shape, by the address of its block: one
     /// that holds the names of its constructors, the same in each.
     shapes: PersistentMap<usize, Arc<Module>>,
@@ -755,10 +760,13 @@ impl Program {
 
     /// The module a file of the run is. O(its blocks) insertions.
     pub fn add(&mut self, file: u32, module: Arc<Module>) {
+        let rules = &module.names.rules;
         for block in module.blocks() {
-            self.homes = self
-                .homes
-                .with(Arc::as_ptr(block) as usize, Arc::clone(&module));
+            let address = Arc::as_ptr(block) as usize;
+            self.homes = self.homes.with(address, Arc::clone(&module));
+            if !rules.is_empty() {
+                self.rules = self.rules.with(address, rules.clone());
+            }
         }
         for address in module.names.shapes.keys() {
             self.shapes = self.shapes.with(*address, Arc::clone(&module));
@@ -800,10 +808,9 @@ impl Program {
         ))
     }
 
-    /// The rules on a head of another module.
-    pub(crate) fn rules(&self, head: Symbol) -> Option<&Rules> {
-        self.home(head.block())
-            .map(|module| &module.names.rules)
-            .filter(|rules| !rules.is_empty())
+    /// The rules of the module of each block of another file that states
+    /// a rule, by the address of the block.
+    pub(crate) fn rules(&self) -> &RulesByBlock {
+        &self.rules
     }
 }

@@ -426,6 +426,10 @@ impl Read for Writer {
         self.builder.stated(member)
     }
 
+    fn acts(&self, member: Member) -> Option<luminus_terms::Acts> {
+        self.builder.acts(member)
+    }
+
     fn written(&self, member: Member) -> Option<Written> {
         self.builder.written(member)
     }

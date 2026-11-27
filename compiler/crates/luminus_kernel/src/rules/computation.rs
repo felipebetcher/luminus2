@@ -100,13 +100,10 @@ enum Written<U> {
 
 impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn symbol(&self, global: Global) -> Symbol {
-        Symbol {
-            block: self
-                .state
-                .block_of(global)
-                .map_or_else(|| self.run.address(), |block| Arc::as_ptr(block) as usize),
-            member: global.member,
-        }
+        self.state.block_of(global).map_or_else(
+            || Symbol::in_work(global.member),
+            |block| Symbol::of(block, global.member),
+        )
     }
 
     /// Whether the rules in force hold a left side on a member that
@@ -118,11 +115,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The tree of the left sides on a member, of the rules with no
     /// condition or of those with one.
     fn tree_of(&self, global: Global, conditional: bool) -> Option<&'s Node> {
-        if !self.run.any_rules() {
+        if !self.in_force.any() {
             return None;
         }
         let symbol = self.symbol(global);
-        let head = self.run.rules(symbol)?.head(symbol)?;
+        let head = self.in_force.on(symbol)?.head(symbol)?;
         match conditional {
             false => head.tree.as_deref(),
             true => head.conditional.as_deref(),

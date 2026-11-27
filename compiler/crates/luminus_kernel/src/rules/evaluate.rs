@@ -665,11 +665,15 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         match self.sources[global.source.0 as usize].block {
             None => {
                 self.region.read_position();
-                run.acts(global.member) == Some(true)
+                run.root()
+                    .acts(global.member)
+                    .is_some_and(luminus_terms::Acts::is_action)
             }
             Some(block) => {
                 run.read(block, global.member, Part::Acts);
-                block.acts(global.member).is_action()
+                block
+                    .acts(global.member)
+                    .is_some_and(luminus_terms::Acts::is_action)
             }
         }
     }

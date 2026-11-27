@@ -1642,7 +1642,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // A rule of computation reads the calls on the way from the
         // neutral asked, so where rules are in force only that one is
         // known not to open.
-        let rules = self.run.any_rules();
+        let rules = self.in_force.any();
         let whole = !rules && !matches!(self.state.region.neutrals[neutral.0].head, Head::Cast(_));
         let mut at = Some(neutral);
         while let Some(here) = at {

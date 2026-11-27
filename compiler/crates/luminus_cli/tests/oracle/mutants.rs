@@ -706,8 +706,9 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                 }
                 if seen.runs
                     && let Some(member) = seen.member
-                    && resolve(block, target)
-                        .is_some_and(|(other, callee)| other.acts(callee).is_action())
+                    && resolve(block, target).is_some_and(|(other, callee)| {
+                        other.acts(callee).is_some_and(Acts::is_action)
+                    })
                 {
                     members.erased.insert(member);
                 }
@@ -1038,7 +1039,8 @@ fn variable(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: &m
         && let Some((value, _)) = variable.entry.value
         && let Form::Application { function, .. } = block.form(value)
         && let Form::Mention(target, _) = block.form(function)
-        && resolve(block, target).is_some_and(|(other, member)| other.acts(member).is_action())
+        && resolve(block, target)
+            .is_some_and(|(other, member)| other.acts(member).is_some_and(Acts::is_action))
     {
         term(found, block, Operator::Inline, seen, Edit::Inline);
     }
@@ -1453,7 +1455,7 @@ fn stated(block: &Block, member: Member, found: &mut Vec<Mutant>) {
     };
     match block.declaration(member) {
         Some(Declaration::Definition { type_, .. }) => {
-            let acts = match block.acts(member) {
+            let acts = match block.acts(member).unwrap_or_default() {
                 Acts::No => Acts::Yes {
                     rank: std::num::NonZeroU32::MIN,
                 },

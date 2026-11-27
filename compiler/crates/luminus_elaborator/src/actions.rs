@@ -54,8 +54,10 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
             reached.push(member.index() as u32);
         }
     };
-    for (&member, &acts) in &run.decided {
-        if acts {
+    // A member stated an action so far is one by its type alone
+    // (`decide_by_type`).
+    for member in run.writer.members() {
+        if run.writer.acts(member).is_some_and(Acts::is_action) {
             own(member, &mut rank, &mut reached);
         }
     }
@@ -120,20 +122,12 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
             ));
         }
     }
-    // A member that is an action has a reason of its own or mentions
-    // another: it is among those the walks named.
-    let members: Vec<Member> = run
-        .decided
-        .keys()
-        .copied()
-        .chain(run.logs.reasons.iter().map(|(member, _)| *member))
-        .collect();
-    for member in members {
-        if let (Some(rank), Some(Declaration::Definition { .. })) = (
-            NonZeroU32::new(rank[member.index()]),
-            run.writer.declaration(member),
-        ) {
-            run.writer.set_acts(member, Acts::Yes { rank });
+    // Every definition is decided now: an action at its rank, or none.
+    for member in run.writer.members() {
+        if let Some(Declaration::Definition { .. }) = run.writer.declaration(member) {
+            let acts =
+                NonZeroU32::new(rank[member.index()]).map_or(Acts::No, |rank| Acts::Yes { rank });
+            run.writer.set_acts(member, acts);
         }
     }
 }

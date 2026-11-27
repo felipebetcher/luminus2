@@ -57,7 +57,7 @@ use crate::rules::check::Check;
 use crate::rules::class::{Answer, Held};
 use crate::rules::count::{FaultKind, Obligation};
 use crate::rules::level::{Level, check_table};
-use crate::rules::rules_in_force::{Rule, Rules, Symbol};
+use crate::rules::rules_in_force::{InForce, Rule, Rules, Symbol};
 use crate::rules::run::{Limits, Refusal, Run, Wrong};
 use crate::rules::typed::Typed;
 use crate::rules::typed::{Expected, Reads};
@@ -715,20 +715,6 @@ impl<'s, T: Reading<'s>> Run<'s> for Admission<'s, T> {
         match unknown {}
     }
 
-    fn any_rules(&self) -> bool {
-        self.stated.is_some_and(|stated| !stated.rules.is_empty())
-    }
-
-    fn rules(&self, _head: Symbol) -> Option<&'s Rules> {
-        self.stated
-            .map(|stated| &stated.rules)
-            .filter(|rules| !rules.is_empty())
-    }
-
-    fn address(&self) -> usize {
-        std::ptr::from_ref(self.block) as usize
-    }
-
     fn stated(
         &mut self,
         stating: Stating,
@@ -1047,6 +1033,8 @@ impl Kernel {
             let run = Admission::new(&block, reading.make(&block), facts, Box::new(ranks))
                 .reading(&stated);
             let mut check = Check::new(run, std::mem::take(&mut self.region), self.limits);
+            // The rules the block states, on every head it reads.
+            check.rules_in_force(InForce::new(&stated.rules, None));
             // Before the first member, where the block was begun.
             check.stand_at(0, 0);
             let walked = Self::check_members(&mut check, &block);

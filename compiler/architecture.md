@@ -451,8 +451,10 @@ hold the rules of the lemmas of the blocks before, in the order the
 blocks of the file stand in, and a block is elaborated under that version
 whatever order a run takes. A rule is stated in the file of the head of
 its left side, so the rules on a head of another module are those of
-that module, whole, and whoever runs the rules finds them by the head
-(`Run::rules`): nothing is merged for a file that reaches many modules.
+that module, whole: the program keeps them by the address of each block
+of the module, and a check is given the rules of its file and that map
+before a rule runs (`InForce`), and finds the rules on a head by its
+block. Nothing is merged for a file that reaches many modules.
 
 A call that is stuck is read by a rule where the head of a value is read
 and where conversion opens it; evaluation fires none. The tree proposes a

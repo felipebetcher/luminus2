@@ -12,7 +12,6 @@ use crate::rules::check::Check;
 use crate::rules::convert::No;
 use crate::rules::count::FaultKind;
 use crate::rules::level::Level;
-use crate::rules::rules_in_force::{Rules, Symbol};
 use crate::rules::typed::Writing;
 use crate::rules::undecided::{Blocked, Difference};
 use crate::rules::value::{Environment, Instance, Value};
@@ -93,23 +92,12 @@ pub trait Run<'s>: Sized {
     /// binders the unknown was made under.
     fn solution(&self, unknown: Self::Unknown) -> Option<Term>;
 
-    /// Whether a definition of the block in work is an action; none
-    /// where whoever writes the block has not decided yet. A rule then
-    /// goes on as if it were none, and says where it leaned on that
-    /// (`leans`, `Check::relied`).
-    fn acts(&self, member: Member) -> Option<bool> {
-        Some(self.root().acts(member).is_action())
-    }
-
-    /// Whether what a verdict leaned on makes the call a new value; none
-    /// where it is not decided yet. A statement reserved in front is one
-    /// once its part was walked and found to give a new value, or to lean
-    /// on what is decided so. The kernel's run reserves none.
-    fn decided(&self, leaned: crate::rules::action::Leaned<Self::Unknown>) -> Option<bool> {
-        match leaned {
-            crate::rules::action::Leaned::Member(member) => self.acts(member),
-            crate::rules::action::Leaned::Reserved(_) => None,
-        }
+    /// Whether a statement reserved in front makes a call that leaned on
+    /// it a new value; none where it is not decided yet. It is one once
+    /// its part was walked and found to give a new value, or to lean on
+    /// what is decided so. The kernel's run reserves none.
+    fn reserved_decided(&self, _reserved: Self::Unknown) -> Option<bool> {
+        None
     }
 
     /// A new unknown to stand for the kind of a function type that is
@@ -164,28 +152,6 @@ pub trait Run<'s>: Sized {
     /// Every such read goes through here, so whoever keeps what a block
     /// read of the others keeps it from this.
     fn read(&self, _block: &'s Arc<Block>, _member: Member, _part: Part) {}
-
-    /// The rules of computation in force for the block in work that
-    /// hold those on a head; none where no rule is in force on it. The
-    /// rules on a head are all stated in the file of the head
-    /// (`language/theory.md`, Rules of computation), so whoever runs the
-    /// rules for a file finds them by the head and merges nothing.
-    fn rules(&self, _head: Symbol) -> Option<&'s Rules> {
-        None
-    }
-
-    /// Whether any rule of computation may be in force: where none is,
-    /// no stuck call is looked at.
-    fn any_rules(&self) -> bool {
-        false
-    }
-
-    /// The address every check names the block in work by, once it is
-    /// frozen and shared; zero for a block still being written, which no
-    /// rule names.
-    fn address(&self) -> usize {
-        0
-    }
 
     /// Asked for the mention, in the block in work, of the member it
     /// states it read beside its terms (`Block::rules`) in the role

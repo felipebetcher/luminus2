@@ -627,7 +627,7 @@ step0: function (word: Word, count: Count) -> Word;
     let cycle = all.last().unwrap().block.clone().unwrap();
     let ranks: Vec<u32> = cycle
         .members()
-        .map(|member| match cycle.acts(member) {
+        .map(|member| match cycle.acts(member).unwrap_or_default() {
             Acts::Yes { rank } => rank.get(),
             Acts::No => 0,
         })

@@ -57,8 +57,8 @@ use luminus_kernel::{
 };
 use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
 use luminus_terms::{
-    Block, Declaration, FreezeError, Instruction, Kind, Known, Member, NumberOf, Operation, Read,
-    Site, TagWidth, Unknown,
+    Acts, Block, Declaration, FreezeError, Instruction, Kind, Known, Member, NumberOf, Operation,
+    Read, Site, TagWidth, Unknown,
 };
 
 use crate::blocks::BlockSource;
@@ -192,6 +192,12 @@ pub fn elaborate<'s>(
     let first = statements[source.statements[0] as usize];
     let elaboration = Elaboration::new(first, (names, program), kernel);
     let mut check = Check::new(elaboration, region, limits);
+    // The rules of the lemmas of the blocks of the file before this one,
+    // and of the modules below that state one.
+    check.rules_in_force(luminus_kernel::InForce::new(
+        &names.rules,
+        names.rules_below().then(|| program.rules()),
+    ));
     let mut exports = Vec::new();
     let mut whole = true;
     for &index in &source.statements {
@@ -355,7 +361,6 @@ pub fn elaborate<'s>(
                             of.written(member).map_or(0, |written| written.defined),
                         )
                     };
-                    let beyond = |head| program.rules(head);
                     let own = |symbol: luminus_kernel::Symbol| {
                         let at = symbol.block();
                         at == 0 || at == Arc::as_ptr(&block) as usize || names.holds(at)
@@ -364,7 +369,7 @@ pub fn elaborate<'s>(
                         &block,
                         member,
                         &in_block,
-                        &beyond,
+                        program.rules(),
                         &own,
                         &precedence,
                         limits,
@@ -622,7 +627,14 @@ pub(crate) fn decide_by_type(check: &mut Ck<'_>, member: Member, type_: Value<Un
         Err(_) => None,
     };
     if let Some(decided) = decided {
-        check.run_mut().decided.insert(member, decided);
+        let acts = match decided {
+            // An action by its type alone has a reason of its own.
+            true => Acts::Yes {
+                rank: std::num::NonZeroU32::MIN,
+            },
+            false => Acts::No,
+        };
+        check.run_mut().writer.set_acts(member, acts);
     }
 }
 

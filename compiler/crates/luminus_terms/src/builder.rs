@@ -118,6 +118,9 @@ pub struct TermBuilder {
     pub(crate) rules: Vec<Term>,
     /// Whether a node was made with a field past what a node holds.
     pub(crate) too_large: bool,
+    /// Whether each member, by its number, was stated whether it is an
+    /// action: until then the block in work has not decided it.
+    acts_stated: Vec<bool>,
 }
 
 /// The binders that were open when `detach` set them aside.
@@ -142,6 +145,7 @@ impl TermBuilder {
             clock: 0,
             rules: Vec::new(),
             too_large: false,
+            acts_stated: Vec::new(),
         }
     }
 
@@ -487,6 +491,10 @@ impl TermBuilder {
             .expect("a member is declared before it is stated an action")
             .stated
             .acts = acts;
+        if self.acts_stated.len() <= member.index() {
+            self.acts_stated.resize(member.index() + 1, false);
+        }
+        self.acts_stated[member.index()] = true;
     }
 
     /// How many binders stand around a term made now.
@@ -1283,6 +1291,14 @@ impl Read for TermBuilder {
     /// height is known when the block is frozen.
     fn height(&self, _member: Member) -> u32 {
         u32::MAX
+    }
+
+    /// None until whoever writes the block states it (`set_acts`).
+    fn acts(&self, member: Member) -> Option<Acts> {
+        match self.acts_stated.get(member.index()) {
+            Some(true) => self.stated(member).map(|stated| stated.acts),
+            _ => None,
+        }
     }
 
     fn defined(&self, _site: Site) -> Option<&[crate::levels::Atom]> {

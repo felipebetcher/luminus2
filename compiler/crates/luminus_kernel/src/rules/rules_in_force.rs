@@ -29,6 +29,17 @@
 //! compares the value with the left side at those values
 //! (`computation.rs`).
 //!
+//! What a check reads is `InForce`, data its driver gives before a rule
+//! runs and does not change while one does: the rules on a head of the
+//! file of the block in work, and the rules of the module of each block
+//! of another file, by the address of the block, a persistent map the
+//! program keeps as it adds a module. A rule is stated in the file of
+//! its head, so the rules of the file are every rule on such a head and
+//! none on another, and a head is read in the map of its block or else
+//! in the rules of the file: a block of another module that states no
+//! rule, and a block of a shape, which belongs to no module and on whose
+//! heads no file states a rule, read none either way.
+//!
 //! Time: reading a rule is O(its left side). Adding one copies one path
 //! of the map, the path of its left side in the tree of its head, and
 //! the list of the rules on each head it names. Finding the tree of a
@@ -50,8 +61,9 @@ pub struct Symbol {
 }
 
 impl Symbol {
-    /// The address of the block of the member; zero for the block still
-    /// being written.
+    /// The address of the block of the member; zero for the block in
+    /// work, which no rule names: a block reads only rules of lemmas of
+    /// blocks before it, and those mention no member of it.
     #[must_use]
     pub fn block(&self) -> usize {
         self.block
@@ -62,6 +74,54 @@ impl Symbol {
             block: Arc::as_ptr(block) as usize,
             member,
         }
+    }
+
+    /// A member of the block in work.
+    pub(crate) fn in_work(member: Member) -> Self {
+        Self { block: 0, member }
+    }
+}
+
+/// The rules of computation by the address of the block of their head:
+/// for each block of a module that states a rule, the rules of the
+/// module.
+pub type RulesByBlock = PersistentMap<usize, Rules>;
+
+/// The rules of computation in force for the block in work, given to a
+/// check before a rule reads one (`Check::rules_in_force`): the rules of its
+/// file, and those of the module of each block of another file. Neither
+/// is copied: each is a version of a persistent map, held where the
+/// driver keeps it. None of them is in force where both are empty.
+#[derive(Clone, Copy, Default)]
+pub struct InForce<'s> {
+    own: Option<&'s Rules>,
+    beyond: Option<&'s RulesByBlock>,
+}
+
+impl<'s> InForce<'s> {
+    /// The rules on a head of the file of the block in work, and those
+    /// of the module of each block of another file, where the block in
+    /// work may read one.
+    #[must_use]
+    pub fn new(own: &'s Rules, beyond: Option<&'s RulesByBlock>) -> Self {
+        Self {
+            own: (!own.is_empty()).then_some(own),
+            beyond: beyond.filter(|beyond| !beyond.is_empty()),
+        }
+    }
+
+    /// Whether any rule may be in force: where none is, no stuck call is
+    /// looked at. O(1).
+    pub(crate) fn any(self) -> bool {
+        self.own.is_some() || self.beyond.is_some()
+    }
+
+    /// The rules that hold those on a head: of the module of its block,
+    /// or of the file. O(log32 of the blocks with rules).
+    pub(crate) fn on(self, head: Symbol) -> Option<&'s Rules> {
+        self.beyond
+            .and_then(|beyond| beyond.get(&head.block))
+            .or(self.own)
     }
 }
 

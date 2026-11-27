@@ -2160,9 +2160,11 @@ pub trait Read {
     /// answers what was stated so far.
     fn stated(&self, member: Member) -> Option<&Stated>;
 
-    /// Whether a definition is stated to be an action.
-    fn acts(&self, member: Member) -> Acts {
-        self.stated(member).map_or(Acts::No, |stated| stated.acts)
+    /// Whether a definition is stated to be an action; none where
+    /// whoever writes the block has not decided it yet. A frozen block
+    /// states it of every definition.
+    fn acts(&self, member: Member) -> Option<Acts> {
+        Some(self.stated(member).map_or(Acts::No, |stated| stated.acts))
     }
 
     /// How a definition is stated to end. A builder answers none until

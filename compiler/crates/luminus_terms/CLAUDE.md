@@ -50,6 +50,7 @@ only way to make one, and the block a finished one is frozen into.
   the clock (`rewrite_body`).
 - A definition states whether it is an action, with a rank (`Acts`):
   whoever writes the block says so (`set_acts`), and the kernel checks it.
+  A builder answers none for a definition not stated yet (`Read::acts`).
 - A definition states how it ends (`Termination`): the position at which
   its cycle of calls was whole and the list its calls go down by.
   Whoever writes the block says so (`close_cycle`), with where each
