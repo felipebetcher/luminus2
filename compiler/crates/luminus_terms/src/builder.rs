@@ -954,7 +954,9 @@ impl TermBuilder {
                     for (_, name) in &names[before..before + fields as usize] {
                         self.store.extra.push(name.map_or(0, Id::word));
                     }
-                    let first = before + fields as usize - hypotheses.len();
+                    let first = (before + fields as usize)
+                        .checked_sub(hypotheses.len())
+                        .expect("the hypotheses are among the names");
                     for (position, type_) in hypotheses.iter().enumerate() {
                         range = range.max(self.under(*type_, first + position));
                         self.store.extra.push(type_.0.word());
