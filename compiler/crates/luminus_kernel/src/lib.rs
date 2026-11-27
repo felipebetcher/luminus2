@@ -10,8 +10,9 @@ pub use oracle::facts::{Facts, Node, Ranks};
 pub use oracle::tries::Tried;
 pub use rules::action::{Leaned, Ran, Reason, Verdict};
 pub use rules::binders::{
-    AskingBinder, AskingDefault, AskingResult, Binders, BindersStep, BindersWaits, Closing,
-    FunctionTypeStep, FunctionTyped, OfFunctionType, OfTupleType, TupleTypeStep,
+    AskingBinder, AskingBody, AskingDefault, AskingFunctionBinder, AskingFunctionDefault,
+    AskingResult, Binders, BindersStep, BindersWaits, Closing, Entered, Function, FunctionStep,
+    FunctionTypeStep, FunctionTyped, FunctionWaits, OfFunctionType, OfTupleType, TupleTypeStep,
 };
 pub use rules::built::Built;
 pub use rules::call::{Asking, AskingAgain, CallStep, CallWaits, OthersWalked, Parameter};
@@ -59,7 +60,7 @@ pub use rules::typed::{
 };
 pub use rules::typing::Statements;
 pub use rules::typing::{
-    BinderPart, Binding, Binds, DeclaringBinding, DefaultPart, Fields, ReadingType, Sequence,
+    BinderPart, Binding, DeclaringBinding, DefaultPart, Fields, ReadingType, Sequence,
     SequenceEnds, Telescope, Valued,
 };
 pub use rules::undecided::{Blocked, Comparison, GoesOn, Next, Undecided, Waiting};

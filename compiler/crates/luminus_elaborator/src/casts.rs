@@ -35,7 +35,7 @@
 //! where the arguments of a pair do not come out.
 
 use luminus_kernel::{
-    BinderPart, Binds, Conversion, DefaultPart, Expected, Fresh, Refusal, Step, Typed, Value, Wrong,
+    BinderPart, Conversion, DefaultPart, Expected, Fresh, Refusal, Step, Typed, Value, Wrong,
 };
 use luminus_syntax::{Node, Pattern};
 use luminus_terms::{Kind, Unknown};
@@ -239,12 +239,12 @@ fn family_of(
     check.run_mut().leave(depth);
     let (family_type, _) = family_type?;
     let asked = check.as_expected(&family_type)?;
-    let family = check.function(
-        Fresh::NEW,
+    let family = crate::functions::function_driven(
+        check,
         asked,
         Some(Kind::Erased),
         1,
-        |_, _, _, _| Ok::<_, Stop>(Binds::Stated { name: None }),
+        |_, _| None,
         |check, _, local, mark| check.run_mut().enter_marked(None, local, mark),
         |check, inside, result| {
             let level = check.run().writer.depth() - 1;

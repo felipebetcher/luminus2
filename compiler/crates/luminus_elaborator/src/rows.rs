@@ -1408,18 +1408,16 @@ impl Rows {
         let level = crate::loops::WriterLevel::now(check);
         let rebinding =
             crate::loops::Rebinding::standing_for(Self::stood_for(check, names, carried)?);
-        let function = check.function(
-            Fresh::NEW,
+        let function = crate::functions::function_driven(
+            check,
             binding.expected(),
             Some(kind),
             all.len() + facts.len(),
-            |check, position, _, _| {
-                let name = all
-                    .get(position)
+            |check, position| {
+                all.get(position)
                     .copied()
                     .flatten()
-                    .map(|name| check.run_mut().writer.name(name));
-                Ok::<_, Stop>(luminus_kernel::Binds::Stated { name })
+                    .map(|name| check.run_mut().writer.name(name))
             },
             |check, position, local, mark| {
                 let name = all.get(position).copied().flatten();

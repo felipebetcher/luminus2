@@ -100,7 +100,7 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
-    BinderPart, Binds, DefaultPart, Expected, Fresh, Held, Standing, Subject, Typed, Value,
+    BinderPart, DefaultPart, Expected, Fresh, Held, Standing, Subject, Typed, Value,
 };
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 use luminus_terms::Unknown;
@@ -1271,18 +1271,15 @@ fn join_in<'s>(
         .chain(carried.iter().map(|handed| handed.name))
         .collect();
     let rebinding = Rebinding::of(check, written, false, carried)?;
-    let function = check.function(
-        Fresh::NEW,
+    let function = crate::functions::function_driven(
+        check,
         expected,
         Some(kind),
         count,
-        |check, position, _, _| {
-            let name = match names.get(position) {
-                Some(name) => name.map(|name| check.run_mut().writer.name(name)),
-                None if position == fuel_at => None,
-                None => source.name(check, position - given),
-            };
-            Ok::<_, Stop>(Binds::Stated { name })
+        |check, position| match names.get(position) {
+            Some(name) => name.map(|name| check.run_mut().writer.name(name)),
+            None if position == fuel_at => None,
+            None => source.name(check, position - given),
         },
         |check, position, local, mark| match names.get(position) {
             Some(name) => match position.checked_sub(written.len()) {
@@ -2599,18 +2596,17 @@ fn recursive_join<'s>(
         .context
         .push(Recursive { label, join, depth });
     let expected = binding.expected();
-    let function = check.function(
-        Fresh::NEW,
+    let function = crate::functions::function_driven(
+        check,
         expected,
         None,
         fuel_at + usize::from(fueled),
-        |check, position, _, _| {
-            let name = names
+        |check, position| {
+            names
                 .get(position)
                 .copied()
                 .flatten()
-                .map(|name| check.run_mut().writer.name(name));
-            Ok::<_, Stop>(Binds::Stated { name })
+                .map(|name| check.run_mut().writer.name(name))
         },
         |check, position, local, mark| match names.get(position) {
             Some(name) => check.run_mut().enter(*name, local),

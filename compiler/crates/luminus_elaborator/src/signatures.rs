@@ -410,11 +410,9 @@ fn binders_driven<'s, E: Closing<'s, Elaboration<'s>>>(
                 if let Some((position, local)) = asking.bound() {
                     bound(check, position, local);
                 }
-                let part = binder(check, asking.position(), asking.inside())?;
-                asking.answer(check, part)?
-            }
-            BindersStep::Default(asking) => {
                 let position = asking.position();
+                let part = binder(check, position, asking.inside())?;
+                let asking = asking.answer(check, part)?;
                 let written = default(check, position, asking.inside(), asking.expected())?;
                 asking.answer(check, written)?
             }

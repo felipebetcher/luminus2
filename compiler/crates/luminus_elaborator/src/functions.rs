@@ -11,12 +11,12 @@
 
 use luminus_diagnostics::{Code, Message};
 
-use luminus_kernel::{Asked, Binds, Expected, Fresh, Refusal, Typed, Value};
+use luminus_kernel::{Asked, Environment, Expected, Fresh, FunctionStep, Refusal, Typed, Value};
 use luminus_syntax::{BinderForm, Children, Expression, Node, Pattern};
 use luminus_terms::{Kind, Unknown};
 
 use crate::call::{Callee, Entries, One, read_entries};
-use crate::elaboration::{Ck, Elab, Stop, node as at_node};
+use crate::elaboration::{Ck, Elab, Elaboration, Stop, node as at_node};
 use crate::expression::{stand_at, text, written_type};
 use crate::front::{self};
 use crate::marks::{Marking, marking};
@@ -208,35 +208,40 @@ fn function_with<'s>(
         })
         .collect();
     // The function is of the kind of the type its signature writes.
-    let function = check.function_of(
-        Fresh::NEW,
-        &signature,
-        binders.len(),
-        |check, position, local, mark| {
-            check.run_mut().enter_marked(names[position], local, mark);
-            stand_at(check, at_node(binders[position].node()));
-        },
-        |check, _, result| {
-            // Its binders are the entries of the scope from `depth` on.
-            let locals: Vec<Value<Unknown>> = check.run().scope[depth..]
-                .iter()
-                .map(|entry| entry.local)
-                .collect();
-            crate::loops::function_body(check, |check| {
-                front::body(check, (result, None), |check| match recursive {
-                    true => crate::loops::local_recursion(
-                        check,
-                        node,
-                        label.map(|label| statement.token_text(label)),
-                        (type_, &names, &locals),
-                        body,
-                        result,
-                    ),
-                    false => crate::loops::body(check, body, result),
+    let function = check
+        .function_of(Fresh::NEW, &signature, binders.len())
+        .map_err(Stop::from);
+    let function = function.and_then(|step| {
+        driven(
+            check,
+            step,
+            |_, _| None,
+            |check, position, local, mark| {
+                check.run_mut().enter_marked(names[position], local, mark);
+                stand_at(check, at_node(binders[position].node()));
+            },
+            |check, _, result| {
+                // Its binders are the entries of the scope from `depth` on.
+                let locals: Vec<Value<Unknown>> = check.run().scope[depth..]
+                    .iter()
+                    .map(|entry| entry.local)
+                    .collect();
+                crate::loops::function_body(check, |check| {
+                    front::body(check, (result, None), |check| match recursive {
+                        true => crate::loops::local_recursion(
+                            check,
+                            node,
+                            label.map(|label| statement.token_text(label)),
+                            (type_, &names, &locals),
+                            body,
+                            result,
+                        ),
+                        false => crate::loops::body(check, body, result),
+                    })
                 })
-            })
-        },
-    );
+            },
+        )
+    });
     check.run_mut().leave(depth);
     if declare_none {
         check.run_mut().of_statement.self_value = outer_self;
@@ -246,6 +251,58 @@ fn function_with<'s>(
         type_,
         signature: Some(signature),
     })
+}
+
+/// The rule of a function, driven (`luminus_kernel`, `binders.rs`): each
+/// binder states none and takes the type's, named as `name` says at its
+/// position; `entered` is told each binder entered before the next part
+/// is walked, and `body` walks the body under every binder at the result
+/// type.
+pub(crate) fn driven<'s>(
+    check: &mut Ck<'s>,
+    mut step: FunctionStep<'s, Elaboration<'s>>,
+    mut name: impl FnMut(&mut Ck<'s>, usize) -> Option<luminus_terms::Name>,
+    mut entered: impl FnMut(&mut Ck<'s>, usize, Value<Unknown>, Option<luminus_terms::Class>),
+    body: impl FnOnce(&mut Ck<'s>, Environment, Expected<Unknown>) -> Elab<Typed<Unknown>>,
+) -> Elab<Typed<Unknown>> {
+    let mut body = Some(body);
+    loop {
+        step = match step {
+            FunctionStep::Binder(asking) => {
+                for &(position, local, mark) in asking.entered() {
+                    entered(check, position, local, mark);
+                }
+                let named = name(check, asking.position());
+                asking.stated(check, named)?
+            }
+            FunctionStep::Body(asking) => {
+                for &(position, local, mark) in asking.entered() {
+                    entered(check, position, local, mark);
+                }
+                let body = body.take().ok_or(luminus_kernel::Wrong::Malformed)?;
+                let walked = body(check, asking.inside(), asking.expected())?;
+                asking.answer(check, walked)?
+            }
+            FunctionStep::Waits(waiting) => crate::unify::went_on(check, *waiting)?,
+            FunctionStep::Typed(typed) => return Ok(typed),
+        }
+    }
+}
+
+/// The rule of a function against the type expected, of the kind
+/// `stated` where it states one and of `count` binders, driven
+/// (`driven`).
+pub(crate) fn function_driven<'s>(
+    check: &mut Ck<'s>,
+    expected: Expected<Unknown>,
+    stated: Option<Kind>,
+    count: usize,
+    name: impl FnMut(&mut Ck<'s>, usize) -> Option<luminus_terms::Name>,
+    entered: impl FnMut(&mut Ck<'s>, usize, Value<Unknown>, Option<luminus_terms::Class>),
+    body: impl FnOnce(&mut Ck<'s>, Environment, Expected<Unknown>) -> Elab<Typed<Unknown>>,
+) -> Elab<Typed<Unknown>> {
+    let step = check.function(Fresh::NEW, expected, stated, count)?;
+    driven(check, step, name, entered, body)
 }
 
 /// Compares the type a function's signature writes with the type
@@ -336,15 +393,12 @@ pub(crate) fn lambda<'s>(
         })
     };
     // A lambda states no kind: it takes that of the type expected.
-    let function = check.function(
-        Fresh::NEW,
+    let function = crate::functions::function_driven(
+        check,
         expected,
         None,
         names.len(),
-        |check, position, _, _| {
-            let name = names[position].map(|name| check.run_mut().writer.name(name));
-            Ok::<_, Stop>(Binds::Stated { name })
-        },
+        |check, position| names[position].map(|name| check.run_mut().writer.name(name)),
         |check, position, local, mark| {
             check.run_mut().enter_marked(names[position], local, mark);
             stand_at(check, at_node(patterns[position].unwrap_or(node)));

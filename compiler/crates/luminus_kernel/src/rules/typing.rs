@@ -79,7 +79,7 @@ use luminus_terms::{
 
 use crate::rules::action::Verdict;
 use crate::rules::asked::Asked;
-use crate::rules::binders::{BindersStep, Closing, written_binders};
+use crate::rules::binders::{BindersStep, Closing, FunctionStep};
 use crate::rules::call::CallStep;
 use crate::rules::check::Check;
 use crate::rules::class::Held;
@@ -703,19 +703,6 @@ pub enum DefaultPart<U> {
     Given(Typed<U>),
 }
 
-/// What a driver answers for a binder of a function: the binder it
-/// writes, or none, and the rule states the type it is asked at.
-#[derive(Debug)]
-pub enum Binds<U> {
-    Written {
-        part: BinderPart<U>,
-        default: DefaultPart<U>,
-    },
-    Stated {
-        name: Option<Name>,
-    },
-}
-
 /// A statement of a sequence of a finished term, with nothing borrowed.
 enum Statement {
     Bind {
@@ -848,7 +835,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.telescope_or(type_, Wrong::NotAFunction)
     }
 
-    fn telescope_or(&mut self, type_: Value<R::Unknown>, wrong: Wrong) -> Rule<'s, Telescope, R> {
+    pub(crate) fn telescope_or(
+        &mut self,
+        type_: Value<R::Unknown>,
+        wrong: Wrong,
+    ) -> Rule<'s, Telescope, R> {
         match self.weak_head(type_)? {
             Value::FunctionType(closure) => Ok(self.telescope_of(closure)?),
             Value::Over(over) => Ok(self.over_telescope(over)?),
@@ -2242,301 +2233,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }))
     }
 
-    /// The rule of a function: the type expected is a function type of its
-    /// kind and of `count` binders; each binder has the mark and the type
-    /// of the binder of that type, under one variable for both; the body
-    /// has the result type under them all. `binder` is given a position,
-    /// the environment of the binders before it, the mark and the type
-    /// expected and the variable, and answers the mark and the type of the binder;
-    /// `body` is given the environment of the binders and the result type.
-    ///
-    /// Each binder holds its value as its mark and the class of its type
-    /// say, and one that is used once is used exactly once on every path
-    /// of the body, whose value is the result. An erased function counts
-    /// nothing.
-    ///
-    /// # Errors
-    ///
-    /// `FunctionUnexpected`, `Kind`, `BinderCount`, `Mark`, `Mismatch`,
-    /// the unknown a comparison waits on, and what the parts refuse.
-    #[expect(clippy::too_many_arguments, reason = "the parts of a function")]
-    pub fn function<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        expected: Expected<R::Unknown>,
-        stated: Option<Kind>,
-        count: usize,
-        mut binder: impl FnMut(
-            &mut Self,
-            usize,
-            Environment,
-            Expected<R::Unknown>,
-        ) -> Result<Binds<R::Unknown>, E>,
-        entered: impl FnMut(&mut Self, usize, Value<R::Unknown>, Option<Class>),
-        body: impl FnOnce(&mut Self, Environment, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>
-        + Send,
-    ) -> Result<Typed<R::Unknown>, E> {
-        self.function_over(
-            node,
-            expected,
-            stated,
-            count,
-            &mut |check, position, inside, asked, (mark, constant)| match binder(
-                check, position, inside, asked,
-            )? {
-                Binds::Stated { name } => {
-                    let type_ = check
-                        .stated(node, asked.type_(), Value::sort(None), |_| None)
-                        .map_err(E::from)?;
-                    Ok(Binder {
-                        type_,
-                        name,
-                        mark,
-                        constant,
-                        default: Default::Written,
-                    })
-                }
-                Binds::Written { part, default } => {
-                    check.take(&part.type_).map_err(refusal)?;
-                    check.is_sort(part.type_.type_())?;
-                    let found = check.value(&part.type_).map_err(refusal)?;
-                    let given = match default {
-                        DefaultPart::Written => Default::Written,
-                        DefaultPart::Found => Default::Found,
-                        DefaultPart::Given(given) => {
-                            let at = check.expected(found);
-                            check.part_at::<E>(&given, at)?;
-                            Default::Given(check.here(&given))
-                        }
-                    };
-                    check.fits(found, asked.type_())?;
-                    if !check.marks_one(part.mark, mark, found)? {
-                        return Err(refusal(Wrong::Mark));
-                    }
-                    Ok(Binder {
-                        type_: check.here(&part.type_),
-                        name: part.name,
-                        mark,
-                        constant: part.constant,
-                        default: given,
-                    })
-                }
-            },
-            entered,
-            body,
-        )
-    }
-
-    /// The rule of a function against the function type its signature
-    /// writes, which a rule typed: its binders are those of the type, read
-    /// off the term the rule wrote. A function is of the kind of the type
-    /// its signature writes.
-    ///
-    /// # Errors
-    ///
-    /// `Misplaced` where a name was bound in front since the type was
-    /// written, and what the rule of a function refuses.
-    pub fn function_of<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        type_: &Typed<R::Unknown>,
-        count: usize,
-        entered: impl FnMut(&mut Self, usize, Value<R::Unknown>, Option<Class>),
-        body: impl FnOnce(&mut Self, Environment, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>
-        + Send,
-    ) -> Result<Typed<R::Unknown>, E> {
-        if type_.depth() != self.run.writing().depth() {
-            return Err(refusal(Wrong::Misplaced));
-        }
-        let Form::FunctionType { binders, .. } = self.run.root().form(type_.term()) else {
-            return Err(refusal(Wrong::Malformed));
-        };
-        let written: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
-        let expected = self.value(type_).map_err(refusal)?;
-        let expected = self.expected(expected);
-        self.function_over(
-            node,
-            expected,
-            None,
-            count,
-            &mut |_, position, _, _, (mark, _)| {
-                let binder = *written
-                    .get(position)
-                    .ok_or(refusal::<_, E>(Wrong::BinderCount))?;
-                if binder.mark != mark {
-                    return Err(refusal(Wrong::Mark));
-                }
-                Ok(binder)
-            },
-            entered,
-            body,
-        )
-    }
-
-    /// The rule of a function, from what each binder writes on. Each
-    /// binder holds its value as its mark and the class of its type say,
-    /// and the function writes its node and states what it ran.
-    #[expect(
-        clippy::too_many_arguments,
-        clippy::type_complexity,
-        reason = "the parts of a function"
-    )]
-    fn function_over<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        expected: Expected<R::Unknown>,
-        stated: Option<Kind>,
-        count: usize,
-        binder: &mut dyn FnMut(
-            &mut Self,
-            usize,
-            Environment,
-            Expected<R::Unknown>,
-            (Option<Class>, bool),
-        ) -> Result<Binder, E>,
-        mut entered: impl FnMut(&mut Self, usize, Value<R::Unknown>, Option<Class>),
-        body: impl FnOnce(&mut Self, Environment, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>
-        + Send,
-    ) -> Result<Typed<R::Unknown>, E> {
-        let environment = self.run.writing().environment(node);
-        let mut telescope = self.telescope_or(expected.type_(), Wrong::FunctionUnexpected)?;
-        // A function that states a kind is of the kind of its type. One
-        // that states none takes it, and where it is not found yet the
-        // body is walked as one that runs, the kind is logged as it
-        // stands, and the replay reads it: the result the kind waits on
-        // may be what the body gives.
-        let kind = match (stated, telescope.kind) {
-            (Some(stated), _) => {
-                if self.telescope_kind(&telescope)? != stated {
-                    return Err(refusal(Wrong::Kind));
-                }
-                Kinded::Is(stated)
-            }
-            (None, Some(kind)) => Kinded::Is(kind),
-            (None, None) => {
-                let closure = self.state.region.closures[telescope.closure.0];
-                // The rule logs the kind as it stands: the replay reads
-                // one that waits.
-                match self.kind_read(closure) {
-                    Ok(kind) => Kinded::Is(kind),
-                    Err(Refusal::Stuck(unknown)) => Kinded::Waits(unknown),
-                    Err(Refusal::Wrong(wrong)) => return Err(refusal(wrong)),
-                }
-            }
-        };
-        if (telescope.count - telescope.given) as usize != count {
-            return Err(refusal(Wrong::BinderCount));
-        }
-        let frame = self.state.region.frame(environment, count);
-        let start = self.state.region.frames[frame.0].start;
-        let inside = |visible: usize| Environment::of(environment, frame, visible as u32);
-        // A function with a key is the whole value of a definition, which
-        // is compiled once for each value of its keys.
-        let whole_value = self.at_value_of_definition();
-        let called = self.called_through(telescope.closure).map_err(refusal)?;
-        let of_caller = self.function_of_caller();
-        let framed = match of_caller {
-            Some(true) => crate::rules::count::Framed::Loop,
-            _ => crate::rules::count::Framed::Function,
-        };
-        let begun = self.function_begins(kind, framed);
-        if kind == Kinded::Is(Kind::Erased) {
-            self.enter_erased();
-        }
-        let mut written = Vec::with_capacity(count);
-        let walked = (|| {
-            for position in 0..count {
-                let expected = self.next_binder(&telescope).map_err(refusal)?;
-                let mark = expected.mark;
-                let asked = self.parameter(&telescope).map_err(refusal)?;
-                let local = self.state.region.local(asked);
-                self.give(&mut telescope, local).map_err(refusal)?;
-                self.run.writing().stand_in(node, inside(position));
-                self.enter_type();
-                let asked_at = self.expected(asked);
-                let written_binder = binder(
-                    self,
-                    position,
-                    inside(position),
-                    asked_at,
-                    (mark, expected.constant),
-                );
-                self.leave();
-                let written_binder = written_binder?;
-                // A constant a loop writes is a binder of its join point:
-                // a write on a path the checker does not decide.
-                if expected.constant && of_caller == Some(true) {
-                    return Err(refusal(Wrong::Fault(
-                        crate::rules::count::FaultKind::UndecidedPath,
-                    )));
-                }
-                // What is chosen at compile time belongs to a definition:
-                // a key, or a binder whose type is a sort or a family of
-                // types, of a function value that runs is LUS2018.
-                let chosen = !whole_value
-                    && of_caller.is_none()
-                    && kind == Kinded::Is(Kind::Runs)
-                    && self.chosen_at_compile_time(asked).map_err(refusal)?;
-                if written_binder.constant != expected.constant
-                    || (expected.constant && !whole_value)
-                    || chosen
-                {
-                    return Err(refusal(Wrong::KeyOutOfPlace));
-                }
-                written.push((self.run.writing().bind(node), written_binder));
-                self.state.region.give(start + position as u32, local);
-                // A binder of a function the checker runs is a constant.
-                let constant = expected.constant
-                    || kind == Kinded::Is(Kind::Checked)
-                    || (kind != Kinded::Is(Kind::Erased)
-                        && self.chosen_at_compile_time(asked).map_err(refusal)?);
-                if constant {
-                    self.bound_constant(local);
-                } else {
-                    self.bound(local, mark, None, 0);
-                }
-                if of_caller.is_some() {
-                    self.parameter_of_caller(local);
-                }
-                if let (true, Value::Local(local)) = (called.contains(&(position as u32)), local) {
-                    self.state.region.locals[local.0].called_through = true;
-                }
-                entered(self, position, local, mark);
-            }
-            self.run.writing().stand_in(node, inside(count));
-            let result = self.result(&telescope).map_err(refusal)?;
-            self.lambda_result(result);
-            let mark = self.positions_entered();
-            self.enter_result(result);
-            // The result of the function that is the value of a
-            // definition holds what its value holds.
-            if whole_value {
-                self.hold_here(mark);
-            }
-            let asked = self.expected(result);
-            let walked = body(self, inside(count), asked).and_then(|body| {
-                self.part_at::<E>(&body, asked)?;
-                Ok(body)
-            });
-            self.value_ends_path(result);
-            self.leave();
-            walked
-        })();
-        if kind == Kinded::Is(Kind::Erased) {
-            self.leave();
-        }
-        self.run.writing().stand_in(node, environment);
-        let ran = self.function_ends(kind, begun);
-        let body = walked?;
-        let body = self.here(&body);
-        let written_kind = <R::Writing as Writing>::kind(kind);
-        let typed = self.typed(node, expected.type_(), None, |builder| {
-            builder.function(written_kind, &written_binders(&written), body)
-        });
-        self.function_ran(typed.term(), ran);
-        Ok(typed)
-    }
-
     /// The type of a term of the block in work, in an environment whose
     /// values are variables.
     ///
@@ -2865,11 +2561,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         loop {
             step = match step {
                 BindersStep::Binder(asking) => {
-                    let part = self.binder(binders[asking.position()], asking.inside())?;
-                    asking.answer(self, part)?
-                }
-                BindersStep::Default(asking) => {
                     let binder = binders[asking.position()];
+                    let part = self.binder(binder, asking.inside())?;
+                    let asking = asking.answer(self, part)?;
                     let default = self.default(binder, asking.inside(), asking.expected())?;
                     asking.answer(self, default)?
                 }
@@ -3665,23 +3359,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::Malformed.into());
         };
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
-        let count = binders.len();
         let expected = self.expected(expected);
-        self.function(
-            Self::read_node(term, environment),
-            expected,
-            Some(kind),
-            count,
-            |check, position, inside, _| {
-                let part = check.binder(binders[position], inside)?;
-                let asked = check.value(&part.type_)?;
-                let asked = check.expected(asked);
-                let default = check.default(binders[position], inside, asked)?;
-                Ok(Binds::Written { part, default })
-            },
-            |_, _, _, _| {},
-            |check, inside, asked| check.check(body, inside, asked.type_()),
-        )
+        let node = Self::read_node(term, environment);
+        let mut step = self.function(node, expected, Some(kind), binders.len())?;
+        loop {
+            step = match step {
+                FunctionStep::Binder(asking) => {
+                    let binder = binders[asking.position()];
+                    let part = self.binder(binder, asking.inside())?;
+                    let asking = asking.written(self, part)?;
+                    let default = self.default(binder, asking.inside(), asking.expected())?;
+                    asking.answer(self, default)?
+                }
+                FunctionStep::Body(asking) => {
+                    let walked = self.check(body, asking.inside(), asking.expected().type_())?;
+                    asking.answer(self, walked)?
+                }
+                FunctionStep::Waits(waiting) => self.waited(*waiting)?,
+                FunctionStep::Typed(typed) => return Ok(typed),
+            }
+        }
     }
 
     /// A tuple of a finished term against the type expected of it.

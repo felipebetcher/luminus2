@@ -1793,18 +1793,17 @@ fn walk_fueled<'s>(
     let count = again.position + 1;
     let walked = expected.map_err(Into::into).and_then(|expected| {
         check.definition_walked(|check| {
-            check.function(
-                luminus_kernel::Fresh::NEW,
+            crate::functions::function_driven(
+                check,
                 expected,
                 None,
                 count,
-                |check, position, _, _| {
-                    let name = names
+                |check, position| {
+                    names
                         .get(position)
                         .copied()
                         .flatten()
-                        .map(|name| check.run_mut().writer.name(name));
-                    Ok::<_, crate::elaboration::Stop>(luminus_kernel::Binds::Stated { name })
+                        .map(|name| check.run_mut().writer.name(name))
                 },
                 |check, position, local, mark| match names.get(position) {
                     Some(name) => check.run_mut().enter(*name, local),
@@ -1861,18 +1860,17 @@ fn rewritten<'s>(
     let body = check
         .body_of(again.member, |check, expected| {
             let depth = check.run().scope.len();
-            let function = check.function(
-                luminus_kernel::Fresh::NEW,
+            let function = crate::functions::function_driven(
+                check,
                 expected,
                 None,
                 count,
-                |check, position, _, _| {
-                    let name = names
+                |check, position| {
+                    names
                         .get(position)
                         .copied()
                         .flatten()
-                        .map(|name| check.run_mut().writer.name(name));
-                    Ok::<_, crate::elaboration::Stop>(luminus_kernel::Binds::Stated { name })
+                        .map(|name| check.run_mut().writer.name(name))
                 },
                 |check, position, local, mark| {
                     let name = names.get(position).copied().flatten();

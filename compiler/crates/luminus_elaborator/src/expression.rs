@@ -73,7 +73,7 @@
 use luminus_diagnostics::{Code, Message, Value as Named};
 
 use luminus_kernel::{
-    Asked, Binds, Expected, Fresh, Refusal, Shape, Sign, Standing, Subject, Typed, Value,
+    Asked, Expected, Fresh, Refusal, Shape, Sign, Standing, Subject, Typed, Value,
 };
 use luminus_syntax::{Children, Expression, Node, Postfix, Token};
 use luminus_terms::{Class, Kind, Member, Read, Target, Unknown};
@@ -692,12 +692,12 @@ pub(crate) fn unapplied<'s>(
     // The lambda over the binders of the type expected, which calls the
     // function: it states no kind, and takes that of the type expected.
     let depth = check.run().scope.len();
-    let lambda = check.function(
-        Fresh::NEW,
+    let lambda = crate::functions::function_driven(
+        check,
         expected,
         None,
         signs.len(),
-        |_, _, _, _| Ok::<_, Stop>(Binds::Stated { name: None }),
+        |_, _| None,
         |check, _, local, mark| {
             check.run_mut().enter_marked(None, local, mark);
             stand_at(check, at_node(node));
