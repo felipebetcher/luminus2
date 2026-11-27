@@ -900,13 +900,7 @@ impl<'s> crate::elaboration::Elaboration<'s> {
     pub(crate) fn instance_told(
         &mut self,
         slot: Slot,
-    ) -> Result<
-        Option<(
-            Option<&'s std::sync::Arc<luminus_terms::Block>>,
-            luminus_terms::Member,
-        )>,
-        crate::elaboration::Stop,
-    > {
+    ) -> Result<Option<Instanced<'s>>, crate::elaboration::Stop> {
         match self.instance(slot) {
             InTable::Declared(block, member) => Ok(Some((block, member))),
             InTable::Absent => Ok(None),
@@ -914,6 +908,13 @@ impl<'s> crate::elaboration::Elaboration<'s> {
         }
     }
 }
+
+/// An instance the table holds: a member of a block admitted, or of the
+/// block in work where the block is none.
+pub(crate) type Instanced<'s> = (
+    Option<&'s std::sync::Arc<luminus_terms::Block>>,
+    luminus_terms::Member,
+);
 
 /// What the table holds at a slot.
 pub(crate) enum InTable<'s> {

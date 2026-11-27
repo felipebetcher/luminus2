@@ -13,6 +13,7 @@
 //!   Viper's quantified permissions leave containment to the solver;
 //! - its cut (`tokens/address.rs`, `cut_down`), and
 //! - its mend (`tokens/mend.rs`).
+//!
 //! A field step is cut and mended by a rule of the kernel, since the
 //! pieces are the record's fields, a tuple no declaration states for
 //! every record: the cut of an access with its shell, or of a token

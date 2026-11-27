@@ -1275,7 +1275,7 @@ impl<'s> Check<'s> {
             parts: whole,
             derived: Vec::new(),
             known: Vec::new(),
-            through: Some((divided, fields)),
+            through: Some(Box::new((divided, fields))),
         })
     }
 
@@ -1339,7 +1339,7 @@ impl<'s> Check<'s> {
     /// type, and a token not single the one the cut of the content gave,
     /// or the one the shell names for that field.
     fn piece_mends(&mut self, given: &Typed, mending: &Mending, position: usize) -> Rule<()> {
-        if let Some((divided, fields)) = &mending.through {
+        if let Some((divided, fields)) = mending.through.as_deref() {
             let field = *fields.get(position).ok_or(Wrong::Mend)?;
             return self.divided_piece(*divided, mending.parts, field, given.type_());
         }
@@ -1518,13 +1518,18 @@ pub struct Mending {
     parts: Whole,
     derived: Vec<Piece>,
     known: Vec<(u32, Named)>,
-    through: Option<(Divided, Vec<(u32, Value)>)>,
+    through: Option<Box<Through>>,
 }
+
+/// What a mend through an instance of `Divisible` reads off it: what the
+/// instance tells, and each field the mend takes the token at, with its
+/// cell type.
+type Through = (Divided, Vec<(u32, Value)>);
 
 impl Mending {
     /// How many pieces the mend takes.
     fn count(&self) -> usize {
-        match &self.through {
+        match self.through.as_deref() {
             Some((_, fields)) => fields.len(),
             None => self.derived.len(),
         }
