@@ -1,20 +1,22 @@
 #!/bin/sh
 # Lands the branch checked out here on `main`, one landing at a time on this
-# machine: it waits for its turn, merges `origin/main`, runs
-# `compiler/check.sh` and the closing run once on that commit, and moves
-# `main` forward to it. Run it with the tree clean, in the background; it ends
-# with what it did or why it did not.
+# machine: it merges `origin/main` and builds, waits for its turn, runs
+# `compiler/check.sh` on the commit that lands, and moves `main` forward to
+# it. Run it with the tree clean, in the background; it ends with what it did
+# or why it did not.
 #
-# Why a turn: a session that runs the whole tests while another lands runs
-# them again on the new `main`, and two whole runs side by side each take half
-# as long again. With a turn, each landing runs them once, on the commit that
-# lands (the queue of bors, https://graydon2.dreamwidth.org/1597.html: `main`
-# only ever holds a commit the tests passed on). The turn is a directory under
-# /tmp, made by one `mkdir`; one left by a landing that died is taken after an
-# hour.
+# Why a turn: a session that runs the tests while another lands runs them
+# again on the new `main`. With a turn, each landing runs them once, on the
+# commit that lands (the queue of bors, https://graydon2.dreamwidth.org/1597.html).
+# The turn is a directory under /tmp, made by one `mkdir`; one left by a
+# landing that died is taken after half an hour.
 #
-# Before it, run only what is cheap (`scratchpad/foundation/units.md`, Tests,
-# at their cost): the whole runs are this script's.
+# What is in the turn is short, since every session waits behind it: the merge
+# and the build are done before it, and the closing run is not in it. The
+# closing run (`tests/CLAUDE.md`) runs on `main` after each landing
+# (`closing.sh`), and a failure there goes back to the unit that landed. So
+# `main` always holds a commit `check.sh` passed, and one the closing run
+# passed within the minutes it takes.
 set -u
 cd "$(git rev-parse --show-toplevel)" || exit 1
 PATH="$HOME/.cargo/bin:$PATH"
@@ -25,33 +27,43 @@ if [ -n "$(git status --porcelain)" ]; then
     exit 1
 fi
 
+merged() {
+    git fetch -q origin main || return 1
+    if ! git merge -q --no-edit origin/main; then
+        git merge --abort
+        echo "land: origin/main does not merge here. Merge it by hand, commit, and land again." >&2
+        return 1
+    fi
+}
+
+tested() {
+    git diff --name-only origin/main HEAD | grep -q -E -f .githooks/tested
+}
+
+# Before the turn: the merge, and the build of every test, which is most of
+# what a merge costs.
+merged || exit 1
+if tested; then
+    (cd compiler && cargo test -q --no-run >/dev/null 2>&1 && cargo clippy -q --all-targets -- -D warnings >/dev/null 2>&1)
+fi
+
 until mkdir "$turn" 2>/dev/null; do
-    if [ -n "$(find "$turn" -maxdepth 0 -mmin +60 2>/dev/null)" ]; then
-        echo "land: taking a turn left for an hour by $(cat "$turn/holder" 2>/dev/null)" >&2
+    if [ -n "$(find "$turn" -maxdepth 0 -mmin +30 2>/dev/null)" ]; then
+        echo "land: taking a turn left for half an hour by $(cat "$turn/holder" 2>/dev/null)" >&2
         rm -rf "$turn"
         continue
     fi
-    sleep 15
+    sleep 10
 done
 trap 'rm -rf "$turn"' EXIT
 trap 'exit 1' INT TERM
-echo "$(git rev-parse --abbrev-ref HEAD), since $(date '+%H:%M')" > "$turn/holder"
+echo "$(git rev-parse --abbrev-ref HEAD) at $(pwd), since $(date '+%H:%M')" > "$turn/holder"
 
-git fetch -q origin main || exit 1
-if ! git merge -q --no-edit origin/main; then
-    git merge --abort
-    echo "land: origin/main does not merge here. Merge it by hand, commit, and land again." >&2
-    exit 1
-fi
-
-# What no test reads lands with no run: the tree the tests read is main's.
-if git diff --name-only origin/main HEAD | grep -q -E -f .githooks/tested; then
+# In the turn: `main` may have moved while this waited.
+merged || exit 1
+if tested; then
     if ! compiler/check.sh; then
         echo "land: compiler/check.sh failed on $(git rev-parse --short HEAD); nothing landed" >&2
-        exit 1
-    fi
-    if ! (cd compiler && cargo test -q -p luminus_cli --test programs -- tunings=all pairs=all); then
-        echo "land: the closing run failed on $(git rev-parse --short HEAD); nothing landed" >&2
         exit 1
     fi
 fi
