@@ -81,8 +81,3 @@ fields to the telescope without forcing the subject.
   unknown before it asks), and a value of the block in work is evaluated
   again after a move. The drop stays for the principle; a program that
   shows it is owed.
-- A cell outlives a move of the position: a definition of the block
-  opened where its cycle was whole keeps its body in the cell of its
-  mention, and a position where the cycle is not whole reads it there
-  (`State::unfold` reads the cell before it asks `Run::whole`). Not
-  shown by a program; to be checked.
