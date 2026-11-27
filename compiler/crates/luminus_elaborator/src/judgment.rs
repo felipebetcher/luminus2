@@ -134,11 +134,11 @@ fn judgment_head(
     let Some(name) = crate::roles::Role::of_judgment(judgment) else {
         return Ok(None);
     };
-    let run = check.run_mut();
+    let (run, writer) = check.run_and_writer();
     let Some((block, member)) = run.role(name) else {
         return Ok(None);
     };
-    let target = run.import(block, member);
+    let target = writer.import(block, member);
     let asked = crate::unify::applied(check, luminus_kernel::Callee::Member(target), &[part])?.0;
     crate::unify::head_of(check, asked)
 }
@@ -190,7 +190,7 @@ fn instance(
             }
             if holes
                 .iter()
-                .any(|&(hole, _)| check.run().writer.solution(hole).is_none())
+                .any(|&(hole, _)| check.writer().solution(hole).is_none())
             {
                 return Ok(None);
             }
@@ -382,7 +382,7 @@ fn bound_at(
             }
             if holes
                 .iter()
-                .any(|&(hole, _)| check.run().writer.solution(hole).is_none())
+                .any(|&(hole, _)| check.writer().solution(hole).is_none())
             {
                 return Ok(None);
             }

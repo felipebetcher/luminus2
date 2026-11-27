@@ -110,7 +110,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let arguments = self.state.run_of(&[type_]);
         let call = self
             .state
-            .eliminate_value(&self.run, layout, Elimination::Apply(arguments))?;
+            .eliminate_value(&self.work, layout, Elimination::Apply(arguments))?;
         self.weak_head(call).map(Some)
     }
 
@@ -121,7 +121,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         type_: Value<R::Unknown>,
         value: Value<R::Unknown>,
     ) -> Result<Value<R::Unknown>, Wrong> {
-        let declared = self.state.declared_type(&self.run, rep.mention)?;
+        let declared = self.state.declared_type(&self.work, rep.mention)?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Err(Wrong::Malformed);
         };
@@ -208,10 +208,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         let parameters = self.state.run_of(&[byte]);
                         let nil = self
                             .state
-                            .constructed(&self.run, list_rigid, 0, parameters)?;
+                            .constructed(&self.work, list_rigid, 0, parameters)?;
                         let fields = self.state.run_of(&[byte, value, nil]);
                         Ok(Some(
-                            self.state.constructed(&self.run, list_rigid, 1, fields)?,
+                            self.state.constructed(&self.work, list_rigid, 1, fields)?,
                         ))
                     }
                     (ScalarKind::Address {}, Some(Table::Address)) => {
@@ -251,7 +251,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 };
                 let arguments = self.state.run_of(&[inner, unpacked]);
                 Ok(Some(self.state.eliminate_value(
-                    &self.run,
+                    &self.work,
                     rep,
                     Elimination::Apply(arguments),
                 )?))
@@ -276,10 +276,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         value: Value<R::Unknown>,
     ) -> Result<ConstructedFields<R::Unknown>, Wrong> {
         let value = self.weak_head(value)?;
-        let Some((node, number)) = self.state.constructor_of(&self.run, value)? else {
+        let Some((node, number)) = self.state.constructor_of(&self.work, value)? else {
             return Ok(None);
         };
-        let parameters = self.state.parameters(&self.run, former.global())?;
+        let parameters = self.state.parameters(&self.work, former.global())?;
         let arguments = node.arguments.unwrap_or(Arguments::NONE);
         Ok(Some((
             Fields::Given {
@@ -365,7 +365,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::Malformed);
         };
         let arguments = self.state.run_of(&[types[0], types[1], value]);
-        self.state.constructed(&self.run, sides, number, arguments)
+        self.state.constructed(&self.work, sides, number, arguments)
     }
 
     /// The record of the constructor a value is, laid out as `record`
@@ -424,7 +424,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     };
                     break self
                         .state
-                        .constructed(&self.run, unit, 0, Arguments::NONE)?;
+                        .constructed(&self.work, unit, 0, Arguments::NONE)?;
                 }
                 Some(LayoutNode::Erased { rest }) => {
                     let Some(field) = self.field_at(fields, position)? else {
@@ -447,7 +447,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     self.give(telescope, field)?;
                     let arguments = self.state.run_of(&[field_type, field]);
                     let head = self.state.eliminate_value(
-                        &self.run,
+                        &self.work,
                         rep,
                         Elimination::Apply(arguments),
                     )?;
@@ -481,7 +481,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Option<Value<R::Unknown>>, Wrong> {
         match fields {
             Fields::Projected(value) => Ok(Some(self.state.eliminate_value(
-                &self.run,
+                &self.work,
                 value,
                 Elimination::Project(position),
             )?)),
@@ -515,7 +515,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         // Its type at these arguments is the type `rep` states, by shape.
-        let declared = self.state.type_by_rule(&self.run, read_global)?;
+        let declared = self.state.type_by_rule(&self.work, read_global)?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Ok(None);
         };
@@ -534,7 +534,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let run = self.state.run_of(arguments);
         Ok(Some(self.state.eliminate_value(
-            &self.run,
+            &self.work,
             read,
             Elimination::Apply(run),
         )?))

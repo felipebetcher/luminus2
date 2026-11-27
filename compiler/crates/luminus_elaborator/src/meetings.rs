@@ -980,7 +980,7 @@ pub(crate) fn decide(check: &mut Ck<'_>, node: Node, meeting: usize) -> Elab<boo
     let inner = std::mem::take(&mut check.run_mut().meetings[meeting].inner);
     for one in inner {
         let standing = crate::elaboration::standing_of(check, one.unknown);
-        let depth = check.run().writer.unknown_depth(one.unknown);
+        let depth = check.writer().unknown_depth(one.unknown);
         let there = crate::elaboration::Surroundings {
             standing,
             depth,
@@ -1094,7 +1094,7 @@ fn result_type(check: &mut Ck<'_>, meeting: usize) -> Elab<Typed<Unknown>> {
                 None => fields[position],
             };
             let type_ = rebinding.written(check, type_, level, position)?;
-            let name = name.map(|name| check.run_mut().writer.name(name));
+            let name = name.map(|name| check.writer_mut().name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark,
@@ -1315,7 +1315,7 @@ pub(crate) fn decided_if_read(
     let value = check.run().meetings[meeting].value.type_();
     // The abstracted scrutinee is written as the innermost binder: the
     // two writings differ only where the scrutinee stands.
-    let Some(level) = check.run().writer.depth().checked_sub(1) else {
+    let Some(level) = check.writer().depth().checked_sub(1) else {
         return Ok(());
     };
     let written = luminus_kernel::quote(check, value, luminus_kernel::QuoteTarget::Here);
@@ -1430,7 +1430,7 @@ fn read_back(
             .map_or(0, <[_]>::len),
         _ => return Ok(None),
     };
-    let environment = check.run().writer.environment_now();
+    let environment = check.writer().environment_now();
     let mut branches = Vec::with_capacity(count);
     for number in 0..count as u32 {
         let Some(probe) = check.probe(of, Value::Local(variable), number, environment)? else {

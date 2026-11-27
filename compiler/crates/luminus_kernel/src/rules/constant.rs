@@ -150,15 +150,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         continue;
                     };
                     let (telescope, parameters) =
-                        match self.state.declaration(&self.run, node.global(), Part::Kind) {
+                        match self
+                            .state
+                            .declaration(&self.work, node.global(), Part::Kind)
+                        {
                             Some(Declaration::Constructor { .. }) => {
-                                let type_ = self.state.declared_type(&self.run, node.mention)?;
+                                let type_ = self.state.declared_type(&self.work, node.mention)?;
                                 let former = self
                                     .state
-                                    .former_of(&self.run, node.global())
+                                    .former_of(&self.work, node.global())
                                     .ok_or(Wrong::Malformed)?;
                                 let parameters =
-                                    match self.state.declaration(&self.run, former, Part::Kind) {
+                                    match self.state.declaration(&self.work, former, Part::Kind) {
                                         Some(Declaration::Former { parameters, .. }) => parameters,
                                         _ => return Err(Wrong::Malformed.into()),
                                     };
@@ -178,7 +181,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 if self.known_name(node.global())
                                     == Some(Known::AddressAtOffset) =>
                             {
-                                let type_ = self.state.declared_type(&self.run, node.mention)?;
+                                let type_ = self.state.declared_type(&self.work, node.mention)?;
                                 (Some(self.telescope(type_)?), 0)
                             }
                             // A declared function that gives no type has no
@@ -226,7 +229,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 Value::Unknown(_) => return Ok(Some(StuckAt::Unknown)),
                 Value::Suspended(_) => {
-                    let forced = self.state.force(&self.run, value)?;
+                    let forced = self.state.force(&self.work, value)?;
                     work.push((forced, type_));
                 }
             }
@@ -256,26 +259,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Ok(None);
         };
-        if !self.state.runs_in_checker(&self.run, mention) {
+        if !self.state.runs_in_checker(&self.work, mention) {
             return Ok(None);
         }
         let Some(Declaration::Definition { body, .. }) =
             self.state
-                .declaration(&self.run, mention.global(), crate::rules::run::Part::Body)
+                .declaration(&self.work, mention.global(), crate::rules::run::Part::Body)
         else {
             return Ok(None);
         };
         let outer = std::mem::replace(&mut self.state.checker, true);
         let ran = (|| {
             let function = self.state.evaluate(
-                &self.run,
+                &self.work,
                 mention.reading(),
                 body,
                 crate::rules::value::Environment::EMPTY,
             )?;
             let value =
                 self.state
-                    .eliminate_value(&self.run, function, Elimination::Apply(arguments))?;
+                    .eliminate_value(&self.work, function, Elimination::Apply(arguments))?;
             self.value_form(value)
         })();
         self.state.checker = outer;
@@ -383,7 +386,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a declared member gives a type: the result of its type,
     /// under a variable for each binder, is a sort. O(the binders).
     fn gives_a_type(&mut self, node: crate::rules::value::RigidNode) -> Rule<'s, bool, R> {
-        let type_ = self.state.declared_type(&self.run, node.mention)?;
+        let type_ = self.state.declared_type(&self.work, node.mention)?;
         Ok(self.chosen_at_compile_time(type_)?
             && matches!(self.weak_head(type_)?, Value::FunctionType(_)))
     }
@@ -653,7 +656,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         for position in telescope.given()..telescope.count() {
             if self
                 .state
-                .binder(&self.run, node, position as usize)?
+                .binder(&self.work, node, position as usize)?
                 .constant
             {
                 keys.push(position - telescope.given());

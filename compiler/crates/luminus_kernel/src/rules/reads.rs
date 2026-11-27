@@ -18,14 +18,14 @@
 //! stand around each part; whoever walks terms as written goes through
 //! it (`mentions.rs`).
 
-use luminus_terms::Read as _;
 use std::fmt::Debug;
 use std::hash::Hash;
 
 use luminus_terms::{Form, Term};
 
 use crate::rules::evaluate::State;
-use crate::rules::run::{Run, Wrong};
+use crate::rules::run::Wrong;
+use crate::rules::typed::Work;
 use crate::rules::value::{ClosureNode, Instance};
 
 /// The mark of a variable read whole, in the place of a field.
@@ -35,15 +35,15 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// Each part of a term, one level deep, with how many binders of the
     /// term stand around it. A variable, a mention, a sort and an unknown
     /// have none.
-    pub(crate) fn parts<R: Run<'s, Unknown = U>>(
+    pub(crate) fn parts<W: Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         instance: Instance,
         term: Term,
         part: &mut dyn FnMut(Term, u32),
     ) {
-        let branch_form = |branch| self.branch_form(run, instance, branch);
-        self.form(run, instance, term).parts(branch_form, part);
+        let branch_form = |branch| self.branch_form(work, instance, branch);
+        self.form(work, instance, term).parts(branch_form, part);
     }
 
     /// What the term of a closure reads of its environment: each variable
@@ -52,9 +52,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// the term holds an unsolved unknown: it may read all it sees. With
     /// `past_scrutinee` the term is a `match` and its scrutinee is not
     /// walked: what the `match` waits on is compared apart.
-    pub(crate) fn reads<R: Run<'s, Unknown = U>>(
+    pub(crate) fn reads<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         closure: ClosureNode,
         past_scrutinee: bool,
     ) -> Result<Option<(u32, u32)>, Wrong> {
@@ -70,45 +70,46 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         let mut keeps = true;
         // A term, the binders of the walk around it, and by how much its
         // variables are raised, as the solution of an unknown is.
-        let mut work: Vec<(Term, u32, u32)> = Vec::new();
-        let push_parts = |state: &Self, work: &mut Vec<(Term, u32, u32)>, term, depth, raised| {
-            state.parts(run, instance, term, &mut |part, binders| {
-                work.push((part, depth + binders, raised));
-            });
-        };
-        match (past_scrutinee, self.form(run, instance, closure.term)) {
+        let mut pending: Vec<(Term, u32, u32)> = Vec::new();
+        let push_parts =
+            |state: &Self, pending: &mut Vec<(Term, u32, u32)>, term, depth, raised| {
+                state.parts(work, instance, term, &mut |part, binders| {
+                    pending.push((part, depth + binders, raised));
+                });
+            };
+        match (past_scrutinee, self.form(work, instance, closure.term)) {
             (true, Form::Match { .. }) => {
-                push_parts(self, &mut work, closure.term, 0, 0);
+                push_parts(self, &mut pending, closure.term, 0, 0);
                 // The scrutinee is the first part of a `match`.
-                work.remove(0);
+                pending.remove(0);
             }
-            _ => work.push((closure.term, 0, 0)),
+            _ => pending.push((closure.term, 0, 0)),
         }
-        while let Some((term, depth, raised)) = work.pop() {
+        while let Some((term, depth, raised)) = pending.pop() {
             self.step()?;
             let outside = |index: u32| (index + raised).checked_sub(depth);
-            match self.form(run, instance, term) {
+            match self.form(work, instance, term) {
                 Form::Variable(index) => {
                     if let Some(index) = outside(index) {
                         found.push((index, WHOLE));
                     }
                 }
-                Form::Projection { value, field } => match self.form(run, instance, value) {
+                Form::Projection { value, field } => match self.form(work, instance, value) {
                     Form::Variable(index) => {
                         if let Some(index) = outside(index) {
                             found.push((index, field));
                         }
                     }
-                    _ => work.push((value, depth, raised)),
+                    _ => pending.push((value, depth, raised)),
                 },
                 Form::Unknown { unknown, under } => {
                     keeps = false;
-                    match run.root().solution(unknown) {
-                        Some(solution) => work.push((solution, depth, raised + under)),
+                    match work.solution(unknown) {
+                        Some(solution) => pending.push((solution, depth, raised + under)),
                         None => return Ok(None),
                     }
                 }
-                _ => push_parts(self, &mut work, term, depth, raised),
+                _ => push_parts(self, &mut pending, term, depth, raised),
             }
         }
         found.sort_unstable();

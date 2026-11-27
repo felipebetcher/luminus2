@@ -476,6 +476,13 @@ fn a_block_states_its_levels_by_its_sites() {
     assert!(levels.ones_of(path)[0].forward);
     assert_eq!(levels.ones_of(other).len(), 1);
     assert!(!levels.ones_of(other)[0].forward);
+    // The paths named for the levels go with them, and no word of the
+    // block holds them.
+    let words = block.to_bytes(|_, _| 0);
+    block.forget_levels();
+    assert_eq!((block.path_site(site, above), block.sites()), (None, 2));
+    assert!(!block.has_levels());
+    assert_eq!(block.to_bytes(|_, _| 0), words);
 }
 
 /// The sites of the sorts a term of a block reaches, in the order of its

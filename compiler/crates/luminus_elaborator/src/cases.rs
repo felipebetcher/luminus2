@@ -374,7 +374,7 @@ fn bounds(check: &mut Ck<'_>, atom: Value<Unknown>) -> Elab<Option<Bounds>> {
     let Some(count) = check.constructors_split(type_)? else {
         return Ok(None);
     };
-    let environment = check.run().writer.environment_now();
+    let environment = check.writer().environment_now();
     let mut least: Option<(Vec<u32>, Value<Unknown>)> = None;
     let mut greatest: Option<(Vec<u32>, Value<Unknown>)> = None;
     for number in 0..count as u32 {
@@ -544,7 +544,7 @@ fn split_variable(
         .copied()
         .chain(std::iter::once(former))
         .collect();
-    let environment = check.run().writer.environment_now();
+    let environment = check.writer().environment_now();
     let mut branches = Vec::with_capacity(count);
     for number in 0..count as u32 {
         if !spent(check, goal)? {
@@ -690,7 +690,7 @@ fn split_decision(
         return Ok(None);
     };
     let variable = check.proof_binder(decision_type);
-    let environment = check.run().writer.environment_now();
+    let environment = check.writer().environment_now();
     let mut branches = Vec::with_capacity(2);
     for number in 0..2u32 {
         if !spent(check, goal)? {
@@ -807,7 +807,7 @@ pub(crate) fn constructor_head(
                 });
             block.declaration(mentioned.member)
         }
-        None => check.run().writer.declaration(mentioned.member),
+        None => check.writer().declaration(mentioned.member),
     };
     let Some(luminus_terms::Declaration::Constructor { former, number, .. }) = declaration else {
         return Ok(None);
@@ -849,7 +849,7 @@ pub(crate) fn inverse(
     let Some(count) = check.constructors_split(type_)? else {
         return Ok(None);
     };
-    let environment = check.run().writer.environment_now();
+    let environment = check.writer().environment_now();
     let mut heads: Vec<ConstructorHead> = Vec::with_capacity(count);
     for number in 0..count as u32 {
         let Some(probe) = check.probe(type_, Value::Local(variable), number, environment)? else {
@@ -880,7 +880,7 @@ fn generalized(
     let Some((block, member)) = check.run_mut().role(Role::Equal) else {
         return Ok(None);
     };
-    let equal = check.run_mut().import(block, member);
+    let equal = check.writer_mut().import(block, member);
     let variable = check.proof_binder(type_);
     let equation_type = crate::unify::applied(
         check,

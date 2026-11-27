@@ -142,10 +142,9 @@ commit or a few.
    call; the oracle's tries as data. Removes `fact`, `one`, `field`,
    `definable`, `facts_mark`, `facts_undo`, `walks`. Done on
    `refactor/levels-are-the-checks`; see "Step 6".
-7. **The block in work held by the check.** In work; see "Step 7". One `Work`: a frozen block,
-   or the writer. A rule writes its node one way. Removes `root`,
-   `writing`, `imported`, `written_back`, `stands_for`, `Writing`,
-   `Writes`.
+7. **The block in work held by the check.** Done; see "Step 7". One
+   `Work`: a frozen block, or the writer. Removes `root`, `writing`,
+   `imported`, `written_back`, `stands_for`, `Writing`, `Writes`.
 8. **The parameter goes.** `Value`, `Typed`, `Refusal`, `Blocked` and
    the rest lose the type of unknowns; `Check<R>` is `Check`; `Run` is
    gone. A read that needs the value of an open entry answers that it
@@ -177,6 +176,7 @@ context holds.
 | step 5, the kinds the check's | 22.94 to 23.06 G | 43.9 to 44.8 MB |
 | step 5, the verdicts of reserved statements the check's | 22.99 to 23.02 G | 47.1 to 49.0 MB |
 | step 5 done, the trial the kernel's, `bfe490a6` merged | 22.14 to 22.18 G | 44.9 to 48.8 MB |
+| step 7 done, `e54ddbb1` merged | 21.45 G | 45.1 to 45.9 MB |
 
 The footprint moves by about a megabyte between two runs of the same
 binary, so step 1 holds nothing new: a `Standing` is twelve bytes in
@@ -776,41 +776,75 @@ before.
 
 ## Step 7
 
-**In work.** Done: the trial of the writer is the kernel's.
-`Writes::Trial`, `attempt`, `keep` and `give_up` are gone: quote, the
-proof of a hole and the check of a value given try what they write under
-`Check::tentative`, the checkpoint and where the writer stood, given up
-together. Nothing inside a trial touches the elaborator's state now (its
-entries are told by the list, its steps wake from what the checkpoint
-keeps), so its attempt added nothing there. The structure test no
-longer lists the elaborator's `Writes::attempt` as a place that begins
-an attempt.
+**Done.** Of `Run` only `type Unknown` is left, which step 8 removes,
+and `Writes` is gone.
 
-**What is left of the parameter.** Of `Run`: `Unknown`, `Root` and
-`root`, `Writing` and `writing`, and `written_back`. Of `Writes`:
-`stands_for`, and the bound `Writing = Writer` that the writer's
-functions rest on.
+- *The trial of the writer is the kernel's.* Quote, the proof of a hole
+  and the check of a value given try what they write under
+  `Check::tentative`, the checkpoint and where the writer stood, given
+  up together.
+- *A value stated that waits is a pair the check keeps.* `stated_value`
+  makes the entry written in the place of a value it cannot write yet,
+  and keeps the entry, its value, the value stated, the entry the
+  quote waited on and the refinement (`StatedWaits`,
+  `Check::take_stated_waiting`). `unknowns::told` links it as a
+  comparison that waits on that entry, as it links a question of a kind.
+  No program changed what it says. Before, the elaborator asked the fit
+  at once: over the programs it did so 1,034 times (once on the base)
+  and every one was stuck, so linking the pair to the entry the quote
+  waited on, rather than asking it, moves nothing that was ever asked.
+- *The block in work is the check's* (`Check::work`, `typed.rs`). The
+  kind of unknown names it (`Unknowns::Work`, `run.rs`): `Frozen` for
+  `Never`, a frozen block that notes each read where it holds the
+  oracle's tries, and `Writer` for the writer's `Unknown`. `Writing` and
+  `Importing` are one sealed trait, `Work`, implemented by the two;
+  `Reads`, `Reading` and the generic `Admission<T>` are gone, and the
+  check's own field of tries is read off the work. A rule writes a
+  stated value back by asking the check (`Check::write_back`), which
+  answers through the kind of unknown (`Unknowns::written_back`). The
+  writer's functions rest on `R: Run<'s, Unknown = Unknown>`. The
+  elaborator reaches the writer through the check (`writer`,
+  `writer_mut`, and `run_and_writer` where it needs both at once), and
+  `Elaboration`'s methods that read it (`start`, `standing`, `import`)
+  are functions over the check or take what they read.
+- *Freezing is the check's.* `Check::freeze` ends the check, freezes the
+  block in work and refuses an entry still open (`NotFrozen::Open`). It
+  is the one way the writer leaves a check: `Check::finish` is the
+  kernel's own, and the writer's `freeze_apart` and `freeze_with_sites`
+  are gone. A block that failed gives up what it left open first
+  (`Check::give_up_open`), since no term it keeps holds one, and freezes
+  its names as before. The elaborator's guard before `finish` is gone.
 
-- *`stands_for` is the last call up.* `stated_value` (a value a node
-  states, written back; `written_back` of the elaborator) makes an entry
-  where the value cannot be written yet and asks the elaborator's
-  `fits_or_waits` to make the two one. As data it is a pair kept by the
-  check, as a kind that waits is (`kind_waits_on`), which the driver
-  makes a comparison that waits where it takes what the kernel told.
-  What to read when it is done: the pair is asked at the next `told`
-  rather than at once, so a program that solved it on the spot may wait
-  a step longer; the programs say whether any answer moves.
-- *`written_back` exists only because a rule generic over `R` cannot
-  name `stated_value`.* It goes with `Work`: a rule asks the check, and
-  the check writes back where its work is the writer.
-- *`Work`.* The writer is the elaborator's field (`run.writer`, 162
-  mentions in the elaborator) and the kernel reaches it through
-  `Run::writing`. Moving it into the check is the change; `root` is then
-  the work's reader, and `Writing` an enum of the two ways a node is
-  written, matched once where a rule writes.
-- *Freezing.* The elaborator asks `entries_open` before the writer
-  freezes; with the writer in the check, `Check::freeze` refuses an
-  entry still open, and the elaborator's guard goes.
+**What step 7 settled that the note had not.**
+
+- *`Writing` stays a trait while the parameter does.* The note asked for
+  an enum of the two ways a node is written, matched once where a rule
+  writes. While the type of unknowns is a parameter, the writer's arm of
+  such an enum gives `Unknown` where the rule holds `R::Unknown`, which
+  is `Never` for the kernel, so the arm would be unreachable only by a
+  test at run time or a witness carried through every match. A sealed
+  trait whose type the kind of unknown names keeps "the kernel reaches
+  no builder" by type. Step 8, with one type of unknown, makes `Work` the
+  enum `Frozen | Writer` and `Unknowns` goes with `Never`;
+  `Unknowns::written_back` is then the one match on the work.
+- *Which of the two the brief offered for freezing.* A frozen block made
+  only from a check with no open entry cannot be said by a type, since
+  whether an entry is open is a count the walk changes; what the types
+  say is that the writer leaves a check only through `freeze`, and
+  `freeze` refuses at run time. A whole block with an entry open is a
+  fault of the compiler, and its freeze now gives no block, as any other
+  freeze that fails does; before, it froze its names. No program reaches
+  it.
+- *A block that said an error does not stand* is now read before the
+  freeze, so that the freeze knows whether to give up what is open; the
+  test was over the same diagnostics after it.
+
+**What is left of `Run`.** `trait Run<'s> { type Unknown: Unknowns; }`,
+implemented by `Elaboration`, `Admission`, the proposer of a rule
+(`rule_stands.rs`, `Proposal`) and the kernel's test run (`Trial`); the
+`Unknowns` trait, which names the work and writes a value back; and the
+check's field `run: R` with `run`, `run_mut` and `run_and_writer`. Step 8
+removes all of it.
 
 ## Step 8: who holds whom
 
@@ -875,7 +909,8 @@ each of the dozen, in this order of questions:
 
 ## What the next step needs
 
-Steps 1 to 6 are done, and step 7 is in work: what it has left is
-under "Step 7", `stands_for` first, then `Work`, `written_back` and
-freezing. Step 8 needs the question under "Step 8: who holds whom"
-settled first. Then step 9.
+Steps 1 to 7 are done. The piece wave 4 left runs next (`README.md`),
+then step 8, whose question is settled under "Step 8: who holds whom",
+then step 9. The guides name the work and the freeze already
+(`compiler/CLAUDE.md` of the kernel, `architecture.md`); the rest of the
+text is step 9's.

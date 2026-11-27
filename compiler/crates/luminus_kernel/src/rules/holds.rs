@@ -45,7 +45,7 @@ use crate::rules::check::Check;
 use crate::rules::count::Spot;
 use crate::rules::evaluate::State;
 use crate::rules::run::{Part, Run, Wrong};
-use crate::rules::typed::{Typed, Writing};
+use crate::rules::typed::{Typed, Work};
 use crate::rules::value::{Global, Value};
 use luminus_structures::{Map, Set};
 
@@ -129,9 +129,9 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// block in work not stated yet from `candidates`. One stack of
     /// questions, each a definition, a path and whether only something
     /// at all is asked; a question met again adds nothing.
-    pub(crate) fn below<R: Run<'s, Unknown = U>>(
+    pub(crate) fn below<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         (global, path): (Global, &[u32]),
         candidates: &Candidates,
     ) -> Below {
@@ -143,7 +143,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 continue;
             }
             let (places, closed) = match self.block_of(global) {
-                None => match run.root().termination(global.member) {
+                None => match work.termination(global.member) {
                     Some(termination) => (termination.holds.to_vec(), Some(termination.closed)),
                     None => (
                         candidates.get(&global.member).cloned().unwrap_or_default(),
@@ -168,13 +168,13 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                     None if covers && !any => return Below::Whole,
                     None => found = found.max(Below::Under),
                     Some((target, from)) => {
-                        let next = self.resolve_in(run, global.source, target);
+                        let next = self.resolve_in(work, global.source, target);
                         // A path that grows names a definition whose
                         // cycle was whole before; one that does not is
                         // read as holding all, which only refuses.
                         if !from.is_empty() && covers && next.source == global.source {
                             let earlier = match self.block_of(next) {
-                                None => run.root().termination(next.member),
+                                None => work.termination(next.member),
                                 Some(block) => {
                                     self.read_of(block, next, crate::rules::run::Part::Kind);
                                     block.termination(next.member)
@@ -206,8 +206,12 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
 
     /// Whether a definition may not end: its whole value holds what may
     /// not end. Such a definition never unfolds.
-    pub(crate) fn not_ending<R: Run<'s, Unknown = U>>(&mut self, run: &R, global: Global) -> bool {
-        self.below(run, (global, &[]), &Candidates::default()) == Below::Whole
+    pub(crate) fn not_ending<W: Work<'s, Unknown = U>>(
+        &mut self,
+        work: &W,
+        global: Global,
+    ) -> bool {
+        self.below(work, (global, &[]), &Candidates::default()) == Below::Whole
     }
 }
 
@@ -216,11 +220,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// not stated yet: one of the cycle in work of a run that writes the
     /// block. The kernel's run reads every one as the block states it.
     fn places_unknown(&mut self, global: Global) -> bool {
-        <R::Writing as Writing>::WRITES
+        Check::<'s, R>::WRITES
             && self.state.block_of(global).is_none()
-            && self.run.root().termination(global.member).is_none()
+            && self.work.termination(global.member).is_none()
             && matches!(
-                self.state.declaration(&self.run, global, Part::Kind),
+                self.state.declaration(&self.work, global, Part::Kind),
                 Some(Declaration::Definition { .. } | Declaration::Declared { .. })
             )
     }
@@ -229,7 +233,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn place_holds(&mut self, place: &Place) -> bool {
         self.places_unknown(place.global)
             || self.state.below(
-                &self.run,
+                &self.work,
                 (place.global, &place.path),
                 &Candidates::default(),
             ) != Below::Nothing
@@ -283,7 +287,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 );
             } else {
                 ends &= self.state.below(
-                    &self.run,
+                    &self.work,
                     (place.global, &place.path),
                     &Candidates::default(),
                 ) != Below::Whole;
@@ -439,7 +443,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let candidates = Candidates::default();
         match self
             .state
-            .below(&self.run, (place.global, &place.path), &candidates)
+            .below(&self.work, (place.global, &place.path), &candidates)
         {
             Below::Nothing => false,
             Below::Whole => true,
@@ -449,7 +453,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let mut path = place.path.clone();
                     path.push(field);
                     self.state
-                        .below(&self.run, (place.global, &path), &candidates)
+                        .below(&self.work, (place.global, &path), &candidates)
                         != Below::Nothing
                 }),
         }
@@ -474,8 +478,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // The walk reads the constructor's type as well as which it is.
             Some(constructor) => match self
                 .state
-                .declaration(&self.run, constructor, Part::Kind)
-                .and(self.state.declaration(&self.run, constructor, Part::Type))
+                .declaration(&self.work, constructor, Part::Kind)
+                .and(self.state.declaration(&self.work, constructor, Part::Type))
             {
                 Some(Declaration::Constructor { type_, .. }) => Some((constructor, type_)),
                 _ => return Ok(None),
@@ -487,7 +491,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if let Some((constructor, term)) = declared {
                 let position = (record.parameters + field) as usize;
                 let function = match self.state.block_of(constructor) {
-                    None => declared_function(self.run.root(), term, position),
+                    None => declared_function(&self.work, term, position),
                     Some(block) => declared_function(&**block, term, position),
                 };
                 if !function {
@@ -557,7 +561,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         member: Member,
         logged: &[(Member, Holds)],
     ) -> Result<(), Wrong> {
-        let root = self.run.root();
+        let root = &self.work;
         let Some(termination) = root.termination(member) else {
             return match logged.iter().any(|(of, _)| *of == member) {
                 true => Err(Wrong::MayNotEnd),
@@ -594,8 +598,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the block, when a cycle closes.
     pub fn holds_below(&mut self, member: Member, path: &[u32], candidates: &Candidates) -> Below {
         let root = self.state.root;
-        let global = self.state.resolve(&self.run, root, Target::Own(member));
-        self.state.below(&self.run, (global, path), candidates)
+        let global = self.state.resolve(&self.work, root, Target::Own(member));
+        self.state.below(&self.work, (global, path), candidates)
     }
 }
 
@@ -619,7 +623,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 && (!place.applied
                     || (!self.places_unknown(place.global)
                         && self.state.below(
-                            &self.run,
+                            &self.work,
                             (place.global, &place.path),
                             &Candidates::default(),
                         ) == Below::Whole));

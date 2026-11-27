@@ -554,7 +554,7 @@ pub(crate) fn cell_type(
             let last = position + 1 == count;
             let mark = (!last).then_some(luminus_terms::Class::Ghost);
             // The value of a some-type is named `self` (`some.rs`).
-            let name = last.then(|| check.run_mut().writer.name("self"));
+            let name = last.then(|| check.writer_mut().name("self"));
             Ok::<_, Stop>(luminus_kernel::BinderPart {
                 name,
                 mark,

@@ -141,8 +141,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the rules read and the names of other modules (`Asked`): a name of the
   file, a path, a root, a role, a row of the library a rule asked (told
   where the statement ends, `roles.rs`, `rows_told`), an instance at a
-  slot the elaborator asks the table, the constructors of a `type` of another block and
-  the symbol of a declared function; and the one function that answers
+  slot the elaborator asks the table, the constructors of a `type` of another block,
+  the symbol of a declared function, and whether the block of a shape it
+  writes is held by an earlier block of the file or a module below it
+  (`shape`, never a module it does not reach); and the one function that answers
   each (`answers`), which the elaboration asks and so does whoever
   verifies a record of the block (`luminus_records`).
 - `paths`: the one point where a path leaves a block.

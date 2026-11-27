@@ -155,7 +155,7 @@ pub(crate) fn decision_value(
     };
     let value = match decides {
         crate::operators::Decides::Member((block, member)) => {
-            let target = check.run_mut().import(block, member);
+            let target = check.writer_mut().import(block, member);
             crate::unify::applied(check, luminus_kernel::Callee::Member(target), &arguments)?.0
         }
         // The instance at the first arguments, its keys, and its field at
@@ -165,7 +165,7 @@ pub(crate) fn decision_value(
             let Some((keys, operands)) = arguments.split_at_checked(field.binders) else {
                 return Ok(None);
             };
-            let target = check.run_mut().import(block, member);
+            let target = check.writer_mut().import(block, member);
             let instance =
                 crate::unify::applied(check, luminus_kernel::Callee::Member(target), keys)?.0;
             let decision = check.field_of(instance, field.index)?;

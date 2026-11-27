@@ -1,6 +1,6 @@
 //! The writer of a block in work: the builder, where only the rules write
 //! a term, and the environment of the scope the next node stands in. A
-//! run that reads a finished block has `Reads` in its place (`typed.rs`).
+//! check of a finished block has `Frozen` in its place (`typed.rs`).
 
 use std::sync::Arc;
 
@@ -9,7 +9,7 @@ use luminus_terms::{
     Name, Read, Site, Target, Term, TermBuilder, Unknown, Variable, Written,
 };
 
-use crate::rules::typed::{Typed, Writing, sealed};
+use crate::rules::typed::{Typed, Work, sealed};
 use crate::rules::value::Environment;
 
 /// The builder of the block in work, where only the rules write a term,
@@ -36,12 +36,15 @@ impl Fresh {
     pub const NEW: Self = Self(None);
 }
 
-impl Writing for Writer<'_> {
+impl<'s> Work<'s> for Writer<'s> {
+    fn tries(&self) -> Option<&'s crate::rules::tries::Trying> {
+        None
+    }
+
     fn kind_unknown(&mut self) -> Option<Unknown> {
         Some(self.builder.kind_unknown())
     }
 
-    type Unknown = Unknown;
     type Node = Fresh;
     const WRITES: bool = true;
 
@@ -150,6 +153,55 @@ impl Writing for Writer<'_> {
         let raised = self.raise(term, from);
         self.builder.attach(outer);
         Some(raised)
+    }
+
+    fn stated_read(&self, block: &'s Arc<Block>, member: Member) -> Option<Term> {
+        let target = self.builder.slot(block, member)?;
+        self.stated.get(&target).copied()
+    }
+
+    /// The lemma of a rule of computation, or a member of a role a rule
+    /// asks for, as a mention at a site of its own where its block has
+    /// levels: the kernel reads it where the block states it.
+    fn state_read(
+        &mut self,
+        block: &'s Arc<Block>,
+        member: Member,
+        site: Option<Site>,
+    ) -> Option<Term> {
+        let target = self.builder.import(block, member);
+        let mention = *self.stated.entry(target).or_insert_with(|| {
+            let mention = self.builder.mention(target, site);
+            self.builder.state_rule(mention);
+            mention
+        });
+        Some(mention)
+    }
+
+    fn import_at(
+        &mut self,
+        block: &'s Arc<Block>,
+        member: Member,
+        site: Option<Site>,
+    ) -> Option<Target> {
+        let target = self.builder.import(block, member);
+        if let (Target::Imported(import), Some(site)) = (target, site) {
+            self.builder.mention_read_at(site, import);
+        }
+        Some(target)
+    }
+}
+
+impl crate::rules::run::Unknowns for Unknown {
+    type Work<'s> = Writer<'s>;
+
+    fn written_back<'s, R: crate::rules::run::Run<'s, Unknown = Unknown>>(
+        check: &mut crate::rules::check::Check<'s, R>,
+        value: crate::rules::value::Value<Unknown>,
+        type_: crate::rules::value::Value<Unknown>,
+        naming: &[(crate::rules::value::Local<Unknown>, u32)],
+    ) -> Result<Term, crate::rules::run::Refusal<Unknown>> {
+        check.stated_value(value, type_, naming)
     }
 }
 
@@ -344,15 +396,6 @@ impl<'s> Writer<'s> {
         self.builder.kind_found(unknown)
     }
 
-    /// The block written, frozen.
-    ///
-    /// # Errors
-    ///
-    /// `TooLarge` where a node was made past what a node holds.
-    pub fn freeze_with_sites(self) -> Result<(Block, Vec<Option<Site>>), FreezeError> {
-        self.builder.freeze_with_sites()
-    }
-
     /// The block a group of members would be set apart in
     /// (`TermBuilder::freeze_group`).
     ///
@@ -366,63 +409,11 @@ impl<'s> Writer<'s> {
     ) -> Result<(Block, Vec<Option<Site>>), FreezeError> {
         self.builder.freeze_group(group, before)
     }
-
-    /// The block, with groups of members set apart in blocks of their own
-    /// (`TermBuilder::freeze_apart`).
-    ///
-    /// # Errors
-    ///
-    /// As `freeze_with_sites`.
-    pub fn freeze_apart(
-        self,
-        groups: &[Vec<Member>],
-        apart: impl FnMut(&[Member], Block, Vec<Option<Site>>) -> std::sync::Arc<Block>,
-    ) -> Result<luminus_terms::Apart, FreezeError> {
-        self.builder.freeze_apart(groups, apart)
-    }
 }
 
 impl<'s> luminus_terms::Imports<'s> for Writer<'s> {
     fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
         self.builder.imported(import)
-    }
-}
-
-impl<'s> crate::rules::typed::Importing<'s> for Writer<'s> {
-    fn stated_read(&self, block: &'s Arc<Block>, member: Member) -> Option<Term> {
-        let target = self.builder.slot(block, member)?;
-        self.stated.get(&target).copied()
-    }
-
-    /// The lemma of a rule of computation, or a member of a role a rule
-    /// asks for, as a mention at a site of its own where its block has
-    /// levels: the kernel reads it where the block states it.
-    fn state_read(
-        &mut self,
-        block: &'s Arc<Block>,
-        member: Member,
-        site: Option<Site>,
-    ) -> Option<Term> {
-        let target = self.builder.import(block, member);
-        let mention = *self.stated.entry(target).or_insert_with(|| {
-            let mention = self.builder.mention(target, site);
-            self.builder.state_rule(mention);
-            mention
-        });
-        Some(mention)
-    }
-
-    fn import_at(
-        &mut self,
-        block: &'s Arc<Block>,
-        member: Member,
-        site: Option<Site>,
-    ) -> Option<Target> {
-        let target = self.builder.import(block, member);
-        if let (Target::Imported(import), Some(site)) = (target, site) {
-            self.builder.mention_read_at(site, import);
-        }
-        Some(target)
     }
 }
 
@@ -486,9 +477,85 @@ impl Read for Writer<'_> {
     }
 }
 
-impl<'s, R: crate::rules::run::Run<'s, Unknown = Unknown, Writing = Writer<'s>>>
-    crate::rules::check::Check<'s, R>
-{
+/// Why the block in work does not freeze (`Check::freeze`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NotFrozen {
+    /// An entry is still open.
+    Open,
+    /// What the builder refuses.
+    Refused(FreezeError),
+}
+
+impl<'s, R: crate::rules::run::Run<'s, Unknown = Unknown>> crate::rules::check::Check<'s, R> {
+    /// The writer of the block in work, for what writes no term: names,
+    /// imports, what a block states.
+    pub fn writer(&self) -> &Writer<'s> {
+        &self.work
+    }
+
+    /// The writer of the block in work, for what writes no term.
+    pub fn writer_mut(&mut self) -> &mut Writer<'s> {
+        &mut self.work
+    }
+
+    /// Gives up every entry still open, for a block that failed: nothing
+    /// will give one a value, and no term the block keeps holds one, so
+    /// the block freezes (`freeze`). O(the unknowns of the block).
+    pub fn give_up_open(&mut self) {
+        let open: Vec<Unknown> = self
+            .work
+            .builder
+            .unsolved()
+            .filter(|&unknown| {
+                matches!(
+                    self.entries.row(unknown),
+                    crate::rules::entries::Entry::Of { .. }
+                )
+            })
+            .collect();
+        for unknown in open {
+            self.entries.give_up(unknown);
+        }
+    }
+
+    /// Ends the check and freezes the block in work, with groups of
+    /// members set apart in blocks of their own
+    /// (`TermBuilder::freeze_apart`): the value of each entry is written
+    /// where the entry stood. Gives back who ran the rules and the region,
+    /// for the next check. This is the one way the writer leaves a check.
+    ///
+    /// # Errors
+    ///
+    /// `NotFrozen::Open` where an entry is still open, which a block that
+    /// stands may not leave and a block that failed gives up first
+    /// (`give_up_open`), and what the builder refuses.
+    pub fn freeze(
+        self,
+        groups: &[Vec<Member>],
+        apart: impl FnMut(&[Member], Block, Vec<Option<Site>>) -> Arc<Block>,
+    ) -> (
+        Result<luminus_terms::Apart, NotFrozen>,
+        R,
+        crate::rules::value::Region<Unknown>,
+    ) {
+        let open = self.entries_open();
+        let (run, writer, region) = self.finish();
+        let frozen = match open {
+            0 => writer
+                .builder
+                .freeze_apart(groups, apart)
+                .map_err(NotFrozen::Refused),
+            _ => Err(NotFrozen::Open),
+        };
+        (frozen, run, region)
+    }
+
+    /// Who runs the rules and the writer of the block in work, held side
+    /// by side.
+    pub fn run_and_writer(&mut self) -> (&mut R, &mut Writer<'s>) {
+        (&mut self.run, &mut self.work)
+    }
+
     /// Makes the row of an unknown of a block written by hand, which the
     /// builder made before the check: an open entry of `type_`, a value
     /// of the scope of no binder. Every unknown the check's writer makes
@@ -506,7 +573,7 @@ impl<'s, R: crate::rules::run::Run<'s, Unknown = Unknown, Writing = Writer<'s>>>
     ) -> Result<(), crate::rules::run::Wrong> {
         let made = self.entries.row(unknown);
         if !matches!(made, crate::rules::entries::Entry::GivenUp)
-            || self.run.writing().builder.unknown_depth(unknown) != 0
+            || self.work.builder.unknown_depth(unknown) != 0
             || unknown.index() < self.entries.len()
         {
             return Err(crate::rules::run::Wrong::Malformed);

@@ -25,7 +25,7 @@
 
 use std::sync::Arc;
 
-use luminus_elaborator::{Names, Program, shape_key_of};
+use luminus_elaborator::{Names, Program, answers, shape_key_of};
 use luminus_structures::Map;
 use luminus_terms::Block;
 
@@ -145,15 +145,11 @@ impl Naming {
     }
 
     /// What the file that writes a shape adds to its key
-    /// (`luminus_elaborator::shape_key_of`), where a file of the scope
-    /// writes it.
+    /// (`luminus_elaborator::shape_key_of`), where the file in work or a
+    /// module below it writes it (`answers::shape`).
     fn shape_key(block: &Arc<Block>, scope: Scope<'_>) -> Option<Vec<u8>> {
         let former = block.member(0)?;
-        let names = if scope.names.writes_shape(block) {
-            scope.names
-        } else {
-            scope.program.writer_of_shape(block)?.names()
-        };
+        let names = answers::shape(scope.names, block)?;
         Some(shape_key_of(names.constructors_of(block, former)?))
     }
 

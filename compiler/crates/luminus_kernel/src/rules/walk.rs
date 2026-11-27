@@ -370,7 +370,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::TupleType(closure) => Shape::Tuple(closure),
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
-                match self.state.declaration(&self.run, node.global(), Read::Kind) {
+                match self
+                    .state
+                    .declaration(&self.work, node.global(), Read::Kind)
+                {
                     Some(Declaration::Former { .. }) => Shape::Former(node),
                     Some(Declaration::External { polarities, .. }) => {
                         Shape::Declared(node, polarities)
@@ -443,7 +446,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.each_field(telescope, None, each)
             }
             Shape::Former(node) => {
-                let constructors = self.state.constructor_mentions(&self.run, node.mention);
+                let constructors = self.state.constructor_mentions(&self.work, node.mention);
                 for (number, constructor) in constructors.into_iter().enumerate() {
                     let of = Some((node.global(), number as u32));
                     if let (Some(telescope), _) = self.fields_of(node, constructor)?
@@ -459,7 +462,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if given.count == 0 {
                     return Ok(false);
                 }
-                let declared = self.state.declared_type(&self.run, node.mention)?;
+                let declared = self.state.declared_type(&self.work, node.mention)?;
                 let mut telescope = self.telescope(declared)?;
                 for position in 0..given.count {
                     let binder = self.parameter(&telescope)?;
@@ -612,7 +615,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if keeps
             && self.state.shortcuts.walked
             && let Some(kept) = self.state.region.walked.get((asked, type_), |unknown| {
-                self.run.root().solution(unknown).is_none()
+                self.work.solution(unknown).is_none()
             })
             && let Some(answer) = property.unkept(kept.answer)
         {
@@ -707,7 +710,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             })?;
             return Ok(whole);
         };
-        let constructors = self.state.constructor_mentions(&self.run, node.mention);
+        let constructors = self.state.constructor_mentions(&self.work, node.mention);
         let read = property.constructors_read(self, node)?;
         let mut sum: Option<P::Answer> = None;
         for (number, constructor) in constructors.into_iter().enumerate() {
@@ -798,8 +801,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // builds the type chooses: the `match` is each branch, as the
         // constructors of a `type` are.
         let chosen = self.names_chosen(scrutinee)?;
-        let constructors = self.state.constructor_mentions(&self.run, former.mention);
-        let (written, default) = self.state.match_branches(&self.run, closure)?;
+        let constructors = self.state.constructor_mentions(&self.work, former.mention);
+        let (written, default) = self.state.match_branches(&self.work, closure)?;
         type Branch<U> = (Arm, Vec<Value<U>>, Option<Value<U>>);
         let mut arms: Vec<Branch<R::Unknown>> = Vec::new();
         for (number, _) in written {
@@ -887,7 +890,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         arm: Arm,
         bound: &[Value<R::Unknown>],
     ) -> Rule<'s, Option<P::Answer>, R> {
-        let branch = self.state.enter_branch(&self.run, closure, arm, bound)?;
+        let branch = self.state.enter_branch(&self.work, closure, arm, bound)?;
         let branch = self.weak_head(branch)?;
         if let Value::Neutral(neutral) = branch
             && let Some(Elimination::Match(inner)) =
@@ -916,7 +919,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if property.records() && self.renamed_alike(before, node, made)? {
             return Ok(true);
         }
-        let parameters = self.state.parameters(&self.run, node.global())?;
+        let parameters = self.state.parameters(&self.work, node.global())?;
         let (before, now) = (
             before.unwrap_or(Arguments::NONE),
             node.arguments.unwrap_or(Arguments::NONE),
@@ -982,7 +985,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: RigidNode,
         opened: usize,
     ) -> Rule<'s, bool, R> {
-        let parameters = self.state.parameters(&self.run, node.global())?;
+        let parameters = self.state.parameters(&self.work, node.global())?;
         let now = node.arguments.unwrap_or(Arguments::NONE);
         let mut arguments = Vec::with_capacity(now.count.min(parameters) as usize);
         for position in 0..now.count.min(parameters) {

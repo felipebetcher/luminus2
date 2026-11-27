@@ -1549,7 +1549,7 @@ fn one_constructor_built<'s>(
     }
     // The constructor at the parameters of the goal's former and the
     // fields: its type is the former at the indices it fixes.
-    let target = check.run_mut().import(block, constructor);
+    let target = check.writer_mut().import(block, constructor);
     let (_, declared) = crate::unify::applied(check, luminus_kernel::Callee::Member(target), &[])?;
     let binders = match check.weak_head(declared)? {
         Value::FunctionType(_) => check.telescope(declared)?.count() as usize,
@@ -1575,7 +1575,7 @@ fn one_constructor_built<'s>(
         }));
     }
     // The equation of the type it builds with the goal, at their sort.
-    let former_target = check.run_mut().import(block, former);
+    let former_target = check.writer_mut().import(block, former);
     let mut at_goal = Vec::new();
     if let Some(arguments) = arguments {
         for position in 0..arguments.count() {

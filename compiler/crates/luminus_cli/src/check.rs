@@ -67,10 +67,10 @@ use luminus_kernel::{AdmittedBlocks, Kernel, Limits, Prototype, Region, Rule};
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::Sources;
 use crate::order::{Order, order};
 use crate::parallel::in_order;
 use crate::records::{Keeping, Looked, Memos, Records};
-use crate::{Sources, available_threads};
 use luminus_records::Scope;
 use luminus_structures::{Map, Set};
 
@@ -718,7 +718,7 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base, observer: Option<Observe
     let checking = in_order(
         &waits_on,
         &rank,
-        available_threads(),
+        sources.threads(),
         checking,
         take,
         work,

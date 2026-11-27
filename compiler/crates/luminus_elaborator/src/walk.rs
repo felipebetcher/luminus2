@@ -203,7 +203,7 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     let refined = waiting.refined;
 
     let standing = standing_of(check, walk.placeholder);
-    let depth = check.run().writer.unknown_depth(walk.placeholder);
+    let depth = check.writer().unknown_depth(walk.placeholder);
     let there = crate::elaboration::Surroundings {
         standing,
         depth,
@@ -260,7 +260,7 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     // there (`luminus_kernel`, `fill_unknown`), and its type is fitted to
     // the placeholder's, as the step that waited would have.
     let under = crate::elaboration::stand_under(check, refined);
-    let filled = if check.run().writer.solution(walk.placeholder).is_some() {
+    let filled = if check.writer().solution(walk.placeholder).is_some() {
         solved_meanwhile(check, walk.placeholder, typed, at)
     } else {
         check
@@ -288,7 +288,7 @@ fn solved_meanwhile(
     let (Some(type_), Some(environment), Some(solution)) = (
         check.entry_type(placeholder),
         check.entry_environment(placeholder),
-        check.run().writer.solution(placeholder),
+        check.writer().solution(placeholder),
     ) else {
         return Err(Stop::Refusal(luminus_kernel::Wrong::Malformed.into()));
     };

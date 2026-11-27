@@ -66,7 +66,7 @@ use crate::rules::check::Check;
 use crate::rules::count::Given;
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::termination::goes_down;
-use crate::rules::typed::{Over, Typed, Writing};
+use crate::rules::typed::{Over, Typed, Work};
 use crate::rules::typing::{Opened, Sequence, StatementAt};
 use crate::rules::undecided::{Compared, GoesOn, Next, Waiting};
 use crate::rules::value::{Environment, Local, Origin, Value};
@@ -205,7 +205,7 @@ impl<U: Copy + Eq + std::hash::Hash> DeclaringJoin<U> {
         check.state.region.locals[local.0].origin = Origin::Join { function: None };
         // The statement stands before its own name.
         let at = sequence.next_at();
-        let written = match <R::Writing as Writing>::WRITES && sequence.writes {
+        let written = match Check::<'s, R>::WRITES && sequence.writes {
             true => Some(check.statement_part(at, 0, &written)?),
             false => None,
         };
@@ -434,7 +434,7 @@ impl<U: Copy + Eq + std::hash::Hash> LabelTyped<U> {
         check.state.region.locals[local.0].origin = Origin::Join { function: None };
         check.label_entry_begins(local);
         let at = sequence.next_at();
-        let written = match <R::Writing as Writing>::WRITES && sequence.writes {
+        let written = match Check::<'s, R>::WRITES && sequence.writes {
             true => Some(check.statement_part(at, 0, &written)?),
             false => None,
         };
@@ -591,7 +591,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: Over<'s, R>,
         name: Option<Name>,
     ) -> DeclaringJoin<R::Unknown> {
-        let inside = self.run.writing().environment(node);
+        let inside = self.work.environment(node);
         self.enter_type();
         DeclaringJoin {
             inside,
@@ -638,7 +638,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .expected()
             .ok_or(Wrong::SequenceUnexpected)?
             .type_();
-        let inside = self.run.writing().environment(node);
+        let inside = self.work.environment(node);
         self.enter_type();
         Ok(DeclaringLabel {
             inside,

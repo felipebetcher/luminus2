@@ -94,7 +94,7 @@ use crate::rules::check::Check;
 use crate::rules::class::{Answered, Held};
 use crate::rules::evaluate::Kinding;
 use crate::rules::run::{KindQuestion, Refusal, Run, Wrong};
-use crate::rules::typed::{Typed, Writing as _};
+use crate::rules::typed::{Typed, Work as _};
 use crate::rules::typing::Telescope;
 use crate::rules::value::ClosureNode;
 use crate::rules::value::{Holding, Local, Origin, Value};
@@ -300,7 +300,7 @@ impl Subject {
 /// term typed before it, asked before the part is walked
 /// (`Check::began`, `Subject::began`): a statement that binds the part
 /// in front of the one in work is closed where what was walked since is
-/// (`Writes::bind_in_front`), as the kernel reads that statement.
+/// (`Check::bind_in_front`), as the kernel reads that statement.
 #[derive(Clone, Copy, Debug)]
 #[must_use]
 pub struct Began(Entry, Raised);
@@ -1830,7 +1830,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<bool, Refusal<R::Unknown>> {
         let mut work: ValuesTyped<R::Unknown> = vec![(value, type_)];
         while let Some((value, type_)) = work.pop() {
-            let value = self.state.force(&self.run, value)?;
+            let value = self.state.force(&self.work, value)?;
             match value {
                 Value::Local(local) => {
                     if !self.in_hand(local)? {
@@ -1867,7 +1867,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Value::Rigid(_) => {
                     // A former applied is a type. A constructor holds the
                     // parameters of its former, then its fields.
-                    let Some((node, _)) = self.state.constructor_of(&self.run, value)? else {
+                    let Some((node, _)) = self.state.constructor_of(&self.work, value)? else {
                         continue;
                     };
                     let Value::Rigid(former) = self.weak_head(type_)? else {
@@ -1926,7 +1926,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let type_ = self.parameter(&telescope)?;
             let mark = self
                 .state
-                .binder(&self.run, closure, position as usize)?
+                .binder(&self.work, closure, position as usize)?
                 .mark;
             if self.held(mark, type_, Held::Linear)? != Held::Ghost {
                 work.push((field, type_));
@@ -2417,7 +2417,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Walks a part the checker computes, `constant e` where its type is
     /// found from it: its value is then bound in front of its statement
-    /// as a constant (`Writes::bind_in_front`).
+    /// as a constant (`Check::bind_in_front`).
     ///
     /// # Errors
     ///
@@ -3010,7 +3010,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 == crate::rules::class::Answer::No)
                 .then_some(FaultKind::ClassDoesNotBelong),
             Obligation::CalledThrough { value } => {
-                let forced = self.state.force(&self.run, value)?;
+                let forced = self.state.force(&self.work, value)?;
                 if let Some(unknown) = self.state.flexible(forced) {
                     return Err(Refusal::Stuck(unknown));
                 }
@@ -3038,7 +3038,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// stands for it where it is not found yet.
     ///
     /// It is not found yet in two cases, and whoever runs the rules
-    /// then makes an unknown for it (`Writing::kind_unknown`); the term
+    /// then makes an unknown for it (`Work::kind_unknown`); the term
     /// holds the unknown, so the kind has one place.
     ///
     /// - A class it reads waits on an unknown: the question is kept for
@@ -3063,7 +3063,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let (Ok(kind), false) = (&found, unwhole) {
             return Ok(Kinded::Is(*kind));
         }
-        let Some(unknown) = self.run.writing().kind_unknown() else {
+        let Some(unknown) = self.work.kind_unknown() else {
             return found.map(Kinded::Is);
         };
         self.kind_entry_made(unknown);
@@ -3125,7 +3125,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// found. This is the one read of a kind: every rule that needs one
     /// comes through it (`kind_read`, `kind_of_class`, `kind_waits`).
     fn kind_now(&mut self, closure: ClosureNode) -> Result<Kinding<R::Unknown>, Wrong> {
-        Ok(match self.state.shape(&self.run, closure)?.0 {
+        Ok(match self.state.shape(&self.work, closure)?.0 {
             Kinded::Is(kind) => Kinding::Is(kind),
             Kinded::Waits(unknown) => match self.kind_standing(unknown) {
                 Some((kind, true)) => Kinding::Is(kind),
@@ -3199,7 +3199,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(kind) => Ok(Kinded::Is(kind)),
             None => {
                 let closure = self.state.region.closures[telescope.closure().0];
-                Ok(self.state.shape(&self.run, closure)?.0)
+                Ok(self.state.shape(&self.work, closure)?.0)
             }
         }
     }

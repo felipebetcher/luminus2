@@ -656,8 +656,7 @@ fn part_fits(
     of: Member,
 ) -> Elab<(bool, Option<Role>)> {
     let declared = check
-        .run()
-        .writer
+        .writer()
         .declaration(of)
         .ok_or(Wrong::Malformed)?
         .type_();

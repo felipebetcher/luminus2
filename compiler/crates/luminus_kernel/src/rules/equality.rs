@@ -446,12 +446,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (Value::Rigid(rigid), Value::Rigid(_)) => {
                 let node = self.state.region.rigids[rigid.0];
                 if !matches!(
-                    self.state.declaration(&self.run, node.global(), Part::Kind),
+                    self.state
+                        .declaration(&self.work, node.global(), Part::Kind),
                     Some(Declaration::Former { .. })
                 ) {
                     return Ok(None);
                 }
-                let constructors = self.state.constructor_mentions(&self.run, node.mention);
+                let constructors = self.state.constructor_mentions(&self.work, node.mention);
                 for (number, constructor) in (0..).zip(constructors) {
                     let Some(fields) = self.fields_of(node, constructor)?.0 else {
                         continue;
@@ -486,7 +487,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let instance = self.state.reading_of(block)?;
         let Value::TupleType(closure) =
             self.state
-                .evaluate(&self.run, instance, *tuple, Environment::EMPTY)?
+                .evaluate(&self.work, instance, *tuple, Environment::EMPTY)?
         else {
             return Err(Wrong::Malformed);
         };
@@ -512,7 +513,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Answer<Option<Row<R::Unknown>>> {
         let Some(Declaration::Former { parameters, .. }) =
             self.state
-                .declaration(&self.run, type_.global(), Part::Kind)
+                .declaration(&self.work, type_.global(), Part::Kind)
         else {
             return Ok(None);
         };
@@ -520,14 +521,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let side = check.weak_head(side)?;
             Ok(check
                 .state
-                .constructor_of(&check.run, side)?
+                .constructor_of(&check.work, side)?
                 .map(|(node, number)| (number, node.arguments.unwrap_or(Arguments::NONE))))
         };
         let (left, right) = (
             written(self, equality.left)?,
             written(self, equality.right)?,
         );
-        let constructors = self.state.constructor_mentions(&self.run, type_.mention);
+        let constructors = self.state.constructor_mentions(&self.work, type_.mention);
         // Two classes of a quotient are equal where their values are
         // equivalent; a class is no record, so nothing else is read of
         // one.
@@ -650,7 +651,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .region
                 .value(arguments.start + skipped + field)
                 .ok_or(Wrong::Malformed),
-            Side::Fields(value, skipped) => self.state.project(&self.run, value, skipped + field),
+            Side::Fields(value, skipped) => self.state.project(&self.work, value, skipped + field),
         }
     }
 
@@ -674,7 +675,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(match type_ {
             Value::FunctionType(closure) => {
                 let node = self.state.region.closures[closure.0];
-                let (_, count, _) = self.state.shape(&self.run, node)?;
+                let (_, count, _) = self.state.shape(&self.work, node)?;
                 // Where the kind is not found yet the equality stays as
                 // written.
                 match self.kind_read(node) {
@@ -685,7 +686,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Value::TupleType(closure) => {
                 let node = self.state.region.closures[closure.0];
-                Some(TypeHead::Tuple(self.state.shape(&self.run, node)?.1))
+                Some(TypeHead::Tuple(self.state.shape(&self.work, node)?.1))
             }
             Value::Rigid(rigid) => {
                 let global = self.state.region.rigids[rigid.0].global();
@@ -755,7 +756,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             keys.push(side);
             let arguments = check.values(&keys);
             keys.pop();
-            check.state.applied(&check.run, reads, arguments)
+            check.state.applied(&check.work, reads, arguments)
         };
         let (left, right) = (number(self, equality.left)?, number(self, equality.right)?);
         Ok(Some(Row::Type(self.equal_at(
@@ -787,7 +788,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let node = self.state.region.rigids[rigid.0];
         if !matches!(
-            self.state.declaration(&self.run, node.global(), Part::Kind),
+            self.state
+                .declaration(&self.work, node.global(), Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(None);
@@ -817,7 +819,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             },
             _ => return Err(Wrong::Malformed),
         };
-        let mut type_ = self.state.declared_type(&self.run, mention)?;
+        let mut type_ = self.state.declared_type(&self.work, mention)?;
         let view = if given.count() > 0 {
             let Value::FunctionType(closure) = self.weak_head(type_)? else {
                 return Err(Wrong::Malformed);
@@ -828,7 +830,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.give(&mut telescope, argument)?;
             }
             type_ = self.result(&telescope)?;
-            self.state.applied(&self.run, instance, given)?
+            self.state.applied(&self.work, instance, given)?
         } else {
             instance
         };
@@ -845,10 +847,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ) {
             return Ok(None);
         }
-        let number = self.state.project(&self.run, view, 0)?;
+        let number = self.state.project(&self.work, view, 0)?;
         let of_side = |check: &mut Self, side| {
             let arguments = check.values(&[side]);
-            check.state.applied(&check.run, number, arguments)
+            check.state.applied(&check.work, number, arguments)
         };
         let (left, right) = (
             of_side(self, equality.left)?,
@@ -873,9 +875,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let instance = self.state.reading_of(block)?;
         let function = self
             .state
-            .evaluate(&self.run, instance, *function, Environment::EMPTY)?;
+            .evaluate(&self.work, instance, *function, Environment::EMPTY)?;
         let given = self.values(&[left, right]);
-        self.state.applied(&self.run, function, given)
+        self.state.applied(&self.work, function, given)
     }
 
     /// Whether a `type` reaches itself through the types of its fields.
@@ -885,13 +887,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut work = vec![former];
         while let Some(at) = work.pop() {
             self.state.step()?;
-            for constructor in self.state.constructor_globals(&self.run, at) {
-                let declared = self.state.type_by_rule(&self.run, constructor)?;
+            for constructor in self.state.constructor_globals(&self.work, at) {
+                let declared = self.state.type_by_rule(&self.work, constructor)?;
                 let mut met = Vec::new();
                 self.mentioned_globals(declared, &mut met)?;
                 for global in met {
                     if !matches!(
-                        self.state.declaration(&self.run, global, Part::Kind),
+                        self.state.declaration(&self.work, global, Part::Kind),
                         Some(Declaration::Former { .. })
                     ) {
                         continue;
@@ -920,7 +922,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether the type of a field of a constructor mentions a member.
     fn field_mentions(&mut self, constructor: Global, sought: Global) -> Answer<bool> {
-        let declared = self.state.type_by_rule(&self.run, constructor)?;
+        let declared = self.state.type_by_rule(&self.work, constructor)?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Ok(false);
         };
@@ -1021,7 +1023,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let former = self.state.region.rigids[rigid.0];
         if !matches!(
             self.state
-                .declaration(&self.run, former.global(), Part::Kind),
+                .declaration(&self.work, former.global(), Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1029,7 +1031,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if self.class_of(type_)? != crate::rules::class::TypeClass::GHOST {
             return Ok(false);
         }
-        let declared = self.state.declared_type(&self.run, former.mention)?;
+        let declared = self.state.declared_type(&self.work, former.mention)?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Ok(false);
         };
@@ -1071,7 +1073,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let former = self.state.region.rigids[rigid.0];
                 match self
                     .state
-                    .declaration(&self.run, former.global(), Part::Kind)
+                    .declaration(&self.work, former.global(), Part::Kind)
                 {
                     Some(Declaration::External { .. }) => Ok(true),
                     Some(Declaration::Former { .. }) => Ok(self.stated_of_values(former)?),
@@ -1087,12 +1089,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn stated_of_values(&mut self, former: RigidNode) -> Result<bool, Wrong> {
         if self
             .state
-            .constructor_mentions(&self.run, former.mention)
+            .constructor_mentions(&self.work, former.mention)
             .is_empty()
         {
             return Ok(true);
         }
-        let type_ = self.state.declared_type(&self.run, former.mention)?;
+        let type_ = self.state.declared_type(&self.work, former.mention)?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(false);
         };
@@ -1505,7 +1507,7 @@ impl<'s, R: Run<'s>> Parts<'s, R> for Ap<'s, R> {
                 let applied = check.value(&parts[0])?;
                 let mut at = |value| {
                     let given = check.values(&[value]);
-                    check.state.applied(&check.run, applied, given)
+                    check.state.applied(&check.work, applied, given)
                 };
                 let (at_one, at_other) = (at(one)?, at(other)?);
                 let type_ = check.equal_at(equality.former, sort, at_one, at_other);

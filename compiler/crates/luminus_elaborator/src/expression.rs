@@ -660,7 +660,7 @@ pub(crate) fn unapplied<'s>(
     let (block, member) = callee;
     // A function whose type fits the type expected as it stands is the
     // name itself; any other is called by the lambda.
-    let target = check.run_mut().import(block, member);
+    let target = check.writer_mut().import(block, member);
     let declared = check.declared_type_of(target)?;
     if !matches!(check.weak_head(declared)?, Value::FunctionType(_)) {
         return Ok(None);
@@ -1116,17 +1116,17 @@ fn lifted<'s>(
     check.run_mut().of_statement.self_value = self_value;
     check.caller_ends();
     check.member_ends();
-    let run = check.run_mut();
+    let (run, writer) = check.run_and_writer();
     match walked {
         Ok((signature, type_, function)) => {
-            run.writer.declare(member, &signature);
+            writer.declare(member, &signature);
             run.logs.lifted.push((member, function));
             crate::definition::decide_by_type(check, member, type_);
             let mention = check.mention(Fresh::NEW, Target::Own(member))?;
             checked(check, node, mention, expected)
         }
         Err(stop) => {
-            run.writer.failed(member);
+            writer.failed(member);
             Err(stop)
         }
     }
@@ -1727,7 +1727,7 @@ fn stands_for_a_type(check: &mut Ck<'_>, typed: &Typed<Unknown>) -> Elab<bool> {
         (Shape::Rigid(mentioned, _), _) => matches!(
             match mentioned.block {
                 Some(block) => block.declaration(mentioned.member),
-                None => check.run().writer.declaration(mentioned.member),
+                None => check.writer().declaration(mentioned.member),
             },
             Some(luminus_terms::Declaration::Former { .. })
         ),

@@ -364,7 +364,7 @@ fn data_member(
     use luminus_terms::Read as _;
     let declaration = match block {
         Some(block) => block.declaration(member),
-        None => check.run().writer.declaration(member),
+        None => check.writer().declaration(member),
     };
     matches!(
         declaration,

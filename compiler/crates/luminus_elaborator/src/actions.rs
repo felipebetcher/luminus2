@@ -44,7 +44,7 @@ use crate::names::Place;
 /// the reasons its walk found, decides each binding that waited for it,
 /// and asks again each comparison that waited on one.
 pub(crate) fn settle(check: &mut Ck<'_>) {
-    let run = check.run_mut();
+    let (run, writer) = check.run_and_writer();
     let count = run.places.len();
     let mut rank: Vec<u32> = vec![0; count];
     let mut users: Vec<Vec<u32>> = vec![Vec::new(); count];
@@ -57,8 +57,8 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
     };
     // A member stated an action so far is one by its type alone
     // (`decide_by_type`).
-    for member in run.writer.members() {
-        if run.writer.acts(member).is_some_and(Acts::is_action) {
+    for member in writer.members() {
+        if writer.acts(member).is_some_and(Acts::is_action) {
             own(member, &mut rank, &mut reached);
         }
     }
@@ -128,12 +128,12 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
         }
     }
     // Every definition is decided now: an action at its rank, or none.
-    let run = check.run_mut();
-    for member in run.writer.members() {
-        if let Some(Declaration::Definition { .. }) = run.writer.declaration(member) {
+    let writer = check.writer_mut();
+    for member in writer.members() {
+        if let Some(Declaration::Definition { .. }) = writer.declaration(member) {
             let acts =
                 NonZeroU32::new(rank[member.index()]).map_or(Acts::No, |rank| Acts::Yes { rank });
-            run.writer.set_acts(member, acts);
+            writer.set_acts(member, acts);
         }
     }
 }

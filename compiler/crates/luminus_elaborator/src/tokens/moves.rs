@@ -173,7 +173,7 @@ pub(crate) fn memory_value(
     let Some((block, member)) = check.run_mut().role(name) else {
         return Ok(None);
     };
-    let target = check.run_mut().import(block, member);
+    let target = check.writer_mut().import(block, member);
     Ok(Some(
         crate::unify::applied(check, luminus_kernel::Callee::Member(target), arguments)?.0,
     ))

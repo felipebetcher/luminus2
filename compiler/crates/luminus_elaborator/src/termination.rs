@@ -94,7 +94,7 @@ pub(crate) struct Cycles {
 /// Takes in the bodies a statement gave, with the mentions the rules
 /// logged for them, and closes each cycle that is whole now.
 pub(crate) fn bodies_written(check: &mut Ck<'_>, bodies: &[Member], mentions: Vec<Mention>) {
-    let run = check.run_mut();
+    let (run, writer) = check.run_and_writer();
     let mut waited_for = false;
     for &member in bodies {
         waited_for |= run.cycles.awaited.remove(&member);
@@ -103,7 +103,7 @@ pub(crate) fn bodies_written(check: &mut Ck<'_>, bodies: &[Member], mentions: Ve
     for mention in mentions {
         if !bodies.contains(&mention.callee)
             && matches!(
-                run.writer.declaration(mention.callee),
+                writer.declaration(mention.callee),
                 Some(Declaration::Declared { .. })
             )
         {
@@ -136,7 +136,7 @@ fn close(check: &mut Ck<'_>, candidates: &[Member]) {
     if candidates.is_empty() {
         return;
     }
-    let run = check.run_mut();
+    let (run, writer) = check.run_and_writer();
     let index: Map<Member, usize> = candidates
         .iter()
         .enumerate()
@@ -152,10 +152,10 @@ fn close(check: &mut Ck<'_>, candidates: &[Member]) {
                 edges[at].push(to);
                 continue;
             }
-            held[at] |= match run.writer.declaration(mention.callee) {
+            held[at] |= match writer.declaration(mention.callee) {
                 // Whole where the block states how it ends.
                 Some(Declaration::Definition { .. }) => {
-                    run.writer.termination(mention.callee).is_none()
+                    writer.termination(mention.callee).is_none()
                 }
                 Some(Declaration::Declared { .. }) => true,
                 _ => false,
@@ -191,7 +191,7 @@ fn close(check: &mut Ck<'_>, candidates: &[Member]) {
 /// assumed at their types, so that nothing unfolds what may not end.
 fn close_part(check: &mut Ck<'_>, members: &[Member]) {
     let (holds, ends) = holds_of_part(check, members);
-    let run = check.run_mut();
+    let (run, writer) = check.run_and_writer();
     let index: Map<Member, usize> = members
         .iter()
         .enumerate()
@@ -262,7 +262,7 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
             // A part is walked again with a fuel (`measure.rs`), once and
             // where the statements wrote its functions. It stays open and
             // unfolds nowhere meanwhile.
-            Err(_) if crate::measure::walks_again(run, members) => {
+            Err(_) if crate::measure::walks_again(run, writer, members) => {
                 run.cycles.again.push(members.to_vec());
                 run.cycles.open.retain(|member| !members.contains(member));
                 return;
@@ -283,7 +283,7 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
                 .zip(holds)
                 .map(|((member, list), holds)| (*member, &list[..], holds))
                 .collect();
-            run.writer.close_cycle(&cycle);
+            writer.close_cycle(&cycle);
             for place in ends {
                 run.logs.diagnostics.push(Diagnostic::new(
                     Code::MayNotEndInErasedPosition,
@@ -297,7 +297,7 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
         }
         None => {
             for &member in members {
-                run.writer.assume(member);
+                writer.assume(member);
             }
         }
     }

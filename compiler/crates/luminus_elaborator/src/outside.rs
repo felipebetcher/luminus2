@@ -6,8 +6,9 @@
 //! library a rule asked by its row (`luminus_kernel`, `stated.rs`, told
 //! where the statement ends, `Check::take_rows_asked`), the instance at
 //! a slot the elaborator asks the table, the constructors of a `type` of
-//! another block as its module holds them, and the C symbol of a
-//! declared function of another block.
+//! another block as its module holds them, the C symbol of a declared
+//! function of another block, and whether a shape the block writes is
+//! held where the file sees it, by an earlier block or a module below.
 //!
 //! Each question is kept once, in the order first asked (`Asked`), and
 //! each has one function that answers it from the names of the file and
@@ -56,6 +57,9 @@ pub enum Asked {
     Constructors(Arc<Block>, Member),
     /// The C symbol of a declared function of another block.
     Symbol(Arc<Block>, Member),
+    /// Whether the block of a shape the block writes is held by an
+    /// earlier block of the file or a module below it (`shape`).
+    Shape(Arc<Block>),
 }
 
 /// A row a rule asks a member of the library by (`luminus_kernel`,
@@ -127,6 +131,7 @@ impl Asking {
             ),
             Asked::Constructors(block, of) => (6, at(block), member(*of), 0, 0, String::new()),
             Asked::Symbol(block, of) => (7, at(block), member(*of), 0, 0, String::new()),
+            Asked::Shape(block) => (8, at(block), 0, 0, 0, String::new()),
         };
         let mut asking = cell.borrow_mut();
         if asking.seen.insert(key) {
@@ -256,20 +261,31 @@ pub fn constructors<'a>(
     member: Member,
 ) -> Option<&'a [Constructor]> {
     let address = Arc::as_ptr(block) as usize;
-    let names = match program.home(address) {
-        Some(module) => &module.names,
-        None => names,
-    };
     let key = (address, member);
-    names
-        .types
-        .get(&key)
-        .or_else(|| {
-            // A shape of another module, which no module holds.
-            let module = program.shape(address)?;
-            module.names.types.get(&key)
-        })
-        .map(Vec::as_slice)
+    let held = match program.home(address) {
+        Some(module) => &module.names,
+        // A shape, which no module holds.
+        None => shape(names, block).unwrap_or(names),
+    };
+    held.types.get(&key).map(Vec::as_slice)
+}
+
+/// The names that hold the block of a shape, which name its
+/// constructors: the file's, where an earlier block of it wrote the
+/// shape, or a module's below the file that writes it (`Below`). The
+/// kernel keeps one block of a shape for the whole run
+/// (`Kernel::admit_shape`), whichever module wrote it first, so a module
+/// that also writes it and that the file does not reach may be checked
+/// by then or not: it is no fact of the file, and none is read. O(log32
+/// of the shapes below).
+#[must_use]
+pub fn shape<'a>(names: &'a Names, block: &Arc<Block>) -> Option<&'a Names> {
+    let address = Arc::as_ptr(block) as usize;
+    if names.shape(address).is_some() {
+        return Some(names);
+    }
+    let module = names.header.below.shape(address)?;
+    Some(&module.names)
 }
 
 /// The C symbol of a declared function of another block: of an earlier

@@ -122,7 +122,8 @@ use std::sync::Arc;
 use luminus_structures::{GrowingStack, deeper};
 
 use crate::rules::collect::Visitor;
-use crate::rules::run::{Collection, Limits, Part, Run, Shortcuts, Wrong};
+use crate::rules::run::{Collection, Limits, Part, Shortcuts, Wrong};
+use crate::rules::typed::Work;
 use crate::rules::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
     Global, Head, Instance, InstanceNode, LiteralNode, Mention, Neutral, ReadingStart, Region,
@@ -720,12 +721,11 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// Whether a definition is stated or known to be an action: one that
     /// is not decided yet is read as none.
-    pub(crate) fn is_action<R: Run<'s, Unknown = U>>(&self, run: &R, global: Global) -> bool {
+    pub(crate) fn is_action<W: Work<'s, Unknown = U>>(&self, work: &W, global: Global) -> bool {
         match self.sources[global.source.0 as usize].block {
             None => {
                 self.region.read_position();
-                run.root()
-                    .acts(global.member)
+                work.acts(global.member)
                     .is_some_and(luminus_terms::Acts::is_action)
             }
             Some(block) => {
@@ -740,18 +740,18 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// Whether a definition is a function the checker runs: its body is
     /// a function of that kind, which the function states whatever way
     /// its declared type is written. O(1), and nothing is evaluated.
-    pub(crate) fn runs_in_checker<R: Run<'s, Unknown = U>>(
+    pub(crate) fn runs_in_checker<W: Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         mention: crate::rules::value::Mention,
     ) -> bool {
         let Some(Declaration::Definition { body, .. }) =
-            self.declaration(run, mention.global(), Part::Body)
+            self.declaration(work, mention.global(), Part::Body)
         else {
             return false;
         };
         matches!(
-            self.form(run, mention.reading(), body),
+            self.form(work, mention.reading(), body),
             Form::Function {
                 kind: luminus_terms::Kinded::Is(luminus_terms::Kind::Checked),
                 ..
@@ -760,9 +760,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     /// Whether a member is stated to give a proof at any arguments. O(1).
-    pub(crate) fn gives_proof<R: Run<'s, Unknown = U>>(&self, run: &R, global: Global) -> bool {
+    pub(crate) fn gives_proof<W: Work<'s, Unknown = U>>(&self, work: &W, global: Global) -> bool {
         match self.sources[global.source.0 as usize].block {
-            None => run.root().gives_proof(global.member),
+            None => work.gives_proof(global.member),
             Some(block) => {
                 self.read_of(block, global, Part::Kind);
                 block.gives_proof(global.member)
@@ -772,13 +772,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// Whether a definition is stated to unfold only on closed arguments
     /// (`language/theory.md`, Conversion and equality). O(1).
-    pub(crate) fn only_when_closed<R: Run<'s, Unknown = U>>(
+    pub(crate) fn only_when_closed<W: Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         global: Global,
     ) -> bool {
         match self.sources[global.source.0 as usize].block {
-            None => run.root().only_when_closed(global.member),
+            None => work.only_when_closed(global.member),
             Some(block) => {
                 self.read_of(block, global, Part::Kind);
                 block.only_when_closed(global.member)
@@ -932,9 +932,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         self.region.instances[instance.0].under
     }
 
-    pub(crate) fn form<'a, R: Run<'s, Unknown = U>>(
+    pub(crate) fn form<'a, W: Work<'s, Unknown = U>>(
         &self,
-        run: &'a R,
+        work: &'a W,
         instance: Instance,
         term: Term,
     ) -> Form<'a, U>
@@ -942,16 +942,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         's: 'a,
     {
         match self.block(instance) {
-            None => run.root().form(term),
+            None => work.form(term),
             Some(block) => block.form(term).with_unknown(|never| match never {}),
         }
     }
 
     /// The branch a `match` takes for the constructor of a number: its
     /// own, or the default one.
-    pub(crate) fn branch<'a, R: Run<'s, Unknown = U>>(
+    pub(crate) fn branch<'a, W: Work<'s, Unknown = U>>(
         &self,
-        run: &'a R,
+        work: &'a W,
         closure: ClosureNode,
         arm: Arm,
     ) -> Result<BranchForm<'a>, Wrong>
@@ -964,7 +964,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             default,
             respects,
             ..
-        } = self.form(run, closure.instance, closure.term)
+        } = self.form(work, closure.instance, closure.term)
         else {
             return Err(Wrong::Malformed);
         };
@@ -974,18 +974,18 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             Arm::Default => default,
             Arm::Respects => respects,
         };
-        Ok(self.branch_form(run, closure.instance, branch.ok_or(Wrong::Malformed)?))
+        Ok(self.branch_form(work, closure.instance, branch.ok_or(Wrong::Malformed)?))
     }
 
     /// The kind of a function or of a function type, how many binders it
     /// has, and its body or its result. A tuple type has its fields for
     /// binders and nothing under them.
-    pub(crate) fn shape<R: Run<'s, Unknown = U>>(
+    pub(crate) fn shape<W: Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         closure: ClosureNode,
     ) -> Result<(Kinded<U>, usize, Option<Term>), Wrong> {
-        match self.form(run, closure.instance, closure.term) {
+        match self.form(work, closure.instance, closure.term) {
             Form::TupleType { binders } => Ok((Kinded::Is(Kind::Runs), binders.len(), None)),
             Form::FunctionType {
                 kind,
@@ -1001,13 +1001,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
-    pub(crate) fn binder<R: Run<'s, Unknown = U>>(
+    pub(crate) fn binder<W: Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         closure: ClosureNode,
         position: usize,
     ) -> Result<Binder, Wrong> {
-        match self.form(run, closure.instance, closure.term) {
+        match self.form(work, closure.instance, closure.term) {
             Form::FunctionType { binders, .. }
             | Form::Function { binders, .. }
             | Form::TupleType { binders }
@@ -1020,9 +1020,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     /// The text of a name of the block a closure reads.
-    pub(crate) fn text<'a, R: Run<'s, Unknown = U>>(
+    pub(crate) fn text<'a, W: Work<'s, Unknown = U>>(
         &self,
-        run: &'a R,
+        work: &'a W,
         closure: ClosureNode,
         name: luminus_terms::Name,
     ) -> &'a str
@@ -1030,7 +1030,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         's: 'a,
     {
         match self.block(closure.instance) {
-            None => run.root().text(name),
+            None => work.text(name),
             Some(block) => block.text(name),
         }
     }
@@ -1040,21 +1040,21 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// aside, in the order of the numbers, and whether there is a default
     /// one. The proof a `match` on a quotient holds is no branch of
     /// these: no value reads it.
-    pub(crate) fn match_branches<R: Run<'s, Unknown = U>>(
+    pub(crate) fn match_branches<W: Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         closure: ClosureNode,
     ) -> Result<(Vec<(u32, usize)>, bool), Wrong> {
         let Form::Match {
             branches, default, ..
-        } = self.form(run, closure.instance, closure.term)
+        } = self.form(work, closure.instance, closure.term)
         else {
             return Err(Wrong::Malformed);
         };
         let written = branches
             .iter()
             .map(|(number, branch)| {
-                let form = self.branch_form(run, closure.instance, branch);
+                let form = self.branch_form(work, closure.instance, branch);
                 (number, form.names.len() - form.hypotheses.len())
             })
             .collect();
@@ -1065,13 +1065,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// the sequence of a closure: the constructor it is for, those its
     /// other branches are for, and whether it has a default branch.
     /// O(the branches).
-    pub(crate) fn take_arms<R: Run<'s, Unknown = U>>(
+    pub(crate) fn take_arms<W: Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         closure: ClosureNode,
         cursor: u32,
     ) -> Result<(u32, Vec<u32>, bool), Wrong> {
-        let Form::Sequence { statements, .. } = self.form(run, closure.instance, closure.term)
+        let Form::Sequence { statements, .. } = self.form(work, closure.instance, closure.term)
         else {
             return Err(Wrong::Malformed);
         };
@@ -1095,28 +1095,28 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// The body of an arm of the `match` of a closure at values for the
     /// names it binds.
-    pub(crate) fn enter_branch<R: Run<'s, Unknown = U>>(
+    pub(crate) fn enter_branch<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         closure: ClosureNode,
         arm: Arm,
         values: &[Value<U>],
     ) -> Result<Value<U>, Wrong> {
-        let body = self.branch_body(run, closure, arm, values)?;
-        self.evaluate(run, body.instance, body.term, body.environment)
+        let body = self.branch_body(work, closure, arm, values)?;
+        self.evaluate(work, body.instance, body.term, body.environment)
     }
 
     /// The body of an arm of the `match` of a closure, with the
     /// environment of values for the fields it binds and of new
     /// variables for its hypotheses, not evaluated.
-    pub(crate) fn branch_body<R: Run<'s, Unknown = U>>(
+    pub(crate) fn branch_body<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         closure: ClosureNode,
         arm: Arm,
         values: &[Value<U>],
     ) -> Result<ClosureNode, Wrong> {
-        let form = self.branch(run, closure, arm)?;
+        let form = self.branch(work, closure, arm)?;
         if form.names.len() - form.hypotheses.len() != values.len() {
             return Err(Wrong::Malformed);
         }
@@ -1125,7 +1125,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             self.region.give(given.start + position as u32, *value);
         }
         let environment = self.under_names(
-            run,
+            work,
             closure.instance,
             closure.environment,
             given.start,
@@ -1147,9 +1147,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// which variable stands for it changes no comparison.
     ///
     /// Time and space: O(1) with no hypothesis, else O(the names).
-    pub(crate) fn under_names<R: Run<'s, Unknown = U>>(
+    pub(crate) fn under_names<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         instance: Instance,
         outside: Environment,
         fields: u32,
@@ -1167,16 +1167,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             let value = self.region.value(fields + field).ok_or(Wrong::Malformed)?;
             self.region.give(start + field, value);
         }
-        self.hypotheses(run, instance, outside, frame, count, form.hypotheses)?;
+        self.hypotheses(work, instance, outside, frame, count, form.hypotheses)?;
         Ok(Environment::of(outside, frame, names))
     }
 
     /// Gives the values of a frame after its first `before` a new
     /// variable for each hypothesis, of the type stated for it under the
     /// values before it.
-    pub(crate) fn hypotheses<R: Run<'s, Unknown = U>>(
+    pub(crate) fn hypotheses<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         instance: Instance,
         outside: Environment,
         frame: crate::rules::value::Frame,
@@ -1187,7 +1187,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         for (position, type_) in types.iter().enumerate() {
             let at = before + position as u32;
             let inside = Environment::of(outside, frame, at);
-            let type_ = self.argument(run, instance, type_, inside)?;
+            let type_ = self.argument(work, instance, type_, inside)?;
             let variable = self.region.local(type_);
             self.region.give(start + at, variable);
         }
@@ -1196,15 +1196,15 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// The value of a branch of the block in work at values for its
     /// fields, with new variables for its hypotheses.
-    pub(crate) fn branch_at<R: Run<'s, Unknown = U>>(
+    pub(crate) fn branch_at<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         branch: luminus_terms::Branch,
         environment: Environment,
         fields: &[Value<U>],
     ) -> Result<Value<U>, Wrong> {
         let instance = self.root;
-        let form = self.branch_form(run, instance, branch);
+        let form = self.branch_form(work, instance, branch);
         if form.fields() != fields.len() {
             return Err(Wrong::Malformed);
         }
@@ -1212,14 +1212,18 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         for (position, value) in fields.iter().enumerate() {
             self.region.give(given.start + position as u32, *value);
         }
-        let inside = self.under_names(run, instance, environment, given.start, form)?;
-        self.evaluate(run, instance, form.body, inside)
+        let inside = self.under_names(work, instance, environment, given.start, form)?;
+        self.evaluate(work, instance, form.body, inside)
     }
 
     /// The free range of the term of a closure.
-    pub(crate) fn free_range<R: Run<'s, Unknown = U>>(&self, run: &R, closure: ClosureNode) -> u32 {
+    pub(crate) fn free_range<W: Work<'s, Unknown = U>>(
+        &self,
+        work: &W,
+        closure: ClosureNode,
+    ) -> u32 {
         match self.block(closure.instance) {
-            None => run.root().free_range(closure.term),
+            None => work.free_range(closure.term),
             Some(block) => block.free_range(closure.term),
         }
     }
@@ -1252,21 +1256,21 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// The member a mention names. O(1); the first reading of a slot of a
     /// block's imports adds the block it names to those of the check.
-    pub(crate) fn resolve<R: Run<'s, Unknown = U>>(
+    pub(crate) fn resolve<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         instance: Instance,
         target: Target,
     ) -> Global {
         let source = self.region.instances[instance.0].source;
-        self.resolve_in(run, source, target)
+        self.resolve_in(work, source, target)
     }
 
     /// The member a target of a block names, the block read as its
     /// source. O(1) once resolved.
-    pub(crate) fn resolve_in<R: Run<'s, Unknown = U>>(
+    pub(crate) fn resolve_in<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         source: Source,
         target: Target,
     ) -> Global {
@@ -1279,7 +1283,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             return *global;
         }
         let (block, member) = match node.block {
-            None => luminus_terms::Imports::imported(run.root(), import),
+            None => luminus_terms::Imports::imported(work, import),
             Some(block) => {
                 let block: &'s Block = block;
                 block.imported(import)
@@ -1304,16 +1308,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// What a member is, read for one part of it. Every read of a member
     /// of another block goes through here and `constructors`, and is told
     /// to whoever runs the rules.
-    pub(crate) fn declaration<R: Run<'s, Unknown = U>>(
+    pub(crate) fn declaration<W: Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         global: Global,
         part: Part,
     ) -> Option<Declaration> {
         match self.sources[global.source.0 as usize].block {
             None => {
                 self.region.read_position();
-                self.declared_here(run.root(), global.member)
+                self.declared_here(work, global.member)
             }
             Some(block) => {
                 self.read_of(block, global, part);
@@ -1359,13 +1363,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             .unwrap_or_default()
     }
 
-    pub(crate) fn constructors<R: Run<'s, Unknown = U>>(
+    pub(crate) fn constructors<W: Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         former: Global,
     ) -> Vec<luminus_terms::Member> {
         match self.sources[former.source.0 as usize].block {
-            None => run.root().constructors(former.member).to_vec(),
+            None => work.constructors(former.member).to_vec(),
             Some(block) => {
                 self.read_of(block, former, Part::Constructors);
                 block.constructors(former.member).to_vec()
@@ -1375,12 +1379,12 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// The constructors of a former, each a member of its block.
     /// O(the constructors).
-    pub(crate) fn constructor_globals<R: Run<'s, Unknown = U>>(
+    pub(crate) fn constructor_globals<W: Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         former: Global,
     ) -> Vec<Global> {
-        self.constructors(run, former)
+        self.constructors(work, former)
             .into_iter()
             .map(|member| Global {
                 source: former.source,
@@ -1391,12 +1395,12 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// The former of a constructor, a member of its block; none for a
     /// member that is no constructor. O(1).
-    pub(crate) fn former_of<R: Run<'s, Unknown = U>>(
+    pub(crate) fn former_of<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         constructor: Global,
     ) -> Option<Global> {
-        match self.declaration(run, constructor, Part::Kind)? {
+        match self.declaration(work, constructor, Part::Kind)? {
             Declaration::Constructor { former, .. } => Some(Global {
                 source: constructor.source,
                 member: former,
@@ -1405,9 +1409,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
-    pub(crate) fn height<R: Run<'s, Unknown = U>>(&self, run: &R, global: Global) -> u32 {
+    pub(crate) fn height<W: Work<'s, Unknown = U>>(&self, work: &W, global: Global) -> u32 {
         match self.sources[global.source.0 as usize].block {
-            None => run.root().height(global.member),
+            None => work.height(global.member),
             Some(block) => {
                 self.read_of(block, global, Part::Kind);
                 block.height(global.member)
@@ -1416,16 +1420,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     /// The declared type of a member as a mention reads it.
-    pub(crate) fn declared_type<R: Run<'s, Unknown = U>>(
+    pub(crate) fn declared_type<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         mention: Mention,
     ) -> Result<Value<U>, Wrong> {
         let declaration = self
-            .declaration(run, mention.global(), Part::Type)
+            .declaration(work, mention.global(), Part::Type)
             .ok_or(Wrong::Undeclared)?;
         self.evaluate(
-            run,
+            work,
             mention.reading(),
             declaration.type_(),
             Environment::EMPTY,
@@ -1434,13 +1438,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// The declared type of a member a rule mentions at no site
     /// (`by_rule`).
-    pub(crate) fn type_by_rule<R: Run<'s, Unknown = U>>(
+    pub(crate) fn type_by_rule<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         global: Global,
     ) -> Result<Value<U>, Wrong> {
         let mention = self.by_rule(global)?;
-        self.declared_type(run, mention)
+        self.declared_type(work, mention)
     }
 
     pub(crate) fn lookup(
@@ -1516,9 +1520,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         Ok(environment)
     }
 
-    pub(crate) fn evaluate<R: Run<'s, Unknown = U>>(
+    pub(crate) fn evaluate<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         instance: Instance,
         term: Term,
         environment: Environment,
@@ -1531,8 +1535,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         // A rule that asks a term outside a run reads its one value, as
         // an argument is read: forced once, and given back from its cell
         // after (`Region::suspended`).
-        if self.running || !self.shortcuts.values || !makes_a_node(self.form(run, instance, term)) {
-            return self.machine(run, None, Control::Enter(closure));
+        if self.running || !self.shortcuts.values || !makes_a_node(self.form(work, instance, term))
+        {
+            return self.machine(work, None, Control::Enter(closure));
         }
         let suspended = self.suspension(closure);
         let node = self.region.suspensions[suspended.0];
@@ -1548,7 +1553,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             suspended,
             since: self.region.since(),
         };
-        self.machine(run, Some(forced), Control::Enter(closure))
+        self.machine(work, Some(forced), Control::Enter(closure))
     }
 
     /// The one suspension of a term in an environment, made where there
@@ -1573,13 +1578,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// enter. A chain `s.f(1).f(1)...` whose every level a rule typed is
     /// so evaluated once, not once a level. Nothing is made here, so a
     /// run costs one lookup for such a term and holds nothing more.
-    fn held_or_entered<R: Run<'s, Unknown = U>>(
+    fn held_or_entered<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         closure: ClosureNode,
     ) -> Control<U> {
         if self.shortcuts.values
-            && makes_a_node(self.form(run, closure.instance, closure.term))
+            && makes_a_node(self.form(work, closure.instance, closure.term))
             && let Some(suspended) =
                 self.region
                     .suspended
@@ -1593,9 +1598,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// Runs the machine from one control until what it pushed is gone,
     /// `first` being pushed before anything. What it refuses leaves the
     /// stack as it found it.
-    fn machine<R: Run<'s, Unknown = U>>(
+    fn machine<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         first: Option<Pending<U>>,
         control: Control<U>,
     ) -> Result<Value<U>, Wrong> {
@@ -1608,7 +1613,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             self.dropped = 0;
         }
         self.pending.extend(first);
-        let mut result = self.turns(run, base, outermost, control);
+        let mut result = self.turns(work, base, outermost, control);
         if result.is_err() {
             self.pending.truncate(base);
         }
@@ -1677,9 +1682,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// The loop of the machine. A neutral whose head does not open is
     /// its own answer.
-    fn turns<R: Run<'s, Unknown = U>>(
+    fn turns<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         base: usize,
         outermost: bool,
         mut control: Control<U>,
@@ -1693,11 +1698,11 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 self.collect_at(turn, &mut control)?;
             }
             control = match control {
-                Control::Enter(closure) => self.enter(run, closure)?,
-                Control::Unfold(neutral) => self.unfold(run, neutral, 0, true)?,
+                Control::Enter(closure) => self.enter(work, closure)?,
+                Control::Unfold(neutral) => self.unfold(work, neutral, 0, true)?,
                 Control::Return(value) => match self.pending.last() {
                     Some(top) if self.pending.len() > base && top.reads() => {
-                        self.forced(run, value)?
+                        self.forced(work, value)?
                     }
                     _ => Control::Deliver(value),
                 },
@@ -1706,7 +1711,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                         return Ok(value);
                     }
                     let top = self.pending.pop().ok_or(Wrong::Malformed)?;
-                    self.resume(run, top, value)?
+                    self.resume(work, top, value)?
                 }
                 Control::Kept(neutral) => {
                     if self.pending.len() == base {
@@ -1715,7 +1720,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     match self.pending.pop().ok_or(Wrong::Malformed)? {
                         Pending::Opened { neutral: outer, .. } => Control::Kept(outer),
                         Pending::Opening { .. } => Control::Deliver(Value::Neutral(neutral)),
-                        top => self.resume(run, top, Value::Neutral(neutral))?,
+                        top => self.resume(work, top, Value::Neutral(neutral))?,
                     }
                 }
             };
@@ -1724,9 +1729,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// One step of a term: its value, or what it waits for pushed and
     /// the term to go on with.
-    fn enter<R: Run<'s, Unknown = U>>(
+    fn enter<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         closure: ClosureNode,
     ) -> Result<Control<U>, Wrong> {
         self.step()?;
@@ -1740,13 +1745,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             term,
             environment,
         };
-        let value = match self.form(run, instance, term) {
+        let value = match self.form(work, instance, term) {
             Form::Variable(index) => self.lookup(environment, index)?,
-            Form::Mention(target, site) => self.mention(run, instance, target, site)?,
+            Form::Mention(target, site) => self.mention(work, instance, target, site)?,
             Form::Sort(class, site) => Value::Sort(
                 class,
                 match site {
-                    Some(site) => self.sort_level(run, instance, site)?,
+                    Some(site) => self.sort_level(work, instance, site)?,
                     None => crate::rules::level::Found::LOWEST,
                 },
             ),
@@ -1756,7 +1761,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             Form::Tuple { fields } => {
                 let given = self.region.reserve(fields.len());
                 for (position, field) in fields.iter().enumerate() {
-                    let value = self.argument(run, instance, field, environment)?;
+                    let value = self.argument(work, instance, field, environment)?;
                     self.region.give(given.start + position as u32, value);
                 }
                 self.region.tuple(given)
@@ -1764,7 +1769,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             Form::Projection { value, field } => {
                 self.pending
                     .push(Pending::Eliminate(Elimination::Project(field)));
-                return Ok(self.held_or_entered(run, inside(value)));
+                return Ok(self.held_or_entered(work, inside(value)));
             }
             Form::Field { at, type_, field } => {
                 let type_ = self.region.closure(inside(type_));
@@ -1774,7 +1779,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             }
             Form::Sequence { statements, .. } => {
                 let frame = self.region.frame(environment, statements.slots() as usize);
-                return self.sequence_from(run, closure, frame, 0, None, None);
+                return self.sequence_from(work, closure, frame, 0, None, None);
             }
             Form::Number {
                 type_,
@@ -1785,22 +1790,22 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 // A number whose type is the `Natural` itself is of it;
                 // any other is an integer of a fixed type, which its
                 // rule checked.
-                let natural = match self.form(run, instance, type_) {
+                let natural = match self.form(work, instance, type_) {
                     Form::Mention(target, site) => {
-                        let global = self.resolve(run, instance, target);
-                        (self.known(run, global) == Some(Known::Natural)).then_some((target, site))
+                        let global = self.resolve(work, instance, target);
+                        (self.known(work, global) == Some(Known::Natural)).then_some((target, site))
                     }
                     _ => None,
                 };
                 match natural {
                     Some((target, site)) => {
-                        let Value::Rigid(of) = self.mention(run, instance, target, site)? else {
+                        let Value::Rigid(of) = self.mention(work, instance, target, site)? else {
                             return Err(Wrong::Malformed);
                         };
                         self.region.literal(LiteralNode::Natural { of, magnitude })
                     }
                     None => {
-                        let of = self.argument(run, instance, type_, environment)?;
+                        let of = self.argument(work, instance, type_, environment)?;
                         self.region.literal(LiteralNode::Word {
                             of,
                             negative,
@@ -1810,27 +1815,27 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 }
             }
             Form::Offset { type_, by, rest } => {
-                let Form::Mention(target, site) = self.form(run, instance, type_) else {
+                let Form::Mention(target, site) = self.form(work, instance, type_) else {
                     return Err(Wrong::Malformed);
                 };
-                let global = self.resolve(run, instance, target);
-                if self.known(run, global) != Some(Known::Natural) {
+                let global = self.resolve(work, instance, target);
+                if self.known(work, global) != Some(Known::Natural) {
                     return Err(Wrong::Malformed);
                 }
-                let Value::Rigid(of) = self.mention(run, instance, target, site)? else {
+                let Value::Rigid(of) = self.mention(work, instance, target, site)? else {
                     return Err(Wrong::Malformed);
                 };
                 let by = self.magnitude(by)?;
-                let rest = self.argument(run, instance, rest, environment)?;
+                let rest = self.argument(work, instance, rest, environment)?;
                 self.region.literal(LiteralNode::Offset { of, by, rest })
             }
             Form::List { type_, items } => {
                 let of = self
-                    .written_known(run, instance, type_, environment, Known::List)?
+                    .written_known(work, instance, type_, environment, Known::List)?
                     .0;
                 let given = self.region.reserve(items.len());
                 for (position, item) in items.iter().enumerate() {
-                    let value = self.argument(run, instance, item, environment)?;
+                    let value = self.argument(work, instance, item, environment)?;
                     self.region.give(given.start + position as u32, value);
                 }
                 self.region.literal(LiteralNode::List {
@@ -1839,7 +1844,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     repeated: None,
                 })
             }
-            Form::Array { .. } => self.array_at(run, closure, Copies::AsItStands)?,
+            Form::Array { .. } => self.array_at(work, closure, Copies::AsItStands)?,
             // A list of cells seen as an array is that list, where a rule
             // that compares opens it: a cast from the array type to
             // itself, which keeps how it was written.
@@ -1849,14 +1854,14 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 length,
                 statement,
             } => {
-                let type_ = self.argument(run, instance, type_, environment)?;
+                let type_ = self.argument(work, instance, type_, environment)?;
                 let node = crate::rules::value::CastNode {
                     from: type_,
                     to: type_,
-                    value: self.argument(run, instance, cells, environment)?,
-                    proof: Some(self.argument(run, instance, length, environment)?),
+                    value: self.argument(work, instance, cells, environment)?,
+                    proof: Some(self.argument(work, instance, length, environment)?),
                     seen: Some(crate::rules::value::Seen::Sized(self.argument(
-                        run,
+                        work,
                         instance,
                         statement,
                         environment,
@@ -1871,10 +1876,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 value,
             } => {
                 let node = crate::rules::value::CastNode {
-                    from: self.argument(run, instance, from, environment)?,
-                    to: self.argument(run, instance, to, environment)?,
-                    value: self.argument(run, instance, value, environment)?,
-                    proof: Some(self.argument(run, instance, proof, environment)?),
+                    from: self.argument(work, instance, from, environment)?,
+                    to: self.argument(work, instance, to, environment)?,
+                    value: self.argument(work, instance, value, environment)?,
+                    proof: Some(self.argument(work, instance, proof, environment)?),
                     seen: None,
                 };
                 self.region.cast(node)
@@ -1896,16 +1901,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 proof,
             } => {
                 let node = crate::rules::value::ApNode {
-                    family: self.argument(run, instance, family, environment)?,
-                    left: self.argument(run, instance, left, environment)?,
-                    right: self.argument(run, instance, right, environment)?,
-                    proof: self.argument(run, instance, proof, environment)?,
+                    family: self.argument(work, instance, family, environment)?,
+                    left: self.argument(work, instance, left, environment)?,
+                    right: self.argument(work, instance, right, environment)?,
+                    proof: self.argument(work, instance, proof, environment)?,
                 };
                 self.region.ap(node)
             }
             Form::Unknown { unknown, under } => {
                 let environment = self.outside(environment, under)?;
-                match run.root().solution(unknown) {
+                match work.solution(unknown) {
                     Some(solution) => {
                         return Ok(Control::Enter(ClosureNode {
                             instance,
@@ -1929,16 +1934,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             } => {
                 let given = self.region.reserve(arguments.len());
                 for (position, argument) in arguments.iter().enumerate() {
-                    let value = self.argument(run, instance, argument, environment)?;
+                    let value = self.argument(work, instance, argument, environment)?;
                     self.region.give(given.start + position as u32, value);
                 }
                 self.pending
                     .push(Pending::Eliminate(Elimination::Apply(given)));
-                return Ok(self.held_or_entered(run, inside(function)));
+                return Ok(self.held_or_entered(work, inside(function)));
             }
             Form::Match { scrutinee, .. } => {
                 self.pending.push(Pending::Match(closure));
-                return Ok(self.held_or_entered(run, inside(scrutinee)));
+                return Ok(self.held_or_entered(work, inside(scrutinee)));
             }
         };
         Ok(Control::Return(value))
@@ -1960,9 +1965,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// One step of forcing a value that what waits on top reads: the
     /// value where nothing of it is suspended, or what computes it.
-    fn forced<R: Run<'s, Unknown = U>>(
+    fn forced<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         value: Value<U>,
     ) -> Result<Control<U>, Wrong> {
         Ok(match value {
@@ -1979,7 +1984,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     }
                 }
             }
-            Value::Unknown(flexible) => match self.solving(run, flexible) {
+            Value::Unknown(flexible) => match self.solving(work, flexible) {
                 Some(control) => control,
                 None => Control::Deliver(value),
             },
@@ -1994,16 +1999,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// The value of the solution of an unknown in its environment, kept
     /// once computed; none while it is not solved.
-    fn solving<R: Run<'s, Unknown = U>>(
+    fn solving<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         flexible: Flexible<U>,
     ) -> Option<Control<U>> {
         let node = self.region.flexibles[flexible.0];
         if let Some(solved) = node.solved {
             return Some(Control::Return(solved));
         }
-        let solution = run.root().solution(node.unknown)?;
+        let solution = work.solution(node.unknown)?;
         self.pending.push(Pending::Solved(flexible));
         Some(Control::Enter(ClosureNode {
             instance: self.root,
@@ -2013,9 +2018,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     /// Gives a value to what waited for it.
-    fn resume<R: Run<'s, Unknown = U>>(
+    fn resume<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         waiting: Pending<U>,
         value: Value<U>,
     ) -> Result<Control<U>, Wrong> {
@@ -2031,10 +2036,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
         Ok(match waiting {
             Pending::Eliminate(Elimination::Apply(arguments)) => {
-                self.apply(run, value, arguments)?
+                self.apply(work, value, arguments)?
             }
             Pending::Eliminate(Elimination::Project(field)) => {
-                Control::Return(self.field(run, value, field)?)
+                Control::Return(self.field(work, value, field)?)
             }
             // The address of a field is the address it is of and a step:
             // nothing opens it.
@@ -2043,20 +2048,20 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             }
             Pending::Eliminate(Elimination::Match(made)) => {
                 let closure = self.region.closures[made.0];
-                self.scrutinize(run, value, closure, Some(made))?
+                self.scrutinize(work, value, closure, Some(made))?
             }
             Pending::Eliminate(Elimination::Take(stopped, cursor)) => {
                 let stopped = self.region.closures[stopped.0];
-                self.sequence_taken_up(run, stopped, cursor, value)?
+                self.sequence_taken_up(work, stopped, cursor, value)?
             }
-            Pending::Match(closure) => self.scrutinize(run, value, closure, None)?,
+            Pending::Match(closure) => self.scrutinize(work, value, closure, None)?,
             Pending::Statement {
                 closure,
                 names,
                 given,
                 cursor,
                 ..
-            } => self.sequence_from(run, closure, names, given, Some(cursor), Some(value))?,
+            } => self.sequence_from(work, closure, names, given, Some(cursor), Some(value))?,
             Pending::Forced { suspended, since } => {
                 self.region.keep_forced(suspended, value, since);
                 Control::Return(value)
@@ -2077,14 +2082,14 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     // Nothing of what it eliminates opened: it waits,
                     // while what it read holds.
                     _ => {
-                        self.keep_waiting(run, neutral, start, false);
+                        self.keep_waiting(work, neutral, start, false);
                         Control::Kept(neutral)
                     }
                 }
             }
             Pending::Through { neutral, start } => {
                 if !self.region.keep_weak_head(neutral, value, start.since()) {
-                    let reads = self.reads_since(run, start);
+                    let reads = self.reads_since(work, start);
                     self.region.through.keep(neutral, value, reads);
                 }
                 Control::Return(value)
@@ -2098,7 +2103,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     self.step()?;
                     let first = first.or(Some(neutral));
                     self.pending.push(Pending::Opening { first, since });
-                    self.towards_weak_head(run, neutral)
+                    self.towards_weak_head(work, neutral)
                 }
                 Value::Local(local) => match self.opened_local(local) {
                     Some(opened) => {
@@ -2119,7 +2124,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 let waits = self.region.piece_of(value).is_some();
                 match waits {
                     true => Control::Kept(neutral),
-                    false => self.unfold(run, neutral, measure, false)?,
+                    false => self.unfold(work, neutral, measure, false)?,
                 }
             }
             Pending::Operand {
@@ -2128,11 +2133,11 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 position,
                 since,
             } => {
-                let call = self.computed_call(run, neutral).ok_or(Wrong::Malformed)?;
+                let call = self.computed_call(work, neutral).ok_or(Wrong::Malformed)?;
                 // A number more than a value is opened through the
                 // value too, so an operand is one closed part over what
                 // is no number, however it was written.
-                if let Some(under) = self.operand_opened(run, opened.start + position, value)? {
+                if let Some(under) = self.operand_opened(work, opened.start + position, value)? {
                     self.pending.push(Pending::Operand {
                         neutral,
                         opened,
@@ -2152,13 +2157,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     self.pending.push(self.opening());
                     Control::Return(self.operand(&call, position + 1)?)
                 } else {
-                    match self.operate(run, &call, opened)? {
+                    match self.operate(work, &call, opened)? {
                         Some(computed) => {
                             self.step()?;
                             self.region.keep_step(neutral, computed, since);
                             Control::Return(computed)
                         }
-                        None => self.unfold(run, neutral, 0, false)?,
+                        None => self.unfold(work, neutral, 0, false)?,
                     }
                 }
             }
@@ -2175,9 +2180,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// apart. A statement whose value is not known waits for it on the
     /// machine's stack. A statement that takes apart a value which waits
     /// stops the sequence there, as a neutral.
-    fn sequence_from<R: Run<'s, Unknown = U>>(
+    fn sequence_from<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         closure: ClosureNode,
         frame: Frame,
         mut given: u32,
@@ -2189,7 +2194,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             term,
             environment,
         } = closure;
-        let Form::Sequence { statements, result } = self.form(run, instance, term) else {
+        let Form::Sequence { statements, result } = self.form(work, instance, term) else {
             return Err(Wrong::Malformed);
         };
         let slots = statements.slots();
@@ -2251,7 +2256,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 SequenceStatement::Open { names, .. } => {
                     let fields = names.len() as u32;
                     for field in 0..fields {
-                        let projected = self.field(run, value, field)?;
+                        let projected = self.field(work, value, field)?;
                         self.region.give(start + given + field, projected);
                     }
                     given += fields;
@@ -2265,7 +2270,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     ..
                 } => {
                     let fields = (names.len() - hypotheses.len()) as u32;
-                    let (number, arguments) = match self.taken(run, value)? {
+                    let (number, arguments) = match self.taken(work, value)? {
                         Some(taken) => taken,
                         None => {
                             let stuck = value;
@@ -2281,9 +2286,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     if number != constructor {
                         let (_, branch) = other_arm(|number| others.get(number), default, number)
                             .ok_or(Wrong::Malformed)?;
-                        let form = self.branch_form(run, instance, branch);
+                        let form = self.branch_form(work, instance, branch);
                         return Ok(Control::Enter(
-                            self.under_fields(run, instance, form, inside, arguments)?,
+                            self.under_fields(work, instance, form, inside, arguments)?,
                         ));
                     }
                     // The fields are the last arguments: the parameters
@@ -2298,7 +2303,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                             .give(start + given + field, value.ok_or(Wrong::Malformed)?);
                     }
                     given += fields;
-                    self.hypotheses(run, instance, environment, frame, given, hypotheses)?;
+                    self.hypotheses(work, instance, environment, frame, given, hypotheses)?;
                     given += hypotheses.len() as u32;
                 }
             }
@@ -2319,18 +2324,18 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// the statement are copied into a frame of its own, since the frame
     /// they stand in may be taken up again at another value. O(those
     /// names) beside the statements that follow.
-    fn sequence_taken_up<R: Run<'s, Unknown = U>>(
+    fn sequence_taken_up<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         stopped: ClosureNode,
         cursor: u32,
         value: Value<U>,
     ) -> Result<Control<U>, Wrong> {
-        let Form::Sequence { statements, .. } = self.form(run, stopped.instance, stopped.term)
+        let Form::Sequence { statements, .. } = self.form(work, stopped.instance, stopped.term)
         else {
             return Err(Wrong::Malformed);
         };
-        let given = self.names_before(run, stopped, cursor)?;
+        let given = self.names_before(work, stopped, cursor)?;
         // The environment of the names bound before is the frame of the
         // sequence with those names visible, or, with none, the
         // environment around the sequence.
@@ -2351,7 +2356,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             environment: outside,
             ..stopped
         };
-        self.sequence_from(run, closure, frame, given, Some(cursor), Some(value))
+        self.sequence_from(work, closure, frame, given, Some(cursor), Some(value))
     }
 
     /// A call of a label: the rest of its sequence, from the statement
@@ -2360,16 +2365,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// their own, as for a sequence taken up again, since the label may
     /// be called on another path. O(those names) beside the statements
     /// that follow.
-    fn label_called<R: Run<'s, Unknown = U>>(
+    fn label_called<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         sequence: crate::rules::value::Closure,
         cursor: u32,
         label: crate::rules::value::Neutral<U>,
         arguments: Arguments,
     ) -> Result<Control<U>, Wrong> {
         let stopped = self.region.closures[sequence.0];
-        let Form::Sequence { statements, .. } = self.form(run, stopped.instance, stopped.term)
+        let Form::Sequence { statements, .. } = self.form(work, stopped.instance, stopped.term)
         else {
             return Err(Wrong::Malformed);
         };
@@ -2379,7 +2384,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         // The environment of the names bound before the label is the
         // frame of the sequence with those names visible, or, with none,
         // the environment around the sequence.
-        let given = self.names_before(run, stopped, cursor)?;
+        let given = self.names_before(work, stopped, cursor)?;
         let (outside, before) = if given == 0 {
             (stopped.environment, 0)
         } else {
@@ -2406,7 +2411,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             ..stopped
         };
         self.sequence_from(
-            run,
+            work,
             closure,
             frame,
             given + 1 + arguments.count,
@@ -2417,13 +2422,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// How many names the statements of a sequence bind before the
     /// statement at a cursor. O(those statements).
-    pub(crate) fn names_before<R: Run<'s, Unknown = U>>(
+    pub(crate) fn names_before<W: Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         sequence: ClosureNode,
         cursor: u32,
     ) -> Result<u32, Wrong> {
-        let Form::Sequence { statements, .. } = self.form(run, sequence.instance, sequence.term)
+        let Form::Sequence { statements, .. } = self.form(work, sequence.instance, sequence.term)
         else {
             return Err(Wrong::Malformed);
         };
@@ -2439,9 +2444,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     /// A branch of a block read at an instance.
-    pub(crate) fn branch_form<'a, R: Run<'s, Unknown = U>>(
+    pub(crate) fn branch_form<'a, W: Work<'s, Unknown = U>>(
         &self,
-        run: &'a R,
+        work: &'a W,
         instance: Instance,
         branch: luminus_terms::Branch,
     ) -> BranchForm<'a>
@@ -2449,7 +2454,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         's: 'a,
     {
         match self.block(instance) {
-            None => run.root().branch_form(branch),
+            None => work.branch_form(branch),
             Some(block) => block.branch_form(branch),
         }
     }
@@ -2457,9 +2462,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// The body of a branch on a value written with a constructor: its
     /// fields are the last arguments, the parameters of the type coming
     /// before them.
-    fn under_fields<R: Run<'s, Unknown = U>>(
+    fn under_fields<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         instance: Instance,
         form: luminus_terms::BranchForm<'_>,
         environment: Environment,
@@ -2474,7 +2479,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             instance,
             term: form.body,
             environment: self.under_names(
-                run,
+                work,
                 instance,
                 environment,
                 arguments.start + parameters,
@@ -2486,9 +2491,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// A type written out as a known former applied, as a literal
     /// states its type: the former as a value at its arguments, and the
     /// terms of the arguments. `Malformed` for any other term.
-    fn written_known<R: Run<'s, Unknown = U>>(
+    fn written_known<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         instance: Instance,
         type_: Term,
         environment: Environment,
@@ -2497,24 +2502,24 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         let Form::Application {
             function,
             arguments,
-        } = self.form(run, instance, type_)
+        } = self.form(work, instance, type_)
         else {
             return Err(Wrong::Malformed);
         };
-        let Form::Mention(target, site) = self.form(run, instance, function) else {
+        let Form::Mention(target, site) = self.form(work, instance, function) else {
             return Err(Wrong::Malformed);
         };
-        let global = self.resolve(run, instance, target);
-        if self.known(run, global) != Some(known) {
+        let global = self.resolve(work, instance, target);
+        if self.known(work, global) != Some(known) {
             return Err(Wrong::Malformed);
         }
         let terms: Vec<Term> = arguments.iter().collect();
         let parameters = self.region.reserve(terms.len());
         for (position, argument) in terms.iter().enumerate() {
-            let value = self.argument(run, instance, *argument, environment)?;
+            let value = self.argument(work, instance, *argument, environment)?;
             self.region.give(parameters.start + position as u32, value);
         }
-        let mention = self.mention_of(run, instance, target, site)?;
+        let mention = self.mention_of(work, instance, target, site)?;
         let Value::Rigid(of) = self.region.rigid(RigidNode {
             mention,
             arguments: Some(parameters),
@@ -2537,9 +2542,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// computes to a number, and to the call of `replicate` the block
     /// states it read where it stays open (`Copies::Open`), which is the
     /// list an array that repeats its item where nothing runs is.
-    pub(crate) fn array_at<R: Run<'s, Unknown = U>>(
+    pub(crate) fn array_at<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         closure: ClosureNode,
         copies: Copies<U>,
     ) -> Result<Value<U>, Wrong> {
@@ -2553,22 +2558,22 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             items,
             repeated,
             type_,
-        } = self.form(run, instance, term)
+        } = self.form(work, instance, term)
         else {
             return Err(Wrong::Malformed);
         };
-        let (of, content) = self.written_known(run, instance, cells, environment, Known::List)?;
+        let (of, content) = self.written_known(work, instance, cells, environment, Known::List)?;
         let [content] = content[..] else {
             return Err(Wrong::Malformed);
         };
         let (content, held) =
-            self.written_known(run, instance, content, environment, Known::Content)?;
+            self.written_known(work, instance, content, environment, Known::Content)?;
         let [held] = held[..] else {
             return Err(Wrong::Malformed);
         };
-        let held = self.argument(run, instance, held, environment)?;
+        let held = self.argument(work, instance, held, environment)?;
         let initialized = self
-            .constructor_mention(run, self.region.rigids[content.0].mention, 1)
+            .constructor_mention(work, self.region.rigids[content.0].mention, 1)
             .ok_or(Wrong::Malformed)?;
         let items: Vec<Term> = items.iter().collect();
         let repeated = if repeated {
@@ -2579,8 +2584,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 Copies::Closed(count) => Repeated::Closed(count),
                 Copies::Open { count, replicate } => Repeated::Open { count, replicate },
                 Copies::AsItStands => {
-                    let count = self.repeated_count(run, closure)?.ok_or(Wrong::Malformed)?;
-                    let layer = self.layer(run, count);
+                    let count = self
+                        .repeated_count(work, closure)?
+                        .ok_or(Wrong::Malformed)?;
+                    let layer = self.layer(work, count);
                     if layer.of.is_none() || layer.rest.is_some() {
                         let closure = self.region.closure(closure);
                         return Ok(self.region.neutral(Head::Unopened(closure), None, None));
@@ -2593,7 +2600,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         };
         let given = self.region.reserve(items.len());
         for (position, item) in items.iter().enumerate() {
-            let value = self.argument(run, instance, *item, environment)?;
+            let value = self.argument(work, instance, *item, environment)?;
             let fields = self.region.reserve(2);
             self.region.give(fields.start, held);
             self.region.give(fields.start + 1, value);
@@ -2632,7 +2639,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 repeated: None,
             }),
         };
-        let type_ = self.argument(run, instance, type_, environment)?;
+        let type_ = self.argument(work, instance, type_, environment)?;
         Ok(self.region.cast(crate::rules::value::CastNode {
             from: type_,
             to: type_,
@@ -2645,9 +2652,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// The count of an array that repeats one item, the second argument of
     /// its type, as it stands: a binding is read through, and nothing is
     /// forced. None for an array of items each written.
-    pub(crate) fn repeated_count<R: Run<'s, Unknown = U>>(
+    pub(crate) fn repeated_count<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         closure: ClosureNode,
     ) -> Result<Option<Value<U>>, Wrong> {
         let ClosureNode {
@@ -2659,17 +2666,17 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             type_,
             repeated: true,
             ..
-        } = self.form(run, instance, term)
+        } = self.form(work, instance, term)
         else {
             return Ok(None);
         };
-        let Form::Application { arguments, .. } = self.form(run, instance, type_) else {
+        let Form::Application { arguments, .. } = self.form(work, instance, type_) else {
             return Err(Wrong::Malformed);
         };
         let Some(count) = arguments.iter().nth(1) else {
             return Err(Wrong::Malformed);
         };
-        let mut count = self.argument(run, instance, count, environment)?;
+        let mut count = self.argument(work, instance, count, environment)?;
         while let Value::Local(local) = count
             && let Some(value) = self.opened_local(local)
         {
@@ -2679,14 +2686,14 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     /// The value of a term that stands as an argument.
-    pub(crate) fn argument<R: Run<'s, Unknown = U>>(
+    pub(crate) fn argument<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         instance: Instance,
         term: Term,
         environment: Environment,
     ) -> Result<Value<U>, Wrong> {
-        match self.form(run, instance, term) {
+        match self.form(work, instance, term) {
             Form::Application { .. }
             | Form::Match { .. }
             | Form::Projection { .. }
@@ -2712,19 +2719,19 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             // another nests, as the term does. Every argument evaluated
             // goes through the guard, which costs a comparison where the
             // stack has room.
-            _ => self.nested(|state| state.evaluate(run, instance, term, environment)),
+            _ => self.nested(|state| state.evaluate(work, instance, term, environment)),
         }
     }
 
-    pub(crate) fn mention<R: Run<'s, Unknown = U>>(
+    pub(crate) fn mention<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         at: Instance,
         target: Target,
         site: Option<Site>,
     ) -> Result<Value<U>, Wrong> {
-        let mention = self.mention_of(run, at, target, site)?;
-        self.member(run, mention)
+        let mention = self.mention_of(work, at, target, site)?;
+        self.member(work, mention)
     }
 
     /// The one value of a member as a mention reads it, wherever the
@@ -2732,16 +2739,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// definition, whose body is then opened once and held once, and a
     /// rigid for any other member, which every answer kept of it serves.
     /// O(1) expected.
-    pub(crate) fn member<R: Run<'s, Unknown = U>>(
+    pub(crate) fn member<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         mention: Mention,
     ) -> Result<Value<U>, Wrong> {
         // Whether it unfolds is read at each mention: a member of the
         // block in work declared ahead is a definition, or no member
         // that unfolds, only from where it is written.
         let unfolds = matches!(
-            self.declaration(run, mention.global(), Part::Kind)
+            self.declaration(work, mention.global(), Part::Kind)
                 .ok_or(Wrong::Undeclared)?,
             Declaration::Definition { .. } | Declaration::Declared { .. }
         );
@@ -2798,16 +2805,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     /// A function, forced, at its arguments.
-    fn apply<R: Run<'s, Unknown = U>>(
+    fn apply<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         function: Value<U>,
         arguments: Arguments,
     ) -> Result<Control<U>, Wrong> {
         match function {
             Value::Function(closure) => {
                 let closure = self.region.closures[closure.0];
-                let (_, count, Some(body)) = self.shape(run, closure)? else {
+                let (_, count, Some(body)) = self.shape(work, closure)? else {
                     return Err(Wrong::Malformed);
                 };
                 if count != arguments.count as usize {
@@ -2824,7 +2831,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 let node = self.region.rigids[rigid.0];
                 if node.arguments.is_some() {
                     // What a declared function gave is called.
-                    if !self.has_no_body(run, node.global()) {
+                    if !self.has_no_body(work, node.global()) {
                         return Err(Wrong::Malformed);
                     }
                     let called = Elimination::Apply(arguments);
@@ -2833,7 +2840,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 // The number of an integer of a fixed type, and the bits
                 // of a float, compute on a literal, so the call is a
                 // neutral that may open.
-                if matches!(self.known(run, node.global()), Some(Known::NumberOf { .. })) {
+                if matches!(
+                    self.known(work, node.global()),
+                    Some(Known::NumberOf { .. })
+                ) {
                     let called = Elimination::Apply(arguments);
                     return Ok(Control::Return(self.eliminated(function, called)?));
                 }
@@ -2849,22 +2859,22 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     /// What a function comes to at its arguments.
-    pub(crate) fn applied<R: Run<'s, Unknown = U>>(
+    pub(crate) fn applied<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         function: Value<U>,
         arguments: Arguments,
     ) -> Result<Value<U>, Wrong> {
-        self.eliminate_value(run, function, Elimination::Apply(arguments))
+        self.eliminate_value(work, function, Elimination::Apply(arguments))
     }
 
     /// How many parameters a former has, as it states. O(1).
-    pub(crate) fn parameters<R: Run<'s, Unknown = U>>(
+    pub(crate) fn parameters<W: Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         former: Global,
     ) -> Result<u32, Wrong> {
-        match self.declaration(run, former, Part::Kind) {
+        match self.declaration(work, former, Part::Kind) {
             Some(Declaration::Former { parameters, .. }) => Ok(parameters),
             _ => Err(Wrong::Malformed),
         }
@@ -2873,20 +2883,20 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// The field of that number of a value: the field itself where the
     /// value is a tuple or a constructor with its arguments, in O(1), and
     /// otherwise the neutral that waits on the value.
-    pub(crate) fn project<R: Run<'s, Unknown = U>>(
+    pub(crate) fn project<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         value: Value<U>,
         field: u32,
     ) -> Result<Value<U>, Wrong> {
-        let value = self.force(run, value)?;
-        self.field(run, value, field)
+        let value = self.force(work, value)?;
+        self.field(work, value, field)
     }
 
     /// The field of that number of a value that is forced.
-    fn field<R: Run<'s, Unknown = U>>(
+    fn field<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         value: Value<U>,
         field: u32,
     ) -> Result<Value<U>, Wrong> {
@@ -2894,14 +2904,14 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             Value::Tuple(tuple) => (self.region.tuples[tuple.0].fields, 0),
             Value::Rigid(handle) => {
                 let rigid = self.region.rigids[handle.0];
-                let Some(former) = self.former_of(run, rigid.global()) else {
+                let Some(former) = self.former_of(work, rigid.global()) else {
                     // A field of what a declared function gives waits.
-                    if !self.has_no_body(run, rigid.global()) {
+                    if !self.has_no_body(work, rigid.global()) {
                         return Err(Wrong::Malformed);
                     }
                     return self.eliminated(value, Elimination::Project(field));
                 };
-                let parameters = self.parameters(run, former)?;
+                let parameters = self.parameters(work, former)?;
                 (rigid.arguments.unwrap_or(Arguments::NONE), parameters)
             }
             stuck => return self.eliminated(stuck, Elimination::Project(field)),
@@ -2917,9 +2927,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// Whether a member is declared with no body: a declared function or
     /// value, which nothing opens, and no constructor and no former.
-    pub(crate) fn has_no_body<R: Run<'s, Unknown = U>>(&mut self, run: &R, global: Global) -> bool {
+    pub(crate) fn has_no_body<W: Work<'s, Unknown = U>>(
+        &mut self,
+        work: &W,
+        global: Global,
+    ) -> bool {
         matches!(
-            self.declaration(run, global, Part::Kind),
+            self.declaration(work, global, Part::Kind),
             Some(Declaration::External { .. } | Declaration::Declared { .. })
         )
     }
@@ -2934,20 +2948,20 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// # Errors
     ///
     /// `Malformed` for a member that is neither, as a former.
-    pub(crate) fn taken<R: Run<'s, Unknown = U>>(
+    pub(crate) fn taken<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         value: Value<U>,
     ) -> Result<Option<(u32, Arguments)>, Wrong> {
         let Value::Rigid(handle) = value else {
             return self.constructor_parts(value);
         };
         let rigid = self.region.rigids[handle.0];
-        match self.declaration(run, rigid.global(), Part::Kind) {
+        match self.declaration(work, rigid.global(), Part::Kind) {
             Some(Declaration::Constructor { number, .. }) => {
                 Ok(Some((number, rigid.arguments.unwrap_or(Arguments::NONE))))
             }
-            _ if self.has_no_body(run, rigid.global()) => Ok(None),
+            _ if self.has_no_body(work, rigid.global()) => Ok(None),
             _ => Err(Wrong::Malformed),
         }
     }
@@ -2957,16 +2971,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// constructor it stands for (`constructor_form`). None for any
     /// other value, a type among them. The value is given at the head
     /// its reader needs. O(1), and one value for a literal.
-    pub(crate) fn constructor_of<R: Run<'s, Unknown = U>>(
+    pub(crate) fn constructor_of<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         value: Value<U>,
     ) -> Result<Option<(RigidNode, u32)>, Wrong> {
-        let Value::Rigid(handle) = self.constructor_form(run, value)? else {
+        let Value::Rigid(handle) = self.constructor_form(work, value)? else {
             return Ok(None);
         };
         let rigid = self.region.rigids[handle.0];
-        Ok(match self.declaration(run, rigid.global(), Part::Kind) {
+        Ok(match self.declaration(work, rigid.global(), Part::Kind) {
             Some(Declaration::Constructor { number, .. }) => Some((rigid, number)),
             _ => None,
         })
@@ -2974,18 +2988,18 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// The `match` of a closure on the value of its scrutinee, forced.
     /// `made` is the closure in the region, where it is there already.
-    fn scrutinize<R: Run<'s, Unknown = U>>(
+    fn scrutinize<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         scrutinee: Value<U>,
         closure: ClosureNode,
         made: Option<Closure>,
     ) -> Result<Control<U>, Wrong> {
-        if let Some((number, given)) = self.taken(run, scrutinee)? {
-            let branch = self.branch(run, closure, Arm::Constructor(number))?;
+        if let Some((number, given)) = self.taken(work, scrutinee)? {
+            let branch = self.branch(work, closure, Arm::Constructor(number))?;
             // The default branch binds no field.
             return Ok(Control::Enter(self.under_fields(
-                run,
+                work,
                 closure.instance,
                 branch,
                 closure.environment,
@@ -3001,9 +3015,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// The value with what is suspended computed and a solved unknown at
     /// its head replaced. No definition is opened. O(1) where each cell
     /// on the way is filled.
-    pub(crate) fn force<R: Run<'s, Unknown = U>>(
+    pub(crate) fn force<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         mut value: Value<U>,
     ) -> Result<Value<U>, Wrong> {
         loop {
@@ -3011,7 +3025,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 Value::Suspended(suspended) => self.region.suspensions[suspended.0].forced,
                 Value::Unknown(flexible) => {
                     let node = self.region.flexibles[flexible.0];
-                    if node.solved.is_none() && run.root().solution(node.unknown).is_none() {
+                    if node.solved.is_none() && work.solution(node.unknown).is_none() {
                         self.region.met(node.unknown);
                         return Ok(value);
                     }
@@ -3028,7 +3042,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 Some(kept) => value = kept,
                 None => {
                     let forced =
-                        self.machine(run, Some(Pending::Forcing), Control::Return(value))?;
+                        self.machine(work, Some(Pending::Forcing), Control::Return(value))?;
                     return Ok(self.read(forced));
                 }
             }
@@ -3040,16 +3054,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// None where the head is a variable, an unsolved unknown or a
     /// definition whose body is not written yet. Computed once for each
     /// neutral.
-    pub(crate) fn unfolded<R: Run<'s, Unknown = U>>(
+    pub(crate) fn unfolded<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         neutral: Neutral<U>,
     ) -> Result<Option<Value<U>>, Wrong> {
         let kept = self.region.neutrals[neutral.0].unfolded;
         if kept.is_some() {
             return Ok(kept);
         }
-        let opened = self.machine(run, None, Control::Unfold(neutral))?;
+        let opened = self.machine(work, None, Control::Unfold(neutral))?;
         Ok((opened != Value::Neutral(neutral)).then_some(opened))
     }
 
@@ -3063,19 +3077,19 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// step after it costs a step too.
     ///
     /// Time: one step of the head, each time it is asked.
-    pub(crate) fn stepped<R: Run<'s, Unknown = U>>(
+    pub(crate) fn stepped<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         neutral: Neutral<U>,
     ) -> Result<Option<Value<U>>, Wrong> {
         let node = self.region.neutrals[neutral.0];
         let (true, Some(weak)) = (node.whole, node.unfolded) else {
-            return self.unfolded(run, neutral);
+            return self.unfolded(work, neutral);
         };
         // The cell is emptied for the step and given back: the weak
         // head is older than the run, so no collection moves it.
         self.region.neutrals[neutral.0].unfolded = None;
-        let step = self.machine(run, None, Control::Unfold(neutral));
+        let step = self.machine(work, None, Control::Unfold(neutral));
         self.region.give_weak_head(neutral, weak);
         let step = step?;
         if let Value::Neutral(next) = step
@@ -3095,9 +3109,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// the call it is being asked already: the neutral it eliminates is
     /// opened first, in the loop of the machine, so a long spine nests
     /// nothing.
-    fn unfold<R: Run<'s, Unknown = U>>(
+    fn unfold<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         neutral: Neutral<U>,
         measure: u32,
         computed: bool,
@@ -3119,7 +3133,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         // opened first, each on the stack of the machine.
         // A function computed with no definition has no other way.
         if computed
-            && let Some(call) = self.computed_call(run, neutral)
+            && let Some(call) = self.computed_call(work, neutral)
             && (self.shortcuts.computing || !call.is_definition())
         {
             let opened = self.region.reserve(call.operands as usize);
@@ -3143,7 +3157,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 elimination: None,
                 ..
             } = self.region.neutrals[of.0]
-            && self.only_when_closed(run, mention.global())
+            && self.only_when_closed(work, mention.global())
             && !self.closed_as_they_stand(arguments)?
         {
             return Ok(Control::Kept(neutral));
@@ -3156,12 +3170,12 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 ..
             } = self.region.neutrals[of.0]
             && let (_, _, Ends::Rest(_)) =
-                self.join_statement(run, self.region.closures[sequence.0], cursor)?
+                self.join_statement(work, self.region.closures[sequence.0], cursor)?
         {
             // What the label's rest gives is the value of the call itself:
             // nothing of the call is left to run on it.
             self.pending.push(Pending::Unfolded { neutral, since });
-            return self.label_called(run, sequence, cursor, of, arguments);
+            return self.label_called(work, sequence, cursor, of, arguments);
         }
         if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
             && let crate::rules::value::NeutralNode {
@@ -3170,7 +3184,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 elimination: None,
                 ..
             } = self.region.neutrals[of.0]
-            && let Some((argument, next)) = self.measured(run, head, arguments, measure)?
+            && let Some((argument, next)) = self.measured(work, head, arguments, measure)?
         {
             self.pending.push(Pending::Piece {
                 neutral,
@@ -3190,7 +3204,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             },
             (None, Head::Unknown(flexible)) => {
                 self.pending.push(Pending::Opened { neutral, since });
-                match self.solving(run, flexible) {
+                match self.solving(work, flexible) {
                     Some(control) => control,
                     None => {
                         self.pending.pop();
@@ -3208,7 +3222,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             // this head: an `unbounded` one never opens.
             (None, Head::Join(sequence, cursor)) => {
                 let node = self.region.closures[sequence.0];
-                match self.join_statement(run, node, cursor)? {
+                match self.join_statement(work, node, cursor)? {
                     (_, value, Ends::Order(_)) => {
                         let frame = self.region.frame(node.environment, 1);
                         let start = self.region.frames[frame.0].start;
@@ -3225,21 +3239,21 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 }
             }
             // A call of an action never reduces.
-            (None, Head::Definition(mention)) if self.is_action(run, mention.global()) => {
+            (None, Head::Definition(mention)) if self.is_action(work, mention.global()) => {
                 Control::Kept(neutral)
             }
             // A function the checker runs opens by a rule that compares,
             // which runs it with the checker's memory to a value form
             // (`constant.rs`, `checked_call`).
-            (None, Head::Definition(mention)) if self.runs_in_checker(run, mention) => {
+            (None, Head::Definition(mention)) if self.runs_in_checker(work, mention) => {
                 Control::Kept(neutral)
             }
             // Nor does a definition that may not end.
-            (None, Head::Definition(mention)) if self.not_ending(run, mention.global()) => {
+            (None, Head::Definition(mention)) if self.not_ending(work, mention.global()) => {
                 Control::Kept(neutral)
             }
             // Nor does a lemma: what uses it depends on its type alone.
-            (None, Head::Definition(mention)) if self.gives_proof(run, mention.global()) => {
+            (None, Head::Definition(mention)) if self.gives_proof(work, mention.global()) => {
                 Control::Kept(neutral)
             }
             // Nor does a definition of the block in work whose cycle of
@@ -3247,13 +3261,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             (None, Head::Definition(mention))
                 if self.block_of(mention.global()).is_none() && {
                     self.region.read_position();
-                    !self.whole(run.root(), mention.global().member)
+                    !self.whole(work, mention.global().member)
                 } =>
             {
                 Control::Kept(neutral)
             }
             (None, Head::Definition(mention)) => {
-                match self.declaration(run, mention.global(), Part::Body) {
+                match self.declaration(work, mention.global(), Part::Body) {
                     Some(Declaration::Definition { body, .. }) => {
                         self.pending.push(Pending::Opened { neutral, since });
                         Control::Enter(ClosureNode {
@@ -3271,13 +3285,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// What a reading that began at `start` read that may change, the
     /// unknowns asked of `run` (`Region::reads_since`).
-    pub(crate) fn reads_since<R: Run<'s, Unknown = U>>(
+    pub(crate) fn reads_since<W: Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         start: ReadingStart,
     ) -> Option<crate::rules::answers::Reads<U>> {
         self.region
-            .reads_since(start, |unknown| run.root().solution(unknown).is_none())
+            .reads_since(start, |unknown| work.solution(unknown).is_none())
     }
 
     /// Whether a neutral waits on its head alone: a variable with no
@@ -3288,17 +3302,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// move at the head, or a `match` on the way (`spine.rs`). Every
     /// level holds the head, so what the spine waits on is read in O(1),
     /// and nothing is kept for it.
-    pub(crate) fn waits_on_its_head<R: Run<'s, Unknown = U>>(
+    pub(crate) fn waits_on_its_head<W: Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         neutral: Neutral<U>,
     ) -> bool {
         let node = &self.region.neutrals[neutral.0];
         node.plain
             && match node.head {
                 Head::Local(local) => self.region.locals[local.0].value.is_none(),
-                Head::Unknown(flexible) => run
-                    .root()
+                Head::Unknown(flexible) => work
                     .solution(self.region.flexibles[flexible.0].unknown)
                     .is_none(),
                 _ => false,
@@ -3309,9 +3322,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// was found to still holds: by evaluation, or, where `compared`, by
     /// every rule that compares too (`Region::stuck`). What it rested on
     /// is read again. A neutral whose head is an unknown hangs on it.
-    pub(crate) fn waits<R: Run<'s, Unknown = U>>(
+    pub(crate) fn waits<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         neutral: Neutral<U>,
         compared: bool,
     ) -> bool {
@@ -3321,7 +3334,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         let kept = self
             .region
             .stuck
-            .get(neutral, |unknown| run.root().solution(unknown).is_none());
+            .get(neutral, |unknown| work.solution(unknown).is_none());
         match kept {
             Some(kept) if kept.answer || !compared => {
                 self.region.answer(kept);
@@ -3335,14 +3348,14 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// the unknown at its head where one is: by evaluation, or, where
     /// `compared`, by every rule that compares too. One kept as waiting by
     /// every rule stays so.
-    pub(crate) fn keep_waiting<R: Run<'s, Unknown = U>>(
+    pub(crate) fn keep_waiting<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         neutral: Neutral<U>,
         start: ReadingStart,
         compared: bool,
     ) {
-        let unsolved = |unknown| run.root().solution(unknown).is_none();
+        let unsolved = |unknown| work.solution(unknown).is_none();
         if !compared
             && self
                 .region
@@ -3352,7 +3365,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         {
             return;
         }
-        let mut reads = self.reads_since(run, start);
+        let mut reads = self.reads_since(work, start);
         if let (Some(reads), Head::Unknown(flexible)) =
             (&mut reads, self.region.neutrals[neutral.0].head)
         {
@@ -3374,9 +3387,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// way is found through it (`computation.rs`). What is found here
     /// may read a variable a branch defined, so it is kept as an answer
     /// (`Region::through`).
-    fn towards_weak_head<R: Run<'s, Unknown = U>>(
+    fn towards_weak_head<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         neutral: Neutral<U>,
     ) -> Control<U> {
         let node = self.region.neutrals[neutral.0];
@@ -3386,14 +3399,14 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         let Some(of) = spine else {
             return Control::Unfold(neutral);
         };
-        if self.waits_on_its_head(run, neutral) {
+        if self.waits_on_its_head(work, neutral) {
             return Control::Kept(neutral);
         }
         if self.shortcuts.through
             && let Some(kept) = self
                 .region
                 .through
-                .get(neutral, |unknown| run.root().solution(unknown).is_none())
+                .get(neutral, |unknown| work.solution(unknown).is_none())
         {
             return Control::Return(self.region.answer(kept));
         }
@@ -3401,7 +3414,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         // changed: without it, each level of a spine that waits is
         // walked to its head each time it is asked, and a comparison
         // asks at each level.
-        if self.waits(run, neutral, false) {
+        if self.waits(work, neutral, false) {
             return Control::Kept(neutral);
         }
         let start = self.region.reading_starts();
@@ -3433,9 +3446,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// Termination): the call goes down by it without taking a
     /// constructor apart, so opening it would open the next call, and
     /// the one after, with no end. O(the measures passed over).
-    fn measured<R: Run<'s, Unknown = U>>(
+    fn measured<W: Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         head: Head<U>,
         arguments: Arguments,
         measure: u32,
@@ -3455,7 +3468,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             Head::Definition(mention) => {
                 let global = mention.global();
                 let termination = match self.block_of(global) {
-                    None => run.root().termination(global.member),
+                    None => work.termination(global.member),
                     Some(block) => block.termination(global.member),
                 };
                 termination.and_then(|termination| {
@@ -3467,7 +3480,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             }
             Head::Join(sequence, cursor) => {
                 let node = self.region.closures[sequence.0];
-                match self.join_statement(run, node, cursor)? {
+                match self.join_statement(work, node, cursor)? {
                     (_, _, Ends::Order(order)) => next(&mut order.iter().map(|&at| Some(at))),
                     // A label is never called in its body: a call of it
                     // always opens.
@@ -3480,16 +3493,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// The type, the function and how it ends of the join point a
     /// sequence binds at a cursor. O(1).
-    pub(crate) fn join_statement<'a, R: Run<'s, Unknown = U>>(
+    pub(crate) fn join_statement<'a, W: Work<'s, Unknown = U>>(
         &'a self,
-        run: &'a R,
+        work: &'a W,
         sequence: ClosureNode,
         cursor: u32,
     ) -> Result<(Term, Term, Ends<'a>), Wrong>
     where
         's: 'a,
     {
-        let Form::Sequence { statements, .. } = self.form(run, sequence.instance, sequence.term)
+        let Form::Sequence { statements, .. } = self.form(work, sequence.instance, sequence.term)
         else {
             return Err(Wrong::Malformed);
         };
@@ -3505,26 +3518,26 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     /// What an elimination comes to on a value.
-    pub(crate) fn eliminate_value<R: Run<'s, Unknown = U>>(
+    pub(crate) fn eliminate_value<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         value: Value<U>,
         elimination: Elimination,
     ) -> Result<Value<U>, Wrong> {
         let waiting = Pending::Eliminate(elimination);
-        let value = self.machine(run, Some(waiting), Control::Return(value))?;
+        let value = self.machine(work, Some(waiting), Control::Return(value))?;
         Ok(self.read(value))
     }
 
     /// The value with definitions and bindings opened until its head is
     /// none.
-    pub(crate) fn weak_head<R: Run<'s, Unknown = U>>(
+    pub(crate) fn weak_head<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         value: Value<U>,
     ) -> Result<Value<U>, Wrong> {
         let opening = self.opening();
-        let value = self.machine(run, Some(opening), Control::Return(value))?;
+        let value = self.machine(work, Some(opening), Control::Return(value))?;
         Ok(self.read(value))
     }
 

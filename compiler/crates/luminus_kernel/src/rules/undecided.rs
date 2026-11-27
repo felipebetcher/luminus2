@@ -455,7 +455,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// head: it is asked again.
     #[must_use]
     pub fn waiting_on(&self, pair: Undecided<R::Unknown>, on: R::Unknown) -> Undecided<R::Unknown> {
-        if self.run.root().solution(on).is_some() || on == pair.on {
+        if self.work.solution(on).is_some() || on == pair.on {
             return pair;
         }
         Undecided {

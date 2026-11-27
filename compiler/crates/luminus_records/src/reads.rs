@@ -17,8 +17,10 @@
 //!   `stated.rs`: a member by the role it is stated in and the member it
 //!   names, an instance of a judgment or of `View` at a former, `Content`
 //!   and `List`), an instance at a slot the elaborator asked the table
-//!   (absent too), the constructors of a `type` as its module holds them
-//!   and the C symbol of a declared function;
+//!   (absent too), the constructors of a `type` as its module holds them,
+//!   the C symbol of a declared function, and whether the block of a
+//!   shape the block writes is held by an earlier block of the file or a
+//!   module below it, which decides whether the block mentions it;
 //! - read of the scope as it stands, and so in no list: whether any rule
 //!   of computation is in force, and for each block the block imports
 //!   whether it has levels, which decides whether a mention of it writes
@@ -81,6 +83,9 @@ pub(crate) enum Question {
     Instance([(bool, u32); 2]),
     Constructors(u32),
     Symbol(u32),
+    /// Whether the block of a shape is held where the file sees it, the
+    /// shape by its number among the blocks.
+    Shape(u32),
 }
 
 /// Every `Stating`, by its number in a record.
@@ -352,6 +357,10 @@ impl Answering<'_, '_> {
                     }
                 }
             }
+            Question::Shape(block) => {
+                out.text("shape");
+                out.flag(answers::shape(names, &blocks(*block)?).is_some());
+            }
         }
         Some(*blake3::hash(&out.0).as_bytes())
     }
@@ -400,6 +409,10 @@ impl Question {
             }
             Self::Constructors(of) => format!("the names of the constructors of {}", member(*of)),
             Self::Symbol(of) => format!("the symbol of {}", member(*of)),
+            Self::Shape(block) => match blocks.get(*block as usize) {
+                Some(name) => format!("whether {name} is held where the file sees it"),
+                None => "whether no shape is held".to_owned(),
+            },
         }
     }
 
@@ -425,6 +438,7 @@ impl Question {
             Self::Instance(_) => "an instance",
             Self::Constructors(_) => "the names of constructors",
             Self::Symbol(_) => "a symbol",
+            Self::Shape(_) => "whether a shape is held",
         }
     }
 
@@ -482,6 +496,10 @@ impl Question {
                 out.word(11);
                 out.word(*member);
             }
+            Self::Shape(block) => {
+                out.word(12);
+                out.word(*block);
+            }
         }
     }
 
@@ -519,6 +537,7 @@ impl Question {
             }
             10 => Self::Constructors(from.word()?),
             11 => Self::Symbol(from.word()?),
+            12 => Self::Shape(from.word()?),
             _ => return Err(Unreadable),
         })
     }
@@ -579,6 +598,7 @@ pub(crate) fn questions(
             }
             Asked::Constructors(block, of) => Question::Constructors(member(block, *of)),
             Asked::Symbol(block, of) => Question::Symbol(member(block, *of)),
+            Asked::Shape(block) => Question::Shape(outside.block(block, naming, scope)),
         });
     }
     questions.push(Question::RulesInForce);

@@ -134,7 +134,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         loop {
             self.state.step()?;
             let head = self.weak_head(value)?;
-            let layer = self.state.layer(&self.run, head);
+            let layer = self.state.layer(&self.work, head);
             form.of = form.of.or(layer.of);
             match (layer.of, layer.rest) {
                 // No number: it is what the rest is more than.
@@ -166,11 +166,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let node = self.state.region.rigids[rigid.0];
         let Declaration::Constructor { number, .. } =
             self.state
-                .declaration(&self.run, node.global(), Part::Kind)?
+                .declaration(&self.work, node.global(), Part::Kind)?
         else {
             return None;
         };
-        let former = self.state.former_of(&self.run, node.global())?;
+        let former = self.state.former_of(&self.work, node.global())?;
         if !matches!(self.known_name(former), Some(Known::Integer { .. })) {
             return None;
         }

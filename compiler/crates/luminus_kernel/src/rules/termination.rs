@@ -524,17 +524,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some((caller, _)) = self.member_in_work() else {
             return;
         };
-        if self.state.block_of(global).is_some() || self.state.whole(self.run.root(), global.member)
-        {
+        if self.state.block_of(global).is_some() || self.state.whole(&self.work, global.member) {
             return;
         }
         // A `type` declared ahead, before its statement, is no
         // definition: the block holds it as the former it becomes.
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::Definition { .. } | Declaration::Declared { .. })
         ) || matches!(
-            self.run.root().declaration(global.member),
+            self.work.declaration(global.member),
             Some(Declaration::Former { .. })
         ) {
             return;
@@ -558,7 +557,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(mention) = self.recursion.callee.take() else {
             return Ok(None);
         };
-        let Value::Neutral(neutral) = self.state.force(&self.run, function)? else {
+        let Value::Neutral(neutral) = self.state.force(&self.work, function)? else {
             return Ok(None);
         };
         let node = self.state.region.neutrals[neutral.0];
@@ -726,7 +725,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     .region
                     .value(arguments.start + position)
                     .ok_or(Wrong::Malformed)?;
-                let forced = self.state.force(&self.run, value)?;
+                let forced = self.state.force(&self.work, value)?;
                 Ok(if self.state.flexible(forced).is_some() {
                     Argument::Later(value)
                 } else {
@@ -760,11 +759,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 });
                 continue;
             }
-            let mut itself = self.state.force(&self.run, value)?;
+            let mut itself = self.state.force(&self.work, value)?;
             while let Value::Local(local) = itself
                 && let Some(bound) = self.state.opened_local(local)
             {
-                itself = self.state.force(&self.run, bound)?;
+                itself = self.state.force(&self.work, bound)?;
             }
             for local in self.locals_named(value)? {
                 let Some(from) = parameters.iter().position(|parameter| *parameter == local) else {
@@ -795,7 +794,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let (mut strict, mut applied) = (false, false);
         loop {
             self.state.step()?;
-            value = self.state.force(&self.run, value)?;
+            value = self.state.force(&self.work, value)?;
             match value {
                 Value::Local(local) => {
                     if let Some(position) = parameters.iter().position(|own| *own == local) {
@@ -850,7 +849,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     }
                 }
                 Value::Neutral(neutral) => {
-                    if let Some(opened) = self.state.unfolded(&self.run, neutral)? {
+                    if let Some(opened) = self.state.unfolded(&self.work, neutral)? {
                         value = opened;
                     } else if let Some((local, projected)) = self.made_of(neutral) {
                         if projected {
@@ -898,7 +897,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         member: Member,
         mentions: &[CycleMention],
     ) -> Result<(), Wrong> {
-        let root = self.run.root();
+        let root = &self.work;
         let Some(Declaration::Definition { .. }) = root.declaration(member) else {
             return Ok(());
         };

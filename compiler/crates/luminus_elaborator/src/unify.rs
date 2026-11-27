@@ -162,7 +162,7 @@ pub(crate) fn undecided(
         let mut at = 0;
         while let Some(&pair) = pending.get(at) {
             at += 1;
-            if check.run().writer.solution(pair.on()).is_some() {
+            if check.writer().solution(pair.on()).is_some() {
                 match check.asked_again(&pair)? {
                     Conversion::Equal => {}
                     Conversion::Blocked(more) => pending.extend(check.blocked_pairs(more)),
@@ -186,7 +186,7 @@ pub(crate) fn undecided(
         pending.clear();
         let (again, still): (Vec<_>, Vec<_>) = waiting
             .into_iter()
-            .partition(|pair| check.run().writer.solution(pair.on()).is_some());
+            .partition(|pair| check.writer().solution(pair.on()).is_some());
         (pending, waiting) = (again, still);
         if pending.is_empty() && !inverted_any(check, &mut invertible)? {
             break;
@@ -466,7 +466,7 @@ fn solved_with(
         ) = check.shape(other)?
         && found == unknown
     {
-        let depth = check.run().writer.unknown_depth(unknown);
+        let depth = check.writer().unknown_depth(unknown);
         let same = read_in == environment
             || check
                 .differing(environment, read_in, depth)
@@ -617,7 +617,7 @@ fn inverse(
     home: Environment,
     read: Environment,
 ) -> Result<Option<Renaming>, Wrong> {
-    let depth = check.run().writer.unknown_depth(unknown);
+    let depth = check.writer().unknown_depth(unknown);
     let Some(differ) = check.differing(home, read, depth) else {
         return Ok(None);
     };
@@ -739,7 +739,7 @@ fn inverted(
     flexible: Value<Unknown>,
     other: Value<Unknown>,
 ) -> Elab<bool> {
-    if check.run().writer.solution(unknown).is_some() {
+    if check.writer().solution(unknown).is_some() {
         return Ok(false);
     }
     let Some(target) = crate::cases::constructor_head(check, other)? else {
@@ -1049,7 +1049,7 @@ impl Open {
         let entry = crate::elaboration::unknowns(check).at(index).clone();
         if check.entry_given_up(entry.unknown)
             || matches!(entry.role, Purpose::Kind)
-            || check.run().writer.solution(entry.unknown).is_some()
+            || check.writer().solution(entry.unknown).is_some()
         {
             return Ok(None);
         }
@@ -1419,8 +1419,7 @@ pub(crate) fn in_own_scope<'s, T>(
 ) -> T {
     let own = Own { unknown };
     let standing = crate::elaboration::standing_of(check, unknown);
-    let run = check.run();
-    let here = run.standing();
+    let here = check.run().standing(check.writer().environment_now());
     if here.scope == standing.scope
         && here.environment == standing.environment
         && (here.self_value, here.self_type) == (standing.self_value, standing.self_type)
@@ -1429,7 +1428,7 @@ pub(crate) fn in_own_scope<'s, T>(
     }
     let there = crate::elaboration::Surroundings {
         standing,
-        depth: run.writer.unknown_depth(unknown),
+        depth: check.writer().unknown_depth(unknown),
         parts: crate::elaboration::Parts::Apart,
     };
     crate::elaboration::elsewhere(check, there, |check| stage(check, &own))
@@ -2430,7 +2429,7 @@ fn propositions_with_unknowns(check: &mut Ck<'_>, since: usize) -> Elab<()> {
                 entry.role,
                 Purpose::Binder { default: None, .. } | Purpose::Hole { .. }
             )
-            || check.run().writer.solution(entry.unknown).is_some()
+            || check.writer().solution(entry.unknown).is_some()
         {
             continue;
         }
@@ -2476,7 +2475,7 @@ fn answer_all<'s>(check: &mut Ck<'s>, open: &[(Unknown, Value<Unknown>)]) -> Ela
             return Ok(true);
         }
         let (unknown, type_) = open[at];
-        if check.run().writer.solution(unknown).is_some() {
+        if check.writer().solution(unknown).is_some() {
             choices.push(Choice {
                 found: Vec::new(),
                 next: 0,
@@ -2794,10 +2793,10 @@ fn finished(check: &mut Ck<'_>, first: usize) -> Elab<()> {
     let count = crate::elaboration::unknowns(check).len();
     let unsolved = (first..count).find(|&index| {
         let entry = crate::elaboration::unknowns(check).at(index).clone();
-        let run = check.run();
+        let (run, writer) = (check.run(), check.writer());
         let found = match entry.role {
-            Purpose::Kind => run.writer.kind_found(entry.unknown).is_some(),
-            _ => run.writer.solution(entry.unknown).is_some(),
+            Purpose::Kind => writer.kind_found(entry.unknown).is_some(),
+            _ => writer.solution(entry.unknown).is_some(),
         };
         // A value the end of the block decides is not found yet.
         let late = run

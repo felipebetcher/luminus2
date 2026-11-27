@@ -80,7 +80,7 @@
 
 use std::sync::Arc;
 
-use luminus_terms::{Block, Declaration, Form, Member, Read, Term, TermBuilder, Unknown};
+use luminus_terms::{Block, Declaration, Form, Member, Read, Term, Unknown};
 
 use luminus_structures::{GrowingStack, deeper, natural};
 
@@ -161,10 +161,7 @@ pub fn rule_stands(
         return Err(RuleRefused::OfJudgment);
     }
     let with = scope.with(Arc::clone(&rule));
-    let run = Proposal {
-        writer: Writer::new(),
-    };
-    let mut check = Check::new(run, Region::new(), limits);
+    let mut check = Check::new(Proposal, Writer::new(), Region::new(), limits);
     check.rules_in_force(InForce::new(&with, Some(beyond)));
     // A rule with a condition is read by the decided procedures alone,
     // as an equation: nothing of conversion is asked of it.
@@ -241,22 +238,10 @@ pub fn rule_stands(
 /// mentions the lemma of each rule it reads. It keeps no level. The
 /// rules in force are those of the file, the one asked about among
 /// them, and those of the other modules.
-struct Proposal<'s> {
-    writer: Writer<'s>,
-}
+struct Proposal;
 
-impl<'s> Run<'s> for Proposal<'s> {
+impl Run<'_> for Proposal {
     type Unknown = Unknown;
-    type Root = TermBuilder<'s>;
-    type Writing = Writer<'s>;
-
-    fn root(&self) -> &TermBuilder<'s> {
-        &self.writer.builder
-    }
-
-    fn writing(&mut self) -> &mut Writer<'s> {
-        &mut self.writer
-    }
 }
 
 /// A side of a rule as a first-order term, for the order. Its walks nest
@@ -784,7 +769,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let instance = lemma.reading();
         let mut variables = Vec::new();
         if rule.binders > 0 {
-            let type_ = self.state.declared_type(&self.run, lemma)?;
+            let type_ = self.state.declared_type(&self.work, lemma)?;
             let mut telescope = self.telescope(type_)?;
             if telescope.count() != rule.binders {
                 return Err(Wrong::NoRule.into());
@@ -842,14 +827,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Asked<'s, Value<R::Unknown>, R> {
         let former = self
             .state
-            .evaluate(&self.run, instance, type_, environment)?;
+            .evaluate(&self.work, instance, type_, environment)?;
         let Value::Rigid(former) = former else {
             return Err(Wrong::Malformed.into());
         };
         let mention = self.state.region.rigids[former.0].mention;
         let constructor = self
             .state
-            .constructor_mention(&self.run, mention, number)
+            .constructor_mention(&self.work, mention, number)
             .ok_or(Wrong::Malformed)?;
         Ok(self.state.region.rigid(crate::rules::value::RigidNode {
             mention: constructor,
@@ -904,7 +889,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let Key::Applied { .. } = rule.keys[position] else {
                     let value = self
                         .state
-                        .evaluate(&self.run, instance, term, environment)?;
+                        .evaluate(&self.work, instance, term, environment)?;
                     return Ok((value, position + 1));
                 };
                 let callee = match rule.lemma.form(term) {
@@ -912,7 +897,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     _ => term,
                 };
                 self.state
-                    .evaluate(&self.run, instance, callee, environment)?
+                    .evaluate(&self.work, instance, callee, environment)?
             }
             // A constructor of the list: `.Prepend` of the item and the
             // rest, or `.Nil`, read off the `List` the list is of.
@@ -939,13 +924,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.state.region.give(given.start + argument, built);
                 next = after;
             }
-            value = self.state.applied(&self.run, value, given)?;
+            value = self.state.applied(&self.work, value, given)?;
         }
         let inside = *changed;
         *changed |= before;
         if let (Some(split), true, Value::Neutral(neutral)) = (opening, call, value)
             && splits.is_none()
-            && let Some(unfolded) = self.state.unfolded(&self.run, neutral)?
+            && let Some(unfolded) = self.state.unfolded(&self.work, neutral)?
         {
             // What it waits on, where that is a `match` on a parameter:
             // it is split. Where it waits on anything else and a call in
@@ -1062,11 +1047,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     &mut changed,
                     &mut splits,
                 )?;
-                let value = self.state.less(&self.run, value, at.2)?;
+                let value = self.state.less(&self.work, value, at.2)?;
                 self.state.region.refine(local, value);
             }
             let by_inner = self.state.evaluate(
-                &self.run,
+                &self.work,
                 sides[1].instance,
                 inner.right()?,
                 sides[1].environment,
@@ -1080,7 +1065,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
             };
             let by_host = self.state.evaluate(
-                &self.run,
+                &self.work,
                 sides[0].instance,
                 host.right()?,
                 sides[0].environment,
@@ -1111,7 +1096,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Computed::Unchanged => return Ok(true),
             Computed::Value(computed) => {
                 let right = self.state.evaluate(
-                    &self.run,
+                    &self.work,
                     opened.instance,
                     rule.right()?,
                     opened.environment,
@@ -1132,14 +1117,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let former = self.state.region.rigids[former.0];
         if !matches!(
             self.state
-                .declaration(&self.run, former.global(), crate::rules::run::Part::Kind),
+                .declaration(&self.work, former.global(), crate::rules::run::Part::Kind),
             Some(Declaration::Former { .. })
         ) {
             return Ok(false);
         }
         split[parameter] = true;
         let mut joins = true;
-        for constructor in self.state.constructor_mentions(&self.run, former.mention) {
+        for constructor in self.state.constructor_mentions(&self.work, former.mention) {
             let before = self.state.region.refined();
             let fits = self.fit::<Refusal<R::Unknown>>(
                 former,

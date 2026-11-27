@@ -44,7 +44,7 @@ use crate::words::{In, Out, Unreadable};
 /// The format of a record. It changes whenever what a record holds, or
 /// how it is written, changes; the format of a block is written beside
 /// it (`luminus_terms::FORMAT`).
-pub const FORMAT: u32 = 3;
+pub const FORMAT: u32 = 4;
 
 /// Why a block has no record.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

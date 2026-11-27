@@ -84,6 +84,7 @@ use luminus_terms::{
 use crate::rules::check::Check;
 use crate::rules::evaluate::State;
 use crate::rules::run::{Refusal, Run, Wrong};
+use crate::rules::typed::Work;
 use crate::rules::value::{Global, Instance, InstanceNode, Mention, Region, Source, Value};
 use luminus_structures::Set;
 
@@ -230,39 +231,39 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         Ok(instance)
     }
 
-    fn path_of<R: Run<'s, Unknown = U>>(
+    fn path_of<W: Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         instance: Instance,
         site: Site,
     ) -> Option<(Site, Site)> {
         match self.block(instance) {
-            None => run.root().of_site(site).path,
+            None => work.of_site(site).path,
             Some(block) => block.of_site(site).path,
         }
     }
 
     /// The instance the mention at a site of the block of an instance
     /// reads, the site being a path or not.
-    fn instance_at<R: Run<'s, Unknown = U>>(
+    fn instance_at<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         at: Instance,
         site: Site,
     ) -> Result<Instance, Wrong> {
-        let (under, inner) = match self.path_of(run, at, site) {
+        let (under, inner) = match self.path_of(work, at, site) {
             Some((parent, inner)) => (
-                self.nested(|state| state.instance_at(run, at, parent))?,
+                self.nested(|state| state.instance_at(work, at, parent))?,
                 inner,
             ),
             None => (at, site),
         };
         let import = match self.block(under) {
-            None => run.root().of_site(inner).mentioned,
+            None => work.of_site(inner).mentioned,
             Some(block) => block.of_site(inner).mentioned,
         };
         let import = import.ok_or(Wrong::Malformed)?;
-        let global = self.resolve(run, under, luminus_terms::Target::Imported(import));
+        let global = self.resolve(work, under, luminus_terms::Target::Imported(import));
         self.instance_under(under, Some(inner), global.source)
     }
 
@@ -271,9 +272,9 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// stands at the block's levels, and the reading under the mention
     /// otherwise. A site that is a path names the reading it is the path
     /// of.
-    pub(crate) fn instance_of<R: Run<'s, Unknown = U>>(
+    pub(crate) fn instance_of<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         global: Global,
         at: Instance,
         site: Option<Site>,
@@ -284,9 +285,9 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         let Some(site) = site else {
             return self.instance_under(at, None, global.source);
         };
-        match self.path_of(run, at, site) {
+        match self.path_of(work, at, site) {
             Some((parent, inner)) => {
-                let under = self.instance_at(run, at, parent)?;
+                let under = self.instance_at(work, at, parent)?;
                 self.instance_under(under, Some(inner), global.source)
             }
             None => self.instance_under(at, Some(site), global.source),
@@ -294,14 +295,14 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     }
 
     /// The level of the sort a site of the block of an instance writes.
-    fn level<R: Run<'s, Unknown = U>>(
+    fn level<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         instance: Instance,
         site: Site,
     ) -> Result<Level, Wrong> {
-        let (instance, site) = match self.path_of(run, instance, site) {
-            Some((parent, inner)) => (self.instance_at(run, instance, parent)?, inner),
+        let (instance, site) = match self.path_of(work, instance, site) {
+            Some((parent, inner)) => (self.instance_at(work, instance, parent)?, inner),
             None => (instance, site),
         };
         if let Some(level) = self.region.level_keys.get((instance, site)) {
@@ -315,27 +316,27 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// The level a sort stands at. A sort its block defines as a `max`
     /// is read as that `max` where a rule compares it (`defined_parts`),
     /// and not before.
-    pub(crate) fn sort_level<R: Run<'s, Unknown = U>>(
+    pub(crate) fn sort_level<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         instance: Instance,
         site: Site,
     ) -> Result<Found, Wrong> {
-        Ok(Found::one(self.level(run, instance, site)?))
+        Ok(Found::one(self.level(work, instance, site)?))
     }
 
     /// The parts of the `max` a level is defined as in its block, read
     /// under the instance of the level; none for a level that is defined
     /// as nothing. A part may be defined in its turn, in the block it is
     /// read in.
-    pub(crate) fn defined_parts<R: Run<'s, Unknown = U>>(
+    pub(crate) fn defined_parts<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         level: Level,
     ) -> Result<Option<Parts>, Wrong> {
         let LevelNode { instance, site } = self.region.levels[level.0];
         let atoms = match self.block(instance) {
-            None => run.root().defined(site).map(<[Atom]>::to_vec),
+            None => work.defined(site).map(<[Atom]>::to_vec),
             Some(block) => block.defined(site).map(<[Atom]>::to_vec),
         };
         let Some(atoms) = atoms else {
@@ -345,7 +346,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         for atom in atoms {
             let part = match atom.level {
                 None => None,
-                Some(site) => Some(self.level(run, instance, site)?),
+                Some(site) => Some(self.level(work, instance, site)?),
             };
             // A level defined as itself would never be read to its end.
             if part == Some(level) {
@@ -535,7 +536,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 continue;
             }
             if let Some(level) = lower
-                && let Some(parts) = self.state.defined_parts(&self.run, level)?
+                && let Some(parts) = self.state.defined_parts(&self.work, level)?
             {
                 for (part, more) in parts {
                     found.push((part, self::up(more, up)?));
@@ -568,7 +569,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         while let Some((part, up)) = work.pop() {
             self.state.step()?;
             match part {
-                Some(level) => match self.state.defined_parts(&self.run, level)? {
+                Some(level) => match self.state.defined_parts(&self.work, level)? {
                     Some(parts) => {
                         for (part, more) in parts {
                             work.push((part, self::up(more, up)?));
@@ -613,7 +614,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn type_of_sort(&mut self, site: Option<Site>) -> Result<Value<R::Unknown>, Wrong> {
         let root = self.state.root;
         let found = match site {
-            Some(site) => self.state.sort_level(&self.run, root, site)?,
+            Some(site) => self.state.sort_level(&self.work, root, site)?,
             None => Found::LOWEST,
         };
         Ok(Value::Sort(None, self.state.region.raised(found, 1)?))
@@ -666,7 +667,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             return Ok(());
         };
-        let stated = self.state.defined_parts(&self.run, level)?;
+        let stated = self.state.defined_parts(&self.work, level)?;
         for field in fields {
             for (part, up) in self.state.region.parts(*field) {
                 let within = stated.as_ref().is_some_and(|stated| {

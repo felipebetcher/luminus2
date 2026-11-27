@@ -369,9 +369,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         for &former in formers {
             let mention = self
                 .state
-                .mention_of(&self.run, root, Target::Own(former), None)?;
+                .mention_of(&self.work, root, Target::Own(former), None)?;
             let (node, parameters) = self.at_variables(mention)?;
-            for of in self.state.constructor_mentions(&self.run, mention) {
+            for of in self.state.constructor_mentions(&self.work, mention) {
                 let (Some(mut telescope), _) = self.fields_of(node, of)? else {
                     continue;
                 };
@@ -411,7 +411,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         values: &[Value<R::Unknown>],
     ) -> Result<Value<R::Unknown>, Wrong> {
         let arguments = self.values(values);
-        self.state.applied(&self.run, fact, arguments)
+        self.state.applied(&self.work, fact, arguments)
     }
 }
 
@@ -551,7 +551,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for Judging<'_, '_, 's, R> {
                 let alone = check.alone(type_)?;
                 let count = check
                     .state
-                    .constructor_mentions(&check.run, node.mention)
+                    .constructor_mentions(&check.work, node.mention)
                     .len();
                 Ok(Some(
                     (0..count)
@@ -736,7 +736,7 @@ impl<'s, R: Run<'s>> Judging<'_, '_, 's, R> {
             ..
         }) = check
             .state
-            .declaration(&check.run, node.global(), crate::rules::run::Part::Kind)
+            .declaration(&check.work, node.global(), crate::rules::run::Part::Kind)
         else {
             return Ok(enters);
         };
@@ -745,13 +745,13 @@ impl<'s, R: Run<'s>> Judging<'_, '_, 's, R> {
             .map(|position| check.state.region.value(arguments.start + position))
             .collect::<Option<_>>()
             .ok_or(Wrong::Malformed)?;
-        let declared = check.state.declared_type(&check.run, node.mention)?;
+        let declared = check.state.declared_type(&check.work, node.mention)?;
         let bound = *values.get(usize::from(position)).ok_or(Wrong::Malformed)?;
         match check.depth_binder(declared, &values, position)? {
             DepthBinder::Natural => self.bounds.push(Bound::Number(bound)),
             DepthBinder::Bound => {
                 let bound = check.weak_head(bound)?;
-                match check.state.taken(&check.run, bound)? {
+                match check.state.taken(&check.work, bound)? {
                     Some((0, _)) => self.bounds.push(Bound::Top),
                     Some((_, fields)) if fields.count == 1 => {
                         let at = check

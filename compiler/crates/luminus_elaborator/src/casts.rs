@@ -256,7 +256,7 @@ fn family_of(
         |_, _| None,
         |check, _, local, mark| check.run_mut().enter_marked(None, local, mark),
         |check, inside, result| {
-            let level = check.run().writer.depth() - 1;
+            let level = check.writer().depth() - 1;
             let over =
                 luminus_kernel::quote_abstracting(check, whole, leaf, level).map_err(escaped)?;
             let typed = check.infer(over, inside)?;

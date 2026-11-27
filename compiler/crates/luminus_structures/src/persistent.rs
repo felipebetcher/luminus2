@@ -105,6 +105,37 @@ impl<K: Hash + Eq + Clone, V: Clone> PersistentMap<K, V> {
         }
     }
 
+    /// Whether two maps are one value: one insertion made both, or
+    /// neither holds a key. O(1).
+    #[must_use]
+    pub fn same(&self, other: &Self) -> bool {
+        match (&self.root, &other.root) {
+            (Some(one), Some(other)) => Arc::ptr_eq(one, other),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
+    /// Each key with its value, in no order, with a stack of its own.
+    /// O(the keys and the nodes).
+    pub fn entries(&self) -> impl Iterator<Item = &(K, V)> {
+        let mut stack: Vec<&Node<K, V>> = self.root.as_deref().into_iter().collect();
+        let mut leaf: std::slice::Iter<'_, (K, V)> = [].iter();
+        std::iter::from_fn(move || {
+            loop {
+                if let Some(entry) = leaf.next() {
+                    return Some(entry);
+                }
+                match stack.pop()? {
+                    Node::Leaf { entries, .. } => leaf = entries.iter(),
+                    Node::Branch { children, .. } => {
+                        stack.extend(children.iter().map(|child| &**child));
+                    }
+                }
+            }
+        })
+    }
+
     fn inserted(node: &Arc<Node<K, V>>, shift: u32, hash: u64, key: K, value: V) -> Node<K, V> {
         match &**node {
             Node::Leaf {
@@ -175,5 +206,9 @@ mod tests {
         let last = maps.last().expect("one map").with((5, 5), 99);
         assert_eq!(last.get(&(5, 5)), Some(&99));
         assert_eq!(maps[2000].get(&(5, 5)), Some(&5));
+        let mut entries: Vec<u32> = maps[2000].entries().map(|(_, value)| *value).collect();
+        entries.sort_unstable();
+        assert_eq!(entries, (0..2000).collect::<Vec<_>>());
+        assert!(maps[2000].same(&maps[2000].clone()) && !maps[2000].same(&maps[1999]));
     }
 }

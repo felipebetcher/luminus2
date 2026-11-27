@@ -47,7 +47,7 @@ pub(crate) fn defined(check: &mut Ck<'_>) {
 /// Says LUS6005 at `main` where its type is none of the three. The
 /// definition stands: what mentions it is checked as written.
 fn typed(check: &mut Ck<'_>, member: Member, at: At) -> Elab<()> {
-    let type_ = match check.run().writer.declaration(member) {
+    let type_ = match check.writer().declaration(member) {
         Some(
             luminus_terms::Declaration::Definition { type_, .. }
             | luminus_terms::Declaration::Declared { type_ }
@@ -55,7 +55,7 @@ fn typed(check: &mut Ck<'_>, member: Member, at: At) -> Elab<()> {
         ) => type_,
         _ => return Err(luminus_kernel::Wrong::Malformed.into()),
     };
-    let environment = check.run().writer.environment_now();
+    let environment = check.writer().environment_now();
     let type_ = check.evaluate(type_, environment)?;
     if fits(check, type_)? {
         return Ok(());
@@ -134,7 +134,7 @@ fn applied<'s>(
     (block, member): (&'s std::sync::Arc<luminus_terms::Block>, Member),
     values: &[Value<Unknown>],
 ) -> Elab<Value<Unknown>> {
-    let target = check.run_mut().import(block, member);
+    let target = check.writer_mut().import(block, member);
     Ok(crate::unify::applied(check, luminus_kernel::Callee::Member(target), values)?.0)
 }
 

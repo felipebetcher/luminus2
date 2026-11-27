@@ -84,7 +84,7 @@ use crate::rules::count::{Subject, SubjectKind};
 use crate::rules::evaluate::Arm;
 use crate::rules::mentions::{Mentions, Met, Walk};
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
-use crate::rules::typed::{Expected, Over, Typed, Writing};
+use crate::rules::typed::{Expected, Over, Typed, Work};
 use crate::rules::typing::{StatementAt, Telescope};
 use crate::rules::undecided::{Compared, GoesOn, Next, Waiting};
 use crate::rules::unify::{Equation, Fit};
@@ -541,7 +541,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         fields: &[Value<R::Unknown>],
         hypotheses: &[Value<R::Unknown>],
     ) -> Result<Option<Opened>, E> {
-        if !<R::Writing as Writing>::WRITES || <R::Writing as Writing>::existing(node).is_some() {
+        if !Check::<'s, R>::WRITES || Check::<'s, R>::existing(node).is_some() {
             return Ok(None);
         }
         let mut opened = Opened::default();
@@ -551,7 +551,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         for field in fields {
             opened.variables.extend(self.bind_local(node, Some(*field)));
             if let Value::Local(local) = *field {
-                naming.push((local, self.run.writing().depth() - 1));
+                naming.push((local, self.work.depth() - 1));
             }
         }
         for hypothesis in hypotheses {
@@ -559,12 +559,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Err(refusal(Wrong::Malformed));
             };
             let type_ = self.state.region.locals[local.0].type_;
-            let written = R::written_back(self, type_, Value::sort(None), &naming);
+            let written = self.write_back(type_, Value::sort(None), &naming);
             opened.hypotheses.push(written.map_err(E::from)?);
             opened
                 .variables
                 .extend(self.bind_local(node, Some(*hypothesis)));
-            naming.push((local, self.run.writing().depth() - 1));
+            naming.push((local, self.work.depth() - 1));
         }
         Ok(Some(opened))
     }
@@ -584,11 +584,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .enumerate()
             .map(|(at, variable)| (*variable, names.get(at).copied().flatten()))
             .collect();
-        Some(
-            self.run
-                .writing()
-                .write_branch(&named, &opened.hypotheses, body),
-        )
+        Some(self.work.write_branch(&named, &opened.hypotheses, body))
     }
 
     /// Tries a constructor of a split. Where it fits and has a branch,
@@ -836,7 +832,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<[Vec<Value<R::Unknown>>; 2], Wrong> {
         let parameters = self
             .state
-            .parameters(&self.run, exclusion.former.global())?;
+            .parameters(&self.work, exclusion.former.global())?;
         let given = exclusion.former.arguments.unwrap_or(Arguments::NONE);
         let mut arguments = Vec::with_capacity(given.count as usize);
         for position in 0..given.count {
@@ -866,7 +862,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         }
         let former = exclusion.former;
-        let declared = self.state.declared_type(&self.run, former.mention)?;
+        let declared = self.state.declared_type(&self.work, former.mention)?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Err(Wrong::Malformed);
         };
@@ -911,7 +907,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Vec<Value<R::Unknown>>, Wrong> {
         let parameters = self
             .state
-            .parameters(&self.run, exclusion.former.global())?;
+            .parameters(&self.work, exclusion.former.global())?;
         let (telescope, declared) = self.fields_of(exclusion.former, exclusion.constructor)?;
         let result = match telescope {
             Some(mut telescope) => {
@@ -996,11 +992,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let Some(Declaration::Former { parameters, .. }) =
             self.state
-                .declaration(&self.run, former.global(), Part::Kind)
+                .declaration(&self.work, former.global(), Part::Kind)
         else {
             return Err(refusal(Wrong::NotAnInductive));
         };
-        let constructors = self.state.constructor_mentions(&self.run, former.mention);
+        let constructors = self.state.constructor_mentions(&self.work, former.mention);
         let given = former.arguments.map_or(0, |given| given.count);
         // A record is read by its fields. A class of a quotient is no
         // record: a `match` alone reads its value.
@@ -1029,7 +1025,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let former = self.state.region.rigids[rigid.0];
         let built = self.constructors_built(former)?;
         let mut fitting = 0;
-        let constructors = self.state.constructor_mentions(&self.run, former.mention);
+        let constructors = self.state.constructor_mentions(&self.work, former.mention);
         for (constructor, built) in constructors.into_iter().zip(built) {
             if built == crate::rules::built::Built::Never {
                 continue;
@@ -1061,12 +1057,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let former = self.state.region.rigids[rigid.0];
         if !matches!(
             self.state
-                .declaration(&self.run, former.global(), Part::Kind),
+                .declaration(&self.work, former.global(), Part::Kind),
             Some(Declaration::Former { .. })
         ) {
             return Ok(None);
         }
-        let constructors = self.state.constructor_mentions(&self.run, former.mention);
+        let constructors = self.state.constructor_mentions(&self.work, former.mention);
         if let [constructor] = constructors[..] {
             let built = self.constructor_built(former, 0, constructor)?;
             return Ok((built != crate::rules::built::Built::Never).then_some(0));
@@ -1192,7 +1188,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         former: RigidNode,
         constructed_type: Value<R::Unknown>,
     ) -> Result<Vec<Equation<R::Unknown>>, Wrong> {
-        let parameters = self.state.parameters(&self.run, former.global())?;
+        let parameters = self.state.parameters(&self.work, former.global())?;
         let given = former.arguments.unwrap_or(Arguments::NONE);
         if given.count == parameters {
             return Ok(Vec::new());
@@ -1206,7 +1202,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if other.count != given.count {
             return Err(Wrong::ConstructorResult);
         }
-        let declared = self.state.declared_type(&self.run, former.mention)?;
+        let declared = self.state.declared_type(&self.work, former.mention)?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Err(Wrong::FormerType);
         };
@@ -1246,7 +1242,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let root = self.state.root;
         let global = self
             .state
-            .resolve(&self.run, root, luminus_terms::Target::Own(former));
+            .resolve(&self.work, root, luminus_terms::Target::Own(former));
         self.needs_tag(global)
     }
 
@@ -1262,7 +1258,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// constructors by the head of their first index would ask only the
     /// pairs that share one. Kept for each former of a check.
     pub(crate) fn needs_tag(&mut self, former: Global) -> Result<bool, Refusal<R::Unknown>> {
-        if self.state.constructors(&self.run, former).len() < 2 {
+        if self.state.constructors(&self.work, former).len() < 2 {
             return Ok(false);
         }
         let key = (former.source.0, former.member);
@@ -1272,8 +1268,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(*known);
         }
         let mention = self.state.by_rule(former)?;
-        let parameters = self.state.parameters(&self.run, former)?;
-        let declared = self.state.declared_type(&self.run, mention)?;
+        let parameters = self.state.parameters(&self.work, former)?;
+        let declared = self.state.declared_type(&self.work, mention)?;
         let indexed = match self.weak_head(declared)? {
             Value::FunctionType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
@@ -1293,7 +1289,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             mention,
             arguments: Some(arguments),
         };
-        let constructors = self.state.constructor_mentions(&self.run, mention);
+        let constructors = self.state.constructor_mentions(&self.work, mention);
         let mut meet = false;
         'pairs: for (number, &one) in constructors.iter().enumerate() {
             for &other in &constructors[number + 1..] {
@@ -1334,7 +1330,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let former = self.state.region.rigids[former.0];
         Ok(matches!(
             self.state
-                .declaration(&self.run, former.global(), Part::Kind),
+                .declaration(&self.work, former.global(), Part::Kind),
             Some(Declaration::Former { .. })
         ))
     }
@@ -1355,7 +1351,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let former = self.state.region.rigids[former.0];
         let Some(Declaration::Former { parameters, .. }) =
             self.state
-                .declaration(&self.run, former.global(), Part::Kind)
+                .declaration(&self.work, former.global(), Part::Kind)
         else {
             return Ok(None);
         };
@@ -1365,7 +1361,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         }
         let indexed = former.arguments.map_or(0, |given| given.count) != parameters;
-        let count = self.state.constructors(&self.run, former.global()).len();
+        let count = self.state.constructors(&self.work, former.global()).len();
         Ok((count > 1 || (indexed && count == 1)).then_some(count))
     }
 
@@ -1389,13 +1385,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let former = self.state.region.rigids[former.0];
         let Some(Declaration::Former { .. }) =
             self.state
-                .declaration(&self.run, former.global(), Part::Kind)
+                .declaration(&self.work, former.global(), Part::Kind)
         else {
             return Ok(None);
         };
         let Some(constructor) =
             self.state
-                .constructor_mention(&self.run, former.mention, number as usize)
+                .constructor_mention(&self.work, former.mention, number as usize)
         else {
             return Ok(None);
         };
@@ -1410,12 +1406,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         former: RigidNode,
         constructor: Mention,
     ) -> Result<(Option<Telescope>, Value<R::Unknown>), Wrong> {
-        let parameters = self.state.parameters(&self.run, former.global())?;
+        let parameters = self.state.parameters(&self.work, former.global())?;
         let given = former.arguments.unwrap_or(Arguments::NONE);
         if given.count < parameters {
             return Err(Wrong::FieldCount);
         }
-        let declared = self.state.declared_type(&self.run, constructor)?;
+        let declared = self.state.declared_type(&self.work, constructor)?;
         let telescope = match self.weak_head(declared)? {
             Value::FunctionType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
@@ -1440,7 +1436,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         constructor: Mention,
         environment: Environment,
     ) -> Result<Constructed<R::Unknown>, Wrong> {
-        let parameters = self.state.parameters(&self.run, former.global())?;
+        let parameters = self.state.parameters(&self.work, former.global())?;
         let of_type = former.arguments.unwrap_or(Arguments::NONE);
         let (mut telescope, declared) = self.fields_of(former, constructor)?;
         let fields = telescope
@@ -1603,7 +1599,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         own: Vec<u32>,
         default: bool,
     ) -> Rule<'s, AskingMotive<'s, R>, R> {
-        let environment = self.run.writing().environment(node);
+        let environment = self.work.environment(node);
         self.take(&scrutinee)?;
         let scrutinee_type = scrutinee.type_();
         let scrutinee_term = self.here(&scrutinee);
@@ -1626,7 +1622,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         );
         // The motive, under one binder of the type of the scrutinee.
         let motive_variable = self.bind_local(node, Some(variable));
-        self.run.writing().stand_in(node, inside);
+        self.work.stand_in(node, inside);
         self.enter_type();
         let numbers = asked_in_turn(&own, default, constructors.len());
         let split = Split {
@@ -1696,7 +1692,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let value_term = self.statement_part(at, 0, &value)?;
         let value = self.value(&value)?;
         // The other branches stand where the statement does.
-        let node = <R::Writing as Writing>::fresh().filter(|_| sequence.writes());
+        let node = Check::<'s, R>::fresh().filter(|_| sequence.writes());
         let (former, constructors) = self.taken_apart::<Refusal<R::Unknown>>(value_type)?;
         branches_stand(&own, Some(constructor), constructors.len())?;
         let environment = sequence.inside();
@@ -1744,7 +1740,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         numbers: &[u32],
         (scrutinee, scrutinee_type): (Value<R::Unknown>, Value<R::Unknown>),
     ) -> Result<Vec<Exclusion<R::Unknown>>, Wrong> {
-        let parameters = self.state.parameters(&self.run, former.global())?;
+        let parameters = self.state.parameters(&self.work, former.global())?;
         if numbers.is_empty() || former.arguments.map_or(0, |given| given.count) < parameters {
             return Ok(Vec::new());
         }
@@ -1809,7 +1805,7 @@ impl<'s, R: Run<'s>> AskingMotive<'s, R> {
             check.take(family)?;
         }
         check.leave();
-        check.run.writing().stand_in(node, split.environment);
+        check.work.stand_in(node, split.environment);
         let motive_term = match &motive {
             Motive::Constant(expected) => match motive_variable {
                 // Written under the motive's binder, which whoever runs
@@ -1823,12 +1819,7 @@ impl<'s, R: Run<'s>> AskingMotive<'s, R> {
                             .collect(),
                         _ => Vec::new(),
                     };
-                    Some(R::written_back(
-                        check,
-                        expected.type_(),
-                        Value::sort(None),
-                        &naming,
-                    )?)
+                    Some(check.write_back(expected.type_(), Value::sort(None), &naming)?)
                 }
                 None => None,
             },
@@ -1838,11 +1829,9 @@ impl<'s, R: Run<'s>> AskingMotive<'s, R> {
             }
         };
         let motive_branch = match (motive_variable, motive_term) {
-            (Some(variable), Some(body)) => Some(check.run.writing().write_branch(
-                &[(variable, None)],
-                &[],
-                body,
-            )),
+            (Some(variable), Some(body)) => {
+                Some(check.work.write_branch(&[(variable, None)], &[], body))
+            }
             _ => None,
         };
         let kind = OfMatch {
@@ -2138,7 +2127,7 @@ impl<'s, R: Run<'s>, K: SplitKind<'s, R>> Split<'s, R, K> {
             .branch_type(check, self.environment, entering.at)?;
         let expected = check.expected(expected);
         let default = entering.arm == Arm::Default;
-        let given_back = (default && <R::Writing as Writing>::WRITES)
+        let given_back = (default && Check::<'s, R>::WRITES)
             .then(|| check.given_back(self.scrutinee_term, self.scrutinee_type, self.environment));
         let node = match self.node {
             Some(node) => Some(node),
@@ -2155,7 +2144,7 @@ impl<'s, R: Run<'s>, K: SplitKind<'s, R>> Split<'s, R, K> {
                     &entering.fields,
                     &entering.hypotheses,
                 )?;
-                check.run.writing().stand_in(node, entering.inside);
+                check.work.stand_in(node, entering.inside);
                 opened
             }
             None => None,
@@ -2318,7 +2307,7 @@ impl<'s, R: Run<'s>, K: SplitKind<'s, R>> AskingBranch<'s, R, K> {
         check.value_ends_path(expected.type_());
         let written = match node {
             Some(node) => {
-                check.run.writing().stand_in(node, split.environment);
+                check.work.stand_in(node, split.environment);
                 check.close_branch(opened, &answered.names, &answered.body)
             }
             None => None,
@@ -2445,7 +2434,7 @@ impl<'s, R: Run<'s>> Respecting<'s, R> {
             .collect::<Result<_, _>>()?;
         let (one, other) = (check.state.region.local(of), check.state.region.local(of));
         let pair = check.values(&[one, other]);
-        let related = check.state.applied(&check.run, related, pair)?;
+        let related = check.state.applied(&check.work, related, pair)?;
         let proof = check.state.region.local(related);
         let names = [one, other, proof];
         let frame = check.state.region.frame(split.environment, 3);
@@ -2505,7 +2494,7 @@ impl<'s, R: Run<'s>> Respecting<'s, R> {
         };
         let node = self.split.node.ok_or(Wrong::Malformed)?;
         let opened = check.open_branch::<Refusal<R::Unknown>>(node, &self.names, &[])?;
-        check.run.writing().stand_in(node, self.inside);
+        check.work.stand_in(node, self.inside);
         Ok(MatchEnds::AsksRespects(AskingRespects {
             respecting: self,
             equation,
@@ -2581,7 +2570,7 @@ impl<'s, R: Run<'s>> AskingRespects<'s, R> {
         } = self;
         let split = respecting.split;
         let node = split.node.ok_or(Wrong::Malformed)?;
-        check.run.writing().stand_in(node, split.environment);
+        check.work.stand_in(node, split.environment);
         check.take(&proof)?;
         check.states_equation(proof.type_(), &equation)?;
         let written = check.close_branch(opened, &[], &proof);
@@ -2707,7 +2696,7 @@ impl<'s, R: Run<'s>> BindingRest<'s, R> {
             ..
         } = *self;
         let held_before = split.kind.held_before;
-        if <R::Writing as Writing>::WRITES && sequence.writes() {
+        if Check::<'s, R>::WRITES && sequence.writes() {
             let mut types = Vec::with_capacity(bound.len() - fields);
             let mut naming = Vec::with_capacity(bound.len());
             for (position, variable) in bound.iter().enumerate() {
@@ -2716,11 +2705,11 @@ impl<'s, R: Run<'s>> BindingRest<'s, R> {
                         return Err(Wrong::Malformed.into());
                     };
                     let type_ = check.state.region.locals[local.0].type_;
-                    types.push(R::written_back(check, type_, Value::sort(None), &naming)?);
+                    types.push(check.write_back(type_, Value::sort(None), &naming)?);
                 }
                 check.named_in(sequence, names.get(position).copied().flatten());
                 if let Value::Local(local) = *variable {
-                    naming.push((local, check.run.writing().depth() - 1));
+                    naming.push((local, check.work.depth() - 1));
                 }
             }
             let Split {

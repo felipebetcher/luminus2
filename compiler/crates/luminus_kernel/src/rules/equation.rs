@@ -123,7 +123,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Option<Value<R::Unknown>>, Wrong> {
         if !matches!(
             self.state
-                .declaration(&self.run, member.global(), Part::Kind),
+                .declaration(&self.work, member.global(), Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(None);
@@ -186,7 +186,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             _ => {}
         }
-        let type_ = self.state.declared_type(&self.run, member.mention)?;
+        let type_ = self.state.declared_type(&self.work, member.mention)?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -318,7 +318,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         member: crate::rules::value::RigidNode,
         runs: &[crate::rules::value::Arguments],
     ) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        let type_ = self.state.declared_type(&self.run, member.mention)?;
+        let type_ = self.state.declared_type(&self.work, member.mention)?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -380,7 +380,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => self.state.region.allocated(held),
         };
         let arguments = self.state.run_of(&[held, inside]);
-        let some = self.state.constructed(&self.run, of, 1, arguments)?;
+        let some = self.state.constructed(&self.work, of, 1, arguments)?;
         values.push(some);
         let values = self.state.run_of(&values);
         Ok(Some(self.state.region.tuple(values)))
@@ -409,7 +409,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let side = |check: &mut Self, value| -> Result<Option<Written<R::Unknown>>, Wrong> {
             let head = check.weak_head(value)?;
-            let Some((rigid, _)) = check.state.constructor_of(&check.run, head)? else {
+            let Some((rigid, _)) = check.state.constructor_of(&check.work, head)? else {
                 return Ok(None);
             };
             let given = rigid
@@ -437,7 +437,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let mut named = None;
         for (field, value) in written.iter().zip(&values) {
-            if self.state.force(&self.run, *field)? == variable {
+            if self.state.force(&self.work, *field)? == variable {
                 named = Some(*value);
             }
         }
@@ -516,11 +516,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let former = self.state.region.rigids[of.0];
-        let constructors = self.state.constructor_mentions(&self.run, former.mention);
+        let constructors = self.state.constructor_mentions(&self.work, former.mention);
         if constructors.len() != 2 {
             return Ok(None);
         }
-        let parameters = self.state.parameters(&self.run, former.global())?;
+        let parameters = self.state.parameters(&self.work, former.global())?;
         for (number, constructor) in constructors.into_iter().enumerate() {
             let (Some(telescope), _) = self.fields_of(former, constructor)? else {
                 return Ok(None);
@@ -553,7 +553,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             arguments.push(value);
             let arguments = self.state.run_of(&arguments);
             return Ok(Some(
-                self.state.constructed(&self.run, of, number, arguments)?,
+                self.state.constructed(&self.work, of, number, arguments)?,
             ));
         }
         Ok(None)
@@ -716,7 +716,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if self.modulo_of_number(at, variable, bits)? {
                 return Ok(Some(Side::Modulo));
             }
-            let forced = self.state.force(&self.run, at)?;
+            let forced = self.state.force(&self.work, at)?;
             match self.opened_value(forced)? {
                 Some(next) => at = next,
                 None => return Ok(None),
@@ -733,7 +733,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         variable: Value<R::Unknown>,
         bits: u32,
     ) -> Result<bool, Wrong> {
-        let Value::Neutral(neutral) = self.state.force(&self.run, value)? else {
+        let Value::Neutral(neutral) = self.state.force(&self.work, value)? else {
             return Ok(false);
         };
         let node = self.state.region.neutrals[neutral.0];
@@ -778,7 +778,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         value: Value<R::Unknown>,
         variable: Value<R::Unknown>,
     ) -> Result<bool, Wrong> {
-        let Value::Neutral(neutral) = self.state.force(&self.run, value)? else {
+        let Value::Neutral(neutral) = self.state.force(&self.work, value)? else {
             return Ok(false);
         };
         let node = self.state.region.neutrals[neutral.0];
@@ -803,7 +803,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .region
             .value(arguments.start + arguments.count - 1)
             .ok_or(Wrong::Malformed)?;
-        Ok(self.state.force(&self.run, read)? == variable)
+        Ok(self.state.force(&self.work, read)? == variable)
     }
 }
 

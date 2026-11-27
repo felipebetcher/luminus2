@@ -156,7 +156,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         for &node in &spine.nodes[below.min(spine.nodes.len())..] {
             if let Some(elimination) = self.state.region.neutrals[node.0].elimination {
-                value = self.state.eliminate_value(&self.run, value, elimination)?;
+                value = self.state.eliminate_value(&self.work, value, elimination)?;
             }
         }
         Ok(value)

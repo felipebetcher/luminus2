@@ -323,13 +323,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         value: Value<R::Unknown>,
     ) -> Rule<'s, Option<Applied<R::Unknown>>, R> {
         let head = self.weak_head(value)?;
-        let Some((rigid, number)) = self.state.constructor_of(&self.run, head)? else {
+        let Some((rigid, number)) = self.state.constructor_of(&self.work, head)? else {
             return Ok(None);
         };
-        let Some(former) = self.state.former_of(&self.run, rigid.global()) else {
+        let Some(former) = self.state.former_of(&self.work, rigid.global()) else {
             return Ok(None);
         };
-        let parameters = self.state.parameters(&self.run, former)?;
+        let parameters = self.state.parameters(&self.work, former)?;
         let given = rigid
             .arguments
             .unwrap_or(crate::rules::value::Arguments::NONE);

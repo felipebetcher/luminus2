@@ -398,7 +398,7 @@ pub(crate) fn lambda<'s>(
         expected,
         None,
         names.len(),
-        |check, position| names[position].map(|name| check.run_mut().writer.name(name)),
+        |check, position| names[position].map(|name| check.writer_mut().name(name)),
         |check, position, local, mark| {
             check.run_mut().enter_marked(names[position], local, mark);
             stand_at(check, at_node(patterns[position].unwrap_or(node)));

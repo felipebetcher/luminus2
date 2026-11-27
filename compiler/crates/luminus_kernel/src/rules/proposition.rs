@@ -61,13 +61,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `FieldNotObjective`, and what the classes refuse.
     pub fn proposition_holds(&mut self, former: Member) -> Rule<'s, (), R> {
-        let Some(Declaration::Former { parameters, .. }) = self.run.root().declaration(former)
-        else {
+        let Some(Declaration::Former { parameters, .. }) = self.work.declaration(former) else {
             return Ok(());
         };
         let root = self.state.root;
-        let global = self.state.resolve(&self.run, root, Target::Own(former));
-        let declared = self.state.type_by_rule(&self.run, global)?;
+        let global = self.state.resolve(&self.work, root, Target::Own(former));
+        let declared = self.state.type_by_rule(&self.work, global)?;
         let mut sort = self.weak_head(declared)?;
         if let Value::FunctionType(_) = sort {
             let mut telescope = self.telescope(declared)?;
@@ -83,7 +82,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ) {
             return Ok(());
         }
-        for constructor in self.state.constructor_globals(&self.run, global) {
+        for constructor in self.state.constructor_globals(&self.work, global) {
             if !self.fields_of_a_proof(constructor, parameters, None)? {
                 return Err(Wrong::Fault(FaultKind::FieldNotObjective).into());
             }
@@ -102,7 +101,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         parameters: u32,
         itself: Option<Global>,
     ) -> Rule<'s, bool, R> {
-        let declared = self.state.type_by_rule(&self.run, constructor)?;
+        let declared = self.state.type_by_rule(&self.work, constructor)?;
         if !matches!(self.weak_head(declared)?, Value::FunctionType(_)) {
             return Ok(true);
         }
@@ -250,8 +249,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if !self.is_proposition(scrutinee_type)? {
             return Ok(None);
         }
-        let parameters = self.state.parameters(&self.run, former.global())?;
-        let constructors = self.state.constructor_globals(&self.run, former.global());
+        let parameters = self.state.parameters(&self.work, former.global())?;
+        let constructors = self.state.constructor_globals(&self.work, former.global());
         let stands = match constructors[..] {
             [] => true,
             [constructor] => {
@@ -307,12 +306,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let former = self.state.region.rigids[former.0];
         if !matches!(
             self.state
-                .declaration(&self.run, former.global(), Part::Kind),
+                .declaration(&self.work, former.global(), Part::Kind),
             Some(Declaration::Former { .. })
         ) {
             return Ok(None);
         }
-        let [constructor] = self.state.constructor_mentions(&self.run, former.mention)[..] else {
+        let [constructor] = self.state.constructor_mentions(&self.work, former.mention)[..] else {
             return Ok(None);
         };
         let proof = self.is_proposition(type_)?;
@@ -326,7 +325,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     }
                     let field = self
                         .state
-                        .project(&self.run, scrutinee, fields.len() as u32)?;
+                        .project(&self.work, scrutinee, fields.len() as u32)?;
                     self.give(&mut telescope, field)?;
                     fields.push(field);
                 }
@@ -340,7 +339,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let closure = self.state.region.closures[closure.0];
         let branch = self
             .state
-            .enter_branch(&self.run, closure, Arm::Constructor(0), &fields)?;
+            .enter_branch(&self.work, closure, Arm::Constructor(0), &fields)?;
         Ok(Some(Stepped::kept(spine, waiting, branch)))
     }
 }

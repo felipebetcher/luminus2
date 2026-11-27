@@ -97,7 +97,7 @@ use crate::rules::matching::{
 use crate::rules::numbers::Numeric;
 use crate::rules::parts::{PartStep, Parts};
 use crate::rules::run::{Conversion, Differ, Part, Refusal, Run, Wrong};
-use crate::rules::typed::{Expected, Over, Typed, Writing};
+use crate::rules::typed::{Expected, Over, Typed, Work};
 use crate::rules::undecided::{Compared, Comparison, Fitted, GoesOn, Next, Waiting};
 use crate::rules::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
 
@@ -475,12 +475,12 @@ impl<U: Copy + PartialEq> Valued<U> {
             &members,
         )?;
         check.local_holds(named, holding);
-        if <R::Writing as Writing>::WRITES && sequence.writes {
+        if Check::<'s, R>::WRITES && sequence.writes {
             let at = sequence.next_at();
             let stated = match &binding.written {
                 Some(written) => check.statement_part(at, 0, written)?,
                 None => {
-                    let written = R::written_back(check, type_, Value::sort(None), &[])?;
+                    let written = check.write_back(type_, Value::sort(None), &[])?;
                     check.statement_written(at, written, Value::sort(None))?
                 }
             };
@@ -619,7 +619,7 @@ impl<'s, R: Run<'s>> SequenceEnds<'s, R> {
                 }
             }
         }
-        check.run.writing().stand_in(node, sequence.outside);
+        check.work.stand_in(node, sequence.outside);
         closed
     }
 
@@ -760,7 +760,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn weak_head(&mut self, value: Value<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
         let mut from = value;
         loop {
-            let mut value = self.state.weak_head(&self.run, from)?;
+            let mut value = self.state.weak_head(&self.work, from)?;
             // A call opened on the way that a rule reads
             // (`computation.rs`).
             if self.in_force.any()
@@ -788,8 +788,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             };
             // A neutral found to open by nothing is told so again while
             // nothing it read changed (`Region::stuck`).
-            if self.state.waits_on_its_head(&self.run, neutral)
-                || self.state.waits(&self.run, neutral, true)
+            if self.state.waits_on_its_head(&self.work, neutral)
+                || self.state.waits(&self.work, neutral, true)
             {
                 return Ok(value);
             }
@@ -900,7 +900,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let Some(Declaration::Former { parameters, .. }) =
             self.state
-                .declaration(&self.run, former.global(), Part::Kind)
+                .declaration(&self.work, former.global(), Part::Kind)
         else {
             return Ok(None);
         };
@@ -909,7 +909,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if former.arguments.map_or(0, |given| given.count) != parameters {
             return Ok(None);
         }
-        let [mention] = self.state.constructor_mentions(&self.run, former.mention)[..] else {
+        let [mention] = self.state.constructor_mentions(&self.work, former.mention)[..] else {
             return Ok(None);
         };
         let constructor = RigidNode {
@@ -957,7 +957,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let Some(Declaration::Former { parameters, .. }) =
             self.state
-                .declaration(&self.run, former.global(), Part::Kind)
+                .declaration(&self.work, former.global(), Part::Kind)
         else {
             return Ok(None);
         };
@@ -965,7 +965,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(value) => {
                 let weak = self.weak_head(value)?;
                 self.state
-                    .constructor_of(&self.run, weak)?
+                    .constructor_of(&self.work, weak)?
                     .map(|(_, number)| number)
             }
             None => None,
@@ -979,7 +979,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let Some(&mention) = self
             .state
-            .constructor_mentions(&self.run, former.mention)
+            .constructor_mentions(&self.work, former.mention)
             .get(number as usize)
         else {
             return Err(Wrong::Malformed.into());
@@ -1013,7 +1013,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     pub(crate) fn telescope_of(&mut self, closure: Closure) -> Result<Telescope, Wrong> {
         let node = self.state.region.closures[closure.0];
-        let (kind, count, _) = self.state.shape(&self.run, node)?;
+        let (kind, count, _) = self.state.shape(&self.work, node)?;
         Ok(Telescope {
             closure,
             outside: node.environment,
@@ -1059,7 +1059,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let node = self.state.region.rigids[rigid.0];
                 let constructor = self
                     .state
-                    .constructor_mention(&self.run, node.mention, number as usize)
+                    .constructor_mention(&self.work, node.mention, number as usize)
                     .ok_or(Wrong::Malformed)?;
                 let telescope = self.fields_of(node, constructor)?.0;
                 let telescope = telescope.ok_or(Wrong::Malformed)?;
@@ -1142,7 +1142,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn next_binder(&self, telescope: &Telescope) -> Result<Binder, Wrong> {
         let node = self.state.region.closures[telescope.closure.0];
         self.state
-            .binder(&self.run, node, telescope.given as usize)
+            .binder(&self.work, node, telescope.given as usize)
             .map_err(|_| Wrong::ArgumentCount)
     }
 
@@ -1228,7 +1228,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let binder = self.next_binder(telescope)?;
         let instance = self.state.region.closures[telescope.closure.0].instance;
         self.state
-            .evaluate(&self.run, instance, binder.type_, Self::inside(telescope))
+            .evaluate(&self.work, instance, binder.type_, Self::inside(telescope))
     }
 
     /// Gives the next binder its value, which a rule found of its type: a
@@ -1278,12 +1278,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return self.over_result(telescope, row);
         }
         let node = self.state.region.closures[telescope.closure.0];
-        let (_, _, Some(result)) = self.state.shape(&self.run, node)? else {
+        let (_, _, Some(result)) = self.state.shape(&self.work, node)? else {
             return Err(Wrong::Malformed);
         };
         let result =
             self.state
-                .evaluate(&self.run, node.instance, result, Self::inside(telescope))?;
+                .evaluate(&self.work, node.instance, result, Self::inside(telescope))?;
         match self.row_of(telescope) {
             Some(crate::rules::value::RowNode::Pointwise {
                 former,
@@ -1291,8 +1291,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 right,
             }) => {
                 let given = self.given(telescope);
-                let left = self.state.applied(&self.run, left, given)?;
-                let right = self.state.applied(&self.run, right, given)?;
+                let left = self.state.applied(&self.work, left, given)?;
+                let right = self.state.applied(&self.work, right, given)?;
                 Ok(self.equal_at(former, result, left, right))
             }
             _ => Ok(result),
@@ -1431,8 +1431,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         class: Option<Class>,
         lowest: bool,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let site = match <R::Writing as Writing>::existing(node) {
-            Some((term, _)) => match self.run.root().form(term) {
+        let site = match Check::<'s, R>::existing(node) {
+            Some((term, _)) => match self.work.form(term) {
                 Form::Sort(_, site) => site,
                 _ => return Err(Wrong::Malformed.into()),
             },
@@ -1451,15 +1451,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `Undeclared` where the member has no type yet.
     pub fn mention(&mut self, node: Over<'s, R>, target: Target) -> Rule<'s, Typed<R::Unknown>, R> {
-        let site = match <R::Writing as Writing>::existing(node) {
-            Some((term, _)) => match self.run.root().form(term) {
+        let site = match Check::<'s, R>::existing(node) {
+            Some((term, _)) => match self.work.form(term) {
                 Form::Mention(_, site) => site,
                 _ => return Err(Wrong::Malformed.into()),
             },
             None => match target {
                 Target::Own(_) => None,
                 Target::Imported(import) => {
-                    let (block, _) = luminus_terms::Imports::imported(self.run.root(), import);
+                    let (block, _) = luminus_terms::Imports::imported(&self.work, import);
                     match block.has_levels() {
                         true => Some(self.new_site()?),
                         false => None,
@@ -1471,7 +1471,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // What may not end the member holds stands where the mention is
         // taken (`holds.rs`).
         let root = self.state.root;
-        let global = self.state.resolve(&self.run, root, target);
+        let global = self.state.resolve(&self.work, root, target);
         let function = matches!(self.weak_head(type_)?, Value::FunctionType(_));
         let holding = self.mention_holds(target, global, function);
         let typed = self.typed(node, type_, holding, |builder| {
@@ -1491,9 +1491,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         site: Option<Site>,
     ) -> Result<Value<R::Unknown>, Wrong> {
         let root = self.state.root;
-        let mention = self.state.mention_of(&self.run, root, target, site)?;
+        let mention = self.state.mention_of(&self.work, root, target, site)?;
         let global = mention.global();
-        let type_ = self.state.declared_type(&self.run, mention)?;
+        let type_ = self.state.declared_type(&self.work, mention)?;
         if self.count.erased == 0
             && let Value::FunctionType(closure) = self.weak_head(type_)?
         {
@@ -1511,7 +1511,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if self.count.erased == 0
             && let Some(Declaration::External {
                 mark: Some(mark), ..
-            }) = self.state.declaration(&self.run, global, Part::Kind)
+            }) = self.state.declaration(&self.work, global, Part::Kind)
             && matches!(
                 self.held(Some(mark), type_, Held::Linear),
                 Ok(Held::Ghost) | Err(Refusal::Stuck(_))
@@ -1592,7 +1592,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::FieldCount.into());
         };
         for before in 0..field {
-            let projected = self.state.project(&self.run, whole, before)?;
+            let projected = self.state.project(&self.work, whole, before)?;
             self.give(&mut telescope, projected)?;
         }
         let mark = self.next_binder(&telescope)?.mark;
@@ -1750,17 +1750,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         expected: Option<Expected<R::Unknown>>,
         slots: usize,
     ) -> Sequence<R::Unknown> {
-        let environment = self.run.writing().environment(node);
+        let environment = self.work.environment(node);
         Sequence {
             outside: environment,
             names: self.names(environment, slots),
             expected,
             owes: false,
-            writes: <R::Writing as Writing>::WRITES
-                && <R::Writing as Writing>::existing(node).is_none(),
+            writes: Check::<'s, R>::WRITES && Check::<'s, R>::existing(node).is_none(),
             written: Statements::default(),
             opened: Vec::new(),
-            depth: self.run.writing().depth(),
+            depth: self.work.depth(),
         }
     }
 
@@ -1799,7 +1798,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mark: Option<Class>,
         constant: bool,
     ) -> DeclaringBinding<R::Unknown> {
-        let inside = self.run.writing().environment(node);
+        let inside = self.work.environment(node);
         self.enter_type();
         DeclaringBinding {
             inside,
@@ -1839,7 +1838,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: luminus_terms::Term,
         type_: Value<R::Unknown>,
     ) -> Result<luminus_terms::Term, Wrong> {
-        let writing = self.run.writing();
+        let writing = &mut self.work;
         let made = (writing.depth(), writing.environment_now());
         self.statement_term(at, 0, term, made, type_)
     }
@@ -1856,8 +1855,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         type_: Value<R::Unknown>,
     ) -> Result<luminus_terms::Term, Wrong> {
         let (depth, environment) = made;
-        let Some((term, unknown)) = self.run.writing().raise_to(written, depth, at.0 + under)
-        else {
+        let Some((term, unknown)) = self.work.raise_to(written, depth, at.0 + under) else {
             return Err(Wrong::Misplaced);
         };
         if let Some(unknown) = unknown {
@@ -1870,17 +1868,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Opens, in the writer, the binder of the next name of a sequence a
     /// rule writes, and stands the writer inside it.
     pub(crate) fn named_in(&mut self, sequence: &mut Sequence<R::Unknown>, name: Option<Name>) {
-        let Some(node) = <R::Writing as Writing>::fresh() else {
+        let Some(node) = Check::<'s, R>::fresh() else {
             return;
         };
         // The name the writer binds is the value at its level inside the
         // sequence, given already.
-        let level = self.run.writing().depth();
+        let level = self.work.depth();
         let named = self.state.region.at_level(sequence.inside(), level);
         if let Some(variable) = self.bind_local(node, named) {
             sequence.written.names.push((variable, name));
         }
-        self.run.writing().stand_in(node, sequence.inside());
+        self.work.stand_in(node, sequence.inside());
     }
 
     /// Opens, in the writer, the binder of a local, which keeps the level
@@ -1890,9 +1888,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: Over<'s, R>,
         local: Option<Value<R::Unknown>>,
     ) -> Option<luminus_terms::Variable> {
-        let variable = self.run.writing().bind(node)?;
+        let variable = self.work.bind(node)?;
         if let Some(Value::Local(local)) = local {
-            let level = self.run.writing().depth() - 1;
+            let level = self.work.depth() - 1;
             self.state.region.locals[local.0].level = Some(level);
         }
         Some(variable)
@@ -1986,7 +1984,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 None => false,
             };
         self.room(sequence, count);
-        if <R::Writing as Writing>::WRITES && sequence.writes {
+        if Check::<'s, R>::WRITES && sequence.writes {
             let value = self.statement_part(sequence.next_at(), 0, &value)?;
             sequence.push_written(luminus_terms::Bound::Open {
                 value,
@@ -1997,7 +1995,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // defined as their constructor to the end of the sequence: a
         // path of it then reads what a branch learns of its names
         // (`language/syntax.md`, Refinement).
-        let variable = match self.state.force(&self.run, whole)? {
+        let variable = match self.state.force(&self.work, whole)? {
             Value::Local(local)
                 if self.state.region.locals[local.0].value.is_none()
                     && record.telescope.is_some() =>
@@ -2026,7 +2024,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     named
                 }
                 None => {
-                    let projected = self.state.project(&self.run, whole, field as u32)?;
+                    let projected = self.state.project(&self.work, whole, field as u32)?;
                     self.give_name(&mut sequence.names, type_, projected)?
                 }
             };
@@ -2129,7 +2127,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         value: Value<R::Unknown>,
         field: u32,
     ) -> Result<Value<R::Unknown>, Wrong> {
-        self.state.project(&self.run, value, field)
+        self.state.project(&self.work, value, field)
     }
 
     /// The fields of a type, where it is a record.
@@ -2191,7 +2189,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         environment: Environment,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
         self.try_alternatives(term, environment, None);
-        let closed = self.run.root().free_range(term) == 0;
+        let closed = self.work.free_range(term) == 0;
         let key = (
             term,
             if closed {
@@ -2208,7 +2206,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .state
                 .region
                 .types
-                .get(key, |unknown| self.run.root().solution(unknown).is_none())
+                .get(key, |unknown| self.work.solution(unknown).is_none())
         {
             // Only a part that holds nothing is kept (below).
             let type_ = self.state.region.answer(kept);
@@ -2261,7 +2259,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// As `inferable`, of a term of the block in work.
     pub(crate) fn inferable_term(&self, mut term: Term) -> bool {
         loop {
-            let form = self.run.root().form(term);
+            let form = self.work.form(term);
             if Self::checked_only(&form).is_some() {
                 return false;
             }
@@ -2284,7 +2282,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         environment: Environment,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
         let node = Self::read_node(term, environment);
-        let form = self.run.root().form(term);
+        let form = self.work.form(term);
         if let Some(wrong) = Self::checked_only(&form) {
             return Err(wrong.into());
         }
@@ -2332,7 +2330,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: Term,
         environment: Environment,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let (stated, number, items) = match self.run.root().form(term) {
+        let (stated, number, items) = match self.work.form(term) {
             Form::Number {
                 type_,
                 negative,
@@ -2356,14 +2354,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.is_sort(sort?)?;
         let type_ = self.evaluate(stated, environment)?;
         let root = self.state.root;
-        let known = |check: &mut Self, term: Term| match check.run.root().form(term) {
+        let known = |check: &mut Self, term: Term| match check.work.form(term) {
             Form::Mention(target, _) => {
-                let global = check.state.resolve(&check.run, root, target);
+                let global = check.state.resolve(&check.work, root, target);
                 check.known_name(global)
             }
             _ => None,
         };
-        let function = match self.run.root().form(stated) {
+        let function = match self.work.form(stated) {
             Form::Application { function, .. } => Some(function),
             _ => None,
         };
@@ -2427,7 +2425,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             cells,
             items,
             repeated,
-        } = self.run.root().form(term)
+        } = self.work.form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -2464,7 +2462,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             cells,
             length,
             statement,
-        } = self.run.root().form(term)
+        } = self.work.form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -2491,7 +2489,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: Term,
         environment: Environment,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::TupleType { binders } = self.run.root().form(term) else {
+        let Form::TupleType { binders } = self.work.form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
@@ -2549,12 +2547,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: Over<'s, R>,
         local: crate::rules::value::Local<R::Unknown>,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let level = match <R::Writing as Writing>::existing(node) {
+        let level = match Check::<'s, R>::existing(node) {
             Some(_) => 0,
             None => self.local_level(local, None).ok_or(Wrong::Malformed)?,
         };
         let type_ = self.mention_local(local);
-        let environment = self.run.writing().environment(node);
+        let environment = self.work.environment(node);
         self.captured(local, environment);
         let holding = self.local_holding(local);
         let mut typed = self.typed(node, type_, holding, |builder| builder.at(level));
@@ -2583,7 +2581,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: Term,
         environment: Environment,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Projection { value, field } = self.run.root().form(term) else {
+        let Form::Projection { value, field } = self.work.form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let subject = self.subject();
@@ -2598,7 +2596,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: Term,
         environment: Environment,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Field { at, type_, field } = self.run.root().form(term) else {
+        let Form::Field { at, type_, field } = self.work.form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let at = self.infer(at, environment)?;
@@ -2613,7 +2611,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: Term,
         environment: Environment,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Cut { access, pieces } = self.run.root().form(term) else {
+        let Form::Cut { access, pieces } = self.work.form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let step = self.cut(Self::read_node(term, environment));
@@ -2637,7 +2635,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             type_,
             shell,
             pieces,
-        } = self.run.root().form(term)
+        } = self.work.form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -2663,7 +2661,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Form::Application {
             function,
             arguments,
-        } = self.run.root().form(term)
+        } = self.work.form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -2786,13 +2784,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             branches,
             default,
             respects,
-        } = self.run.root().form(term)
+        } = self.work.form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
         let own: Vec<u32> = branches.iter().map(|(number, _)| number).collect();
         let default = default.is_some();
-        let motive = self.run.root().branch_form(motive);
+        let motive = self.work.branch_form(motive);
         if motive.names.len() != 1 {
             return Err(Wrong::BinderCount.into());
         }
@@ -2868,7 +2866,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             to,
             proof,
             value,
-        } = self.run.root().form(term)
+        } = self.work.form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -2896,7 +2894,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             goal,
             locals,
             certificate,
-        } = self.run.root().form(term)
+        } = self.work.form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -2916,7 +2914,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             left,
             right,
             proof,
-        } = self.run.root().form(term)
+        } = self.work.form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -2941,7 +2939,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         statement: Option<StatementCursor>,
         arm: Arm,
     ) -> Result<Option<luminus_terms::Branch>, Wrong> {
-        let (branches, default) = match (self.run.root().form(term), statement) {
+        let (branches, default) = match (self.work.form(term), statement) {
             (
                 Form::Match {
                     branches, default, ..
@@ -2977,8 +2975,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Rule<'s, BranchPart<R::Unknown>, R> {
         let branch = self.branch_of(term, statement, offer.arm)?;
         let form = self
-            .run
-            .root()
+            .work
             .branch_form(branch.ok_or_else(|| missing(offer.arm))?);
         if form.names.len() != offer.fields.len() + offer.hypotheses.len()
             || form.hypotheses.len() != offer.hypotheses.len()
@@ -3003,11 +3000,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Form::Match {
             respects: Some(proof),
             ..
-        } = self.run.root().form(term)
+        } = self.work.form(term)
         else {
             return Err(Wrong::Fault(crate::rules::count::FaultKind::QuotientRead).into());
         };
-        let form = self.run.root().branch_form(proof);
+        let form = self.work.branch_form(proof);
         if form.names.len() != 3 || !form.hypotheses.is_empty() {
             return Err(Wrong::BinderCount.into());
         }
@@ -3023,7 +3020,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         statement: Option<StatementCursor>,
         hypothesis: &Hypothesis<'_, R::Unknown>,
     ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
-        let taken = match (self.run.root().form(term), statement) {
+        let taken = match (self.work.form(term), statement) {
             (Form::Sequence { statements, .. }, Some(cursor)) => match statements.read(cursor) {
                 Some((
                     SequenceStatement::Take {
@@ -3041,8 +3038,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(stated) => stated,
             None => {
                 let branch = self.branch_of(term, statement, hypothesis.arm)?;
-                self.run
-                    .root()
+                self.work
                     .branch_form(branch.ok_or_else(|| missing(hypothesis.arm))?)
                     .hypotheses
             }
@@ -3100,7 +3096,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             kind,
             binders,
             result,
-        } = self.run.root().form(term)
+        } = self.work.form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -3126,7 +3122,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         environment: Environment,
         expected: Option<Expected<R::Unknown>>,
     ) -> Rule<'s, (Sequence<R::Unknown>, Term), R> {
-        let Form::Sequence { statements, result } = self.run.root().form(term) else {
+        let Form::Sequence { statements, result } = self.work.form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let (slots, mut cursor) = (statements.slots() as usize, statements.start());
@@ -3134,7 +3130,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         loop {
             // The statement is read again from its place, so that nothing
             // of the term is held while a rule runs.
-            let read: Option<(Statement, StatementCursor)> = match self.run.root().form(term) {
+            let read: Option<(Statement, StatementCursor)> = match self.work.form(term) {
                 Form::Sequence { statements, .. } => {
                     statements.read(cursor).map(|(statement, next)| {
                         let statement = match statement {
@@ -3352,7 +3348,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         expected: Value<R::Unknown>,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
         self.try_alternatives(term, environment, Some(expected));
-        match self.run.root().form(term) {
+        match self.work.form(term) {
             Form::Function { .. } => {
                 return self.nested(|check| check.check_function(term, environment, expected));
             }
@@ -3395,7 +3391,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             kind,
             binders,
             body,
-        } = self.run.root().form(term)
+        } = self.work.form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -3432,7 +3428,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         environment: Environment,
         expected: Value<R::Unknown>,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Tuple { fields } = self.run.root().form(term) else {
+        let Form::Tuple { fields } = self.work.form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let fields: Vec<Term> = fields.iter().collect();

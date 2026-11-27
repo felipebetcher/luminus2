@@ -311,15 +311,15 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug>
     /// # Errors
     ///
     /// `Malformed` where the site names another block.
-    pub(crate) fn mention_of<R: crate::rules::run::Run<'s, Unknown = U>>(
+    pub(crate) fn mention_of<W: crate::rules::typed::Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         at: Instance,
         target: luminus_terms::Target,
         site: Option<Site>,
     ) -> Result<Mention, crate::rules::run::Wrong> {
-        let global = self.resolve(run, at, target);
-        let reading = self.instance_of(run, global, at, site)?;
+        let global = self.resolve(work, at, target);
+        let reading = self.instance_of(work, global, at, site)?;
         Ok(Mention { global, reading })
     }
 
@@ -357,9 +357,9 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug>
 
     /// The constructors of the former a mention names, each read where
     /// the former is. O(the constructors).
-    pub(crate) fn constructor_mentions<R: crate::rules::run::Run<'s, Unknown = U>>(
+    pub(crate) fn constructor_mentions<W: crate::rules::typed::Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         former: Mention,
     ) -> Vec<Mention> {
         let sibling = |member: &Member| Mention {
@@ -370,8 +370,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug>
             reading: former.reading,
         };
         match self.block_of(former.global) {
-            None => run
-                .root()
+            None => work
                 .constructors(former.global.member)
                 .iter()
                 .map(sibling)
@@ -389,18 +388,14 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug>
 
     /// The constructor of that number of the former a mention names,
     /// read where the former is. O(1).
-    pub(crate) fn constructor_mention<R: crate::rules::run::Run<'s, Unknown = U>>(
+    pub(crate) fn constructor_mention<W: crate::rules::typed::Work<'s, Unknown = U>>(
         &self,
-        run: &R,
+        work: &W,
         former: Mention,
         number: usize,
     ) -> Option<Mention> {
         let member = match self.block_of(former.global) {
-            None => run
-                .root()
-                .constructors(former.global.member)
-                .get(number)
-                .copied(),
+            None => work.constructors(former.global.member).get(number).copied(),
             Some(block) => {
                 self.read_of(block, former.global, crate::rules::run::Part::Constructors);
                 block
@@ -420,13 +415,13 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug>
 
     /// The former of the constructor a mention names, read where the
     /// constructor is; none for a member that is no constructor. O(1).
-    pub(crate) fn former_mention<R: crate::rules::run::Run<'s, Unknown = U>>(
+    pub(crate) fn former_mention<W: crate::rules::typed::Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         constructor: Mention,
     ) -> Option<Mention> {
         let Some(luminus_terms::Declaration::Constructor { former, .. }) =
-            self.declaration(run, constructor.global, crate::rules::run::Part::Kind)
+            self.declaration(work, constructor.global, crate::rules::run::Part::Kind)
         else {
             return None;
         };

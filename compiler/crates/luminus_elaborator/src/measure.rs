@@ -259,7 +259,7 @@ pub(crate) fn fueled_type<'s>(
             let shape = check.binder_shape(&at)?;
             let parameter = check.parameter(&at)?;
             drop(at);
-            let name = shape.name.map(|name| check.run_mut().writer.name(&name));
+            let name = shape.name.map(|name| check.writer_mut().name(&name));
             Ok::<_, crate::elaboration::Stop>(BinderPart {
                 name,
                 mark: shape.mark,
@@ -615,11 +615,11 @@ fn library_applied(
     name: Role,
     values: &[Value<Unknown>],
 ) -> Elab<(Value<Unknown>, Value<Unknown>)> {
-    let run = check.run_mut();
+    let (run, writer) = check.run_and_writer();
     let Some((block, member)) = run.role(name) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let target = run.import(block, member);
+    let target = writer.import(block, member);
     Ok(crate::unify::applied(
         check,
         luminus_kernel::Callee::Member(target),
@@ -1041,7 +1041,7 @@ fn goes_down(
         for call in &measured.calls {
             let there = crate::elaboration::Surroundings {
                 standing: crate::elaboration::standing_of(check, call.fuel),
-                depth: check.run().writer.unknown_depth(call.fuel),
+                depth: check.writer().unknown_depth(call.fuel),
                 parts: crate::elaboration::Parts::Apart,
             };
             let below = crate::elaboration::elsewhere(check, there, |check| {
@@ -1282,7 +1282,7 @@ fn steps_at(
     let measure = measure_of(check, fuel_type)?;
     let there = crate::elaboration::Surroundings {
         standing: crate::elaboration::standing_of(check, call.fuel),
-        depth: check.run().writer.unknown_depth(call.fuel),
+        depth: check.writer().unknown_depth(call.fuel),
         parts: crate::elaboration::Parts::Apart,
     };
     crate::elaboration::elsewhere(check, there, |check| {
@@ -1365,7 +1365,7 @@ fn ordered(
         };
         let there = crate::elaboration::Surroundings {
             standing: crate::elaboration::standing_of(check, measured.scope),
-            depth: check.run().writer.unknown_depth(measured.scope),
+            depth: check.writer().unknown_depth(measured.scope),
             parts: crate::elaboration::Parts::Apart,
         };
         let built = crate::elaboration::elsewhere(check, there, |check| {
@@ -1458,7 +1458,7 @@ fn natural(check: &mut Ck<'_>, number: u32) -> Elab<Value<Unknown>> {
 /// it, or, where a comparison solved that unknown to another call's
 /// first, the two are compared, which solves the other's.
 fn solve_call(check: &mut Ck<'_>, call: &Call, value: Value<Unknown>) -> Elab<()> {
-    if check.run().writer.solution(call.fuel).is_none() {
+    if check.writer().solution(call.fuel).is_none() {
         return solve(check, call.fuel, value);
     }
     crate::unify::fits_or_waits(check, call.passed, value)?;
@@ -1503,13 +1503,17 @@ impl Source {
 /// Whether a part whose calls go down by no list is walked again with a
 /// fuel: each of its definitions was written by its statement as a
 /// function and was not walked again, and the library gives a fuel.
-pub(crate) fn walks_again(run: &mut Elaboration<'_>, members: &[Member]) -> bool {
+pub(crate) fn walks_again(
+    run: &mut Elaboration<'_>,
+    writer: &luminus_kernel::Writer<'_>,
+    members: &[Member],
+) -> bool {
     members.iter().all(|member| {
         run.cycles
             .sources
             .get(member)
             .is_some_and(|source| !source.walked)
-            && !type_names_any(run, *member, members)
+            && !type_names_any(writer, *member, members)
     }) && run.role(Role::EveryNaturalIsAccessible).is_some()
 }
 
@@ -1517,9 +1521,8 @@ pub(crate) fn walks_again(run: &mut Elaboration<'_>, members: &[Member]) -> bool
 /// through the solutions of the unknowns it holds: a type is no body,
 /// and a name of the cycle there is not walked again, so such a cycle
 /// goes down by its lists or not at all. O(the nodes of the type).
-fn type_names_any(run: &Elaboration<'_>, member: Member, members: &[Member]) -> bool {
+fn type_names_any(writer: &luminus_kernel::Writer<'_>, member: Member, members: &[Member]) -> bool {
     use luminus_terms::{Declaration, Form, Read, Target};
-    let writer = &run.writer;
     let type_ = match writer.declaration(member) {
         Some(Declaration::Definition { type_, .. } | Declaration::Declared { type_ }) => type_,
         _ => return false,
@@ -1638,7 +1641,7 @@ fn again_part<'s>(
     verdicts_only(check, diagnostics);
     let Some((part, maker)) = part else {
         for &member in members {
-            check.run_mut().writer.assume(member);
+            check.writer_mut().assume(member);
         }
         return false;
     };
@@ -1667,7 +1670,7 @@ fn walk_part<'s>(
         let type_ = declared_type(check, member)?;
         let (typed, made, position) = fueled_type(check, function, type_, &names)?;
         let fueled = crate::definition::reserve(check, At::Node(function));
-        check.run_mut().writer.declare(fueled, &typed);
+        check.writer_mut().declare(fueled, &typed);
         let value = check.value(&typed)?;
         crate::definition::decide_by_type(check, fueled, value);
         check.run_mut().cycles.renamed.push((member, fueled));
@@ -1731,7 +1734,7 @@ fn in_statement<'s>(
 /// The declared type of a definition, as a value.
 fn declared_type(check: &mut Ck<'_>, member: Member) -> Elab<Value<Unknown>> {
     use luminus_terms::Read;
-    let type_ = match check.run().writer.declaration(member) {
+    let type_ = match check.writer().declaration(member) {
         Some(
             luminus_terms::Declaration::Definition { type_, .. }
             | luminus_terms::Declaration::Declared { type_ },
@@ -1799,7 +1802,7 @@ fn walk_fueled<'s>(
                         .get(position)
                         .copied()
                         .flatten()
-                        .map(|name| check.run_mut().writer.name(name))
+                        .map(|name| check.writer_mut().name(name))
                 },
                 |check, position, local, mark| match names.get(position) {
                     Some(name) => check.run_mut().enter(*name, local),
@@ -1865,7 +1868,7 @@ fn rewritten<'s>(
                     .get(position)
                     .copied()
                     .flatten()
-                    .map(|name| check.run_mut().writer.name(name))
+                    .map(|name| check.writer_mut().name(name))
             },
             |check, position, local, mark| {
                 let name = names.get(position).copied().flatten();
@@ -1923,12 +1926,12 @@ fn rewritten<'s>(
     })
     .and_then(|body| crate::unify::finish(check, first_unknown).map(|()| body));
     check.caller_ends();
-    let outcome = body.map(|body| check.run_mut().writer.rewrite_body(again.member, &body));
+    let outcome = body.map(|body| check.writer_mut().rewrite_body(again.member, &body));
     let failed = outcome.is_err();
     let whole = crate::definition::statement_ends(check, outcome, diagnostics, declared);
     verdicts_only(check, diagnostics);
     if failed {
-        check.run_mut().writer.assume(again.member);
+        check.writer_mut().assume(again.member);
     }
     whole
 }
