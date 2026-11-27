@@ -61,9 +61,11 @@
 //! (`Found::Refuted`). A content
 //! `.Uninitialized` asked of one of class `free` is forgotten first, and
 //! of one used once is LUS4006. Where no access answers a request that
-//! leaves its part open, a `Frozen` at the address does: `thaw` gives an
+//! leaves its part open, a fact at the address does, of the former the
+//! instance of `Freezable` at the request's former names: `thaw` gives an
 //! access of some part, and after the statement `freeze` takes back what
-//! the call gave back (`refrozen`).
+//! the call gave back (`refrozen`). A token with a part, with an address
+//! or none, is taken by part of the pieces that answer it (`taken`).
 //!
 //! **Where the address is read.** An address is read as a root and steps
 //! (`addresses.rs`). The candidates at the roots of the class of the
@@ -79,10 +81,11 @@
 //! type is a tuple type or leaves one constructor that can be built
 //! (`buildable`, `Check::alone`).
 //!
-//! **Moves.** Each thing the search does to a token is a call of a
-//! `tracked function` of `memory.lus` it writes, bound in front of the
-//! statement (`split_part`, `join_part`, `forget`, `thaw`), given each token it
-//! moves by its name, so the kernel counts and types it as any call.
+//! **Moves.** Each thing the search does to a token is a call through the
+//! instance of a trait of `memory.lus` at its former (`Fractional`,
+//! `Forgettable`, `Freezable`), bound in front of the statement
+//! (`moves.rs`), given each token it moves by its name, so the kernel
+//! counts and types it as any call.
 //!
 //! **Loops and join points.** A loop and a join point are handed every
 //! token the search could take inside (`loops.rs`, `handed_locals`, never
@@ -168,27 +171,29 @@ pub(crate) use request::{Proved, address_of, prove, token_head};
 /// a call inside a spine, `F(x).Owned`, is no part of its key.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Head {
-    Former(usize, u32),
-    Spine { root: Rooted, fields: Vec<u32> },
+    /// The former's key: the address of its block, zero for the block in
+    /// work, and its member, as the table of instances keys it.
+    Former(crate::names::Key),
+    Spine {
+        root: Rooted,
+        fields: Vec<u32>,
+    },
 }
 
 /// What a spine that does not reduce starts from.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Rooted {
     Local(Local),
-    Member(usize, u32),
+    Member(crate::names::Key),
 }
 
-/// The key of a member of a block: the address of the block and the
-/// member's index.
+/// The key of a member of a block: the address of the block, zero for the
+/// block in work, and the member.
 fn member_key(
     block: Option<&std::sync::Arc<luminus_terms::Block>>,
     member: luminus_terms::Member,
-) -> (usize, u32) {
-    (
-        crate::constructors::address(block).unwrap_or(0),
-        member.index() as u32,
-    )
+) -> crate::names::Key {
+    (crate::constructors::address(block).unwrap_or(0), member)
 }
 
 impl Head {
@@ -197,8 +202,7 @@ impl Head {
         block: Option<&std::sync::Arc<luminus_terms::Block>>,
         member: luminus_terms::Member,
     ) -> Self {
-        let (block, member) = member_key(block, member);
-        Self::Former(block, member)
+        Self::Former(member_key(block, member))
     }
 }
 
@@ -208,8 +212,7 @@ impl Rooted {
         block: Option<&std::sync::Arc<luminus_terms::Block>>,
         member: luminus_terms::Member,
     ) -> Self {
-        let (block, member) = member_key(block, member);
-        Self::Member(block, member)
+        Self::Member(member_key(block, member))
     }
 }
 
@@ -568,15 +571,9 @@ fn shared(
                 return Err(luminus_kernel::Wrong::Malformed.into());
             };
             let share = match (request.roles.address, request.roles.content) {
-                (Some(at), Some(content)) => content_taken(
-                    check,
-                    node,
-                    &request,
-                    request.arguments[at],
-                    share,
-                    content,
-                    (true, false),
-                )?,
+                (Some(_), Some(content)) => {
+                    content_taken(check, node, &request, share, content, (true, false))?
+                }
                 _ => share,
             };
             answers[index] = Some(Answer::Held(share));
@@ -709,30 +706,20 @@ fn given_last_in(check: &mut Elaborator<'_>, value: Value, found: &mut Vec<Local
     Ok(())
 }
 
-/// An access split into two halves of its part by `split_part`.
+/// A token split into two halves of its part, through its former's
+/// instance of `Fractional` (`moves.rs`, `split`).
 pub(super) fn halved(check: &mut Elaborator<'_>, node: Node, held: Held) -> Elab<(Held, Held)> {
     let Some(asked) = read(check, held.type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let (Some(at), Some(part)) = (asked.roles.address, asked.roles.part) else {
+    let Some(part) = asked.roles.part else {
         return Err(several(check, node, std::iter::once(&held)));
     };
     let has = asked.arguments[part];
     let Some(half) = memory_value(check, Role::PartHalf, &[has])? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let address = value_operand(check, node, asked.arguments[at])?;
-    let p = value_operand(check, node, half)?;
-    let q = value_operand(check, node, half)?;
-    let access = token_operand(check, node, &held)?;
-    let made = moved(
-        check,
-        node,
-        Role::SplitPart,
-        vec![("at", address), ("p", p), ("q", q), ("access", access)],
-        2,
-    )?;
-    Ok((held_local(check, made[0])?, held_local(check, made[1])?))
+    split(check, node, &held, (half, half))
 }
 
 /// The token for a binder of the call in work given last, asked again:

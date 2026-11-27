@@ -162,15 +162,34 @@ impl<'s> Check<'s> {
     /// incoherent, as Rust found of an `impl Send` at chosen arguments
     /// (`suspicious_auto_trait_impls`, rust-lang/rust#93367): what depends
     /// on an argument is a premise, which the model's lemma states and the
-    /// walk asks. O(the binders).
+    /// walk asks.
+    ///
+    /// The instance of `Splits` is the former's instance of `Fractional`
+    /// (`language/proofs.md`, `Splits`): its binders are the former's but
+    /// its part, the first of the known `Part`, and it gives
+    /// `Fractional(function (part) { F(x1, ..., part, ..., xn) })`, the
+    /// former abstracted at its part, as Iris's `Fractional Φ` is of a
+    /// predicate with its other arguments fixed (`bi/lib/fractional.v`).
+    /// O(the binders).
     fn is_instance(&mut self, global: Global, judgment: Judgment, former: Global) -> Rule<bool> {
         let declared = self.state.type_by_rule(&self.work, former)?;
         let arity = match self.weak_head(declared)? {
             Value::FunctionType(_) => self.telescope(declared)?.count(),
             _ => 0,
         };
+        let part = match judgment {
+            Judgment::Splits => match self.part_binder(declared)? {
+                Some((position, of)) => Some((position, of)),
+                None => return Ok(false),
+            },
+            _ => None,
+        };
+        // The instance's own binders: the former's, but its part.
+        let own = arity - u32::from(part.is_some());
         let mut type_ = self.state.type_by_rule(&self.work, global)?;
-        let mut parameters = Vec::with_capacity(arity as usize);
+        // The value each binder of the former is given: the instance's
+        // binder, or at the part the variable the family is applied to.
+        let mut given = Vec::with_capacity(arity as usize);
         // A judgment defined as a function type, as `Plain`, is the
         // result, and none of its binders is the instance's.
         if self.judgment_goal(type_)?.is_none()
@@ -184,9 +203,18 @@ impl<'s> Check<'s> {
                 0 => None,
                 _ => Some(self.telescope(declared)?),
             };
+            let mut taken = 0;
             while telescope.given() < telescope.count() {
+                if let (Some((at, of)), Some(binders)) = (part, &mut binders)
+                    && given.len() == at as usize
+                {
+                    let variable = self.new_variable(of);
+                    self.give(binders, variable)?;
+                    given.push(variable);
+                    continue;
+                }
                 let ours = self.parameter(&telescope)?;
-                if telescope.given() >= arity {
+                if taken >= own {
                     if self.judgment_goal(ours)?.is_none() && !self.class_of(ours)?.proposition {
                         return Ok(false);
                     }
@@ -197,22 +225,41 @@ impl<'s> Check<'s> {
                     }
                 }
                 let local = self.bind(&mut telescope)?;
-                if parameters.len() < arity as usize {
-                    parameters.push(local);
+                if taken < own {
+                    given.push(local);
                     if let Some(binders) = &mut binders {
                         self.give(binders, local)?;
                     }
                 }
+                taken += 1;
             }
             type_ = self.result(&telescope)?;
         }
-        if parameters.len() != arity as usize {
+        // A part last among the binders comes after the instance's.
+        if let Some((at, of)) = part
+            && given.len() == at as usize
+        {
+            given.push(self.new_variable(of));
+        }
+        if given.len() != arity as usize {
             return Ok(false);
         }
-        let Some((of, part)) = self.judgment_goal(type_)? else {
-            return Ok(false);
+        let at_former = match part {
+            Some((at, _)) => match self.fractional_family(type_)? {
+                Some(family) => self.applied_to(family, &[given[at as usize]])?,
+                None => return Ok(false),
+            },
+            None => {
+                let Some((of, at_former)) = self.judgment_goal(type_)? else {
+                    return Ok(false);
+                };
+                if of != judgment {
+                    return Ok(false);
+                }
+                at_former
+            }
         };
-        let Value::Rigid(head) = self.weak_head(part)? else {
+        let Value::Rigid(head) = self.weak_head(at_former)? else {
             return Ok(false);
         };
         let node = self.state.region.rigids[head.0];
@@ -222,7 +269,7 @@ impl<'s> Check<'s> {
             (None, None) => true,
             _ => false,
         };
-        if of != judgment || !same_block || head.member != former.member {
+        if !same_block || head.member != former.member {
             return Ok(false);
         }
         let arguments = node
@@ -231,7 +278,7 @@ impl<'s> Check<'s> {
         if arguments.count() != arity as usize {
             return Ok(false);
         }
-        for (position, parameter) in parameters.into_iter().enumerate() {
+        for (position, parameter) in given.into_iter().enumerate() {
             let argument = self.argument_at(arguments, position)?;
             let (Value::Local(given), Value::Local(bound)) = (self.weak_head(argument)?, parameter)
             else {
@@ -242,6 +289,68 @@ impl<'s> Check<'s> {
             }
         }
         Ok(true)
+    }
+
+    /// The place of the part of a former, and its type: its first binder
+    /// of the known `Part`, which the search reads as the part of a token
+    /// too. O(the binders).
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check.
+    pub(crate) fn part_binder(&mut self, declared: Value) -> Rule<Option<(u32, Value)>> {
+        if !matches!(self.weak_head(declared)?, Value::FunctionType(_)) {
+            return Ok(None);
+        }
+        let mut telescope = self.telescope(declared)?;
+        while telescope.given() < telescope.count() {
+            let binder = self.parameter(&telescope)?;
+            if self.known_head(binder)? == Some(Known::Part) {
+                return Ok(Some((telescope.given(), binder)));
+            }
+            self.bind(&mut telescope)?;
+        }
+        Ok(None)
+    }
+
+    /// The family of a type `Fractional(family)`, where its head is stated
+    /// `Known::Fractional`. O(1) past its weak head.
+    fn fractional_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        if self.known_name(node.global()) != Some(Known::Fractional) {
+            return Ok(None);
+        }
+        let arguments = node
+            .arguments
+            .unwrap_or(crate::rules::value::Arguments::NONE);
+        if arguments.count() != 1 {
+            return Ok(None);
+        }
+        Ok(Some(self.argument_at(arguments, 0)?))
+    }
+
+    /// Whether a member is `Fractional(Token)`: a `type` of one parameter,
+    /// a family of tokens over one binder of the known `Part`. What its
+    /// fields are, `split` and `join`, its role's type says where it is
+    /// declared (`luminus_elaborator`, `roles.rs`). O(1).
+    fn is_fractional(&mut self, global: Global) -> Rule<bool> {
+        let Some((type_, 1)) = self.former_type(global)? else {
+            return Ok(false);
+        };
+        let Some((types, _, _)) = self.opened_binders(type_, 1)? else {
+            return Ok(false);
+        };
+        let Some((binders, _, result)) = self.opened_binders(types[0], 1)? else {
+            return Ok(false);
+        };
+        Ok(self.known_head(binders[0])? == Some(Known::Part)
+            && matches!(
+                self.weak_head(result)?,
+                Value::Sort(Some(Class::Tracked), _)
+            ))
     }
 
     /// Whether a member is `View(T, N)`: a `type` of two parameters and
@@ -400,12 +509,25 @@ impl<'s> Check<'s> {
         let arguments = node
             .arguments
             .unwrap_or(crate::rules::value::Arguments::NONE);
+        // The instance of `Splits` is of `Fractional`, over the former's
+        // binders but its part (`is_instance`).
+        let part = match judgment {
+            Judgment::Splits => {
+                let declared = self.state.type_by_rule(&self.work, former)?;
+                self.part_binder(declared)?
+                    .map(|(position, _)| position as usize)
+            }
+            _ => None,
+        };
         let mut premises = Vec::new();
         if self.judgment_goal(type_)?.is_none()
             && let Value::FunctionType(_) = self.weak_head(type_)?
         {
             let mut telescope = self.telescope(type_)?;
             for position in 0..arguments.count() {
+                if Some(position) == part {
+                    continue;
+                }
                 let argument = self.argument_at(arguments, position)?;
                 self.give(&mut telescope, argument)?;
             }
@@ -417,7 +539,7 @@ impl<'s> Check<'s> {
                 });
                 self.bind(&mut telescope)?;
             }
-        } else if arguments.count() > 0 {
+        } else if arguments.count() > usize::from(part.is_some()) {
             return Err(Wrong::Malformed.into());
         }
         Ok(Some(premises))
@@ -685,6 +807,7 @@ impl<'s> Check<'s> {
                     && self.is_quotient(global, equivalent)?
             }
             Known::Judged(judgment) => self.reads_a_property(global, judgment)?,
+            Known::Fractional => self.is_fractional(global)?,
             Known::Former {
                 table,
                 memory,

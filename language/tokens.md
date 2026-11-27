@@ -185,15 +185,27 @@ instance of a trait of `memory.lus` at the former of the token: from the table
 of instances ([Traits and instances](#traits-and-instances)), or a fact in
 scope. There is one trait for each kind of move:
 
-- **`Fractional(F)`**: `split` and `join` over the former's `Part` binder,
-  with the law that relates them. A token is split and joined by part only
-  where its former has an instance. So [`Splits`](proofs.md#splits) holds of a
-  former exactly where it has one, and a cut below part 1 scales each
+- **`Fractional(Token)`**: `split` and `join`, over the token as a function
+  of its part alone, `function (part) { Access(at, content, part = part) }`,
+  as Iris's `Fractional` is of a predicate with its other arguments fixed.
+  `split(p, q, whole)` gives the parts `p` and `q` of a token of part
+  `p + q`, and `join` is the converse: the two ways of one law. An
+  instance's binders are the former's but its part, then what it asks, as
+  `splits: Splits(T)` of an access. A token is split and joined by part only
+  where its former has an instance. So [`Splits`](proofs.md#splits) holds of
+  a former exactly where it has one, and a cut below part 1 scales each
   `tracked` field whose former has one ([The cut](memory.md#the-cut)). A
   program's own token with a part, as a `Lease(at, part)` with an instance,
-  splits as `Access` does.
-- **`Forgettable`**: forgets a content of class `free`.
-- **`Freezable`**: `freeze` and `thaw` (below).
+  splits as `Access` does. A field of a key record whose type is
+  `Fractional` at a sibling field, as `fractional` of an `Allocator` at
+  `A.Owned`, is the instance at that field.
+- **`Forgettable(Token)`**: `forget`, over the token as a function of its
+  cell's type, address and content: a content of class `free` becomes
+  `.Uninitialized`.
+- **`Freezable(Token, Fact)`**: `freeze` and `thaw` (below), over the token
+  and its fact as functions of the cell's type, address and content, and
+  the token's part. The fact a request that only reads is answered by is
+  the one the instance at the former asked names.
 - The cut and the mend by field of a former other than `Access`, with a
   shell or with none. The cut of an `Access` by field, and its mend with the
   shell, are built into the checker ([What is built in](memory.md#what-is-built-in)).
@@ -386,7 +398,8 @@ gives, since `Order(u64)` from the least and from the greatest are two values a
 program may write, and a call that names one runs that one. The declaration
 stands in the module of the trait or in the module of the former. A binder
 whose type is that trait at a type whose head is that former, left out, takes
-that instance, and the walk of a type reads the instance of a judgment at the
+that instance; a trait at a family of types, as `Fractional`, is at the former
+that heads the family's body, read under its binders, and the walk of a type reads the instance of a judgment at the
 former it meets. Finding it is
 one lookup by the head of the type, with no search and no backtracking. The
 lookup runs after unification and before a default; where the head is still
@@ -398,7 +411,7 @@ the table fills in turn. Each slot has one instance, so the premises are one
 path: a premise whose goal is one before it on the path is LUS2001, and a
 path that does not end stops at the budget of steps
 ([Limits](errors.md#limits)). An `#[instance]` whose type is no trait at a
-type whose head is a declared former, or that stands in another module than
+type, or a family of types, whose head is a declared former, or that stands in another module than
 the trait's and the former's, is LUS1015. An instance whose definition
 failed keeps its slot at its declared type, assumed, so no other value takes
 its place.

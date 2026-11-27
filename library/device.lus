@@ -26,7 +26,7 @@
 // Each is kept as it is written: none is dropped, merged with another or moved
 // over another.
 
-(Pointer, Part, at_offset, at_cell) = std.memory;
+(Pointer, Part, Fractional, at_offset, at_cell) = std.memory;
 (Plain) = std.bytes;
 
 public Device = tracked type (T: Type = _, at: Pointer(T), part: Part = 1) { () };
@@ -51,10 +51,10 @@ public external write: function (T: free Type = _, at: Pointer(T), part: Part = 
     -> (device);
 
 // By part, as an access is: a Device is split into two of the same register
-// whose parts sum to its part, and two are joined into one. They are moves of
-// the checker, as `split_allocation` and `join_allocation` of memory.lus are: it writes
-// them where a request takes a part of a Device, or asks more than one of the
-// parts in scope has (lang.md 4.6). A Device holds nothing, so there is
+// whose parts sum to its part, and two are joined into one. The checker moves
+// a Device by part through its instance of `Fractional` below, where a request
+// takes a part of it, or asks more than one of the parts in scope has (lang.md
+// 4.6). A Device holds nothing, so there is
 // nothing to ask of T, and nothing to carry from the one taken apart to the
 // ones made.
 public split_device = tracked function (
@@ -80,6 +80,13 @@ public join_device = tracked function (
     .() = right;
     (device = .())
 };
+
+// Its instance of `Fractional`: its moves are the two above, which an
+// instance cannot hold as fields, since an erased record holds no tracked
+// lambda, so it is assumed as they prove it.
+#[instance]
+public external fractional_of_device: tracked function (T: Type, at: Pointer(T))
+    -> Fractional(function (part) { Device(at, part = part) });
 
 // By range and by cell, as an access is: `cut`, `mend`, `as_cell` and
 // `as_array` of memory.lus with no content. The Device of an array of

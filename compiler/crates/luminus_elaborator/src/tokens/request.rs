@@ -177,12 +177,16 @@ pub(super) fn read(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Aske
             return Ok(None);
         }
         let binder = check.parameter(&telescope)?;
-        if roles.address.is_none() && former_is(check, binder, Role::Pointer)? {
-            roles.address = Some(position);
-        } else if roles.part.is_none() && former_is(check, binder, Role::Part)? {
-            roles.part = Some(position);
-        } else if roles.content.is_none() && former_is(check, binder, Role::Content)? {
-            roles.content = Some(position);
+        // Each read by what the kernel knows the binder's type to be.
+        use luminus_terms::{Known, Memory};
+        match check.known_head(binder)? {
+            Some(Known::Former {
+                memory: Some(Memory::Pointer),
+                ..
+            }) if roles.address.is_none() => roles.address = Some(position),
+            Some(Known::Part) if roles.part.is_none() => roles.part = Some(position),
+            Some(Known::Content) if roles.content.is_none() => roles.content = Some(position),
+            _ => {}
         }
         types.push(binder);
         crate::unify::give_fitted(check, &mut telescope, value)?;
@@ -375,18 +379,6 @@ fn data_member(
     )
 }
 
-/// Whether a type is an application of the former of the library `name`.
-pub(super) fn former_is(check: &mut Elaborator<'_>, type_: Value, name: Role) -> Elab<bool> {
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(of, _), _) = check.shape(weak)? else {
-        return Ok(false);
-    };
-    let Some((block, member)) = check.elaboration.role(name) else {
-        return Ok(false);
-    };
-    Ok(of.member == member && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block)))
-}
-
 /// The address of a token type, where its former has one.
 pub(crate) fn address_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Value>> {
     let Some(asked) = read(check, type_)? else {
@@ -538,6 +530,23 @@ pub(super) fn by_arguments(
     moves: bool,
 ) -> Elab<Found> {
     let fitting = answering(check, node, asked, live)?;
+    // A token with a part is taken by part: the pieces that answer but
+    // for their part are one token (`address.rs`, `taken`).
+    if asked.roles.part.is_some() && !fitting.is_empty() {
+        if !moves && (fitting.len() > 1 || fitting.iter().any(|(_, proved)| !proved.is_empty())) {
+            return Err(no_room(check, node));
+        }
+        let mut pieces = Vec::with_capacity(fitting.len());
+        for (held, proved) in fitting {
+            pieces.push(match proved.is_empty() {
+                true => held,
+                false => cast_to(check, node, held, asked, &proved)?,
+            });
+        }
+        return Ok(Found::Token(taken(
+            check, node, asked, None, pieces, moves,
+        )?));
+    }
     match <[Fit; 1]>::try_from(fitting) {
         Ok([(held, proved)]) if proved.is_empty() => Ok(Found::Token(held)),
         Ok(_) if !moves => Err(no_room(check, node)),
@@ -571,6 +580,10 @@ pub(super) fn answering(
         let mut proved = Vec::new();
         let mut bound = Bound::new();
         for (position, &argument) in asked.arguments.iter().enumerate() {
+            // The part chooses no candidate: a token is taken by part.
+            if Some(position) == asked.roles.part {
+                continue;
+            }
             let theirs = argument_of(check, held.type_, position)?;
             if !fixed[position] {
                 if matching(check, argument, theirs, &mut bound)? == Matched::No {

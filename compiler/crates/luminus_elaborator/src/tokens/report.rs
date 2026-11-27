@@ -14,7 +14,7 @@ pub(super) fn part_short(
     check: &mut Elaborator<'_>,
     node: Node,
     asked: &Asked,
-    address: Value,
+    address: Option<Value>,
     held: &Held,
     position: usize,
 ) -> Stop {
@@ -40,8 +40,11 @@ pub(super) fn part_short(
         message,
     )
     .found_by("tokens.md#the-search-for-tokens");
-    let spent =
-        at_class(check, asked.key(), address).map_or_else(|_| Vec::new(), |(_, spent)| spent);
+    let spent = match address {
+        Some(address) => at_class(check, asked.key(), address),
+        None => candidates(check, asked.key()),
+    }
+    .map_or_else(|_| Vec::new(), |(_, spent)| spent);
     for (went, place) in spent {
         let Some(place) = place else {
             continue;

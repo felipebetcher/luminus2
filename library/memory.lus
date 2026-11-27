@@ -866,11 +866,21 @@ public external Access: function (T: Type = _, at: Pointer(T), content: Content(
 public external no_mask_of_access: function (T: Type, at: Pointer(T), content: Content(T), part: Part)
     -> NoMask(Access(at, content, part = part));
 
-// An access splits where what its cell holds does: a part of it is a part of
-// each token the content holds.
-#[instance]
-public external splits_of_access: function (T: Type, at: Pointer(T), content: Content(T), part: Part, splits: Splits(T))
-    -> Splits(Access(at, content, part = part));
+// A token with a part splits into two of the parts that sum to it, and two
+// join into one, through its former's instance of `Fractional` (lang.md
+// 4.6, The moves): the token as a function of its part alone, its other
+// arguments fixed, as Iris's `Fractional` is of a predicate. `split` and
+// `join` are the two ways of one law. A former splits, `Splits` of it holds,
+// exactly where it has an instance (prelude.lus), whose binders are the
+// former's but its part, then what it asks. The checker writes
+// `instance.split(p, q, whole)` and `instance.join(p, q, left, right)`.
+#[role(Fractional)]
+public Fractional = free type (Token: function (part: Part) -> tracked Type) {
+    public (
+        split: tracked function (p: Part, q: Part, whole: Token(p + q)) -> (left: Token(p), right: Token(q)),
+        join: tracked function (p: Part, q: Part, left: Token(p), right: Token(q)) -> (whole: Token(p + q)),
+    ),
+};
 
 // Frozen(at, content) is a fact: the cell at `at` holds `content`, and a part of
 // its access is gone for good, so nobody writes the cell, moves out of it or
@@ -917,15 +927,17 @@ public external Shell: function (
 public external no_mask_of_shell: function (T: Type, at: Pointer(T), content: Content(T), part: Part, taken: List(Piece), kept: Option(Natural))
     -> NoMask(Shell(at, content, part = part, taken = taken, kept = kept));
 
+// By part, as an access is: a shell is what is left of an access, so it
+// splits where the access did, and the halves are mended with the halves of
+// the pieces.
 #[instance]
-public external splits_of_shell: function (
+public external fractional_of_shell: tracked function (
     T: Type,
     at: Pointer(T),
     content: Content(T),
-    part: Part,
     taken: List(Piece),
     kept: Option(Natural),
-) -> Splits(Shell(at, content, part = part, taken = taken, kept = kept));
+) -> Fractional(function (part) { Shell(at, content, part = part, taken = taken, kept = kept) });
 
 // ---- Reads and writes ------------------------------------------------------
 // `p.dereference` and `p.f` where a value is expected are calls of `read` or of
@@ -1339,9 +1351,6 @@ public external no_mask_of_allocation: function (T: Type, at: Pointer(T), by: Re
 #[instance]
 public external objective_of_allocation: function (T: Type, at: Pointer(T), by: Region, part: Part)
     -> Objective(Allocation(at, by = by, part = part));
-#[instance]
-public external splits_of_allocation: function (T: Type, at: Pointer(T), by: Region, part: Part)
-    -> Splits(Allocation(at, by = by, part = part));
 
 // Gives an Allocation up, of any region and of any part. Nobody holds the whole
 // Allocation again, so the allocation is never freed: a leak is written, by name
@@ -1355,9 +1364,9 @@ public external leak: tracked function (
 );
 
 // By part, as an access is: an Allocation is split into two of the same allocation
-// whose parts sum to its part, and two are joined into one. They are moves of
-// the checker, as `split_part` and `join_part` below are. An Allocation holds
-// nothing, so there is nothing to ask of T.
+// whose parts sum to its part, and two are joined into one, the moves of its
+// instance of `Fractional` below, as `split_part` and `join_part` are of an
+// access. An Allocation holds nothing, so there is nothing to ask of T.
 public external split_allocation: tracked function (
     T: Type = _,
     at: Pointer(T),
@@ -1376,6 +1385,11 @@ public external join_allocation: tracked function (
     left: Allocation(at, by = by, part = p) = _,
     right: Allocation(at, by = by, part = q) = _,
 ) -> (allocation: Allocation(at, by = by, part = p + q));
+
+// Its instance of `Fractional`: its moves are the two above.
+#[instance]
+public external fractional_of_allocation: tracked function (T: Type, at: Pointer(T), by: Region)
+    -> Fractional(function (part) { Allocation(at, by = by, part = part) });
 
 // ---- The C allocator -------------------------------------------------------
 // Each takes the Heap and gives it back as `state`, and a call names only what
@@ -1493,9 +1507,9 @@ public external move_array: function (
 //
 // The five that allocate and free have the types of the externs above, with
 // `State(instance)` in the place of Heap and `Owned(instance, ...)` in the place of
-// Allocation. `split`,
-// `join` and `leak` are the moves of `split_allocation`, `join_allocation` and `leak`
-// over `Owned`. The token is the record's, so only that record takes it back:
+// Allocation. `fractional` is the instance of `Fractional` at `Owned`, which
+// the checker splits and joins it through as it does an `Allocation` through
+// its instance (lang.md 4.6, The moves), and `leak` is `leak` over `Owned`. The token is the record's, so only that record takes it back:
 // the `Owned` of two records are two formers, and the token of one does not
 // answer a request of the other (lang.md 4.6). A token that holds another,
 // as one over malloc holds an Allocation, keeps its constructor private, so that
@@ -1564,28 +1578,12 @@ public Allocator = free type {
             access: Access(at, [.Uninitialized; n]) = _,
             allocation: Owned(instance, at, 1) = _,
         ) -> (state),
-        split: tracked function (
-            instance: Instance,
-            T: Type,
-            at: Pointer(T),
-            p: Part,
-            q: Part,
-            allocation: Owned(instance, at, p + q),
-        ) -> (left: Owned(instance, at, p), right: Owned(instance, at, q)),
-        join: tracked function (
-            instance: Instance,
-            T: Type,
-            at: Pointer(T),
-            p: Part,
-            q: Part,
-            left: Owned(instance, at, p),
-            right: Owned(instance, at, q),
-        ) -> (allocation: Owned(instance, at, p + q)),
+        fractional: tracked function (instance: Instance, T: Type, at: Pointer(T))
+            -> Fractional(function (part) { Owned(instance, at, part) }),
         leak: tracked function (instance: Instance, T: Type, at: Pointer(T), part: Part, allocation: Owned(instance, at, part)),
         plain: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part, plain: NoMask(T))
             -> NoMask(Owned(instance, at, part)) = _,
         objective: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part) -> Objective(Owned(instance, at, part)) = _,
-        splits: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part) -> Splits(Owned(instance, at, part)) = _,
         shallow: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part)
             -> depth(Owned(instance, at, part)) < .Successor(depth(T)) = _,
         objective_instance: Objective(Instance) = _,
@@ -1603,27 +1601,9 @@ public HeapAllocation = function (instance: Name, T: Type = _, at: Pointer(T), p
 };
 public HeapFits = function (T: Type) -> ghost Type { Unit };
 
-heap_split = tracked function (
-    instance: Name,
-    T: Type,
-    at: Pointer(T),
-    p: Part,
-    q: Part,
-    allocation: Allocation(at, by = heap, part = p + q),
-) -> (left: Allocation(at, by = heap, part = p), right: Allocation(at, by = heap, part = q)) {
-    split_allocation(at, by = heap, p, q)
-};
-
-heap_join = tracked function (
-    instance: Name,
-    T: Type,
-    at: Pointer(T),
-    p: Part,
-    q: Part,
-    left: Allocation(at, by = heap, part = p),
-    right: Allocation(at, by = heap, part = q),
-) -> (allocation: Allocation(at, by = heap, part = p + q)) {
-    join_allocation(at, by = heap, p, q)
+heap_fractional = tracked function (instance: Name, T: Type, at: Pointer(T))
+    -> Fractional(function (part) { HeapAllocation(instance, at, part) }) {
+    fractional_of_allocation(T, at, by = heap)
 };
 
 heap_leak = tracked function (instance: Name, T: Type, at: Pointer(T), part: Part, allocation: Allocation(at, by = heap, part = part)) {
@@ -1641,8 +1621,7 @@ public malloc: Allocator = .(
     resize = resize_array,
     deallocate,
     deallocate_array,
-    split = heap_split,
-    join = heap_join,
+    fractional = heap_fractional,
     leak = heap_leak,
     home = function (here) { heap_instance },
 );
@@ -1708,21 +1687,37 @@ public external alloca: function (T: linear Type, count: u64)
 // ---- The moves of the checker ----------------------------------------------
 // The checker cuts a token that covers what a request asks, and mends the
 // pieces that together cover it (lang.md 4.6). Each thing it does to a token is
-// a call that it writes of one of the tracked functions below, so what the
-// library assumes of memory is in their types. None is code, and a program has
+// a call through the instance of a trait at the token's former, `Fractional`,
+// `Forgettable` and `Freezable`, whose fields are the tracked functions below
+// at an access, so what the library assumes of memory is in their types. None is code, and a program has
 // no need to call one. The address of a field and the cut of a record by field,
 // which gives its Shell, are built into the checker, and are no declaration.
 
 // A content of class `free` needs nothing to end, so it may be forgotten where
 // .Uninitialized is asked: before a `free`, at the end of a cell. It is a change of
 // the content, as a write is, and not an equation.
-#[role(forget)]
 public external forget: tracked function (
     T: free Type = _,
     at: Pointer(T),
     content: Content(T) = _,
-    access: Access(at, content) = _,
-) -> (access: Access(at, .Uninitialized));
+    token: Access(at, content) = _,
+) -> (token: Access(at, .Uninitialized));
+
+// A token whose content is forgotten where .Uninitialized is asked, through its
+// former's instance of `Forgettable` (lang.md 4.6, The moves): the token as a
+// function of its cell's type, address and content, whole. The checker writes
+// `instance.forget(T, at, content, token)` where the content is of class
+// `free`.
+#[role(Forgettable)]
+public Forgettable = free type (Token: function (T: free Type, at: Pointer(T), content: Content(T)) -> tracked Type) {
+    public (
+        forget: tracked function (T: free Type, at: Pointer(T), content: Content(T), token: Token(T, at, content))
+            -> (token: Token(T, at, .Uninitialized)),
+    ),
+};
+
+#[instance]
+public forgettable_of_access: Forgettable(function (T, at, content) { Access(at, content) }) = .(forget = forget);
 
 // An array that is .Uninitialized is n cells that are .Uninitialized, and back. Both take the
 // whole access: two parts of one cell never spell its content two ways, which
@@ -1746,7 +1741,6 @@ public external gather: tracked function (
 // is split with its access, so every token it holds has to have a part:
 // `splits`, which the checker decides by looking at T (Splits in prelude.lus).
 // An access below part 1 never holds a token that cannot be shared.
-#[role(split_part)]
 public external split_part: tracked function (
     T: Type = _,
     at: Pointer(T),
@@ -1757,7 +1751,6 @@ public external split_part: tracked function (
     access: Access(at, content, part = p + q) = _,
 ) -> (left: Access(at, content, part = p), right: Access(at, content, part = q));
 
-#[role(join_part)]
 public external join_part: tracked function (
     T: Type = _,
     at: Pointer(T),
@@ -1767,6 +1760,12 @@ public external join_part: tracked function (
     left: Access(at, content, part = p),
     right: Access(at, content, part = q),
 ) -> (access: Access(at, content, part = p + q));
+
+// An access splits where what its cell holds does: a part of it is a part of
+// each token the content holds. Its moves are `split_part` and `join_part`.
+#[instance]
+public external fractional_of_access: tracked function (T: Type, at: Pointer(T), content: Content(T), splits: Splits(T))
+    -> Fractional(function (part) { Access(at, content, part = part) });
 
 // By range: an access to an array is cut at `k` into the accesses to its first
 // `k` cells and to the rest, whose contents are the `take` and the `drop` of
@@ -1838,23 +1837,57 @@ public forget_at = tracked function (
 // freeze by name, `pinned = memory.freeze(at = table);`, and what it binds is
 // the fact; the checker calls both around a request that only reads and that a
 // Frozen answers (lang.md 4.6).
-#[role(freeze)]
 public external freeze: tracked function (
     T: Type = _,
     at: Pointer(T),
     content: Content(T) = _,
     part: Part = _,
-    access: Access(at, content, part = part) = _,
+    token: Access(at, content, part = part) = _,
 ) -> Frozen(at, content);
 
-#[role(thaw)]
 public external thaw: tracked function (
     T: Type,
     at: Pointer(T),
     content: Content(T),
-    splits: Splits(T),
-    frozen: Frozen(at, content),
-) -> (part: Part, access: Access(at, content, part = part));
+    splits: Splits(T) = _,
+    fact: Frozen(at, content),
+) -> (part: Part, token: Access(at, content, part = part));
+
+// A token frozen into a fact, and read through it, through its former's
+// instance of `Freezable` (lang.md 4.6, `Frozen`): the token as a function
+// of its cell's type, address, content and part, and the fact as one of
+// the first three. The checker finds the fact of a token's former by the
+// instance, and writes `instance.thaw(T, at, content, fact)` where a
+// request that only reads finds no token, and `instance.freeze(at)` after
+// the statement.
+#[role(Freezable)]
+public Freezable = free type (
+    Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type,
+    Fact: function (T: Type, at: Pointer(T), content: Content(T)) -> ghost Type,
+) {
+    public (
+        freeze: tracked function (
+            T: Type = _,
+            at: Pointer(T),
+            content: Content(T) = _,
+            part: Part = _,
+            token: Token(T, at, content, part) = _,
+        ) -> Fact(T, at, content),
+        thaw: tracked function (
+            T: Type,
+            at: Pointer(T),
+            content: Content(T),
+            splits: Splits(T) = _,
+            fact: Fact(T, at, content),
+        ) -> (part: Part, token: Token(T, at, content, part)),
+    ),
+};
+
+#[instance]
+public freezable_of_access: Freezable(
+    function (T, at, content, part) { Access(at, content, part = part) },
+    function (T, at, content) { Frozen(at, content) },
+) = .(freeze = freeze, thaw = thaw);
 
 // ---- Read-only static data -------------------------------------------------
 // A string: bytes, and at its address a zero after them. It has no size of

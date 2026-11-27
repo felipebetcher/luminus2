@@ -2207,6 +2207,47 @@ impl<'s> Check<'s> {
         self.state.applied(&self.work, function, given)
     }
 
+    /// The head of a family of types: a function opened under a new
+    /// variable of each of its binders, to the weak head of its body,
+    /// again while that is a function; any other value at its weak head.
+    /// So a trait at `function (part: Part) { Access(at, content, part =
+    /// part) }` is at the former `Access` (`luminus_elaborator`,
+    /// `operators.rs`, `slot_of`). O(the binders) beside the evaluation.
+    ///
+    /// # Errors
+    ///
+    /// What evaluating the body refuses.
+    pub fn family_head(&mut self, value: Value) -> Result<Value, Wrong> {
+        let mut value = self.weak_head(value)?;
+        while let Value::Function(closure) = value {
+            let closure = self.state.region.closures[closure.0];
+            let (_, count, Some(body)) = self.state.shape(&self.work, closure)? else {
+                return Err(Wrong::Malformed);
+            };
+            let frame = self.state.region.frame(closure.environment, count);
+            for position in 0..count {
+                let binder = self.state.binder(&self.work, closure, position)?;
+                let type_ = self.state.evaluate(
+                    &self.work,
+                    closure.instance,
+                    binder.type_,
+                    Environment::of(closure.environment, frame, position as u32),
+                )?;
+                let local = self.state.region.local(type_);
+                let start = self.state.region.frames[frame.0].start;
+                self.state.region.give(start + position as u32, local);
+            }
+            let body = self.state.evaluate(
+                &self.work,
+                closure.instance,
+                body,
+                Environment::of(closure.environment, frame, count as u32),
+            )?;
+            value = self.weak_head(body)?;
+        }
+        Ok(value)
+    }
+
     /// The type of a value that waits: a variable, a neutral, or what a
     /// declared member gives; none where it is not found.
     ///

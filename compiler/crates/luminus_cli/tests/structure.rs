@@ -623,9 +623,9 @@ const DECIDERS: &[Decider] = &[
                  and a move of the search for tokens",
             ),
             (
-                "luminus_elaborator/src/tokens/moves.rs free moved",
-                "a move of the search, a statement in front walked where the statement in work \
-                 began",
+                "luminus_elaborator/src/tokens/moves.rs free moved_through",
+                "a move of the search through an instance: the instance, then the call of its \
+                 field, each a statement in front walked where the statement in work began",
             ),
             (
                 "luminus_elaborator/src/pieces.rs free cut",
@@ -1455,6 +1455,88 @@ fn the_elaborator_writes_through_the_rules_alone() {
         }
     }
     assert!(found.is_empty(), "the elaborator names: {found:?}");
+}
+
+/// The roles the search for tokens names (`luminus_elaborator`,
+/// `tokens/`), each with why. A move is a call through an instance of a
+/// trait (`language/tokens.md`, The moves), so the search names no token
+/// former but those of the cut built into the kernel, and a former the
+/// search would handle by its name is refused here until it is a line.
+const TOKEN_ROLES: &[(&str, &str)] = &[
+    (
+        "Access",
+        "the access, whose cut by field and mend are the kernel's",
+    ),
+    ("Shell", "what the kernel's cut of an access leaves"),
+    (
+        "Content",
+        "what a cell holds, which a request asks of an access",
+    ),
+    ("PartBottom", "the arithmetic of parts"),
+    ("PartFraction", "the arithmetic of parts"),
+    ("PartHalf", "the arithmetic of parts"),
+    ("PartLess", "the arithmetic of parts"),
+    ("PartRest", "the arithmetic of parts"),
+    ("PartTop", "the arithmetic of parts"),
+    ("Natural", "a closed number of the arithmetic of parts"),
+    ("Fractional", "the trait a token splits and joins through"),
+    ("Forgettable", "the trait a token is forgotten through"),
+    (
+        "Freezable",
+        "the trait a token is frozen and thawed through",
+    ),
+    (
+        "TextAddress",
+        "an address in read-only static data, which has its fact",
+    ),
+    ("TextFrozen", "the fact of a string literal"),
+    (
+        "ConstantAddress",
+        "an address in read-only static data, which has its fact",
+    ),
+    ("ConstantFrozen", "the fact of a constant"),
+    (
+        "Empty",
+        "the contradiction that answers where no token does",
+    ),
+    ("Not", "the negation of a hypothesis the search reads"),
+];
+
+#[test]
+fn the_search_names_no_token_former_but_the_cut() {
+    let mut named = Vec::new();
+    for file in sources() {
+        let name = name_of(&file);
+        if !name.starts_with("luminus_elaborator/src/tokens/") {
+            continue;
+        }
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find("Role::") {
+            rest = &rest[at + "Role::".len()..];
+            let end = rest
+                .bytes()
+                .position(|byte| !is_word(byte))
+                .unwrap_or(rest.len());
+            let role = &rest[..end];
+            if !named.contains(&role.to_owned()) {
+                named.push(role.to_owned());
+            }
+        }
+    }
+    let unlisted: Vec<_> = named
+        .iter()
+        .filter(|role| !TOKEN_ROLES.iter().any(|(listed, _)| listed == role))
+        .collect();
+    let unused: Vec<_> = TOKEN_ROLES
+        .iter()
+        .filter(|(listed, _)| !named.iter().any(|role| role == listed))
+        .map(|(listed, _)| listed)
+        .collect();
+    assert!(
+        unlisted.is_empty() && unused.is_empty(),
+        "the search names roles not listed: {unlisted:?}; listed and not named: {unused:?}"
+    );
 }
 
 /// The kernel's oracle and the rules every run runs name nothing of the

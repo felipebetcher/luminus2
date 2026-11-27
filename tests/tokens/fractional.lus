@@ -1,0 +1,66 @@
+// tokens.md, The moves: a token is split and joined by part through its
+// former's instance of `Fractional`, whatever the former: an `Allocation`
+// as an access, a `Stake`, a `Device`, and a former of the program's own
+// with an instance of its own.
+(Pointer, Allocation, Part, Fractional) = std.memory;
+(Name) = std.logical;
+(Stake) = std.invariant;
+(Device) = std.device;
+
+// An `Allocation` asked at a part takes it, the rest left in scope, and two
+// halves are joined where the whole is asked.
+external keep: function (at: Pointer(u64), a: Allocation(at, part = 1/2) = _);
+split = function (at: Pointer(u64), a: Allocation(at)) -> (a: Allocation(at, part = 1/2), x: u64) {
+    keep(at = at);
+    (a = _, x = 0)
+};
+joined = function (at: Pointer(u64), l: Allocation(at, part = 1/2), r: Allocation(at, part = 1/2)) -> (a: Allocation(at), x: u64) {
+    (a = _, x = 0)
+};
+
+// A `Stake` by its name, a `Device` by its address.
+external hold: function (name: Name, stake: Stake(name, 1/3) = _);
+stake = function (name: Name, stake: Stake(name, 1)) -> (stake: Stake(name, 2/3), x: u64) {
+    hold(name = name);
+    (stake = _, x = 0)
+};
+external touch: function (at: Pointer(u64), device: Device(at, part = 1/4) = _) -> (device);
+device = function (at: Pointer(u64), device: Device(at)) -> (device: Device(at), x: u64) {
+    touch(at = at);
+    (device = _, x = 0)
+};
+
+// A lease of the program's own, with its instance: it splits as `Access`
+// does, with no change of the checker.
+external Lease: function (at: Pointer(u64), part: Part) -> tracked Type;
+#[instance]
+external fractional_of_lease: tracked function (at: Pointer(u64)) -> Fractional(function (part) { Lease(at, part) });
+external rent: function (at: Pointer(u64), lease: Lease(at, 1/2) = _);
+lease = function (at: Pointer(u64), lease: Lease(at, 1)) -> (lease: Lease(at, 1/2), x: u64) {
+    rent(at = at);
+    (lease = _, x = 0)
+};
+lease_joined = function (at: Pointer(u64), l: Lease(at, 1/2), r: Lease(at, 1/2)) -> (lease: Lease(at, 1), x: u64) {
+    (lease = _, x = 0)
+};
+
+// A former with a part and no instance has no part that splits.
+external Ticket: function (at: Pointer(u64), part: Part) -> tracked Type;
+external punch: function (at: Pointer(u64), ticket: Ticket(at, 1/2) = _);
+ticket = function (at: Pointer(u64), ticket: Ticket(at, 1)) -> (x: u64) {
+    punch(at = at); //~ ERROR LUS4019
+    (x = 0)
+};
+
+// An allocator's `Owned`, through the instance its record holds: the field
+// whose type is `Fractional` at `A.Owned`.
+(Allocator) = std.memory;
+half_owned = function (A: constant Allocator, instance: A.Instance, at: Pointer(u64), owned: A.Owned(instance, at, 1/2) = _)
+    -> (owned: A.Owned(instance, at, 1/2)) {
+    (owned)
+};
+owned = function (A: constant Allocator, instance: A.Instance, at: Pointer(u64), owned: A.Owned(instance, at, 1))
+    -> (owned: A.Owned(instance, at, 1), x: u64) {
+    half_owned(A, instance, at);
+    (owned = _, x = 0)
+};
