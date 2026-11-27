@@ -187,7 +187,13 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   entry is its environment: a local the writer binds keeps the level of
   its binder (`Check::bind_local`), and a local is in a scope where the
   value there at its level is the local (`Check::local_level`,
-  `scope_within`). Each entry made is told to the driver with the spot
+  `scope_within`). An open entry's environment holds a value at each
+  level the writer had a binder where it was made, since its solution is
+  written over those binders and read in it (`entry_made` refuses
+  otherwise): one a rule's written-back value makes under binders the
+  rule bound and its driver has not entered holds the rule's locals at
+  their levels (`stated_value`, `naming`), as the motive of a `match`
+  names its variable. Each entry made is told to the driver with the spot
   and the refinement (`Check::take_made`), not taken back by a
   checkpoint.
 - `writer/writes.rs` and `writer/quote.rs` are the rules that only a
@@ -294,7 +300,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `kind_of_class` for the class of the type. The rule of a function
   does not wait: it walks the body as one that runs and logs the kind
   as it stands, and the replay reads it, since the result the kind
-  waits on may be what the body gives. Two function types are compared
+  waits on may be what the body gives. A term written back may hold a
+  kind not found yet, and the kernel's driver reads it through
+  `kind_value`, which waits on it. Two function types are compared
   part by part and their kinds after. The kernel's own run has no
   unknown: every term it reads states its kind.
 - `walk.rs` is the walk of a type: one decomposition of a type at its

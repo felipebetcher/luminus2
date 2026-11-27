@@ -1209,7 +1209,7 @@ impl Quote {
     ) -> Result<Term, Escape> {
         let type_ = check.entries.type_of(unknown).ok_or(Wrong::Malformed)?;
         quote(check, type_, Target::ScopeOf(solved))?;
-        let restricted = check.unknown_beside(solved, type_);
+        let restricted = check.unknown_beside(solved, type_)?;
         let builder = Self::builder(check);
         let depth = builder.unknown_depth(unknown);
         let detached = builder.detach(depth);

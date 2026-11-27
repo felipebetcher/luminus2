@@ -37,16 +37,20 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     }
 
     /// A new unknown of the scope of another, of a type. O(1).
-    pub(crate) fn unknown_beside(&mut self, other: Unknown, type_: Value<Unknown>) -> Unknown {
+    pub(crate) fn unknown_beside(
+        &mut self,
+        other: Unknown,
+        type_: Value<Unknown>,
+    ) -> Result<Unknown, Wrong> {
         let builder = &mut self.work.builder;
         let depth = builder.unknown_depth(other);
         let detached = builder.detach(depth);
         let (unknown, _) = builder.unknown();
         builder.attach(detached);
         let environment = self.entry_environment(other).unwrap_or(Environment::EMPTY);
-        self.entry_made(unknown, type_, environment);
+        self.entry_made(unknown, type_, environment)?;
         self.made_as(unknown, crate::rules::entries::MadeAs::Beside(other));
-        unknown
+        Ok(unknown)
     }
 
     /// The rule of a solution: an unknown is the value a comparison found
@@ -271,11 +275,60 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// A new unknown of a type in the scope now, as a term and its value;
     /// whoever runs the rules says what fills it.
     pub(crate) fn unknown_here(&mut self, type_: Value<Unknown>) -> Result<(Unknown, Term), Wrong> {
-        let (unknown, term) = self.work.builder.unknown();
         let environment = self.work.environment_now();
-        self.entry_made(unknown, type_, environment);
+        self.unknown_in(type_, environment)
+    }
+
+    /// A new unknown of a type where the writer stands, whose scope is
+    /// `environment`: a value at each level the writer has a binder
+    /// (`Check::entry_made`). O(1).
+    fn unknown_in(
+        &mut self,
+        type_: Value<Unknown>,
+        environment: Environment,
+    ) -> Result<(Unknown, Term), Wrong> {
+        let (unknown, term) = self.work.builder.unknown();
+        self.entry_made(unknown, type_, environment)?;
         self.made_as(unknown, crate::rules::entries::MadeAs::Here);
         Ok((unknown, term))
+    }
+
+    /// The scope where the writer stands under binders a rule bound and
+    /// whoever runs the rules has not entered yet (`naming`, each local
+    /// with the level of its binder): the environment now, with each
+    /// level from its depth to the writer's holding the local `naming`
+    /// gives it. So an unknown made there holds the rule's locals in its
+    /// scope, and a solution that names one is written over its binder.
+    /// O(the binders named).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where `naming` gives no local for such a level.
+    fn environment_naming(
+        &mut self,
+        naming: &[(crate::rules::value::Local<Unknown>, u32)],
+    ) -> Result<Environment, Wrong> {
+        let now = self.work.environment_now();
+        let (outside, depth) = (self.state.region.depth(now), self.work.depth());
+        if depth <= outside {
+            return Ok(now);
+        }
+        let count = depth - outside;
+        let start = self.state.region.reserve(count as usize).start;
+        for level in outside..depth {
+            let &(local, _) = naming
+                .iter()
+                .find(|&&(_, at)| at == level)
+                .ok_or(Wrong::Malformed)?;
+            self.state
+                .region
+                .give(start + level - outside, Value::Local(local));
+        }
+        let frame = self.state.region.frame_over(now, start);
+        Ok(Environment {
+            frame: Some(frame),
+            visible: count,
+        })
     }
 
     /// The value of an unknown made in the scope now, read here: what a
@@ -309,8 +362,12 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
         match quote_naming(self, value, Target::Here, naming, &mut Vec::new()) {
             Ok(term) => Ok(term),
             Err(Escape::Waits(on)) => {
-                let (entry, term) = self.unknown_here(type_)?;
-                let environment = self.work.environment_now();
+                // The entry stands where the writer does, under the
+                // rule's binders, which its scope holds; its value is
+                // read there, so the pair kept compares it with the value
+                // stated over the same locals.
+                let environment = self.environment_naming(naming)?;
+                let (entry, term) = self.unknown_in(type_, environment)?;
                 let written = self.evaluate(term, environment)?;
                 self.stated_waits_on(entry, written, value, on);
                 Ok(term)

@@ -3100,11 +3100,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Err(Wrong::Malformed.into());
         };
-        // A finished term states its kind.
-        let Kinded::Is(kind) = kind else {
-            return Err(Wrong::Malformed.into());
-        };
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
+        // A finished term states its kind; one the writer wrote back may
+        // hold a kind not found yet, which the reading waits on.
+        let kind = self.kind_value(kind)?;
         let node = Self::read_node(term, environment);
         let step = self.function_type(node, binders.len(), Some(kind), builds)?;
         let asking = self.binders_walked(step, &binders)?;
@@ -3396,10 +3395,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Err(Wrong::Malformed.into());
         };
-        let Kinded::Is(kind) = kind else {
-            return Err(Wrong::Malformed.into());
-        };
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
+        // As a function type's (`infer_function_type_levels`).
+        let kind = self.kind_value(kind)?;
         let expected = self.expected(expected);
         let node = Self::read_node(term, environment);
         let mut step = self.function(node, expected, Some(kind), binders.len())?;

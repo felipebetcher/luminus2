@@ -103,9 +103,7 @@ tunings=all pairs=all`) runs where a wave lands on the stage, not only
 where the stage closes: `check.sh` checks each kind of meeting once, on
 the smallest program that has it, and five steps of this round each
 broke a meeting of features that showed only on a larger one. `main`
-passes it. The stage at `44813950` fails 156 of its 51,391 checks of
-meetings, the two faults of `meetings.md`, and does not land on `main`
-with them.
+passes it, and so does the stage at `1d6e36ff`.
 
 ## The piece wave 4 left
 
@@ -170,3 +168,10 @@ was seen on the way and left, for a round that will be about speed:
   still make their message under a quiet question.
 - The oracle never tries an `OwnSort` mutant in place, so each is
   checked whole.
+- The tables of the region past 2^32 entries: a magnitude refuses where
+  the table of words cannot index it (`State::magnitude`), but the other
+  tables and the runs of values (`Region::reserve`) stop with a fault
+  there, as `luminus_structures::Id` does. The bound of space is asked
+  at the turns of the machine, and between two a table grows by what one
+  step makes; for them to refuse, each maker of a value answers a
+  `Result`.
