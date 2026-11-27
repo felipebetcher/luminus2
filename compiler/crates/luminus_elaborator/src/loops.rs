@@ -362,7 +362,7 @@ pub(crate) fn current_standing<'s>(
     origin: luminus_kernel::Local<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let local = standing_for(check, origin)?;
-    Ok(check.walked(|check| check.variable(Fresh::NEW, local))?)
+    Ok(check.walked_apart(|check| check.variable(Fresh::NEW, local))?)
 }
 
 /// The node a node of the statement in work stands in; none for its
@@ -566,7 +566,7 @@ pub(crate) fn current<'s>(check: &mut Ck<'s>, name: &'s str) -> Elab<Typed<Unkno
     // A record whose fields were written is the record of them now.
     let node = check.run().statement.root();
     let local = crate::records::whole(check, node, name, local)?.unwrap_or(local);
-    Ok(check.walked(|check| check.variable(Fresh::NEW, local))?)
+    Ok(check.walked_apart(|check| check.variable(Fresh::NEW, local))?)
 }
 
 /// The mark of the binder a name is bound to where the walk stands: a
@@ -739,12 +739,14 @@ pub(crate) fn exit<'s>(
             });
         }
         let part = match value {
-            Some(Value::Local(local)) => check.walked(|check| check.variable(Fresh::NEW, local))?,
+            Some(Value::Local(local)) => {
+                check.walked_apart(|check| check.variable(Fresh::NEW, local))?
+            }
             _ => {
                 let asked = check.run().context.get::<Ends>(ends).value;
                 let asked = check.written_typed(asked)?;
                 let asked = check.as_expected(&asked)?;
-                check.walked(|check| {
+                check.walked_apart(|check| {
                     crate::statements::block_value(check, node, None, Some(asked))
                 })?
             }
@@ -2344,7 +2346,7 @@ pub(crate) fn writing_part<'s>(
     // The part is bound in front of the statement, as the value of a
     // name of its tuple: it is walked apart, as that value, and stands
     // where the statement in front takes it.
-    let walked = check.walked(|check| {
+    let walked = check.walked_apart(|check| {
         check
             .given_to_name(asked.type_(), |check| walk(check, asked))
             .map_err(Stop::from)
@@ -2542,7 +2544,7 @@ pub(crate) fn local_recursion<'s>(
         let Value::Local(local) = *parameter else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
-        let part = check.walked(|check| check.variable(Fresh::NEW, local))?;
+        let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
         operands.push(Operand::Walked { node, part });
     }
     let called = call_with(check, node, function, subject, operands, None)?;

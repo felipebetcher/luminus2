@@ -238,15 +238,16 @@ pub(crate) fn decision(
         return Ok(None);
     };
     let mut found = true;
-    let part = check.walked(
-        |check| match check.nested(|check| decision(check, node, inner))? {
-            Some(typed) => Ok(typed),
-            None => {
-                found = false;
-                Err(crate::elaboration::Stop::Reported)
-            }
-        },
-    );
+    let part =
+        check.walked_apart(
+            |check| match check.nested(|check| decision(check, node, inner))? {
+                Some(typed) => Ok(typed),
+                None => {
+                    found = false;
+                    Err(crate::elaboration::Stop::Reported)
+                }
+            },
+        );
     let part = match part {
         Ok(part) => part,
         Err(_) if !found => return Ok(None),

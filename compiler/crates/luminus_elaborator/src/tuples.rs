@@ -137,7 +137,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
         let began = check.began();
         // The field stands in the tuple once its type is made: what its
         // walk uses is counted there.
-        let walked = check.walked(|check| infer(check, form.value))?;
+        let walked = check.walked_apart(|check| infer(check, form.value))?;
         let typed = named(check, form.value, &began, walked)?;
         let value = check.value(&typed)?;
         let held = match (bare, check.force(value)?) {

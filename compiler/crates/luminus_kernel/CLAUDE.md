@@ -327,10 +327,18 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   the term.
 - `count.rs` is the log of the count of uses. A rule of typing says
   where each part stands before it asks its driver for the part, and logs
-  what it binds, what is used and each call; `Check::settle` replays the
-  log of a member once the member is whole, and answers what it refuses.
-  Both runs write the same log and replay it by the same code, so the
-  kernel takes no count on trust. A driver that
+  what it binds, what is used and each call. One engine replays it, each
+  event once (`replay.rs`, `Engine`): an elaborator over each statement
+  of a sequence of the definition's own once it is finished, where no
+  attempt is open and every unknown so far is solved
+  (`Check::count_finished`), reading inside the parts still walked
+  around it, which it places early (`Count::place_early`), and
+  `Check::settle` over what is left once the member is whole; the kernel
+  over the member, at its end. It answers what it refuses. Both runs
+  write the same log and replay it by the same code, so the kernel takes
+  no count on trust. A part a later rule places is walked through
+  `Check::walked_apart`, and nothing inside it is read before it is
+  taken. A driver that
   walks a part later than where it stands marks the place
   (`Check::later`) and walks it inside `Check::resume`: its events are
   replayed where the part stands. Whether the path to what is walked now

@@ -359,7 +359,7 @@ pub(super) fn token_operand(check: &mut Ck<'_>, node: Node, held: &Held) -> Elab
 /// front that takes it does, as a move takes its tokens.
 pub(crate) fn token_walked(check: &mut Ck<'_>, held: &Held) -> Elab<Typed<Unknown>> {
     let held = held.clone();
-    check.walked(|check| written(check, &held))
+    check.walked_apart(|check| written(check, &held))
 }
 
 /// A value as the operand of a move.
@@ -368,7 +368,7 @@ pub(crate) fn value_operand(
     node: Node,
     value: Value<Unknown>,
 ) -> Elab<Operand> {
-    let part = check.walked(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
+    let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
     Ok(Operand::Walked { node, part })
 }
 

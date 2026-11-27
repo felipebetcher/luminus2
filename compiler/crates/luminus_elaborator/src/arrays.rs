@@ -147,8 +147,9 @@ fn natural_expected(check: &mut Ck<'_>, node: Node) -> Elab<Expected<Unknown>> {
 fn natural_value(check: &mut Ck<'_>, node: Node, words: &[u32]) -> Elab<Value<Unknown>> {
     let expected = natural_expected(check, node)?;
     let words = words.to_vec();
-    let number = check
-        .walked(move |check| Ok::<_, Stop>(check.number(Fresh::NEW, expected, false, &words)?))?;
+    let number = check.walked_apart(move |check| {
+        Ok::<_, Stop>(check.number(Fresh::NEW, expected, false, &words)?)
+    })?;
     Ok(check.value(&number)?)
 }
 
@@ -188,7 +189,7 @@ pub(crate) fn repeated(
     if erased_here(check) {
         let cells = cells_type(check, node, array.held)?;
         let asked = expected_of(check, cells)?;
-        let walked = check.walked(|check| {
+        let walked = check.walked_apart(|check| {
             let typed = crate::literals::repeated(check, node, item, count)?;
             crate::expression::checked(check, node, typed, asked)
         })?;
@@ -265,7 +266,7 @@ fn literal<'s>(
     let cells = cells_type(check, node, array.held)?;
     let typed = if erased_here(check) && !repeated {
         let list = expected_of(check, cells)?;
-        let walked = check.walked(|check| {
+        let walked = check.walked_apart(|check| {
             let step = check.list(Fresh::NEW, list, items)?;
             crate::parts::driven(check, step, |check, position, expected| {
                 walk(check, position, crate::parts::asked(expected)?)

@@ -77,10 +77,10 @@ struct Start {
 }
 
 impl Closed {
-    pub(super) fn new(events: usize) -> Self {
+    pub(super) fn new() -> Self {
         Self {
             opens: 0,
-            opens_at: vec![0; events],
+            opens_at: Vec::new(),
             closed_parts: Map::default(),
             binders: Vec::new(),
             new_values: 0,
@@ -93,6 +93,9 @@ impl Closed {
 
     /// The replay comes to the event `index`.
     pub(super) fn visits(&mut self, index: usize) {
+        if index >= self.opens_at.len() {
+            self.opens_at.resize(index + 1, 0);
+        }
         self.opens_at[index] = self.opens;
     }
 
@@ -101,10 +104,7 @@ impl Closed {
     fn closed(&self, event: u32) -> bool {
         match self.closed_parts.get(&event) {
             Some(closed) => *closed,
-            None => self
-                .opens_at
-                .get(event as usize)
-                .is_some_and(|opens| *opens == self.opens),
+            None => self.opens_at.get(event as usize).copied().unwrap_or(0) == self.opens,
         }
     }
 }

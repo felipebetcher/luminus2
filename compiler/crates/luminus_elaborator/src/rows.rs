@@ -1256,7 +1256,7 @@ impl Rows {
             else {
                 return Err(Wrong::Malformed.into());
             };
-            let part = check.walked(|check| self.placed(check, place))?;
+            let part = check.walked_apart(|check| self.placed(check, place))?;
             operands.push(Operand::Walked { node: body, part });
         }
         for &origin in carried {

@@ -235,7 +235,7 @@ pub(crate) fn record_of(
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
         let value = check.argument_at(parameters, position)?;
-        let part = check.walked(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
+        let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
         operands.push(Operand::Walked { node, part });
     }
     operands.extend(parts);

@@ -95,7 +95,7 @@ fn made<'s>(
     let cell = role(check, node, Role::FrameCell)?;
     let write = role(check, node, Role::Write)?;
     let cell_call = move |check: &mut Ck<'s>| {
-        let typed = check.walked(|check| Ok::<_, Stop>(check.written_typed(held)?))?;
+        let typed = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(held)?))?;
         let cell = cell.clone_walked(check)?;
         call_written(
             check,
@@ -106,8 +106,8 @@ fn made<'s>(
     };
     let write_call = move |check: &mut Ck<'s>, at: Local<Unknown>| {
         let write = write.clone_walked(check)?;
-        let address = check.walked(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, at)?))?;
-        let given = check.walked(|check| Ok::<_, Stop>(check.written_typed(initial)?))?;
+        let address = check.walked_apart(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, at)?))?;
+        let given = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(initial)?))?;
         call_written(
             check,
             node,
@@ -305,9 +305,10 @@ pub(crate) fn ended_at<'s>(
         let end = role(check, node, Role::EndCell)?;
         let mut walk = move |check: &mut Ck<'s>| {
             let end = end.clone_walked(check)?;
-            let address = check.walked(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, at)?))?;
-            let mark =
-                check.walked(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, cell.mark)?))?;
+            let address =
+                check.walked_apart(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, at)?))?;
+            let mark = check
+                .walked_apart(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, cell.mark)?))?;
             call_written(
                 check,
                 node,

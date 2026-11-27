@@ -1,0 +1,28 @@
+// A statement whose unknown a later part fixes is counted once it is
+// solved, and the statements after it with it, in the order of the
+// source: the use refused is the second, whichever was counted when.
+
+Word = free type { Of(bits: u64) };
+external Token: tracked Type;
+external give: function (token: Token) -> Token;
+external drop: function (token: Token) -> Unit;
+Maybe = type (T: Type) { Nothing, Just(value: T) };
+nothing = function (T: Type) -> Maybe(T) { .Nothing };
+fixes = function (maybe: Maybe(Word), token: Token) -> Token { token };
+
+// `empty` is of `Maybe(_)` until the result fixes it: the three
+// statements are counted where the definition ends.
+late = function (token: Token) -> Token {
+    empty = nothing();
+    given = give(token = token);
+    dropped = drop(token = given);
+    fixes(maybe = empty, token = token) //~ ERROR LUS4001
+};
+
+// Fixed in its own statement, each is counted where it ends.
+early = function (token: Token) -> Token {
+    empty: Maybe(Word) = nothing();
+    given = give(token = token);
+    dropped = drop(token = given);
+    fixes(maybe = empty, token = token) //~ ERROR LUS4001
+};

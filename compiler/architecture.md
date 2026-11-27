@@ -669,15 +669,20 @@ engine over the paths, and analyses that each keep their own state, the
 count among them. A rule of typing
 says where each part it asks for stands, erased, given to a binder, the
 result of a function, and logs each local bound and each use; neither
-driver counts. When a member is whole its log is replayed: a use fills
-the slot of its local, a second use is refused where it stands, and the
-branches of a `match` are joined on a trail of the slots they filled. The
-kernel writes and replays the log of a frozen block as the elaborator
-does of the block it writes, so a count that is wrong is refused by the
-kernel whatever the elaborator said. The elaborator replays at the end of
-a statement, when the unknowns a class waited on are solved, and writes
-each fault at the places the walk gave: the use, and the first use or
-the end of the path that lacks one.
+driver counts. One engine replays the log, each event once, in the
+order of the source: a use fills the slot of its local, a second use is
+refused where it stands, and the branches of a `match` are joined on a
+trail of the slots they filled. The kernel writes and replays the log of
+a frozen block as the elaborator does of the block it writes, so a count
+that is wrong is refused by the kernel whatever the elaborator said. The
+kernel replays a member once it is whole. The elaborator replays each
+statement of a sequence of the definition's own once it is finished,
+where no attempt is open and every unknown so far is solved, so that no
+class it reads waits, and what is left when the definition is whole: a
+statement is read where it ends, whatever order its unknowns were solved
+in, and the cost of each is its own events. It writes each fault at the
+places the walk gave: the use, and the first use or the end of the path
+that lacks one.
 
 ## Actions
 

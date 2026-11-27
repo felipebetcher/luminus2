@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use luminus_cli::{Base, Report, Sources, check_syntax};
 use luminus_diagnostics::{Code, Diagnostic, Location, Severity, Sources as _, write_text};
-use luminus_kernel::{Collection, Limits, Shortcuts, Stacks, Tuning, Woken};
+use luminus_kernel::{Collection, Limits, Replayed, Shortcuts, Stacks, Tuning, Woken};
 use luminus_structures::Map;
 
 /// The folder of the programs.
@@ -557,6 +557,7 @@ pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
             },
         stacks: Stacks { room: _, first: _ },
         woken: _,
+        replayed: _,
     } = Tuning::default();
     let tuned = |tuning| Limits {
         tuning,
@@ -577,6 +578,7 @@ pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
         },
         stacks: Stacks::SMALLEST,
         woken: Woken::LastFirst,
+        replayed: Replayed::AtEachStatement,
     };
     let mut tunings = Vec::new();
     // A collection at every turn of the machine, and at every turn it
@@ -606,6 +608,16 @@ pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
                 ..Tuning::default()
             }),
             "where what a solution wakes is held to the end of its statement",
+        ),
+        // The count replayed once each definition is whole, not over each
+        // statement as it is finished: the engine reads the same events
+        // in the same order.
+        (
+            tuned(Tuning {
+                replayed: Replayed::Whole,
+                ..Tuning::default()
+            }),
+            "where the count is replayed once each definition is whole",
         ),
         // No shortcut, no collection, and the walks on the smallest
         // stacks, crossing to another often.

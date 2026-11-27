@@ -40,6 +40,22 @@
 //! - `compiled.rs`: what is compiled: a layout for each binder that
 //!   runs, and the copies the calls demand.
 //!
+//! **Run over each finished statement.** The engine is a value kept
+//! between its runs (`Engine`): where it stands in the records, the
+//! analyses' states, and the refinements it stands under, which it keeps
+//! its own of, so that a run between two statements of a walk leaves in
+//! force those the walk reads. An elaborator runs it where a statement of
+//! a sequence of the definition's own is finished (`Check::count_finished`):
+//! where no attempt is open, so none has to take it back, and every
+//! unknown so far is solved, so no class it reads waits. It reads to the
+//! end of the first record whose walk is in work, or waits to be taken up
+//! (`Record::open`), and goes on from there at the next run; what is left
+//! it reads where the member is whole (`Check::settle`). So each event is
+//! read once, and a statement is read where it ends, in the order of the
+//! source whatever order its unknowns were solved in. The kernel runs it
+//! once, over the whole member. The tests compare the two on every
+//! program (`Replayed`).
+//!
 //! What the lambdas captured (`captured.rs`) is no analysis of the log:
 //! a fact is mentioned in erased positions, where the log keeps nothing,
 //! so the count keeps each capture as the rule of a variable meets it,
@@ -404,6 +420,52 @@ struct Replay<U, P> {
     compiled: Compiled,
 }
 
+/// The engine, its analyses, and where it stands in the log, kept
+/// between its runs: each statement is read once, where it is finished
+/// (`Check::count_finished`), and what is left where the member is whole
+/// (`Check::settle`).
+pub(crate) struct Engine<U, P> {
+    replay: Replay<U, P>,
+    /// The record it reads, and the event it read last there: none yet
+    /// where it is `u32::MAX`.
+    record: u32,
+    last: u32,
+    /// Whether what it reads is read for what it owes alone.
+    owed_only: bool,
+    /// Where it goes on after each record it is inside: the record, the
+    /// `Part` that placed the inner one, and whether it read for what is
+    /// owed alone.
+    returns: Vec<(u32, u32, bool)>,
+    /// The refinement it stood under where it stopped.
+    refined: Option<Refinement<U>>,
+    /// Whether it stopped for good: at a refusal, which `outcome` holds,
+    /// or at a class that waits, said as a fault.
+    ended: bool,
+    outcome: Result<(), Wrong>,
+}
+
+impl<U: Copy + Eq + std::hash::Hash, P: Copy> Engine<U, P> {
+    fn new() -> Self {
+        Self {
+            replay: Replay {
+                paths: Paths::new(),
+                closed: Closed::new(),
+                runs: Runs::new(),
+                uses: Uses::new(),
+                region: Region::new(),
+                compiled: Compiled::new(),
+            },
+            record: 0,
+            last: u32::MAX,
+            owed_only: false,
+            returns: Vec::new(),
+            refined: None,
+            ended: false,
+            outcome: Ok(()),
+        }
+    }
+}
+
 /// Calls a hook of each analysis that refuses nothing, in their order.
 macro_rules! each {
     ($replay:expr, $hook:ident($($argument:expr),*)) => {{
@@ -458,66 +520,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if self.count.part_dropped() {
             return Err(Wrong::PartDropped);
         }
-        let mut events = std::mem::take(&mut self.count.events);
-        let next = std::mem::take(&mut self.count.next);
-        let records = std::mem::take(&mut self.count.records);
-        self.count.clear_log();
+        if self.count.placed_early_elsewhere {
+            return Err(Wrong::Misplaced);
+        }
         let captures = std::mem::take(&mut self.count.captures);
         self.count.restart();
-        let mut replay = Replay {
-            paths: Paths::new(),
-            closed: Closed::new(events.len()),
-            runs: Runs::new(),
-            uses: Uses::new(),
-            region: Region::new(),
-            compiled: Compiled::new(),
-        };
-        let mut outcome = Ok(());
-        let refined = self.state.region.refined();
-        // The records are read from the member's, each where its `Part`
-        // stands: `returns` holds where to go on after each, and whether
-        // what is read there is read for what it owes alone.
-        let mut at = records.first().map_or(u32::MAX, |record| record.first);
-        let mut owed_only = false;
-        let mut returns: Vec<(u32, bool)> = Vec::new();
-        loop {
-            if at == u32::MAX {
-                match returns.pop() {
-                    Some((back, owed)) => (at, owed_only) = (back, owed),
-                    None => break,
-                }
-                continue;
-            }
-            let index = at as usize;
-            if !owed_only {
-                replay.closed.visits(index);
-            }
-            if let Event::Part { record, erased } = events[index] {
-                returns.push((next[index], owed_only));
-                owed_only |= erased;
-                at = records[record as usize].first;
-                continue;
-            }
-            if owed_only && !matches!(events[index], Event::Oblige(..)) {
-                at = next[index];
-                continue;
-            }
-            match self.replay(&mut replay, &mut events, index) {
-                Ok(()) => {}
-                Err(Refusal::Stuck(_)) => {
-                    self.fault(FaultKind::Waits, None, None);
-                    break;
-                }
-                Err(Refusal::Wrong(wrong)) => {
-                    outcome = Err(wrong);
-                    break;
-                }
-            }
-            at = next[index];
-        }
-        self.state.region.restore(refined);
-        events.clear();
-        self.count.events = events;
+        let mut engine = self
+            .count
+            .engine
+            .take()
+            .unwrap_or_else(|| Box::new(Engine::new()));
+        self.run_engine(&mut engine, true);
+        let mut outcome = engine.outcome;
+        self.count.clear_log();
         if outcome.is_ok() {
             match self.judge_captures(captures) {
                 Ok(()) => {}
@@ -527,6 +542,97 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let faults = std::mem::take(&mut self.count.faults);
         outcome.map(|()| faults)
+    }
+
+    /// Runs the engine over the statements finished so far, where it can
+    /// read them as the replay of the whole member would: where whoever
+    /// runs the rules has solved every unknown so far (`solved`), no
+    /// attempt is open, and each part being walked around was walked
+    /// where its rule asked it (`Count::place_early`). It reads each
+    /// event once, and stops at the end of a record whose walk is in
+    /// work or waits to be taken up: the rest is read at a later
+    /// statement, or where the member is whole (`settle`). What the walk
+    /// reads is as it was: where the rules blame, and the refinements in
+    /// force, which the engine keeps its own of. O(the events read).
+    pub fn count_finished(&mut self, solved: bool) {
+        if !solved || self.attempts > 0 || !self.count.place_early() {
+            return;
+        }
+        let mut engine = self
+            .count
+            .engine
+            .take()
+            .unwrap_or_else(|| Box::new(Engine::new()));
+        self.run_engine(&mut engine, false);
+        self.count.engine = Some(engine);
+    }
+
+    /// Reads the log from where the engine stands: to its end where the
+    /// member is `whole`, else to the end of the first record still in
+    /// work. The engine stands under refinements of its own, and the
+    /// walk's are in force again after.
+    fn run_engine(&mut self, engine: &mut Engine<R::Unknown, R::Place>, whole: bool) {
+        if engine.ended {
+            return;
+        }
+        let mut events = std::mem::take(&mut self.count.events);
+        let place = self.count.place;
+        let refined = self.state.region.refined();
+        self.state.region.restore(engine.refined);
+        // The records are read from the member's, each where its `Part`
+        // stands: `returns` holds where to go on after each, and whether
+        // what is read there is read for what it owes alone.
+        loop {
+            let at = match engine.last {
+                u32::MAX => self.count.records[engine.record as usize].first,
+                last => self.count.next[last as usize],
+            };
+            if at == u32::MAX {
+                if !whole && self.count.records[engine.record as usize].open {
+                    break;
+                }
+                match engine.returns.pop() {
+                    Some((record, last, owed)) => {
+                        (engine.record, engine.last, engine.owed_only) = (record, last, owed);
+                    }
+                    None => break,
+                }
+                continue;
+            }
+            let index = at as usize;
+            engine.last = at;
+            if !engine.owed_only {
+                engine.replay.closed.visits(index);
+            }
+            if let Event::Part { record, erased } = events[index] {
+                engine.returns.push((engine.record, at, engine.owed_only));
+                engine.record = record;
+                engine.last = u32::MAX;
+                engine.owed_only |= erased;
+                continue;
+            }
+            if engine.owed_only && !matches!(events[index], Event::Oblige(..)) {
+                continue;
+            }
+            match self.replay(&mut engine.replay, &mut events, index) {
+                Ok(()) => {}
+                Err(Refusal::Stuck(_)) => {
+                    self.fault(FaultKind::Waits, None, None);
+                    engine.ended = true;
+                    break;
+                }
+                Err(Refusal::Wrong(wrong)) => {
+                    engine.outcome = Err(wrong);
+                    engine.ended = true;
+                    break;
+                }
+            }
+        }
+        debug_assert!(self.count.events.is_empty(), "the replay logs no event");
+        engine.refined = self.state.region.refined();
+        self.state.region.restore(refined);
+        self.count.place = place;
+        self.count.events = events;
     }
 
     /// One event of the log, where the engine stands.

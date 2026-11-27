@@ -5,11 +5,15 @@
 //! **A log, then one replay.** The rules of typing do not count. Each
 //! writes what it knows as an event: the position it gives a part before
 //! it asks its driver for the part, a local it binds, a use, the start and
-//! the end of a branch. `Check::settle` replays the log of a member when
-//! the member is whole. The class of a type may wait on an unknown while
-//! an elaborator walks (`id(_, x)` walks `x` before its binder has a
-//! type), so no count is right before then; the kernel's run and an
-//! elaborator's write the same log and replay it by the same code. A
+//! the end of a branch. One engine replays the log, each event once, in
+//! the order of the source (`replay.rs`): an elaborator runs it over each
+//! statement of a sequence once the statement is finished
+//! (`Check::count_finished`), and `Check::settle` over what is left when
+//! the member is whole; the kernel over the member, when it is whole.
+//! The class of a type may wait on an unknown while an elaborator walks
+//! (`id(_, x)` walks `x` before its binder has a type), so a statement is
+//! counted only once every unknown so far is solved; the kernel's run and
+//! an elaborator's write the same log and replay it by the same code. A
 //! position known to be erased when it is written logs nothing inside it:
 //! an erased term is typed and never counted.
 //!
@@ -60,6 +64,17 @@
 //! **The replay** is `replay.rs`: one engine over the paths, and the
 //! count of uses, what the checker computes and what runs as analyses of
 //! their own.
+//!
+//! **Placed early.** The engine reads a statement finished inside parts
+//! still being walked: the value of a definition, the body of the
+//! function it is, a branch of the `match` it is. Each such part was
+//! walked where its rule asked it (`Check::walked`), so the engine places
+//! its record at the end of the record it was opened inside
+//! (`Count::place_early`), and the rule takes it there, with nothing
+//! logged between; one taken elsewhere, or given up, is refused
+//! (`Wrong::Misplaced`). A part a later rule places
+//! (`Check::walked_apart`) is never placed early, and no statement inside
+//! it is read before it is taken.
 //!
 //! Time: O(1) for each event logged; a question of the path costs the
 //! uses of its local (`spent`). Space: one event for each part
@@ -719,11 +734,24 @@ const NONE: u32 = u32::MAX;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Record {
     pub(crate) first: u32,
-    last: u32,
+    pub(crate) last: u32,
     /// The record its part was walked inside: one walked inside a part
     /// given up stands nowhere with it.
     within: u32,
     stands: Stands,
+    /// Whether its walk is in work, or waits to be taken up: events may
+    /// still come to it, so the engine stops at its end.
+    pub(crate) open: bool,
+    /// Whether its part is walked where the rule that takes it asked it
+    /// (`Check::walked`), so that it stands at the end of `within` as
+    /// that was when it opened, and the engine may place it there before
+    /// it is taken (`placed_early`). One a later rule places
+    /// (`Check::walked_apart`) is read only once taken.
+    where_asked: bool,
+    /// Whether nothing is counted where it was opened.
+    erased: bool,
+    /// Whether the engine placed it before its rule took it.
+    early: bool,
 }
 
 /// Where the replay reads a record.
@@ -739,14 +767,30 @@ enum Stands {
 
 impl Record {
     /// A record of no event, opened inside `within`.
-    fn opened(within: u32) -> Self {
+    fn opened(within: u32, where_asked: bool, erased: bool) -> Self {
         Self {
             first: NONE,
             last: NONE,
             within,
             stands: Stands::Open,
+            open: true,
+            where_asked,
+            erased,
+            early: false,
         }
     }
+
+    /// The member's record, which is open until the member is whole.
+    const MEMBER: Self = Self {
+        first: NONE,
+        last: NONE,
+        within: 0,
+        stands: Stands::Open,
+        open: true,
+        where_asked: true,
+        erased: false,
+        early: false,
+    };
 }
 
 /// The first event of the walk of the value of a statement, where one is
@@ -879,6 +923,19 @@ pub(crate) struct Count<U, P> {
     /// Each record placed nowhere (`placed_nowhere`), in the order they
     /// were, for an attempt given up to say them open again.
     nowhere: Vec<u32>,
+    /// Each record whose walk ended, in the order they did, for an
+    /// attempt given up to open again a walk taken up inside it.
+    closed: Vec<u32>,
+    /// Whether a record the engine placed before it was taken was taken
+    /// elsewhere or given up: the replay refuses it (`Wrong::Misplaced`).
+    pub(crate) placed_early_elsewhere: bool,
+    /// Each record placed early whose part was then taken, in the order
+    /// they were, for an attempt given up to say them placed early again.
+    taken_early: Vec<u32>,
+    /// The engine of the replay, where it ran over the statements
+    /// finished so far (`Check::count_finished`). It runs only where no
+    /// attempt is open, so an attempt given up leaves it as it was.
+    pub(crate) engine: Option<Box<crate::rules::replay::Engine<U, P>>>,
     /// Where a part walked later stands while it is walked: the uses
     /// logged then stand there.
     standing_at: Option<u32>,
@@ -945,6 +1002,9 @@ pub(crate) struct CountMark<U, P> {
     events: usize,
     records: usize,
     nowhere: usize,
+    closed: usize,
+    placed_early_elsewhere: bool,
+    taken_early: usize,
     writing: Vec<u32>,
     erased: u32,
     place: P,
@@ -1018,9 +1078,13 @@ impl<U, P: Default> Count<U, P> {
             next: Vec::new(),
             before: Vec::new(),
             owner: Vec::new(),
-            records: vec![Record::opened(0)],
+            records: vec![Record::MEMBER],
             writing: Vec::new(),
             nowhere: Vec::new(),
+            closed: Vec::new(),
+            placed_early_elsewhere: false,
+            taken_early: Vec::new(),
+            engine: None,
             standing_at: None,
             open_branches: Vec::new(),
             paths: Vec::new(),
@@ -1068,9 +1132,14 @@ impl<U, P: Default> Count<U, P> {
 
     /// Logs an event at the end of the record being written: O(1).
     pub(crate) fn push(&mut self, event: Event<U, P>) -> u32 {
+        let record = self.writing.last().copied().unwrap_or(0);
+        self.push_into(record, event)
+    }
+
+    /// Logs an event at the end of a record: O(1).
+    fn push_into(&mut self, record: u32, event: Event<U, P>) -> u32 {
         let index = self.events.len() as u32;
         self.events.push(event);
-        let record = self.writing.last().copied().unwrap_or(0);
         let last = self.records[record as usize].last;
         self.next.push(NONE);
         self.before.push(last);
@@ -1085,10 +1154,48 @@ impl<U, P: Default> Count<U, P> {
 
     /// A record of no event, which a `Part` places, opened inside the
     /// record being written. O(1).
-    fn new_record(&mut self) -> u32 {
+    fn new_record(&mut self, where_asked: bool) -> u32 {
         let within = self.writing.last().copied().unwrap_or(0);
-        self.records.push(Record::opened(within));
+        let erased = self.erased > 0;
+        self.records
+            .push(Record::opened(within, where_asked, erased));
         self.records.len() as u32 - 1
+    }
+
+    /// Says that the walk of a record ended: no event comes to it. O(1).
+    fn close(&mut self, record: u32) {
+        self.records[record as usize].open = false;
+        self.closed.push(record);
+    }
+
+    /// Places each record being written at the end of the record it was
+    /// opened inside, where each was walked where its rule asked it: the
+    /// engine reads a statement finished inside them before they are
+    /// taken. Their rules take them there, with nothing logged between,
+    /// and one taken elsewhere is refused (`placed_early_elsewhere`).
+    /// None is placed, and the answer is no, where one is a part a later
+    /// rule places. O(the records being written).
+    pub(crate) fn place_early(&mut self) -> bool {
+        if !self
+            .writing
+            .iter()
+            .all(|&record| self.records[record as usize].where_asked)
+        {
+            return false;
+        }
+        for at in 0..self.writing.len() {
+            let record = self.writing[at];
+            if self.records[record as usize].stands != Stands::Open {
+                continue;
+            }
+            let within = self.records[record as usize].within;
+            let erased = self.records[record as usize].erased;
+            let part = self.push_into(within, Event::Part { record, erased });
+            let placed = &mut self.records[record as usize];
+            placed.stands = Stands::At(part);
+            placed.early = true;
+        }
+        true
     }
 
     /// Places a record at a `Part` event logged for it. O(1).
@@ -1105,9 +1212,13 @@ impl<U, P: Default> Count<U, P> {
         self.before.clear();
         self.owner.clear();
         self.records.clear();
-        self.records.push(Record::opened(0));
+        self.records.push(Record::MEMBER);
         self.writing.clear();
         self.nowhere.clear();
+        self.closed.clear();
+        self.placed_early_elsewhere = false;
+        self.taken_early.clear();
+        self.engine = None;
     }
 
     /// Forgets what the walk kept beside the log, for the replay: the
@@ -1165,6 +1276,11 @@ impl<U, P: Default> Count<U, P> {
             records,
             writing,
             nowhere,
+            closed,
+            placed_early_elsewhere,
+            taken_early,
+            // It runs only where no attempt is open (`count_finished`).
+            engine: _,
             standing_at,
             open_branches,
             paths,
@@ -1179,6 +1295,9 @@ impl<U, P: Default> Count<U, P> {
             events: events.len(),
             records: records.len(),
             nowhere: nowhere.len(),
+            closed: closed.len(),
+            placed_early_elsewhere: *placed_early_elsewhere,
+            taken_early: taken_early.len(),
             writing: writing.clone(),
             erased: *erased,
             place: *place,
@@ -1252,6 +1371,20 @@ impl<U, P: Default> Count<U, P> {
             }
         }
         self.nowhere.truncate(mark.nowhere);
+        // A walk taken up since is open again, to be taken up again.
+        for &record in &self.closed[mark.closed..] {
+            if (record as usize) < mark.records {
+                self.records[record as usize].open = true;
+            }
+        }
+        self.closed.truncate(mark.closed);
+        self.placed_early_elsewhere = mark.placed_early_elsewhere;
+        for &record in &self.taken_early[mark.taken_early..] {
+            if (record as usize) < mark.records {
+                self.records[record as usize].early = true;
+            }
+        }
+        self.taken_early.truncate(mark.taken_early);
         // A record older than the mark ends at its last event before it:
         // O(the events logged since), each record walked back once.
         for index in (mark.events..self.events.len()).rev() {
@@ -1281,6 +1414,9 @@ impl<U, P: Default> Count<U, P> {
             events,
             records: _,
             nowhere: _,
+            closed: _,
+            placed_early_elsewhere: _,
+            taken_early: _,
             writing: _,
             erased,
             place,
@@ -2003,7 +2139,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Marks where a part stands that is walked later. O(1).
     pub fn later(&mut self) -> Later<R::Unknown, R::Place> {
         let splice = (self.count.erased == 0).then(|| {
-            let record = self.count.new_record();
+            let record = self.count.new_record(true);
             (self.count.place(record, false), record)
         });
         self.count.paths.push(self.count.open_branches.clone());
@@ -2044,8 +2180,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let standing = std::mem::replace(&mut self.count.standing_at, stands);
         let answer = walk(self, kept);
         self.count.standing_at = standing;
-        if later.splice.is_some() {
+        if let Some((_, record)) = later.splice {
             self.count.writing.pop();
+            self.count.close(record);
         }
         self.count.erased = erased;
         self.count.flows = flows;
@@ -2056,13 +2193,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Walks a part in a record of its own (`Check::walked`), which is
-    /// read only where `stands` places it. O(1) beside the walk.
-    pub(crate) fn apart<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> (T, Logged) {
+    /// read only where `stands` places it, or where the engine places it
+    /// early, for one walked where its rule asked it. O(1) beside the
+    /// walk.
+    pub(crate) fn apart<T>(
+        &mut self,
+        where_asked: bool,
+        walk: impl FnOnce(&mut Self) -> T,
+    ) -> (T, Logged) {
         let start = self.count.events.len() as u32;
-        let record = self.count.new_record();
+        let record = self.count.new_record(where_asked);
         self.count.writing.push(record);
         let answer = walk(self);
         self.count.writing.pop();
+        self.count.close(record);
         let logged = Logged {
             record,
             start,
@@ -2076,7 +2220,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// are placed nowhere at once, and its uses are spent on no path.
     /// O(1) beside the walk, and the locals it used.
     pub fn aside<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
-        let (answer, logged) = self.apart(walk);
+        let (answer, logged) = self.apart(false, walk);
         self.placed_nowhere(logged);
         answer
     }
@@ -2087,6 +2231,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// as a value, stands where it was first taken. O(1), and where
     /// nothing is counted the locals it used and their uses.
     pub(crate) fn stands(&mut self, logged: Logged) {
+        if self.count.records[logged.record as usize].early {
+            self.taken_where_placed_early(logged.record);
+            return;
+        }
         if logged.is_empty() || self.count.said(logged.record) {
             return;
         }
@@ -2101,12 +2249,34 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// uses it logged are none on any path (`spent`). O(the locals it
     /// used and their uses).
     pub(crate) fn placed_nowhere(&mut self, logged: Logged) {
+        if self.count.records[logged.record as usize].early {
+            // The engine read it where it was walked.
+            self.count.placed_early_elsewhere = true;
+            return;
+        }
         if logged.is_empty() || self.count.said(logged.record) {
             return;
         }
         self.count.records[logged.record as usize].stands = Stands::Nowhere;
         self.count.nowhere.push(logged.record);
         self.spent_nowhere(logged);
+    }
+
+    /// The first take of a part the engine placed early: it stands there
+    /// where its `Part` is the last event of the record it was opened
+    /// inside, in a position as erased as where it opened. O(1).
+    fn taken_where_placed_early(&mut self, record: u32) {
+        let placed = self.count.records[record as usize];
+        let Stands::At(part) = placed.stands else {
+            return;
+        };
+        let here = self.count.records[placed.within as usize].last == part
+            && placed.erased == (self.count.erased > 0);
+        if !here {
+            self.count.placed_early_elsewhere = true;
+        }
+        self.count.records[record as usize].early = false;
+        self.count.taken_early.push(record);
     }
 
     /// Says that the uses a part walked logged are none on any path

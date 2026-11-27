@@ -36,6 +36,9 @@ pub struct Check<'s, R: Run<'s>> {
     /// While a layout is asked by `has_layout`, what it stopped at
     /// (`layout.rs`, `stuck_on`).
     pub(crate) layout_stuck: Option<crate::rules::layout::Stuck<R::Unknown>>,
+    /// How many checkpoints are open: the engine of the replay runs only
+    /// where none is (`count_finished`), so none has to take it back.
+    pub(crate) attempts: u32,
 }
 
 /// The state of a check to come back to (`Check::checkpoint`).
@@ -61,6 +64,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             count: Count::new(),
             frame_taken: false,
             layout_stuck: None,
+            attempts: 0,
             class_least: false,
             walking: crate::rules::walk::Walking::new(),
             level_refused: false,
@@ -114,7 +118,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             comparing,
             frame_taken,
             layout_stuck,
+            attempts,
         } = self;
+        *attempts += 1;
         Checkpoint {
             region: state.region.checkpoint(),
             state: state.mark(),
@@ -158,10 +164,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.comparing = comparing;
         self.frame_taken = frame_taken;
         self.layout_stuck = layout_stuck;
+        self.attempts -= 1;
     }
 
     /// Keeps what was done since a checkpoint.
     pub fn commit(&mut self, _checkpoint: Checkpoint<'s, R::Unknown, R::Place>) {
+        self.attempts -= 1;
         self.state.region.commit();
     }
 

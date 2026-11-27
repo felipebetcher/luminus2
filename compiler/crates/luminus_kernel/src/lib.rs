@@ -55,8 +55,8 @@ pub use rules::parts::{PartAsking, PartAt, PartStep, PartWaits, Parts};
 pub use rules::reading::{Reading, Related, Relation, Source, StandsFor};
 pub use rules::rules_in_force::{Assignment, Rule, Rules, Status, Symbol};
 pub use rules::run::{
-    Budget, Collection, Conversion, Differ, KindQuestion, Limits, Part, Refusal, Run, Shortcuts,
-    Tuning, Woken, Wrong,
+    Budget, Collection, Conversion, Differ, KindQuestion, Limits, Part, Refusal, Replayed, Run,
+    Shortcuts, Tuning, Woken, Wrong,
 };
 pub use rules::shape::{
     Application, Arms, Asked, BinderShape, Body, BodyShape, DefaultShape, Differs,

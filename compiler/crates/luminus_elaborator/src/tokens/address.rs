@@ -308,7 +308,7 @@ pub(super) fn cast_in_front(
         let began = check.began();
         // Walked apart, as the value of the name, which stands where the
         // statement in front takes it.
-        let cast = check.walked(|check| {
+        let cast = check.walked_apart(|check| {
             check
                 .given_to_name(expected, |check| {
                     let part = walk(check)?;

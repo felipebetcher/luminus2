@@ -296,6 +296,31 @@ pub(crate) fn block<'s>(
     block_in(check, node, items, value, expected)
 }
 
+/// Replays the count of the statement just finished (`luminus_kernel`,
+/// `Check::count_finished`), where the replay reads it as the replay of
+/// the whole definition would: where its block is a part of no statement
+/// of another, so the parts being walked around it stand where they are
+/// walked, and every unknown made so far is solved, so no class it reads
+/// waits. Else it is replayed with a later statement, or where the
+/// definition is whole. O(the sequences open), beside the replay.
+fn count_finished(check: &mut Ck<'_>) {
+    if check.limits().tuning.replayed != luminus_kernel::Replayed::AtEachStatement {
+        return;
+    }
+    let sequences = check
+        .run()
+        .context
+        .iter::<Front>()
+        .filter(|(_, front)| matches!(front, Front::Writing(_) | Front::Closed))
+        .count();
+    if sequences != 1 {
+        return;
+    }
+    let run = check.run_mut();
+    let solved = run.unknowns.solved_so_far(&run.writer);
+    check.count_finished(solved);
+}
+
 /// A block's statements, then its value: where it is an end of a part in
 /// work, what that part's end gives (`paths.rs`, `leave`).
 fn block_in<'s>(
@@ -365,6 +390,7 @@ fn block_in<'s>(
         if walked.is_err() {
             break;
         }
+        count_finished(check);
     }
     // A statement that takes a value apart with other branches gave the
     // block the type those branches have.
@@ -720,7 +746,7 @@ pub(crate) fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                     let began = check.began();
                     // A tuple pattern on an operator names its result
                     // and its equation.
-                    let walked = check.walked(|check| {
+                    let walked = check.walked_apart(|check| {
                         match (source.pattern(pattern), source.expression(value)) {
                             (Pattern::Tuple { .. }, Expression::Operation { operands, .. }) => {
                                 stand_at(check, at_node(value));

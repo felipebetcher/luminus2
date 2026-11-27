@@ -217,6 +217,9 @@ pub(crate) struct Unknowns<'s> {
     /// A statement ends, so what is woken is taken up even where the run
     /// holds it to the end (`Woken::AtStatementEnd`).
     ending: bool,
+    /// How many unknowns were found solved, or dead, outside every
+    /// attempt: none of them is open again (`solved_so_far`).
+    seen_solved: usize,
 }
 
 impl<'s> Unknowns<'s> {
@@ -230,6 +233,33 @@ impl<'s> Unknowns<'s> {
         self.attempts = 0;
         self.floor = Floor::default();
         self.ending = false;
+        self.seen_solved = self.entries.len();
+    }
+
+    /// Whether every unknown the statement in work made so far is solved,
+    /// a kind found, or dead, where no attempt is open: the count of a
+    /// statement is replayed as it is finished only then (`statements.rs`,
+    /// `count_finished`), so no class it reads waits. An unknown found
+    /// so stays so, since only an attempt given up takes a solution back:
+    /// each is looked at until it is, O(1) for each beside the first
+    /// still open.
+    pub(crate) fn solved_so_far(&mut self, writer: &Writer) -> bool {
+        if self.attempts > 0 {
+            return false;
+        }
+        while let Some(entry) = self.entries.get(self.seen_solved) {
+            let entry = &entry.entry;
+            let solved = entry.dead
+                || match entry.role {
+                    Purpose::Kind => writer.kind_found(entry.unknown).is_some(),
+                    _ => writer.solution(entry.unknown).is_some(),
+                };
+            if !solved {
+                return false;
+            }
+            self.seen_solved += 1;
+        }
+        true
     }
 
     /// Whether what is woken waits for the end of the statement around

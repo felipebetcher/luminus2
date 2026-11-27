@@ -730,6 +730,21 @@ pub struct Tuning {
     /// The order whoever runs the rules with unknowns takes up what a
     /// solution woke in.
     pub woken: Woken,
+    /// When whoever runs the rules with unknowns replays the count.
+    pub replayed: Replayed,
+}
+
+/// When the elaborator replays the count of a definition: the engine
+/// reads each event once either way, in the order of the source, so no
+/// answer depends on it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Replayed {
+    /// Each statement of a sequence the definition is, once it is
+    /// finished, and the rest once the definition is whole.
+    #[default]
+    AtEachStatement,
+    /// The whole definition, once it is whole.
+    Whole,
 }
 
 /// The order what a solution woke is taken up in: a step that waited on
