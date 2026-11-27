@@ -212,9 +212,8 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         found: Value<Unknown>,
         binder: Value<Unknown>,
     ) -> Result<(), Refusal<Unknown>> {
-        match self.has_type(found, binder, |_| Ok::<_, Refusal<Unknown>>(value)) {
+        match self.has_type_kept(found, binder, |_| Ok::<_, Refusal<Unknown>>(value)) {
             Err(Refusal::Wrong(Wrong::Mismatch)) => Err(Wrong::Unfitted.into()),
-            Err(Refusal::Stuck(on)) => R::comparison_stuck(self, found, binder, on),
             answer => answer,
         }
     }

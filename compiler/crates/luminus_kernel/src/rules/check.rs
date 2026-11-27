@@ -29,7 +29,7 @@ pub struct Check<'s, R: Run<'s>> {
     pub(crate) recursion: Recursion<R::Unknown, R::Place>,
     /// The reading of the turn of conversion in work, which a difference
     /// found in it rests on (`convert.rs`, `different`).
-    pub(crate) comparing: Option<crate::rules::convert::Comparing>,
+    pub(crate) comparing: Option<crate::rules::convert::Comparing<R::Unknown>>,
     /// Whether the rule that takes a part now is one that takes a frame
     /// mark: `end_cell` at its mark, a statement that opens a value.
     pub(crate) frame_taken: bool,
@@ -53,7 +53,7 @@ pub struct Checkpoint<'s, U, P> {
     walking: crate::rules::walk::Walking<U>,
     level_refused: bool,
     recursion: RecursionMark<U, P>,
-    comparing: Option<crate::rules::convert::Comparing>,
+    comparing: Option<crate::rules::convert::Comparing<U>>,
     frame_taken: bool,
     frame_binder: Option<usize>,
     given_last: Vec<crate::rules::value::Local<U>>,

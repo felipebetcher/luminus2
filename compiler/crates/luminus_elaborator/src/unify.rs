@@ -1,5 +1,12 @@
-//! Unification: what the rules call where a comparison meets an unknown,
-//! the comparisons that wait, and the end of a definition.
+//! Unification: going on from what conversion left blocked, the
+//! comparisons that wait, and the end of a definition.
+//!
+//! Conversion answers equal, apart, or blocked on the pairs it could not
+//! decide, and solves nothing (`luminus_kernel`, `undecided.rs`). Where a
+//! rule needs the answer, the kernel hands the pairs here
+//! (`Run::undecided`, `undecided`): a pair headed by an unknown is solved
+//! where one value fits, by the rules below, and the rest are asked again
+//! as their unknowns are solved, never the two values whole.
 //!
 //! An unknown that stands alone, read in the environment of the scope it
 //! was made in, is solved to the other side written back as a term of
@@ -36,9 +43,8 @@
 //! (`inverted`, `language/proofs.md`, Decided equality, Inversion): the
 //! unknown is the constructor of the case whose head is the value's, at
 //! new unknowns for its fields, as Agda's injectivity analysis solves it.
-//! The rules record what they met (`Run::inversions`), and the comparison
-//! inverts it once they give it back, each constructor tried in an attempt
-//! given up.
+//! It is tried on a pair where nothing else moves, each constructor in an
+//! attempt given up.
 //!
 //! A comparison that waits is kept in a list threaded from the unknown it
 //! waits on, with the walks that wait on it (`walk.rs`); solving the
@@ -109,7 +115,8 @@
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{
-    Conversion, EliminationShape, Environment, HeadShape, Held, Refusal, Shape, Value, Wrong,
+    Blocked, Comparison, Conversion, EliminationShape, Environment, HeadShape, Held, Refusal,
+    Shape, Undecided, Value, Wrong,
 };
 use luminus_syntax::Expression;
 use luminus_terms::{Known, Unknown};
@@ -122,19 +129,91 @@ use crate::walk::take_up;
 use luminus_kernel::{Escape, Renaming};
 use luminus_structures::Map;
 
-/// Compares two values where the head of `flexible` is the unsolved
-/// `unknown`. The unknown is solved with the other value as conversion
-/// found it, a call written as the call, and with its weak head only
-/// where that is not written in the unknown's scope: a call whose
-/// arguments name what its body drops.
-pub(crate) fn flexible(
+/// Goes on from what conversion left blocked (`Run::undecided`): each
+/// pair headed by an unknown is solved where it fits, a pair whose
+/// unknown was solved since is asked again by conversion alone, and what
+/// is left waits. A pair set aside goes again once what it waits on is
+/// solved, so no answer depends on the order of the pairs. Where nothing
+/// else moves, a `match` on an unknown against a value written with a
+/// constructor is inverted (`inverted`). What still waits is kept, where
+/// the rule hands its comparison, to be asked again once the unknown is
+/// solved, and the answer is then equal for now. O(the pairs, each
+/// solved or asked once for each unknown it waited on).
+pub(crate) fn undecided(
+    check: &mut Ck<'_>,
+    blocked: Blocked<Unknown>,
+    kept: Option<Comparison<Unknown>>,
+) -> Result<Conversion<Unknown>, Wrong> {
+    let mut pending = check.blocked_pairs(blocked);
+    let mut waiting: Vec<Undecided<Unknown>> = Vec::new();
+    let mut invertible = Vec::new();
+    loop {
+        // New pairs are asked after those before them, in the same loop.
+        let mut at = 0;
+        while let Some(&pair) = pending.get(at) {
+            at += 1;
+            if check.run().writer.solution(pair.on()).is_some() {
+                match check.asked_again(&pair)? {
+                    Conversion::Equal => {}
+                    Conversion::Blocked(more) => pending.extend(check.blocked_pairs(more)),
+                    apart @ Conversion::Apart(_) => return Ok(apart),
+                }
+                continue;
+            }
+            let Some((unknown, flexible, other)) = pair.headed() else {
+                waiting.push(pair);
+                continue;
+            };
+            match check.as_asked(&pair, |check| solved_pair(check, unknown, flexible, other))? {
+                Solving::Solved => {}
+                Solving::Waits(on) => waiting.push(pair.waiting_on(on)),
+                Solving::Inverts => {
+                    invertible.push((unknown, flexible, other));
+                    waiting.push(pair);
+                }
+            }
+        }
+        pending.clear();
+        let (again, still): (Vec<_>, Vec<_>) = waiting
+            .into_iter()
+            .partition(|pair| check.run().writer.solution(pair.on()).is_some());
+        (pending, waiting) = (again, still);
+        if pending.is_empty() && !inverted_any(check, &mut invertible)? {
+            break;
+        }
+    }
+    match (check.of_pairs(waiting), kept) {
+        (Conversion::Blocked(blocked), Some(Comparison { found, expected })) => {
+            if let Some(on) = check.first_waits_on(blocked) {
+                comparison_waits(check, found, expected, on);
+            }
+            Ok(Conversion::Equal)
+        }
+        (answer, _) => Ok(answer),
+    }
+}
+
+/// What solving a pair headed by an unknown comes to.
+enum Solving {
+    Solved,
+    /// It waits on this unknown.
+    Waits(Unknown),
+    /// It is a `match` on its unknown, which may be inverted.
+    Inverts,
+}
+
+/// Solves `unknown`, at the head of `flexible`, with the other value as
+/// conversion found it, a call written as the call, and with its weak
+/// head only where that is not written in the unknown's scope: a call
+/// whose arguments name what its body drops.
+fn solved_pair(
     check: &mut Ck<'_>,
     unknown: Unknown,
     flexible: Value<Unknown>,
     other: Value<Unknown>,
-) -> Result<Conversion<Unknown>, Wrong> {
+) -> Result<Solving, Wrong> {
     let found = solved_with(check, unknown, flexible, other)?;
-    if found != Conversion::Stuck(unknown) {
+    if !matches!(found, Solving::Waits(on) if on == unknown) {
         return Ok(found);
     }
     let opened = check.weak_head(other)?;
@@ -144,13 +223,29 @@ pub(crate) fn flexible(
     solved_with(check, unknown, flexible, opened)
 }
 
+/// Inverts the first of the `match`es on unknowns met that inverts:
+/// whether one did. Those tried are dropped.
+fn inverted_any(
+    check: &mut Ck<'_>,
+    invertible: &mut Vec<(Unknown, Value<Unknown>, Value<Unknown>)>,
+) -> Result<bool, Wrong> {
+    for (unknown, flexible, other) in std::mem::take(invertible) {
+        match inverted(check, unknown, flexible, other) {
+            Ok(true) => return Ok(true),
+            Ok(false) | Err(Stop::Reported | Stop::Refusal(Refusal::Stuck(_))) => {}
+            Err(Stop::Refusal(Refusal::Wrong(wrong))) => return Err(wrong),
+        }
+    }
+    Ok(false)
+}
+
 /// Solves `unknown` with `other`, or says why it waits.
 fn solved_with(
     check: &mut Ck<'_>,
     unknown: Unknown,
     flexible: Value<Unknown>,
     other: Value<Unknown>,
-) -> Result<Conversion<Unknown>, Wrong> {
+) -> Result<Solving, Wrong> {
     // One unknown read in two environments that hold the same values for
     // its scope is one value, whatever it is solved to.
     if let (Shape::Unknown { environment, .. }, _) = check.shape(flexible)?
@@ -169,16 +264,16 @@ fn solved_with(
                 .differing(environment, read_in, depth)
                 .is_some_and(|differ| differ.is_empty());
         return Ok(if same {
-            Conversion::Equal
+            Solving::Solved
         } else {
-            Conversion::Stuck(unknown)
+            Solving::Waits(unknown)
         });
     }
     let entry = &check.run().unknowns.entry(unknown);
     if let Purpose::Token { .. } | Purpose::Late = entry.role {
         // A token is found by the search alone, and the value of a
         // binding decided late by the end of the block.
-        return Ok(Conversion::Stuck(unknown));
+        return Ok(Solving::Waits(unknown));
     }
     let (home, made_under) = (entry.standing.environment, entry.refined);
     // A branch entered since the unknown was made does not solve it with
@@ -186,8 +281,8 @@ fn solved_with(
     if made_under != check.refinement() {
         match check.holds_refined(other, made_under) {
             Ok(false) => {}
-            Ok(true) => return Ok(Conversion::Stuck(unknown)),
-            Err(Refusal::Stuck(on)) => return Ok(Conversion::Stuck(on)),
+            Ok(true) => return Ok(Solving::Waits(unknown)),
+            Err(Refusal::Stuck(on)) => return Ok(Solving::Waits(on)),
             Err(Refusal::Wrong(wrong)) => return Err(wrong),
         }
     }
@@ -198,33 +293,32 @@ fn solved_with(
             && let Some(type_) = check.run().unknowns.entry(unknown).type_
         {
             return Ok(match check.solve_to_spine(unknown, type_, &spine, other)? {
-                Ok(()) => Conversion::Equal,
-                Err(Escape::Waits(on)) => Conversion::Stuck(on),
-                Err(_) => Conversion::Stuck(unknown),
+                Ok(()) => Solving::Solved,
+                Err(Escape::Waits(on)) => Solving::Waits(on),
+                Err(_) => Solving::Waits(unknown),
             });
         }
         // What eliminates the unknown computes once it is solved. A
-        // `match` on it may be inverted, by the comparison once the rules
-        // give it back (`inverted`).
+        // `match` on it may be inverted (`inverted`).
         if let (Shape::Neutral(neutral), _) = check.shape(flexible)? {
             let shape = check.neutral(neutral);
             if let (HeadShape::Unknown { unknown: met, .. }, Some(EliminationShape::Match(_)), None) =
                 (shape.head, shape.elimination, shape.of)
                 && met == unknown
             {
-                check.run_mut().inversions.push((unknown, flexible, other));
+                return Ok(Solving::Inverts);
             }
         }
-        return Ok(Conversion::Stuck(unknown));
+        return Ok(Solving::Waits(unknown));
     };
     if environment != home {
         let Some(renaming) = inverse(check, unknown, home, environment)? else {
-            return Ok(Conversion::Stuck(unknown));
+            return Ok(Solving::Waits(unknown));
         };
         return Ok(match check.solve_to(unknown, other, Some(renaming))? {
-            Ok(()) => Conversion::Equal,
-            Err(Escape::Waits(on)) => Conversion::Stuck(on),
-            Err(_) => Conversion::Stuck(unknown),
+            Ok(()) => Solving::Solved,
+            Err(Escape::Waits(on)) => Solving::Waits(on),
+            Err(_) => Solving::Waits(unknown),
         });
     }
     let (shape, other) = check.shape(other)?;
@@ -236,17 +330,17 @@ fn solved_with(
         _ => None,
     };
     match check.solve_to(unknown, other, None)? {
-        Ok(()) => Ok(Conversion::Equal),
+        Ok(()) => Ok(Solving::Solved),
         Err(Escape::Wrong(wrong)) => Err(wrong),
-        Err(Escape::Waits(on)) => Ok(Conversion::Stuck(on)),
+        Err(Escape::Waits(on)) => Ok(Solving::Waits(on)),
         Err(Escape::OutOfScope | Escape::Occurs) => {
             // Of two unknowns the one of the deeper scope is solved.
             if let Some(found) = other_unknown
                 && check.solve_to(found, flexible, None)?.is_ok()
             {
-                return Ok(Conversion::Equal);
+                return Ok(Solving::Solved);
             }
-            Ok(Conversion::Stuck(unknown))
+            Ok(Solving::Waits(unknown))
         }
     }
 }
@@ -377,45 +471,6 @@ pub(crate) fn fits_or_waits(
     }
 }
 
-/// What the rules do with a comparison that met an unknown: where a
-/// `match` it met inverts (`inverted_met`), the comparison is asked again;
-/// one that still waits is kept (`comparison_waits`).
-pub(crate) fn comparison_stuck(
-    check: &mut Ck<'_>,
-    found: Value<Unknown>,
-    expected: Value<Unknown>,
-    on: Unknown,
-) -> Result<(), Refusal<Unknown>> {
-    let mut on = on;
-    loop {
-        match inverted_met(check) {
-            Ok(true) => {}
-            Ok(false) | Err(crate::elaboration::Stop::Reported) => break,
-            Err(crate::elaboration::Stop::Refusal(refusal)) => return Err(refusal),
-        }
-        check.run_mut().inversions.clear();
-        match check.fits(found, expected) {
-            Ok(()) => return Ok(()),
-            Err(Refusal::Stuck(next)) => on = next,
-            Err(refusal) => return Err(refusal),
-        }
-    }
-    comparison_waits(check, found, expected, on);
-    Ok(())
-}
-
-/// Inverts the `match`es on unknowns the rules met since the list was
-/// last taken (`inverted`): whether one solved its unknown.
-fn inverted_met(check: &mut Ck<'_>) -> Elab<bool> {
-    let met = std::mem::take(&mut check.run_mut().inversions);
-    for (unknown, flexible, other) in met {
-        if inverted(check, unknown, flexible, other)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 /// Keeps a comparison that waits on an unknown, where the walk stands,
 /// to ask it again once the unknown is solved.
 pub(crate) fn comparison_waits(
@@ -439,18 +494,7 @@ fn compare(
     place: Place,
     kept: Option<u32>,
 ) -> Elab<()> {
-    let fitted = loop {
-        check.run_mut().inversions.clear();
-        let fitted = check.fits(found, expected);
-        if !matches!(fitted, Err(Refusal::Stuck(_))) {
-            break fitted;
-        }
-        // An unknown inverted is solved: the comparison is asked again.
-        if !inverted_met(check)? {
-            break fitted;
-        }
-    };
-    match fitted {
+    match check.fits(found, expected) {
         Ok(()) => {
             if let Some(kept) = kept {
                 check.run_mut().unknowns.settle(kept);
@@ -2413,23 +2457,32 @@ fn ask_at_last(check: &mut Ck<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
         let from = stand_under(check, refined);
         // Kept where the two come out equal; what any other answer did is
         // taken back.
+        // An answer given up leaves what it waits on, or that the two are
+        // apart, and none of its values.
         let tried = crate::elaboration::attempt(check, |check| {
             Ok(match check.convert_at_last(found, expected) {
                 Ok(Conversion::Equal) => crate::elaboration::Tried::Kept(()),
-                other => crate::elaboration::Tried::GivenUp(other),
+                Ok(Conversion::Apart(apart)) => {
+                    crate::elaboration::Tried::GivenUp(Ok(Err(apart.no())))
+                }
+                Ok(Conversion::Blocked(blocked)) => match check.first_waits_on(blocked) {
+                    Some(on) => crate::elaboration::Tried::GivenUp(Ok(Ok(on))),
+                    None => crate::elaboration::Tried::GivenUp(Err(Wrong::Malformed)),
+                },
+                Err(wrong) => crate::elaboration::Tried::GivenUp(Err(wrong)),
             })
         });
         stand_under(check, from);
         let compared = match tried? {
-            crate::elaboration::Tried::Kept(()) => Ok(Conversion::Equal),
-            crate::elaboration::Tried::GivenUp(other) => other,
+            crate::elaboration::Tried::Kept(()) => Ok(None),
+            crate::elaboration::Tried::GivenUp(other) => other.map(Some),
         };
         match compared {
-            Ok(Conversion::Equal) => {
+            Ok(None) => {
                 check.run_mut().unknowns.settle(kept as u32);
                 drain(check)?;
             }
-            Ok(Conversion::Stuck(on)) => {
+            Ok(Some(Ok(on))) => {
                 // A value the end of the block decides is compared then.
                 // Only a comparison waits for it: a step of the walk that
                 // reads it is forced below. The call it stands for is of
@@ -2453,8 +2506,8 @@ fn ask_at_last(check: &mut Ck<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
                         });
                 }
             }
-            Ok(Conversion::Different(_)) if !blames => {}
-            Ok(Conversion::Different(_)) => {
+            Ok(Some(Err(_))) if !blames => {}
+            Ok(Some(Err(_))) => {
                 let from = stand_under(check, refined);
                 let error = crate::printer::mismatch(check, found, expected, place.at);
                 stand_under(check, from);

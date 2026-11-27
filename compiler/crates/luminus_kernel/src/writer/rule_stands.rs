@@ -306,15 +306,6 @@ impl<'s> Run<'s> for Proposal<'s> {
         self.mentions.insert(key, mention);
         Some(mention)
     }
-
-    fn flexible(
-        check: &mut Check<'s, Self>,
-        _unknown: Unknown,
-        _flexible: Value<Unknown>,
-        _other: Value<Unknown>,
-    ) -> Result<Conversion<Unknown>, Wrong> {
-        Ok(check.different())
-    }
 }
 
 /// A side of a rule as a first-order term, for the order. Its walks nest

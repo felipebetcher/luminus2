@@ -767,10 +767,6 @@ const DECIDERS: &[Decider] = &[
                 "a comparison that waited, asked again",
             ),
             (
-                "luminus_elaborator/src/unify.rs free comparison_stuck",
-                "a comparison that met an unknown, asked again once an inversion solved it",
-            ),
-            (
                 "luminus_elaborator/src/expression.rs free unapplied",
                 "a fit tried and given up: whether a name stands for the function expected",
             ),
@@ -813,6 +809,16 @@ const DECIDERS: &[Decider] = &[
     ),
     (".has_type(", "luminus_elaborator/", &[]),
     (".convert_fit(", "luminus_elaborator/", &[]),
+    // Conversion calls no one: what it leaves blocked is handed to whoever
+    // runs the rules from one place, where a rule needs the answer.
+    (
+        "R::undecided(",
+        "luminus_",
+        &[(
+            "luminus_kernel/src/rules/undecided.rs method handed_on",
+            "the one place a blocked answer is handed to whoever runs the rules",
+        )],
+    ),
     // Which parts the kernel only checks is `Check::inferable`.
     (
         "Form::Function",

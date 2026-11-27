@@ -113,7 +113,6 @@ pub(crate) struct StateMark<'s, U> {
     dropped: usize,
     running: bool,
     at_last: bool,
-    solving: bool,
     levels_aside: u32,
     solved_seen: u64,
     rows_in_work: Vec<[Value<U>; 2]>,
@@ -160,10 +159,6 @@ pub(crate) struct State<'s, U> {
     /// Whether two calls of one definition that wait are compared by their
     /// arguments (`Check::convert_at_last`).
     pub(crate) at_last: bool,
-    /// Whether a comparison that meets an unknown asks whoever runs the
-    /// rules to solve it. The unification of indices solves none
-    /// (`unify.rs`).
-    pub(crate) solving: bool,
     /// The source of each block of types the rules write themselves, once
     /// it is read, by the address of the block.
     own_blocks: Vec<(*const Block, Source)>,
@@ -396,7 +391,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             dropped: 0,
             running: false,
             at_last: false,
-            solving: true,
             own_blocks: Vec::new(),
             rows_in_work: Vec::new(),
             rows_depth: 0,
@@ -428,7 +422,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             dropped,
             running,
             at_last,
-            solving,
             own_blocks: _,
             levels_aside,
             solved_seen,
@@ -446,7 +439,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             dropped: *dropped,
             running: *running,
             at_last: *at_last,
-            solving: *solving,
             levels_aside: *levels_aside,
             solved_seen: *solved_seen,
             rows_in_work: rows_in_work.clone(),
@@ -467,7 +459,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             dropped,
             running,
             at_last,
-            solving,
             levels_aside,
             solved_seen,
             rows_in_work,
@@ -484,7 +475,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         self.dropped = dropped;
         self.running = running;
         self.at_last = at_last;
-        self.solving = solving;
         self.levels_aside = levels_aside;
         self.solved_seen = solved_seen;
         self.rows_in_work = rows_in_work;

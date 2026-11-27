@@ -995,22 +995,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// `fits` in a rule that states a type and asks that what is expected
-    /// fits it: where the comparison meets an unknown, it is kept to be
-    /// asked again, as `checked` keeps one, so no run that can wait
-    /// refuses there (`Run::comparison_stuck`).
+    /// fits it: where the comparison is blocked, it is handed on with what
+    /// it waits on (`Run::undecided`), kept to be asked again as `checked`
+    /// keeps one, so no run that can wait refuses there.
     ///
     /// # Errors
     ///
-    /// As `fits`, but where it meets an unknown.
+    /// As `fits`, but where it waits on an unknown.
     pub fn fits_kept(
         &mut self,
         found: Value<R::Unknown>,
         expected: Value<R::Unknown>,
     ) -> Rule<'s, (), R> {
-        match self.fits(found, expected) {
-            Err(Refusal::Stuck(on)) => R::comparison_stuck(self, found, expected, on),
-            answer => answer,
-        }
+        self.fit_or_keep(found, expected, true)
     }
 
     /// Refuses unless a type found fits the type expected: it is that
@@ -1026,17 +1023,29 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         found: Value<R::Unknown>,
         expected: Value<R::Unknown>,
     ) -> Rule<'s, (), R> {
+        self.fit_or_keep(found, expected, false)
+    }
+
+    /// `fits`, with the comparison handed on where it is blocked when the
+    /// rule goes on with it `kept`.
+    fn fit_or_keep(
+        &mut self,
+        found: Value<R::Unknown>,
+        expected: Value<R::Unknown>,
+        kept: bool,
+    ) -> Rule<'s, (), R> {
         self.level_refused = false;
-        let compared = self.convert_fit(found, expected);
-        let differ = matches!(compared, Ok(Conversion::Different(_))) && !self.level_refused;
+        let kept = kept.then_some(crate::rules::undecided::Comparison { found, expected });
+        let compared = self.convert_fit(found, expected, kept);
+        let differ = matches!(compared, Ok(Conversion::Apart(_))) && !self.level_refused;
         R::fitted(self, differ.then_some(Differ { found, expected }));
         match compared? {
             Conversion::Equal => Ok(()),
             // A comparison that a fact about levels refused is refused
             // over the levels.
-            Conversion::Different(_) if self.level_refused => Err(Wrong::Level.into()),
-            Conversion::Different(_) => Err(Wrong::Mismatch.into()),
-            Conversion::Stuck(unknown) => Err(Refusal::Stuck(unknown)),
+            Conversion::Apart(_) if self.level_refused => Err(Wrong::Level.into()),
+            Conversion::Apart(_) => Err(Wrong::Mismatch.into()),
+            Conversion::Blocked(blocked) => Err(self.refusal_of(blocked)),
         }
     }
 
@@ -1056,12 +1065,38 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         expected: Value<R::Unknown>,
         value: impl FnOnce(&mut Self) -> Result<Value<R::Unknown>, E>,
     ) -> Result<(), E> {
+        self.has_type_as(found, expected, value, false)
+    }
+
+    /// `has_type` for a rule that asks a part at a type: where the
+    /// comparison is blocked it is kept to be asked again, as `fits_kept`
+    /// keeps one.
+    ///
+    /// # Errors
+    ///
+    /// As `has_type`, but where it waits on an unknown.
+    pub(crate) fn has_type_kept<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        found: Value<R::Unknown>,
+        expected: Value<R::Unknown>,
+        value: impl FnOnce(&mut Self) -> Result<Value<R::Unknown>, E>,
+    ) -> Result<(), E> {
+        self.has_type_as(found, expected, value, true)
+    }
+
+    fn has_type_as<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        found: Value<R::Unknown>,
+        expected: Value<R::Unknown>,
+        value: impl FnOnce(&mut Self) -> Result<Value<R::Unknown>, E>,
+        kept: bool,
+    ) -> Result<(), E> {
         let sorts = (
             self.weak_head(found).map_err(refusal)?,
             self.weak_head(expected).map_err(refusal)?,
         );
         let (Value::Sort(_, found_level), Value::Sort(sort, expected_level)) = sorts else {
-            return Ok(self.fits(found, expected)?);
+            return Ok(self.fit_or_keep(found, expected, kept)?);
         };
         if !self
             .levels_at_most(found_level, 0, expected_level)
@@ -1685,13 +1720,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         && part.type_() != binder
                     {
                         let found = part.type_();
-                        match self.has_type(found, binder, |_| Ok::<_, Refusal<R::Unknown>>(stood))
-                        {
-                            Err(Refusal::Stuck(on)) => {
-                                R::comparison_stuck(self, found, binder, on).map_err(E::from)?;
-                            }
-                            other => other.map_err(E::from)?,
-                        }
+                        self.has_type_kept(found, binder, |_| Ok::<_, Refusal<R::Unknown>>(stood))
+                            .map_err(E::from)?;
                     }
                     self.give(&mut real, stood).map_err(refusal)?;
                     continue;
@@ -1807,16 +1837,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if part.type_() != expected.type_() {
             // A comparison that meets an unknown is kept to be asked
             // again, as `checked` keeps one.
-            let compared = self.has_type(part.type_(), expected.type_(), |check| {
+            self.has_type_kept(part.type_(), expected.type_(), |check| {
                 check.value(part).map_err(Refusal::from)
-            });
-            match compared {
-                Err(Refusal::Stuck(on)) => {
-                    R::comparison_stuck(self, part.type_(), expected.type_(), on)
-                        .map_err(E::from)?;
-                }
-                other => other.map_err(E::from)?,
-            }
+            })
+            .map_err(E::from)?;
         }
         Ok(())
     }
@@ -3230,10 +3254,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         }
                     };
                     check.fits(found, asked.type_())?;
-                    match check.marks_one(part.mark, mark, found).map_err(refusal)? {
-                        Conversion::Equal => {}
-                        Conversion::Different(_) => return Err(refusal(Wrong::Mark)),
-                        Conversion::Stuck(unknown) => return Err(Refusal::Stuck(unknown).into()),
+                    if !check.marks_one(part.mark, mark, found)? {
+                        return Err(refusal(Wrong::Mark));
                     }
                     Ok(Binder {
                         type_: check.here(&part.type_),

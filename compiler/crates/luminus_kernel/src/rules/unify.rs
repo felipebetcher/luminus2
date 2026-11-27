@@ -106,9 +106,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mut defined: impl FnMut(&mut Self, Local<R::Unknown>, Value<R::Unknown>),
     ) -> Rule<'s, Fit<R::Unknown>, R> {
         let before = self.state.region.refined();
-        let solving = std::mem::replace(&mut self.state.solving, false);
         let outcome = self.unify_from(&mut equations, &mut defined);
-        self.state.solving = solving;
         match outcome {
             Ok(true) => Ok(Fit::Fits { left: equations }),
             Ok(false) => {
@@ -164,15 +162,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         // Two sides of two types are compared by no rule.
-        match self.convert(equation.left_type, equation.right_type)? {
+        // Conversion alone: the unification of indices solves no unknown.
+        match self.conversion(equation.left_type, equation.right_type)? {
             Conversion::Equal => {}
-            Conversion::Stuck(unknown) => return Err(Refusal::Stuck(unknown)),
-            Conversion::Different(_) => return Ok(Step::Waits),
+            Conversion::Blocked(blocked) => return Err(self.refusal_of(blocked)),
+            Conversion::Apart(_) => return Ok(Step::Waits),
         }
-        match self.convert(left, right)? {
+        match self.conversion(left, right)? {
             Conversion::Equal => return Ok(Step::Dropped),
-            Conversion::Stuck(unknown) => return Err(Refusal::Stuck(unknown)),
-            Conversion::Different(_) => {}
+            Conversion::Blocked(blocked) => return Err(self.refusal_of(blocked)),
+            Conversion::Apart(_) => {}
         }
         let variable = |check: &Self, value| match value {
             Value::Local(local) if check.state.region.locals[local.0].value.is_none() => {

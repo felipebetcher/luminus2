@@ -236,9 +236,6 @@ pub(crate) struct Attempt<'s> {
     kernel: Checkpoint<'s, Unknown, Option<Place>>,
     unknowns: crate::unknowns::Mark,
     logs: crate::logs::Mark,
-    /// How many inversions were met: those met since name values the
-    /// attempt made.
-    inversions: usize,
 }
 
 /// A name of the block in work.
@@ -351,10 +348,6 @@ pub(crate) struct Elaboration<'s> {
     /// of two numbers (`equality.rs`): that hole does not ask the closure
     /// again.
     pub(crate) closing: bool,
-    /// Each `match` on an unknown a comparison met against a value written
-    /// with a constructor, with that value: what the comparison inverts
-    /// once the rules give it back (`unify.rs`, `inverted`).
-    pub(crate) inversions: Vec<(Unknown, Value<Unknown>, Value<Unknown>)>,
     /// What the outermost goal the driver asks may still spend, with
     /// every goal asked while it is: one budget for the whole question
     /// (`deciders.rs`); none where no goal is asked.
@@ -519,7 +512,6 @@ impl<'s> Elaboration<'s> {
             context: Context::default(),
             of_statement: OfStatement::default(),
             closing: false,
-            inversions: Vec::new(),
             searching: None,
             finishing: false,
             conditions_asked: Vec::new(),
@@ -1097,15 +1089,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
         check.run_mut().differ = differ;
     }
 
-    fn comparison_stuck(
-        check: &mut Ck<'s>,
-        found: Value<Unknown>,
-        expected: Value<Unknown>,
-        on: Unknown,
-    ) -> Result<(), Refusal<Unknown>> {
-        crate::unify::comparison_stuck(check, found, expected, on)
-    }
-
     fn kind_unknown(&mut self) -> Option<Unknown> {
         let unknown = self.writer.kind_unknown();
         let place = self.place(self.standing_at);
@@ -1226,13 +1209,12 @@ impl<'s> Run<'s> for Elaboration<'s> {
         }
     }
 
-    fn flexible(
+    fn undecided(
         check: &mut Ck<'s>,
-        unknown: Unknown,
-        flexible: Value<Unknown>,
-        other: Value<Unknown>,
+        blocked: luminus_kernel::Blocked<Unknown>,
+        kept: Option<luminus_kernel::Comparison<Unknown>>,
     ) -> Result<Conversion<Unknown>, Wrong> {
-        crate::unify::flexible(check, unknown, flexible, other)
+        crate::unify::undecided(check, blocked, kept)
     }
 
     fn content_of(
@@ -1368,7 +1350,6 @@ impl Leaves for luminus_kernel::No {}
 impl<T: Leaves> Leaves for Option<T> {}
 impl<T: Leaves> Leaves for Vec<T> {}
 impl<A: Leaves, B: Leaves> Leaves for (A, B) {}
-impl<U: Leaves> Leaves for Conversion<U> {}
 impl Leaves for crate::deciders::GivenUp {}
 impl Leaves for crate::deciders::Unproved {}
 impl Leaves for crate::deciders::Unanswered {}
@@ -1410,12 +1391,10 @@ pub(crate) fn begin_attempt<'s>(check: &mut Ck<'s>) -> Attempt<'s> {
     let run = check.run_mut();
     let unknowns = run.unknowns.mark();
     let logs = run.logs.mark();
-    let inversions = run.inversions.len();
     Attempt {
         kernel,
         unknowns,
         logs,
-        inversions,
     }
 }
 
@@ -1435,7 +1414,6 @@ pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
     run.differ = None;
     run.unknowns.give_up(&mut run.writer, attempt.unknowns);
     run.logs.truncate(attempt.logs);
-    run.inversions.truncate(attempt.inversions);
     check.rollback(attempt.kernel);
     // What the attempt read stays read, for the answer that leaves it;
     // an unknown it made is gone with it.

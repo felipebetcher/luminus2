@@ -1,11 +1,13 @@
 //! Conversion: whether two values are one, up to computation.
 //!
-//! It answers equal, different, or stuck on an unknown. **A difference is
-//! made in one place** (`Check::different`, the only maker of `No`): each
-//! turn of the comparison of a pair begins a reading, and a difference
-//! found where that reading met an unknown not solved yet is stuck on
-//! the unknown, since its solution may make the two one (Agda's
-//! `blockOnError`, `TypeChecking/Reduce.hs`). The region notes each
+//! It answers equal, apart, or blocked, and calls no one: what it cannot
+//! decide it gives back as pairs (`undecided.rs`), and whoever runs the
+//! rules solves from them. **A difference is made in one place**
+//! (`Check::different`, the only maker of `No`): each turn of the
+//! comparison of a pair begins a reading, and a difference found where
+//! that reading met an unknown not solved yet is the pair of the turn,
+//! blocked on the unknown, since its solution may make the two one
+//! (Agda's `blockOnError`, `TypeChecking/Reduce.hs`). The region notes each
 //! unknown a read meets where it needs its value (`Region::met`), so no
 //! rule says by hand that it waited. A turn is one pair: `(?a, 1)`
 //! against `(2, 3)` differs, since the pair that differs read nothing
@@ -27,8 +29,9 @@
 //! 3. Of two different definitions the one of greater height is opened,
 //!    and both at equal heights (Lean, `reducibility_hints` in
 //!    `src/kernel/declaration.h`).
-//! 4. A side whose head is an unsolved unknown goes to whoever runs the
-//!    rules.
+//! 4. A side whose head is an unsolved unknown makes the pair blocked on
+//!    it, the other side as found, a call as the call; the comparison goes
+//!    on with the other pairs, so one that is apart decides.
 //!
 //! The pairs found equal are a set, not a union of classes. Under a bound
 //! conversion is not transitive in what it finishes, so a closure would
@@ -48,13 +51,13 @@
 //!
 //! A definition whose body is not written yet does not open: two calls of
 //! it are compared by their arguments, and it differs from anything else.
-//! `convert_at_last` is the comparison an elaborator makes when a
+//! `Check::convert_at_last` is the comparison an elaborator makes when a
 //! definition ends: two calls of one definition whose opened forms wait on
 //! an unknown are compared by their arguments, which may solve it
 //! (`language/syntax.md`, Unification). Whoever asks it gives the
 //! comparison up when it does not answer equal.
 //!
-//! **Fit.** A type found fits a type expected (`convert_fit`) where the
+//! **Fit.** A type found fits a type expected (`conversion_fit`) where the
 //! two convert, but that a sort of the first is at a level at most that
 //! of the other, a function type fits by its result, and a `type` by its
 //! covariant levels: the direction is kept along those and nowhere else,
@@ -156,6 +159,7 @@ use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::spine::{DefinitionCalled, Spine, Stepped};
+use crate::rules::undecided::{Side, Undecided, Unequal};
 use crate::rules::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
 
 use crate::rules::value::{
@@ -188,13 +192,17 @@ struct Trial {
     met: usize,
 }
 
-/// The reading of the turn of conversion in work (`compare_pairs`), and
-/// whether that turn compares as written, where a difference only says
-/// that the two are not shown one.
+/// The turn of conversion in work (`compare_pairs`): its reading, its
+/// pair and whether the left side is to fit the right, and whether it
+/// compares as written, where a difference only says that the two are not
+/// shown one.
 #[derive(Clone, Copy)]
-pub(crate) struct Comparing {
+pub(crate) struct Comparing<U> {
     start: crate::rules::value::ReadingStart,
     as_written: bool,
+    left: Value<U>,
+    right: Value<U>,
+    fit: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -226,34 +234,19 @@ enum Next<U> {
 type Answer<T> = Result<T, Wrong>;
 
 impl<'s, R: Run<'s>> Check<'s, R> {
-    /// Whether two values convert.
+    /// Whether two values convert: equal, apart, or blocked on what it
+    /// could not decide, which no one is asked to solve
+    /// (`Check::convert` hands it on).
     ///
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn convert(
+    pub fn conversion(
         &mut self,
         left: Value<R::Unknown>,
         right: Value<R::Unknown>,
     ) -> Result<Conversion<R::Unknown>, Wrong> {
         self.compare(left, right, Mode::Lazy)
-    }
-
-    /// Whether two values convert, where two calls of one definition that
-    /// wait on an unknown are compared by their arguments.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check, and for a value no typed term has.
-    pub fn convert_at_last(
-        &mut self,
-        left: Value<R::Unknown>,
-        right: Value<R::Unknown>,
-    ) -> Result<Conversion<R::Unknown>, Wrong> {
-        self.state.at_last = true;
-        let answer = self.compare(left, right, Mode::Lazy);
-        self.state.at_last = false;
-        answer
     }
 
     /// Whether two values convert as they stand: an unknown one of them
@@ -267,14 +260,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         left: Value<R::Unknown>,
         right: Value<R::Unknown>,
     ) -> Result<bool, Wrong> {
-        let solving = std::mem::replace(&mut self.state.solving, false);
-        let trial = self.trial();
-        let answer = self.compare(left, right, Mode::Lazy);
-        self.state.solving = solving;
-        if !matches!(answer, Ok(Conversion::Equal)) {
-            self.give_up(trial);
-        }
-        Ok(answer? == Conversion::Equal)
+        Ok(self.atoms_compared(left, right)?.is_equal())
     }
 
     /// Whether two values convert as they stand with their levels aside:
@@ -300,10 +286,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         left: Value<R::Unknown>,
         right: Value<R::Unknown>,
     ) -> Result<Conversion<R::Unknown>, Wrong> {
-        let solving = std::mem::replace(&mut self.state.solving, false);
         let trial = self.trial();
         let answer = self.compare(left, right, Mode::Lazy);
-        self.state.solving = solving;
         if !matches!(answer, Ok(Conversion::Equal)) {
             self.give_up(trial);
         }
@@ -348,7 +332,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn convert_fit(
+    pub fn conversion_fit(
         &mut self,
         found: Value<R::Unknown>,
         expected: Value<R::Unknown>,
@@ -383,8 +367,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         right: Value<R::Unknown>,
     ) -> Answer<bool> {
         let trial = self.trial();
-        let one = self.levels_aside(|check| check.compare(left, right, Mode::AsWritten))?
-            == Conversion::Equal;
+        let one = self
+            .levels_aside(|check| check.compare(left, right, Mode::AsWritten))?
+            .is_equal();
         if !one {
             self.give_up(trial);
         }
@@ -465,36 +450,59 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// stuck where that turn met an unknown not solved yet, and in a
     /// turn that compares as written, which only says that the two are
     /// not shown one, different.
-    pub(crate) fn different(&self) -> Conversion<R::Unknown> {
-        self.different_after(match self.comparing {
-            Some(Comparing {
-                as_written: false,
-                start,
-            }) => Some(start),
-            _ => None,
-        })
+    pub(crate) fn different(&mut self) -> Conversion<R::Unknown> {
+        self.different_after(self.comparing.filter(|turn| !turn.as_written))
     }
 
     /// That two values differ, as a reading that began at `start` found:
-    /// stuck where it met an unknown not solved yet.
+    /// blocked where it met an unknown not solved yet, on the pair that
+    /// was read.
     pub fn different_since(
-        &self,
+        &mut self,
         start: crate::rules::value::ReadingStart,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
     ) -> Conversion<R::Unknown> {
-        self.different_after(Some(start))
+        self.different_after(Some(Comparing {
+            start,
+            as_written: false,
+            left,
+            right,
+            fit: false,
+        }))
     }
 
-    /// The one maker of `No`: stuck where the reading that began at
-    /// `start` met an unknown not solved yet, and different where it met
-    /// none or where there is no reading, a turn that compares as written.
-    fn different_after(
-        &self,
-        start: Option<crate::rules::value::ReadingStart>,
-    ) -> Conversion<R::Unknown> {
-        match start.and_then(|start| self.rests_on(start).unknown) {
-            Some(unknown) => Conversion::Stuck(unknown),
-            None => Conversion::Different(No { made: () }),
+    /// The one maker of `No`: blocked where the reading of `read` met an
+    /// unknown not solved yet, and apart where it met none or where there
+    /// is no reading, a turn that compares as written.
+    fn different_after(&mut self, read: Option<Comparing<R::Unknown>>) -> Conversion<R::Unknown> {
+        match read.and_then(|read| Some((read, self.rests_on(read.start).unknown?))) {
+            Some((read, unknown)) => self.blocked(Undecided::new(
+                read.left,
+                read.right,
+                unknown,
+                None,
+                read.fit,
+                self.state.levels_aside > 0,
+            )),
+            None => Conversion::Apart(Unequal::new(No { made: () })),
         }
+    }
+
+    /// The pair of the turn in work, blocked on `unknown`, which a part of
+    /// its comparison waits on.
+    fn blocked_on(&mut self, unknown: R::Unknown) -> Answer<Conversion<R::Unknown>> {
+        let Some(turn) = self.comparing else {
+            return Err(Wrong::Malformed);
+        };
+        Ok(self.blocked(Undecided::new(
+            turn.left,
+            turn.right,
+            unknown,
+            None,
+            turn.fit,
+            self.state.levels_aside > 0,
+        )))
     }
 
     /// A mark of what a comparison that is tried keeps: the facts about
@@ -541,6 +549,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.comparing = Some(Comparing {
                 start: self.state.region.reading_starts(),
                 as_written: mode == Mode::AsWritten,
+                left,
+                right,
+                fit,
             });
             self.state.step()?;
             left = self.state.force(&self.run, left)?;
@@ -559,8 +570,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 self.state.region.unmet(met);
             }
-            // An unknown is handed the other side as found, which it is
-            // solved with: a call stays the call (`R::flexible`).
+            // A pair blocked on an unknown holds the other side as found,
+            // which whoever solves it solves it with: a call stays the call.
             if mode == Mode::Opened
                 && self.state.flexible(left).is_none()
                 && self.state.flexible(right).is_none()
@@ -591,7 +602,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             match self.compare_heads(left, right, mode, fit)? {
                 Next::Answer(found) => {
-                    answer = answer.and(found);
+                    answer = self.and(answer, found);
                     break;
                 }
                 Next::Pair {
@@ -601,13 +612,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     mode: next_mode,
                     keeps,
                 } => {
-                    answer = answer.and(before);
+                    answer = self.and(answer, before);
                     (left, right, mode) = (next_left, next_right, next_mode);
                     fit = fit && keeps;
                 }
             }
         }
-        if let (Conversion::Equal, Some(pair)) = (answer, first) {
+        if let (Conversion::Equal, Some(pair)) = (&answer, first) {
             self.state.region.equal.insert(pair, ());
         }
         Ok(answer)
@@ -686,19 +697,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mode: Mode,
         fit: bool,
     ) -> Answer<Next<R::Unknown>> {
-        let flexible = match (self.state.flexible(left), self.state.flexible(right)) {
-            (Some(unknown), _) => Some((unknown, left, right)),
-            (None, Some(unknown)) => Some((unknown, right, left)),
+        let headed = match (self.state.flexible(left), self.state.flexible(right)) {
+            (Some(unknown), _) => Some((unknown, Side::Left)),
+            (None, Some(unknown)) => Some((unknown, Side::Right)),
             (None, None) => None,
         };
-        if let Some((unknown, flexible, other)) = flexible {
+        if let Some((unknown, side)) = headed {
             if mode == Mode::AsWritten {
                 return Ok(Next::Answer(self.different()));
             }
-            if !self.state.solving {
-                return Ok(Next::Answer(Conversion::Stuck(unknown)));
-            }
-            return Ok(Next::Answer(R::flexible(self, unknown, flexible, other)?));
+            return Ok(Next::Answer(self.blocked(Undecided::new(
+                left,
+                right,
+                unknown,
+                Some(side),
+                fit,
+                self.state.levels_aside > 0,
+            ))));
         }
         // A held call whose arguments wait on an unknown, against a number,
         // where it is an atom until they are closed: it waits on the
@@ -706,7 +721,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if mode != Mode::AsWritten {
             let met = self.state.region.met_length();
             if let Some(unknown) = self.held_against_number(left, right)? {
-                return Ok(Next::Answer(Conversion::Stuck(unknown)));
+                return Ok(Next::Answer(self.blocked_on(unknown)?));
             }
             // Where it answers none, what it read is no part of the answer.
             self.state.region.unmet(met);
@@ -811,10 +826,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     mode,
                     skipped,
                 )?;
-                if answer == Conversion::Equal && !self.rigids_one(left, right, fit)? {
+                // The two mentions are one beside their arguments: where
+                // those are blocked, the answer is once they are solved.
+                if !answer.differs() && !self.rigids_one(left, right, fit)? {
                     answer = self.different();
                 }
-                if answer != Conversion::Equal {
+                if answer.differs() {
                     self.give_up(trial);
                 }
                 answer
@@ -1094,7 +1111,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if written.differs() {
                     break;
                 }
-                written = written.and(check.compare(one, other, mode)?);
+                let next = check.compare(one, other, mode)?;
+                written = check.and(written, next);
             }
             // As written, what does not show the two one is given up.
             if written.differs() || (mode == Mode::AsWritten && written != Conversion::Equal) {
@@ -1260,9 +1278,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mode: Mode,
     ) -> Answer<Conversion<R::Unknown>> {
         let written = self.compare_spines_of(left, right, mode)?;
-        if written != Conversion::Equal {
+        if written.differs() {
             return Ok(written);
         }
+        // The two mentions are one beside their spines: where those are
+        // blocked, the answer is once they are solved.
         let (Some(Head::Definition(left_mention)), Some(Head::Definition(right_mention))) =
             (self.head(left), self.head(right))
         else {
@@ -1274,7 +1294,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             OneKind::Mentions
         };
         let one = self.mentions_one(left_mention, right_mention, kind)?;
-        Ok(self.equal_if(one))
+        let next = self.equal_if(one);
+        Ok(self.and(written, next))
     }
 
     /// What a member with no body gives at its arguments, read by a
@@ -1823,11 +1844,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             (Some(left_value), Some(right_value)) if same => {
                 let opened = self.compare_towards(left_value, right_value, Mode::Opened, fit)?;
+                // At last, the two are one where their arguments are: what
+                // the arguments leave blocked is solved from, as their
+                // pairs make the two one.
                 Next::Answer(match opened {
-                    Conversion::Stuck(_) if self.state.at_last => {
+                    Conversion::Blocked(_) if self.state.at_last => {
                         match self.written_one(left, right, Mode::Lazy)? {
-                            Conversion::Equal => Conversion::Equal,
-                            _ => opened,
+                            Conversion::Apart(_) => opened,
+                            written => written,
                         }
                     }
                     _ => opened,
@@ -1859,7 +1883,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match self.compare_with_waiting_by_eta(waiting, other, mode, right)? {
             // A proof that waits, as a `match` does, against one that is
             // written.
-            Next::Answer(written @ Conversion::Different(_)) => {
+            Next::Answer(written @ Conversion::Apart(_)) => {
                 Ok(Next::Answer(self.unless_one_value(written, waiting)?))
             }
             next => Ok(next),
@@ -1973,7 +1997,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     keeps: false,
                 });
             }
-            answer = answer.and(self.compare(written, projected, mode)?);
+            let next = self.compare(written, projected, mode)?;
+            answer = self.and(answer, next);
             if answer.differs() {
                 break;
             }
@@ -2041,7 +2066,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Equal, or different as the turn in work found (`different`).
-    fn equal_if(&self, equal: bool) -> Conversion<R::Unknown> {
+    fn equal_if(&mut self, equal: bool) -> Conversion<R::Unknown> {
         if equal {
             Conversion::Equal
         } else {
@@ -2371,7 +2396,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     (Head::Cast(one), Head::Cast(other)) if one != other => {
                         let mut answer = Conversion::Equal;
                         for (one, other) in self.cast_parts(one, other) {
-                            answer = answer.and(self.compare(one, other, mode)?);
+                            let next = self.compare(one, other, mode)?;
+                            answer = self.and(answer, next);
                             if answer.differs() {
                                 break;
                             }
@@ -2422,7 +2448,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             _ => self.different(),
         };
-        Ok(before.and(last))
+        let next = last;
+        Ok(self.and(before, next))
     }
 
     /// Compares the first `count` arguments of two runs, but those at
@@ -2445,7 +2472,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if self.skips(skipped, position, [left, right]) {
                 continue;
             }
-            answer = answer.and(self.compare(left, right, mode)?);
+            let next = self.compare(left, right, mode)?;
+            answer = self.and(answer, next);
             if answer.differs() {
                 break;
             }
@@ -2560,7 +2588,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         for index in 0..whole {
             let left = self.state.lookup(left.environment, index)?;
             let right = self.state.lookup(right.environment, index)?;
-            answer = answer.and(self.compare(left, right, mode)?);
+            let next = self.compare(left, right, mode)?;
+            answer = self.and(answer, next);
             if answer.differs() {
                 return Ok(answer);
             }
@@ -2574,7 +2603,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 one = self.state.project(&self.run, one, field)?;
                 other = self.state.project(&self.run, other, field)?;
             }
-            answer = answer.and(self.compare(one, other, mode)?);
+            let next = self.compare(one, other, mode)?;
+            answer = self.and(answer, next);
             if answer.differs() {
                 break;
             }
@@ -2647,7 +2677,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let other =
                 self.state
                     .eliminate_value(&self.run, built.value, Elimination::Take(right, at))?;
-            answer = answer.and(self.compare(one, other, mode)?);
+            let next = self.compare(one, other, mode)?;
+            answer = self.and(answer, next);
             if answer.differs() {
                 break;
             }
@@ -2702,7 +2733,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         for (arm, variables) in arms {
             let one = self.state.enter_branch(&self.run, left, arm, &variables)?;
             let other = self.state.enter_branch(&self.run, right, arm, &variables)?;
-            answer = answer.and(self.compare(one, other, mode)?);
+            let next = self.compare(one, other, mode)?;
+            answer = self.and(answer, next);
             if answer.differs() {
                 break;
             }
@@ -2743,7 +2775,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(parts);
         }
         let (left, right) = (self.kind_read(left), self.kind_read(right));
-        Ok(parts.and(self.kinds_one(left, right)?))
+        let next = self.kinds_one(left, right)?;
+        Ok(self.and(parts, next))
+    }
+
+    /// A question a comparison asks that answers yes or no, or waits on
+    /// an unknown, as its answer: the pair of the turn blocked there.
+    pub(crate) fn answer_of(
+        &mut self,
+        answered: Result<bool, crate::rules::run::Refusal<R::Unknown>>,
+    ) -> Answer<Conversion<R::Unknown>> {
+        match answered {
+            Ok(one) => Ok(self.equal_if(one)),
+            Err(crate::rules::run::Refusal::Stuck(unknown)) => self.blocked_on(unknown),
+            Err(crate::rules::run::Refusal::Wrong(wrong)) => Err(wrong),
+        }
     }
 
     /// Whether two kinds, each found or waited for, are one.
@@ -2756,9 +2802,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (Err(crate::rules::run::Refusal::Wrong(wrong)), _)
             | (_, Err(crate::rules::run::Refusal::Wrong(wrong))) => Err(wrong),
             (Err(crate::rules::run::Refusal::Stuck(unknown)), _)
-            | (_, Err(crate::rules::run::Refusal::Stuck(unknown))) => {
-                Ok(Conversion::Stuck(unknown))
-            }
+            | (_, Err(crate::rules::run::Refusal::Stuck(unknown))) => self.blocked_on(unknown),
             (Ok(left), Ok(right)) if left == right => Ok(Conversion::Equal),
             (Ok(_), Ok(_)) => Ok(self.different()),
         }
@@ -2807,11 +2851,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 right_binder.type_,
                 inside(right_frame, position),
             )?;
-            answer = answer.and(self.compare(left_type, right_type, mode)?);
+            let next = self.compare(left_type, right_type, mode)?;
+            answer = self.and(answer, next);
             if answer.differs() {
                 return Ok(answer);
             }
-            answer = answer.and(self.marks_one(left_binder.mark, right_binder.mark, left_type)?);
+            let marks = self.marks_one(left_binder.mark, right_binder.mark, left_type);
+            let next = self.answer_of(marks)?;
+            answer = self.and(answer, next);
             if answer.differs() {
                 return Ok(answer);
             }
@@ -2838,7 +2885,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             right_result,
             inside(right_frame, count),
         )?;
-        Ok(answer.and(self.compare_towards(left_result, right_result, mode, fit)?))
+        let next = self.compare_towards(left_result, right_result, mode, fit)?;
+        Ok(self.and(answer, next))
     }
 
     /// Two functions of one type are one where their bodies are, under the

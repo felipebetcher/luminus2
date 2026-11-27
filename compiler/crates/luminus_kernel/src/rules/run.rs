@@ -13,6 +13,7 @@ use crate::rules::count::FaultKind;
 use crate::rules::level::Level;
 use crate::rules::rules_in_force::{Rules, Symbol};
 use crate::rules::typed::Writing;
+use crate::rules::undecided::{Blocked, Comparison, Unequal};
 use crate::rules::value::{Environment, Instance, Value};
 
 /// Who runs the rules: the kernel over a frozen block, or an elaborator
@@ -141,24 +142,6 @@ pub trait Run<'s>: Sized {
     /// is known where a function type is written.
     fn kind_unknown(&mut self) -> Option<Self::Unknown> {
         None
-    }
-
-    /// What a comparison of a type found with a type expected does where
-    /// it meets an unknown (`Check::checked`): whoever can wait keeps it,
-    /// to ask it again once the unknown is solved, and answers yes for
-    /// now; any other run refuses. The comparison was made; it is not
-    /// made again here. The kernel's run has no unknown to meet.
-    ///
-    /// # Errors
-    ///
-    /// `Stuck` on the unknown, for a run that cannot wait.
-    fn comparison_stuck(
-        _check: &mut Check<'s, Self>,
-        _found: Value<Self::Unknown>,
-        _expected: Value<Self::Unknown>,
-        on: Self::Unknown,
-    ) -> Result<(), Refusal<Self::Unknown>> {
-        Err(Refusal::Stuck(on))
     }
 
     /// The answer of the one rule that asks a type found to fit a type
@@ -345,19 +328,24 @@ pub trait Run<'s>: Sized {
         Ok(None)
     }
 
-    /// Compares two values where the head of `flexible` is the unsolved
-    /// `unknown`. Whoever has unknowns solves here, or answers that the
-    /// comparison waits on one.
+    /// What conversion left blocked, where a rule needs the answer to go
+    /// on (`undecided.rs`): whoever has unknowns solves what it can from
+    /// the pairs and asks the rest again, and where the rule hands the
+    /// comparison (`kept`), keeps what still waits to ask it again once
+    /// its unknown is solved, and answers equal for now. A run that cannot
+    /// solve answers what it was given; the kernel's run has no unknown
+    /// and is never asked.
     ///
     /// # Errors
     ///
-    /// What the comparisons it makes refuse.
-    fn flexible(
-        check: &mut Check<'s, Self>,
-        unknown: Self::Unknown,
-        flexible: Value<Self::Unknown>,
-        other: Value<Self::Unknown>,
-    ) -> Result<Conversion<Self::Unknown>, Wrong>;
+    /// What the comparisons it asks again refuse.
+    fn undecided(
+        _check: &mut Check<'s, Self>,
+        blocked: Blocked<Self::Unknown>,
+        _kept: Option<Comparison<Self::Unknown>>,
+    ) -> Result<Conversion<Self::Unknown>, Wrong> {
+        Ok(Conversion::Blocked(blocked))
+    }
 }
 
 /// What a rule reads of a member of another block.
@@ -377,32 +365,31 @@ pub enum Part {
     Rules,
 }
 
-/// What comparing two values answers.
+/// What comparing two values answers. "Not yet" and "no" are two
+/// answers: `Apart` holds only where nothing the comparison read waits on
+/// an unknown, so it stays true whatever is solved later.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Conversion<U> {
     Equal,
     /// They differ, whatever is solved later: made only by
-    /// `Check::different`, which gives `Stuck` where what was read
-    /// met an unknown not solved yet.
-    Different(crate::rules::convert::No),
-    /// Not known until this unknown is solved.
-    Stuck(U),
+    /// `Check::different`, which gives `Blocked` where what was read
+    /// met an unknown not solved yet. It keeps the pairs met unsolved on
+    /// the way (`Unequal`).
+    Apart(Unequal<U>),
+    /// Not known until what the pairs wait on is solved: the two convert
+    /// exactly where every pair does (`undecided.rs`).
+    Blocked(Blocked<U>),
 }
 
 impl<U> Conversion<U> {
-    /// The answer for two comparisons that must both hold: one difference
-    /// decides, and otherwise the first that waits.
-    pub(crate) fn and(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Different(no), _) | (_, Self::Different(no)) => Self::Different(no),
-            (Self::Equal, other) => other,
-            (stuck, _) => stuck,
-        }
-    }
-
     /// Whether the two differ, whatever is solved later.
     pub fn differs(&self) -> bool {
-        matches!(self, Self::Different(_))
+        matches!(self, Self::Apart(_))
+    }
+
+    /// Whether the two are one.
+    pub fn is_equal(&self) -> bool {
+        matches!(self, Self::Equal)
     }
 }
 

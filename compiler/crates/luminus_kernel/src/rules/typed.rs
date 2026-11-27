@@ -723,8 +723,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The rule of a term found where a type is asked: the two fit, and
     /// a type belongs to a marked sort by its class. Where the comparison
-    /// meets an unknown, whoever runs the rules says what it does
-    /// (`Run::comparison_stuck`): an elaborator keeps it and asks it again
+    /// is blocked, it is handed with what it waits on to whoever runs the
+    /// rules (`Run::undecided`): an elaborator keeps it and asks it again
     /// once the unknown is solved. So no run that can wait has a rule
     /// that refuses there. The answer is the term at the type asked, or
     /// the term given back where the two types differ, for whoever may
@@ -739,15 +739,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         expected: Expected<R::Unknown>,
     ) -> Result<Checked<R::Unknown>, Refusal<R::Unknown>> {
         if found.type_ != expected.0 {
-            let compared = self.has_type(found.type_, expected.0, |check| {
+            let compared = self.has_type_kept(found.type_, expected.0, |check| {
                 check.value(&found).map_err(Refusal::from)
             });
             match compared {
                 Ok(()) => {}
                 Err(Refusal::Wrong(Wrong::Mismatch)) => return Ok(Err(Mismatched(found))),
-                Err(Refusal::Stuck(on)) => {
-                    R::comparison_stuck(self, found.type_, expected.0, on)?;
-                }
                 Err(refusal) => return Err(refusal),
             }
         }

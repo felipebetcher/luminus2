@@ -84,7 +84,7 @@
 use luminus_terms::{Class, Declaration, Kind, Known};
 
 use crate::rules::check::Check;
-use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
+use crate::rules::run::{Part, Refusal, Run, Wrong};
 use crate::rules::value::{Arguments, Global, Head, Holding, Local, Origin, RigidNode, Value};
 use crate::rules::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
 
@@ -372,23 +372,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// # Errors
     ///
-    /// What the class refuses but the unknown it waits on, which is the
-    /// answer.
+    /// What the class refuses, and the unknown it waits on.
     pub(crate) fn marks_one(
         &mut self,
         left: Option<Class>,
         right: Option<Class>,
         type_: Value<R::Unknown>,
-    ) -> Result<Conversion<R::Unknown>, Wrong> {
+    ) -> Result<bool, Refusal<R::Unknown>> {
         if left == right {
-            return Ok(Conversion::Equal);
+            return Ok(true);
         }
-        match self.class_of(type_) {
-            Ok(class) if held_alike(left, right, class) => Ok(Conversion::Equal),
-            Ok(_) => Ok(self.different()),
-            Err(Refusal::Stuck(unknown)) => Ok(Conversion::Stuck(unknown)),
-            Err(Refusal::Wrong(wrong)) => Err(wrong),
-        }
+        Ok(held_alike(left, right, self.class_of(type_)?))
     }
 
     /// Whether two binders, of two types that may differ, are apart by
@@ -566,7 +560,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let one = self.state.region.value(left.start + position);
             let other = self.state.region.value(right.start + position);
             let (one, other) = (one.ok_or(Wrong::Malformed)?, other.ok_or(Wrong::Malformed)?);
-            if self.convert(one, other)? != Conversion::Equal {
+            if !self.conversion(one, other)?.is_equal() {
                 return Ok(false);
             }
         }
