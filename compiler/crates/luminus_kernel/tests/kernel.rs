@@ -494,6 +494,9 @@ struct Trial<'s> {
     blocks: &'s [Arc<Block>],
     /// The term of each value the test may solve an unknown to.
     terms: Map<Value<Unknown>, Term>,
+    /// Where the test says it, whether every definition of the block is
+    /// known to end where the rules stand.
+    ended: Option<bool>,
 }
 
 impl<'s> Run<'s> for Trial<'s> {
@@ -521,7 +524,8 @@ impl<'s> Run<'s> for Trial<'s> {
     }
 
     fn whole(&self, member: Member) -> bool {
-        self.writer.termination(member).is_some()
+        self.ended
+            .unwrap_or_else(|| self.writer.termination(member).is_some())
     }
 }
 
@@ -576,6 +580,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
         writer: Writer::over(builder),
         blocks: &blocks,
         terms: Map::default(),
+        ended: None,
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
     let mut value = |term| {
@@ -625,12 +630,45 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     assert_eq!(converted(&mut check, sum, one), Ok(Conversion::Equal));
 }
 
+/// What a definition of the block opened to where it unfolds is not read
+/// where the rules stand at a position it does not unfold at: the cell of
+/// its mention, which a definition mentioned again shares, read the
+/// position (`Check::position_moved`).
+#[test]
+fn a_definition_opened_where_it_unfolds_is_shut_where_it_does_not() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut kernel);
+    let blocks = [Arc::clone(&naturals.block)];
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let natural = naturals.type_(&mut builder);
+    let zero = naturals.number(&mut builder, 0);
+    builder.define(member, natural, zero);
+    let mention = builder.mention(Target::Own(member), None);
+    let trial = Trial {
+        writer: Writer::over(builder),
+        blocks: &blocks,
+        terms: Map::default(),
+        ended: Some(true),
+    };
+    let mut check = Check::new(trial, Region::new(), Limits::default());
+    let zero = check.evaluate(zero, Environment::EMPTY).unwrap();
+    let opened = check.evaluate(mention, Environment::EMPTY).unwrap();
+    let weak = check.weak_head(opened).unwrap();
+    assert_eq!(check.conversion(weak, zero), Ok(Conversion::Equal));
+    check.position_moved();
+    check.run_mut().ended = Some(false);
+    let shut = check.evaluate(mention, Environment::EMPTY).unwrap();
+    assert!(matches!(check.weak_head(shut), Ok(Value::Neutral(_))));
+}
+
 #[test]
 fn a_part_stands_twice_only_where_nothing_is_counted() {
     let trial = Trial {
         writer: Writer::default(),
         blocks: &[],
         terms: Map::default(),
+        ended: None,
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
 
@@ -662,6 +700,7 @@ fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
         writer: Writer::default(),
         blocks: &[],
         terms: Map::default(),
+        ended: None,
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
     let dropped = check
@@ -681,6 +720,7 @@ fn a_part_walked_is_taken_or_given_up() {
         writer: Writer::default(),
         blocks: &[],
         terms: Map::default(),
+        ended: None,
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
     // Given up, they stand nowhere, said so.

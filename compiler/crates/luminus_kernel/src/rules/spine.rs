@@ -34,12 +34,15 @@
 
 use crate::rules::check::Check;
 use crate::rules::run::{Run, Wrong};
-use crate::rules::value::{Arguments, Elimination, Head, Mention, Neutral, Value};
+use crate::rules::value::{Arguments, Elimination, Head, Mention, Neutral, Since, Value};
 
 /// The nodes of the spine of a neutral, from the lowest, which holds the
-/// head, to the neutral itself. Only `Check::spine` makes one.
+/// head, to the neutral itself, and where the steps over it began to
+/// read, for the cell a step keeps (`Region::unfold_compared`). Only
+/// `Check::spine` makes one.
 pub(crate) struct Spine<U> {
     nodes: Vec<Neutral<U>>,
+    since: Since,
 }
 
 impl<U: Copy> Spine<U> {
@@ -131,7 +134,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             at = of;
         }
         nodes.reverse();
-        Spine { nodes }
+        Spine {
+            nodes,
+            since: self.state.region.since(),
+        }
     }
 
     /// What a step gave, eliminated again by the nodes above it.
@@ -146,7 +152,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             kept,
         } = stepped;
         if let Some(node) = kept {
-            self.state.region.unfold_compared(node, value);
+            self.state.region.unfold_compared(node, value, spine.since);
         }
         for &node in &spine.nodes[below.min(spine.nodes.len())..] {
             if let Some(elimination) = self.state.region.neutrals[node.0].elimination {

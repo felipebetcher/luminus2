@@ -845,7 +845,10 @@ pub(crate) type ReadsOf = (u32, Term, bool);
 /// is written by evaluation only with one (`Region::keep_step`,
 /// `keep_weak_head`), so no step is kept without asking what it read.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Since(u64);
+pub(crate) struct Since {
+    dependent: u64,
+    positional: u64,
+}
 
 /// Where a reading began: what a rule read from here on, of what may
 /// change, is what its answer rests on (`Check::reads`). Only the region
@@ -857,13 +860,19 @@ pub struct ReadingStart {
     positional: u64,
     met: u32,
     refined: u32,
+    /// How many refinements were made: one made since came into force
+    /// inside the reading.
+    refinements: u32,
 }
 
 impl ReadingStart {
     /// Where the opening that begins with the reading began, for a cell
     /// to be kept (`Region::keep_step`).
     pub(crate) fn since(self) -> Since {
-        Since(self.dependent)
+        Since {
+            dependent: self.dependent,
+            positional: self.positional,
+        }
     }
 }
 
@@ -1392,7 +1401,10 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// Where an opening begins: what it reads from here on says whether
     /// what it finds is kept in a cell (`keep_step`, `keep_weak_head`).
     pub(crate) fn since(&self) -> Since {
-        Since(self.dependent)
+        Since {
+            dependent: self.dependent,
+            positional: self.positional.load(std::sync::atomic::Ordering::Relaxed),
+        }
     }
 
     /// Where a reading begins (`ReadingStart`). O(1).
@@ -1403,6 +1415,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             positional: self.positional.load(std::sync::atomic::Ordering::Relaxed),
             met: self.met.len() as u32,
             refined: self.refined_reads.len() as u32,
+            refinements: self.refinements.len() as u32,
         }
     }
 
@@ -1425,7 +1438,11 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     /// The depth among those in force of the deepest refinement a reading
     /// that began at `start` read, none where it read none; none at all
-    /// where it read one no longer in force.
+    /// where it read one no longer in force that was in force where it
+    /// began. A refinement the reading made itself and ended, as the walk
+    /// of a type ends that of each branch of a `match` it reads, or made
+    /// in an attempt it gave up, is a step of its own work: what it found
+    /// holds outside it.
     fn deepest_read(&self, start: ReadingStart) -> Option<Option<usize>> {
         let mut deepest = None;
         for read in self
@@ -1433,12 +1450,18 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             .get(start.refined as usize..)
             .unwrap_or(&[])
         {
-            let depth = read.and_then(|refinement| {
-                self.in_force
-                    .iter()
-                    .position(|in_force| in_force.refinement == refinement)
-            })?;
-            deepest = deepest.max(Some(depth));
+            let Some(refinement) = *read else {
+                continue;
+            };
+            match self
+                .in_force
+                .iter()
+                .position(|in_force| in_force.refinement == refinement)
+            {
+                Some(depth) => deepest = deepest.max(Some(depth)),
+                None if refinement.0.index() >= start.refinements as usize => {}
+                None => return None,
+            }
         }
         Some(deepest)
     }
@@ -1447,7 +1470,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// answer to be kept with (`answers.rs`): the deepest refinement in
     /// force it read, whether it read the position, and the unknowns it
     /// met that `unsolved` says are still not solved. None where it read
-    /// a refinement no longer in force, as an attempt given up made. The
+    /// a refinement in force where it began that is no longer (`deepest_read`). The
     /// one maker of `Reads`. O(`read_under`, and the unknowns it met).
     pub(crate) fn reads_since(
         &self,
@@ -1561,11 +1584,16 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         }
     }
 
-    /// Whether nothing read since `since` rests on a refinement: what
-    /// was found then holds under every refinement, and a cell, which
-    /// outlives the refinement in force, may keep it.
+    /// Whether nothing read since `since` rests on a refinement or on the
+    /// position: what was found then holds under every refinement and at
+    /// every position, and a cell, which outlives the refinement in force
+    /// and a move of the position, may keep it. A definition of the block
+    /// in work opened where its cycle is whole is so read nowhere it is
+    /// not, though the kernel's walk goes back from the position where
+    /// every cycle is whole to that of each body.
     fn keeps(&self, since: Since) -> bool {
-        self.dependent == since.0
+        self.dependent == since.dependent
+            && self.positional.load(std::sync::atomic::Ordering::Relaxed) == since.positional
     }
 
     /// Keeps a neutral opened one step, found since `since`, where
@@ -1596,11 +1624,15 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         keeps
     }
 
-    /// Keeps what a rule that compares opened a neutral to: a cell that
-    /// rests on the refinements in force wherever it is read.
-    pub(crate) fn unfold_compared(&mut self, neutral: Neutral<U>, value: Value<U>) {
-        self.write_cell(neutral, value, false);
-        self.neutrals[neutral.0].compared = true;
+    /// Keeps what a rule that compares opened a neutral to, found since
+    /// `since`: a cell that rests on the refinements in force wherever it
+    /// is read, where nothing read since rests on the position, which a
+    /// cell outlives (`keeps`).
+    pub(crate) fn unfold_compared(&mut self, neutral: Neutral<U>, value: Value<U>, since: Since) {
+        if self.positional.load(std::sync::atomic::Ordering::Relaxed) == since.positional {
+            self.write_cell(neutral, value, false);
+            self.neutrals[neutral.0].compared = true;
+        }
     }
 
     /// Gives a cell the weak head another cell on its way already holds,
