@@ -135,7 +135,11 @@ Stage 1, the defects and the structures their fixes need, is done.
   the branch `unit/26c-moves` and fails the meetings where the request
   stands in a join point or where paths meet: what is left, and what to
   do, is in `unit-26c.md`.
-- **Needs.** Unit 26 (landed).
+- **Needs.** Unit 41, for what is left: both failures are in what unit
+  41 rebuilds (a local handed to a join point, `loops.rs`; the one
+  comparison of what paths leave where they meet, `meetings.rs`), and a
+  meeting that waits on the claims of its paths is designed on that
+  comparison, not beside it.
 - **Size.** L.
 
 #### 26d. An instance of `Fractional` is proved, not assumed
@@ -955,8 +959,9 @@ at most one of each. Within a lane a unit starts when the one before it
 has landed and its needs, named in brackets, have landed. Done, and so
 out of the lanes: units with no section left.
 
-1. **Tokens and memory:** 26c, 26d, 34, 35 [34], 36, 38, 47 and
-   48 [47], one at a time.
+1. **Tokens and memory,** in trails that do not wait for each other:
+   34 [33] → 35 [34]; 36 [33] → 38 [36: `places.rs`, `rows.rs`];
+   47 [33] → 48 [47]; 26d; and what is left of 26c [41].
 2. **Functions, loops and waits:** 41 → 42 → 44 → 45 [42, 44] →
    46 [45].
 
