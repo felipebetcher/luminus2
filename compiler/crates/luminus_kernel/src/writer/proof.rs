@@ -199,7 +199,11 @@ impl<'s> Check<'s> {
         }
         let trial = self.tentative();
         let typed = self
-            .read_at(abstracted, over_environment, None)
+            .read_at(
+                abstracted,
+                over_environment,
+                crate::rules::entries::ReadAs::Inferred,
+            )
             .and_then(|typed| self.is_sort(typed.type_()));
         match typed {
             Ok(_) => {

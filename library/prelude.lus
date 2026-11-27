@@ -543,6 +543,14 @@ public external Capturable: function (P: Type) -> ghost Type;
 #[role(NoMask)]
 public external NoMask: function (S: Type) -> ghost Type;
 
+// OneValue(T) says that every value of T is one value: two of them convert,
+// and the mend takes any token of T for the one a shell names (lang.md 1.3).
+// A record of such fields has one, and a function type into one; a token
+// former has one where it states an instance. A hole fills it by looking at
+// T; conversion reads no fact of it.
+#[role(OneValue)]
+public external OneValue: function (T: Type) -> ghost Type;
+
 // ---- Quotients -------------------------------------------------------------
 
 // Quotient(T, Related): the values of T, where two related values are one

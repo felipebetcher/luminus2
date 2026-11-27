@@ -105,10 +105,6 @@ pub struct TypeClass {
     pub used_once: Answer,
     /// Whether the type is known to be a proposition.
     pub proposition: bool,
-    /// Whether the type is a token of one value: an `external` former of
-    /// `tracked Type` none of whose binders has that sort
-    /// (`language/theory.md`, Conversion and equality).
-    pub token: bool,
 }
 
 impl TypeClass {
@@ -122,7 +118,6 @@ impl TypeClass {
             in_program,
             used_once,
             proposition: false,
-            token: false,
         }
     }
 
@@ -130,13 +125,6 @@ impl TypeClass {
     /// for.
     fn known(self) -> bool {
         self.in_program != Answer::Maybe && self.used_once != Answer::Maybe
-    }
-
-    /// Whether two values of the type convert whatever they are: it is a
-    /// proposition or a token.
-    #[must_use]
-    pub fn single(self) -> bool {
-        self.proposition || self.token
     }
 
     /// The class a declaration states in the place of `Type`.
@@ -169,7 +157,6 @@ impl TypeClass {
             in_program: self.in_program.max(other.in_program),
             used_once: self.used_once.max(other.used_once),
             proposition: self.proposition && other.proposition,
-            token: false,
         }
     }
 
@@ -180,7 +167,6 @@ impl TypeClass {
             in_program: share(self.in_program, other.in_program),
             used_once: share(self.used_once, other.used_once),
             proposition: self.proposition && other.proposition,
-            token: self.token && other.token,
         }
     }
 
@@ -499,33 +485,6 @@ impl<'s> Check<'s> {
             }
             other => Ok(self.class_of(other)?.proposition),
         }
-    }
-
-    /// Whether a member is an `external` none of whose binders has the
-    /// sort `tracked Type`. O(the binders).
-    fn is_token_former(&mut self, global: Global) -> Rule<bool> {
-        if !matches!(
-            self.state.declaration(&self.work, global, Part::Kind),
-            Some(Declaration::External { .. })
-        ) {
-            return Ok(false);
-        }
-        let declared = self.state.type_by_rule(&self.work, global)?;
-        if !matches!(self.weak_head(declared)?, Value::FunctionType(_)) {
-            return Ok(true);
-        }
-        let mut telescope = self.telescope(declared)?;
-        while telescope.given() < telescope.count() {
-            let binder = self.parameter(&telescope)?;
-            if matches!(
-                self.weak_head(binder)?,
-                Value::Sort(Some(Class::Tracked), _)
-            ) {
-                return Ok(false);
-            }
-            self.bind(&mut telescope)?;
-        }
-        Ok(true)
     }
 
     /// What is known of a type that waits: what the sort that is its type
@@ -954,10 +913,7 @@ impl<'s> Property<'s> for ClassOf {
                     return Ok(Some(class));
                 }
                 if let Some(class) = check.stated_class(node)? {
-                    return Ok(Some(TypeClass {
-                        token: class == Class::Tracked && check.is_token_former(node.global())?,
-                        ..TypeClass::stated(class)
-                    }));
+                    return Ok(Some(TypeClass::stated(class)));
                 }
                 match shape {
                     Shape::Former(_) => Ok(None),
@@ -1027,7 +983,7 @@ impl<'s> Property<'s> for ClassOf {
         Some(Kept::Class(class))
     }
 
-    fn unkept(&self, kept: Kept) -> Option<TypeClass> {
+    fn unkept(&self, kept: Kept, _: Value) -> Option<TypeClass> {
         match kept {
             Kept::Class(class) => Some(class),
             Kept::Holds(_) | Kept::Built(_) => None,

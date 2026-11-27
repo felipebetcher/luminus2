@@ -873,7 +873,7 @@ fn statement<'s>(check: &mut Elaborator<'s>, exports: &mut Vec<Export>) -> Elab<
                     Message::new("a declared value is no key: `constant` stands at the head of the type of a binder or of a result"),
                 ));
             }
-            let declared = declared(check, unmarked, first).and_then(|(typed, type_)| {
+            let declared = declared(check, unmarked, first, None).and_then(|(typed, type_)| {
                 let what = top_level_class(check, type_, true, mark, declared_type)?;
                 let stated = crate::attributes::placed(check, &attributes, (&what, Some(type_)))?;
                 Ok((typed, type_, stated))
@@ -1413,6 +1413,7 @@ fn state_role(
         Role::NoSize => Some(Known::Judged(luminus_terms::Judgment::NoSize)),
         Role::Plain => Some(Known::Judged(luminus_terms::Judgment::Plain)),
         Role::NoMask => Some(Known::Judged(luminus_terms::Judgment::NoMask)),
+        Role::OneValue => Some(Known::Judged(luminus_terms::Judgment::OneValue)),
         Role::View => Some(Known::View),
         Role::Depth => companion(Role::Natural).map(|natural| Known::Depth { natural }),
         Role::Nodes => companion(Role::Natural).map(|natural| Known::Nodes { natural }),
@@ -1858,11 +1859,23 @@ pub(crate) fn body_driven<'s>(
     Ok(defining.answer(check, walked)?)
 }
 
-/// A declared type: a type in which nothing is left to find.
-fn declared(check: &mut Elaborator<'_>, node: Node, first: usize) -> Elab<(Typed, Value)> {
-    let typed = declared_driven(check, |check| match crate::some::formed(check, node)? {
-        Some(some) => Ok(some),
-        None => crate::expression::type_form(check, node),
+/// A declared type: a type in which nothing is left to find. `signature`
+/// is given where it is the declared type of the member in work, a
+/// function type as written, with the function under the mark of `node`.
+fn declared(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    first: usize,
+    signature: Option<(Node, luminus_kernel::AwaitedSignature)>,
+) -> Elab<(Typed, Value)> {
+    let typed = declared_driven(check, |check| {
+        if let Some((function, awaited)) = signature {
+            return crate::expression::own_signature(check, (node, function), awaited);
+        }
+        match crate::some::formed(check, node)? {
+            Some(some) => Ok(some),
+            None => crate::expression::type_form(check, node),
+        }
     })
     .map_err(|stop| blame(check, stop, at_node(node)))?;
     let type_ = check.value(&typed)?;
@@ -1885,10 +1898,11 @@ fn signature(
         _ => node,
     };
     check.caller_begins(member);
-    if let Expression::Function { body: None, .. } = statement.expression(form) {
-        check.signature_first();
-    }
-    let declared = declared(check, node, first);
+    let signature = match statement.expression(form) {
+        Expression::Function { body: None, .. } => Some((form, check.signature_first())),
+        _ => None,
+    };
+    let declared = declared(check, node, first, signature);
     check.caller_ends();
     declared
 }
@@ -1908,7 +1922,7 @@ fn declaration_converts(
     };
     let environment = check.writer().environment_now();
     let declared_type = check.evaluate(type_, environment)?;
-    let (_, written) = declared(check, written_type, first)?;
+    let (_, written) = declared(check, written_type, first, None)?;
     let at = at_node(written_type);
     crate::unify::fits(check, written, declared_type, at)?;
     crate::unify::fits(check, declared_type, written, at)
@@ -1959,9 +1973,12 @@ fn body(check: &mut Elaborator<'_>, member: Member, value: Node, first: usize) -
     let function = own_function(check.elaboration.statement, value);
     let awaited = match function {
         Some(_) => {
-            let awaited = check.function_caller_begins(member);
-            check.signature_first();
-            Some(awaited)
+            let body = check.function_caller_begins(member);
+            let signature = check.signature_first();
+            Some(crate::functions::Awaited {
+                body: Some(body),
+                signature: Some(signature),
+            })
         }
         None => {
             check.caller_begins(member);
@@ -2067,8 +2084,10 @@ fn definition_of<'s>(
         };
         // The signature is walked first, as the declared type of the
         // member, and then the body.
-        let awaited = check.function_caller_begins(reserved);
-        check.signature_first();
+        let awaited = crate::functions::Awaited {
+            body: Some(check.function_caller_begins(reserved)),
+            signature: Some(check.signature_first()),
+        };
         let subject = check.subject();
         let written = check
             .definition_walked(|check| {
@@ -2077,7 +2096,7 @@ fn definition_of<'s>(
                     form,
                     kind,
                     crate::functions::Before::Declare(&mut declare),
-                    Some(awaited),
+                    awaited,
                 )
             })
             .and_then(|written| {
@@ -2106,10 +2125,13 @@ fn definition_of<'s>(
             finish(check, first)?;
             // The type found is the declared type of the member.
             let found = typed.type_();
-            if matches!(check.weak_head(found)?, Value::FunctionType(_)) {
-                check.signature_first();
-            }
-            let signature = check.written_typed(found)?;
+            let signature = match check.weak_head(found)? {
+                Value::FunctionType(_) => {
+                    let awaited = check.signature_first();
+                    check.written_signature(found, awaited)?
+                }
+                _ => check.written_typed(found)?,
+            };
             Ok((typed, found, signature))
         });
     check.caller_ends();
@@ -2270,7 +2292,7 @@ fn type_labelled(
     let former_type = if binders_of.is_empty() {
         sort(check)?
     } else {
-        binders_to(check, None, None, &binders_of, sort)?.0
+        binders_to(check, None, (None, None), &binders_of, sort)?.0
     };
     finish(check, first)?;
     let written_stated = stated_parameters(check, &all, &declared);
@@ -2371,7 +2393,7 @@ fn type_labelled(
             binders_to(
                 check,
                 Some(Kind::Runs),
-                Some(items.len() - fields.len()),
+                (Some(items.len() - fields.len()), None),
                 &items,
                 result,
             )?

@@ -239,7 +239,7 @@ pub(crate) fn fueled_type<'s>(
         check,
         count + 1,
         kind,
-        None,
+        (None, None),
         |check, position, _| {
             if position == count {
                 let binders: Vec<(Option<&str>, Value)> = check.elaboration.scope[depth..]
@@ -1807,7 +1807,6 @@ fn walk_fueled<'s>(
     run.of_statement.self_label = label.map(|label| (statement.token_text(label), again.member));
     check.member_begins(again.fueled);
     let awaited = check.function_caller_begins(again.fueled);
-    check.signature_first();
     let expected = check.as_expected(&again.typed);
     let depth = check.elaboration.scope.len();
     let names = &again.names;
@@ -1873,7 +1872,6 @@ fn rewritten<'s>(
     run.of_statement.defining = Some(again.member);
     let first_unknown = crate::elaboration::unknowns(check).len();
     let awaited = check.function_caller_begins(again.member);
-    check.signature_first();
     let names = &again.names;
     let count = again.position;
     let node = again.function;

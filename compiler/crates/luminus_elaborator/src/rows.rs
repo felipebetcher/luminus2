@@ -923,7 +923,7 @@ impl Rows {
                 // token, is every value of its type: nothing of the type
                 // expected is read as it.
                 let abstracted = !matches!(check.weak_head(value)?, Value::Local(_))
-                    && !matches!(check.class_of(type_), Ok(class) if class.single())
+                    && !check.one_value_type(type_)?
                     && matches!(check.one_value(type_), Ok(None));
                 let node = self.node;
                 // The type expected is read for the scrutinee before any
@@ -1560,7 +1560,7 @@ impl Rows {
             check,
             given.len() + facts.len(),
             Some(kind),
-            None,
+            (None, None),
             |check, position, _| {
                 // A fact of the paths, after the names, is no name.
                 if let Some(&fact) = position
@@ -2401,7 +2401,7 @@ fn excluded(check: &mut Elaborator<'_>, node: Node, exclusion: &Exclusion) -> El
         check,
         count + 1,
         Some(luminus_terms::Kind::Erased),
-        None,
+        (None, None),
         |check, position, _| {
             let type_ = {
                 let (fields, bound) = &*state.borrow();
@@ -2698,7 +2698,7 @@ fn difference(check: &mut Elaborator<'_>, node: Node, sides: [Value; 3]) -> Elab
         check,
         1,
         Some(luminus_terms::Kind::Erased),
-        None,
+        (None, None),
         |check, _, _| {
             let equal = crate::expression::equal_of_role(check, at_node(node), sides)?;
             Ok::<_, Stop>(BinderPart {

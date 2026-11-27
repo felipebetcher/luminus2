@@ -227,7 +227,7 @@ fn family_of(check: &mut Elaborator<'_>, of: Value, whole: Value, leaf: Value) -
         check,
         1,
         Some(Kind::Erased),
-        None,
+        (None, None),
         |check, _, _| {
             Ok::<_, Stop>(BinderPart {
                 name: None,

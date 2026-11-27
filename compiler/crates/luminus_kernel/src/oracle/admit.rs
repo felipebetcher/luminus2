@@ -58,6 +58,7 @@ use crate::rules::level::check_table;
 use crate::rules::rules_in_force::{InForce, Rule, Rules, Symbol};
 use crate::rules::run::{Limits, Refusal, Wrong};
 use crate::rules::stated::{RowsInForce, StatedRow, StatedRows};
+use crate::rules::termination::AwaitedSignature;
 use crate::rules::tries::{Tried, Trying};
 use crate::rules::typed::Typed;
 use crate::rules::typed::{Expected, Frozen};
@@ -83,13 +84,17 @@ impl<'s> Check<'s> {
             declaration,
             Declaration::Definition { .. } | Declaration::Declared { .. }
         );
-        if own {
-            self.caller_begins(member);
-            if self.work.tag(type_) == Tag::FunctionType {
-                self.signature_first();
+        let signature = match own {
+            true => {
+                self.caller_begins(member);
+                match self.work.tag(type_) == Tag::FunctionType {
+                    true => Some(self.signature_first()),
+                    false => None,
+                }
             }
-        }
-        let declared = self.declare_typed(member, declaration, type_);
+            false => None,
+        };
+        let declared = self.declare_typed(member, declaration, type_, signature);
         if own {
             self.caller_ends();
         }
@@ -101,6 +106,7 @@ impl<'s> Check<'s> {
         member: Member,
         declaration: Declaration,
         type_: Term,
+        signature: Option<AwaitedSignature>,
     ) -> Result<(), Refusal> {
         self.enter_erased();
         // The kind of the type of a constructor says nothing: building a
@@ -113,13 +119,18 @@ impl<'s> Check<'s> {
                     Some(Declaration::Former { parameters, .. }) => parameters as usize,
                     _ => return Err(Wrong::Malformed.into()),
                 };
-                self.infer_function_type_levels(type_, Environment::EMPTY, Some(parameters))
+                self.infer_function_type_levels(type_, Environment::EMPTY, Some(parameters), None)
                     .and_then(|(typed, levels)| self.is_sort(typed.type_()).map(|_| levels))
             }
             _ => {
                 self.leave();
                 let declaring = self.declared_type();
-                let walked = self.infer(type_, Environment::EMPTY)?;
+                let walked = match signature {
+                    Some(signature) => {
+                        self.infer_signature(type_, Environment::EMPTY, signature)?
+                    }
+                    None => self.infer(type_, Environment::EMPTY)?,
+                };
                 drop(declaring.answer(self, walked)?);
                 self.enter_erased();
                 Ok(Vec::new())

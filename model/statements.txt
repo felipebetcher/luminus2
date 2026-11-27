@@ -77,6 +77,7 @@ builtin.v alloca 75f4492b2b2528a6
 builtin.v at_field 0d37c6e4994b63cb
 builtin.v local_begin cd3327642070c429
 builtin.v local_end e609944860784d5e
+builtin.v token_one_value 5a212da0e4ef07b6
 erasure.v prophecy_erasure f9f9c6c0a1d691ca
 floats.v abs_spec 344fb02af454a0bd
 floats.v bits_inj bd3eed3790f3b389

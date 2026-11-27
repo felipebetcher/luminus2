@@ -336,10 +336,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   mark of a cell (`HoldsFrame`) or a function type with what is chosen
   at compile time (`HoldsChosen`, which a binder in the program and the
   result of a function type that runs may not hold, an obligation of the
-  count), whether every value of a type is one
-  (`OneValue`, `convert.rs`), whether a value of it can be built
+  count), whether a value of it can be built
   (`CanBeBuilt`, `built.rs`), and the judgments with the reach of a mask
-  (`judgment.rs`). A `type` is read constructor by constructor, those
+  (`judgment.rs`), `OneValue` among them. A `type` is read constructor by constructor, those
   the property reads (`constructors_read`: what a value holds in memory
   is read at the constructors that can be built): the fields of each
   joined, and the constructors joined by `either`, which
@@ -609,7 +608,10 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   whole at. The rule of a mention logs a mention, in a declared type or
   a body, of a definition of the block whose cycle is not whole
   where the rules stand (`Check::stand_at`); the binders of a declared type that is a function type
-  as written are the parameters there (`signature_first`). A
+  as written are the parameters there: the rule of that function type
+  is given the `AwaitedSignature` that `signature_first` makes, read
+  from the source or from a type written back (`written_signature`,
+  `written_over_locals`). A
   value the writer writes back as a part where nothing is counted, and
   a type it writes back, are read there by the kernel's driver
   (`Check::written_back`, `written_typed`) where they mention a member
@@ -618,8 +620,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   is the body of a member or of a join point is the one whose rule is
   given the `AwaitedBody` the step that begins that body makes
   (`function_caller_begins`, `DeclaringJoin::answer`; `Check::function`,
-  `function_of`): a value moved into one rule, so a function read back,
-  or one written inside a type, is no body;
+  `function_of`). Each is a value moved into one rule, so a function or
+  a function type read back, or written inside a type, is neither;
   the rule of a call adds what each argument is of the parameters of the
   definition in work, read off its value where the call stands, or,
   for an argument still an unknown, when the mentions are taken;
@@ -931,7 +933,7 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   product, a quotient or a remainder (`Reading::calls`), for group 2 of
   the hypotheses the checker makes.
 - `judgment.rs` is a judgment read off a type, `Objective`, `Splits`,
-  `Capturable`, `NoSize`, `Plain` and `NoMask`, and the bounds of a mask
+  `Capturable`, `NoSize`, `Plain`, `NoMask` and `OneValue`, and the bounds of a mask
   a type reaches, which `depth` is the largest of (`reach`): one walk,
   which an elaborator runs to search and the rule of a decided term to
   check, as a property of the walk of a type (`walk.rs`). It calls no
@@ -1007,12 +1009,15 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   admission to be one (`Known::ViewOf`, the binders of the former in
   order), applied to the arguments of the former. A `type` keeps its row
   by its constructors.
-- Proofs and tokens (`convert.rs`, `class.rs`). The class of a type says
-  whether it is a proposition, a function type to one and a tuple of
-  them included, and whether it is a token of one value. Two values that
-  are both known to be of such a type convert before either is opened:
-  a variable by the class of its type, what a member stated to give a
-  proof gives, and a call or a field of one of those, told by one bit
+- Proofs and tokens (`convert.rs`, `judgment.rs`). Whether a type has
+  one value is the walk of the judgment `OneValue` with no fact
+  (`Check::one_value_type`): a proposition, a record of fields of one
+  value, a function type into one, and a declared former by its instance
+  of `OneValue` and its premises. Conversion, the cut and the mend
+  (`cells.rs`, `Piece::Token`) and the elaborator ask it, and nothing
+  else reads one value. Two values that are both known to be of such a
+  type convert before either is opened: a variable by the walk of its
+  type, kept by the type, what a member stated to give a proof gives, and a call or a field of one of those, told by one bit
   of the neutral. A definition that gives a proof never unfolds, and an
   argument at a position declared of a proposition is never forced. The
   type of a value that waits is asked last, where the answer would be

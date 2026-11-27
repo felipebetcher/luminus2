@@ -778,7 +778,8 @@ erased.
 Where a binder of that type is of a type of class `tracked` that is not known
 yet, the lambda is read once the rest of its statement is, the search for
 tokens among it, since a token of the statement may fix it; one still not
-known then is its environment (below).
+known then is its environment (below). A pattern the statement binds takes
+the value apart after that, so it opens what the environment fixed.
 Its parameter list is positional: each entry is a name or a pattern, and the
 lambda names its binders as it likes, in the order of its type, whatever
 kind of function it is: its list declares new names and gives none. An
@@ -882,8 +883,9 @@ The rules, in the order they are tried:
   and the context. Of two variables, the one bound later is solved. A term
   mentions the variable too where the type of a variable of the term, bound
   after it, does: the two would have no order.
-- An equation at a type of one value (a claim, a token, a constructor of a type
-  with no other and no field, or a tuple of those) is dropped
+- An equation at a type of one value (a claim, a token whose former states
+  `OneValue`, a constructor of a type with no other and no field, or a tuple
+  of those) is dropped
   ([Conversion and equality](theory.md#conversion-and-equality)).
 - A variable against a term that has it under constructors only: no unifier.
 - One constructor applied twice, or two tuples of one type: an equation per

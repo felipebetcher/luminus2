@@ -898,6 +898,8 @@ pub enum Judgment {
     Plain,
     /// `NoMask(S)`: `S` mentions no former of its thread.
     NoMask,
+    /// `OneValue(T)`: every value of `T` is one value.
+    OneValue,
     /// The bounds of a mask a type reaches (`language/proofs.md`, Depth),
     /// which `depth` is the largest of: asked by `reach`, never a goal.
     Depth,

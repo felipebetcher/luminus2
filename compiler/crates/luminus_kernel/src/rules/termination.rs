@@ -34,7 +34,7 @@
 //! the rule of a call adds what each argument is of the parameters of
 //! that definition: the binders of the function its body is, and in its
 //! declared type the binders of the function type it is as written
-//! (`signature_first`), which stand at the same positions.
+//! (`AwaitedSignature`), which stand at the same positions.
 //! `stated_termination` reads the log of a member against the lists: a
 //! mention of a definition whose cycle was whole earlier is free; one of
 //! its own cycle is a call that is smaller. No place is exempt for being
@@ -141,11 +141,6 @@ struct Caller {
     /// Its number among the bodies begun, which the function it awaits
     /// is given (`AwaitedBody`).
     serial: u64,
-    /// Whether the walk begins with the declared type of the member, a
-    /// function type whose rule has not started: its binders are the
-    /// parameters its calls are read against, at the positions of those
-    /// of the body.
-    awaits_signature: bool,
     /// For a join point, the arguments of each call of it.
     calls: Vec<Box<[Argument]>>,
 }
@@ -160,6 +155,19 @@ struct Caller {
 #[must_use]
 #[derive(Debug)]
 pub struct AwaitedBody {
+    serial: u64,
+}
+
+/// The declared type of the member whose body is in work, a function
+/// type as written, before its rule starts: its binders are the
+/// parameters the calls in it are read against, at the positions of
+/// those of the body. `Check::signature_first` makes it, and the rule of
+/// that one function type is given it (`Check::function_type`): a
+/// function type that is not given it, as one inside that type, is no
+/// signature.
+#[must_use]
+#[derive(Debug)]
+pub struct AwaitedSignature {
     serial: u64,
 }
 
@@ -326,20 +334,23 @@ impl<'s> Check<'s> {
             body,
             parameters: recursion.parameters.len() - 1,
             serial,
-            awaits_signature: false,
             calls: Vec::new(),
         });
         AwaitedBody { serial }
     }
 
     /// Says that the walk of the body in work begins with the declared
-    /// type of its member, a function type: its binders are the
-    /// parameters the calls in it are read against, until the function
-    /// that is the body begins.
-    pub fn signature_first(&mut self) {
-        if let Some(caller) = self.recursion.callers.last_mut() {
-            caller.awaits_signature = true;
-        }
+    /// type of its member, a function type as written: the answer is
+    /// given to its rule, whose binders are then the parameters the calls
+    /// in it are read against. Where no body is in work, no rule takes
+    /// the answer.
+    pub fn signature_first(&self) -> AwaitedSignature {
+        let serial = self
+            .recursion
+            .callers
+            .last()
+            .map_or(u64::MAX, |caller| caller.serial);
+        AwaitedSignature { serial }
     }
 
     pub fn caller_ends(&mut self) {
@@ -444,23 +455,21 @@ impl<'s> Check<'s> {
             Some(caller) if caller.serial == awaited.serial => caller,
             _ => return Err(Wrong::Malformed),
         };
-        caller.awaits_signature = false;
         let join = matches!(caller.body, Body::Join(_));
         self.fresh_parameters();
         Ok(join)
     }
 
-    /// Whether the function type whose rule starts is the declared type
-    /// of the member in work, whose binders are then its parameters.
-    pub(crate) fn signature_of_caller(&mut self) -> bool {
-        let Some(caller) = self.recursion.callers.last_mut() else {
-            return false;
-        };
-        if !std::mem::take(&mut caller.awaits_signature) {
-            return false;
+    /// The function type whose rule starts is the declared type
+    /// `awaited`, of the member in work, whose binders are then its
+    /// parameters.
+    pub(crate) fn signature_of_caller(&mut self, awaited: AwaitedSignature) -> Result<(), Wrong> {
+        match self.recursion.callers.last() {
+            Some(caller) if caller.serial == awaited.serial => {}
+            _ => return Err(Wrong::Malformed),
         }
         self.fresh_parameters();
-        true
+        Ok(())
     }
 
     /// Gives the body in work a new list of parameters, which the binders

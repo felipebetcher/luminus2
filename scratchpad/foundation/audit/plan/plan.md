@@ -107,33 +107,6 @@ Stage 1, the defects and the structures their fixes need, is done.
 
 ### Stage 2: the checker whole
 
-#### 26b. One value, stated by instance
-
-- **Subject.** `language/theory.md`, What a type is made of: whether a
-  type has one value is `OneValue` of the prelude, which a declared former
-  has where it states an instance; the mend reads it for a token that
-  holds no more than its type (`language/tokens.md`, The moves).
-- **The cause, as unit 26 found it.** The kernel reads one value in two
-  places: the class, where every `tracked` external whose binders hold no
-  `tracked Type` is a token of one value (`class.rs`, `is_token_former`,
-  read as `TypeClass::single`), and the walk `OneValue` (`convert.rs`),
-  whose leaf is that class. Stating it by instance needs `OneValue` as a
-  judgment whose instance the table holds at a former
-  (`Stating::Instance(Judgment::OneValue)`), and the walk of `convert.rs`
-  and the judgments of `judgment.rs` are two walks a judgment `OneValue`
-  would have to be one of: that is the design, not a line.
-- **The accepted set moves.** A `tracked` external with no instance stops
-  being one value: two tokens of its type no longer convert, and the mend
-  no longer takes one it does not name. `language/` already says so; the
-  compiler trails it. The library needs an instance at every former that
-  relies on it: `Access`, `Allocation`, `Shell`, `Stake`, `Opened`, and
-  those the tests show.
-- **Rows.**
-  - a5.14: a program over a former with one value.
-  - a4.28: a mend over `Shell`, `Open` and `Stake`.
-- **Needs.** Unit 26 (landed).
-- **Size.** M.
-
 #### 26c. A request the deciders cannot answer yet waits
 
 - **Subject.** From unit 62, which unit 26 carried and did not build:
@@ -466,9 +439,7 @@ Stage 1, the defects and the structures their fixes need, is done.
     `external` of the visibility of stores.
 - **Needs.**
   - Units 20 and 43. `spawn` takes the environment of a lambda as
-    `once` does (`luminus_elaborator`, `environment.rs`); a call whose
-    environment is left open is a statement of its own, since a binding
-    by a pattern opens its value before the lambda is read.
+    `once` does (`luminus_elaborator`, `environment.rs`).
   - The sentence of the rule in `language/concurrency.md`, Waits, which
     #959 is writing. Until it lands, the text still says the signal
     counts as owed for the rest of the turn.
@@ -876,7 +847,8 @@ the kernel calls is whoever finds the ranks of levels
 | What a lambda captures: the count's stack of open lambdas (`Count::lambdas`, pushed by `function_begins` for a function that is no join point), the type positions (`Check::enter_type`), `Check::captured` at the rule of a variable, judged in `settle` (`replay/captured.rs`, LUS4028); the same rule asked by the search (`Check::made_outside_lambda`); a tracked function's body counted wherever it stands | kernel `count.rs`, `replay/captured.rs` | 19, 40 (done) | 44 |
 | The environment of a lambda (1.15): a binder of the type expected of an unknown `tracked` sort left open where the statement ends; the tokens of the scope around read through it (`Step::Kept`), its type solved to their tuple where the body ends; a lambda that waits for its statement (`Check::open_binder`), and what a part that waits chooses at an end, a value walked by the rule of its form, which cannot wait again (`walk::chooses`, `Chosen`); a token request of an open type waits, and the stages run again after a walk that chose | elab `environment.rs`, `functions.rs`, `walk.rs`, `unify.rs` | 40 (done) | 41 (a loop's parts as unknowns its body fixes), 44 (`spawn` takes the shape) |
 | A function beside a constant standing, not its whole value, runs in the checker: what its body owes as code is owed where the standing ends, only where its type holds a code address (`language/values.md`, What runs) | kernel `replay.rs` (`Frame::beside`), `replay/compiled.rs` | 40 (done) | 46 |
-| Moves of a token as calls through the instance of a trait of `memory.lus` at its former (`Fractional`, `Forgettable`, `Freezable`): `split`, `joined`, `forgotten`, `thawed`, each through `moved_through(check, node, &Instance, field, operands, count)`, the instance found by `instance_of` (the table, or a field of the key a spine projects from); `Splits` is the instance of `Fractional` (`Known::Fractional`, `is_instance`); the roles `tokens/` names are listed (`TOKEN_ROLES`) | elab `tokens/moves.rs`, `tokens/frozen.rs`; kernel `known.rs`, `cells.rs` (`part_position`), `convert.rs` (`family_head`) | 26 (done) | 26b, 26c, 33, 34, 35, 47 |
+| Moves of a token as calls through the instance of a trait of `memory.lus` at its former (`Fractional`, `Forgettable`, `Freezable`): `split`, `joined`, `forgotten`, `thawed`, each through `moved_through(check, node, &Instance, field, operands, count)`, the instance found by `instance_of` (the table, or a field of the key a spine projects from); `Splits` is the instance of `Fractional` (`Known::Fractional`, `is_instance`); the roles `tokens/` names are listed (`TOKEN_ROLES`) | elab `tokens/moves.rs`, `tokens/frozen.rs`; kernel `known.rs`, `cells.rs` (`part_position`), `convert.rs` (`family_head`) | 26 (done) | 26c, 33, 34, 35, 47 |
+| Whether a type has one value: the judgment `OneValue` of the prelude (`Judgment::OneValue`), one more judgment of `Judging`, a declared former by its instance; `Check::one_value_type`, the walk with no fact and kept by the type, which conversion (`unless_one_value`, and `single_type` at a type's head), the cut and the mend (`Piece::Token`) and the elaborator ask; no fact in scope makes two values one | kernel `judgment.rs`, `convert.rs`, `cells.rs` | 26b (done) | 26c, 34, 47 (a token the mend takes) |
 | The one meeting of a part with its type expected, which casts where the two are one function at arguments proved equal: `expression::checked` (`fit_or_cast` is gone); a value read as a function at its arguments, `Check::application`, and a path through applications, `Step` (`Unfold`, `Function`, `Argument`) for `Check::at_path` and `Check::replaced` | elab `expression.rs`, `casts.rs`; kernel `shape.rs` | 27 (done) | every unit that adds a form (`checked`), 16 (`cast_where_equal`, `replaced`) |
 | The two procedures as one reasoner: the closure and the arithmetic exchange equalities until nothing is new (`equality.rs`, `exchanged`), a call of an operation of a number kept as one number (`Check::is_number_operation`), a call meeting a constructor computed (`reduced`); the splits a decider names for cases, an inverted variable first and two undecided numbers last (`deciders::Split`, `cases::inverse`, `split_decision`); a failure out of an attempt given up drops what it read (`deciders::given_up`) | elab `equality.rs`, `deciders.rs`, `cases.rs`; kernel `reading.rs` | 28 | 29 (a view's number is a node), 30, 31, 32 |
 | Unification of a `match` on an unknown met by a constructor (`unify.rs`, `inverted`), and of an unknown applied to distinct variables (`spine`, kernel `solve_to_spine`, `quote_over_spine`); an equation goal stated in one place at a place (`casts::equation_goal(check, at, ..)`); equations in scope by their sides (`unify::equations_of_sides`) | elab `unify.rs`, `casts.rs`; kernel `writer/` | 28 | 16b (open arguments), 30, 40 |
@@ -947,7 +919,6 @@ that change the same mechanism or the same large file:
 | 23 numbers | roles (17) | 3, 33 (`form.rs`); 17 (`state_known`); `typing.rs` |
 | 24 cases | deciders (18) | 30, 31 |
 | 25 instances | the attribute table (1), roles, numbers (23) | 26 (`operators.rs`) |
-| 26b one value | the moves (26), the judgments (20) | 33 (`tokens/`, the mend) |
 | 26c a request waits | the moves (26), the index of the search (16b) | 33, 34 (`tokens/`) |
 | 27 casts | deciders (18) | 28 (`equality.rs`); `casts.rs` |
 | 28 shared equalities | deciders, numbers (23) | 27 (`equality.rs`); 18, 30 (`unify.rs`) |
@@ -980,7 +951,7 @@ at most one of each. Within a lane a unit starts when the one before it
 has landed and its needs, named in brackets, have landed. Done, and so
 out of the lanes: units with no section left.
 
-1. **Tokens and memory:** 26b, 26c, 26d, 34, 35 [34], 36, 38, 47 and
+1. **Tokens and memory:** 26c, 26d, 34, 35 [34], 36, 38, 47 and
    48 [47], one at a time.
 2. **Functions, loops and waits:** 41 → 42 → 44 → 45 [42, 44] →
    46 [45].
@@ -990,7 +961,7 @@ Then 51 alone, and the language is whole. Then 54 and 55, and the code
 
 These share a large file, so one after another saves rebases:
 - 16 and 18, both in `unify.rs`. 18 started first, so 16 waits for it.
-- 16, 16b, 26b, 26c, 34, 35 and 47, all in `tokens/`.
+- 16, 16b, 26c, 34, 35 and 47, all in `tokens/`.
 
 This is the order units are launched in, not a limit on what a session
 may touch.
@@ -1016,7 +987,6 @@ unit not yet done. These are starting points, not answers.
 | 23 | Rocq's `Register` and `Primitive`. The linear forms of `lia` (`s1 f3`). |
 | 24 | Lean's `omega`, which refutes a negated disjunction whole. The `cases` and `split` tactics. |
 | 25 | Rust's orphan rule and coherence. Lean's instance resolution by head. |
-| 26b | Iris's `Timeless` and agreement (`CombineSepGives`): one value is no part of `Fractional` there. |
 | 26c | Lean's postponed instance problems (`Elab/SyntheticMVars.lean`). |
 | 27 | Lean's `▸` and Agda's `subst`. Observational type theory (Pujet and Tabareau), which the kernel follows. |
 | 28 | Nelson–Oppen combination, as in Z3. Agda's injectivity analysis. |

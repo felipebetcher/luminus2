@@ -1,0 +1,34 @@
+// memory.md, The mend: a token of the library whose former states one value
+// (`Access`, `Allocation`, `Stake`) holds what the shell's content has at its
+// field whichever token it is, so a record whose token was given up and made
+// again is whole at part 1 as it was.
+(Pointer, Access, Allocation) = std.memory;
+(Stake) = std.invariant;
+(Name) = std.logical;
+
+external renew_stake: function (name: Name, stake: Stake(name, 1) = _) -> (stake: Stake(name, 1));
+Staked = type (name: Name) { (count: u64, stake: Stake(name, 1)) };
+staked = function (name: Name, at: Pointer(Staked(name)), v: ghost Staked(name), held: Access(at, v))
+    -> (held: Access(at, .(count = 1, stake = v.stake))) {
+    mutable at.count = 1;
+    (stake) = renew_stake(name = name);
+    (held = _)
+};
+
+external renew_access: function (p: Pointer(u64), cell: Access(p, 5) = _) -> (cell: Access(p, 5));
+Holder = type (p: Pointer(u64)) { (count: u64, cell: Access(p, 5)) };
+holder = function (p: Pointer(u64), at: Pointer(Holder(p)), v: ghost Holder(p), held: Access(at, v))
+    -> (held: Access(at, .(count = 1, cell = v.cell))) {
+    mutable at.count = 1;
+    (cell) = renew_access(p = p);
+    (held = _)
+};
+
+external renew_allocation: function (p: Pointer(u64), allocation: Allocation(p) = _) -> (allocation: Allocation(p));
+Owner = type (p: Pointer(u64)) { (count: u64, allocation: Allocation(p)) };
+owner = function (p: Pointer(u64), at: Pointer(Owner(p)), v: ghost Owner(p), held: Access(at, v))
+    -> (held: Access(at, .(count = 1, allocation = v.allocation))) {
+    mutable at.count = 1;
+    (allocation) = renew_allocation(p = p);
+    (held = _)
+};
