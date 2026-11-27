@@ -1,0 +1,29 @@
+// A value forced under a branch is the value of its term there alone.
+// `a` holds a call of `same` on `[0; n]`, which the checker computes
+// only where it reads `a`: under `.Zero` the count is closed and `a` is
+// the empty array, and under `.Successor(.Zero)` it is one cell.
+same = function (n: constant Natural, x: Array(u8, n)) -> Array(u8, n) { x };
+
+counted = function (n: constant Natural) -> u8 {
+    a: Array(u8, n) = same(n = n, x = same(n = n, x = [0; n]));
+    b: u8 = match n {
+        .Zero {
+            none: Equal(a, []) = .Reflexivity;
+            0
+        }
+        .Successor(m) { 0 }
+    };
+    c: u8 = match n {
+        .Zero { 0 }
+        .Successor(m) {
+            match m {
+                .Zero {
+                    one: Equal(a, [0]) = .Reflexivity;
+                    0
+                }
+                .Successor(k) { 0 }
+            }
+        }
+    };
+    b
+};

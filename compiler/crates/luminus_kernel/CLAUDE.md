@@ -1118,8 +1118,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   reads it at the subject of a projection, the function of a call and
   the scrutinee of a `match`, and makes none there. A forced value is
   kept only where nothing read rests on a refinement or the position
-  (`Region::keep_forced`), and one headed by an unknown only while the
-  unknown has no solution. So an environment must fix its values: a
+  (`Region::keep_forced`); one headed by an unknown is that unknown,
+  read through its solution. So an environment must fix its values: a
   frame is given each value once, and `Telescope` is neither `Copy` nor
   `Clone`; a walk over binders that binds walks a telescope of its own
   (`Check::telescope_anew`). A member is one value under its mention,

@@ -49,10 +49,3 @@ std=library library/prelude.lus`), dev profile:
   floor), not only under one that defines what it read: 20,712 class
   questions and 6,066 stuck ones. Noting those reads as `met` notes
   unknowns would make it exact, at a note for each such read.
-- No program shows an answer that outlived an unknown it read, nor the
-  position: with either drop taken out, the programs of `tests/` say the
-  same. A stale "waits" is followed by a path that opens again by itself
-  (`held_step` against a number; conversion blocks on a head that is an
-  unknown before it asks), and a value of the block in work is evaluated
-  again after a move. The drop stays for the principle; a program that
-  shows it is owed.

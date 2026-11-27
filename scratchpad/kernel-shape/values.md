@@ -51,12 +51,3 @@ before +43,610 at 50 and +162,360 at 100; after +3,522 at 50, +6,722 at
 - The boundary costs about 400 instructions an evaluation in the dev
   profile against the machine run it saves: with it off the base takes
   0.3 G fewer instructions and 0.55 M more steps.
-- No program of `tests/` shows a shared value that answers wrongly.
-  With the unknown at the head read whatever its solution, or a forced
-  value kept whatever its forcing read, every program says the same.
-  Every reader found forces through a solved unknown; evaluation reads
-  a refinement only for the count of `[e; n]` (`opened_local`), and the
-  position only through the kind of a member of the block in work,
-  which `member` reads at each mention. A program for each of the four
-  ways (a refinement that ended, an unknown solved, an attempt given
-  up, a position that moved) is owed.

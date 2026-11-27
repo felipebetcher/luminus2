@@ -497,6 +497,9 @@ struct Trial<'s> {
     /// Where the test says it, whether every definition of the block is
     /// known to end where the rules stand.
     ended: Option<bool>,
+    /// A member that reads as declared ahead, its type alone, as the
+    /// kernel's own run reads a `type` before its statement.
+    ahead: Option<Member>,
 }
 
 impl<'s> Run<'s> for Trial<'s> {
@@ -521,6 +524,16 @@ impl<'s> Run<'s> for Trial<'s> {
 
     fn solution(&self, unknown: Unknown) -> Option<Term> {
         self.writer.solution(unknown)
+    }
+
+    fn declared(&self, member: Member) -> Option<Declaration> {
+        let declaration = self.writer.declaration(member)?;
+        Some(match declaration {
+            Declaration::Former { type_, .. } if self.ahead == Some(member) => {
+                Declaration::Declared { type_ }
+            }
+            declaration => declaration,
+        })
     }
 
     fn whole(&self, member: Member) -> bool {
@@ -581,6 +594,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
         blocks: &blocks,
         terms: Map::default(),
         ended: None,
+        ahead: None,
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
     let mut value = |term| {
@@ -650,6 +664,7 @@ fn a_definition_opened_where_it_unfolds_is_shut_where_it_does_not() {
         blocks: &blocks,
         terms: Map::default(),
         ended: Some(true),
+        ahead: None,
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
     let zero = check.evaluate(zero, Environment::EMPTY).unwrap();
@@ -662,6 +677,178 @@ fn a_definition_opened_where_it_unfolds_is_shut_where_it_does_not() {
     assert!(matches!(check.weak_head(shut), Ok(Value::Neutral(_))));
 }
 
+/// The value of a closed term.
+fn value_of<'s>(check: &mut Check<'s, Trial<'s>>, term: Term) -> Value<Unknown> {
+    check.evaluate(term, Environment::EMPTY).unwrap()
+}
+
+/// The check of a block with a member `T`, a `type` with no
+/// constructor, and an unknown, by the test's run.
+fn with_a_type<'s>(builder: TermBuilder, blocks: &'s [Arc<Block>]) -> Check<'s, Trial<'s>> {
+    let trial = Trial {
+        writer: Writer::over(builder),
+        blocks,
+        terms: Map::default(),
+        ended: None,
+        ahead: None,
+    };
+    Check::new(trial, Region::new(), Limits::default())
+}
+
+/// That a value waits is told again only while the unknowns it read
+/// have no solution (`Answers::get`): `match same(?) { .Zero { 1 }
+/// .Successor(p) { 0 } }`, where `same` unfolds only on a closed
+/// argument, waits on the unknown; once it is solved to `0` its weak
+/// head is `1`, which a rule that branches on the head reads.
+#[test]
+fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut kernel);
+    let mut builder = TermBuilder::new();
+    let same = builder.reserve();
+    let natural = naturals.type_(&mut builder);
+    let type_ = arrow(&mut builder, &[natural], natural);
+    let n = builder.bind();
+    let n_term = builder.variable(n);
+    let body = builder.function(Kind::Erased, &[(n, binder(natural))], n_term);
+    builder.define(same, type_, body);
+    builder.state_only_when_closed(same);
+    builder.close_cycle(&[(same, &[], Box::default())]);
+    let same_block = admitted(&mut kernel, builder);
+    let blocks = [Arc::clone(&naturals.block), Arc::clone(&same_block)];
+
+    let mut builder = TermBuilder::new();
+    let (unknown, unknown_term) = builder.unknown();
+    let zero = naturals.number(&mut builder, 0);
+    let one = naturals.number(&mut builder, 1);
+    let natural = naturals.type_(&mut builder);
+    let same = builder.import(&same_block, same);
+    let same = builder.mention(same, None);
+    let called = builder.application(same, &[unknown_term]);
+    let scrutinized = builder.bind();
+    let motive = builder.branch(&[(scrutinized, None)], natural);
+    let at_zero = builder.branch(&[], one);
+    let p = builder.bind();
+    let at_successor = builder.branch(&[(p, None)], zero);
+    let chosen = builder.match_(called, motive, &[(0, at_zero), (1, at_successor)], None);
+    let trial = Trial {
+        writer: Writer::over(builder),
+        blocks: &blocks,
+        terms: Map::default(),
+        ended: None,
+        ahead: None,
+    };
+    let mut check = Check::new(trial, Region::new(), Limits::default());
+    let one = value_of(&mut check, one);
+    let chosen = value_of(&mut check, chosen);
+    assert!(matches!(check.weak_head(chosen), Ok(Value::Neutral(_))));
+    check.run_mut().writer.solve(unknown, zero);
+    let opened = check.weak_head(chosen).unwrap();
+    assert!(!matches!(opened, Value::Neutral(_)));
+    assert_eq!(check.conversion(opened, one), Ok(Conversion::Equal));
+}
+
+/// What the walk of a type found where it read a member of the block in
+/// work is not read once the position moves (`Check::position_moved`):
+/// the class of `(x: T)` where `T` is its type alone, before its
+/// statement, is not its class where `T` is a `type` with no
+/// constructor.
+#[test]
+fn a_class_found_where_a_type_was_declared_ahead_is_not_read_where_it_is_written() {
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let sort = plain_type(&mut builder);
+    builder.former(member, sort, 0, None);
+    let mention = builder.mention(Target::Own(member), None);
+    let field = builder.bind();
+    let tuple_type = builder.tuple_type(&[(field, binder(mention))]);
+    let mut check = with_a_type(builder, &[]);
+    check.run_mut().ahead = Some(member);
+    let tuple_type = check.evaluate(tuple_type, Environment::EMPTY).unwrap();
+    let ahead = check.class_of(tuple_type).unwrap();
+    check.position_moved();
+    check.run_mut().ahead = None;
+    let written = check.class_of(tuple_type).unwrap();
+    assert_ne!(ahead, written);
+}
+
+/// A term forced where it read a member of the block in work is its
+/// value there alone (`Region::keep_forced`): `(T,)` holds `T` as a
+/// definition not written yet where `T` is declared ahead, and as the
+/// `type` once it is written.
+#[test]
+fn a_value_forced_where_a_type_was_declared_ahead_is_forced_again_where_it_is_written() {
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let sort = plain_type(&mut builder);
+    builder.former(member, sort, 0, None);
+    let mention = builder.mention(Target::Own(member), None);
+    let pair = builder.tuple(&[mention]);
+    let site = builder.site();
+    let mention_again = builder.mention(Target::Own(member), Some(site));
+    let pair_again = builder.tuple(&[mention_again]);
+    let mut check = with_a_type(builder, &[]);
+    check.run_mut().ahead = Some(member);
+    let ahead = check.evaluate(pair, Environment::EMPTY).unwrap();
+    assert!(matches!(check.weak_head(ahead), Ok(Value::Tuple(_))));
+    check.position_moved();
+    check.run_mut().ahead = None;
+    let written = check.evaluate(pair, Environment::EMPTY).unwrap();
+    let again = check.evaluate(pair_again, Environment::EMPTY).unwrap();
+    assert_eq!(check.conversion(written, again), Ok(Conversion::Equal));
+}
+
+/// What an attempt given up forced is not read after it, whether the
+/// term was first asked inside it (the memo of `Region::suspended` is
+/// cut back) or before it (the trail empties the cell): an unknown
+/// solved one way inside the attempt and another way after it gives the
+/// second.
+#[test]
+fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut kernel);
+    let (add_block, add) = addition(&mut kernel, &naturals);
+    let blocks = [Arc::clone(&naturals.block), Arc::clone(&add_block)];
+    let mut builder = TermBuilder::new();
+    let (unknown, unknown_term) = builder.unknown();
+    let zero = naturals.number(&mut builder, 0);
+    let one = naturals.number(&mut builder, 1);
+    let add = builder.import(&add_block, add);
+    let add = builder.mention(add, None);
+    let sum = builder.application(add, &[unknown_term, zero]);
+    let held = builder.tuple(&[sum]);
+    let held_zero = builder.tuple(&[zero]);
+    let held_one = builder.tuple(&[one]);
+    let trial = Trial {
+        writer: Writer::over(builder),
+        blocks: &blocks,
+        terms: Map::default(),
+        ended: None,
+        ahead: None,
+    };
+    let mut check = Check::new(trial, Region::new(), Limits::default());
+    let (zero_value, one_value) = (value_of(&mut check, zero), value_of(&mut check, one));
+    let (held_zero, held_one) = (
+        value_of(&mut check, held_zero),
+        value_of(&mut check, held_one),
+    );
+    // `(add(?, 0),)` before the attempt: its field is suspended.
+    let held = value_of(&mut check, held);
+
+    let checkpoint = check.checkpoint();
+    check.run_mut().writer.solve(unknown, one);
+    let inside = value_of(&mut check, unknown_term);
+    assert_eq!(check.conversion(inside, one_value), Ok(Conversion::Equal));
+    assert_eq!(check.conversion(held, held_one), Ok(Conversion::Equal));
+    check.rollback(checkpoint);
+    check.run_mut().writer.unsolve(unknown);
+
+    check.run_mut().writer.solve(unknown, zero);
+    let after = value_of(&mut check, unknown_term);
+    assert_eq!(check.conversion(after, zero_value), Ok(Conversion::Equal));
+    assert_eq!(check.conversion(held, held_zero), Ok(Conversion::Equal));
+}
+
 #[test]
 fn a_part_stands_twice_only_where_nothing_is_counted() {
     let trial = Trial {
@@ -669,6 +856,7 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
         blocks: &[],
         terms: Map::default(),
         ended: None,
+        ahead: None,
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
 
@@ -699,6 +887,7 @@ fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
         blocks: &[],
         terms: Map::default(),
         ended: None,
+        ahead: None,
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
     let dropped = check
@@ -719,6 +908,7 @@ fn a_part_walked_is_taken_or_given_up() {
         blocks: &[],
         terms: Map::default(),
         ended: None,
+        ahead: None,
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
     // Given up, they stand nowhere, said so.
