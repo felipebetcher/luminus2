@@ -2172,7 +2172,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: Term,
         environment: Environment,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        R::walks(self, term, environment, None);
+        self.try_alternatives(term, environment, None);
         let closed = self.run.root().free_range(term) == 0;
         let key = (
             term,
@@ -3334,7 +3334,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         environment: Environment,
         expected: Value<R::Unknown>,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        R::walks(self, term, environment, Some(expected));
+        self.try_alternatives(term, environment, Some(expected));
         match self.run.root().form(term) {
             Form::Function { .. } => {
                 return self.nested(|check| check.check_function(term, environment, expected));

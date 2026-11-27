@@ -31,7 +31,7 @@ use std::collections::VecDeque;
 
 use luminus_terms::Site;
 
-use crate::oracle::facts::{Facts, Node, Ranks};
+use crate::rules::facts::{Facts, Node, Ranks};
 use crate::rules::level::{leaving, rank_at, up};
 use crate::rules::run::{Limits, Wrong};
 

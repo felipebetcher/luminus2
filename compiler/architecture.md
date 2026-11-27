@@ -870,12 +870,14 @@ start, and a node holds where those of each child start
 (`luminus_terms`, `share.rs`). A body that writes one mention many times
 is then one structure and as many sites.
 
-A rule that needs `lower + steps <= upper` asks whoever runs the rules,
-and so does the comparison that finds two mentions of one member to be
-one. Nobody writes a level, so these facts are no statement that could
-be wrong: they are what the rules ask of the terms, and the kernel
-derives them. Its walk keeps each fact it asks (`luminus_kernel`,
-`facts.rs`), and when the block is typed they are what the block states
+A rule that needs `lower + steps <= upper` asks the check, and so does
+the comparison that finds two mentions of one member to be one. Nobody
+writes a level, so these facts are no statement that could be wrong:
+they are what the rules ask of the terms, and the kernel derives them.
+What a check does with them is given when it is made: the check of the
+kernel's walk keeps each fact it asks (`luminus_kernel`, `facts.rs`,
+`Check::keeping`), a comparison given up takes back what it kept with
+the rest of the check, and when the block is typed they are what the block states
 (`luminus_terms`, `Levels`): the facts, the pairs made one, the sort of
 each `type` as the `max` of the levels of its fields, and where each
 site stands. A block that mentions it reads them by path at a site.
@@ -885,8 +887,9 @@ blocks read, must go up a level around no cycle. The evidence is a rank
 for each level the block raised, and a path it did not raise has the
 rank the block it reads gave it. Finding the ranks is a search, and is
 not the kernel's: whoever proposes the block hands in who finds them
-(`ranks.rs`), asked as each fact comes whether it can stand, since a
-rule needs the answer where it asks: two calls of one definition whose
+(`ranks.rs`), which the check is given with the facts and asks as each
+fact comes whether it can stand, since a rule needs the answer where it
+asks: two calls of one definition whose
 arguments are one are one mention only where their levels can be equal,
 and unfold otherwise. The answer steers the walk and is trusted for
 nothing. When the walk ends the kernel checks the ranks against every
@@ -895,7 +898,8 @@ leaves it in the block it reads; each is a lookup (`level.rs`,
 `check_table`). So the kernel keeps no graph and makes no search, and no
 step of it passes by construction.
 
-The elaborator's walk keeps no level and asks none. It writes a site on
+The elaborator's walk keeps no level and asks none: its check is made
+keeping no fact, and each it is asked holds. It writes a site on
 each sort and on each mention of a block that has a level, and a block
 that stands is then shown to the kernel where it was elaborated: a block
 is typed twice, by the walk that writes it and by the kernel. A fact

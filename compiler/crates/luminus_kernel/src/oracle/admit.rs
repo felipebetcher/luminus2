@@ -46,22 +46,22 @@
 use std::sync::{Arc, Mutex};
 
 use luminus_terms::{
-    Block, Class, Declaration, Form, Import, Known, Levels, Member, Never, OneKind, Read, Shape,
-    Site, Stating, Tag, Target, Term,
+    Block, Class, Declaration, Form, Import, Known, Levels, Member, Never, Read, Shape, Site,
+    Stating, Tag, Target, Term,
 };
 
-use crate::oracle::facts::{Facts, Ranks};
-use crate::oracle::tries::{Tried, Trying};
 use crate::rules::action::Reason;
 use crate::rules::check::Check;
 use crate::rules::class::{Answer, Held};
 use crate::rules::count::{FaultKind, Obligation};
-use crate::rules::level::{Level, check_table};
+use crate::rules::facts::{Keeping, Ranks};
+use crate::rules::level::check_table;
 use crate::rules::rules_in_force::{Rule, Rules, Symbol};
 use crate::rules::run::{Limits, Refusal, Run, Wrong};
+use crate::rules::tries::{Tried, Trying};
 use crate::rules::typed::Typed;
 use crate::rules::typed::{Expected, Reads};
-use crate::rules::value::{Environment, Global, Instance, Region, Value};
+use crate::rules::value::{Environment, Global, Region, Value};
 use luminus_structures::Map;
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -425,7 +425,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match self.weak_head(result)? {
             Value::Sort(_, level) => {
                 if let Some(level) = self.one_level(level) {
-                    R::definable(self, level);
+                    self.sort_definable(level);
                 }
                 Ok(())
             }
@@ -532,21 +532,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 }
 
-/// Who reads the terms of the block an admission walks, and what it
-/// does where the kernel's driver begins to walk one: the block itself,
-/// which does nothing there, or a block with tries (`tries.rs`).
-pub(crate) trait Reading<'s>: Sized {
+/// Who reads the terms of the block an admission walks: the block
+/// itself, or the block with tries (`tries.rs`), which the check is then
+/// given to try where its driver first walks a term.
+pub(crate) trait Reading<'s>: Copy {
     type Root: Read<Unknown = Never>;
 
     fn root(&self) -> &Self::Root;
 
-    fn walks(
-        _check: &mut Check<'s, Admission<'s, Self>>,
-        _term: Term,
-        _environment: Environment,
-        _expected: Option<Value<Never>>,
-    ) {
-    }
+    /// The tries the check is given when it is made.
+    fn tries(self) -> Option<&'s Trying<'s>>;
 }
 
 impl<'s> Reading<'s> for &'s Block {
@@ -555,46 +550,21 @@ impl<'s> Reading<'s> for &'s Block {
     fn root(&self) -> &Block {
         self
     }
+
+    fn tries(self) -> Option<&'s Trying<'s>> {
+        None
+    }
 }
 
-/// How an admission makes who reads its block, and what it gives back
-/// of it once the walk ends.
-trait MakeReading {
-    type Reading<'b>: Reading<'b>;
-    type Answers;
+impl<'s> Reading<'s> for &'s Trying<'s> {
+    type Root = Trying<'s>;
 
-    fn make(self, block: &Block) -> Self::Reading<'_>;
-
-    fn answers(reading: Self::Reading<'_>) -> Self::Answers;
-}
-
-/// The block read as it is.
-struct Plain;
-
-impl MakeReading for Plain {
-    type Reading<'b> = &'b Block;
-    type Answers = ();
-
-    fn make(self, block: &Block) -> &Block {
-        block
+    fn root(&self) -> &Trying<'s> {
+        self
     }
 
-    fn answers(_: &Block) {}
-}
-
-/// The block read with tries.
-struct Tries<'t>(&'t [(Term, Term)]);
-
-impl MakeReading for Tries<'_> {
-    type Reading<'b> = Trying<'b>;
-    type Answers = Vec<Tried>;
-
-    fn make(self, block: &Block) -> Trying<'_> {
-        Trying::new(block, self.0)
-    }
-
-    fn answers(reading: Trying<'_>) -> Vec<Tried> {
-        reading.answers
+    fn tries(self) -> Option<&'s Trying<'s>> {
+        Some(self)
     }
 }
 
@@ -602,11 +572,7 @@ impl MakeReading for Tries<'_> {
 pub(crate) struct Admission<'s, T = &'s Block> {
     block: &'s Block,
     /// Who reads its terms.
-    pub(crate) reading: T,
-    /// The facts about levels the walk asked and that can stand.
-    pub(crate) levels: Facts<'s>,
-    /// Who finds the ranks, handed in by whoever proposes the block.
-    pub(crate) ranks: Box<dyn Ranks>,
+    reading: T,
     /// The rules of computation the block states it reads.
     stated: Option<&'s Stated>,
     /// It writes nothing.
@@ -666,12 +632,10 @@ impl Stated {
 }
 
 impl<'s, T: Reading<'s>> Admission<'s, T> {
-    fn new(block: &'s Block, reading: T, levels: Facts<'s>, ranks: Box<dyn Ranks>) -> Self {
+    fn new(block: &'s Block, reading: T) -> Self {
         Self {
             block,
             reading,
-            levels,
-            ranks,
             stated: None,
             reads: Reads,
         }
@@ -692,15 +656,6 @@ impl<'s, T: Reading<'s>> Run<'s> for Admission<'s, T> {
 
     fn root(&self) -> &T::Root {
         self.reading.root()
-    }
-
-    fn walks(
-        check: &mut Check<'s, Self>,
-        term: Term,
-        environment: Environment,
-        expected: Option<Value<Never>>,
-    ) {
-        T::walks(check, term, environment, expected);
     }
 
     fn writing(&mut self) -> &mut Reads {
@@ -737,70 +692,6 @@ impl<'s, T: Reading<'s>> Run<'s> for Admission<'s, T> {
         let stated = self.stated?;
         let named = named.map(|(block, member)| Symbol::of(block, member));
         stated.mentions.get(&(stating, named)).copied()
-    }
-
-    fn fact(
-        check: &mut Check<'s, Self>,
-        lower: Option<Level>,
-        steps: u32,
-        upper: Option<Level>,
-    ) -> Result<bool, Wrong> {
-        // A level under a mention that writes no site has no name.
-        let sites = |level: Option<Level>| match level {
-            None => Some(None),
-            Some(level) => check.level_sites(level).map(Some),
-        };
-        let (Some(lower), Some(upper)) = (sites(lower), sites(upper)) else {
-            return Ok(false);
-        };
-        let run = check.run_mut();
-        run.levels
-            .fact(&mut *run.ranks, lower.as_deref(), steps, upper.as_deref())
-    }
-
-    fn one(
-        check: &mut Check<'s, Self>,
-        left: Instance,
-        right: Instance,
-        kind: OneKind,
-        member: Member,
-    ) -> Result<bool, Wrong> {
-        let (Some(left), Some(right)) = (check.instance_sites(left), check.instance_sites(right))
-        else {
-            return Ok(false);
-        };
-        let run = check.run_mut();
-        run.levels.one(&mut *run.ranks, &left, &right, kind, member)
-    }
-
-    fn field(
-        check: &mut Check<'s, Self>,
-        lower: Option<Level>,
-        steps: u32,
-        sort: Level,
-    ) -> Result<bool, Wrong> {
-        let lower = match lower {
-            None => Some(None),
-            Some(level) => check.level_sites(level).map(Some),
-        };
-        let (Some(lower), Some(sort)) = (lower, check.level_sites(sort)) else {
-            return Ok(false);
-        };
-        Ok(check.run_mut().levels.field(lower.as_deref(), steps, &sort))
-    }
-
-    fn definable(check: &mut Check<'s, Self>, level: Level) {
-        if let Some(sites) = check.level_sites(level) {
-            check.run_mut().levels.definable(&sites);
-        }
-    }
-
-    fn facts_mark(&mut self) -> usize {
-        self.levels.mark()
-    }
-
-    fn facts_undo(&mut self, mark: usize) {
-        self.levels.undo(&mut *self.ranks, mark);
     }
 }
 
@@ -972,7 +863,7 @@ impl Kernel {
     /// Time: the typing of the terms, what the ranks cost, and O(depth)
     /// lookups for each fact kept.
     pub fn admit(&mut self, block: Block, ranks: impl Ranks + 'static) -> Shown {
-        self.admit_reading(block, ranks, Plain).0
+        self.admit_reading(block, ranks, &[]).0
     }
 
     /// Admits a block as `admit` does, and tries each pair of a term of
@@ -989,21 +880,21 @@ impl Kernel {
         ranks: impl Ranks + 'static,
         tries: &[(Term, Term)],
     ) -> (Shown, Vec<Tried>) {
-        let (shown, answers) = self.admit_reading(block, ranks, Tries(tries));
+        let (shown, answers) = self.admit_reading(block, ranks, tries);
         (
             shown,
             answers.unwrap_or_else(|| vec![Tried::NotWalked; tries.len()]),
         )
     }
 
-    /// The admission, with who reads the block: what it gives back once
-    /// the walk ends, none where the block was refused before its walk.
-    fn admit_reading<M: MakeReading>(
+    /// The admission, with the tries of its walk: what each answered,
+    /// none where the block was refused before its walk.
+    fn admit_reading(
         &mut self,
         mut block: Block,
         ranks: impl Ranks + 'static,
-        reading: M,
-    ) -> (Shown, Option<M::Answers>) {
+        tries: &[(Term, Term)],
+    ) -> (Shown, Option<Vec<Tried>>) {
         let refused = |reason| Refused {
             member: None,
             reason,
@@ -1043,18 +934,19 @@ impl Kernel {
                     );
                 }
             };
-            let facts = Facts::new(&block, self.limits);
-            let run = Admission::new(&block, reading.make(&block), facts, Box::new(ranks))
-                .reading(&stated);
-            let mut check = Check::new(run, std::mem::take(&mut self.region), self.limits);
-            // Before the first member, where the block was begun.
-            check.stand_at(0, 0);
-            let walked = Self::check_members(&mut check, &block);
-            let (mut run, region) = check.finish();
-            self.region = region;
-            let blamed = run.levels.blamed;
-            let recorded = run.levels.finish(&mut *run.ranks);
-            (walked, recorded, blamed, M::answers(run.reading))
+            let keeping = Keeping::new(&block, self.limits, Box::new(ranks));
+            if tries.is_empty() {
+                let (walked, keeping) = self.walk(&block, &block, &stated, keeping);
+                let blamed = keeping.blamed();
+                let recorded = keeping.finish();
+                (walked, recorded, blamed, Vec::new())
+            } else {
+                let trying = Trying::new(&block, tries);
+                let (walked, keeping) = self.walk(&block, &trying, &stated, keeping);
+                let blamed = keeping.blamed();
+                let recorded = keeping.finish();
+                (walked, recorded, blamed, trying.answers())
+            }
         };
         let (stated, blamed) = match recorded {
             Ok(recorded) => {
@@ -1088,6 +980,29 @@ impl Kernel {
             },
             Some(given),
         )
+    }
+
+    /// The walk of a block, read through `reading`: each member typed by
+    /// a check that keeps the facts about levels its rules ask, which it
+    /// gives back.
+    fn walk<'s, T: Reading<'s>>(
+        &mut self,
+        block: &'s Block,
+        reading: T,
+        stated: &'s Stated,
+        keeping: Keeping<'s>,
+    ) -> (Result<(), Refused>, Keeping<'s>) {
+        let tries = reading.tries();
+        let run = Admission::new(block, reading).reading(stated);
+        let region = std::mem::take(&mut self.region);
+        let (walked, _, region, keeping) =
+            Check::keeping(run, region, self.limits, keeping, tries, |check| {
+                // Before the first member, where the block was begun.
+                check.stand_at(0, 0);
+                Self::check_members(check, block)
+            });
+        self.region = region;
+        (walked, keeping)
     }
 
     /// Admits a block that is its shape (a `type` that nothing binds,

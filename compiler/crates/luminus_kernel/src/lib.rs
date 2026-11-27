@@ -8,8 +8,6 @@ pub use luminus_structures::Stacks;
 pub use oracle::admit::{
     Admitted, AdmittedBlocks, Declared, DeclaringType, DefiningBody, Kernel, Refused, Shown,
 };
-pub use oracle::facts::{Facts, Node, Ranks};
-pub use oracle::tries::Tried;
 pub use rules::action::{Leaned, Ran, Reason, Verdict};
 pub use rules::binders::{
     AskingBinder, AskingBody, AskingDefault, AskingFunctionBinder, AskingFunctionDefault,
@@ -37,6 +35,7 @@ pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::decided::{Decided, Goal};
 pub use rules::equality::{Ap, ApPart, Cast, CastPart};
 pub use rules::evaluate::Arm;
+pub use rules::facts::{Facts, Node, Ranks};
 pub use rules::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
 pub use rules::join::{
     DeclaringJoin, DeclaringLabel, JoinBinding, JoinFunction, LabelBinding, LabelEntry, LabelTyped,
@@ -64,6 +63,7 @@ pub use rules::shape::{
     Shape, Shaped, Sign, StatementShape, Step,
 };
 pub use rules::termination::{CycleMention, Handed, Passed, goes_down};
+pub use rules::tries::Tried;
 pub use rules::typed::{
     Checked, CheckedWaits, Expected, HoldsWhat, Mismatched, Over, Reads, Typed, Writing,
 };
