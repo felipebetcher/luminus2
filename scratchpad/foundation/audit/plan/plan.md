@@ -25,9 +25,12 @@ a finding of a review, `1.10` a decision, "phases 24d" a list in
 
 The user's order: the defects of structure the reviews and the joining
 of the branches showed are fixed first, one at a time, in this order.
-The units of §1 start after them. Each piece ends with what refuses the
-defect written again (`units.md`), and starts from a program or a
-measure that shows it. `audit/s4/review.md` holds the causes with their
+Each piece ends with what refuses the defect written again
+(`units.md`), and starts from a program or a measure that shows it.
+What the units of §1 wait for is item 4 and the first point of item 3,
+which is an algorithm. The other points of item 3 are costs of the
+tests, kept for the round on speed that comes when the language is
+whole. Item 5 needs no piece: units 26, 32 and 48 remove the tables. `audit/s4/review.md` holds the causes with their
 instances.
 
 3. **The cost follows what is read.** Measured on one machine of 4
@@ -716,8 +719,7 @@ instances.
 ### Stage 3: fast checking with the cache
 
 Unit 52 runs among the units that run alone (What may run side by
-side). Units 54 and 55, and the next stage, start only with the user's
-approval.
+side). Units 54 and 55 come after 51, and the next stage after them.
 
 These units close no row of the maps. `cache.md` is the user's ask, and
 phases 31 and 32 hold what was measured. The design stays a hypothesis
@@ -1127,9 +1129,8 @@ out of the lanes: units with no section left.
 3. **Alone:** 11c, 49, 50 and 52, one at a time. 49 lands before the
    first lane reaches 36, since both change `layout.rs`.
 
-Then 51 alone, and the language is whole. 54, 55 and the code (56 to
-61) start only once the user approves them, and not before. Until then
-every unit of stages 1 and 2 that can run, runs.
+Then 51 alone, and the language is whole. Then 54 and 55, and the code
+(56 to 61) in sequence.
 
 These share a large file, so one after another saves rebases:
 - 16 and 18, both in `unify.rs`. 18 started first, so 16 waits for it.
@@ -1372,7 +1373,7 @@ longest lane and 51, if the lanes stay full.
 - **Now, three at a time:** the rest of stage 1 and stage 2, until every
   rule of `language/` is checked and the library checks whole. 19
   units.
-- **After your approval:** the rest of the cache (54 and 55) and code
-  generation (6 units).
+- **Then:** the rest of the cache (54 and 55) and code generation (6
+  units).
 - **Beside:** the model's tie of the waits to the machine, and the open
   points of the text, each before the unit that needs it.
