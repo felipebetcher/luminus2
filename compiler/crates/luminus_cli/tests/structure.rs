@@ -389,10 +389,6 @@ const DECIDERS: &[Decider] = &[
                 "a side of a comparison opened: conversion's own step",
             ),
             (
-                "luminus_kernel/src/rules/convert/nested.rs method nested_compare_waiting",
-                "the conversion as it ran before its machine, held against it while it is built",
-            ),
-            (
                 "luminus_kernel/src/rules/computation.rs method match_node",
                 "a value matched against the left side of a rule of computation",
             ),

@@ -208,8 +208,6 @@ use luminus_terms::Read as _;
 use luminus_terms::Unknown;
 use luminus_terms::{Declaration, Kinded, Known, OneKind, Polarity, Term};
 
-mod nested;
-
 use crate::rules::arithmetic::Cancelled;
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
@@ -726,9 +724,6 @@ impl<'s> Check<'s> {
         mode: Mode,
         fit: bool,
     ) -> Answer<Conversion<A>> {
-        if self.state.limits.tuning.nested {
-            return self.nested_compare_towards(left, right, mode, fit);
-        }
         self.run(|_, _| {
             Ok(Step::Ask {
                 left,
@@ -742,9 +737,6 @@ impl<'s> Check<'s> {
     /// Whether two values that wait on one head are one as written, as
     /// a rule of computation asks of a call against its left side.
     pub(crate) fn written_compared(&mut self, left: Value, right: Value) -> Answer<Conversion> {
-        if self.state.limits.tuning.nested {
-            return self.nested_written_one(left, right, Mode::Lazy);
-        }
         self.run(|check, rests| check.written_begins(rests, left, right, Mode::Lazy))
     }
 
@@ -754,9 +746,6 @@ impl<'s> Check<'s> {
         left: Arguments,
         right: Arguments,
     ) -> Answer<Conversion> {
-        if self.state.limits.tuning.nested {
-            return self.nested_compare_arguments(left, right, left.count, Mode::Lazy, None);
-        }
         self.run(|check, rests| {
             check.arguments_begin(
                 rests,

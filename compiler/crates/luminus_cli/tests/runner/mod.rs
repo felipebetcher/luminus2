@@ -603,7 +603,6 @@ pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
         stacks: Stacks { room: _, first: _ },
         woken: _,
         replayed: _,
-        nested: _,
     } = Tuning::default();
     let tuned = |tuning| Limits {
         tuning,
@@ -625,7 +624,6 @@ pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
         stacks: Stacks::SMALLEST,
         woken: Woken::LastFirst,
         replayed: Replayed::AtEachStatement,
-        nested: false,
     };
     let mut tunings = Vec::new();
     // A collection at every turn of the machine, and at every turn it
@@ -655,16 +653,6 @@ pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
                 ..Tuning::default()
             }),
             "where what a solution wakes is held to the end of its statement",
-        ),
-        // Conversion nested on the stack of the thread, as before its
-        // machine: where the two part, a frame of the machine resumes
-        // wrongly.
-        (
-            tuned(Tuning {
-                nested: true,
-                ..Tuning::default()
-            }),
-            "where conversion runs nested, as before its machine",
         ),
         // The count replayed once each definition is whole, not over each
         // statement as it is finished: the engine reads the same events

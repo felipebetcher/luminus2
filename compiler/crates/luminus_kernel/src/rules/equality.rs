@@ -128,11 +128,6 @@ pub(crate) struct Equality {
 /// The value of a name the rules know, mentioned where an equality is.
 type KnownValue<'a, 's> = dyn Fn(&mut Check<'s>, luminus_terms::Target) -> Answer<Value> + 'a;
 
-/// How two values are compared, for whoever compares two telescopes,
-/// with what an answer that they differ holds (`undecided.rs`).
-pub(crate) type Compare<'a, 's, A> =
-    dyn FnMut(&mut Check<'s>, Value, Value) -> Answer<Conversion<A>> + 'a;
-
 /// What an `Equal` stands for.
 #[derive(Debug)]
 pub(crate) enum Row {

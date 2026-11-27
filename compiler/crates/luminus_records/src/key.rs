@@ -229,7 +229,6 @@ fn tuned(key: &mut Out, tuning: Tuning) {
         stacks: Stacks { room, first },
         woken,
         replayed,
-        nested,
     } = tuning;
     for count in [during, after, room, first] {
         key.0.extend_from_slice(&(count as u64).to_le_bytes());
@@ -249,7 +248,7 @@ fn tuned(key: &mut Out, tuning: Tuning) {
     ] {
         key.flag(flag);
     }
-    key.text(&format!("{woken:?} {replayed:?} {nested:?}"));
+    key.text(&format!("{woken:?} {replayed:?}"));
 }
 
 /// The member a path a statement writes resolves to, read in the order

@@ -283,10 +283,15 @@ wait is not walked to its head again while nothing it read changed. A
 spine of calls and projections whose head is a variable or an unknown
 waits on that head, which each level holds, so no level walks to it. The
 parser, the scan of a file into blocks, freeze and the cycles of
-termination loop over stacks of their own. Every other walk nests as
+termination loop over stacks of their own, and so does conversion, a
+machine whose stack of rests is in the heap and bounded by the bytes of
+the check (`convert.rs`): a value nested a hundred thousand deep through
+any of its fields is compared in one loop. Every other walk nests as
 what it reads nests, a term, a value or a type, and is a recursion: the
-typing rules under both drivers, quote, conversion outside the last
-argument of a call. Each level of those goes through `Check::nested`,
+typing rules under both drivers, quote, and a question conversion asks
+of another rule that compares again (the class of a type, the type of a
+value that waits, a cast opened by its rules, the row of an equality).
+Each level of those goes through `Check::nested`,
 or the elaborator's `Ck::nested` on the same stack (`Check::stack`),
 which goes on to a new stack where the one in use is near its end
 (`luminus_structures`, `GrowingStack`), up to the bytes `Limits::stack`
