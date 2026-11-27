@@ -709,7 +709,6 @@ of their address.
 | External | Kind | Lemma | File | Statement | Not used |
 |---|---|---|---|---|---|
 | `piece` | name | `Piece`, which names an address and no type | `layout.v` | | |
-| `fractional_of_device` | fact | | | none: `split_device` and `join_device` of `device.lus` prove it in Luminus, as definitions over the one constructor of `Device`; an instance cannot hold them as fields, since an erased record holds no tracked lambda | |
 | `from_numbers` | name | `from_numbers` | `widths.v` | | |
 | `address_as` | name | the identity | | | |
 | `Unaligned` | name | `unaligned` | `types.v` | | |

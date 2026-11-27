@@ -178,12 +178,19 @@ Stage 1, the defects and the structures their fixes need, is done.
   Content(T)` is LUS4028. `Forgettable` at `Access` is a definition
   (`.(forget = forget)`) because its family takes every binder, so
   nothing is captured.
-- **What to weigh.** Whether the rules of unit 40 (a tracked lambda's
-  body is counted where it stands, its environment, what it may
-  capture) already let an instance with binders be a record of tracked
-  lambdas; if not, whether the refusals above are right for an instance,
-  whose fields are proofs that run nowhere; or whether the trait should
-  take its family another way.
+- **What unit 40 left.** `fractional_of_device` is a definition, a
+  record of two tracked lambdas over `split_device` and `join_device`,
+  and its row is gone: a tracked lambda's body is counted wherever it
+  stands, so the record is no longer refused where a move stands. Of
+  the three refusals, the third stands and is right: a tracked lambda
+  that mentions `content: Content(T)` at a type variable captures what
+  `Capturable` does not decide (LUS4028). The same instance with a
+  premise `capturable: Capturable(T)`, as `Splits(T)` is one, stands
+  (the program is in unit 40's report). The other instances have no
+  moves of their own to pair (`fractional_of_access` is the assumption
+  itself); what is to weigh is whether each takes `Capturable(T)` as a
+  premise, which narrows it, or the trait takes the content as a
+  binder of its moves.
 - **Rows.** Each `fractional_of_*` a definition over the moves it pairs,
   its row gone from `model/README.md` or naming only what the moves
   owe; a program whose own former states an instance by a definition.
