@@ -709,6 +709,7 @@ of their address.
 | External | Kind | Lemma | File | Statement | Not used |
 |---|---|---|---|---|---|
 | `piece` | name | `Piece`, which names an address and no type | `layout.v` | | |
+| `divisible_of_device` | fact | | | none: owes `device T l p ⊣⊢ ∗ device Tᵢ (l + offᵢ) p` over the fields of a record, `os = record_offsets Ts`, the cut by field with no shell that the checker writes through it. The model has no reading of `Device`, a token of the hardware; in Luminus it holds, as any cut of a token with no field, since `device.lus` makes a `Device` of any address from `.()`, but no statement over the fields of every record can be written there | |
 | `from_numbers` | name | `from_numbers` | `widths.v` | | |
 | `address_as` | name | the identity | | | |
 | `Unaligned` | name | `unaligned` | `types.v` | | |

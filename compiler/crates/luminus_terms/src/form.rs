@@ -479,6 +479,13 @@ pub enum Known {
     /// at a declared former is the instance of `Splits` there
     /// (`Instance`).
     Fractional,
+    /// `Divisible(Token)` of `memory.lus`, the trait of what is cut by
+    /// field with no shell (`language/tokens.md`, Cutting and mending): a
+    /// `type` of one parameter, a family of tokens over a cell's type, its
+    /// address and a part. The cut through an instance gives the token
+    /// at each field of the record in the program, at the same part, and
+    /// the mend takes them all back (`luminus_kernel`, `cells.rs`).
+    Divisible,
     /// The instance of a judgment at a former, the slot of the table of
     /// instances it is declared at (`language/tokens.md`, The table of
     /// instances): its type, past the binders of a function type, is the
@@ -519,13 +526,20 @@ pub enum Known {
     /// forms is a value form (`language/values.md`, Value forms;
     /// `luminus_kernel`, `constant.rs`).
     StaticAddress,
-    /// `at_offset` and `retype` of `memory.lus`: a declared function whose
-    /// result is a `Pointer`, an address at a constant offset from another
-    /// or seen at another type. A call of one whose arguments in the
-    /// program are value forms is a value form, so the address of an
-    /// element at a closed index inside a constant is one
-    /// (`language/values.md`, Value forms; `luminus_kernel`, `constant.rs`).
-    AddressAtOffset,
+    /// `at_offset(T, n, at, from, count)` of `memory.lus`: a declared
+    /// function of five binders whose result is a `Pointer`, the range of
+    /// `count` cells from the cell `from` of the array at `at`. A call
+    /// whose arguments in the program are value forms is a value form, so
+    /// the address of an element at a closed index inside a constant is
+    /// one (`language/values.md`, Value forms; `luminus_kernel`,
+    /// `constant.rs`), and a call is a step of an address (`cells.rs`,
+    /// `address_step`).
+    AtOffset,
+    /// `retype(T, U, at, fits)` of `memory.lus`: a declared function of
+    /// four binders whose result is a `Pointer`, the address `at` seen at
+    /// the type `U`. A value form as `AtOffset` is, and over a range of
+    /// one cell, the step to that cell (`cells.rs`, `address_step`).
+    Retype,
     /// `outer(F, at, field, is)` of `memory.lus`, C's `container_of`: a
     /// declared function of four binders, a type, two addresses of it and
     /// a proof, to an address of it. A call whose `field` is in normal
@@ -602,7 +616,7 @@ pub enum Known {
     /// `array_length(T, n, a)`, a declared function of three binders,
     /// the last an erased `Array(T, n)`, to an `Equal` at its second:
     /// the length of the cells of an array, which a list seen as an
-    /// array proves (`Form::Sized`).
+    /// array proves (`Primitive::Sized`).
     ArrayLength,
     /// `Frame(T, at)`, a declared former of a type and an address to a
     /// `tracked` sort: the mark of a cell in the frame, which only the
@@ -825,13 +839,15 @@ impl Known {
             | Self::Equivalent
             | Self::Judged(_)
             | Self::Fractional
+            | Self::Divisible
             | Self::Gives
             | Self::Layout
             | Self::Lane
             | Self::VectorLiteral
             | Self::Allocates
             | Self::StaticAddress
-            | Self::AddressAtOffset
+            | Self::AtOffset
+            | Self::Retype
             | Self::Outer
             | Self::Natural
             | Self::List
@@ -1067,6 +1083,58 @@ pub enum FractionLaw {
     /// `a == b` where `top(a) * bottom(b) == top(b) * bottom(a)`: each
     /// ratio has one spelling.
     OneSpelling,
+}
+
+/// An operation only the checker writes (`Form::Primitive`): one kind
+/// of node over a fixed set of operations, as GHC holds its primitive
+/// operations and LLVM its intrinsics. Each states its type, and its
+/// rule derives the type and compares. What its parts are:
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Primitive {
+    /// The address of the field of that number, counted from zero among
+    /// the fields of the record, in the cell at the address of its one
+    /// part; its type is `Pointer` of the cell of the field
+    /// (`language/memory.md`, A record in a cell).
+    FieldAddress(u32),
+    /// The cut of a token of a record by field, a tuple of its type: of an
+    /// access, its one part, into the access to the cell of each field in
+    /// the program, the `tracked` fields of its content and the shell
+    /// (`language/memory.md`, A record in a cell); `through` an instance of
+    /// `Divisible`, its first part, of the token, its second, into the
+    /// token at each field in the program (`language/tokens.md`, Cutting
+    /// and mending).
+    Cut { through: bool },
+    /// The mend of a token of a record by field, of its type: its parts
+    /// are the shell, or the instance of `Divisible` where `through`, then
+    /// a piece for each field the cut gives, in order.
+    Mend { through: bool },
+    /// The values of an array where code runs, of its type,
+    /// `Array(T, n)` written out. Its first part is the type of its
+    /// cells, `List(Content(T))` written out, and the others its items:
+    /// its value is the list of `.Initialized` of each
+    /// (`language/memory.md`, Arrays). Where `repeated` holds there is
+    /// one item, taken `n` times, and `n` is a closed number.
+    Array { repeated: bool },
+    /// A list of cells where an array is expected, seen at its type,
+    /// `Array(T, n)` written out. Its parts are the cells, a
+    /// `List(Content(T))`, the proof of their length, and the mention of
+    /// `array_length` that states it at `T` and `n` (`language/memory.md`,
+    /// The length of a content). Its value is that of the cells.
+    Sized,
+}
+
+impl Primitive {
+    /// Whether it may have that many parts.
+    #[must_use]
+    pub fn takes(self, parts: usize) -> bool {
+        match self {
+            Self::FieldAddress(_) | Self::Cut { through: false } => parts == 1,
+            Self::Array { repeated: true } | Self::Cut { through: true } => parts == 2,
+            Self::Mend { through: false } | Self::Array { repeated: false } => parts >= 1,
+            Self::Mend { through: true } => parts >= 2,
+            Self::Sized => parts == 3,
+        }
+    }
 }
 
 /// An operation of a number system (`Known::Operation`), whatever the
@@ -1329,32 +1397,13 @@ pub enum Form<'t, U> {
         value: Term,
         field: u32,
     },
-    /// The address of the field `field`, counted from zero among the
-    /// fields of the record, in the cell at the address `at`, of the
-    /// type `type_`, `Pointer` of the cell of the field
-    /// (`language/memory.md`, A record in a cell). Only the checker
-    /// writes one.
-    Field {
-        at: Term,
+    /// An operation only the checker writes, with the type it states and
+    /// its parts (`Primitive`). Its rule derives the type and compares
+    /// it with the one stated.
+    Primitive {
+        primitive: Primitive,
         type_: Term,
-        field: u32,
-    },
-    /// The cut of an access to a record into the access to the cell of
-    /// each field in the program, the `tracked` fields of its content and
-    /// the shell, the tuple of the type `pieces` states
-    /// (`language/memory.md`, A record in a cell). Only the checker
-    /// writes one.
-    Cut {
-        access: Term,
-        pieces: Term,
-    },
-    /// The mend of an access to a record, of the type `type_` states: the
-    /// shell, then a piece for each field the cut gives, in order. Only
-    /// the checker writes one.
-    Mend {
-        type_: Term,
-        shell: Term,
-        pieces: Terms<'t>,
+        parts: Terms<'t>,
     },
     /// A value of the type `from` seen at the type `to`, along a proof
     /// that the two types are equal (`language/theory.md`, Cast). Only
@@ -1409,30 +1458,6 @@ pub enum Form<'t, U> {
     List {
         type_: Term,
         items: Terms<'t>,
-    },
-    /// The values of an array where code runs, at the type the term
-    /// states, `Array(T, n)` written out, whose value is the list of
-    /// `.Initialized` of each item, a list of the type `cells` states,
-    /// `List(Content(T))` written out (`language/memory.md`, Arrays).
-    /// Where `repeated` holds there is one item, taken `n` times, and
-    /// `n` is a closed number.
-    Array {
-        type_: Term,
-        cells: Term,
-        items: Terms<'t>,
-        repeated: bool,
-    },
-    /// A list of cells where an array is expected: `cells`, a
-    /// `List(Content(T))`, seen at the type `type_`, `Array(T, n)`
-    /// written out, with `length` the proof of what `statement`, the
-    /// mention of `array_length`, states of `cells` at `T` and `n`
-    /// (`language/memory.md`, The length of a content). Its value is
-    /// that of `cells`. Only the checker writes one.
-    Sized {
-        type_: Term,
-        cells: Term,
-        length: Term,
-        statement: Term,
     },
     /// An unknown, read in the scope it was made in: `under` binders were
     /// opened since, and stand between that scope and this mention.
@@ -1552,23 +1577,10 @@ impl<'t, U> Form<'t, U> {
                 }
             }
             Self::Projection { value, .. } => part(value, 0),
-            Self::Field { at, type_, .. } => {
-                part(at, 0);
+            Self::Primitive { type_, parts, .. } => {
                 part(type_, 0);
-            }
-            Self::Cut { access, pieces } => {
-                part(access, 0);
-                part(pieces, 0);
-            }
-            Self::Mend {
-                type_,
-                shell,
-                pieces,
-            } => {
-                part(type_, 0);
-                part(shell, 0);
-                for piece in pieces.iter() {
-                    part(piece, 0);
+                for term in parts.iter() {
+                    part(term, 0);
                 }
             }
             Self::Number { type_, .. } => part(type_, 0),
@@ -1580,28 +1592,6 @@ impl<'t, U> Form<'t, U> {
                 part(type_, 0);
                 for item in items.iter() {
                     part(item, 0);
-                }
-            }
-            Self::Array {
-                type_,
-                cells,
-                items,
-                ..
-            } => {
-                part(type_, 0);
-                part(cells, 0);
-                for item in items.iter() {
-                    part(item, 0);
-                }
-            }
-            Self::Sized {
-                type_,
-                cells,
-                length,
-                statement,
-            } => {
-                for term in [type_, cells, length, statement] {
-                    part(term, 0);
                 }
             }
             Self::Cast {
@@ -1676,16 +1666,14 @@ impl<'t, U> Form<'t, U> {
             Self::TupleType { binders } => Form::TupleType { binders },
             Self::Tuple { fields } => Form::Tuple { fields },
             Self::Projection { value, field } => Form::Projection { value, field },
-            Self::Field { at, type_, field } => Form::Field { at, type_, field },
-            Self::Cut { access, pieces } => Form::Cut { access, pieces },
-            Self::Mend {
+            Self::Primitive {
+                primitive,
                 type_,
-                shell,
-                pieces,
-            } => Form::Mend {
+                parts,
+            } => Form::Primitive {
+                primitive,
                 type_,
-                shell,
-                pieces,
+                parts,
             },
             Self::Number {
                 type_,
@@ -1697,28 +1685,6 @@ impl<'t, U> Form<'t, U> {
                 magnitude,
             },
             Self::List { type_, items } => Form::List { type_, items },
-            Self::Array {
-                type_,
-                cells,
-                items,
-                repeated,
-            } => Form::Array {
-                type_,
-                cells,
-                items,
-                repeated,
-            },
-            Self::Sized {
-                type_,
-                cells,
-                length,
-                statement,
-            } => Form::Sized {
-                type_,
-                cells,
-                length,
-                statement,
-            },
             Self::Offset { type_, by, rest } => Form::Offset { type_, by, rest },
             Self::Cast {
                 from,
@@ -1817,6 +1783,15 @@ impl<'t> Terms<'t> {
 
     pub fn iter(self) -> impl Iterator<Item = Term> + use<'t> {
         (0..self.len()).map(move |index| self.get(index))
+    }
+
+    /// The terms from an index on.
+    #[must_use]
+    pub fn from(self, index: usize) -> Self {
+        Self {
+            words: &self.words[index..],
+            offsets: self.offsets.from(index),
+        }
     }
 }
 

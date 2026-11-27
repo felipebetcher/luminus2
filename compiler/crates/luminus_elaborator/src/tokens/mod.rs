@@ -137,6 +137,7 @@ use crate::roles::Role;
 use crate::unknowns::Purpose;
 
 mod address;
+mod divided;
 mod facts;
 mod frozen;
 pub(crate) mod index;
@@ -539,7 +540,7 @@ fn shared(
     let mut sources: Vec<(usize, Held, Vec<crate::addresses::Step>)> = Vec::new();
     for (index, &(_, type_)) in asked.iter().enumerate() {
         if answers[index].is_none()
-            && let Some((held, steps)) = source_of(check, type_)?
+            && let Some((held, steps)) = source_of(check, node, type_)?
         {
             sources.push((index, held, steps));
         }
@@ -588,6 +589,7 @@ fn shared(
 /// has no part, or only decided equality would place a token there.
 fn source_of(
     check: &mut Elaborator<'_>,
+    node: Node,
     type_: Value,
 ) -> Elab<Option<(Held, Vec<crate::addresses::Step>)>> {
     let Some(asked) = read(check, type_)? else {
@@ -606,9 +608,9 @@ fn source_of(
     for held in live {
         let theirs = argument_of(check, held.type_, at)?;
         let held_address = crate::addresses::read(check, theirs)?;
-        match crate::addresses::relation(check, &asked_address, &held_address)? {
+        match crate::addresses::relation(check, node, &asked_address, &held_address)? {
             crate::addresses::Relation::Same => return Ok(Some((held, Vec::new()))),
-            crate::addresses::Relation::Below(steps) => above = Some((held, steps)),
+            crate::addresses::Relation::Inside(steps) => above = Some((held, steps)),
             _ => {}
         }
     }
@@ -833,7 +835,7 @@ pub(crate) fn answer(
         Some(at) => by_address(
             check,
             node,
-            &asked,
+            (type_, &asked),
             at,
             Asking {
                 moves: true,
@@ -888,7 +890,7 @@ pub(super) fn find_among(
         Some(at) => by_address(
             check,
             node,
-            &asked,
+            (type_, &asked),
             at,
             Asking {
                 moves,

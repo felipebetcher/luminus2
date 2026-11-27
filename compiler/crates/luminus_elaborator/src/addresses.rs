@@ -1,29 +1,58 @@
 //! An address as a root and its steps (`language/tokens.md`, Cutting and
 //! mending): the one place where the search tells two addresses apart.
 //!
+//! **The steps.** A step is read by the kernel's one reader
+//! (`luminus_kernel`, `cells.rs`, `address_step`): the address of a
+//! field, a range of an array (`at_offset`), a cell of one (`at_cell`).
+//! Each kind of step gives three things, and a kind added (the bytes of
+//! a cell, a cell at a constructor) gives the three:
+//! - its relation to a step of the other address at the same place
+//!   (`step_relation`): a field by its number; a cell or a range by
+//!   decided arithmetic over its start and its count, conversion first,
+//!   as VeriFast decides which chunk of an array a request falls in and
+//!   Viper's quantified permissions leave containment to the solver;
+//! - its cut (`tokens/address.rs`, `cut_down`), and
+//! - its mend (`tokens/mend.rs`).
+//!
+//! A field step is cut and mended by a rule of the kernel, since the
+//! pieces are the record's fields, a tuple no declaration states for
+//! every record: the cut of an access with its shell, or of a token
+//! through its former's instance of `Divisible`. A range and a cell are
+//! moves of the library, calls through the instance of a trait at the
+//! token's former (`tokens/moves.rs`, `moved_through`), whose types a
+//! declaration states; they are built with the moves of arrays.
+//!
 //! **The root.** An address is read through what it is bound to, then its
 //! steps are taken off one at a time; what is left is its root. A root
 //! that is a local may be defined by an equation of the scope: an
-//! equation of addresses one side of which is a local defines that local
-//! by the other side (`index` gives `cell` with `Equal(cell, at_cell(at,
-//! i))`), and of two locals the one bound later is defined. The links are
-//! read where a request stands, from the equations in scope then, so an
-//! equation that came after a token is read as one that came before, and
-//! nothing is kept that a later equation could leave stale.
+//! equation of two addresses links the locals they start from, so
+//! `Equal(cell, at_cell(at, i))`, which `index` gives, links `cell` and
+//! `at`, and so does `Equal(at_cell(a, i), at_cell(b, j))`; of two
+//! locals the one bound later is defined. The links are read where a
+//! request stands, from the equations in scope then, so an equation that
+//! came after a token is read as one that came before, and nothing is
+//! kept that a later equation could leave stale.
 //!
 //! **The class.** A request reads the tokens of its root, of the root
 //! its links lead up to, and of every local the links define under that
 //! one (`unify.rs`, `Hypotheses`, which keeps the tokens by the root of
-//! their address as written). Two addresses equal by an equation neither
-//! side of which is a local are not linked; a request reads them only
-//! where none of its class answers, by decided equality (`tokens/`).
+//! their address as written). Where two roots do not convert, decided
+//! equality compares the two addresses whole: the congruence closure
+//! decides the pair and writes the proof the cast reads. The class is a
+//! union of roots and not a class of the closure: a token at `a` covers
+//! `at_cell(b, j)` where `at_cell(a, i)` is that address, and no term
+//! equal to `at_cell(b, j)` is at `a`.
 //!
 //! Time: reading an address is O(its steps and the bindings on the way);
-//! a class is O(the links of its locals), each a lookup.
+//! a relation O(the steps), each a conversion and, where it does not
+//! answer, at most eight decided goals of order over two numbers; a class
+//! is O(the links of its locals), each a lookup.
 
-use luminus_kernel::{Local, Shape, Value};
+use luminus_kernel::{AddressStep, Local, Shape, Value};
+use luminus_syntax::Node;
 
 use crate::elaboration::{Elab, Elaborator};
+use crate::roles::Role;
 use luminus_structures::Set;
 
 /// The key the tokens of the scope are kept under: the local an address
@@ -35,10 +64,15 @@ pub(crate) enum Root {
     Head(crate::tokens::Head),
 }
 
-/// A step below an address: the cell of a field of the record there.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// A step below an address, as the kernel reads it (`AddressStep`).
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum Step {
+    /// The cell of a field of the record there, by its number.
     Field(u32),
+    /// The cell at an index of the array there.
+    Cell(Value),
+    /// The cells of the array there from one, of a count.
+    Range { from: Value, count: Value },
 }
 
 /// An address read as the value it starts from and its steps, outermost
@@ -54,8 +88,12 @@ pub(crate) struct Address {
 pub(crate) fn read(check: &mut Elaborator<'_>, address: Value) -> Elab<Address> {
     let mut steps = Vec::new();
     let mut at = check.read_through(address)?;
-    while let Some((of, field)) = check.address_of_field(at)? {
-        steps.push(Step::Field(field));
+    while let Some((of, step)) = check.address_step(at)? {
+        steps.push(match step {
+            AddressStep::Field(field) => Step::Field(field),
+            AddressStep::Cell { index } => Step::Cell(index),
+            AddressStep::Range { from, count } => Step::Range { from, count },
+        });
         at = check.read_through(of)?;
     }
     steps.reverse();
@@ -64,23 +102,33 @@ pub(crate) fn read(check: &mut Elaborator<'_>, address: Value) -> Elab<Address> 
 
 /// How the address of a token stands to the address a request asks.
 pub(crate) enum Relation {
-    /// The same address.
+    /// The same address: each step converts.
     Same,
-    /// The token covers the request: it is cut down by these steps.
-    Below(Vec<Step>),
-    /// The token is a piece of what the request asks.
-    Above,
-    /// Two fields of one record, or of records one inside another.
+    /// The same address by decided arithmetic: decided equality proves it
+    /// and writes the proof a cast reads.
+    Equal,
+    /// What is asked is inside the token: it is cut down by these steps.
+    Inside(Vec<Step>),
+    /// What is asked covers the token, a piece of it.
+    Covers,
+    /// No cell in common.
     Apart,
+    /// Cells in common, and neither holds the other.
+    Overlap,
+    /// None of these is decided: what the arithmetic found.
+    Doubt(String),
     /// The roots do not convert: decided equality says.
     Other,
+    /// This budget stopped a decision.
+    Stopped(luminus_kernel::Budget),
 }
 
 /// How the address `held` of a token stands to the address `asked`:
-/// by the roots, by conversion, then step by step from the root.
-/// O(the steps).
+/// by the roots, by conversion, then step by step from the root, each
+/// pair of steps by `step_relation`. O(the steps).
 pub(crate) fn relation(
     check: &mut Elaborator<'_>,
+    node: Node,
     asked: &Address,
     held: &Address,
 ) -> Elab<Relation> {
@@ -88,22 +136,230 @@ pub(crate) fn relation(
         return Ok(Relation::Other);
     }
     let common = asked.steps.len().min(held.steps.len());
-    if asked.steps[..common] != held.steps[..common] {
-        return Ok(Relation::Apart);
+    let mut proved = false;
+    for place in 0..common {
+        // What the decisions log stands nowhere: only the answer is read.
+        let (asked_step, held_step) = (asked.steps[place], held.steps[place]);
+        match check.aside(|check| step_relation(check, node, asked_step, held_step))? {
+            Relation::Same => {}
+            Relation::Equal => proved = true,
+            Relation::Inside(mut first) => {
+                first.extend_from_slice(&asked.steps[place + 1..]);
+                return Ok(match held.steps.len() == place + 1 {
+                    true => Relation::Inside(first),
+                    // The token is below a step inside the one asked:
+                    // what it holds is a piece of what is asked, or apart.
+                    false => Relation::Doubt(String::new()),
+                });
+            }
+            Relation::Covers if asked.steps.len() == place + 1 => return Ok(Relation::Covers),
+            Relation::Covers => return Ok(Relation::Doubt(String::new())),
+            other => return Ok(other),
+        }
     }
+    let rest = asked.steps[common..].to_vec();
     Ok(if asked.steps.len() == held.steps.len() {
-        Relation::Same
+        if proved {
+            Relation::Equal
+        } else {
+            Relation::Same
+        }
+    } else if proved {
+        // Below a step proved the same: decided equality writes the
+        // cast first, then the token is cut. Not written yet.
+        Relation::Doubt(String::new())
     } else if held.steps.len() < asked.steps.len() {
-        Relation::Below(asked.steps[common..].to_vec())
+        Relation::Inside(rest)
     } else {
-        Relation::Above
+        Relation::Covers
     })
 }
 
-/// Whether an address is the one `target` reads as.
-pub(crate) fn is_at(check: &mut Elaborator<'_>, address: Value, target: &Address) -> Elab<bool> {
+/// How the step `held` of a token stands to the step `asked` at the
+/// same place below one address: `Same`, `Equal`, `Inside` with the
+/// step that cuts the token down to what is asked, `Covers`, `Apart`,
+/// `Overlap`, `Doubt` or `Stopped`. A field by its number; a cell or a
+/// range by conversion, then by decided arithmetic over the starts and
+/// the counts. At most eight decided goals.
+fn step_relation(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    asked: Step,
+    held: Step,
+) -> Elab<Relation> {
+    let (asked_from, asked_count, asked_cell) = match asked {
+        Step::Field(asked) => {
+            return Ok(match held {
+                Step::Field(held) if held == asked => Relation::Same,
+                Step::Field(_) => Relation::Apart,
+                _ => Relation::Doubt("a field and a cell of one address".to_string()),
+            });
+        }
+        Step::Cell(index) => (index, None, true),
+        Step::Range { from, count } => (from, Some(count), false),
+    };
+    let (held_from, held_count, held_cell) = match held {
+        Step::Field(_) => {
+            return Ok(Relation::Doubt(
+                "a field and a cell of one address".to_string(),
+            ));
+        }
+        Step::Cell(index) => (index, None, true),
+        Step::Range { from, count } => (from, Some(count), false),
+    };
+    let mut numbers = Numbers {
+        check,
+        node,
+        why: String::new(),
+        stopped: None,
+    };
+    // Two steps of one kind at starts and counts that convert, or that
+    // the arithmetic proves the same.
+    if asked_cell == held_cell {
+        let from = numbers.same(asked_from, held_from)?;
+        let count = match (asked_count, held_count) {
+            (Some(asked), Some(held)) => numbers.same(asked, held)?,
+            _ => Some(true),
+        };
+        match (from, count) {
+            (Some(true), Some(true)) => return Ok(Relation::Same),
+            (Some(_), Some(_)) => return Ok(Relation::Equal),
+            _ => {}
+        }
+        if let Some(budget) = numbers.stopped() {
+            return Ok(Relation::Stopped(budget));
+        }
+    }
+    let one = numbers.one()?;
+    let asked_count = asked_count.unwrap_or(one);
+    let held_count = held_count.unwrap_or(one);
+    let asked_end = numbers.sum(asked_from, asked_count)?;
+    let held_end = numbers.sum(held_from, held_count)?;
+    // What is asked lies inside the token: the token is cut down to it,
+    // at the start asked less the token's.
+    if numbers.at_most(held_from, asked_from)? && numbers.at_most(asked_end, held_end)? {
+        let from = numbers.difference(asked_from, held_from)?;
+        return Ok(Relation::Inside(vec![match asked_cell {
+            true => Step::Cell(from),
+            false => Step::Range {
+                from,
+                count: asked_count,
+            },
+        }]));
+    }
+    if numbers.at_most(asked_from, held_from)? && numbers.at_most(held_end, asked_end)? {
+        return Ok(Relation::Covers);
+    }
+    if numbers.at_most(asked_end, held_from)? || numbers.at_most(held_end, asked_from)? {
+        return Ok(Relation::Apart);
+    }
+    if numbers.below(asked_from, held_end)? && numbers.below(held_from, asked_end)? {
+        return Ok(Relation::Overlap);
+    }
+    Ok(match numbers.stopped() {
+        Some(budget) => Relation::Stopped(budget),
+        None => Relation::Doubt(numbers.why),
+    })
+}
+
+/// The decided goals over the numbers of two steps, asked where the
+/// search stands: what they found against a goal not proved, and the
+/// budget that stopped one.
+struct Numbers<'c, 's> {
+    check: &'c mut Elaborator<'s>,
+    node: Node,
+    why: String,
+    stopped: Option<luminus_kernel::Budget>,
+}
+
+impl Numbers<'_, '_> {
+    /// Whether two numbers are the same: by conversion, `Some(true)`;
+    /// proved by decided equality, `Some(false)`; none where not proved.
+    fn same(&mut self, one: Value, other: Value) -> Elab<Option<bool>> {
+        if self.check.converts_as_it_stands(one, other)? {
+            return Ok(Some(true));
+        }
+        let Some(natural) = crate::contents::library_value(self.check, Role::Natural, &[])? else {
+            return Ok(None);
+        };
+        let node = crate::elaboration::node(self.node);
+        let Some(goal) = crate::casts::equation_goal(self.check, node, [natural, one, other])?
+        else {
+            return Ok(None);
+        };
+        Ok(self.proved(goal)?.then_some(false))
+    }
+
+    /// Whether `low <= high` is proved.
+    fn at_most(&mut self, low: Value, high: Value) -> Elab<bool> {
+        if self.check.converts_as_it_stands(low, high)? {
+            return Ok(true);
+        }
+        self.order(Role::NaturalLessOrEqual, low, high)
+    }
+
+    /// Whether `low < high` is proved.
+    fn below(&mut self, low: Value, high: Value) -> Elab<bool> {
+        self.order(Role::NaturalLess, low, high)
+    }
+
+    fn order(&mut self, role: Role, low: Value, high: Value) -> Elab<bool> {
+        match crate::contents::library_value(self.check, role, &[low, high])? {
+            Some(goal) => self.proved(goal),
+            None => Ok(false),
+        }
+    }
+
+    /// Whether a goal is proved where the search stands; what was found
+    /// against it, and a budget that stopped it, kept.
+    fn proved(&mut self, goal: Value) -> Elab<bool> {
+        Ok(match crate::tokens::prove(self.check, self.node, goal)? {
+            crate::tokens::Proved::Yes(_) => true,
+            crate::tokens::Proved::No(why) => {
+                if self.why.is_empty() {
+                    self.why = why;
+                }
+                false
+            }
+            crate::tokens::Proved::Stopped(budget) => {
+                self.stopped.get_or_insert(budget);
+                false
+            }
+            crate::tokens::Proved::Waits(_) => false,
+        })
+    }
+
+    fn stopped(&self) -> Option<luminus_kernel::Budget> {
+        self.stopped
+    }
+
+    fn one(&mut self) -> Elab<Value> {
+        crate::arrays::natural_value(self.check, self.node, &[1])
+    }
+
+    fn sum(&mut self, one: Value, other: Value) -> Elab<Value> {
+        crate::contents::library_value(self.check, Role::NaturalSum, &[one, other])?
+            .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
+    }
+
+    fn difference(&mut self, high: Value, low: Value) -> Elab<Value> {
+        crate::contents::library_value(self.check, Role::TruncatedDifference, &[high, low])?
+            .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
+    }
+}
+/// Whether an address is the one `target` reads as, each step by
+/// conversion.
+pub(crate) fn is_at(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    address: Value,
+    target: &Address,
+) -> Elab<bool> {
     let read = read(check, address)?;
-    Ok(matches!(relation(check, target, &read)?, Relation::Same))
+    Ok(matches!(
+        relation(check, node, target, &read)?,
+        Relation::Same
+    ))
 }
 
 /// The root of an address: the value it starts from once read through

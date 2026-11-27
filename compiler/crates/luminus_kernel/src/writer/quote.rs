@@ -49,7 +49,8 @@
 //! escaped.
 
 use luminus_terms::{
-    Binder, Bound, Default, JoinEnds, Kind, Site, Target as Mention, Term, TermBuilder, Unknown,
+    Binder, Bound, Default, JoinEnds, Kind, Primitive, Site, Target as Mention, Term, TermBuilder,
+    Unknown,
 };
 
 use crate::rules::check::Check;
@@ -1034,7 +1035,7 @@ impl Quote {
     }
 
     /// The values of an array where code runs, written back as the array
-    /// they were (`Form::Array`): its type, the type of its cells, and the
+    /// they were (`Primitive::Array`): its type, the type of its cells, and the
     /// value each cell `.Initialized` holds, the one item where it is
     /// repeated.
     fn array<'s>(
@@ -1054,7 +1055,7 @@ impl Quote {
         else {
             return Err(Wrong::Malformed.into());
         };
-        let mut terms = Vec::with_capacity(items.count());
+        let mut terms = Vec::with_capacity(1 + items.count());
         for position in 0..items.count() {
             let cell = check.argument_at(items, position)?;
             let (Shape::Rigid(_, Some(fields)), _) = check.shape(cell)? else {
@@ -1065,7 +1066,11 @@ impl Quote {
         }
         let type_ = check.nested(|check| self.value(check, type_))?;
         let cells = check.nested(|check| self.value(check, of))?;
-        Ok(Self::builder(check).array(type_, cells, &terms, repeated.is_some()))
+        terms.insert(0, cells);
+        let array = Primitive::Array {
+            repeated: repeated.is_some(),
+        };
+        Ok(Self::builder(check).primitive(array, type_, &terms))
     }
 
     fn application<'s>(
@@ -1410,7 +1415,11 @@ impl Quote {
                     match seen {
                         Some(Seen::Sized(statement)) => {
                             let statement = part(check, statement)?;
-                            Self::builder(check).sized(to, value, proof, statement)
+                            Self::builder(check).primitive(
+                                Primitive::Sized,
+                                to,
+                                &[value, proof, statement],
+                            )
                         }
                         _ => Self::builder(check).cast(from, to, proof, value),
                     }
@@ -1432,19 +1441,15 @@ impl Quote {
                 // written back.
                 HeadShape::Unopened(closure) => {
                     let node = check.state.region.closures[closure.0];
-                    let (parts, cut) = match check.state.form(&check.work, node.instance, node.term)
-                    {
-                        luminus_terms::Form::Cut { access, pieces } => (vec![access, pieces], true),
-                        luminus_terms::Form::Mend {
-                            type_,
-                            shell,
-                            pieces,
-                        } => (
-                            [type_, shell].into_iter().chain(pieces.iter()).collect(),
-                            false,
-                        ),
-                        _ => return Err(Wrong::Malformed.into()),
+                    let luminus_terms::Form::Primitive {
+                        primitive: primitive @ (Primitive::Cut { .. } | Primitive::Mend { .. }),
+                        type_,
+                        parts,
+                    } = check.state.form(&check.work, node.instance, node.term)
+                    else {
+                        return Err(Wrong::Malformed.into());
                     };
+                    let parts: Vec<Term> = std::iter::once(type_).chain(parts.iter()).collect();
                     let mut written = Vec::with_capacity(parts.len());
                     for part in parts {
                         let value = check.state.argument(
@@ -1455,11 +1460,7 @@ impl Quote {
                         )?;
                         written.push(check.nested(|check| self.value(check, value))?);
                     }
-                    if cut {
-                        Self::builder(check).cut(written[0], written[1])
-                    } else {
-                        Self::builder(check).mend(written[0], written[1], &written[2..])
-                    }
+                    Self::builder(check).primitive(primitive, written[0], &written[1..])
                 }
                 // Its goal, closed, written back as the type it is, with
                 // its certificate as it is, and read again in the block it
@@ -1507,7 +1508,7 @@ impl Quote {
                     node.environment,
                 )?;
                 let type_ = check.nested(|check| self.value(check, type_))?;
-                Ok(Self::builder(check).field(inner, type_, field))
+                Ok(Self::builder(check).primitive(Primitive::FieldAddress(field), type_, &[inner]))
             }
             // The statement stands for the neutral: its value is written
             // by the reader, which reads it where the sequence stopped.

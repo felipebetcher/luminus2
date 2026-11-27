@@ -223,7 +223,19 @@ its family abstracts, and its premises are decided where the move's
 statement ends. A unit that adds a move adds a trait and its instances,
 and calls `moved_through` with a `Held`; the search names no token former
 but the kernel's cut of an access (`luminus_cli/tests/structure.rs`,
-`TOKEN_ROLES`). An unknown made for a binder left out
+`TOKEN_ROLES`). An address is a root and its steps, each read by the
+kernel's one reader (`luminus_kernel`, `cells.rs`, `address_step`):
+a field, a range, a cell. Each kind of step gives its relation to
+another (`luminus_elaborator`, `addresses.rs`), its cut and its mend. A
+field step is cut and mended by a rule of the kernel, since its pieces
+are the record's fields, a tuple no declaration states for every record:
+an access with its shell, a token of another former through its
+instance of `Divisible`, which takes the shell's place (`divided.rs` of
+each crate). A range and a cell are cut and mended by moves, calls
+through an instance (`moved_through`), whose types a declaration states;
+a unit that adds a kind of step adds its variant of `AddressStep`, its
+relation in `step_relation`, and its cut and its mend in `cut_down` and
+the mend. An unknown made for a binder left out
 carries what fills it. When its
 statement ends, each unknown the statement made that unification left
 open is given to the first stage that answers for it, from one list run

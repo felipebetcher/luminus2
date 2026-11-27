@@ -78,8 +78,8 @@ use std::sync::Arc;
 
 use luminus_structures::Id;
 use luminus_terms::{
-    Atom, Block, Declaration, Form, Member, OneKind, Place, Read, SequenceStatement, Site, Term,
-    Variance,
+    Atom, Block, Declaration, Form, Member, OneKind, Place, Primitive, Read, SequenceStatement,
+    Site, Term, Variance,
 };
 
 use crate::rules::check::Check;
@@ -1334,22 +1334,19 @@ pub fn places(block: &Block) -> Vec<Option<Place>> {
                 work.extend(fields.iter().map(|field| (field, inside, false)));
             }
             Form::Projection { value, .. } => work.push((value, inside, false)),
-            Form::Field { at, type_, .. } => {
-                work.push((at, inside, false));
-                work.push((type_, inside, false));
-            }
-            Form::Cut { access, pieces } => {
-                work.push((access, inside, false));
-                work.push((pieces, inside, false));
-            }
-            Form::Mend {
+            // The length of a list seen as an array is a proof, and the
+            // mention of `array_length` reads it.
+            Form::Primitive {
+                primitive,
                 type_,
-                shell,
-                pieces,
+                parts,
             } => {
                 work.push((type_, inside, false));
-                work.push((shell, inside, false));
-                work.extend(pieces.iter().map(|piece| (piece, inside, false)));
+                for (position, part) in parts.iter().enumerate() {
+                    let proof = primitive == Primitive::Sized && position > 0;
+                    let standing = if proof { Standing::Irrelevant } else { inside };
+                    work.push((part, standing, false));
+                }
             }
             Form::Number { type_, .. } => work.push((type_, inside, false)),
             Form::Offset { type_, rest, .. } => {
@@ -1359,29 +1356,6 @@ pub fn places(block: &Block) -> Vec<Option<Place>> {
             Form::List { type_, items } => {
                 work.push((type_, inside, false));
                 work.extend(items.iter().map(|item| (item, inside, false)));
-            }
-            Form::Array {
-                type_,
-                cells,
-                items,
-                ..
-            } => {
-                work.push((type_, inside, false));
-                work.push((cells, inside, false));
-                work.extend(items.iter().map(|item| (item, inside, false)));
-            }
-            // The length is a proof, and the mention of `array_length`
-            // reads it.
-            Form::Sized {
-                type_,
-                cells,
-                length,
-                statement,
-            } => {
-                work.push((type_, inside, false));
-                work.push((cells, inside, false));
-                work.push((length, Standing::Irrelevant, false));
-                work.push((statement, Standing::Irrelevant, false));
             }
             Form::Match {
                 scrutinee,

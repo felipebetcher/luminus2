@@ -1,0 +1,51 @@
+// The steps of an address (`language/tokens.md`, Cutting and mending): a
+// cell and a range of an array are steps, and two of them are compared by
+// decided arithmetic over their starts and counts. The laws of a range of
+// a range are rules of computation of `memory.lus`, so a cell of a range
+// is the cell of the array.
+
+(Pointer, Access, at_cell, at_offset) = std.memory;
+
+external read_cell: function (at: Pointer(Array(u64, 8)), i: Natural, v: ghost u64 = _, h: Access(at_cell(at, i), v, part = _) = _)
+    -> (got: u64, h);
+
+// Two cells the same where the arithmetic decides their indices equal.
+same_index = function (at: Pointer(Array(u64, 8)), i: Natural, j: Natural, low: i <= j, high: j <= i,
+                       v: ghost u64, h: Access(at_cell(at, i), v))
+    -> (got: u64, h: Access(at_cell(at, i), v)) {
+    (got) = read_cell(at = at, i = j);
+    (got = got, h = _)
+};
+
+// Two cells apart: the one asked is not the one held.
+other_index = function (at: Pointer(Array(u64, 8)), i: Natural, v: ghost u64, h: Access(at_cell(at, i), v))
+    -> (got: u64, h: Access(at_cell(at, i), v)) {
+    (got) = read_cell(at = at, i = i + 1); //~ ERROR LUS4018
+    (got = got, h = _)
+};
+
+// A cell of a range is the cell of the array, by the rules.
+of_range = function (at: Pointer(Array(u64, 8)), v: ghost u64, h: Access(at_cell(at_offset(at, 2, count = 4), 1), v))
+    -> (got: u64, h: Access(at_cell(at, 3), v)) {
+    (got) = read_cell(at = at, i = 3);
+    (got = got, h = _)
+};
+
+// Neither the same nor apart: the arithmetic decides nothing of i and j.
+undecided = function (at: Pointer(Array(u64, 8)), i: Natural, j: Natural, v: ghost u64, h: Access(at_cell(at, i), v))
+    -> (got: u64, h: Access(at_cell(at, i), v)) {
+    (got) = read_cell(at = at, i = j); //~ ERROR LUS4008
+    (got = got, h = _)
+};
+
+// Two roots whose cells an equation in scope makes one: the halves at
+// each are joined where the whole is asked.
+external write_cell: function (at: Pointer(Array(u64, 8)), i: Natural, v: ghost u64 = _, h: Access(at_cell(at, i), v) = _)
+    -> (h: Access(at_cell(at, i), 0));
+two_roots = function (a: Pointer(Array(u64, 8)), b: Pointer(Array(u64, 8)), i: Natural, j: Natural,
+                      same: Equal(at_cell(a, i), at_cell(b, j)), v: ghost u64,
+                      left: Access(at_cell(a, i), v, part = 1/2), right: Access(at_cell(b, j), v, part = 1/2))
+    -> (h: Access(at_cell(b, j), 0)) {
+    write_cell(at = b, i = j);
+    (h = _)
+};

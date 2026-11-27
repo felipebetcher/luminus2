@@ -332,6 +332,25 @@ impl<'s> Check<'s> {
         Ok(Some(self.argument_at(arguments, 0)?))
     }
 
+    /// The family of a type `Divisible(family)`, where its head is stated
+    /// `Known::Divisible`. O(1) past its weak head.
+    pub(crate) fn divisible_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        if self.known_name(node.global()) != Some(Known::Divisible) {
+            return Ok(None);
+        }
+        let arguments = node
+            .arguments
+            .unwrap_or(crate::rules::value::Arguments::NONE);
+        if arguments.count() != 1 {
+            return Ok(None);
+        }
+        Ok(Some(self.argument_at(arguments, 0)?))
+    }
+
     /// Whether a member is `Fractional(Token)`: a `type` of one parameter,
     /// a family of tokens over one binder of the known `Part`. What its
     /// fields are, `split` and `join`, its role's type says where it is
@@ -347,6 +366,34 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         Ok(self.known_head(binders[0])? == Some(Known::Part)
+            && matches!(
+                self.weak_head(result)?,
+                Value::Sort(Some(Class::Tracked), _)
+            ))
+    }
+
+    /// Whether a member is `Divisible(Token)`: a `type` of one parameter,
+    /// a family of tokens over a type, a `Pointer` of it and the known
+    /// `Part`, which the cut through an instance reads (`cells.rs`). O(1).
+    fn is_divisible(&mut self, global: Global) -> Rule<bool> {
+        let Some((type_, 1)) = self.former_type(global)? else {
+            return Ok(false);
+        };
+        let Some((types, _, _)) = self.opened_binders(type_, 1)? else {
+            return Ok(false);
+        };
+        let Some((binders, _, result)) = self.opened_binders(types[0], 3)? else {
+            return Ok(false);
+        };
+        Ok(matches!(self.weak_head(binders[0])?, Value::Sort(..))
+            && matches!(
+                self.known_head(binders[1])?,
+                Some(Known::Former {
+                    memory: Some(luminus_terms::Memory::Pointer),
+                    ..
+                })
+            )
+            && self.known_head(binders[2])? == Some(Known::Part)
             && matches!(
                 self.weak_head(result)?,
                 Value::Sort(Some(Class::Tracked), _)
@@ -808,6 +855,7 @@ impl<'s> Check<'s> {
             }
             Known::Judged(judgment) => self.reads_a_property(global, judgment)?,
             Known::Fractional => self.is_fractional(global)?,
+            Known::Divisible => self.is_divisible(global)?,
             Known::Former {
                 table,
                 memory,
@@ -842,7 +890,12 @@ impl<'s> Check<'s> {
             }
             Known::Allocates => self.is_allocator(global)?,
             Known::StaticAddress => self.is_static_address(global)?,
-            Known::AddressAtOffset => self.is_address_at_offset(global)?,
+            Known::AtOffset => {
+                self.is_address_at_offset(global, crate::rules::cells::AT_OFFSET_BINDERS)?
+            }
+            Known::Retype => {
+                self.is_address_at_offset(global, crate::rules::cells::RETYPE_BINDERS)?
+            }
             Known::Outer => self.is_outer(global)?,
             Known::Packing { packs, unaligned } => {
                 let unaligned = self.companion(global, unaligned)?;
@@ -2664,8 +2717,11 @@ impl<'s> Check<'s> {
     }
 
     /// Whether a member stated to make an address at a constant offset
-    /// from another is a declared function whose result is a `Pointer`.
-    fn is_address_at_offset(&mut self, global: Global) -> Rule<bool> {
+    /// from another, or one seen at another type, is a declared function
+    /// of `binders` binders whose result is a `Pointer`: the step of an
+    /// address reads its arguments by their places (`cells.rs`,
+    /// `address_step`).
+    fn is_address_at_offset(&mut self, global: Global, binders: u32) -> Rule<bool> {
         if !matches!(
             self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
@@ -2677,6 +2733,9 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let mut telescope = self.telescope(type_)?;
+        if telescope.count() != binders {
+            return Ok(false);
+        }
         while telescope.given() < telescope.count() {
             self.bind(&mut telescope)?;
         }
