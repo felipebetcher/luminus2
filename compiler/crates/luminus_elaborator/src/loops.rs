@@ -1070,7 +1070,24 @@ pub(crate) fn loop_<'s>(
     let text = statement.token_text(name);
     // The written variables are the locals around it the body writes.
     let written = written_locals(check, node)?;
-    let carried = carried(check, body, &written)?;
+    // The entry is a path of the loop's head: its invariants are found
+    // before the body, and a token one takes is spent there, so the loop
+    // does not carry it.
+    let invariants: Vec<Item> = invariants.into_iter().flatten().map(Item::Binder).collect();
+    let entry = entry_invariants(check, node, &written, &invariants)?;
+    // An invariant's name hides the local of that name around the loop.
+    let mut bound = written.clone();
+    let statement = check.elaboration.statement;
+    for item in &invariants {
+        if let luminus_syntax::BinderForm::Binder { name, .. } = statement.binder(item.node()) {
+            bound.push(statement.token_text(name));
+        }
+    }
+    let mut carried = carried(check, body, &bound)?;
+    if let Some(entry) = &entry {
+        carried
+            .retain(|handed| handed.origin != entry.whole && !entry.found.contains(&handed.origin));
+    }
     let carried = with_cells(check, node, carried)?;
     // What the loop hands out is what is read after it. Where nothing
     // runs a call of it may come back, after which every written
@@ -1130,7 +1147,7 @@ pub(crate) fn loop_<'s>(
         node,
         (text, ends),
         (&written, &carried),
-        invariants,
+        (&invariants, entry.as_ref()),
         unbounded,
         body,
     );
@@ -1140,7 +1157,8 @@ pub(crate) fn loop_<'s>(
             Some((_, meeting)) => crate::meetings::decide(check, node, meeting)?,
             None => false,
         };
-        let call = call_loop_at_entry(check, node, join, &written, &carried)?;
+        let found = entry.as_ref().map_or(&[][..], |entry| &entry.found[..]);
+        let call = call_loop_at_entry(check, node, join, (&written, &carried), found)?;
         Ok((call, tuple))
     });
     if own.is_some() {
@@ -1171,7 +1189,7 @@ fn join_point<'s>(
     node: Node,
     (name, ends): (&'s str, usize),
     (written, carried): (&[&'s str], &[Handed<'s>]),
-    invariants: Option<Children<'s>>,
+    invariants: (&[Item], Option<&Entry>),
     unbounded: bool,
     body: Node,
 ) -> Elab<InWork<'s>> {
@@ -1207,11 +1225,10 @@ fn join_in<'s>(
     node: Node,
     (name, ends): (&'s str, usize),
     (written, carried): (&[&'s str], &[Handed<'s>]),
-    invariants: Option<Children<'s>>,
+    (invariants, entry): (&[Item], Option<&Entry>),
     unbounded: bool,
     body: Node,
 ) -> Elab<InWork<'s>> {
-    let invariants: Vec<Item> = invariants.into_iter().flatten().map(Item::Binder).collect();
     let given = written.len() + carried.len();
     // A loop that may end has a fuel, last, whose measure is found once
     // its body is walked (`measure.rs`).
@@ -1243,7 +1260,7 @@ fn join_in<'s>(
         check,
         parts,
         (written, carried),
-        &invariants,
+        (invariants, entry),
         (result.type_(), meeting),
         fuel,
     )?;
@@ -1274,7 +1291,7 @@ fn join_in<'s>(
     check.elaboration.context.push(in_work);
     let inside = check.elaboration.scope.len();
     let level = WriterLevel::now(check);
-    let source = SourceBinders::new(check, &invariants);
+    let source = SourceBinders::new(check, invariants);
     let expected = binding.expected();
     let names: Vec<Option<&'s str>> = written
         .iter()
@@ -1306,7 +1323,12 @@ fn join_in<'s>(
                 crate::measure::binder_entered(check, local);
                 check.elaboration.enter_marked(None, local, mark);
             }
-            None => source.bound(check, position - given, local),
+            // An invariant stands for what the entry found, which the
+            // search inside does not offer.
+            None => {
+                let origin = entry.and_then(|entry| entry.found.get(position - given).copied());
+                source.bound_for(check, position - given, local, origin);
+            }
         },
         // The body ends the part whose result the loop gives, and reads
         // the binders in place of the locals they stand for.
@@ -1425,7 +1447,7 @@ fn signature<'s>(
     check: &mut Elaborator<'s>,
     (kind, node): (luminus_terms::Kind, Node),
     (written, carried): (&[&'s str], &[Handed<'s>]),
-    invariants: &[Item],
+    (invariants, entry): (&[Item], Option<&Entry>),
     (result, meeting): (Value, Option<usize>),
     mut fuel: Option<&mut Option<crate::measure::Made>>,
 ) -> Elab<Typed> {
@@ -1487,10 +1509,20 @@ fn signature<'s>(
                     type_,
                 })
             }
+            // An invariant is of the type the entry read, given the
+            // binders.
             None => {
-                let part = source.binder(check, position - given.len())?;
-                invariant_erased(check, &part, invariants[position - given.len()])?;
-                Ok(part)
+                let (Some(entry), at) = (entry, position - given.len()) else {
+                    return Err(luminus_kernel::Wrong::Malformed.into());
+                };
+                let read = (written.len(), depth);
+                let type_ = invariant_type(check, entry.shape, read, (depth + given.len(), at))?;
+                Ok(BinderPart {
+                    name: source.name(check, at),
+                    mark: source.mark(check, at),
+                    constant: false,
+                    type_: rebinding.written(check, type_, level, position)?,
+                })
             }
         },
         |check, position, _, asked| match given.get(position) {
@@ -1543,6 +1575,138 @@ fn signature<'s>(
     Ok(typed?.0)
 }
 
+/// The invariants of a loop at its entry (`language/values.md`, `loop`,
+/// Invariants), found before the body is walked, so that a token the
+/// entry gives one is spent there and the loop does not carry it.
+///
+/// Their telescope is walked once, as the tuple type of the written
+/// variables, erased, then the invariants: each invariant's type is read
+/// over the written variables as fields, so what it proves of them, as a
+/// hole in it, holds for any values (`Entry`). At the entry the tuple is
+/// given the current values and each invariant left out is found there as
+/// a binder with `= _` is; it is bound in front of the statement and
+/// opened into locals with no name. The join point's invariants are the
+/// same types given its binders (`signature`). Time: the telescope once,
+/// and the call of a tuple.
+fn entry_invariants<'s>(
+    check: &mut Elaborator<'s>,
+    node: Node,
+    written: &[&'s str],
+    invariants: &[Item],
+) -> Elab<Option<Entry>> {
+    if invariants.is_empty() {
+        return Ok(None);
+    }
+    let source = SourceBinders::new(check, invariants);
+    let rebinding = Rebinding::of(check, written, false, &[])?;
+    let depth = check.elaboration.scope.len();
+    let level = WriterLevel::now(check);
+    let count = written.len() + invariants.len();
+    // The tuple's type, and the tuple, are settled before the body: what
+    // waits in them is taken up here.
+    let since = crate::unify::Since::begin(check);
+    let typed = crate::signatures::tuple_type_driven(
+        check,
+        count,
+        |check, position, _| match written.get(position) {
+            Some(name) => {
+                let type_ = type_of(check, name)?;
+                let type_ = rebinding.written(check, type_, level, position)?;
+                let name = Some(check.writer_mut().name(name));
+                Ok(BinderPart {
+                    name,
+                    mark: Some(luminus_terms::Class::Ghost),
+                    constant: false,
+                    type_,
+                })
+            }
+            None => {
+                let at = position - written.len();
+                let part = source.binder(check, at)?;
+                invariant_erased(check, &part, invariants[at])?;
+                Ok(part)
+            }
+        },
+        |check, position, _, asked| match position.checked_sub(written.len()) {
+            None => Ok(DefaultPart::Written),
+            Some(at) => Ok(match source.default(check, at, asked)? {
+                DefaultPart::Written => DefaultPart::Found,
+                other => other,
+            }),
+        },
+        |check, position, local| match written.get(position) {
+            Some(name) => {
+                let mark = Some(luminus_terms::Class::Ghost);
+                check.elaboration.enter_marked(Some(*name), local, mark);
+            }
+            None => source.bound(check, position - written.len(), local),
+        },
+    );
+    check.elaboration.leave(depth);
+    let typed = typed?;
+    let shape = check.value(&typed)?;
+    let expected = check.as_expected(&typed)?;
+    let whole = crate::statements::bind_walked_value(check, node, &mut |check| {
+        let weak = check.weak_head(expected.type_())?;
+        let telescope = check.open(weak)?;
+        let signs = check.signature(&telescope)?;
+        let left_out: Vec<bool> = (0..count)
+            .map(|position| position >= written.len())
+            .collect();
+        let last = crate::tokens::given_last(check, &telescope, &left_out)?;
+        let step = check.tuple(Fresh::NEW, expected, count)?;
+        crate::call::driven(check, last, step, |check, parameter| {
+            let position = parameter.position;
+            if let Some(name) = written.get(position) {
+                let part = current(check, name)?;
+                return crate::expression::checked(check, node, part, parameter.expected)
+                    .map(crate::call::Answer::from);
+            }
+            crate::call::argument(check, node, None, parameter, &signs[position])
+        })
+    })?;
+    crate::unify::settle_statement(check, since)?;
+    let Value::Local(whole) = whole else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let opened = crate::statements::opened_statement(check, whole, &vec![None; count])?;
+    Ok(Some(Entry {
+        shape,
+        whole,
+        found: opened[written.len()..].to_vec(),
+    }))
+}
+
+/// What the entry of a loop found of its invariants (`entry_invariants`):
+/// the tuple type of the written variables and the invariants, the local
+/// of the tuple, and a local for each invariant.
+struct Entry {
+    shape: Value,
+    whole: luminus_kernel::Local,
+    found: Vec<luminus_kernel::Local>,
+}
+
+/// The type of the invariant at `at` of a loop, read over the binders
+/// before it (`Entry`): the entry's telescope given the written variables
+/// at the binders that hold them, from `depth` of the scope, and the
+/// invariants before it at theirs, from `invariants`.
+fn invariant_type(
+    check: &mut Elaborator<'_>,
+    shape: Value,
+    (written, depth): (usize, usize),
+    (invariants, at): (usize, usize),
+) -> Elab<Value> {
+    let weak = check.weak_head(shape)?;
+    let mut telescope = check.open(weak)?;
+    let given = (0..written).map(|position| depth + position);
+    let before = (0..at).map(|position| invariants + position);
+    for place in given.chain(before) {
+        let local = check.elaboration.scope[place].local;
+        crate::unify::give_fitted(check, &mut telescope, local)?;
+    }
+    Ok(check.parameter(&telescope)?)
+}
+
 /// An invariant runs nothing: a value that runs is a written variable
 /// (LUS2022).
 fn invariant_erased(check: &mut Elaborator<'_>, part: &BinderPart, item: Item) -> Elab<()> {
@@ -1582,18 +1746,23 @@ fn handed_operands<'s>(
 }
 
 /// The call of a loop where it is written: its written variables and what
-/// it carries as they are before it.
+/// it carries as they are before it, and its invariants as the entry found
+/// them (`entry_invariants`).
 fn call_loop_at_entry<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
     join: InWork<'s>,
-    written: &[&'s str],
-    carried: &[Handed<'s>],
+    (written, carried): (&[&'s str], &[Handed<'s>]),
+    entry: &[luminus_kernel::Local],
 ) -> Elab<Typed> {
     let Value::Local(local) = join.join else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let operands = handed_operands(check, node, written, carried)?;
+    let mut operands = handed_operands(check, node, written, carried)?;
+    for &invariant in entry {
+        let part = check.walked_apart(|check| check.variable(Fresh::NEW, invariant))?;
+        operands.push(Operand::Walked { node, part });
+    }
     let subject = check.subject();
     let function = check.variable(Fresh::NEW, local)?;
     call_with(check, node, function, subject, operands, None)
