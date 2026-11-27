@@ -36,6 +36,7 @@
 //! | tuple | the fields |
 //! | projection | the value |
 //! | cast, ap | their four parts |
+//! | primitive | the type, then the parts |
 //!
 //! Time and space: O(the nodes and the words of the block), each node of
 //! the copy visited once. Reading a child is O(1), a branch by its
@@ -427,7 +428,7 @@ pub(crate) fn children(node: Node, extra: &[u32]) -> (Vec<Child>, u32) {
             child(0, 0, false);
             1
         }
-        Tag::Offset | Tag::Field | Tag::Cut => {
+        Tag::Offset => {
             child(0, 0, false);
             child(1, 1, false);
             2
@@ -440,25 +441,15 @@ pub(crate) fn children(node: Node, extra: &[u32]) -> (Vec<Child>, u32) {
             }
             1 + count
         }
-        Tag::Mend => {
+        Tag::Primitive => {
             let count = extra[2] as usize;
             child(0, 0, false);
-            child(1, 1, false);
-            for piece in 0..count {
-                child(3 + piece, 2 + piece, false);
+            for part in 0..count {
+                child(3 + part, 1 + part, false);
             }
-            2 + count
+            1 + count
         }
-        Tag::Array => {
-            let count = (extra[2] >> 1) as usize;
-            child(0, 0, false);
-            child(1, 1, false);
-            for item in 0..count {
-                child(3 + item, 2 + item, false);
-            }
-            2 + count
-        }
-        Tag::Cast | Tag::Ap | Tag::Sized => {
+        Tag::Cast | Tag::Ap => {
             for part in 0..4 {
                 child(part, part, false);
             }
@@ -487,13 +478,10 @@ pub(crate) fn record_length(node: Node, extra: &[u32]) -> usize {
         Tag::Sequence => 4 + extra[3] as usize,
         Tag::Tuple => 1 + extra[0] as usize,
         Tag::Projection => 2,
-        Tag::Field => 3,
-        Tag::Cut => 2,
-        Tag::Mend => 3 + extra[2] as usize,
         Tag::Number | Tag::Offset => 3 + extra[2] as usize,
         Tag::List => 2 + extra[1] as usize,
-        Tag::Array => 3 + (extra[2] >> 1) as usize,
-        Tag::Cast | Tag::Ap | Tag::Sized => 4,
+        Tag::Primitive => 3 + extra[2] as usize,
+        Tag::Cast | Tag::Ap => 4,
         Tag::Decided => 3 + extra[2] as usize,
         // A leaf is its head and its payload.
         Tag::Variable | Tag::Mention | Tag::Sort | Tag::Unknown => 0,
@@ -556,10 +544,6 @@ pub(crate) fn name_words(node: Node, extra: &[u32]) -> Vec<usize> {
         | Tag::List
         | Tag::Offset
         | Tag::Decided
-        | Tag::Array
-        | Tag::Sized
-        | Tag::Field
-        | Tag::Cut
-        | Tag::Mend => Vec::new(),
+        | Tag::Primitive => Vec::new(),
     }
 }

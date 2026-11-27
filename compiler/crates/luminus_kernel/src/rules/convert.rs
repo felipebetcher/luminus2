@@ -2344,9 +2344,14 @@ impl<'s> Check<'s> {
                     Head::Unopened(closure) => {
                         let node = self.state.region.closures[closure.0];
                         let stated = match self.state.form(&self.work, node.instance, node.term) {
-                            luminus_terms::Form::Cut { pieces, .. } => pieces,
-                            luminus_terms::Form::Mend { type_, .. }
-                            | luminus_terms::Form::Array { type_, .. } => type_,
+                            luminus_terms::Form::Primitive {
+                                primitive:
+                                    luminus_terms::Primitive::Cut
+                                    | luminus_terms::Primitive::Mend
+                                    | luminus_terms::Primitive::Array { .. },
+                                type_,
+                                ..
+                            } => type_,
                             _ => return Err(Wrong::Malformed),
                         };
                         let type_ = self.state.evaluate(

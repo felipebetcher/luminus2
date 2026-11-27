@@ -1073,13 +1073,13 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   (`Check::library_applied`):
   conversion of two `match`es, the walk, positivity, copies, rule 4,
   `shape.rs` and the elaborator's proof by cases ask it. The
-  other way is `Form::Sized`, a list seen as an array with the proof of
+  other way is `Primitive::Sized`, a list seen as an array with the proof of
   its length, of the type `array_length` states of it (`cells.rs`,
   `sized`; `Known::ArrayLength`), whose value is the list's: a cast of
   the array type to itself, which a rule that compares opens and a
   reader that steps a value reads through (`Check::read_through`, which
   opens bindings too). An array
-  where code runs is `Form::Array` (`cells.rs`, `array`): its items at
+  where code runs is `Primitive::Array` (`cells.rs`, `array`): its items at
   `T`, its value the list of `.Initialized` of each seen as the array
   as `Sized` is, which quote writes back as the array
   (`value.rs`, `Seen`), the constructors
@@ -1108,13 +1108,13 @@ arm of the work (`luminus_cli/tests/structure.rs`).
 - `cells.rs` is a record in a cell (`language/memory.md`, A record in a
   cell): the frame of a cell type, a record or a some-type whose value is
   one, the parameters it leaves out first; what a field mentions; and
-  the address of a field (`Form::Field`), which states its type,
+  the address of a field (`Primitive::FieldAddress`), which states its type,
   `Pointer` of the cell of the field, as a `match` states its motive,
   since no rule makes the tuple type of a field that mentions others. Its
   value is the address eliminated by the field (`Elimination::Address`),
   which holds its type, so quote writes it back as the form it was; an
   erased or `tracked` field has no cell (`NoCell`). The cut of an access
-  to a record (`Form::Cut`) and its mend (`Form::Mend`) state their types
+  to a record (`Primitive::Cut`) and its mend (`Primitive::Mend`) state their types
   the same way: `cut_pieces` is what the cut of an access holding a
   content gives, the access to the cell of each field in the program,
   each `tracked` field of a full content and the shell, which names in

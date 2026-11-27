@@ -45,7 +45,7 @@ use crate::store::{Entry, Node, Store, Tag, pack_target, unpack_target};
 
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 
 /// Bytes that are no block of this format.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -961,17 +961,6 @@ impl Freezer<'_> {
                 }
             }
             Tag::Projection | Tag::Number => word(extra[0], 0),
-            Tag::Field | Tag::Cut => {
-                word(extra[0], 0);
-                word(extra[1], 0);
-            }
-            Tag::Mend => {
-                word(extra[0], 0);
-                word(extra[1], 0);
-                for &piece in &extra[3..3 + extra[2] as usize] {
-                    word(piece, 0);
-                }
-            }
             Tag::Offset => {
                 word(extra[0], 0);
                 word(extra[1], 0);
@@ -982,14 +971,13 @@ impl Freezer<'_> {
                     word(item, 0);
                 }
             }
-            Tag::Array => {
+            Tag::Primitive => {
                 word(extra[0], 0);
-                word(extra[1], 0);
-                for &item in &extra[3..3 + (extra[2] >> 1) as usize] {
-                    word(item, 0);
+                for &part in &extra[3..3 + extra[2] as usize] {
+                    word(part, 0);
                 }
             }
-            Tag::Cast | Tag::Ap | Tag::Sized => {
+            Tag::Cast | Tag::Ap => {
                 for &part in &extra[..4] {
                     word(part, 0);
                 }
@@ -1270,36 +1258,6 @@ impl Freezer<'_> {
                 self.to.extra.extend([value, extra[1]]);
                 Node::new(Tag::Projection, range, start as u32)?
             }
-            Tag::Cut => {
-                let access = self.copied(piece, extra[0], 0);
-                let pieces = self.copied(piece, extra[1], 0);
-                height = self.height(access).max(self.height(pieces));
-                range = self.range(access, 0).max(self.range(pieces, 0));
-                self.to.extra.extend([access, pieces]);
-                Node::new(Tag::Cut, range, start as u32)?
-            }
-            Tag::Mend => {
-                let type_ = self.copied(piece, extra[0], 0);
-                let shell = self.copied(piece, extra[1], 0);
-                height = self.height(type_).max(self.height(shell));
-                range = self.range(type_, 0).max(self.range(shell, 0));
-                self.to.extra.extend([type_, shell, extra[2]]);
-                for &part in &extra[3..3 + extra[2] as usize] {
-                    let part = self.copied(piece, part, 0);
-                    height = height.max(self.height(part));
-                    range = range.max(self.range(part, 0));
-                    self.to.extra.push(part);
-                }
-                Node::new(Tag::Mend, range, start as u32)?
-            }
-            Tag::Field => {
-                let at = self.copied(piece, extra[0], 0);
-                let type_ = self.copied(piece, extra[1], 0);
-                height = self.height(at).max(self.height(type_));
-                range = self.range(at, 0).max(self.range(type_, 0));
-                self.to.extra.extend([at, type_, extra[2]]);
-                Node::new(Tag::Field, range, start as u32)?
-            }
             Tag::Number => {
                 let type_ = self.copied(piece, extra[0], 0);
                 (height, range) = (self.height(type_), self.range(type_, 0));
@@ -1332,21 +1290,19 @@ impl Freezer<'_> {
                 }
                 Node::new(Tag::List, range, start as u32)?
             }
-            Tag::Array => {
+            Tag::Primitive => {
                 let type_ = self.copied(piece, extra[0], 0);
-                let cells = self.copied(piece, extra[1], 0);
-                height = self.height(type_).max(self.height(cells));
-                range = self.range(type_, 0).max(self.range(cells, 0));
-                self.to.extra.extend([type_, cells, extra[2]]);
-                for &item in &extra[3..3 + (extra[2] >> 1) as usize] {
-                    let item = self.copied(piece, item, 0);
-                    height = height.max(self.height(item));
-                    range = range.max(self.range(item, 0));
-                    self.to.extra.push(item);
+                (height, range) = (self.height(type_), self.range(type_, 0));
+                self.to.extra.extend([type_, extra[1], extra[2]]);
+                for &part in &extra[3..3 + extra[2] as usize] {
+                    let part = self.copied(piece, part, 0);
+                    height = height.max(self.height(part));
+                    range = range.max(self.range(part, 0));
+                    self.to.extra.push(part);
                 }
-                Node::new(Tag::Array, range, start as u32)?
+                Node::new(Tag::Primitive, range, start as u32)?
             }
-            tag @ (Tag::Cast | Tag::Ap | Tag::Sized) => {
+            tag @ (Tag::Cast | Tag::Ap) => {
                 range = 0;
                 for &part in &extra[..4] {
                     let part = self.copied(piece, part, 0);

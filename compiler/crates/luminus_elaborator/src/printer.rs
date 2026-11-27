@@ -41,7 +41,7 @@ use std::sync::Arc;
 use luminus_diagnostics::{Message, Value as DataValue};
 use luminus_kernel::Value;
 use luminus_terms::{
-    Binder, Block, Class, Declaration, Default, Ends, Form, Kind, Kinded, Member, Read,
+    Binder, Block, Class, Declaration, Default, Ends, Form, Kind, Kinded, Member, Primitive, Read,
     SequenceStatement, Target, Term, Unknown,
 };
 
@@ -393,22 +393,34 @@ impl<R: Read> Printer<'_, R> {
                 then.push(Work::Term(value, Around::Given));
                 then.push(Work::Owned(format!(".{name}")));
             }
-            Form::Field { at, field, .. } => {
-                then.push(Work::Term(at, Around::Given));
-                then.push(Work::Owned(format!(".{field}.pointer")));
-            }
-            Form::Cut { access, .. } => {
-                then.push(Work::Text("cut("));
-                then.push(Work::Term(access, Around::Given));
-                then.push(Work::Text(")"));
-            }
-            Form::Mend { shell, pieces, .. } => {
-                then.push(Work::Text("mend("));
-                self.list(std::iter::once(shell).chain(pieces.iter()), then);
-                then.push(Work::Text(")"));
-            }
+            Form::Primitive {
+                primitive, parts, ..
+            } => match primitive {
+                Primitive::FieldAddress(field) => {
+                    then.push(Work::Term(parts.get(0), Around::Given));
+                    then.push(Work::Owned(format!(".{field}.pointer")));
+                }
+                Primitive::Cut => {
+                    then.push(Work::Text("cut("));
+                    then.push(Work::Term(parts.get(0), Around::Given));
+                    then.push(Work::Text(")"));
+                }
+                Primitive::Mend => {
+                    then.push(Work::Text("mend("));
+                    self.list(parts.iter(), then);
+                    then.push(Work::Text(")"));
+                }
+                Primitive::Array { repeated } => {
+                    then.push(Work::Text("["));
+                    self.list(parts.from(1).iter(), then);
+                    if repeated {
+                        then.push(Work::Text("; ..."));
+                    }
+                    then.push(Work::Text("]"));
+                }
+                Primitive::Sized => then.push(Work::Term(parts.get(0), around)),
+            },
             Form::Cast { value, .. } => then.push(Work::Term(value, around)),
-            Form::Sized { cells, .. } => then.push(Work::Term(cells, around)),
             Form::Decided { .. } | Form::Ap { .. } => then.push(Work::Text("_")),
             Form::Number {
                 negative,
@@ -438,16 +450,6 @@ impl<R: Read> Printer<'_, R> {
             Form::List { items, .. } => {
                 then.push(Work::Text("["));
                 self.list(items.iter(), then);
-                then.push(Work::Text("]"));
-            }
-            Form::Array {
-                items, repeated, ..
-            } => {
-                then.push(Work::Text("["));
-                self.list(items.iter(), then);
-                if repeated {
-                    then.push(Work::Text("; ..."));
-                }
                 then.push(Work::Text("]"));
             }
         }
