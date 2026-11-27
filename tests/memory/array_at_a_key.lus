@@ -1,0 +1,30 @@
+// memory.md, Arrays; values.md, Lists and arrays: `[e; n]` is the list of
+// `n` copies of `e`, where code runs and where nothing does, whatever `n`
+// is. At a key `n` the checker cannot count the copies, and the array is
+// still that list: two arrays of one item at one count are one, written
+// where code runs or in a type.
+same = function (n: constant Natural, x: Array(u8, n)) -> Array(u8, n) { x };
+
+// An array where code runs is the array a type writes.
+bound = function (n: constant Natural) -> u8 {
+    a: Array(u8, n) = [0; n];
+    again: Equal(a, [0; n]) = .Reflexivity;
+    passed: Equal(same(n = n, x = a), [0; n]) = .Reflexivity;
+    0
+};
+
+// Two arrays where code runs, and at a count above a key.
+two = function (n: constant Natural) -> u8 {
+    a: Array(u8, n + 1) = [0; n + 1];
+    b: Array(u8, n + 1) = [0; n + 1];
+    both: Equal(a, b) = .Reflexivity;
+    0
+};
+
+// Two items are two lists, as `n` may be above zero.
+items = function (n: constant Natural) -> u8 {
+    a: Array(u8, n) = [1; n];
+    b: Array(u8, n) = [2; n];
+    differ: Equal(a, b) = .Reflexivity; //~ ERROR LUS2001
+    0
+};

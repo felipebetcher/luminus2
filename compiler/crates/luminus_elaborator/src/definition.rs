@@ -1371,6 +1371,7 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         Role::List => Some(Known::List),
         Role::Content => Some(Known::Content),
         Role::ArrayLength => Some(Known::ArrayLength),
+        Role::Replicate => Some(Known::Replicate),
         Role::Frame => Some(Known::Frame),
         Role::EndCell => Some(Known::EndCell),
         Role::Held => Some(Known::Held),
@@ -1577,7 +1578,6 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         | Role::Solid
         | Role::PrependKeepsCellsFilled
         | Role::ValueWithoutArrayIsFilled
-        | Role::Replicate
         | Role::Convert
         | Role::Absurd
         | Role::FloatLiteral

@@ -9,8 +9,8 @@ use luminus_kernel::{
 };
 use luminus_structures::Map;
 use luminus_terms::{
-    Binder, Block, Bound, Declaration, Default, Import, Kind, Measure, Member, Read, Target, Term,
-    TermBuilder, Unknown, Variable,
+    Binder, Block, Bound, Declaration, Default, Import, Kind, Known, Measure, Member, Read, Target,
+    Term, TermBuilder, Unknown, Variable,
 };
 
 fn frozen(builder: TermBuilder) -> Block {
@@ -344,6 +344,120 @@ fn a_match_on_a_type_with_a_parameter_is_admitted() {
     let call = builder.application(itself, &[natural, some_two, zero]);
     sized.definition(&mut builder, two, call);
     assert_eq!(admit(&mut kernel, builder), Ok(()));
+}
+
+/// `replicate`, stated to be the list of `count` copies of an item, with
+/// the body at `.Successor(p)` that `copies` writes: an array that
+/// repeats an item a count that is no closed number is that list
+/// (`convert.rs`, `repeated_step`), so a block that states it of a member
+/// whose body is not the copies is refused.
+fn replicate_admitted(copies: bool) -> Result<(), Refused> {
+    let mut kernel = Kernel::default();
+    // `Natural` and `List`, each stated the name the rules know.
+    let mut builder = TermBuilder::new();
+    let (natural, zero, successor) = (builder.reserve(), builder.reserve(), builder.reserve());
+    let type_ = plain_type(&mut builder);
+    builder.former(natural, type_, 0, None);
+    let itself = builder.mention(Target::Own(natural), None);
+    builder.constructor(zero, natural, itself);
+    let successor_type = arrow(&mut builder, &[itself], itself);
+    builder.constructor(successor, natural, successor_type);
+    builder.state_known(natural, Some(Known::Natural));
+    let naturals = admitted(&mut kernel, builder);
+
+    let mut builder = TermBuilder::new();
+    let (list, empty, prepend) = (builder.reserve(), builder.reserve(), builder.reserve());
+    let type_ = plain_type(&mut builder);
+    let former_type = arrow(&mut builder, &[type_], type_);
+    builder.former(list, former_type, 1, None);
+    let itself = builder.mention(Target::Own(list), None);
+    let t = builder.bind();
+    let t_term = builder.variable(t);
+    let result = builder.application(itself, &[t_term]);
+    let empty_type = builder.function_type(Kind::Erased, &[(t, binder(type_))], result);
+    builder.constructor(empty, list, empty_type);
+    let t = builder.bind();
+    let head_type = builder.variable(t);
+    let head = builder.bind();
+    let t_term = builder.variable(t);
+    let tail_type = builder.application(itself, &[t_term]);
+    let tail = builder.bind();
+    let t_term = builder.variable(t);
+    let result = builder.application(itself, &[t_term]);
+    let prepend_type = builder.function_type(
+        Kind::Erased,
+        &[
+            (t, binder(type_)),
+            (head, binder(head_type)),
+            (tail, binder(tail_type)),
+        ],
+        result,
+    );
+    builder.constructor(prepend, list, prepend_type);
+    builder.state_known(list, Some(Known::List));
+    let lists = admitted(&mut kernel, builder);
+
+    // replicate = function (T: Type, count: Natural, item: T) -> List(T) {
+    //     match count { .Zero { .Nil } .Successor(p) { copies } } }
+    let mut builder = TermBuilder::new();
+    let replicate = builder.reserve();
+    let type_ = plain_type(&mut builder);
+    let natural = builder.import(&naturals, natural);
+    let natural = builder.mention(natural, None);
+    let list = builder.import(&lists, list);
+    let list = builder.mention(list, None);
+    let empty = builder.import(&lists, empty);
+    let empty = builder.mention(empty, None);
+    let prepend = builder.import(&lists, prepend);
+    let prepend = builder.mention(prepend, None);
+    let signature = |builder: &mut TermBuilder| {
+        let t = builder.bind();
+        let count = builder.bind();
+        let item_type = builder.variable(t);
+        let item = builder.bind();
+        let binders = [
+            (t, binder(type_)),
+            (count, binder(natural)),
+            (item, binder(item_type)),
+        ];
+        (binders, t, count, item)
+    };
+    let (binders, t, _, _) = signature(&mut builder);
+    let t_term = builder.variable(t);
+    let result = builder.application(list, &[t_term]);
+    let replicate_type = builder.function_type(Kind::Erased, &binders, result);
+    let (binders, t, count, item) = signature(&mut builder);
+    let scrutinee = builder.variable(count);
+    let scrutinized = builder.bind();
+    let t_term = builder.variable(t);
+    let list_of = builder.application(list, &[t_term]);
+    let motive = builder.branch(&[(scrutinized, None)], list_of);
+    let t_term = builder.variable(t);
+    let none = builder.application(empty, &[t_term]);
+    let at_zero = builder.branch(&[], none);
+    let p = builder.bind();
+    let t_term = builder.variable(t);
+    let below = if copies {
+        let (p_term, item_term) = (builder.variable(p), builder.variable(item));
+        let itself = builder.mention(Target::Own(replicate), None);
+        let rest = builder.application(itself, &[t_term, p_term, item_term]);
+        builder.application(prepend, &[t_term, item_term, rest])
+    } else {
+        builder.application(empty, &[t_term])
+    };
+    let at_successor = builder.branch(&[(p, None)], below);
+    let chosen = builder.match_(scrutinee, motive, &[(0, at_zero), (1, at_successor)], None);
+    let body = builder.function(Kind::Erased, &binders, chosen);
+    builder.define(replicate, replicate_type, body);
+    builder.close_cycle(&[(replicate, &[Measure::Parameter(1)], Box::default())]);
+    builder.state_known(replicate, Some(Known::Replicate));
+    admit(&mut kernel, builder)
+}
+
+#[test]
+fn replicate_is_stated_only_of_the_copies() {
+    assert_eq!(replicate_admitted(true), Ok(()));
+    assert!(replicate_admitted(false).is_err());
 }
 
 #[test]

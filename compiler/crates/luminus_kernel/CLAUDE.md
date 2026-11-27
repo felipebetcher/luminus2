@@ -716,7 +716,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   field it is given and which converts to that address (`typing.rs`,
   `outer_result`; `equation.rs`), `from_bits` (`FromBits`), the types of numbers
   `Natural`, `Integer`,
-  `List`, `Sign`, `Width` and `FixedInteger`, an operation of a number
+  `List`, `Sign`, `Width` and `FixedInteger`, `replicate`
+  (`Replicate`), checked by its two equations, an operation of a number
   system (`Operation`) and a view into one (`View`), each with the
   members its rule produces, and
   `stated_known` checks the shape the rule reads: nothing is taken on
@@ -963,8 +964,14 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   read off the type of its cells it states; one item repeated is one
   literal of the list, read a copy at a time (`LiteralNode::List`,
   `repeated`), where its count is a closed number as it stands, and a
-  value nothing opens otherwise, its term kept as a move's is
-  (`Head::Unopened`): a count a key gives is closed in each copy.
+  value evaluation does not open otherwise, its term kept as a move's
+  is (`Head::Unopened`): a count a key gives is closed in each copy. A
+  rule that compares opens it (`convert.rs`, `repeated_step`): to the
+  literal where its count computes to a number, and to the call of
+  `replicate` the block states it read where the count stays open,
+  which is the list `[e; n]` is where nothing runs, so an array of one
+  item at a key is the array a type writes of it. Its type is the one
+  its term states.
 - The cell of a local with an address is the call of `cell` and
   `end_cell` of `memory.lus`, and its mark is of type `Frame(at)`
   (`Known::Frame`, `Known::EndCell`): a part that holds a mark (a
