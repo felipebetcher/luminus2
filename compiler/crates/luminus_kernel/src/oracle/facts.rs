@@ -43,7 +43,7 @@
 use luminus_terms::{Atom, Block, Edge, Levels, Member, One, OneKind, Site};
 
 use crate::rules::level::{
-    Relation, block_at, places, raised_under, rank_at, read_whole, relation, variance,
+    Relation, block_at, places, raised_under, rank_at, read_whole, relation, up, variance,
 };
 use crate::rules::run::{Limits, Wrong};
 use luminus_structures::Map;
@@ -549,9 +549,9 @@ impl<'s> Facts<'s> {
                 }
                 other => vec![(other, 0)],
             };
-            for (part, up) in under {
+            for (part, more) in under {
                 let highest = parts.entry(part).or_insert(0);
-                *highest = (*highest).max(up + steps);
+                *highest = (*highest).max(up(more, steps)?);
             }
         }
         inside.pop();
@@ -582,22 +582,27 @@ impl<'s> Facts<'s> {
         }
         for (sort, steps, upper) in std::mem::take(&mut self.above) {
             let blame = Some(self.nodes[sort as usize].site);
-            for &(part, up) in &maxes[&sort] {
+            for &(part, height) in &maxes[&sort] {
                 // A part that is the sort of a `type` of another block is
                 // read to the levels it comes to there.
                 let mut levels = Vec::new();
                 match part {
-                    None => levels.push((None, up)),
+                    None => levels.push((None, height)),
                     Some(part) => match self.below(part).map_err(|wrong| (wrong, blame))? {
-                        None => levels.push((Some(part), up)),
+                        None => levels.push((Some(part), height)),
                         Some((block, below)) => {
                             let first = self.sites(part)[0];
                             let mut read = Vec::new();
                             let mut budget = self.budget;
-                            let whole =
-                                read_whole(block, &below, up, &mut budget, &mut |level, steps| {
+                            let whole = read_whole(
+                                block,
+                                &below,
+                                height,
+                                &mut budget,
+                                &mut |level, steps| {
                                     read.push((level, steps));
-                                });
+                                },
+                            );
                             self.budget = budget;
                             whole.map_err(|wrong| (wrong, blame))?;
                             for (level, steps) in read {
@@ -611,11 +616,12 @@ impl<'s> Facts<'s> {
                         }
                     },
                 }
-                for (level, up) in levels {
-                    if level == upper || level.is_none() && up + steps == 0 {
+                for (level, more) in levels {
+                    let steps = up(more, steps).map_err(|wrong| (wrong, blame))?;
+                    if level == upper || level.is_none() && steps == 0 {
                         continue;
                     }
-                    match self.keep(ranks, level, up + steps, upper) {
+                    match self.keep(ranks, level, steps, upper) {
                         Ok(true) => {}
                         Ok(false) => return Err((Wrong::Level, blame)),
                         Err(wrong) => return Err((wrong, blame)),

@@ -295,7 +295,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             return Ok(Some(type_));
         }
         Ok(match forced {
-            Value::Sort(_, level) => Some(Value::Sort(None, self.state.region.raised(level, 1))),
+            Value::Sort(_, level) => Some(Value::Sort(None, self.state.region.raised(level, 1)?)),
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
                 let declared = self.state.declared_type(&self.run, node.mention)?;

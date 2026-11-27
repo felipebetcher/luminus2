@@ -483,15 +483,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   facts, with no graph and no search: a rank for each level raised that
   satisfies every edge, which shows the edges go up a level around no
   cycle, and for a path raised each edge that leaves it in the block it
-  reads. A path not raised has the rank the block it reads gave it. The
+  reads. A rank and its steps are compared exactly (`at_most`), and every
+  sum of steps goes through `up`, which says `Bound` where it does not
+  fit: nothing a proposer writes saturates or wraps into a yes. A path not raised has the rank the block it reads gave it. The
   place of each site, which gives its variance, is found by one walk of
   the terms.
-  A sort written `lowest` is at the lowest level and has no site; what
-  holds a type stands above it, so one given there closes a cycle, and
-  "holds no type at any depth" is this rule and no walk.
-  The binders of a constructor that are the parameters of its former
-  are of their types at the same levels, so a field that reads one
-  puts the `type` at least at its level.
   A sort written `lowest` is at the lowest level and has no site; what
   holds a type stands above it, so one given there closes a cycle, and
   "holds no type at any depth" is this rule and no walk.

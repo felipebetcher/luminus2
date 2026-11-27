@@ -142,18 +142,22 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     }
 
     /// A found level some steps up.
-    pub(crate) fn raised(&mut self, found: Found, steps: u32) -> Found {
+    ///
+    /// # Errors
+    ///
+    /// `Bound` where the steps of a part pass what a count holds.
+    pub(crate) fn raised(&mut self, found: Found, steps: u32) -> Result<Found, Wrong> {
         if steps == 0 {
-            return found;
+            return Ok(found);
         }
         let mut parts = self.parts(found);
         if parts.is_empty() {
             parts.push((None, 0));
         }
         for part in &mut parts {
-            part.1 += steps;
+            part.1 = up(part.1, steps)?;
         }
-        self.found(parts)
+        Ok(self.found(parts))
     }
 
     /// The `max` of found levels.
@@ -399,7 +403,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             found.push((None, 0));
         }
         for part in &mut found {
-            part.1 += steps;
+            part.1 = up(part.1, steps)?;
         }
         // The parts still to show, each read as its `max` where it has one.
         while let Some((lower, up)) = found.pop() {
@@ -415,7 +419,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if let Some(level) = lower
                 && let Some(parts) = self.state.defined_parts(&self.run, level)?
             {
-                found.extend(parts.into_iter().map(|(part, more)| (part, more + up)));
+                for (part, more) in parts {
+                    found.push((part, self::up(more, up)?));
+                }
                 continue;
             }
             let expected = match &read {
@@ -446,7 +452,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             match part {
                 Some(level) => match self.state.defined_parts(&self.run, level)? {
                     Some(parts) => {
-                        work.extend(parts.into_iter().map(|(part, more)| (part, more + up)));
+                        for (part, more) in parts {
+                            work.push((part, self::up(more, up)?));
+                        }
                     }
                     None => whole.push((part, up)),
                 },
@@ -490,7 +498,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(site) => self.state.sort_level(&self.run, root, site)?,
             None => Found::LOWEST,
         };
-        Ok(Value::Sort(None, self.state.region.raised(found, 1)))
+        Ok(Value::Sort(None, self.state.region.raised(found, 1)?))
     }
 
     /// Whether two mentions of one member are one mention: they read one
@@ -602,12 +610,13 @@ pub fn read_whole(
             continue;
         };
         for atom in atoms {
+            let steps = up(steps, atom.steps)?;
             match atom.level {
-                None => part(None, steps + atom.steps),
+                None => part(None, steps),
                 Some(site) => {
                     let mut below = sites[..sites.len() - 1].to_vec();
                     below.extend(sites_of(read, site)?);
-                    work.push((below, steps + atom.steps));
+                    work.push((below, steps));
                 }
             }
         }
@@ -891,6 +900,27 @@ pub(crate) fn raised_under<'b>(
     Ok(raised)
 }
 
+/// Whether `lower + steps <= upper` holds of three ranks. The sum is
+/// taken in a type twice as wide, so it is exact: a rank at the highest a
+/// table holds is not one step from itself, and a cycle stays a cycle.
+#[must_use]
+pub fn at_most(lower: u32, steps: u32, upper: u32) -> bool {
+    u64::from(lower) + u64::from(steps) <= u64::from(upper)
+}
+
+/// A count of steps some more steps up, which every sum of steps the
+/// rules and the ranks of a proposer make goes through.
+///
+/// # Errors
+///
+/// `Bound` where the sum passes what a count holds: no table could rank
+/// a level that far up, so the check stops there and says so.
+pub fn up(steps: u32, more: u32) -> Result<u32, Wrong> {
+    steps
+        .checked_add(more)
+        .ok_or(Wrong::Bound(crate::Budget::Steps))
+}
+
 /// Checks what a block states of its levels, with no graph and no search:
 /// every edge holds under the ranks, and every level the block raised is
 /// at least what the block it reads gave it and satisfies every edge that
@@ -911,7 +941,7 @@ pub fn check_table(block: &Block) -> Result<(), Wrong> {
         Some(site) => rank_at(block, &sites_of(block, site)?),
     };
     for edge in levels.edges() {
-        if rank(edge.lower)?.saturating_add(edge.steps) > rank(edge.upper)? {
+        if !at_most(rank(edge.lower)?, edge.steps, rank(edge.upper)?) {
             return Err(Wrong::Level);
         }
     }
@@ -928,7 +958,7 @@ pub fn check_table(block: &Block) -> Result<(), Wrong> {
                 None => 0,
                 Some(upper) => rank_at(block, &upper)?,
             };
-            if raised.saturating_add(steps) > upper {
+            if !at_most(raised, steps, upper) {
                 return Err(Wrong::Level);
             }
             Ok(())

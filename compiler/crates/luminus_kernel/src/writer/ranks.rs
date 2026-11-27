@@ -4,9 +4,11 @@
 //! It keeps the least rank of every level named: forward reasoning with
 //! loop detection on the fly, the algorithm of Bezem and Coquand
 //! ("Loop-checking and the uniform word problem for join-semilattices
-//! with an inflationary endomorphism", TCS 2022) as Rocq runs it
-//! (`kernel/loop_checking.ml`, `check_canset`), on clauses of one
-//! premise, which are all a fact `lower + steps <= upper` is. A fact
+//! with an inflationary endomorphism", TCS 2022), which Sozeau and
+//! Bezem's universes for Rocq run (the module `Loop_checking` of the
+//! draft pull request 22571, not in Rocq's master; MetaRocq 1312 is a
+//! verified model of it), on clauses of one premise, which are all a
+//! fact `lower + steps <= upper` is. A fact
 //! that holds under the ranks costs O(1). One that does not raises its
 //! upper end, and the raise follows the edges that leave each level it
 //! raises: those the facts hold, and for a path those of the block it
@@ -30,7 +32,7 @@ use std::collections::VecDeque;
 use luminus_terms::Site;
 
 use crate::oracle::facts::{Facts, Node, Ranks};
-use crate::rules::level::{leaving, rank_at};
+use crate::rules::level::{leaving, rank_at, up};
 use crate::rules::run::{Limits, Wrong};
 
 enum Undo {
@@ -128,9 +130,7 @@ impl LeastRanks {
                 }
             }
             for (upper, steps) in above {
-                let needed = rank
-                    .checked_add(steps)
-                    .ok_or(Wrong::Bound(crate::Budget::Steps))?;
+                let needed = up(rank, steps)?;
                 match upper {
                     // The level is at most the lowest in the block read.
                     None => return Ok(false),
@@ -154,9 +154,7 @@ impl Ranks for LeastRanks {
             None => 0,
             Some(lower) => self.rank(facts, lower)?,
         };
-        let Some(needed) = from.checked_add(steps) else {
-            return Err(Wrong::Bound(crate::Budget::Steps));
-        };
+        let needed = up(from, steps)?;
         match upper {
             // At most the lowest level: its rank is zero and stays so.
             None => {
