@@ -10,3 +10,4 @@ text = function (t: Text) -> u64 { 0 }; //~ ERROR LUS6002
 huge = function (a: Array(u64, 4611686018427387904)) -> u64 { 0 }; //~ ERROR LUS6002
 behind = function (t: Pointer(Text)) -> Pointer(Text) { t };
 keyed = function (n: constant Natural, a: Array(u8, n)) -> Array(u8, n) { a };
+keyed_pair = function (T: Type, v: (first: T, second: T)) -> (first: T, second: T) { v };

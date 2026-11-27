@@ -488,8 +488,8 @@ impl<'s> Check<'s> {
     /// Whether a value that is not known waits on a constant of the
     /// definition in work, which each copy gives a value: it is one, or
     /// its head is one (a call through a key, a `match` on one), or it is
-    /// a call that does not unfold, or a former, and names one. O(the
-    /// value).
+    /// a call that does not unfold, a former or a tuple type, and names
+    /// one. O(the value).
     fn waits_on_constant(&mut self, value: Value) -> Result<bool, Wrong> {
         Ok(match self.weak_head(value)? {
             Value::Local(local) => self.is_constant(local),
@@ -505,8 +505,9 @@ impl<'s> Check<'s> {
                 }
             }
             // A former at arguments that are not known, as a fixed
-            // integer of a sign that is a key.
-            Value::Rigid(_) => self.names_a_constant(value)?,
+            // integer of a sign that is a key, and a tuple type whose
+            // fields are.
+            Value::Rigid(_) | Value::TupleType(_) => self.names_a_constant(value)?,
             _ => false,
         })
     }
