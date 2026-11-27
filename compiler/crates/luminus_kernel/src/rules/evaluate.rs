@@ -2971,6 +2971,30 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             .reads_since(start, |unknown| run.solution(unknown).is_none())
     }
 
+    /// Whether a neutral waits on its head alone: a variable with no
+    /// value or an unknown not solved, under calls and projections only
+    /// (`NeutralNode::plain`). No rule opens such a spine: evaluation
+    /// opens a neutral only through its head, and each step of a rule
+    /// that compares reads a cast, a definition, a declared member or a
+    /// move at the head, or a `match` on the way (`spine.rs`). Every
+    /// level holds the head, so what the spine waits on is read in O(1),
+    /// and nothing is kept for it.
+    pub(crate) fn waits_on_its_head<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        neutral: Neutral<U>,
+    ) -> bool {
+        let node = &self.region.neutrals[neutral.0];
+        node.plain
+            && match node.head {
+                Head::Local(local) => self.region.locals[local.0].value.is_none(),
+                Head::Unknown(flexible) => run
+                    .solution(self.region.flexibles[flexible.0].unknown)
+                    .is_none(),
+                _ => false,
+            }
+    }
+
     /// Whether a neutral is kept as waiting, while what was read when it
     /// was found to still holds: by evaluation, or, where `compared`, by
     /// every rule that compares too (`Region::stuck`). What it rested on
@@ -3052,6 +3076,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         let Some(of) = spine else {
             return Control::Unfold(neutral);
         };
+        if self.waits_on_its_head(run, neutral) {
+            return Control::Kept(neutral);
+        }
         if self.shortcuts.through
             && let Some(kept) = self
                 .region

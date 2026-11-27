@@ -1593,11 +1593,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// before it is opened to what it waits on (`computation.rs`).
     ///
     /// A neutral that nothing opens is kept as such while what it read
-    /// holds (`Region::stuck`): finding it out walks its spine to the
-    /// head, and a comparison of two spines asks at each level, the
-    /// square of the depth where each level walked.
+    /// holds (`Region::stuck`), and one that waits on its head is told
+    /// so by its head (`State::waits_on_its_head`): finding it out walks
+    /// its spine to the head, and a comparison of two spines asks at
+    /// each level, the square of the depth where each level walked.
     fn opened(&mut self, neutral: Neutral<R::Unknown>) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        if self.state.waits(&self.run, neutral, true) {
+        if self.state.waits_on_its_head(&self.run, neutral)
+            || self.state.waits(&self.run, neutral, true)
+        {
             return Ok(None);
         }
         let start = self.reading_starts();

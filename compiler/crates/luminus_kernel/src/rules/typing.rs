@@ -464,7 +464,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             };
             // A neutral found to open by nothing is told so again while
             // nothing it read changed (`Region::stuck`).
-            if self.state.waits(&self.run, neutral, true) {
+            if self.state.waits_on_its_head(&self.run, neutral)
+                || self.state.waits(&self.run, neutral, true)
+            {
                 return Ok(value);
             }
             let start = self.reading_starts();

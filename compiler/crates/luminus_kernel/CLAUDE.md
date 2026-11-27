@@ -1079,9 +1079,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   opened on the way through both (`computation.rs`, `read_until`).
   Conversion opens a value that waits through a spine to its weak head
   in one pass, and a call one step (`convert.rs`, `opened_side`). A
-  neutral that nothing opens is kept as waiting while what it read
-  holds (`Region::stuck`), its levels below marked with it, so a spine
-  that waits is walked to its head once and not once a level.
+  spine of calls and projections whose head is a variable with no value
+  or an unknown not solved waits on its head, which every level holds,
+  and no rule opens it (`State::waits_on_its_head`); any other neutral
+  that nothing opens is kept as waiting while what it read holds
+  (`Region::stuck`), its levels below marked with it, so a spine that
+  waits is walked to its head once and not once a level.
   A rule that computes a new form adds a case to `enter`, and where the
   form waits for a value, a variant of `Pending` with its case in
   `resume`; it never calls `evaluate` or `force` from inside the machine.

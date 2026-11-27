@@ -24,6 +24,10 @@
 //! (`convert.rs`, `repeated_step`). Each reads the weak head of a type,
 //! which may come back here.
 //!
+//! No step reads a spine of calls and projections whose head is a
+//! variable or an unknown (`State::waits_on_its_head`): a step added that
+//! does takes that function with it.
+//!
 //! Time: the levels of the spine, once, then each step's own, and one
 //! elimination for each node above the one a step gives. Space: the
 //! nodes.
