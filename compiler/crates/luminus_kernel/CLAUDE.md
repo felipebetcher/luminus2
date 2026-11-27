@@ -168,10 +168,14 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   given up; its depth and its value are the builder's. Each maker of an
   unknown makes its row, and `Check::give_entry` is the one way an entry
   gets its value: it refuses an unknown that is no open entry, a second
-  value, a value that reads a binder opened after the entry, and one the
-  kernel's driver, asked aside in the entry's scope, does not check at
-  the entry's type (`Wrong::Given`). A raise gives its term at once
-  (`give_part`), shown by what typed it. The checkpoint takes back the
+  value, a value that reads a binder opened after the entry, and one of
+  another type (`Wrong::Given`). What showed the type is given with the
+  value (`Showing`): a part a rule typed, or the type a rule of the
+  kernel gave the term, read in O(1); where nothing did, the kernel's
+  driver checks the term aside in the entry's scope, and a check that
+  waits on another entry gives nothing and answers what it waits on. A
+  raise makes its entry given at once (`give_part`), of the type of what
+  typed its term. The checkpoint takes back the
   values given since and gives up the entries made since. A block that
   stands has no open entry left (`Check::entries_open`).
 - `writer/writes.rs` and `writer/quote.rs` are the rules that only a run

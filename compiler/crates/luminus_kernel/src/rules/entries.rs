@@ -21,15 +21,21 @@
 //! is not closed over the locals.
 //!
 //! An open entry is given its value once, by one function
-//! (`Check::give_entry`), which checks the value against the entry's type
-//! in the entry's scope, asked aside; the raise gives its term at once,
-//! shown by what typed it (`give_part`). What a checkpoint given up made
-//! is given up, and what it gave is taken back, so what is known only
-//! grows outside an attempt.
+//! (`Check::give_entry`). The value's type is shown where a rule typed it: a
+//! part, the binding of a statement, an entry made at the same type
+//! (`Showing`), read in O(1). Where nothing did, as for a value
+//! conversion met and quote wrote, the kernel's driver checks it against
+//! the entry's type in the entry's scope, asked aside; a check that waits
+//! on another open entry gives nothing and says what it waits on, so no
+//! value stands whose type no kernel function showed. The raise makes its
+//! entry given at once, of the type of what typed its term (`give_part`).
+//! What a checkpoint given up made is given up, and what it gave is taken
+//! back, so what is known only grows outside an attempt.
 //!
-//! Time: O(1) to make, read or give up a row; giving a value costs the
-//! check of the term; a checkpoint given up costs the rows made and the
-//! values given since. Space: two words and a tag a row.
+//! Time: O(1) to make, read or give up a row, and to give a value whose
+//! type was shown; a value checked costs the check of the term; a
+//! checkpoint given up costs the rows made and the values given since.
+//! Space: two words and a tag a row.
 
 use luminus_terms::{Read as _, Term};
 
@@ -70,6 +76,42 @@ pub(crate) enum Entry<U> {
     /// Made in an attempt given up: its type was a value of the attempt,
     /// released with it.
     GivenUp,
+}
+
+/// What shows that a term given to an entry is of the entry's type
+/// (`Check::give_entry`). Anyone may show nothing, or a part, which only
+/// a rule makes; only the kernel says a type a rule gave the term.
+#[derive(Clone, Copy)]
+pub struct Showing<'a, U>(Shows<'a, U>);
+
+#[derive(Clone, Copy)]
+enum Shows<'a, U> {
+    /// Nothing: the kernel's driver checks the term.
+    Nothing,
+    /// A part a rule typed, at the entry's type in the entry's scope.
+    Part(&'a crate::rules::typed::Typed<U>),
+    /// The type a rule gave the term, which the entry was made at: the
+    /// binding of a statement, or another entry made at that type.
+    Type(Value<U>),
+}
+
+impl<'a, U> Showing<'a, U> {
+    /// Nothing shows the type: the term is checked.
+    #[must_use]
+    pub fn nothing() -> Self {
+        Self(Shows::Nothing)
+    }
+
+    /// A part a rule typed at the entry's type, in the entry's scope.
+    #[must_use]
+    pub fn part(part: &'a crate::rules::typed::Typed<U>) -> Self {
+        Self(Shows::Part(part))
+    }
+
+    /// The type a rule of the kernel gave the term.
+    pub(crate) fn of_type(type_: Value<U>) -> Self {
+        Self(Shows::Type(type_))
+    }
 }
 
 /// The open entries of the block in work, and those given a value since
@@ -243,24 +285,52 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Gives an open entry its value, a term of its scope: the one way an
-    /// entry gets one but the raise (`give_part`). The value is checked
-    /// against the entry's type in the entry's scope by the kernel's
-    /// driver, as a question asked for its answer alone: what the check
-    /// made and logged is taken back (`shown`), so whoever found the
-    /// value is trusted for nothing and nothing of the walk changes. A
-    /// check that waits on another open entry refuses nothing: the value
-    /// is given, and the walk of the frozen block checks it whole. A
-    /// checkpoint given up takes the value back. O(1) past checking the
-    /// term.
+    /// entry gets one but the raise, which makes its entry given
+    /// (`give_part`). Where a rule showed the term's type, `showing`
+    /// says what showed it, read in O(1). Where none did, the term is
+    /// checked against the entry's type in the entry's scope by the
+    /// kernel's driver, as a question asked for its answer alone, so what
+    /// the check made and logged is taken back (`shown`) and whoever
+    /// found the value is trusted for nothing; a check that waits on
+    /// another open entry gives nothing, and the answer is what it waits
+    /// on. A checkpoint given up takes the value back. O(1) past checking
+    /// the term.
     ///
     /// # Errors
     ///
     /// `Given` where the entry is no open entry of a type, has a value
-    /// already, or the value reads a binder opened after it was made, or
-    /// what checking it against the entry's type refuses; and the bound of
-    /// the check.
-    pub fn give_entry(&mut self, unknown: R::Unknown, value: Term) -> Result<(), Wrong> {
+    /// already, or the value reads a binder opened after it was made;
+    /// `Given::Type` where what showed the type showed another, or what
+    /// checking the term against the entry's type refuses; the bound of
+    /// the check; and the unknown the check waits on.
+    pub fn give_entry(
+        &mut self,
+        unknown: R::Unknown,
+        value: Term,
+        showing: Showing<'_, R::Unknown>,
+    ) -> Result<(), Refusal<R::Unknown>> {
         let (type_, environment) = self.open_entry(unknown, value)?;
+        let shown = match showing.0 {
+            Shows::Nothing => return self.checked_given(unknown, value, type_, environment),
+            Shows::Part(part) => part.made.environment == environment && part.type_ == type_,
+            Shows::Type(shown) => shown == type_,
+        };
+        if !shown {
+            return Err(Wrong::Given(Given::Type).into());
+        }
+        self.filled(unknown, value);
+        Ok(())
+    }
+
+    /// Gives an entry a term its check against the entry's type in the
+    /// entry's environment shows of that type (`shown`).
+    fn checked_given(
+        &mut self,
+        unknown: R::Unknown,
+        value: Term,
+        type_: Value<R::Unknown>,
+        environment: Environment,
+    ) -> Result<(), Refusal<R::Unknown>> {
         self.shown(value, environment, type_)?;
         self.filled(unknown, value);
         Ok(())
@@ -268,19 +338,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a term is of a type in an environment, by the kernel's
     /// driver, asked aside: everything the check made and logged is taken
-    /// back, and the writer stands where it stood. Waiting on an open
-    /// entry refuses nothing. O(the term).
+    /// back, and the writer stands where it stood. O(the term).
     ///
     /// # Errors
     ///
     /// `Given::Type` where the term is of another type, what else checking
-    /// it refuses, and the bound of the check.
+    /// it refuses, the bound of the check, and the unknown the check waits
+    /// on, which is no value of the region and so leaves the check.
     fn shown(
         &mut self,
         value: Term,
         environment: Environment,
         type_: Value<R::Unknown>,
-    ) -> Result<(), Wrong> {
+    ) -> Result<(), Refusal<R::Unknown>> {
         let writing = self.run.writing();
         let stood = (writing.depth(), writing.environment_now());
         let checkpoint = self.checkpoint();
@@ -288,31 +358,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.rollback(checkpoint);
         self.run.writing().stand_back(stood.0, stood.1);
         match read.map_err(Refusal::bare) {
-            Ok(_) | Err(Refusal::Stuck(_)) => Ok(()),
-            Err(refusal) if refusal.is_mismatch() => Err(Wrong::Given(Given::Type)),
-            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
+            Ok(_) => Ok(()),
+            Err(refusal) if refusal.is_mismatch() => Err(Wrong::Given(Given::Type).into()),
+            Err(refusal) => Err(refusal),
         }
-    }
-
-    /// Gives an open entry the term of a part the kernel's driver checked
-    /// against the entry's type in the entry's scope: the part is the
-    /// evidence, read in O(1). O(1).
-    ///
-    /// # Errors
-    ///
-    /// As `give_entry`, and `Given::Type` where the part was checked at
-    /// another type or in another scope.
-    pub(crate) fn give_typed(
-        &mut self,
-        unknown: R::Unknown,
-        typed: &crate::rules::typed::Typed<R::Unknown>,
-    ) -> Result<(), Wrong> {
-        let (type_, environment) = self.open_entry(unknown, typed.term)?;
-        if typed.made.environment != environment || typed.type_ != type_ {
-            return Err(Wrong::Given(Given::Type));
-        }
-        self.filled(unknown, typed.term);
-        Ok(())
     }
 
     /// The type and the environment of an open entry that `value` may

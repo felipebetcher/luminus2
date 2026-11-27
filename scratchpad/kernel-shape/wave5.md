@@ -170,6 +170,7 @@ context holds.
 | the ranks merged, and step 4's stated mentions | 21.61 to 21.64 G | 44.2 to 44.9 MB |
 | step 4 | 21.60 to 21.65 G | 42.5 to 46.1 MB |
 | step 5, the table and `give` | 22.10 to 22.20 G | 44.7 to 45.6 MB |
+| step 5, a value given once its type is shown | 22.12 to 22.14 G | 44.7 to 45.9 MB |
 
 The footprint moves by about a megabyte between two runs of the same
 binary, so step 1 holds nothing new: a `Standing` is twelve bytes in
@@ -567,14 +568,8 @@ run of one binary does not move.
   checkpoint does not name (one tuning panicked without it). The read
   that logs what a solution mentions of the block in work stays where
   it was (`written_read`, when quote wrote such a mention).
-- *A check that waits refuses nothing.* On the base of the library
-  7,596 values are given and 21 checks wait on another open entry;
-  answered as a wait, those left blocks unfrozen (LUS9003). A value
-  whose check waits is given: nothing refutes it, and the walk of the
-  frozen block checks it whole. The faithful form is to answer the
-  pairs the check left blocked beside the answer, as a fit does
-  (`Fitted`), and let the asker go on from them; that is for the step
-  that makes the elaborator's solving go through `give_entry`'s pairs.
+- *A check that waits.* Settled since: see "A value is given once its
+  type is shown" below.
 - *The check is by checking, not by inferring and comparing.* A value
   quoted from a function is no inferable term unless bound with its
   type (`with_its_type`), and a proof is checked against its goal: one
@@ -632,7 +627,6 @@ run of one binary does not move.
   `now_solved` is.
 - `reserved_decided`, which reads the elaborator's log of statements
   reserved in front.
-- `give_entry`'s pairs, above.
 - The elaborator's `UnknownEntry::dead`, above, and its `standing`,
   whose environment is the table's.
 
@@ -642,6 +636,66 @@ check of each value given, 7,596 reads of a term with a checkpoint each:
 2.5 %, what checking every value costs, and the count to read where a
 next step answers the pairs beside instead. A row is two words and a
 tag.
+
+**Done: a value is given once its type is shown.** `Check::give_entry`
+is one function, given the value and what showed its type
+(`Showing`), and the elaborator's solving goes through it as before.
+
+- What shows the type of each kind of value given, counted on the base
+  of the library (7,617 values):
+  - a value conversion met and quote wrote (`solve_to`,
+    `solve_to_spine`; 7,319, 7,017 of them an unknown alone against the
+    other side, `unify.rs`, `solved_with`): nothing. Conversion is
+    untyped, and a pair carries no type, so the term is checked aside
+    as before. 4,235 of the 7,017 are of an entry whose type is a sort.
+  - the part a waiting walk gave (`fill_unknown`, 131): the part, where
+    it was walked at the entry's type (all 131 on the base); where at
+    another, its type is compared with the entry's as the rule of a part
+    found where a type is asked compares them (`has_type_or_waits`: a
+    type belongs to a marked sort by its class), and the answer is a
+    `Fitted`, whose pairs the asker goes on from (`unify::fitted_at`).
+    The walk's own comparison of the type it found is gone, and so is
+    `Walk::type_` and the type `go_on` gave beside the part, both the
+    part's type.
+  - the restriction of an unknown to a new one of a shallower scope
+    (quote's `restrict`, 167): the new entry, made at the same type.
+  - a statement reserved in front (`settle_reserved`) and a binding
+    decided late (`settle_late`), none on the base: the binding, whose
+    type the entry was made at.
+  - a proof of a hole (`give_typed` before): the part the kernel's
+    driver checked.
+  - the raise (`give_part`): the part or statement that typed the term;
+    it makes its entry given.
+  A claim of a type is `Showing::of_type`, which only the kernel can
+  write; anyone may show nothing or a part, which only a rule makes.
+- *A check that waits gives nothing.* Of the 7,319 values checked, 21
+  wait on another open entry: 16 where the term's type is compared with
+  the entry's, 5 inside the term's own walk, each on an entry other
+  than the one given, and each entry's type a `type` applied. Of the
+  two forms the brief offered, the value is not given until what its
+  check waits on is: `give_entry` answers `Refusal::Stuck(on)`, which
+  quote's caller reads as `Escape::Waits(on)`, so the pair waits on
+  that entry and is asked again once it is solved, as any pair whose
+  solution cannot be written yet. The other form, giving the value and
+  answering the pairs beside, cannot be had from a check asked aside:
+  its pairs are values of the check given up, which no value may
+  leave (`Leaves`), and keeping the check would keep its logs, which
+  made 18 programs say more before. The note before said answering a
+  wait left blocks unfrozen; that was because the trial of the writing
+  was kept before the value was given. Now the value is given inside
+  the trial that wrote it, and a wait gives up both, so what quote
+  solved on the way (its restrictions) goes back too. No program
+  changed what it says, and the base freezes every block. A block
+  frozen with such a pair open is none: the pair waits on an entry as
+  any pair does, and an entry still open where the definition ends is
+  "cannot infer" (LUS9003 before the freeze, as before).
+- *The cost.* Unchanged: 22.12 to 22.14 G, 44.7 to 45.9 MB. The checks
+  of the 7,319 values nothing showed are 0.46 G (2.1 %; 21.66 G with
+  them skipped), about 66 thousand instructions each; what is shown
+  now (298) was a few percent of that. The check is a walk of the term
+  by the kernel's driver; a pair with the type it was compared at would
+  let a value conversion met be shown, but conversion is untyped, and
+  giving it types is no part of this wave.
 
 ## What the next step needs
 

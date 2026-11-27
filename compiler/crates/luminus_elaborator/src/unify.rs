@@ -254,6 +254,25 @@ fn answered_question<T>(
     fitted.answered(check, answers)
 }
 
+/// What a question of the kernel answers once what it left blocked is
+/// gone on from (`answered_question`), a comparison that still waits
+/// kept to be asked again, and a refusal blamed at a place as a fit
+/// there is (`fits`).
+pub(crate) fn fitted_at<T>(check: &mut Ck<'_>, fitted: Fitted<Unknown, T>, at: At) -> Elab<T> {
+    match answered_question(check, fitted, true) {
+        Ok(answer) => Ok(answer),
+        Err(Refusal::Differs(wrong, differ)) if Refusal::<Unknown>::Wrong(wrong).is_mismatch() => {
+            Err(crate::printer::mismatch(
+                check,
+                differ.found,
+                differ.expected,
+                at,
+            ))
+        }
+        Err(refusal) => Err(blame(check, Stop::Refusal(refusal), at)),
+    }
+}
+
 /// Whether a type found fits the type expected (`Check::fits`), what the
 /// comparison left blocked solved from and not kept: where it still
 /// waits, the refusal says on what.

@@ -988,8 +988,8 @@ pub(crate) fn decide(check: &mut Ck<'_>, node: Node, meeting: usize) -> Elab<boo
         };
         crate::elaboration::elsewhere(check, there, |check| {
             let typed = one.rebinding.written(check, decided, one.level, one.open)?;
-            check.fill_unknown(one.unknown, typed)?;
-            Ok::<_, Stop>(())
+            let fitted = check.fill_unknown(one.unknown, typed)?;
+            crate::unify::fitted_at(check, fitted, at_node(node))
         })?;
     }
     // The result is that type, not one it fits: it is solved to it.
