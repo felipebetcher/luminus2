@@ -318,11 +318,14 @@ pub(crate) fn given_last(
     if !left_out.contains(&true) {
         return Ok(Vec::new());
     }
-    Ok(check
-        .given_last(telescope, left_out, &mut |check, type_| {
-            matches!(is_fact(check, type_), Ok(true))
-        })?
-        .unwrap_or_default())
+    let asking = check.given_last(telescope, left_out)?;
+    let searched: Vec<usize> = asking
+        .asked()
+        .into_iter()
+        .filter(|&(_, type_)| matches!(is_fact(check, type_), Ok(true)))
+        .map(|(position, _)| position)
+        .collect();
+    Ok(asking.answer(check, &searched)?.unwrap_or_default())
 }
 
 /// The variable that stands for a binder the call in work gives last,

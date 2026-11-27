@@ -86,7 +86,7 @@ use crate::rules::mentions::{Mentions, Met, Walk};
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Over, Typed, Writing};
 use crate::rules::typing::{StatementAt, Telescope};
-use crate::rules::undecided::{Compared, GoesOn, Waiting};
+use crate::rules::undecided::{Compared, GoesOn, Next, Waiting};
 use crate::rules::unify::{Equation, Fit};
 use crate::rules::value::{
     Arguments, Environment, Frame, Global, Mention, Refinement, RigidNode, Value,
@@ -232,15 +232,6 @@ pub struct Stating<U> {
     expected: Value<U>,
     at: StatementAt,
     subject: Subject,
-}
-
-/// What the type a statement that takes a value apart states answers:
-/// the branches asked, or a comparison with the type expected that
-/// waits.
-#[must_use]
-pub enum StatedStep<'s, R: Run<'s>> {
-    Split(SplitStep<'s, R, OfTake<R::Unknown>>),
-    Waits(Box<Waiting<R::Unknown, StatedWaits<'s, R>>>),
 }
 
 /// Where a statement that takes a value apart waits: the type it states
@@ -1868,15 +1859,15 @@ impl<'s, R: Run<'s>> AskingStated<'s, R> {
         self,
         check: &mut Check<'s, R>,
         stated: Typed<R::Unknown>,
-    ) -> Rule<'s, StatedStep<'s, R>, R> {
+    ) -> Rule<'s, Next<'s, R, StatedWaits<'s, R>>, R> {
         let split = self.split;
         check.take(&stated)?;
         check.leave();
         check.is_sort(stated.type_())?;
         let stated_type = check.value(&stated)?;
         match check.fit_or_waits(split.kind.expected, stated_type)? {
-            Compared::Holds => Ok(StatedStep::Split((*split).stated_holds(check, stated)?)),
-            Compared::Waits(blocked, comparison) => Ok(StatedStep::Waits(Box::new(Waiting::new(
+            Compared::Holds => Ok(Next::Step((*split).stated_holds(check, stated)?)),
+            Compared::Waits(blocked, comparison) => Ok(Next::Waits(Box::new(Waiting::new(
                 StatedWaits { split, stated },
                 blocked,
                 comparison,

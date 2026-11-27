@@ -103,8 +103,8 @@
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
     Arm, BinderPart, BranchPart, DefaultPart, Equation, Exclusion, Expected, Fresh, Hypothesis,
-    MatchEnds, Motive, Offer, QuoteTarget, Refusal, RestStep, Shape, SplitKind, SplitStep, Stated,
-    StatedStep, Subject, Typed, Value, Wrong,
+    MatchEnds, Motive, Next, Offer, QuoteTarget, Refusal, RestStep, Shape, SplitKind, SplitStep,
+    Stated, Subject, Typed, Value, Wrong,
 };
 use luminus_syntax::{Children, Node, Pattern, Token};
 use luminus_terms::Unknown;
@@ -1004,11 +1004,7 @@ impl Rows {
                     check.run_mut().leave(arms.depth);
                     asking.answer(check, branch?)
                 }
-                SplitStep::Waits(waiting) => {
-                    let comparison = Some(waiting.comparison());
-                    let answer = crate::unify::undecided(check, waiting.blocked(), comparison)?;
-                    waiting.answered(check, answer)
-                }
+                SplitStep::Waits(waiting) => crate::unify::answered(check, *waiting)?,
                 SplitStep::Ends(ends) => return Ok(ends),
             };
             step = self.answered(check, arms.place, arms.constructors, next)?;
@@ -2142,12 +2138,9 @@ impl Rows {
                     let asking = self.answered(check, place, &constructors, asking)?;
                     let stated_type = check.written_typed(asking.expected())?;
                     let step = match asking.answer(check, stated_type)? {
-                        StatedStep::Split(step) => step,
-                        StatedStep::Waits(waiting) => {
-                            let comparison = Some(waiting.comparison());
-                            let answer =
-                                crate::unify::undecided(check, waiting.blocked(), comparison)?;
-                            let step = waiting.answered(check, answer);
+                        Next::Step(step) => step,
+                        Next::Waits(waiting) => {
+                            let step = crate::unify::answered(check, *waiting)?;
                             self.answered(check, place, &constructors, step)?
                         }
                     };

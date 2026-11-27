@@ -17,7 +17,9 @@ pub use rules::binders::{
     FunctionTypeStep, FunctionTyped, FunctionWaits, OfFunctionType, OfTupleType, TupleTypeStep,
 };
 pub use rules::built::Built;
-pub use rules::call::{Asking, AskingAgain, CallStep, CallWaits, OthersWalked, Parameter};
+pub use rules::call::{
+    Asking, AskingAgain, CallStep, CallWaits, GivenLast, OthersWalked, Parameter,
+};
 pub use rules::cells::{CutPart, FieldCell, MendPart, Piece, SizedPart};
 pub use rules::certificate::{Reach, Read, Unrefuted, reach, refutes};
 pub use rules::check::{Check, Checkpoint};
@@ -45,7 +47,7 @@ pub use rules::level::{Found, Level};
 pub use rules::matching::{
     AskingBranch, AskingBranchAt, AskingHypothesis, AskingMotive, AskingRespects, AskingRest,
     AskingStated, BranchPart, BranchWaits, Exclusion, Hypothesis, MatchEnds, Motive, OfMatch,
-    OfTake, Offer, Rest, RestStep, SplitKind, SplitStep, Stated, StatedStep, StatedWaits, Taking,
+    OfTake, Offer, Rest, RestStep, SplitKind, SplitStep, Stated, StatedWaits, Taking,
 };
 pub use rules::numbers::Numeric;
 pub use rules::numbers::integer_spelling;

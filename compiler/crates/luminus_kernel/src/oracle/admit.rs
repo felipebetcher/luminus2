@@ -468,8 +468,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     // Of the same type, at the same levels: a field that
                     // reads a parameter stands at the level the former's
                     // parameter has, so the `type` is at least there.
-                    self.fits(found, expected)?;
-                    self.fits(expected, found)?;
+                    self.fits_alone(found, expected)?;
+                    self.fits_alone(expected, found)?;
                     let variable = self.bind(&mut own)?;
                     self.give(of_former, variable)?;
                     parameters.push(variable);

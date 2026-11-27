@@ -48,8 +48,7 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
-    Began, Expected, Fresh, RestStep, SplitStep, Standing, StatedStep, StatementDepth, Typed,
-    Value, Verdict,
+    Began, Expected, Fresh, RestStep, SplitStep, Standing, StatementDepth, Typed, Value, Verdict,
 };
 use luminus_syntax::{Node, Statement};
 use luminus_terms::Unknown;
@@ -339,14 +338,8 @@ pub(crate) fn taken_apart(
         let asking =
             check.take_statement(sequence, whole, subject, constructor, Vec::new(), false)?;
         let stated = check.written_typed(asking.expected())?;
-        let step = match asking.answer(check, stated)? {
-            StatedStep::Split(step) => step,
-            StatedStep::Waits(waiting) => {
-                let comparison = Some(waiting.comparison());
-                let answer = crate::unify::undecided(check, waiting.blocked(), comparison)?;
-                waiting.answered(check, answer)?
-            }
-        };
+        let stated = asking.answer(check, stated)?;
+        let step = crate::unify::next(check, stated)?;
         // It has no other branch: the type leaves one constructor.
         let SplitStep::Ends(rest) = step else {
             return Err(luminus_kernel::Wrong::Malformed.into());

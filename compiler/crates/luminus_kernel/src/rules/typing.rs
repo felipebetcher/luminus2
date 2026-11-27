@@ -89,8 +89,7 @@ use crate::rules::equality::{ApPart, CastPart};
 use crate::rules::evaluate::Arm;
 use crate::rules::level::Found;
 use crate::rules::matching::{
-    BranchPart, Hypothesis, MatchEnds, Motive, Offer, RestStep, SplitKind, SplitStep, StatedStep,
-    Taking,
+    BranchPart, Hypothesis, MatchEnds, Motive, Offer, RestStep, SplitKind, SplitStep, Taking,
 };
 use crate::rules::numbers::Numeric;
 use crate::rules::parts::{PartStep, Parts};
@@ -1276,22 +1275,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// `fits` in a rule that states a type and asks that what is expected
-    /// fits it: where the comparison is blocked, it is handed on with what
-    /// it waits on (`Run::undecided`), kept to be asked again as `checked`
-    /// keeps one, so no run that can wait refuses there.
-    ///
-    /// # Errors
-    ///
-    /// As `fits`, but where it waits on an unknown.
-    pub fn fits_kept(
-        &mut self,
-        found: Value<R::Unknown>,
-        expected: Value<R::Unknown>,
-    ) -> Rule<'s, (), R> {
-        self.fit_or_keep(found, expected, true)
-    }
-
     /// Refuses unless a type found fits the type expected: it is that
     /// type at levels as low or lower, a function type by its result
     /// (`language/theory.md`, Universes).
@@ -1305,22 +1288,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         found: Value<R::Unknown>,
         expected: Value<R::Unknown>,
     ) -> Rule<'s, (), R> {
-        self.fit_or_keep(found, expected, false)
-    }
-
-    /// `fits`, with the comparison handed on where it is blocked when the
-    /// rule goes on with it `kept`.
-    fn fit_or_keep(
-        &mut self,
-        found: Value<R::Unknown>,
-        expected: Value<R::Unknown>,
-        kept: bool,
-    ) -> Rule<'s, (), R> {
         match self.fit_or_waits(found, expected)? {
             Compared::Holds => Ok(()),
             Compared::Waits(blocked, comparison) => {
-                let blocked = Conversion::Blocked(blocked);
-                let answer = self.handed_on(blocked, kept.then_some(comparison))?;
+                let answer = self.handed_on(Conversion::Blocked(blocked), None)?;
                 self.fitted_after(comparison, answer)
             }
         }
@@ -1553,48 +1524,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         self.mention_in_cycle(global);
         Ok(type_)
-    }
-
-    /// A part asked at a type: it was walked where the rule entered for
-    /// it, and has that type, by identity where the driver checked it
-    /// against the type asked and by the rule of a type found where a
-    /// type is expected otherwise. Its value is read only where that
-    /// rule reads it, a type of a marked sort.
-    ///
-    /// # Errors
-    ///
-    /// `Misplaced`, `Mismatch`, and the unknown the comparison waits on.
-    pub(crate) fn part_at<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        part: &Typed<R::Unknown>,
-        expected: Expected<R::Unknown>,
-    ) -> Result<(), E> {
-        self.take(part).map_err(refusal)?;
-        if part.type_() != expected.type_() {
-            // A comparison that meets an unknown is kept to be asked
-            // again, as `checked` keeps one.
-            self.has_type_kept(part.type_(), expected.type_(), |check| {
-                check.value(part).map_err(Refusal::from)
-            })
-            .map_err(E::from)?;
-        }
-        Ok(())
-    }
-
-    /// A part asked at a type, as `part_at`, for a rule that reads its
-    /// value: an argument a telescope is given, a side of an `ap`, the
-    /// value a statement binds.
-    ///
-    /// # Errors
-    ///
-    /// As `part_at`.
-    pub(crate) fn value_at<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        part: &Typed<R::Unknown>,
-        expected: Expected<R::Unknown>,
-    ) -> Result<Value<R::Unknown>, E> {
-        self.part_at::<E>(part, expected)?;
-        self.value(part).map_err(refusal)
     }
 
     /// The rule of a projection: the type of the value is a record with
@@ -2877,10 +2806,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let branch = self.branch(term, statement, &asking.offer())?;
                     asking.answer(self, branch)?
                 }
-                SplitStep::Waits(waiting) => {
-                    let blocked = Conversion::Blocked(waiting.blocked());
-                    waiting.answered(self, blocked)?
-                }
+                SplitStep::Waits(waiting) => self.waited(*waiting)?,
                 SplitStep::Ends(ends) => return Ok(ends),
             }
         }
@@ -3291,13 +3217,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let asking =
                         self.take_statement(&sequence, value, subject, constructor, own, default)?;
                     let stated = self.infer(type_, asking.inside())?;
-                    let step = match asking.answer(self, stated)? {
-                        StatedStep::Split(step) => step,
-                        StatedStep::Waits(waiting) => {
-                            let blocked = Conversion::Blocked(waiting.blocked());
-                            waiting.answered(self, blocked)?
-                        }
-                    };
+                    let stated = asking.answer(self, stated)?;
+                    let step = self.went_on(stated)?;
                     let rest = self.split_driven(step, term, Some(cursor))?;
                     let mut binding = rest.bind(self, &mut sequence, Vec::new())?;
                     let fields = loop {

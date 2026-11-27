@@ -852,6 +852,107 @@ impl<'s, R: Run<'s>> Function<'s, R> {
     }
 }
 
+/// The binders of a call a driver gives last, between the walk of the
+/// telescope and the driver's answer of which binders left out it
+/// searches for (`Check::given_last`).
+#[must_use]
+pub struct GivenLast<U> {
+    left_out: Vec<bool>,
+    locals: Vec<crate::rules::value::Local<U>>,
+    types: Vec<Value<U>>,
+    /// Each binder given last by its class, so far.
+    last: Vec<bool>,
+    /// The binders left out whose type the driver says it searches for.
+    asked: Vec<usize>,
+    computed: Vec<bool>,
+}
+
+impl<U: Copy + Eq + std::hash::Hash> GivenLast<U> {
+    /// The binders left out that are no token by their class, each with
+    /// its type under the binders before it: the driver says which it
+    /// searches for.
+    #[must_use]
+    pub fn asked(&self) -> Vec<(usize, Value<U>)> {
+        self.asked
+            .iter()
+            .map(|&position| (position, self.types[position]))
+            .collect()
+    }
+
+    /// Which binders are given last, the driver searching for the type of
+    /// each of `searched`, among those asked; none where no binder is.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` for a binder searched that was not asked, and the
+    /// bound of the check.
+    pub fn answer<'s, R: Run<'s, Unknown = U>>(
+        self,
+        check: &mut Check<'s, R>,
+        searched: &[usize],
+    ) -> Result<Option<Vec<bool>>, Wrong> {
+        let mut last = self.last;
+        for &position in searched {
+            if !self.asked.contains(&position) {
+                return Err(Wrong::Malformed);
+            }
+            last[position] = true;
+        }
+        let (locals, types, computed) = (self.locals, self.types, self.computed);
+        if !last.contains(&true) {
+            return Ok(None);
+        }
+        let mut reads = Vec::with_capacity(types.len());
+        for (position, &type_) in types.iter().enumerate() {
+            let mut read = Vec::new();
+            for (before, &local) in locals[..position].iter().enumerate() {
+                if check.names_local(type_, local)? {
+                    read.push(before);
+                }
+            }
+            reads.push(read);
+        }
+        // What a binder given last reads and is left out goes last too,
+        // the last first, so the reads of each are known.
+        for position in (0..types.len()).rev() {
+            if last[position] {
+                for &read in &reads[position] {
+                    if self.left_out.get(read) == Some(&true) {
+                        last[read] = true;
+                    }
+                }
+            }
+        }
+        // A binder left out whose type reads one given last is asked
+        // after it.
+        for position in 0..types.len() {
+            if !last[position]
+                && self.left_out.get(position) == Some(&true)
+                && reads[position].iter().any(|&read| last[read])
+            {
+                last[position] = true;
+            }
+        }
+        // None that the call computes: `fill` gives a computed binder no
+        // variable to stand for it, so it is given in its turn, and the
+        // binder given last that reads it fixes it.
+        for (position, &computed) in computed.iter().enumerate() {
+            if computed {
+                last[position] = false;
+            }
+        }
+        // None that a binder given in its turn reads.
+        for position in 0..types.len() {
+            if !last[position] {
+                for &read in &reads[position] {
+                    last[read] = false;
+                }
+            }
+        }
+        Ok(Some(last))
+    }
+}
+
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// The rule of a call (the top of this module): its first step.
     /// `function` is the function, which the driver walked as `subject`,
@@ -1172,14 +1273,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Which binders of a telescope, from where it is, a driver gives
     /// last, given which it leaves out: each binder of class `tracked`,
     /// or of a type that may be of that class once the call fixes it,
-    /// or whose type the driver searches for (`searched`, the facts of an
-    /// elaborator) left out, each binder left out
-    /// that the type of one given last reads, and each binder left out
-    /// whose type reads one given last, but none the call computes
-    /// (`computed_binder`) and none that a binder given in its turn
-    /// reads. None where no such binder is left out, which costs
-    /// a walk of the types;
-    /// otherwise O(the binders squared), each a walk of a type.
+    /// or whose type the driver searches for (a fact of an elaborator)
+    /// left out, each binder left out that the type of one given last
+    /// reads, and each binder left out whose type reads one given last,
+    /// but none the call computes (`computed_binder`) and none that a
+    /// binder given in its turn reads. Its first step walks the
+    /// telescope once and asks the driver which of the binders left out
+    /// it searches for (`GivenLast::asked`, `GivenLast::answer`). A walk
+    /// of the types; the answer is O(the binders squared), each a walk of
+    /// a type, where a binder is given last.
     ///
     /// # Errors
     ///
@@ -1188,12 +1290,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         telescope: &Telescope,
         left_out: &[bool],
-        searched: &mut dyn FnMut(&mut Self, Value<R::Unknown>) -> bool,
-    ) -> Result<Option<Vec<bool>>, Wrong> {
+    ) -> Result<GivenLast<R::Unknown>, Wrong> {
         let mut walk = self.telescope_anew(telescope)?;
         let mut locals = Vec::new();
         let mut types = Vec::new();
         let mut last = Vec::new();
+        let mut asked = Vec::new();
         // Where the call may be compiled, as `argument_begins` reads it: a
         // kind not known yet may be one that runs.
         let compiled =
@@ -1207,12 +1309,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // A token, or a binder whose type may be one where the call
             // fixes it, as a variable of `tracked Type`: its driver reads
             // what it is once the other arguments are walked.
-            let token = left_out.get(position) == Some(&true)
-                && !binder.constant
-                && (matches!(self.class_of(type_), Ok(class)
+            let open = left_out.get(position) == Some(&true) && !binder.constant;
+            let token = open
+                && matches!(self.class_of(type_), Ok(class)
                     if class.in_program != crate::rules::class::Answer::Yes
-                        && class.used_once != crate::rules::class::Answer::No)
-                    || searched(self, type_));
+                        && class.used_once != crate::rules::class::Answer::No);
+            if open && !token {
+                asked.push(position);
+            }
             last.push(token);
             types.push(type_);
             let Value::Local(local) = self.bind(&mut walk)? else {
@@ -1220,57 +1324,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             };
             locals.push(local);
         }
-        if !last.contains(&true) {
-            return Ok(None);
-        }
-        let mut reads = Vec::with_capacity(types.len());
-        for (position, &type_) in types.iter().enumerate() {
-            let mut read = Vec::new();
-            for (before, &local) in locals[..position].iter().enumerate() {
-                if self.names_local(type_, local)? {
-                    read.push(before);
-                }
-            }
-            reads.push(read);
-        }
-        // What a binder given last reads and is left out goes last too,
-        // the last first, so the reads of each are known.
-        for position in (0..types.len()).rev() {
-            if last[position] {
-                for &read in &reads[position] {
-                    if left_out.get(read) == Some(&true) {
-                        last[read] = true;
-                    }
-                }
-            }
-        }
-        // A binder left out whose type reads one given last is asked
-        // after it.
-        for position in 0..types.len() {
-            if !last[position]
-                && left_out.get(position) == Some(&true)
-                && reads[position].iter().any(|&read| last[read])
-            {
-                last[position] = true;
-            }
-        }
-        // None that the call computes: `fill` gives a computed binder no
-        // variable to stand for it, so it is given in its turn, and the
-        // binder given last that reads it fixes it.
-        for (position, &computed) in computed.iter().enumerate() {
-            if computed {
-                last[position] = false;
-            }
-        }
-        // None that a binder given in its turn reads.
-        for position in 0..types.len() {
-            if !last[position] {
-                for &read in &reads[position] {
-                    last[read] = false;
-                }
-            }
-        }
-        Ok(Some(last))
+        Ok(GivenLast {
+            left_out: left_out.to_vec(),
+            locals,
+            types,
+            last,
+            asked,
+            computed,
+        })
     }
 
     /// The next binder of a telescope as a parameter, and where its

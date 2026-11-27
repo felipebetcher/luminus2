@@ -370,7 +370,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 match (left, right) {
                     (None, None) => {}
                     (Some(left), Some(right)) => {
-                        if self.convert(*left, *right)? != Conversion::Equal {
+                        // A copy walked before is looked up, which solves
+                        // nothing: conversion alone.
+                        if self.conversion(*left, *right)? != Conversion::Equal {
                             continue 'copies;
                         }
                     }

@@ -26,11 +26,7 @@ pub(crate) fn driven<'s, P: Parts<'s, Elaboration<'s>>>(
                 let given = part(check, asking.part(), asking.expected())?;
                 asking.answer(check, given)?
             }
-            PartStep::Waits(waiting) => {
-                let comparison = Some(waiting.comparison());
-                let answer = crate::unify::undecided(check, waiting.blocked(), comparison)?;
-                waiting.answered(check, answer)?
-            }
+            PartStep::Waits(waiting) => crate::unify::went_on(check, *waiting)?,
             PartStep::Typed(typed) => return Ok(typed),
         }
     }

@@ -206,8 +206,18 @@ pub(crate) fn went_on<'s, S: GoesOn<'s, Elaboration<'s>>>(
     check: &mut Ck<'s>,
     waiting: KernelWaiting<Unknown, S>,
 ) -> Elab<S::Step> {
+    Ok(answered(check, waiting)??)
+}
+
+/// What the rule that waited answers once it is told what came of its
+/// pairs (`went_on`), its refusal as it is, for a driver that says one
+/// as the source names it.
+pub(crate) fn answered<'s, S: GoesOn<'s, Elaboration<'s>>>(
+    check: &mut Ck<'s>,
+    waiting: KernelWaiting<Unknown, S>,
+) -> Result<Result<S::Step, Refusal<Unknown>>, Wrong> {
     let answer = undecided(check, waiting.blocked(), Some(waiting.comparison()))?;
-    Ok(waiting.answered(check, answer)?)
+    Ok(waiting.answered(check, answer))
 }
 
 /// The step after one that compared: given, or gone on to from a wait
