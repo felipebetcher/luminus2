@@ -153,6 +153,7 @@ pub(crate) struct StateMark<'s> {
     levels_aside: u32,
     rows_in_work: Vec<[Value; 2]>,
     rows_depth: u32,
+    matches_in_work: Vec<[(Instance, Term); 2]>,
     _sources: std::marker::PhantomData<&'s ()>,
 }
 
@@ -210,6 +211,10 @@ pub(crate) struct State<'s> {
     pub(crate) rows_in_work: Vec<[Value; 2]>,
     /// How many rows of equalities a comparison is inside of.
     pub(crate) rows_depth: u32,
+    /// The pairs of the terms of two `match`es, or of two sequences
+    /// stopped at a statement that takes a value apart, whose branches a
+    /// comparison is inside of (`convert.rs`, `arms_begin`).
+    pub(crate) matches_in_work: Vec<[(Instance, Term); 2]>,
     /// Where the rules stand on the clock of the block in work.
     pub(crate) standing: Standing,
     /// What the rules read of other blocks, where the driver asked for
@@ -517,6 +522,7 @@ impl<'s> State<'s> {
             own_blocks: Vec::new(),
             rows_in_work: Vec::new(),
             rows_depth: 0,
+            matches_in_work: Vec::new(),
             levels_aside: 0,
             standing: Standing::AFTER_ALL,
             reads: None,
@@ -605,6 +611,7 @@ impl<'s> State<'s> {
             levels_aside,
             rows_in_work,
             rows_depth,
+            matches_in_work,
             // The driver says where it stands, between its attempts.
             standing: _,
             // What was read stays read.
@@ -624,6 +631,7 @@ impl<'s> State<'s> {
             levels_aside: *levels_aside,
             rows_in_work: rows_in_work.clone(),
             rows_depth: *rows_depth,
+            matches_in_work: matches_in_work.clone(),
             _sources: std::marker::PhantomData,
         }
     }
@@ -643,6 +651,7 @@ impl<'s> State<'s> {
             levels_aside,
             rows_in_work,
             rows_depth,
+            matches_in_work,
             _sources: _,
         } = mark;
         self.limits = limits;
@@ -658,6 +667,7 @@ impl<'s> State<'s> {
         self.levels_aside = levels_aside;
         self.rows_in_work = rows_in_work;
         self.rows_depth = rows_depth;
+        self.matches_in_work = matches_in_work;
     }
 
     /// From here on, the check spends within `limits`: each budget

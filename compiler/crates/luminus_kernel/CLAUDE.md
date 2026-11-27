@@ -1261,6 +1261,13 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   opened on the way through both, and through a step taken again where
   it read a refinement and so kept no cell (`computation.rs`,
   `read_until`).
+  Conversion is a machine of its own, a loop over a stack of rests in
+  the heap (`convert.rs`, `Rest`): a rule that compares several pairs
+  pushes what it does once a pair is answered and asks the pair, and
+  the stack is taken last in, first out, so the reading of a pair's
+  answer is a span of what the region notes and no rest holds what it
+  read. Its pairs are a telescope, taken first to last: a later pair is
+  typed only where the ones before it are one.
   Conversion opens a value that waits through a spine to its weak head
   in one pass, and a call one step (`convert.rs`, `opened_side`). A
   spine of calls and projections whose head is a variable with no value

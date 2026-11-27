@@ -49,3 +49,26 @@ two_branches = function (
     a: Natural,
     any: Any(Natural, match n { .Zero { a } .Successor(m) { a } }),
 ) -> Any(Natural, pick(n, a, a)) { any }; //~ ERROR LUS2001
+
+// Two functions of one shape that call themselves: at a variable each
+// waits on it, and a branch of each opens its function's `match` again on
+// a new variable, so comparing branch by branch would never end. A pair of
+// two `match`es met again inside its own branches is not one.
+f = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(m) { self(m) }
+    }
+};
+
+g = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(m) { self(m) }
+    }
+};
+
+twins = function (
+    x: Natural,
+    any: Any(Natural, f(x)),
+) -> Any(Natural, g(x)) { any }; //~ ERROR LUS2001

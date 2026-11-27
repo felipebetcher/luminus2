@@ -54,7 +54,6 @@ use std::sync::Arc;
 use luminus_terms::Stating;
 
 use crate::rules::check::Check;
-use crate::rules::convert::Mode;
 
 use crate::rules::rules_in_force::{Key, Node, Rule, Symbol};
 use crate::rules::run::{Conversion, Part, Wrong};
@@ -569,7 +568,7 @@ impl<'s> Check<'s> {
         let start = self.reading_starts();
         let different = |check: &mut Self| check.different_since(start, left, right);
         match (left, right) {
-            (Value::Neutral(_), Value::Neutral(_)) => self.written_one(left, right, Mode::Lazy),
+            (Value::Neutral(_), Value::Neutral(_)) => self.written_compared(left, right),
             (Value::Rigid(left), Value::Rigid(right)) => {
                 let (left, right) = (
                     self.state.region.rigids[left.0],
@@ -582,13 +581,7 @@ impl<'s> Check<'s> {
                 if !self.state.same_global(left.global(), right.global()) {
                     return Ok(different(self));
                 }
-                let answer = self.compare_arguments(
-                    left_given,
-                    right_given,
-                    left_given.count,
-                    Mode::Lazy,
-                    None,
-                )?;
+                let answer = self.arguments_compared(left_given, right_given)?;
                 if answer.is_equal() && !self.rigids_one(left, right, false)? {
                     return Ok(different(self));
                 }
