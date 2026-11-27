@@ -151,6 +151,37 @@ pub(crate) struct Entries<U> {
     /// entry that stands for the statement's value, given with that value
     /// (`settle_reserved`) and taken back with it.
     verdicts: luminus_structures::Map<U, (Verdict, Vec<Leaned<U>>)>,
+    /// The entries made since the driver last took them, in the order
+    /// made (`Check::take_made`). No checkpoint takes one back: an entry
+    /// an attempt gave up keeps its number.
+    made: Vec<Made<U>>,
+}
+
+/// An entry the kernel made, told to the driver (`Check::take_made`):
+/// how, where the driver stood (`Check::at`), and the refinement in
+/// force there.
+#[derive(Clone, Copy, Debug)]
+pub struct Made<U> {
+    pub unknown: U,
+    pub as_: MadeAs<U>,
+    pub spot: crate::rules::count::Spot,
+    pub refined: Option<crate::rules::value::Refinement<U>>,
+}
+
+/// Why the kernel made an entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MadeAs<U> {
+    /// In the scope now, for a node a rule writes: what the end of its
+    /// statement must see given.
+    Here,
+    /// In the scope of another entry, at the type of one of a deeper
+    /// scope (quote's restriction).
+    Beside(U),
+    /// To stand for a part written under fewer binders, given its value
+    /// at once (the raise).
+    Raised,
+    /// For the kind of a function type not found yet.
+    Kind,
 }
 
 /// A question of the kind of a function type that waits on an open
@@ -183,6 +214,7 @@ impl<U: Numbered + Eq + std::hash::Hash> Entries<U> {
             kinds_found: Vec::new(),
             kinds_waiting: Vec::new(),
             verdicts: luminus_structures::Map::new(),
+            made: Vec::new(),
         }
     }
 
@@ -311,6 +343,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// type not found yet. O(1).
     pub(crate) fn kind_entry_made(&mut self, unknown: R::Unknown) {
         self.entries.make(unknown, Entry::Kind { last: false });
+        self.made_as(unknown, MadeAs::Kind);
+    }
+
+    /// Tells the driver of an entry made, with where it stands and the
+    /// refinement in force. O(1).
+    pub(crate) fn made_as(&mut self, unknown: R::Unknown, as_: MadeAs<R::Unknown>) {
+        let made = Made {
+            unknown,
+            as_,
+            spot: self.standing,
+            refined: self.refinement(),
+        };
+        self.entries.made.push(made);
     }
 
     /// The kind an entry stands for, and whether it is final: none while
@@ -400,6 +445,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         (!open).then_some(false)
     }
 
+    /// The entries the kernel made since this was last asked, in the
+    /// order made, given up or not: whoever drives keeps what it knows of
+    /// each by its number. O(1) beside the list.
+    pub fn take_made(&mut self) -> Vec<Made<R::Unknown>> {
+        std::mem::take(&mut self.entries.made)
+    }
+
     /// The questions of a kind that wait, kept since this was last asked,
     /// in the order asked: whoever drives asks each again once what it
     /// waits on is given (`kind_asked`). An attempt given up takes back
@@ -482,24 +534,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.level_in(local, environment)
     }
 
-    /// The locals of the scope of an entry of a type by level, the
-    /// outermost first: none at a level whose value is no local. O(the
-    /// values of the scope).
-    pub fn scope_locals(
+    /// How many values the scope of an entry of a type holds; none for
+    /// an entry of no type. O(1).
+    pub fn scope_depth(&self, unknown: R::Unknown) -> Option<u32> {
+        Some(self.state.region.depth(self.entry_environment(unknown)?))
+    }
+
+    /// The local at a level of the scope of an entry of a type, where the
+    /// value there is one. O(the frames walked).
+    pub fn scope_local(
         &self,
         unknown: R::Unknown,
-    ) -> Vec<Option<crate::rules::value::Local<R::Unknown>>> {
-        let environment = self
-            .entry_environment(unknown)
-            .unwrap_or(Environment::EMPTY);
-        let values = self.state.region.by_level(environment);
-        values
-            .into_iter()
-            .map(|value| match value {
-                Some(Value::Local(local)) => Some(local),
-                _ => None,
-            })
-            .collect()
+        level: u32,
+    ) -> Option<crate::rules::value::Local<R::Unknown>> {
+        let environment = self.entry_environment(unknown)?;
+        match self.state.region.at_level(environment, level)? {
+            Value::Local(local) => Some(local),
+            _ => None,
+        }
     }
 
     /// Whether the scope of an entry is the scope now, or one it goes

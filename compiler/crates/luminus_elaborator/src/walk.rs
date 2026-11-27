@@ -174,8 +174,8 @@ pub(crate) fn postpone<'s>(
             .map(|open| open.0),
         reservation,
     };
-    let refined = run.refined;
-    run.unknowns.wait_walk(
+    let refined = check.refinement();
+    crate::elaboration::unknowns(check).wait_walk(
         on,
         Waiting::new(Waits::Walk(Box::new(walk)), place, refined),
     );
@@ -186,8 +186,8 @@ pub(crate) fn postpone<'s>(
 /// its term solves the unknown that stood for it. `forced` says the end
 /// of its statement came, and a step that can choose for itself does.
 pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
-    let run = check.run_mut();
-    let waiting = run.unknowns.step_mut(kept);
+    let standing_of = |check: &mut Ck<'_>, unknown| crate::elaboration::standing_of(check, unknown);
+    let waiting = crate::elaboration::unknowns(check).step_mut(kept);
     if !matches!(waiting.what, Waits::Walk(_)) {
         return Ok(());
     }
@@ -198,9 +198,10 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     let at = waiting.place.at;
     let refined = waiting.refined;
 
-    let depth = run.writer.unknown_depth(walk.placeholder);
+    let standing = standing_of(check, walk.placeholder);
+    let depth = check.run().writer.unknown_depth(walk.placeholder);
     let there = crate::elaboration::Surroundings {
-        standing: run.unknowns.entry(walk.placeholder).standing,
+        standing,
         depth,
         parts: crate::elaboration::Parts::Kept,
     };

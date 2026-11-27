@@ -145,6 +145,12 @@ pub trait Writing: sealed::Sealed {
     /// in a run that reads, not even as code.
     const WRITES: bool;
 
+    /// A new unknown to stand for the kind of a function type not found
+    /// yet; none for a run that reads, whose every function type states
+    /// its kind.
+    #[doc(hidden)]
+    fn kind_unknown(&mut self) -> Option<Self::Unknown>;
+
     /// Takes back the value an open entry was given, for a checkpoint
     /// given up (`Check::rollback`).
     #[doc(hidden)]
@@ -235,8 +241,8 @@ pub trait Writing: sealed::Sealed {
 
     /// A term written under `depth` binders as it stands under those
     /// open now, and the unknown it made for that, which the rule gives
-    /// the term (`Check::give_part`) and whoever runs the rules is told of
-    /// (`Run::made`).
+    /// the term (`Check::give_part`) and the driver is told of
+    /// (`Check::take_made`).
     #[doc(hidden)]
     fn raise(&mut self, term: Term, depth: u32) -> (Term, Option<Self::Unknown>);
 
@@ -260,6 +266,10 @@ impl Writing for Reads {
 
     fn take_back(&mut self, unknown: Never) {
         match unknown {}
+    }
+
+    fn kind_unknown(&mut self) -> Option<Never> {
+        None
     }
 
     fn fill(&mut self, unknown: Never, _: Term) {
@@ -722,7 +732,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let (term, made) = self.run.writing().raise(typed.term, typed.made.depth);
         if let Some(unknown) = made {
             self.give_part(unknown, typed.term, typed.type_, typed.made.environment);
-            self.run.made(unknown);
+            self.made_as(unknown, crate::rules::entries::MadeAs::Raised);
         }
         term
     }

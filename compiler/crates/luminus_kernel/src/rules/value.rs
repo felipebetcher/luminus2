@@ -1884,20 +1884,6 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         })
     }
 
-    /// The values of an environment, the outermost first. O(its values
-    /// and frames).
-    pub(crate) fn by_level(&self, mut environment: Environment) -> Vec<Option<Value<U>>> {
-        let mut values = vec![None; self.depth(environment) as usize];
-        while let Some(frame) = environment.frame {
-            let frame = self.frames[frame.0];
-            for offset in 0..environment.visible {
-                values[(frame.outside + offset) as usize] = self.value(frame.start + offset);
-            }
-            environment = frame.parent;
-        }
-        values
-    }
-
     /// The value of an environment at a level, counted from the
     /// outermost; none past its values. O(the frames inside the one that
     /// holds the level).

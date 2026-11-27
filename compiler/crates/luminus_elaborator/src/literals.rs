@@ -141,7 +141,7 @@ fn converted(
     // as any code no value reaches (`absurd` of the prelude).
     if !fits_a_word(negative, words) {
         let function = library(check, node, Role::Absurd, form)?;
-        let first = check.run().unknowns.len();
+        let first = crate::elaboration::unknowns(check).len();
         let built = call_written(check, node, function, Vec::new())?;
         fit_holes(check, first, &["e"], expected);
         return crate::expression::checked(check, node, built, expected);
@@ -156,7 +156,7 @@ fn converted(
         Ok::<_, Stop>(check.number(Fresh::NEW, at_word, negative, words)?)
     })?;
     let function = library(check, node, Role::Convert, form)?;
-    let first = check.run().unknowns.len();
+    let first = crate::elaboration::unknowns(check).len();
     let built = call_written(
         check,
         node,
@@ -237,16 +237,18 @@ pub(crate) fn does_not_fit(
 /// of a literal at the type `expected` of it, which LUS2015 names
 /// (`deciders.rs`, `reported`).
 fn fit_holes(check: &mut Ck<'_>, first: usize, names: &[&str], expected: Expected<Unknown>) {
-    let run = check.run_mut();
-    for index in first..run.unknowns.len() {
-        let entry = run.unknowns.at(index);
+    let count = crate::elaboration::unknowns(check).len();
+    for index in first..count {
+        let entry = crate::elaboration::unknowns(check).at(index).clone();
         if let crate::unknowns::Purpose::Binder {
             name: Some(name), ..
         } = &entry.role
             && names.contains(&name.as_str())
         {
             let unknown = entry.unknown;
-            run.logs
+            check
+                .run_mut()
+                .logs
                 .hole_fails
                 .insert(unknown, crate::deciders::Failing::Literal(expected.type_()));
         }

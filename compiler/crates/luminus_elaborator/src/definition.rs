@@ -205,7 +205,7 @@ pub fn elaborate<'s>(
     let mut exports = Vec::new();
     let mut whole = true;
     for &index in &source.statements {
-        check.run_mut().start(statements[index as usize], index);
+        crate::elaboration::start(&mut check, statements[index as usize], index);
         check.forming(None);
         // No reading is open between two top-level statements.
         check.forget_met();
@@ -723,9 +723,9 @@ fn new_name<'s>(check: &mut Ck<'s>, name: Token) -> Elab<&'s str> {
 }
 
 fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
+    let first = crate::elaboration::unknowns(check).len();
     let run = check.run();
     let (statement, index) = (run.statement, run.statement_index);
-    let first = run.unknowns.len();
     let export = |name: &str, public: bool, member: Option<Member>| Export {
         name: name.to_owned(),
         statement: index,
@@ -2103,7 +2103,7 @@ pub(crate) fn type_in_block(
     (name, class, node): (At, Option<luminus_terms::Class>, Node),
     closed: (&[crate::signatures::Item], bool),
 ) -> Elab<Member> {
-    let first = check.run().unknowns.len();
+    let first = crate::elaboration::unknowns(check).len();
     let mut constructors = Vec::new();
     type_over(
         check,

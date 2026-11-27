@@ -136,9 +136,8 @@ pub(crate) fn unknown_at(
 ) -> Elab<(Unknown, Typed<Unknown>)> {
     let (unknown, typed) = check.hole(expected)?;
     let computed = check.computed_here();
-    let run = check.run_mut();
-    let place = run.place(at);
-    let entry = run.unknowns.entry_mut(unknown);
+    let place = check.run().place(at);
+    let entry = crate::elaboration::unknowns(check).entry_mut(unknown);
     (entry.role, entry.place, entry.computed) = (role, place, computed);
     Ok((unknown, typed))
 }
@@ -146,9 +145,8 @@ pub(crate) fn unknown_at(
 /// A type left to be found, at a node: an unknown that is some type.
 pub(crate) fn unknown_type(check: &mut Ck<'_>, at: At) -> Elab<Typed<Unknown>> {
     let (unknown, typed) = check.type_hole()?;
-    let run = check.run_mut();
-    let place = run.place(at);
-    run.unknowns.entry_mut(unknown).place = place;
+    let place = check.run().place(at);
+    crate::elaboration::unknowns(check).entry_mut(unknown).place = place;
     Ok(typed)
 }
 

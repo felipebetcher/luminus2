@@ -37,6 +37,10 @@ impl Fresh {
 }
 
 impl Writing for Writer<'_> {
+    fn kind_unknown(&mut self) -> Option<Unknown> {
+        Some(self.builder.kind_unknown())
+    }
+
     type Unknown = Unknown;
     type Node = Fresh;
     const WRITES: bool = true;
@@ -170,12 +174,6 @@ impl<'s> Writer<'s> {
             environment: Environment::EMPTY,
             stated: luminus_structures::Map::default(),
         }
-    }
-
-    /// A new unknown that stands for the kind of a function type not
-    /// found yet: no term, a number the kind is found for.
-    pub fn kind_unknown(&mut self) -> Unknown {
-        self.builder.kind_unknown()
     }
 
     /// Sets the binders open aside, and stands under `depth` binders no

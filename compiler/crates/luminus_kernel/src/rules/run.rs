@@ -52,17 +52,6 @@ pub trait Run<'s>: Sized {
     ) -> Result<Term, Refusal<Self::Unknown>> {
         Err(Wrong::Malformed.into())
     }
-
-    /// Told of an unknown the writer made to stand for a term written
-    /// under fewer binders, given it already (`Writing::raise`).
-    fn made(&mut self, _unknown: Self::Unknown) {}
-
-    /// A new unknown to stand for the kind of a function type that is
-    /// not found yet; none for who has no unknown, to whom every class
-    /// is known where a function type is written.
-    fn kind_unknown(&mut self) -> Option<Self::Unknown> {
-        None
-    }
 }
 
 /// What a rule reads of a member of another block.

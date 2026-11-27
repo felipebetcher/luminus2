@@ -739,12 +739,13 @@ fn inner_call(
     let (fuel, typed) =
         crate::expression::unknown_at(check, parameter.expected, at, Purpose::Made)?;
     let passed = check.value(&typed)?;
+    let refined = check.refinement();
     let run = check.run_mut();
     let call = Call {
         fuel,
         passed,
         at,
-        refined: run.refined,
+        refined,
         callee,
     };
     let part = run.context.get_mut::<Fuel>(inside);
@@ -1039,7 +1040,7 @@ fn goes_down(
         let binder = measured.binder.ok_or(luminus_kernel::Wrong::Malformed)?;
         for call in &measured.calls {
             let there = crate::elaboration::Surroundings {
-                standing: check.run().unknowns.entry(call.fuel).standing,
+                standing: crate::elaboration::standing_of(check, call.fuel),
                 depth: check.run().writer.unknown_depth(call.fuel),
                 parts: crate::elaboration::Parts::Apart,
             };
@@ -1280,7 +1281,7 @@ fn steps_at(
     let fuel_type = check.local_type(binder);
     let measure = measure_of(check, fuel_type)?;
     let there = crate::elaboration::Surroundings {
-        standing: check.run().unknowns.entry(call.fuel).standing,
+        standing: crate::elaboration::standing_of(check, call.fuel),
         depth: check.run().writer.unknown_depth(call.fuel),
         parts: crate::elaboration::Parts::Apart,
     };
@@ -1363,7 +1364,7 @@ fn ordered(
             return Ok(None);
         };
         let there = crate::elaboration::Surroundings {
-            standing: check.run().unknowns.entry(measured.scope).standing,
+            standing: crate::elaboration::standing_of(check, measured.scope),
             depth: check.run().writer.unknown_depth(measured.scope),
             parts: crate::elaboration::Parts::Apart,
         };
@@ -1619,9 +1620,8 @@ fn again_part<'s>(
         sources.push(*source);
     }
     let first = sources[0].statement;
-    let run = check.run_mut();
-    run.start(statements[first as usize], first);
-    let limits = run.kernel.limits();
+    crate::elaboration::start(check, statements[first as usize], first);
+    let limits = check.run().kernel.limits();
     check.within(limits);
     check.forming(None);
     let run = check.run_mut();
@@ -1656,7 +1656,7 @@ fn walk_part<'s>(
     members: &[Member],
     sources: &[Source],
 ) -> Elab<(Vec<Again<'s>>, Value<Unknown>)> {
-    let first_unknown = check.run().unknowns.len();
+    let first_unknown = crate::elaboration::unknowns(check).len();
     let mut part = Vec::with_capacity(members.len());
     let mut measured = Vec::with_capacity(members.len());
     for (&member, &source) in members.iter().zip(sources) {
@@ -1838,16 +1838,15 @@ fn rewritten<'s>(
     maker: Value<Unknown>,
 ) -> bool {
     let index = again.source.statement;
-    let run = check.run_mut();
-    run.start(statements[index as usize], index);
-    let limits = run.kernel.limits();
+    crate::elaboration::start(check, statements[index as usize], index);
+    let limits = check.run().kernel.limits();
     check.within(limits);
     check.forming(None);
     let run = check.run_mut();
     let diagnostics = run.logs.diagnostics.len();
     let declared = run.places.len();
     run.of_statement.defining = Some(again.member);
-    let first_unknown = check.run().unknowns.len();
+    let first_unknown = crate::elaboration::unknowns(check).len();
     check.caller_begins(again.member, true);
     check.signature_first();
     let names = &again.names;

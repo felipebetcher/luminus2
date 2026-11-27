@@ -34,13 +34,6 @@ pub struct ConstructorAt {
 /// told of what the writer made. `Kernel::admit`'s run is none, so it has
 /// no quote and no unknown, by type.
 pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer<'s>> {
-    /// Told of an unknown the writer made in the scope of another.
-    fn made_beside(&mut self, unknown: Unknown, other: Unknown);
-
-    /// Told of an unknown the writer made in the scope now, which the end
-    /// of its statement must see filled.
-    fn made_here(&mut self, unknown: Unknown);
-
     /// Told that an unknown, whose value is `written`, stands for a value
     /// that cannot be written yet: the two are to be one.
     ///
@@ -82,7 +75,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         builder.attach(detached);
         let environment = self.entry_environment(other).unwrap_or(Environment::EMPTY);
         self.entry_made(unknown, type_, environment);
-        self.run.made_beside(unknown, other);
+        self.made_as(unknown, crate::rules::entries::MadeAs::Beside(other));
         unknown
     }
 
@@ -311,7 +304,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let (unknown, term) = self.run.writing().builder.unknown();
         let environment = self.run.writing().environment_now();
         self.entry_made(unknown, type_, environment);
-        self.run.made_here(unknown);
+        self.made_as(unknown, crate::rules::entries::MadeAs::Here);
         Ok((unknown, term))
     }
 
@@ -833,7 +826,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 if let Some(made) = made {
                     let type_ = self.state.region.locals[local.0].type_;
                     self.give_part(made, reserved.part, type_, reserved.environment);
-                    self.run.made(made);
+                    self.made_as(made, crate::rules::entries::MadeAs::Raised);
                 }
                 Some(term)
             }

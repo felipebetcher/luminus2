@@ -48,7 +48,7 @@ use luminus_kernel::{KindQuestion, Refinement, Value, Woken, Writer};
 use luminus_terms::Read as _;
 use luminus_terms::{Class, Unknown};
 
-use crate::elaboration::{Ck, Standing};
+use crate::elaboration::Ck;
 use crate::names::Place;
 use crate::walk::Walk;
 
@@ -91,11 +91,13 @@ pub(crate) enum Purpose {
     Kind,
 }
 
+#[derive(Clone)]
 pub(crate) struct UnknownEntry {
     pub(crate) unknown: Unknown,
     pub(crate) role: Purpose,
-    /// Where it was made.
-    pub(crate) standing: Standing,
+    /// Where it was made in its statement; its scope is the kernel's
+    /// (`elaboration::standing_of`).
+    pub(crate) in_statement: crate::elaboration::InStatement,
     pub(crate) place: Place,
     /// It stands in what the checker computes: where it fails, the part
     /// is stuck there, which is the one error (`decided.rs`, `fails`).
@@ -541,39 +543,39 @@ impl<'s> Unknowns<'s> {
 /// told and what waited on it).
 pub(crate) fn told(check: &mut Ck<'_>) {
     for waits in check.take_kinds_waiting() {
-        let unknowns = &mut check.run_mut().unknowns;
+        let unknowns = &mut crate::elaboration::unknowns(check);
         let place = unknowns.entry(waits.question.unknown()).place;
         let step = Waiting::new(Waits::Kind(waits.question), place, waits.refined);
         unknowns.wait_new(waits.on, step);
     }
     for unknown in check.take_given() {
-        check.run_mut().unknowns.wake(unknown);
+        crate::elaboration::unknowns(check).wake(unknown);
     }
 }
 
 /// How many steps wait or waited, what the kernel told taken first.
 pub(crate) fn steps(check: &mut Ck<'_>) -> usize {
     told(check);
-    check.run().unknowns.steps()
+    crate::elaboration::unknowns(check).steps()
 }
 
 /// How many steps are woken and not taken up, what the kernel gave since
 /// woken first: a mark for `next_ready`, of what is woken from here on.
 pub(crate) fn woken_so_far(check: &mut Ck<'_>) -> usize {
     told(check);
-    check.run().unknowns.woken_so_far()
+    crate::elaboration::unknowns(check).woken_so_far()
 }
 
 /// The next step woken since `mark` to take up (`Unknowns::next_ready`),
 /// what the kernel gave since woken first.
 pub(crate) fn next_ready(check: &mut Ck<'_>, mark: usize, woken: Woken) -> Option<u32> {
     told(check);
-    check.run_mut().unknowns.next_ready(mark, woken)
+    crate::elaboration::unknowns(check).next_ready(mark, woken)
 }
 
 /// Drops what is woken above the floor of the innermost attempt, what
 /// the kernel gave since woken first.
 pub(crate) fn clear_ready(check: &mut Ck<'_>) {
     told(check);
-    check.run_mut().unknowns.clear_ready();
+    crate::elaboration::unknowns(check).clear_ready();
 }

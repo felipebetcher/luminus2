@@ -675,7 +675,7 @@ fn part_fits(
             member,
             missing: None,
         });
-        let first = run.unknowns.len();
+        let first = crate::elaboration::unknowns(check).len();
         let fits = compared(check, node, declared, first, part.is_some());
         let run = check.run_mut();
         let missing = run.reading_role.take().and_then(|reading| reading.missing);

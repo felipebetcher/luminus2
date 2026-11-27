@@ -227,15 +227,6 @@ impl<U: Copy> Sequence<U> {
         self.writes
     }
 
-    /// Whether a statement of it took a value apart: what it learned
-    /// holds to its end.
-    #[must_use]
-    pub fn took(&self) -> bool {
-        self.opened
-            .iter()
-            .any(|opened| matches!(opened, Opened::Taking(_)))
-    }
-
     pub(crate) fn names_mut(&mut self) -> &mut Names {
         &mut self.names
     }
@@ -1871,7 +1862,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         if let Some(unknown) = unknown {
             self.give_part(unknown, written, type_, environment);
-            self.run.made(unknown);
+            self.made_as(unknown, crate::rules::entries::MadeAs::Raised);
         }
         Ok(term)
     }

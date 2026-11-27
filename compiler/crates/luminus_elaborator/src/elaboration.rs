@@ -58,8 +58,8 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
-    Budget, Check, Checkpoint, Environment, Local, Refinement, Refusal, Run, Value, Writer, Writes,
-    Writing, Wrong,
+    Budget, Check, Checkpoint, Environment, Local, MadeAs, Refinement, Refusal, Run, Value, Writer,
+    Writes, Writing, Wrong,
 };
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
@@ -75,6 +75,87 @@ use luminus_structures::{Map, Set};
 
 pub(crate) type Ck<'s> = Check<'s, Elaboration<'s>>;
 
+/// The elaborator's table of unknowns, and the one door to it: it first
+/// makes the entry of each unknown the kernel made since
+/// (`Check::take_made`), at its number, so no reader reads the table
+/// short of what the kernel made. An entry made in the scope of another
+/// is of the other's statement and place; any other is of where the walk
+/// stands, at the place the kernel says. O(1) beside the entries made.
+pub(crate) fn unknowns<'c, 's>(check: &'c mut Ck<'s>) -> &'c mut Unknowns<'s> {
+    for made in check.take_made() {
+        let run = check.run_mut();
+        let (in_statement, place, computed) = match made.as_ {
+            MadeAs::Beside(other) => {
+                let entry = run.unknowns.entry(other);
+                (entry.in_statement, entry.place, entry.computed)
+            }
+            MadeAs::Here | MadeAs::Raised | MadeAs::Kind => {
+                let place = Place::of_spot(made.spot).unwrap_or_else(|| run.place(run.standing_at));
+                (run.standing().in_statement(), place, false)
+            }
+        };
+        let role = match made.as_ {
+            MadeAs::Kind => Purpose::Kind,
+            MadeAs::Here | MadeAs::Beside(_) | MadeAs::Raised => Purpose::Made,
+        };
+        let entry = UnknownEntry {
+            unknown: made.unknown,
+            role,
+            in_statement,
+            place,
+            computed,
+            refined: made.refined,
+        };
+        run.unknowns.push(entry, made.as_ == MadeAs::Here);
+    }
+    &mut check.run_mut().unknowns
+}
+
+/// A step that waits or waited, read beside the check: a step holds no
+/// entry, so the entries the kernel made need not be taken first.
+pub(crate) fn step<'c, 's>(check: &'c Ck<'s>, kept: u32) -> &'c crate::unknowns::Waiting<'s> {
+    check.run().unknowns.step(kept)
+}
+
+/// Starts a statement with nothing in scope and nothing waiting: what
+/// the kernel made before is an entry of the statement before.
+pub(crate) fn start<'s>(check: &mut Ck<'s>, statement: Statement<'s>, index: u32) {
+    unknowns(check);
+    check.run_mut().start(statement, index);
+}
+
+/// How far the unknowns are solved, read beside the check
+/// (`Unknowns::solved_so_far`), the entries the kernel made taken first.
+pub(crate) fn solved_so_far(check: &mut Ck<'_>) -> Option<usize> {
+    unknowns(check);
+    let run = check.run();
+    run.unknowns
+        .solved_so_far(&run.writer, |unknown| check.entry_given_up(unknown))
+}
+
+/// Where an unknown stands: the scope of its entry, which is the
+/// kernel's (`Check::entry_environment`), named by the innermost binder
+/// of it the walk entered, and where it was made in its statement.
+/// O(the frames walked to that binder).
+pub(crate) fn standing_of(check: &mut Ck<'_>, unknown: Unknown) -> Standing {
+    let in_statement = unknowns(check).entry(unknown).in_statement;
+    let environment = check
+        .entry_environment(unknown)
+        .unwrap_or(Environment::EMPTY);
+    let depth = check.scope_depth(unknown).unwrap_or(0);
+    let scope = (0..depth).rev().find_map(|level| {
+        let local = check.scope_local(unknown, level)?;
+        check.run().locals.get(&local).copied()
+    });
+    Standing {
+        scope,
+        environment,
+        self_value: in_statement.self_value,
+        self_type: in_statement.self_type,
+        aliases: in_statement.aliases,
+    }
+}
+
 /// Where a thing stood: the innermost binder of its scope, the
 /// environment of the next node there, what `self` and `Self` named and
 /// the names bound to modules. Each unknown holds the one it was made
@@ -86,6 +167,26 @@ pub(crate) type Ck<'s> = Check<'s, Elaboration<'s>>;
 pub(crate) struct Standing {
     pub(crate) scope: Option<u32>,
     pub(crate) environment: Environment,
+    pub(crate) self_value: Option<Member>,
+    pub(crate) self_type: Option<Member>,
+    pub(crate) aliases: u32,
+}
+
+impl Standing {
+    /// Where it stood in its statement, its scope aside.
+    pub(crate) fn in_statement(self) -> InStatement {
+        InStatement {
+            self_value: self.self_value,
+            self_type: self.self_type,
+            aliases: self.aliases,
+        }
+    }
+}
+
+/// Where a thing stood in its statement, besides its scope: what `self`
+/// and `Self` named and the names bound to modules.
+#[derive(Clone, Copy)]
+pub(crate) struct InStatement {
     pub(crate) self_value: Option<Member>,
     pub(crate) self_type: Option<Member>,
     pub(crate) aliases: u32,
@@ -325,7 +426,8 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) statements_made: u32,
     pub(crate) locals: Map<Local<Unknown>, u32>,
 
-    pub(crate) unknowns: Unknowns<'s>,
+    /// Read through `unknowns`, the one door to it.
+    unknowns: Unknowns<'s>,
     /// What the block appends as it goes (`logs.rs`).
     pub(crate) logs: Logs,
     /// The parts in work around the walk (`context.rs`).
@@ -353,12 +455,6 @@ pub(crate) struct Elaboration<'s> {
 
     pub(crate) places: Vec<Place>,
     /// Where each site was written, for what its levels refuse.
-    /// The mention of the lemma of each rule of computation a comparison
-    /// read, by the address of its block and its member.
-
-    /// The refinement in force, as the rules last told the walk
-    /// (`sync_refinement`).
-    pub(crate) refined: Option<Refinement<Unknown>>,
     /// Which sequences written so far have ended, by their serial
     /// (`Writing::serial`), and what a statement reserved in front of a
     /// statement of one gave once its part was walked, for the sequence
@@ -466,7 +562,6 @@ impl<'s> Elaboration<'s> {
             own: Map::default(),
             own_types: Map::default(),
             shapes: Vec::new(),
-            refined: None,
             fields: Map::default(),
             scope: Vec::new(),
             innermost: Map::default(),
@@ -501,8 +596,9 @@ impl<'s> Elaboration<'s> {
         }
     }
 
-    /// Starts a statement with nothing in scope and nothing waiting.
-    pub(crate) fn start(&mut self, statement: Statement<'s>, index: u32) {
+    /// Starts a statement with nothing in scope and nothing waiting,
+    /// once the entries the kernel made are taken (`start`).
+    fn start(&mut self, statement: Statement<'s>, index: u32) {
         self.statement = statement;
         self.statement_index = index;
         // The binders a failed statement left open are given up.
@@ -740,25 +836,6 @@ impl<'s> Elaboration<'s> {
         self.innermost.get(name).copied()
     }
 
-    /// Notes an unknown the writer made in the scope now: it is to be
-    /// filled before its statement ends.
-    fn noted(&mut self, unknown: Unknown, place: Place, role: Purpose) {
-        let entry = self.entry(unknown, place, role);
-        self.unknowns.push(entry, true);
-    }
-
-    /// The entry of an unknown made where the walk stands now.
-    fn entry(&mut self, unknown: Unknown, place: Place, role: Purpose) -> UnknownEntry {
-        UnknownEntry {
-            unknown,
-            role,
-            standing: self.standing(),
-            place,
-            computed: false,
-            refined: self.refined,
-        }
-    }
-
     /// What a mention of a member of another block names.
     pub(crate) fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
         self.writer.import(block, member)
@@ -893,41 +970,9 @@ impl<'s> Run<'s> for Elaboration<'s> {
     ) -> Result<Term, Refusal<Unknown>> {
         check.stated_value(value, type_, naming)
     }
-
-    fn made(&mut self, unknown: Unknown) {
-        let place = self.place(self.standing_at);
-        let entry = self.entry(unknown, place, Purpose::Made);
-        self.unknowns.push(entry, false);
-    }
-
-    fn kind_unknown(&mut self) -> Option<Unknown> {
-        let unknown = self.writer.kind_unknown();
-        let place = self.place(self.standing_at);
-        let entry = self.entry(unknown, place, Purpose::Kind);
-        self.unknowns.push(entry, false);
-        Some(unknown)
-    }
 }
 
 impl<'s> Writes<'s> for Elaboration<'s> {
-    fn made_beside(&mut self, unknown: Unknown, other: Unknown) {
-        let entry = self.unknowns.entry(other);
-        let entry = UnknownEntry {
-            unknown,
-            role: Purpose::Made,
-            standing: entry.standing,
-            place: entry.place,
-            computed: entry.computed,
-            refined: self.refined,
-        };
-        self.unknowns.push(entry, false);
-    }
-
-    fn made_here(&mut self, unknown: Unknown) {
-        let place = self.place(self.standing_at);
-        self.noted(unknown, place, Purpose::Made);
-    }
-
     fn stands_for(
         check: &mut Ck<'s>,
         written: Value<Unknown>,
@@ -1080,6 +1125,8 @@ pub(crate) fn begin_attempt<'s>(check: &mut Ck<'s>) -> Attempt<'s> {
 
 /// Keeps what was done since an attempt started.
 pub(crate) fn keep<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
+    // What the attempt made is an entry made inside it.
+    unknowns(check);
     check.commit(attempt.kernel);
     let run = check.run_mut();
     run.unknowns.keep(attempt.unknowns);
@@ -1093,6 +1140,8 @@ pub(crate) fn keep<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
 /// past the attempt, as a statement that failed leaves nothing past
 /// itself (`Elaboration::start`).
 pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
+    // What the attempt made is an entry made inside it, given up with it.
+    unknowns(check);
     let run = check.run_mut();
     let (depth, environment) = attempt.writer;
     run.writer.abandon(depth);
@@ -1102,7 +1151,7 @@ pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
     check.rollback(attempt.kernel);
     // What the attempt read stays read, for the answer that leaves it;
     // an unknown it made is gone with it.
-    let made = check.run().unknowns.len();
+    let made = crate::elaboration::unknowns(check).len();
     check.keep_met(|unknown| unknown.index() < made);
 }
 
@@ -1131,12 +1180,6 @@ pub(crate) fn token(token: Token) -> At {
     At::Token(token)
 }
 
-/// Tells the walk the refinement in force: an unknown made from here on
-/// is made under it.
-pub(crate) fn sync_refinement(check: &mut Ck<'_>) {
-    check.run_mut().refined = check.refinement();
-}
-
 /// Stands under a refinement to take up work left there, and gives back
 /// the one to come back to.
 pub(crate) fn stand_under(
@@ -1145,7 +1188,6 @@ pub(crate) fn stand_under(
 ) -> Option<Refinement<Unknown>> {
     let from = check.refinement();
     check.refine_to(refined);
-    sync_refinement(check);
     from
 }
 
@@ -1181,12 +1223,11 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             );
         }
         Refusal::Stuck(unknown) => {
-            let run = check.run_mut();
-            let message = run.unknowns.get(unknown).map_or_else(
+            let message = unknowns(check).get(unknown).map_or_else(
                 || Message::new("nothing fixes what stands here"),
                 |entry| crate::unify::open_message(&entry.role),
             );
-            return run.error(Code::CannotInfer, at, message);
+            return check.run_mut().error(Code::CannotInfer, at, message);
         }
         Refusal::Differs(Wrong::Mismatch, differ) => {
             return crate::printer::mismatch(check, differ.found, differ.expected, at);

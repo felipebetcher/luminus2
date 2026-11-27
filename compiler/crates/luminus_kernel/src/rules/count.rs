@@ -94,7 +94,7 @@ use crate::rules::check::Check;
 use crate::rules::class::{Answered, Held};
 use crate::rules::evaluate::Kinding;
 use crate::rules::run::{KindQuestion, Refusal, Run, Wrong};
-use crate::rules::typed::Typed;
+use crate::rules::typed::{Typed, Writing as _};
 use crate::rules::typing::Telescope;
 use crate::rules::value::ClosureNode;
 use crate::rules::value::{Holding, Local, Origin, Value};
@@ -3037,7 +3037,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// stands for it where it is not found yet.
     ///
     /// It is not found yet in two cases, and whoever runs the rules
-    /// then makes an unknown for it (`Run::kind_unknown`); the term
+    /// then makes an unknown for it (`Writing::kind_unknown`); the term
     /// holds the unknown, so the kind has one place.
     ///
     /// - A class it reads waits on an unknown: the question is kept for
@@ -3062,7 +3062,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let (Ok(kind), false) = (&found, unwhole) {
             return Ok(Kinded::Is(*kind));
         }
-        let Some(unknown) = self.run.kind_unknown() else {
+        let Some(unknown) = self.run.writing().kind_unknown() else {
             return found.map(Kinded::Is);
         };
         self.kind_entry_made(unknown);

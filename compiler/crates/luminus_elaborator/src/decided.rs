@@ -682,11 +682,11 @@ fn shown(atoms: &[(String, String)]) -> String {
 
 /// What asked for a hole, in words (`language/errors.md`): the `_` the
 /// program wrote, a binder a call leaves out, or what an operator owes.
-fn asked_by(check: &Ck<'_>, unknown: Unknown) -> String {
-    let run = check.run();
-    let Some(entry) = run.unknowns.get(unknown) else {
+fn asked_by(check: &mut Ck<'_>, unknown: Unknown) -> String {
+    let Some(entry) = crate::elaboration::unknowns(check).get(unknown).cloned() else {
         return "the checker".to_owned();
     };
+    let run = check.run();
     let operator = match entry.place.at {
         crate::names::At::Node(node) => matches!(
             run.statement.expression(node),

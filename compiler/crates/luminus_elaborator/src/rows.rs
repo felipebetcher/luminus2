@@ -111,9 +111,7 @@ use luminus_terms::Unknown;
 
 use crate::call::{Entries, One, read_entries};
 use crate::constructors::unknown_constructor;
-use crate::elaboration::{
-    Ck, Elab, Elaboration, Stop, Tried, node as at_node, sync_refinement, token as at_token,
-};
+use crate::elaboration::{Ck, Elab, Elaboration, Stop, Tried, node as at_node, token as at_token};
 use crate::expression::{Operand, builds, call_with, check_against, field_signs, stand_at, text};
 use crate::front::{self, Front};
 use crate::loops::Handed;
@@ -964,7 +962,6 @@ impl Rows {
                         MatchEnds::Typed(typed) => break typed,
                     }
                 };
-                sync_refinement(check);
                 Ok(eliminated)
             }
         }
@@ -988,7 +985,6 @@ impl Rows {
                     asking.answer(check, stated)
                 }
                 SplitStep::AsksBranch(mut asking) => {
-                    sync_refinement(check);
                     let offer = asking.offer();
                     // The rows of the branch of a `match` know which
                     // constructor took the place apart.
@@ -2168,7 +2164,6 @@ impl Rows {
                     };
                     // What the statement learned holds for the rest of
                     // the block.
-                    sync_refinement(check);
                     let hypotheses = bindings.split_off(signs.len());
                     self.taken.insert(
                         place,

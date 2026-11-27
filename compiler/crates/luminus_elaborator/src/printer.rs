@@ -868,8 +868,9 @@ impl<'r, 's> Spelling<'r, 's> {
     /// O(the scope).
     fn of_unknown(check: &'r Ck<'s>, unknown: Unknown) -> Self {
         let run = check.run();
-        let names = check.scope_locals(unknown).into_iter().map(|local| {
-            let binder = *run.locals.get(&local?)?;
+        let depth = check.scope_depth(unknown).unwrap_or(0);
+        let names = (0..depth).map(|level| {
+            let binder = *run.locals.get(&check.scope_local(unknown, level)?)?;
             run.binders[binder as usize].name.map(str::to_owned)
         });
         Self::named(run, names.collect())

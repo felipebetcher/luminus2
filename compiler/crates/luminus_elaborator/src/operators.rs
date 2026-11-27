@@ -1001,7 +1001,7 @@ pub(crate) fn from_table(
         }
         InTable::Declared(block, member) => (block, member),
     };
-    let at = check.run().unknowns.entry(unknown).place.at;
+    let at = crate::elaboration::unknowns(check).entry(unknown).place.at;
     // The chain of goals above this one.
     let mut above = check.run().premises.get(&unknown).copied();
     while let Some((parent, parent_slot, parent_type)) = above {

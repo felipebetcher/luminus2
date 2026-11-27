@@ -974,13 +974,13 @@ pub(crate) fn quietly<R: crate::elaboration::Leaves>(
     }
     // An unknown the attempt makes is gone once it is given up: what
     // waits on one waits on nothing that outlives the attempt.
-    let older = check.run().unknowns.len();
+    let older = crate::elaboration::unknowns(check).len();
     let given: Option<Given> = given.map(Into::into);
     use crate::elaboration::Tried;
     let tried = crate::elaboration::attempt(check, |check| {
         let made = (|| {
             let (hole, typed) = check.hole_of(goal)?;
-            let at = at.unwrap_or_else(|| check.run().unknowns.entry(hole).place.at);
+            let at = at.unwrap_or_else(|| crate::elaboration::unknowns(check).entry(hole).place.at);
             let outcome = in_own_scope(check, hole, |check, own| {
                 run(check, own, goal, at, When::Quietly, given)
             })?;
@@ -1820,7 +1820,7 @@ fn reported(
             crate::elaboration::passed("the search for this goal", budget),
         ),
     };
-    let entry = check.run().unknowns.get(hole);
+    let entry = crate::elaboration::unknowns(check).get(hole);
     let computed = entry.is_some_and(|entry| entry.computed);
     // A binder a call leaves out stands where the call is written.
     let of_call =

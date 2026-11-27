@@ -251,15 +251,10 @@ impl<'s> Writing<'s> {
             }
         }
         check.gives(&holds);
-        let took = self.sequence.took();
         let ended = check
             .sequence_ends(Fresh::NEW, self.sequence, result)
             .map_err(Stop::from)
             .and_then(|ended| crate::unify::next(check, ended));
-        // What a statement that took a value apart learned held to here.
-        if took {
-            crate::elaboration::sync_refinement(check);
-        }
         check.run_mut().leave(depth);
         ended
     }
@@ -316,11 +311,8 @@ fn count_finished(check: &mut Ck<'_>) {
     if sequences != 1 {
         return;
     }
-    let run = check.run();
-    let seen = run
-        .unknowns
-        .solved_so_far(&run.writer, |unknown| check.entry_given_up(unknown));
-    let solved = seen.is_some_and(|seen| check.run_mut().unknowns.seen_solved_to(seen));
+    let seen = crate::elaboration::solved_so_far(check);
+    let solved = seen.is_some_and(|seen| crate::elaboration::unknowns(check).seen_solved_to(seen));
     check.count_finished(solved);
 }
 

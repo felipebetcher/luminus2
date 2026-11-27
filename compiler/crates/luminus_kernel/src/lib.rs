@@ -33,7 +33,7 @@ pub use rules::count::{
 };
 pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::decided::{Decided, Goal};
-pub use rules::entries::{Numbered, Showing};
+pub use rules::entries::{Made, MadeAs, Numbered, Showing};
 pub use rules::equality::{Ap, ApPart, Cast, CastPart};
 pub use rules::evaluate::Arm;
 pub use rules::facts::{Edge as LevelEdge, Facts, Ranks};
