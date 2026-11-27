@@ -67,9 +67,10 @@ pub(super) fn thawed(
         let theirs = frozen.arguments[position];
         let held_address = crate::addresses::read(check, theirs)?;
         use crate::addresses::Relation;
-        let steps = match crate::addresses::relation(check, &asked_address, &held_address)? {
+        let steps = match crate::addresses::relation(check, node, &asked_address, &held_address)? {
             Relation::Same => Vec::new(),
-            Relation::Below(steps) => steps,
+            Relation::Inside(steps) => steps,
+            Relation::Stopped(spent) => return Err(budget(check, node, spent)),
             Relation::Other if asked_address.steps.is_empty() && held_address.steps.is_empty() => {
                 match same_argument(check, node, asked.types[at], theirs, address, true)? {
                     Same::Converts => Vec::new(),
@@ -77,7 +78,12 @@ pub(super) fn thawed(
                     _ => continue,
                 }
             }
-            Relation::Above | Relation::Apart | Relation::Other => continue,
+            Relation::Equal
+            | Relation::Covers
+            | Relation::Apart
+            | Relation::Overlap
+            | Relation::Doubt(_)
+            | Relation::Other => continue,
         };
         // The cell type is the fact's own, which is the record's where it
         // is at an address above the one asked.

@@ -23,8 +23,8 @@ use luminus_structures::{Id, InternTable, Name, hash_words};
 use crate::block::Block;
 use crate::form::{
     Acts, Binder, Branch, BranchForm, Class, Declaration, Default, Ending, Form, Import, Kind,
-    Kinded, Known, Member, Polarities, Read, Site, Stated, Target, Term, Termination, Unknown,
-    Written,
+    Kinded, Known, Member, Polarities, Primitive, Read, Site, Stated, Target, Term, Termination,
+    Unknown, Written,
 };
 use crate::store::{
     Entry, Node, OPEN, Store, TAKE, Tag, WAITS, pack_class, pack_kind, pack_mark,
@@ -815,31 +815,26 @@ impl<'s> TermBuilder<'s> {
         Term(self.large(Tag::List, range, start), 0)
     }
 
-    /// The values of an array where code runs, at its type, with the
-    /// type of its cells; where `repeated`, one item taken as many times
-    /// as the type's length.
-    pub fn array(&mut self, type_: Term, cells: Term, items: &[Term], repeated: bool) -> Term {
+    /// An operation only the checker writes, of the type it states, with
+    /// its parts.
+    ///
+    /// # Panics
+    ///
+    /// Where the primitive takes another count of parts.
+    pub fn primitive(&mut self, primitive: Primitive, type_: Term, parts: &[Term]) -> Term {
+        assert!(primitive.takes(parts.len()), "a primitive has its parts");
         let start = self.store.extra.len();
-        let mut range = self
-            .store
-            .free_range(type_.0)
-            .max(self.store.free_range(cells.0));
+        let mut range = self.store.free_range(type_.0);
         self.store.extra.extend([
             type_.0.word(),
-            cells.0.word(),
-            count(items.len()) << 1 | u32::from(repeated),
+            crate::store::pack_primitive(primitive),
+            count(parts.len()),
         ]);
-        for item in items {
-            range = range.max(self.store.free_range(item.0));
-            self.store.extra.push(item.0.word());
+        for part in parts {
+            range = range.max(self.store.free_range(part.0));
+            self.store.extra.push(part.0.word());
         }
-        Term(self.large(Tag::Array, range, start), 0)
-    }
-
-    /// A list of cells seen as an array, with the proof of its length
-    /// and the mention of `array_length` that states it.
-    pub fn sized(&mut self, type_: Term, cells: Term, length: Term, statement: Term) -> Term {
-        Term(self.four(Tag::Sized, [type_, cells, length, statement]), 0)
+        Term(self.large(Tag::Primitive, range, start), 0)
     }
 
     /// The field `field`, counted from zero, of a value.
@@ -848,49 +843,6 @@ impl<'s> TermBuilder<'s> {
         let range = self.store.free_range(value.0);
         self.store.extra.extend([value.0.word(), field]);
         Term(self.large(Tag::Projection, range, start), 0)
-    }
-
-    /// The address of a field of the record in the cell at `at`, of the
-    /// type `type_`.
-    pub fn field(&mut self, at: Term, type_: Term, field: u32) -> Term {
-        let start = self.store.extra.len();
-        let range = self
-            .store
-            .free_range(at.0)
-            .max(self.store.free_range(type_.0));
-        self.store
-            .extra
-            .extend([at.0.word(), type_.0.word(), field]);
-        Term(self.large(Tag::Field, range, start), 0)
-    }
-
-    /// The cut of an access to a record, its pieces of the type stated.
-    pub fn cut(&mut self, access: Term, pieces: Term) -> Term {
-        let start = self.store.extra.len();
-        let range = self
-            .store
-            .free_range(access.0)
-            .max(self.store.free_range(pieces.0));
-        self.store.extra.extend([access.0.word(), pieces.0.word()]);
-        Term(self.large(Tag::Cut, range, start), 0)
-    }
-
-    /// The mend of an access to a record, of the type stated, from its
-    /// shell and its pieces.
-    pub fn mend(&mut self, type_: Term, shell: Term, pieces: &[Term]) -> Term {
-        let start = self.store.extra.len();
-        let mut range = self
-            .store
-            .free_range(type_.0)
-            .max(self.store.free_range(shell.0));
-        self.store
-            .extra
-            .extend([type_.0.word(), shell.0.word(), count(pieces.len())]);
-        for piece in pieces {
-            range = range.max(self.store.free_range(piece.0));
-            self.store.extra.push(piece.0.word());
-        }
-        Term(self.large(Tag::Mend, range, start), 0)
     }
 
     /// A value of the type `from` seen at the type `to`, along a proof

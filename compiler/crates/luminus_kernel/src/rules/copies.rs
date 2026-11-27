@@ -52,7 +52,7 @@
 //! copies of its member so far. Space: the copies and their values, and
 //! one entry of the work list for each part waiting to be walked.
 
-use luminus_terms::{Class, Declaration, Form, Kind, Kinded, SequenceStatement, Term};
+use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Primitive, SequenceStatement, Term};
 
 use crate::rules::check::Check;
 use crate::rules::class::Held;
@@ -640,7 +640,6 @@ impl<'s> Check<'s> {
             | Form::Number { .. }
             | Form::Offset { .. }
             | Form::List { .. }
-            | Form::Sized { .. }
             | Form::Decided { .. }
             | Form::Ap { .. }
             | Form::Unknown { .. } => {}
@@ -652,14 +651,18 @@ impl<'s> Check<'s> {
             }
             Form::Tuple { fields } => parts.extend(fields.iter().map(at)),
             Form::Projection { value, .. } => parts.push(at(value)),
-            Form::Field { at: address, .. } => parts.push(at(address)),
-            Form::Cut { access, .. } => parts.push(at(access)),
-            Form::Mend { shell, pieces, .. } => {
-                parts.push(at(shell));
-                parts.extend(pieces.iter().map(at));
-            }
+            Form::Primitive {
+                primitive,
+                parts: of,
+                ..
+            } => match primitive {
+                Primitive::FieldAddress(_) | Primitive::Cut { .. } | Primitive::Mend { .. } => {
+                    parts.extend(of.iter().map(at));
+                }
+                Primitive::Array { .. } => parts.extend(of.from(1).iter().map(at)),
+                Primitive::Sized => {}
+            },
             Form::Cast { value, .. } => parts.push(at(value)),
-            Form::Array { items, .. } => parts.extend(items.iter().map(at)),
             Form::Application {
                 function,
                 arguments,

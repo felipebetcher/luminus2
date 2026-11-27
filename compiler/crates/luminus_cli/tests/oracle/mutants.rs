@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use luminus_terms::{
-    Acts, Block, Class, Declaration, Form, Kind, Kinded, Known, Member, Never, Read,
+    Acts, Block, Class, Declaration, Form, Kind, Kinded, Known, Member, Never, Primitive, Read,
     SequenceStatement, Target, Term,
 };
 
@@ -631,16 +631,19 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
         term(found, block, Operator::OwnSort, seen, edit);
     }
     match seen.form {
-        Form::Mend { pieces, .. } if !pieces.is_empty() => {
+        Form::Primitive {
+            primitive: Primitive::Mend { .. },
+            parts,
+            ..
+        } if parts.len() > 1 => {
             term(
                 found,
                 block,
                 Operator::DropPiece,
                 seen,
-                Edit::DropArgument(pieces.len() - 1),
+                Edit::DropArgument(parts.len() - 1),
             );
         }
-        Form::Mend { .. } => {}
         Form::Function {
             kind: Kinded::Is(kind),
             binders,
@@ -952,7 +955,12 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                 term(found, block, Operator::Huge, seen, Edit::Huge);
             }
         }
-        Form::Offset { .. } | Form::List { .. } | Form::Array { .. } => {
+        Form::Offset { .. }
+        | Form::List { .. }
+        | Form::Primitive {
+            primitive: Primitive::Array { .. },
+            ..
+        } => {
             term(found, block, Operator::NumberType, seen, Edit::NumberType);
         }
         Form::Variable(_) => variable(block, seen, found, members),
@@ -1001,10 +1009,8 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
         | Form::TupleType { .. }
         | Form::Tuple { .. }
         | Form::Projection { .. }
-        | Form::Field { .. }
-        | Form::Cut { .. }
+        | Form::Primitive { .. }
         | Form::Cast { .. }
-        | Form::Sized { .. }
         | Form::Ap { .. }
         | Form::Unknown { .. } => {}
     }

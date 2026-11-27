@@ -22,6 +22,7 @@ pub(crate) mod copies;
 pub(crate) mod count;
 pub(crate) mod crossing;
 pub(crate) mod decided;
+pub(crate) mod divided;
 pub(crate) mod entries;
 pub mod enumerations;
 pub(crate) mod equality;

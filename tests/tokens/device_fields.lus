@@ -1,0 +1,32 @@
+// A former whose cut by field has no shell (`language/tokens.md`, Cutting
+// and mending): a `Device` of a block of registers is cut into the
+// `Device` of each register where one is asked, and mended from all of
+// them, at one part, where the block is asked.
+
+(Pointer) = std.memory;
+(Device, read, write) = std.device;
+
+Block = type { (status: u32, data: u32) };
+
+// One register of the block, read: the block is cut, and mended at the end.
+status = function (at: Pointer(Block), device: Device(at)) -> (got: u32, device: Device(at)) {
+    (got) = read(at = at.status.pointer);
+    (got = got, device = _)
+};
+
+// Both registers, one after the other.
+both = function (at: Pointer(Block), device: Device(at)) -> (device: Device(at)) {
+    write(at = at.status.pointer, value = 1);
+    write(at = at.data.pointer, value = 2);
+    (device = _)
+};
+
+// The block from the registers, which nothing cut.
+gathered = function (at: Pointer(Block), s: Device(at.status.pointer), d: Device(at.data.pointer)) -> (device: Device(at)) {
+    (device = _)
+};
+
+// A register missing: the block is not mended.
+missing = function (at: Pointer(Block), s: Device(at.status.pointer)) -> (device: Device(at)) {
+    (device = _) //~ ERROR LUS4018
+};

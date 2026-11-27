@@ -20,7 +20,7 @@
 use luminus_kernel::{Numeric, Shape, Value};
 
 use crate::elaboration::{Elab, Elaborator};
-use crate::operators::{InTable, is_former, key_of};
+use crate::operators::{is_former, key_of};
 use crate::roles::Role;
 
 /// The view of a type: the instance applied, a value of `View(T, N)`,
@@ -53,7 +53,7 @@ pub(crate) fn view_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<V
         (std::sync::Arc::as_ptr(trait_block) as usize, trait_member),
         key_of(&former),
     );
-    let InTable::Declared(block, member) = check.elaboration.instance(slot) else {
+    let Some((block, member)) = check.elaboration.instance_told(slot)? else {
         return Ok(None);
     };
     let target = match block {

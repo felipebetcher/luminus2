@@ -206,9 +206,16 @@ scope. There is one trait for each kind of move:
   and its fact as functions of the cell's type, address and content, and
   the token's part. The fact a request that only reads is answered by is
   the one the instance at the former asked names.
-- The cut and the mend by field of a former other than `Access`, with a
-  shell or with none. The cut of an `Access` by field, and its mend with the
-  shell, are built into the checker ([What is built in](memory.md#what-is-built-in)).
+- **`Divisible(Token)`**: the cut by field with no shell and its mend, over
+  the token as a function of its cell's type, address and part. What a cut
+  gives is the token at the address of each field in the program, a tuple
+  the fields of the record decide, which no field of an instance can state
+  for every record: so the trait has no field, the checker writes the cut and
+  the mend as it does for an access, and an instance is the assumption that
+  its former is so cut. Only `memory.lus` writes its constructor, so an
+  instance elsewhere is an `external`. The cut of an `Access` by field, and
+  its mend with the shell, are built into the checker
+  ([What is built in](memory.md#what-is-built-in)).
 - The cut of an array by range and by cell, and its mend.
 
 A token holds no more than its type where its former is declared to have one
@@ -254,8 +261,9 @@ a fact in scope, from `Filled` of the value the steps reach, or as a cell of an
 array in hand, and casts the access to `.Initialized` of a value with no name.
 A content that is not known to be full is LUS4005.
 
-A former whose cut by field has no shell, as `Device`, is cut into the tokens
-of its fields in the program and mended from all of them at one part. A
+A former whose cut by field has no shell, as `Device`, is cut through its
+instance of `Divisible` into the tokens of its fields in the program and
+mended from all of them at one part. A
 record with no field in the program is not cut by it, since its mend would
 make a token from nothing.
 

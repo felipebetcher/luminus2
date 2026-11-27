@@ -55,7 +55,7 @@
 //! type and a tuple type are value forms as they stand, and so is a call
 //! of a static address (`Known::StaticAddress`, a string and `.pointer`
 //! of a constant) whose keys are. An address the linker resolves is one
-//! too: a call stated `AddressAtOffset` (`at_offset`, `retype`) gives
+//! too: a call stated `AtOffset` or `Retype` (`at_offset`, `retype`) gives
 //! its arguments in the program, and the address of a field inside a
 //! value form is one, a symbol and a constant offset.
 //!
@@ -172,8 +172,9 @@ impl<'s> Check<'s> {
                             // An address at a constant offset from one that is a
                             // value form is one: its arguments in the program are.
                             Some(Declaration::External { .. })
-                                if self.known_name(node.global())
-                                    == Some(Known::AddressAtOffset) =>
+                                if self.known_name(node.global()).is_some_and(|known| {
+                                    matches!(known, Known::AtOffset | Known::Retype)
+                                }) =>
                             {
                                 let type_ = self.state.declared_type(&self.work, node.mention)?;
                                 (Some(self.telescope(type_)?), 0)

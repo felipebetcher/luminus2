@@ -900,8 +900,11 @@ LLVM says of `load`, `store`, `memcpy` and `freeze`, and IEEE-754.
 
 Two forms of memory are built into the checker
 ([Principle](README.md#principle)): the address of a field, and the cut of an
-access by field, with its shell and mend. `Pointer` and `Array` name them, and
-a new record adds no `external`. The cell of a local with an address is the
+access by field, with its shell and mend. The same cut and mend take a token
+of another former through its instance of `Divisible`, with no shell
+([The search for tokens](tokens.md#the-search-for-tokens)): the instance is the
+`external`. `Pointer` and `Array` name them, and a new record adds no
+`external`. The cell of a local with an address is the
 checker's too. `Access` and `Shell` are `tracked` by their type
 ([Where marks are written](theory.md#where-marks-are-written)).
 Everything else of this section is an `external` of the library.

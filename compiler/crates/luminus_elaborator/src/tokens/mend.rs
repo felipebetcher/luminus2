@@ -28,7 +28,7 @@ pub(super) fn mended_at(
         let Some([_, at, ..]) = check.shell_parts(held.type_)? else {
             continue;
         };
-        if crate::addresses::is_at(check, at, target)? {
+        if crate::addresses::is_at(check, node, at, target)? {
             shell = Some(held);
             break;
         }
@@ -183,7 +183,7 @@ pub(super) fn piece_at(
         let Some([_, at, ..]) = check.access_parts(held.type_)? else {
             continue;
         };
-        if crate::addresses::is_at(check, at, target)? {
+        if crate::addresses::is_at(check, node, at, target)? {
             return Ok(Some(held));
         }
     }

@@ -201,39 +201,6 @@ Stage 1, the defects and the structures their fixes need, is done.
 - **Needs.** Nothing.
 - **Size.** M.
 
-#### 33. Steps of an address
-
-- **Subject.** `s3 f2` with `s1 f7`:
-  - each kind of step gives its relation (`Same | Inside | Covers |
-    Apart | Overlap | Doubt`), its cut and its mend;
-  - the class of an address is read from the congruence closure;
-  - `Field`, `Cut`, `Mend`, `Sized` and `Array` become one form of an
-    operation the checker writes.
-- **Compiler.**
-  - `addresses.rs` (`Step`, `relation`, `class`).
-  - `tokens/` `cut_down`, `mended_at` and `piece_at` become loops
-    over steps.
-  - `form.rs` and its matches in the kernel.
-- **Rows.**
-  - a6.20: `at_cell` and `at_offset` with the laws of a range of a
-    range, as rules, read by a program over two cells.
-  - a5.16: `Device`'s cut by field with no shell, a cut of a former other
-    than `Access` by a field step, as an instance of a trait of
-    `memory.lus` the search writes through (`tokens/moves.rs`,
-    `moved_through`, as unit 26 left the moves).
-  - Also phases 24d: an equation of two addresses with no local links
-    their roots.
-- **No program yet** (what the closure sees; taken when a program shows
-  them): two calls that differ at an argument whose cast does not compute
-  (a variable of an indexed type) are not proved equal; a list equal to a
-  call only by a hypothesis is not matched (matching modulo the closure's
-  classes).
-- **Library and model.** The range laws in `memory.lus`, as rules.
-- **Needs.** Units 26 and 31.
-- **Size.** M, about 2,500 lines (`s3 f2`: `addresses.rs` doubles from
-  200 lines, about 250 generalized in `tokens/`; `s1 f7` small to
-  medium).
-
 #### 34. Arrays by range and by cell
 
 - **Subject.** Phases 24d's moves:
@@ -242,7 +209,13 @@ Stage 1, the defects and the structures their fixes need, is done.
   - the contents of the pieces are spelled as `memory.md` says;
   - tokens in the contents of accesses at any depth;
   - a content that is no constructor of `Content` is opened.
-- **Compiler.** The range and cell steps of unit 33, with their moves as
+- **Compiler.** The range and cell steps exist and are compared
+  (`addresses.rs`, `Step::Cell`, `Step::Range`, `step_relation`): a token
+  that covers what is asked comes as `Relation::Inside` with the step that
+  cuts it down, at the start asked less the token's. Their cut is
+  `not_built` in `cut_down` (`tokens/address.rs`) and their mend is not
+  written; this unit writes both as calls through `moved_through` of an
+  instance of a trait of `memory.lus` at the former, with their moves as
   instances (`cut`, `mend`, `as_cell`, `as_array`, `spread`,
   `gather`).
 - **Rows.**
@@ -294,6 +267,10 @@ Stage 1, the defects and the structures their fixes need, is done.
   - the layout of a some-type.
 - **Compiler.** `some.rs`, `cells.rs`, the views, and the layout's
   reading of a bare former as its some-type.
+  The cut through `Divisible` refuses a field that mentions another
+  (`divided.rs`, `divided_fields`, `CellType`): its piece would be the
+  family at the some-type of the field, which the rule has no way to
+  read off the piece's type; the cut of an access takes it.
 - **Rows.**
   - a1.27, a1.28: `a1/p2/some_pointer.lus`.
   - a4.5, a4.15, a4.21, a4.25: `a4/m2/some_type_cell.lus`.
@@ -313,7 +290,10 @@ Stage 1, the defects and the structures their fixes need, is done.
   - a `match` on an address;
   - a write with `.Uninitialized` fields starts `.D`;
   - a variant is shown full and moved out whole.
-- **Compiler.** A cut at a constructor, as a step of unit 33. The tag
+- **Compiler.** A cut at a constructor, a kind of step of its own: a
+  variant of `AddressStep` read in `Check::address_step` (kernel,
+  `cells.rs`), its relation in `step_relation` and its cut and mend
+  where the field step's are (`addresses.rs`, The steps). The tag
   through the walk. `rows.rs` for a scrutinee that is an address.
 - **Rows.**
   - a4.26, a4.32, a4.33, a4.34, a4.35, a4.36: `a4/m2/variants.lus`.
@@ -534,7 +514,11 @@ Stage 1, the defects and the structures their fixes need, is done.
   - `copy_bytes` and `freeze_bytes`;
   - the checker's memory read through them;
   - no import for them.
-- **Compiler.** The bytes step of unit 33, with its moves as instances.
+- **Compiler.** The bytes step, a kind of step of its own
+  (`addresses.rs`, The steps): a variant of `AddressStep` read in
+  `Check::address_step`, where `retype` is a step only over a range of one
+  cell at its element today, its relation in `step_relation`, and its cut
+  and mend through `moved_through`, with its moves as instances.
 - **Rows.**
   - a5.20, a4.47, a3.52, a6.28, a6.29: programs over the moves of
     `bytes.lus`.
@@ -950,7 +934,7 @@ the kernel calls is whoever finds the ranks of levels
 | `Check::inferable_term`, `Check::motive_matters`; the count's records, each placed where its part is taken (`Event::Part`) | kernel | 15 (done) | 19, 21, 40, 41 |
 | Conditional rules in a tree of their own per head (`Head::conditional`, which conversion, the critical pairs and `Kernel::admit` never read); `Check::conditional_matches(value) -> Vec<Matched { rule, values }>`; the one matcher, called by the arithmetic and the closure; the status per head for the order by which rules end (`Rules::ordered`, `Rules::statuses`; LUS2051 where two rules disagree) | kernel `computation.rs`, `rules_in_force.rs`; elab `conditional.rs` | 31 (done) | 32, 33, 34, 47, 48 |
 | Rules of a goal: a lemma to `Gives(G)` is a rule of the head of `G` (`Known::Gives`, `Rule::of_a_goal`), asked by the driver where the head's decider does not prove a goal, its conditions parts (`conditional::by_rules`); a judgment a walk reads is stated by an instance and refused as a rule (LUS2051, `OfJudgment`). A part asked by a decider that builds a value, named by a local (`Goal::named_part`); a part of function type under its binders (`ProofPart::Sequence`, `PartBinder` with its mark). `FilledCells` is a goal form. A value in hand read over a value (`Check::in_hand_value`). The one type a `match` takes its scrutinee at, an array as the list of its cells (`Check::matched_type`; the `Known::Former` of `Array` states `List` and `Content`) | kernel `rules_in_force.rs`, `writer/proof.rs`, `count.rs`, `convert.rs`; elab `deciders.rs`, `conditional.rs`, `contents.rs` | 32 | 20, 38, 48, 63 |
-| Steps of an address: relation, cut, mend | elab `addresses.rs` (`Step`) | 33 | 34, 35, 38, 47 |
+| Steps of an address: the one reader of a step (`Check::address_step`, `AddressStep`: a field, a cell, a range), the search's `Step` and `relation` (`Same`, `Equal`, `Inside`, `Covers`, `Apart`, `Overlap`, `Doubt`), each kind's cut (`cut_down`) and mend; the cut and the mend by field of a token of another former through its instance of `Divisible`, the instance in the place of the shell (`Primitive::Cut` and `Mend`, `through`) | kernel `cells.rs`, `divided.rs`; elab `addresses.rs`, `tokens/divided.rs` | 33 (done) | 34, 35, 36, 38, 47 |
 | The one decoder of a layout node: `LayoutNode<V>`, `ScalarKind<V>`, `Check::layout_node`, `scalar_kind`, `layout_value`, read by `layout.rs`, `rep.rs`, `valid.rs` and `known.rs` | kernel `rules/layout_node.rs` | 39 (done) | 36, 48, 56 |
 | A fact read off a hypothesis, `Check::read_fact` (its relation by `Check::relation`, unit 29); `Walking::chosen`, the field variables `each_field` binds, so a type that waits only on fields before it can be built (rule 5) | kernel `reading.rs`, `walk.rs` | 39 (done) | 30, 36, 38, 48 |
 | The walk of copies: every definition that runs is a root; a copy is recorded where the replay meets a call whose key and `Type` arguments are known, and walked once when the block ends; a failure in a copy is reported at the call that chose its values. LUS6004 by the graph of ECMA-335 II.9.2 | kernel `rules/copies.rs` | 10 (done) | 39, 43, 56 (lowers them) |
@@ -1019,7 +1003,6 @@ that change the same mechanism or the same large file:
 | 30 literals at keys | numbers, cases (24) | 28 (`unify.rs`); 9 (`literals.rs`) |
 | 31 rules with conditions | roles, cases (24) | 32 (`contents.rs`) |
 | 32 `Full`, `Filled` | rules (31), deciders | 31, 48 |
-| 33 steps of an address | moves (26), rules (31) | 26, 34 (`tokens/`, `addresses.rs`); 23 (`form.rs`) |
 | 34 arrays | steps (33), instances (25) | 35, 47 (`tokens/`) |
 | 35 facts | arrays (34) | 34, 47 |
 | 36 some-types | places (13), steps (33), the layout decoder (39) | 14, 38 (`places.rs`); 37 (the fields of a value by its constructor) |
@@ -1046,8 +1029,8 @@ at most one of each. Within a lane a unit starts when the one before it
 has landed and its needs, named in brackets, have landed. Done, and so
 out of the lanes: units with no section left.
 
-1. **Tokens and memory:** 33, then 26b, 26c, 26d, 34 [33], 35 [34],
-   36 [33], 38 [33], 47 [33] and 48 [47], one at a time.
+1. **Tokens and memory:** 26b, 26c, 26d, 34, 35 [34], 36, 38, 47 and
+   48 [47], one at a time.
 2. **Functions, loops and waits:** 41 → 42 → 44 → 45 [42, 44] →
    46 [45].
 3. **Alone:** 65.
@@ -1057,7 +1040,7 @@ Then 51 alone, and the language is whole. Then 54 and 55, and the code
 
 These share a large file, so one after another saves rebases:
 - 16 and 18, both in `unify.rs`. 18 started first, so 16 waits for it.
-- 16, 16b, 26b, 26c, 33, 34, 35 and 47, all in `tokens/`.
+- 16, 16b, 26b, 26c, 34, 35 and 47, all in `tokens/`.
 
 This is the order units are launched in, not a limit on what a session
 may touch.
@@ -1090,7 +1073,7 @@ unit not yet done. These are starting points, not answers.
 | 29 | Rocq's `zify`: `InjTyp`, an injection with its range. |
 | 30 | Rust's const generics with where-clauses, checked at the definition. |
 | 31, 32 | Lean's `simp` with conditional lemmas and a discharger. Isabelle's simplifier. Dafny's sequence axioms (`s3 f4`). |
-| 33, 34, 35 | VeriFast's array slices and auto-lemmas over offsets. Viper's quantified permissions (`s3 f2`). |
+| 34, 35 | VeriFast's array slices and auto-lemmas over offsets. Viper's quantified permissions (`s3 f2`). |
 | 36 | Rust's unsized types and fat pointers. Σ-types and existential packages (Agda; Cyclone's existential types). |
 | 38 | rustc MIR's `Downcast` projection and `SetDiscriminant`. RefinedC on tagged unions. |
 | 39 | rustc's layout of niches (`rustc_abi`, `Scalar` valid ranges). |
@@ -1144,13 +1127,12 @@ Every row of the maps is placed. Four groups need a word.
 - **From the reviews:**
   - `s3`'s two defects: units 13 and 16;
   - `s1 f5`: unit 20;
-  - `s1 f7`: unit 33;
   - `s2 f5`: unit 13;
   - `s2 f7`: unit 11;
   - `s3 f6`: unit 39;
   - `s3 f9`: unit 41.
 - **From phases.md:**
-  - 24d's items: units 33 to 35;
+  - 24d's items: units 34 and 35;
   - 24e: unit 38;
   - 24f: units 47 and 48;
   - 24g: units 15 and 41;

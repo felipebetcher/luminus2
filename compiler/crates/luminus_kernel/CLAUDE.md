@@ -814,8 +814,11 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   table lays out or the rules of a cell read (`Former`),
   `layout` (`Layout`), `rep` (`Rep`) and the words of the library it
   gives (`RepWord`), a static address (`StaticAddress`, whose call at
-  value forms is one), an address at a constant offset from another
-  (`AddressAtOffset`), `pack` and `unpack` (`Packing`), through which
+  value forms is one), a range of an array and an address at another
+  type (`AtOffset`, `Retype`, each checked of the count of binders the
+  step of an address reads by place), `Divisible`, whose instance a cut
+  by field takes in the place of the shell (`divided.rs`), `pack` and
+  `unpack` (`Packing`), through which
   the frame of a cell of `Unaligned` of a record reads its fields
   (`cells.rs`), `outer` (`Outer`), whose
   call the rule of a call types as the address of the record whose
@@ -1083,13 +1086,13 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   (`Check::library_applied`):
   conversion of two `match`es, the walk, positivity, copies, rule 4,
   `shape.rs` and the elaborator's proof by cases ask it. The
-  other way is `Form::Sized`, a list seen as an array with the proof of
+  other way is `Primitive::Sized`, a list seen as an array with the proof of
   its length, of the type `array_length` states of it (`cells.rs`,
   `sized`; `Known::ArrayLength`), whose value is the list's: a cast of
   the array type to itself, which a rule that compares opens and a
   reader that steps a value reads through (`Check::read_through`, which
   opens bindings too). An array
-  where code runs is `Form::Array` (`cells.rs`, `array`): its items at
+  where code runs is `Primitive::Array` (`cells.rs`, `array`): its items at
   `T`, its value the list of `.Initialized` of each seen as the array
   as `Sized` is, which quote writes back as the array
   (`value.rs`, `Seen`), the constructors
@@ -1118,13 +1121,13 @@ arm of the work (`luminus_cli/tests/structure.rs`).
 - `cells.rs` is a record in a cell (`language/memory.md`, A record in a
   cell): the frame of a cell type, a record or a some-type whose value is
   one, the parameters it leaves out first; what a field mentions; and
-  the address of a field (`Form::Field`), which states its type,
+  the address of a field (`Primitive::FieldAddress`), which states its type,
   `Pointer` of the cell of the field, as a `match` states its motive,
   since no rule makes the tuple type of a field that mentions others. Its
   value is the address eliminated by the field (`Elimination::Address`),
   which holds its type, so quote writes it back as the form it was; an
   erased or `tracked` field has no cell (`NoCell`). The cut of an access
-  to a record (`Form::Cut`) and its mend (`Form::Mend`) state their types
+  to a record (`Primitive::Cut`) and its mend (`Primitive::Mend`) state their types
   the same way: `cut_pieces` is what the cut of an access holding a
   content gives, the access to the cell of each field in the program,
   each `tracked` field of a full content and the shell, which names in
@@ -1135,6 +1138,20 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   arguments of a `tracked function` are (`token_given`). A move is a new
   value, which nothing opens (`Head::Unopened`). `Known::Former` states which
   former of `memory.lus` is `Pointer`, `Access` and `Shell` (`Memory`).
+  `Check::address_step` is the one reader of a step of an address: the
+  address of a field, a range of an array (`at_offset`), and `retype` of
+  a range of one cell to its element, that cell; the search reads an
+  address through it (`luminus_elaborator`, `addresses.rs`), and a step
+  added (the bytes of a cell, a cell at a constructor) is a variant of
+  `AddressStep` there.
+- `divided.rs` is the cut by field of a token of another former than
+  `Access` through its instance of `Divisible`, and its mend: the same
+  rules as an access's (`Primitive::Cut` and `Mend`, `through`), the
+  instance in the place of the shell. The family of the instance says
+  where the cell type, the address and the part stand among the
+  former's arguments, so the rule reads them off the token and each
+  piece and builds nothing: each piece is the family at a field in the
+  program, at the part of the whole.
 - `layout.rs` is `layout(T)` (`Known::Layout`): the layout of a type as
   a value of `Layout`, read where a rule that compares opens the call,
   as the equation of an external is (`equation.rs`, `called_value`).
