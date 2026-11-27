@@ -78,6 +78,20 @@ use crate::rules::value::{Arguments, Elimination, Global, LiteralNode, Rigid, Ri
 /// The bytes of a word of the target.
 const WORD: u64 = 8;
 
+/// The greatest alignment of a vector: what `malloc` gives on every
+/// target, so a vector is laid out alike on each
+/// (`language/compilation.md`, Layout).
+const VECTOR_ALIGN: u64 = 16;
+
+/// A vector type read at its arguments: the sign and the bytes of a
+/// lane, and the count of its lanes, which the library's `count` gives.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct VectorShape {
+    pub signed: bool,
+    pub lane_bytes: u64,
+    pub count: u64,
+}
+
 /// What a layout is written with: `layout` itself, `Layout`, the kind of
 /// a scalar, its flag and the `Natural`, as values of the check.
 #[derive(Clone, Copy)]
@@ -432,7 +446,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         words: Words,
         kind: ScalarKind<bool>,
-        size: u64,
+        (size, align): (u64, u64),
         niche: Option<Niche>,
         c: CType,
     ) -> Result<Laid<R::Unknown>, Wrong> {
@@ -451,19 +465,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             ScalarKind::Code {} => ScalarKind::Code {},
         };
         let kind = self.scalar_kind_value(words.kind, kind)?;
-        let bytes = self.laid_number(words, u128::from(size))?;
+        let size_value = self.laid_number(words, u128::from(size))?;
+        let align_value = match align == size {
+            true => size_value,
+            false => self.laid_number(words, u128::from(align))?,
+        };
         let value = self.laid_node(
             words,
             LayoutNode::Scalar {
                 kind,
-                size: bytes,
-                align: bytes,
+                size: size_value,
+                align: align_value,
             },
         )?;
         Ok(Laid {
             value,
             size,
-            align: size,
+            align,
             niche,
             c: words.crossing.then_some(c),
         })
@@ -529,7 +547,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 // A kind not stated is read off the function type.
                 match self.telescope_kind(&telescope) {
                     Ok(Kind::Runs) => self
-                        .laid_scalar(words, ScalarKind::Code {}, WORD, None, CType::Address)
+                        .laid_scalar(
+                            words,
+                            ScalarKind::Code {},
+                            (WORD, WORD),
+                            None,
+                            CType::Address,
+                        )
                         .map(Some),
                     Ok(_) => Ok(None),
                     Err(Refusal::Stuck(_)) => Ok(None),
@@ -543,6 +567,81 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Rigid(rigid) => self.laid_former(words, type_, rigid, in_work),
             _ => Ok(self.stuck_on(type_)),
         }
+    }
+
+    /// The vector a type is at its weak head, where its sign, its width
+    /// and the count of its lanes are known; none for any other type,
+    /// and where one of them is not.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    pub fn vector_shape_of(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Result<Option<VectorShape>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        let Some(Known::Former {
+            table: Some(Table::Vector { count }),
+            ..
+        }) = self.known_name(node.global())
+        else {
+            return Ok(None);
+        };
+        Ok(self.vector_shape(node, count)?.ok())
+    }
+
+    /// The vector of a former of the table at its three arguments: the
+    /// sign and the width by their constructors, as an integer's are
+    /// (`numbers.rs`, `numeric`), and the count of the lanes computed by
+    /// `count`, the member the row names, so the count of each
+    /// constructor of the lanes is the library's alone. The value it
+    /// stops at where one is not known.
+    fn vector_shape(
+        &mut self,
+        node: RigidNode,
+        count: luminus_terms::Target,
+    ) -> Result<Result<VectorShape, Value<R::Unknown>>, Wrong> {
+        let given = node.arguments.unwrap_or(Arguments::NONE);
+        if given.count != 3 {
+            return Err(Wrong::Malformed);
+        }
+        let mut arguments = [None; 3];
+        for (position, argument) in arguments.iter_mut().enumerate() {
+            let value = self
+                .state
+                .region
+                .value(given.start + position as u32)
+                .ok_or(Wrong::Malformed)?;
+            *argument = Some(self.weak_head(value)?);
+        }
+        let [Some(sign), Some(width), Some(lanes)] = arguments else {
+            return Err(Wrong::Malformed);
+        };
+        let Some((_, sign_number)) = self.state.constructor_of(&self.work, sign)? else {
+            return Ok(Err(sign));
+        };
+        let Some((_, width_number)) = self.state.constructor_of(&self.work, width)? else {
+            return Ok(Err(width));
+        };
+        let count = self.companion(node.global(), count)?;
+        let mention = self.state.unsited(count, node.mention.reading())?;
+        let count = self.state.member(&self.work, mention)?;
+        let counted = self.applied_to(count, &[lanes])?;
+        let Some((false, magnitude)) = self.closed_integer(counted)? else {
+            return Ok(Err(lanes));
+        };
+        let Some(count) = natural::to_word(&magnitude) else {
+            return Ok(Err(lanes));
+        };
+        Ok(Ok(VectorShape {
+            signed: sign_number == 1,
+            lane_bytes: 1 << width_number,
+            count,
+        }))
     }
 
     /// A layout stopped at a value that is not known: kept for whoever
@@ -584,8 +683,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             bytes: bytes as u8,
                             signed,
                         };
-                        self.laid_scalar(words, ScalarKind::Number { signed }, bytes, None, c)
-                            .map(Some)
+                        self.laid_scalar(
+                            words,
+                            ScalarKind::Number { signed },
+                            (bytes, bytes),
+                            None,
+                            c,
+                        )
+                        .map(Some)
                     }
                     Err(Refusal::Stuck(_)) => Ok(None),
                     Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
@@ -598,7 +703,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 };
                 return match (table, given.count) {
                     (Table::Byte, 0) => self
-                        .laid_scalar(words, ScalarKind::Byte {}, 1, None, CType::Byte)
+                        .laid_scalar(words, ScalarKind::Byte {}, (1, 1), None, CType::Byte)
                         .map(Some),
                     (Table::Address, 1) => {
                         let niche = Niche {
@@ -610,7 +715,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         self.laid_scalar(
                             words,
                             ScalarKind::Address {},
-                            WORD,
+                            (WORD, WORD),
                             Some(niche),
                             CType::Address,
                         )
@@ -673,7 +778,29 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         self.laid_scalar(
                             words,
                             ScalarKind::Number { signed: false },
-                            bytes,
+                            (bytes, bytes),
+                            None,
+                            c,
+                        )
+                        .map(Some)
+                    }
+                    (Table::Vector { count }, 3) => {
+                        let shape = match self.vector_shape(node, count)? {
+                            Ok(shape) => shape,
+                            Err(stuck) => return Ok(self.stuck_on(stuck)),
+                        };
+                        // The unsigned number its bytes spell, as a
+                        // float is, at the lesser of its size and 16.
+                        let size = shape.lane_bytes * shape.count;
+                        let c = CType::Vector {
+                            lane_bytes: shape.lane_bytes as u8,
+                            count: shape.count,
+                            signed: shape.signed,
+                        };
+                        self.laid_scalar(
+                            words,
+                            ScalarKind::Number { signed: false },
+                            (size, size.min(VECTOR_ALIGN)),
                             None,
                             c,
                         )

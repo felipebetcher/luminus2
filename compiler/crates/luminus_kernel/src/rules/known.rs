@@ -720,6 +720,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     && self.is_memory_former(global, memory)?
             }
             Known::Layout => self.is_layout(global)?,
+            Known::Lane => self.is_lane(global)?,
+            Known::VectorLiteral => self.is_vector_literal(global)?,
             Known::Rep { layout } => {
                 let layout = self.companion(global, layout)?;
                 self.is_known(layout, |known| known == Known::Layout) && self.is_rep(global)?
@@ -2102,7 +2104,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(false);
         }
         match table {
-            Some(table) => self.is_in_table(table, &binders),
+            Some(table) => self.is_in_table(global, table, &binders),
             None => Ok(true),
         }
     }
@@ -2219,9 +2221,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether the binders of a declared former are those its row of the
     /// backend's table reads: none for a byte, a type for an address and
-    /// for `Unaligned`, a type and a `Natural` for an array, and a
-    /// precision of two constructors of no field for a float.
-    fn is_in_table(&mut self, table: Table, binders: &[Value<R::Unknown>]) -> Rule<'s, bool, R> {
+    /// for `Unaligned`, a type and a `Natural` for an array, a precision
+    /// of two constructors of no field for a float, and for a vector a
+    /// `Sign`, a `Width` and the lanes, of the type `count` reads.
+    fn is_in_table(
+        &mut self,
+        former: Global,
+        table: Table,
+        binders: &[Value<R::Unknown>],
+    ) -> Rule<'s, bool, R> {
         Ok(match (table, binders) {
             (Table::Byte, []) => true,
             (Table::Address | Table::Unaligned, [of]) => {
@@ -2238,8 +2246,101 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 _ => false,
             },
+            (Table::Vector { count }, [sign, width, lanes]) => {
+                let count = self.companion(former, count)?;
+                self.known_head(*sign)? == Some(Known::Sign)
+                    && self.known_head(*width)? == Some(Known::Width)
+                    && self.is_lane_count(count, *lanes)?
+            }
             _ => false,
         })
+    }
+
+    /// Whether a member is a definition of one binder of the type `lanes`
+    /// to a `Natural`: the count of the lanes of a vector, which the
+    /// layout reads by computing it, so no place of a constructor means
+    /// a count. O(1).
+    fn is_lane_count(&mut self, count: Global, lanes: Value<R::Unknown>) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.work, count, Part::Kind),
+            Some(Declaration::Definition { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.work, count)?;
+        let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
+            return Ok(false);
+        };
+        Ok(self.same(types[0], lanes)? && self.known_head(result)? == Some(Known::Natural))
+    }
+
+    /// `lane`: a declared function whose last two binders are a vector and
+    /// a `Natural`, to a `Natural`. O(the binders).
+    fn is_lane(&mut self, global: Global) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.work, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.work, global)?;
+        if !matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
+            return Ok(false);
+        }
+        let mut telescope = self.telescope(type_)?;
+        let mut types = Vec::new();
+        while telescope.given() < telescope.count() {
+            types.push(self.parameter(&telescope)?);
+            self.bind(&mut telescope)?;
+        }
+        let result = self.result(&telescope)?;
+        let [.., vector, index] = types[..] else {
+            return Ok(false);
+        };
+        Ok(self.is_vector_type(vector)?
+            && self.known_head(index)? == Some(Known::Natural)
+            && self.known_head(result)? == Some(Known::Natural))
+    }
+
+    /// What a vector literal is written with: a declared function whose
+    /// result is a tuple whose first field is a vector. O(the binders).
+    fn is_vector_literal(&mut self, global: Global) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.work, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.work, global)?;
+        if !matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
+            return Ok(false);
+        }
+        let mut telescope = self.telescope(type_)?;
+        while telescope.given() < telescope.count() {
+            self.bind(&mut telescope)?;
+        }
+        let result = self.result(&telescope)?;
+        let Value::TupleType(closure) = self.weak_head(result)? else {
+            return Ok(false);
+        };
+        let fields = self.telescope_of(closure)?;
+        if fields.count() == 0 {
+            return Ok(false);
+        }
+        let first = self.parameter(&fields)?;
+        Ok(self.is_vector_type(first)?)
+    }
+
+    /// Whether a type is `Vector(sign, width, lanes)` of a former the
+    /// table lays out as a vector.
+    pub(crate) fn is_vector_type(&mut self, type_: Value<R::Unknown>) -> Result<bool, Wrong> {
+        Ok(matches!(
+            self.known_head(type_)?,
+            Some(Known::Former {
+                table: Some(Table::Vector { .. }),
+                ..
+            })
+        ))
     }
 
     /// `rep`: a declared function of a type and a value of it. What it

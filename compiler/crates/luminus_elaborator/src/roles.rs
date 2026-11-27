@@ -332,6 +332,14 @@ roles! {
     // propositions and the decisions of a comparison.
     FromBits = "from_bits",
     FloatLiteral = "float_literal": "function (precision: constant _, single: FixedInteger(.Unsigned, .Bits32), double: FixedInteger(.Unsigned, .Bits64)) -> Float(precision)",
+    // The vectors of `simd.lus`: the former and the count of its lanes,
+    // which `layout` reads, the lanes a vector is known by, and what a
+    // vector literal is written with.
+    Vector = "Vector",
+    LaneCount = "count": "function (lanes: _) -> Natural",
+    Lane = "lane",
+    Splat = "splat": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _, x: FixedInteger(sign, width)) -> (v: Vector(sign, width, lanes), same: _)",
+    Insert = "insert": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, v: Vector(sign, width, lanes), i: FixedInteger(.Unsigned, .Bits64), x: FixedInteger(sign, width), inside: _ = _) -> (result: Vector(sign, width, lanes), at: _, others: _)",
     // A value seen through its layout (the prelude, `rep`) and the words
     // of `bytes.lus` it gives.
     Rep = "rep",

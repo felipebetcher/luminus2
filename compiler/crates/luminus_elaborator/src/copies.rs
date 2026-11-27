@@ -65,20 +65,23 @@ pub(crate) fn settle(check: &mut Ck<'_>) -> bool {
             ));
             continue;
         };
-        if let Some((_, refused)) = prototype.refusals().first() {
-            let (code, text) = match refused {
-                CrossingRefused::Array => (
-                    Code::ArrayCrossesByValue,
-                    "the copy this call makes passes an array by value to a C function",
-                ),
-                CrossingRefused::Promoted => (
-                    Code::PromotedArgument,
-                    "the copy this call makes passes after `...` what C promotes there",
-                ),
+        if let Some(&(_, refused)) = prototype.refusals().first() {
+            let text = match refused {
+                CrossingRefused::Array => {
+                    "the copy this call makes passes an array by value to a C function"
+                }
+                CrossingRefused::Promoted => {
+                    "the copy this call makes passes after `...` what C promotes there"
+                }
+                CrossingRefused::Vector => {
+                    "the copy this call makes passes a vector of other than 8 or 16 bytes to a C function"
+                }
             };
-            run.logs
-                .diagnostics
-                .push(Diagnostic::new(code, place, Message::new(text)));
+            run.logs.diagnostics.push(Diagnostic::new(
+                crate::crossing::refused_code(refused),
+                place,
+                Message::new(text),
+            ));
             continue;
         }
         run.logs.symbols.push(crate::names::ExternalSymbol {

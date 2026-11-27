@@ -1,7 +1,7 @@
 //! An `external` at the C boundary (`language/compilation.md`, Declared
 //! functions): the kernel's rule reads its prototype (`luminus_kernel`,
-//! `crossing.rs`), and this reports what does not cross, LUS6010 and
-//! LUS6013, at the binder written, and keeps the prototype with the
+//! `crossing.rs`), and this reports what does not cross, LUS6010,
+//! LUS6013 and LUS6015, at the binder written, and keeps the prototype with the
 //! symbol for the table of the run (LUS6006, `luminus_cli`). `...` is
 //! no binder of the signature; where it stands is stated on the
 //! declaration (`signatures.rs`, `variadic_place`).
@@ -52,17 +52,18 @@ pub(crate) fn declared(
             },
         };
         let at = at.map_or(at_node(node), at_node);
-        let (code, message) = match refused {
-            CrossingRefused::Array => (
-                Code::ArrayCrossesByValue,
-                "pass a `Pointer` to it, or a record that holds it",
-            ),
-            CrossingRefused::Promoted => (
-                Code::PromotedArgument,
-                "declare the type C promotes it to: an integer of 32 bits or more, or an `f64`",
-            ),
+        let message = match refused {
+            CrossingRefused::Array => "pass a `Pointer` to it, or a record that holds it",
+            CrossingRefused::Promoted => {
+                "declare the type C promotes it to: an integer of 32 bits or more, or an `f64`"
+            }
+            CrossingRefused::Vector => {
+                "pass a `Pointer` to it, or vectors of 8 or 16 bytes, which every target passes in its vector registers"
+            }
         };
-        let _ = check.run_mut().error(code, at, Message::new(message));
+        let _ = check
+            .run_mut()
+            .error(refused_code(refused), at, Message::new(message));
     }
     let written = match symbol {
         Some(symbol) => luminus_syntax::string_bytes(statement.token_text(symbol)),
@@ -77,4 +78,14 @@ pub(crate) fn declared(
         place,
     });
     Ok(())
+}
+
+/// The code of what does not cross, for a declaration and for a copy
+/// alike.
+pub(crate) fn refused_code(refused: CrossingRefused) -> Code {
+    match refused {
+        CrossingRefused::Array => Code::ArrayCrossesByValue,
+        CrossingRefused::Promoted => Code::PromotedArgument,
+        CrossingRefused::Vector => Code::VectorCrosses,
+    }
 }
