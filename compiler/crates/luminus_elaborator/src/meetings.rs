@@ -811,7 +811,7 @@ fn argument_types(
             break;
         }
         types.push(check.parameter(&telescope)?);
-        check.give_fitted(&mut telescope, value)?;
+        crate::unify::give_fitted(check, &mut telescope, value)?;
     }
     Ok(types)
 }
@@ -1179,7 +1179,7 @@ pub(crate) fn give<'s>(
         } else if let Some(&one) = handed.get(after) {
             crate::loops::current_standing(check, one.origin)?.part()
         } else if let Some(&part) = opened.get(after - handed.len()) {
-            check.written_back(part, parameter.expected)?
+            crate::unify::written_back(check, part, parameter.expected)?
         } else {
             let held = &tokens[after - handed.len() - opened.len()];
             crate::tokens::written(check, held)?

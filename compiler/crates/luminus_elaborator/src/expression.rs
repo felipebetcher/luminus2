@@ -670,7 +670,7 @@ pub(crate) fn unapplied<'s>(
     // Whether it fits is read, and what fitting did is taken back.
     let fits = match crate::elaboration::attempt(check, |check| {
         Ok(crate::elaboration::Tried::<(), _>::GivenUp(
-            check.fits(declared, wanted),
+            crate::unify::fit(check, declared, wanted),
         ))
     })? {
         crate::elaboration::Tried::GivenUp(fits) => fits,
@@ -1943,7 +1943,7 @@ pub(crate) fn call<'s>(
         let position = parameter.position;
         match met.remove(&position) {
             Some(Met::Binder(type_)) => {
-                let type_ = check.written_back(type_, parameter.expected)?;
+                let type_ = crate::unify::written_back(check, type_, parameter.expected)?;
                 return Ok(Answer::Given(type_));
             }
             Some(Met::Entry(entry, part)) => {
@@ -2317,11 +2317,7 @@ pub(crate) fn equal_of_role(
     let equal = match role_mention(check, Role::Equal)? {
         Some(former) => {
             let former = check.value(&former)?;
-            Some(
-                check
-                    .applied(luminus_kernel::Callee::Value(former), &sides)?
-                    .0,
-            )
+            Some(crate::unify::applied(check, luminus_kernel::Callee::Value(former), &sides)?.0)
         }
         None => None,
     };

@@ -627,7 +627,7 @@ fn index_type(check: &mut Ck<'_>, node: Node, array: &Typed<Unknown>) -> Elab<Va
     let at = check.value(array)?;
     let mut telescope = check.telescope(index.type_())?;
     for given in [of.held, of.length, at] {
-        check.give_fitted(&mut telescope, given)?;
+        crate::unify::give_fitted(check, &mut telescope, given)?;
     }
     Ok(check.parameter(&telescope)?)
 }
@@ -926,7 +926,7 @@ fn own_address(
         };
         for before in 0..position as u32 {
             let value = check.field_of(whole, before)?;
-            check.give_fitted(&mut telescope, value)?;
+            crate::unify::give_fitted(check, &mut telescope, value)?;
         }
         type_ = check.parameter(&telescope)?;
         whole = check.field_of(whole, position as u32)?;

@@ -14,7 +14,7 @@ use crate::rules::count::FaultKind;
 use crate::rules::level::Level;
 use crate::rules::rules_in_force::{Rules, Symbol};
 use crate::rules::typed::Writing;
-use crate::rules::undecided::{Blocked, Comparison, Difference};
+use crate::rules::undecided::{Blocked, Difference};
 use crate::rules::value::{Environment, Instance, Value};
 
 /// Who runs the rules: the kernel over a frozen block, or an elaborator
@@ -327,26 +327,6 @@ pub trait Run<'s>: Sized {
         _held: Value<Self::Unknown>,
     ) -> Result<Option<Value<Self::Unknown>>, Wrong> {
         Ok(None)
-    }
-
-    /// What conversion left blocked, where a question whose asker takes
-    /// its answer at once needs it (`undecided.rs`): whoever has unknowns
-    /// solves what it can from the pairs and asks the rest again, and
-    /// where the question hands the comparison (`kept`), keeps what still
-    /// waits to ask it again once its unknown is solved, and answers equal
-    /// for now. A run that cannot solve answers what it was given; the
-    /// kernel's run has no unknown and is never asked. A rule hands the
-    /// same to its driver instead (`Waiting`).
-    ///
-    /// # Errors
-    ///
-    /// What the comparisons it asks again refuse.
-    fn undecided(
-        _check: &mut Check<'s, Self>,
-        blocked: Blocked<Self::Unknown>,
-        _kept: Option<Comparison<Self::Unknown>>,
-    ) -> Result<Conversion<Self::Unknown>, Wrong> {
-        Ok(Conversion::Blocked(blocked))
     }
 }
 

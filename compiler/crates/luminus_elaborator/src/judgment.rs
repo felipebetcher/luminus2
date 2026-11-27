@@ -138,9 +138,7 @@ fn judgment_head(
         return Ok(None);
     };
     let target = run.import(block, member);
-    let asked = check
-        .applied(luminus_kernel::Callee::Member(target), &[part])?
-        .0;
+    let asked = crate::unify::applied(check, luminus_kernel::Callee::Member(target), &[part])?.0;
     crate::unify::head_of(check, asked)
 }
 
@@ -172,7 +170,7 @@ fn instance(
                 let binder = check.parameter(&telescope)?;
                 let (hole, typed) = check.hole_of(binder)?;
                 let hole_value = check.value(&typed)?;
-                check.give_fitted(&mut telescope, hole_value)?;
+                crate::unify::give_fitted(check, &mut telescope, hole_value)?;
                 holes.push((hole, hole_value));
             }
             let result = check.result(&telescope)?;
@@ -182,7 +180,7 @@ fn instance(
             if !judgment.answered_by(fact) {
                 return Ok(None);
             }
-            match check.fits(of, part) {
+            match crate::unify::fit(check, of, part) {
                 Ok(()) => {}
                 Err(Refusal::Wrong(luminus_kernel::Wrong::Bound(budget))) => {
                     return Err(luminus_kernel::Wrong::Bound(budget).into());
@@ -354,7 +352,7 @@ fn bound_at(
                 let binder = check.parameter(&telescope)?;
                 let (hole, typed) = check.hole_of(binder)?;
                 let hole_value = check.value(&typed)?;
-                check.give_fitted(&mut telescope, hole_value)?;
+                crate::unify::give_fitted(check, &mut telescope, hole_value)?;
                 holes.push((hole, hole_value));
             }
             let result = check.result(&telescope)?;
@@ -374,7 +372,7 @@ fn bound_at(
             let Some(bounded) = depth_of(check, left).map_err(stopped)? else {
                 return Ok(None);
             };
-            match check.fits(bounded, part) {
+            match crate::unify::fit(check, bounded, part) {
                 Ok(()) => {}
                 Err(Refusal::Wrong(luminus_kernel::Wrong::Bound(budget))) => {
                     return Err(luminus_kernel::Wrong::Bound(budget).into());

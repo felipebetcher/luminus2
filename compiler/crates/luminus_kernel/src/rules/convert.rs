@@ -58,8 +58,8 @@
 //!
 //! A definition whose body is not written yet does not open: two calls of
 //! it are compared by their arguments, and it differs from anything else.
-//! `Check::convert_at_last` is the comparison an elaborator makes when a
-//! definition ends: two calls of one definition whose opened forms wait on
+//! Asked at last (`Check::at_last`), as an elaborator asks when a
+//! definition ends, two calls of one definition whose opened forms wait on
 //! an unknown are compared by their arguments, which may solve it
 //! (`language/syntax.md`, Unification). Whoever asks it gives the
 //! comparison up when it does not answer equal.
@@ -242,8 +242,8 @@ type Answer<T> = Result<T, Wrong>;
 
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether two values convert: equal, apart, or blocked on what it
-    /// could not decide, which no one is asked to solve
-    /// (`Check::convert` hands it on).
+    /// could not decide, which no one is asked to solve: the asker goes on
+    /// from the pairs.
     ///
     /// # Errors
     ///

@@ -154,7 +154,7 @@ pub(crate) fn fact(
     }
     let tried = crate::elaboration::attempt(check, |check| {
         Ok(
-            match check.fits(held, type_).is_ok()
+            match crate::unify::fit(check, held, type_).is_ok()
                 && check.solve_to(own.unknown(), value, None)?.is_ok()
             {
                 true => crate::elaboration::Tried::Kept(()),

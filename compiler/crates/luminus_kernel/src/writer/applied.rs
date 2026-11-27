@@ -23,6 +23,10 @@
 //! Rocq's `refine` checks the term it is given: no part of it is checked
 //! twice.
 //!
+//! A comparison conversion leaves blocked is answered beside the value
+//! (`Fitted`): the asker goes on from its pairs, and the rule calls no
+//! one.
+//!
 //! Time: O(the values), one reading of a type and one conversion each,
 //! which compares two type values by their handles first; a function
 //! written back costs its term. Space: the arguments of the value made.
@@ -33,6 +37,7 @@ use crate::rules::check::Check;
 use crate::rules::run::{Differ, Refusal, Wrong};
 use crate::rules::typed::Expected;
 use crate::rules::typing::Telescope;
+use crate::rules::undecided::{Blocked, Compared, Comparison, Fitted};
 use crate::rules::value::{Elimination, Head, LiteralNode, Value};
 use crate::writer::writes::Writes;
 
@@ -46,22 +51,41 @@ pub enum Callee {
     Field(Value<Unknown>, u32),
 }
 
+/// A value the proposer built, and its type.
+pub type ValueTyped = (Value<Unknown>, Value<Unknown>);
+
+/// What a comparison of the proposer's application left blocked: the
+/// pairs and the two types, which its asker goes on from (`Fitted`).
+pub(crate) type Waits = Vec<(Blocked<Unknown>, Comparison<Unknown>)>;
+
 impl<'s, R: Writes<'s>> Check<'s, R> {
     /// The rule of a call over values: the callee applied to `values`,
     /// each fitted to its binder (`fitted`), and the type of the call.
     /// A member is mentioned at a site of its own where its block has
-    /// levels, as at a mention in a term.
+    /// levels, as at a mention in a term. A comparison conversion leaves
+    /// blocked is answered beside, for the asker to go on from
+    /// (`Fitted::answered`).
     ///
     /// # Errors
     ///
     /// `Unfitted` where a value is not of its binder's type, the run told
-    /// both (`Run::fitted`); the unknown a comparison waits on, where the
-    /// run does not keep it; `ArgumentCount` where the values are not one
+    /// both (`Run::fitted`); `ArgumentCount` where the values are not one
     /// for each binder.
     pub fn applied(
         &mut self,
         callee: Callee,
         values: &[Value<Unknown>],
+    ) -> Result<Fitted<Unknown, ValueTyped>, Refusal<Unknown>> {
+        let mut waits = Vec::new();
+        let answer = self.applied_waiting(callee, values, &mut waits)?;
+        Ok(Fitted::new(answer, waits, true))
+    }
+
+    fn applied_waiting(
+        &mut self,
+        callee: Callee,
+        values: &[Value<Unknown>],
+        waits: &mut Waits,
     ) -> Result<(Value<Unknown>, Value<Unknown>), Refusal<Unknown>> {
         let (function, type_) = match callee {
             Callee::Member(target) => self.member_typed(target)?,
@@ -83,7 +107,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         };
         let mut telescope = self.telescope_of(closure)?;
         for value in values {
-            self.give_fitted(&mut telescope, *value)?;
+            self.given_waiting(&mut telescope, *value, waits)?;
         }
         let result = self.call_result(function, &telescope)?;
         let arguments = self.values(values);
@@ -103,7 +127,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         &mut self,
         tuple_type: Value<Unknown>,
         fields: &[Value<Unknown>],
-    ) -> Result<Value<Unknown>, Refusal<Unknown>> {
+    ) -> Result<Fitted<Unknown, Value<Unknown>>, Refusal<Unknown>> {
         let Value::TupleType(closure) = self.weak_head(tuple_type)? else {
             return Err(Wrong::TupleUnexpected.into());
         };
@@ -111,11 +135,12 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         if telescope.count() as usize != fields.len() {
             return Err(Wrong::FieldCount.into());
         }
+        let mut waits = Vec::new();
         for field in fields {
-            self.give_fitted(&mut telescope, *field)?;
+            self.given_waiting(&mut telescope, *field, &mut waits)?;
         }
         let fields = self.values(fields);
-        Ok(self.state.region.tuple(fields))
+        Ok(Fitted::new(self.state.region.tuple(fields), waits, true))
     }
 
     /// Gives the next binder of a telescope a value fitted to it.
@@ -127,9 +152,21 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         &mut self,
         telescope: &mut Telescope,
         value: Value<Unknown>,
+    ) -> Result<Fitted<Unknown, ()>, Refusal<Unknown>> {
+        let mut waits = Vec::new();
+        self.given_waiting(telescope, value, &mut waits)?;
+        Ok(Fitted::new((), waits, true))
+    }
+
+    /// `give_fitted`, with what it leaves blocked added to `waits`.
+    pub(crate) fn given_waiting(
+        &mut self,
+        telescope: &mut Telescope,
+        value: Value<Unknown>,
+        waits: &mut Waits,
     ) -> Result<(), Refusal<Unknown>> {
         let binder = self.parameter(telescope)?;
-        self.fitted(value, binder)?;
+        self.fitted_waiting(value, binder, waits)?;
         Ok(self.give(telescope, value)?)
     }
 
@@ -162,18 +199,30 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     ///
     /// # Errors
     ///
-    /// `Unfitted`, the run told both types, and the unknown a comparison
-    /// waits on where the run does not keep it.
+    /// `Unfitted`, the run told both types.
     pub fn fitted(
         &mut self,
         value: Value<Unknown>,
         binder: Value<Unknown>,
+    ) -> Result<Fitted<Unknown, ()>, Refusal<Unknown>> {
+        let mut waits = Vec::new();
+        self.fitted_waiting(value, binder, &mut waits)?;
+        Ok(Fitted::new((), waits, true))
+    }
+
+    fn fitted_waiting(
+        &mut self,
+        value: Value<Unknown>,
+        binder: Value<Unknown>,
+        waits: &mut Waits,
     ) -> Result<(), Refusal<Unknown>> {
         let forced = self.force(value)?;
         match forced {
             // A tuple nests as deep as its fields do: a level of the stack
             // for each.
-            Value::Tuple(_) => return self.nested(|check| check.tuple_fitted(forced, binder)),
+            Value::Tuple(_) => {
+                return self.nested(|check| check.tuple_fitted(forced, binder, waits));
+            }
             Value::FunctionType(_) | Value::TupleType(_) | Value::Over(_) => {
                 return match self.weak_head(binder)? {
                     Value::Sort(..) => Ok(()),
@@ -183,7 +232,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             _ => {}
         }
         match self.type_of_value(forced)? {
-            Some(found) => self.type_fitted(value, found, binder),
+            Some(found) => self.type_fitted(value, found, binder, waits),
             None => self.written_fitted(forced, binder),
         }
     }
@@ -195,26 +244,32 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         &mut self,
         value: Value<Unknown>,
         binder: Value<Unknown>,
+        waits: &mut Waits,
     ) -> Result<(), Refusal<Unknown>> {
         match self.type_of_value(value)? {
-            Some(found) => self.type_fitted(value, found, binder),
+            Some(found) => self.type_fitted(value, found, binder, waits),
             None => Ok(()),
         }
     }
 
     /// A value of a type found where a type is asked, as a part a rule
     /// takes (`Check::checked`): a type belongs to a marked sort by its
-    /// class, and a comparison that meets an unknown is kept to be asked
-    /// again.
+    /// class, and a comparison that meets an unknown is added to `waits`.
     fn type_fitted(
         &mut self,
         value: Value<Unknown>,
         found: Value<Unknown>,
         binder: Value<Unknown>,
+        waits: &mut Waits,
     ) -> Result<(), Refusal<Unknown>> {
-        match self.has_type_kept(found, binder, |_| Ok::<_, Refusal<Unknown>>(value)) {
+        match self.has_type_or_waits(found, binder, |_| Ok::<_, Refusal<Unknown>>(value)) {
+            Ok(Compared::Holds) => Ok(()),
+            Ok(Compared::Waits(blocked, comparison)) => {
+                waits.push((blocked, comparison));
+                Ok(())
+            }
             Err(Refusal::Wrong(Wrong::Mismatch)) => Err(Wrong::Unfitted.into()),
-            answer => answer,
+            Err(refusal) => Err(refusal),
         }
     }
 
@@ -224,6 +279,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         &mut self,
         tuple: Value<Unknown>,
         binder: Value<Unknown>,
+        waits: &mut Waits,
     ) -> Result<(), Refusal<Unknown>> {
         let Value::TupleType(closure) = self.weak_head(binder)? else {
             // A type of one value whose head waits, as a `match` whose
@@ -234,7 +290,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let mut telescope = self.telescope_of(closure)?;
         for field in 0..telescope.count() {
             let value = self.field_of(tuple, field)?;
-            self.give_fitted(&mut telescope, value)?;
+            self.given_waiting(&mut telescope, value, waits)?;
         }
         Ok(())
     }

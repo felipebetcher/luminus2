@@ -175,9 +175,7 @@ pub(crate) fn memory_value(
     };
     let target = check.run_mut().import(block, member);
     Ok(Some(
-        check
-            .applied(luminus_kernel::Callee::Member(target), arguments)?
-            .0,
+        crate::unify::applied(check, luminus_kernel::Callee::Member(target), arguments)?.0,
     ))
 }
 

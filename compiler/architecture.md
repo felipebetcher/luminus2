@@ -74,10 +74,12 @@ decide, so a pair apart decides whatever the order of the pairs. Apart
 says only that the two differ: it holds no pair, and a comparison that
 answers it has caused nothing to be solved. A rule answers a blocked
 comparison to its driver as a step (below). A question the elaborator
-asks the kernel and takes the answer of at once, a fit, a conversion,
-or a value applied by the proposer, hands it to the run
-(`Run::undecided`), from one place. Either way the elaborator solves
-from the pairs and asks the rest again, never the two values whole. A
+asks the kernel, a fit or a value applied by the proposer, answers what
+it left blocked beside its answer (`Fitted`), whose answer comes only
+once the asker says what came of the pairs; a conversion the elaborator
+asks is conversion alone. The kernel calls no one: the elaborator
+solves from the pairs in one place (`unify.rs`, `undecided`) and asks
+the rest again, never the two values whole. A
 check a rule makes of what it derives itself, or a lookup, solves
 nothing and is conversion alone. Whoever
 needs more than the answer asks for it: where two types differ is the

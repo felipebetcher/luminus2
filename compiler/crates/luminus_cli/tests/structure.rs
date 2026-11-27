@@ -738,7 +738,7 @@ const DECIDERS: &[Decider] = &[
     // hand only where it builds the waiting itself, or tries a fit it
     // gives up.
     (
-        ".fits(",
+        "unify::fit(",
         "luminus_elaborator/",
         &[
             (
@@ -791,15 +791,14 @@ const DECIDERS: &[Decider] = &[
         ],
     ),
     (".convert_fit(", "luminus_elaborator/", &[]),
-    // Conversion calls no one: what it leaves blocked is handed to whoever
-    // runs the rules from one place, where a question whose asker takes
-    // the answer at once needs it. A rule answers its driver instead.
+    // The kernel calls no one: a fit answers what it left blocked to its
+    // asker (`Fitted`), which goes on from the pairs in one place.
     (
-        "R::undecided(",
-        "luminus_",
+        ".fits(",
+        "luminus_elaborator/",
         &[(
-            "luminus_kernel/src/rules/undecided.rs method handed_on",
-            "the one place a blocked answer is handed to whoever runs the rules",
+            "luminus_elaborator/src/unify.rs free fit",
+            "the one asker of the kernel's fit, which goes on from what it left blocked",
         )],
     ),
     // Which parts the kernel only checks is `Check::inferable`.

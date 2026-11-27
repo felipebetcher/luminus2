@@ -498,9 +498,7 @@ fn field_member<'s>(
         luminus_kernel::GoalHead::Result(result) => result,
         luminus_kernel::GoalHead::Waits(_) => declared,
     };
-    let value = check
-        .applied(luminus_kernel::Callee::Member(target), &arguments)?
-        .0;
+    let value = crate::unify::applied(check, luminus_kernel::Callee::Member(target), &arguments)?.0;
     // The instance is opened to its record, and its field read as it is.
     let mut value = check.weak_head(value)?;
     while let (Shape::Neutral(neutral), _) = check.shape(value)? {
@@ -1009,8 +1007,8 @@ pub(crate) fn from_table(
             let same = matches!(
                 crate::elaboration::attempt(check, |check| {
                     Ok(crate::elaboration::Tried::<(), _>::GivenUp(
-                        check.fits(type_, parent_type).is_ok()
-                            && check.fits(parent_type, type_).is_ok(),
+                        crate::unify::fit(check, type_, parent_type).is_ok()
+                            && crate::unify::fit(check, parent_type, type_).is_ok(),
                     ))
                 })?,
                 crate::elaboration::Tried::GivenUp(true)
@@ -1090,7 +1088,8 @@ pub(crate) fn applied(
     target: luminus_terms::Target,
     at: crate::names::At,
 ) -> Elab<Applied> {
-    let (member, type_) = check.applied(luminus_kernel::Callee::Member(target), &[])?;
+    let (member, type_) =
+        crate::unify::applied(check, luminus_kernel::Callee::Member(target), &[])?;
     let mut arguments = Vec::new();
     let mut applied = member;
     // Each function type is one call, up to the judgment or the trait it
@@ -1111,14 +1110,14 @@ pub(crate) fn applied(
                 };
                 let (unknown, typed) = crate::expression::unknown_at(check, expected, at, role)?;
                 let value = check.value(&typed)?;
-                check.give_fitted(&mut telescope, value)?;
+                crate::unify::give_fitted(check, &mut telescope, value)?;
                 arguments.push((unknown, value, expected.type_()));
                 values.push(value);
             }
             if !values.is_empty() {
-                applied = check
-                    .applied(luminus_kernel::Callee::Value(applied), &values)?
-                    .0;
+                applied =
+                    crate::unify::applied(check, luminus_kernel::Callee::Value(applied), &values)?
+                        .0;
             }
             Ok::<_, crate::elaboration::Stop>(Some(check.result(&telescope)?))
         },

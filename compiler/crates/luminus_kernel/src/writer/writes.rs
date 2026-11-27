@@ -15,6 +15,7 @@ use crate::rules::check::Check;
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Typed, Writing as _};
 use crate::rules::typing::Sequence;
+use crate::rules::undecided::Fitted;
 use crate::rules::value::{Environment, Value};
 use crate::writer::builder::Writer;
 use crate::writer::quote::{
@@ -440,6 +441,20 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         of: Value<Unknown>,
         number: usize,
         fields: &[Value<Unknown>],
+    ) -> Result<Fitted<Unknown, Option<ConstructorAt>>, Refusal<Unknown>> {
+        let mut waits = Vec::new();
+        let answer = self.constructor_fields_waiting(of, number, fields, &mut waits)?;
+        Ok(Fitted::new(answer, waits, true))
+    }
+
+    /// `constructor_fields`, with what its fields leave blocked added to
+    /// `waits`.
+    fn constructor_fields_waiting(
+        &mut self,
+        of: Value<Unknown>,
+        number: usize,
+        fields: &[Value<Unknown>],
+        waits: &mut crate::writer::applied::Waits,
     ) -> Result<Option<ConstructorAt>, Refusal<Unknown>> {
         let Value::Rigid(rigid) = self.weak_head(of)? else {
             return Ok(None);
@@ -473,7 +488,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         for position in 0..count as usize {
             types.push(self.parameter(&telescope)?);
             match fields.get(position) {
-                Some(field) => self.give_fitted(&mut telescope, *field)?,
+                Some(field) => self.given_waiting(&mut telescope, *field, waits)?,
                 None => break,
             }
         }
@@ -655,8 +670,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         &mut self,
         value: Value<Unknown>,
         expected: Expected<Unknown>,
-    ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
-        self.fitted_by_its_type(value, expected.type_())?;
+    ) -> Result<Fitted<Unknown, Typed<Unknown>>, Refusal<Unknown>> {
+        let mut waits = Vec::new();
+        self.fitted_by_its_type(value, expected.type_(), &mut waits)?;
         let mentions = self.recursion.own_written;
         let term = self.stated_value(value, expected.type_(), &[])?;
         // Where nothing is counted, the kernel's driver reads the part
@@ -672,7 +688,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         // value it was written from, which a comparison then meets as it
         // stands elsewhere, and not one evaluated again from the term.
         typed.value.set(Some((value, self.state.region.dropped)));
-        Ok(typed)
+        Ok(Fitted::new(typed, waits, true))
     }
 
     /// The rule of a part bound in front of the statement in work: a

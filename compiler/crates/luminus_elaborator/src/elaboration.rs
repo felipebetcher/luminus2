@@ -62,8 +62,8 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
-    Budget, Check, Checkpoint, Conversion, Environment, KindQuestion, Local, Part, Refinement,
-    Refusal, Rules, Run, Symbol, Value, Writer, Writes, Writing, Wrong,
+    Budget, Check, Checkpoint, Environment, KindQuestion, Local, Part, Refinement, Refusal, Rules,
+    Run, Symbol, Value, Writer, Writes, Writing, Wrong,
 };
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
@@ -1212,14 +1212,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
         }
     }
 
-    fn undecided(
-        check: &mut Ck<'s>,
-        blocked: luminus_kernel::Blocked<Unknown>,
-        kept: Option<luminus_kernel::Comparison<Unknown>>,
-    ) -> Result<Conversion<Unknown>, Wrong> {
-        crate::unify::undecided(check, blocked, kept)
-    }
-
     fn content_of(
         check: &mut Ck<'s>,
         held: Value<Unknown>,
@@ -1247,7 +1239,7 @@ fn role_applied(
         return Ok(None);
     };
     let target = check.run_mut().import(block, member);
-    match check.applied(luminus_kernel::Callee::Member(target), values) {
+    match crate::unify::applied(check, luminus_kernel::Callee::Member(target), values) {
         Ok((value, _)) => Ok(Some(value)),
         Err(Refusal::Wrong(wrong)) => Err(wrong),
         Err(Refusal::Stuck(_)) => Err(Wrong::Malformed),

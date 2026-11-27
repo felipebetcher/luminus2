@@ -1133,7 +1133,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 host.right()?,
                 sides[0].environment,
             )?;
-            Ok(self.convert(by_inner, by_host)? == Conversion::Equal)
+            // A lemma is asked once its statement ends, over types with
+            // no unknown left: the join solves nothing.
+            Ok(self.conversion(by_inner, by_host)? == Conversion::Equal)
         })();
         self.state.region.restore(before);
         joined
@@ -1162,7 +1164,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     rule.right()?,
                     opened.environment,
                 )?;
-                return Ok(self.convert(computed, right)? == Conversion::Equal);
+                return Ok(self.conversion(computed, right)? == Conversion::Equal);
             }
             Computed::Splits(local) => local,
         };

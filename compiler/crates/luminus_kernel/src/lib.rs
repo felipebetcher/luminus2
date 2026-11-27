@@ -72,7 +72,7 @@ pub use rules::typing::{
     BinderPart, Binding, DeclaringBinding, DefaultPart, Fields, ReadingType, Sequence,
     SequenceEnds, Telescope, Valued,
 };
-pub use rules::undecided::{Blocked, Comparison, GoesOn, Next, Undecided, Waiting};
+pub use rules::undecided::{Blocked, Comparison, Fitted, GoesOn, Next, Undecided, Waiting};
 pub use rules::unify::Equation;
 pub use rules::value::{
     Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, ReadUnder, ReadingStart,

@@ -717,7 +717,7 @@ fn compared(
         if constructor {
             by_binders(check, expected, declared)
         } else {
-            Ok(check.convert_at_last(expected, declared)?)
+            Ok(crate::unify::converted_at_last(check, expected, declared)?)
         }
     };
     let answer = compare(check)?;
@@ -744,7 +744,7 @@ fn by_binders(
     let (Value::FunctionType(_), Value::FunctionType(_)) =
         (check.weak_head(expected)?, check.weak_head(declared)?)
     else {
-        return Ok(check.convert_at_last(expected, declared)?);
+        return Ok(crate::unify::converted_at_last(check, expected, declared)?);
     };
     let start = check.reading_starts();
     let (expected_type, declared_type) = (expected, declared);
@@ -756,16 +756,16 @@ fn by_binders(
     let mut answer = Conversion::Equal;
     for _ in 0..expected.count() {
         let (one, other) = (check.parameter(&expected)?, check.parameter(&declared)?);
-        match check.convert_at_last(one, other)? {
+        match crate::unify::converted_at_last(check, one, other)? {
             different @ Conversion::Apart(_) => return Ok(different),
             Conversion::Equal => {}
             waits => answer = check.and(answer, waits),
         }
         let variable = check.bind(&mut declared)?;
-        check.give_fitted(&mut expected, variable)?;
+        crate::unify::give_fitted(check, &mut expected, variable)?;
     }
     let (one, other) = (check.result(&expected)?, check.result(&declared)?);
-    let next = check.convert_at_last(one, other)?;
+    let next = crate::unify::converted_at_last(check, one, other)?;
     Ok(check.and(answer, next))
 }
 

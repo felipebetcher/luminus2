@@ -49,9 +49,7 @@ fn library_at(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let target = check.run_mut().import(block, member);
-    Ok(check
-        .applied(luminus_kernel::Callee::Member(target), arguments)?
-        .0)
+    Ok(crate::unify::applied(check, luminus_kernel::Callee::Member(target), arguments)?.0)
 }
 
 /// The constructor `number` of a `type` of the library, at its
@@ -75,9 +73,7 @@ fn constructor_at(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let target = check.run_mut().import(block, constructor);
-    Ok(check
-        .applied(luminus_kernel::Callee::Member(target), arguments)?
-        .0)
+    Ok(crate::unify::applied(check, luminus_kernel::Callee::Member(target), arguments)?.0)
 }
 
 /// The content of a cell of type `of`: `.Uninitialized`, or
@@ -453,7 +449,7 @@ fn record_of_cell(
             let mut telescope = check.open(weak)?;
             for field in 0..count as u32 - 1 {
                 let given = check.field_of(before, field)?;
-                check.give_fitted(&mut telescope, given)?;
+                crate::unify::give_fitted(check, &mut telescope, given)?;
             }
             check.parameter(&telescope)?
         }
@@ -474,7 +470,7 @@ fn record_of_cell(
         for field in 0..old.count as u32 {
             old_types.push(check.parameter(&telescope)?);
             let given = check.field_of(inner_before, field)?;
-            check.give_fitted(&mut telescope, given)?;
+            crate::unify::give_fitted(check, &mut telescope, given)?;
         }
     }
     let Some((record_fields, signs)) =
@@ -523,11 +519,11 @@ fn record_of_cell(
                 }
             }
         };
-        check.give_fitted(&mut telescope, value)?;
+        crate::unify::give_fitted(check, &mut telescope, value)?;
         values.push(value);
     }
     let built = match check.weak_head(record)? {
-        Value::TupleType(_) => check.tuple_at(record, &values)?,
+        Value::TupleType(_) => crate::unify::tuple_at(check, record, &values)?,
         weak => {
             let (Shape::Rigid(mentioned, arguments), _) = check.shape(weak)? else {
                 return Ok(None);
@@ -551,9 +547,7 @@ fn record_of_cell(
                 }
             }
             all.extend(values);
-            check
-                .applied(luminus_kernel::Callee::Member(target), &all)?
-                .0
+            crate::unify::applied(check, luminus_kernel::Callee::Member(target), &all)?.0
         }
     };
     Ok(Some(match (outer, before) {
@@ -566,7 +560,7 @@ fn record_of_cell(
             let before_type = check
                 .type_of_value(before)?
                 .ok_or(luminus_kernel::Wrong::Malformed)?;
-            check.tuple_at(before_type, &packed)?
+            crate::unify::tuple_at(check, before_type, &packed)?
         }
         _ => built,
     }))

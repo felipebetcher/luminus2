@@ -871,21 +871,20 @@ fn generalized(
     };
     let equal = check.run_mut().import(block, member);
     let variable = check.proof_binder(type_);
-    let equation_type = check
-        .applied(
-            luminus_kernel::Callee::Member(equal),
-            &[type_, scrutinee, Value::Local(variable)],
-        )?
-        .0;
+    let equation_type = crate::unify::applied(
+        check,
+        luminus_kernel::Callee::Member(equal),
+        &[type_, scrutinee, Value::Local(variable)],
+    )?
+    .0;
     let equation = check.proof_binder(equation_type);
-    let reflexive = check
-        .applied(
-            luminus_kernel::Callee::Member(equal),
-            &[type_, scrutinee, scrutinee],
-        )?
-        .0;
-    let reflexivity = check
-        .constructor_fields(reflexive, 0, &[])?
+    let reflexive = crate::unify::applied(
+        check,
+        luminus_kernel::Callee::Member(equal),
+        &[type_, scrutinee, scrutinee],
+    )?
+    .0;
+    let reflexivity = crate::unify::constructor_fields(check, reflexive, 0, &[])?
         .and_then(|at| at.value)
         .ok_or(luminus_kernel::Wrong::Malformed)?;
     let mut binders = vec![

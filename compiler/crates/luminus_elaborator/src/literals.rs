@@ -448,7 +448,11 @@ fn float_at(
                 &subject,
                 3,
                 |check, parameter| match parameter.position {
-                    0 => Ok::<_, Stop>(check.written_back(precision, parameter.expected)?),
+                    0 => Ok::<_, Stop>(crate::unify::written_back(
+                        check,
+                        precision,
+                        parameter.expected,
+                    )?),
                     1 => Ok(check.number(Fresh::NEW, parameter.expected, false, &single)?),
                     _ => Ok(check.number(Fresh::NEW, parameter.expected, false, &double)?),
                 },
@@ -464,7 +468,11 @@ fn float_at(
         &subject,
         2,
         |check, parameter| match parameter.position {
-            0 => Ok::<_, Stop>(check.written_back(precision, parameter.expected)?),
+            0 => Ok::<_, Stop>(crate::unify::written_back(
+                check,
+                precision,
+                parameter.expected,
+            )?),
             _ => Ok(check.number(Fresh::NEW, parameter.expected, false, &words)?),
         },
     )?;

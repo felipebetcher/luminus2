@@ -109,9 +109,11 @@ pub(crate) fn construct<'s>(
         match parameters.filter(|_| position < count) {
             Some(parameters) => {
                 let value = check.argument_at(parameters, position)?;
-                Ok(Answer::Given(
-                    check.written_back(value, parameter.expected)?,
-                ))
+                Ok(Answer::Given(crate::unify::written_back(
+                    check,
+                    value,
+                    parameter.expected,
+                )?))
             }
             None => argument(
                 check,
@@ -156,7 +158,11 @@ pub(crate) fn construct_numbered(
         match parameters.filter(|_| position < count) {
             Some(parameters) => {
                 let value = check.argument_at(parameters, position)?;
-                Ok(check.written_back(value, parameter.expected)?)
+                Ok(crate::unify::written_back(
+                    check,
+                    value,
+                    parameter.expected,
+                )?)
             }
             None => match field.take() {
                 Some(field) => {

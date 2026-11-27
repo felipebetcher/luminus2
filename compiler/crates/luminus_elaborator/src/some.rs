@@ -175,7 +175,7 @@ pub(crate) fn formed<'s>(
                 let local = check.run().scope[depth + forming.fields].local;
                 forming.fields += 1;
                 if let Value::Local(field) = local
-                    && check.give_fitted(&mut forming.telescope, local).is_ok()
+                    && crate::unify::give_fitted(check, &mut forming.telescope, local).is_ok()
                 {
                     forming.arguments.push(Argument::Field(field));
                     forming.next += 1;
@@ -193,13 +193,13 @@ pub(crate) fn formed<'s>(
                     // `= _` is found as a binder left out is.
                     None => match check.binder_shape(&forming.telescope)?.default {
                         luminus_kernel::DefaultShape::Given(default) => {
-                            check.written_back(default, expected)?
+                            crate::unify::written_back(check, default, expected)?
                         }
                         _ => unknown_at(check, expected, at_node(node), Purpose::Made)?.1,
                     },
                 };
                 let value = check.value(&typed)?;
-                check.give_fitted(&mut forming.telescope, value)?;
+                crate::unify::give_fitted(check, &mut forming.telescope, value)?;
                 let walked = typed
                     .walked()
                     .map_err(|_| luminus_kernel::Wrong::Misplaced)?;

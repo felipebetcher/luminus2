@@ -98,7 +98,7 @@ use crate::rules::numbers::Numeric;
 use crate::rules::parts::{PartStep, Parts};
 use crate::rules::run::{Conversion, Differ, Part, Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Over, Typed, Writing};
-use crate::rules::undecided::{Compared, Comparison, GoesOn, Next, Waiting};
+use crate::rules::undecided::{Compared, Comparison, Fitted, GoesOn, Next, Waiting};
 use crate::rules::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
 
 /// How the term of the type of a literal is written.
@@ -1287,29 +1287,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// Refuses unless a type found fits the type expected: it is that
-    /// type at levels as low or lower, a function type by its result
-    /// (`language/theory.md`, Universes). A question whose asker, the
-    /// elaborator, takes its answer at once: where the comparison is
-    /// blocked it is handed to the run (`Run::undecided`). A rule compares
-    /// by `fit_or_waits` and answers its driver that it waits.
+    /// Whether a type found fits the type expected: it is that type at
+    /// levels as low or lower, a function type by its result
+    /// (`language/theory.md`, Universes). A question whose asker takes its
+    /// answer at once: where the comparison is blocked, the answer holds
+    /// it, and its asker goes on from the pairs (`Fitted::answered`). A
+    /// rule compares by `fit_or_waits` and answers its driver that it
+    /// waits.
     ///
     /// # Errors
     ///
-    /// `Mismatch`, `Level` where the levels refuse, and the unknown the
-    /// comparison waits on.
+    /// `Mismatch`, `Level` where the levels refuse.
     pub fn fits(
         &mut self,
         found: Value<R::Unknown>,
         expected: Value<R::Unknown>,
-    ) -> Rule<'s, (), R> {
-        match self.fit_or_waits(found, expected)? {
-            Compared::Holds => Ok(()),
-            Compared::Waits(blocked, comparison) => {
-                let answer = self.handed_on(Conversion::Blocked(blocked), None)?;
-                self.fitted_after(comparison, answer)
-            }
-        }
+    ) -> Rule<'s, Fitted<R::Unknown, ()>, R> {
+        let waiting = match self.fit_or_waits(found, expected)? {
+            Compared::Holds => Vec::new(),
+            Compared::Waits(blocked, comparison) => vec![(blocked, comparison)],
+        };
+        Ok(Fitted::new((), waiting, false))
     }
 
     /// Whether a type found fits the type expected, as `fits`, where the
@@ -1352,31 +1350,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Conversion::Apart(_) if self.level_refused => Err(Wrong::Level.into()),
             Conversion::Apart(_) => Err(Wrong::Mismatch.into()),
             Conversion::Blocked(blocked) => Err(self.refusal_of(blocked)),
-        }
-    }
-
-    /// Refuses unless a value of a type found stands where a type is
-    /// expected, for the proposer's application of values (`applied.rs`),
-    /// whose asker takes its answer at once: where the comparison is
-    /// blocked it is handed to the run and kept to be asked again
-    /// (`has_type_or_waits` says how the two are compared).
-    ///
-    /// # Errors
-    ///
-    /// `Mismatch`, and what `value` refuses.
-    pub(crate) fn has_type_kept<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        found: Value<R::Unknown>,
-        expected: Value<R::Unknown>,
-        value: impl FnOnce(&mut Self) -> Result<Value<R::Unknown>, E>,
-    ) -> Result<(), E> {
-        match self.has_type_or_waits(found, expected, value)? {
-            Compared::Holds => Ok(()),
-            Compared::Waits(blocked, comparison) => {
-                let blocked = Conversion::Blocked(blocked);
-                let answer = self.handed_on(blocked, Some(comparison)).map_err(refusal)?;
-                Ok(self.fitted_after(comparison, answer)?)
-            }
         }
     }
 

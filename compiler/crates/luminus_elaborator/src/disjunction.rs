@@ -135,7 +135,7 @@ fn cases(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Vec<Case>>> {
                 .iter()
                 .map(|&(local, _)| Value::Local(local))
                 .collect();
-            let Some(at) = check.constructor_fields(type_, number, &given)? else {
+            let Some(at) = crate::unify::constructor_fields(check, type_, number, &given)? else {
                 return Ok(None);
             };
             let Some(&field) = at.fields.get(fields.len()) else {
@@ -183,9 +183,9 @@ fn fields_proved(
                     .iter()
                     .map(|&(local, _)| Value::Local(local))
                     .collect();
-                let Some(value) = check
-                    .constructor_fields(type_, case.number, &given)?
-                    .and_then(|at| at.value)
+                let Some(value) =
+                    crate::unify::constructor_fields(check, type_, case.number, &given)?
+                        .and_then(|at| at.value)
                 else {
                     return Ok(Err(Answer::NotMine));
                 };
@@ -256,14 +256,15 @@ fn chain(
         };
         let branch = match number {
             // `.Yes(p)`: the case at `p`.
-            0 => check
-                .constructor_fields(type_, case.number, &[Value::Local(field)])
-                .map(|at| {
-                    at.and_then(|at| at.value)
-                        .map(Proof::value)
-                        .ok_or(Answer::NotMine)
-                })
-                .map_err(Into::into),
+            0 => {
+                crate::unify::constructor_fields(check, type_, case.number, &[Value::Local(field)])
+                    .map(|at| {
+                        at.and_then(|at| at.value)
+                            .map(Proof::value)
+                            .ok_or(Answer::NotMine)
+                    })
+                    .map_err(Into::into)
+            }
             // `.No(n)`: the rest, with `n`.
             _ => {
                 let mut more = more.clone();

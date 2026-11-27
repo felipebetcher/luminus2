@@ -215,7 +215,7 @@ pub(crate) fn applied<'s>(
 ) -> Elab<Applied> {
     let (block, member) = matched.rule.lemma();
     let target = check.run_mut().import(block, member);
-    let (lemma, type_) = check.applied(luminus_kernel::Callee::Member(target), &[])?;
+    let (lemma, type_) = crate::unify::applied(check, luminus_kernel::Callee::Member(target), &[])?;
     let mut telescope = check.telescope(type_)?;
     let mut arguments = Vec::with_capacity(matched.values.len());
     for value in &matched.values {
@@ -230,13 +230,11 @@ pub(crate) fn applied<'s>(
                 }
             }
         };
-        check.give_fitted(&mut telescope, argument)?;
+        crate::unify::give_fitted(check, &mut telescope, argument)?;
         arguments.push(argument);
     }
     let stated = check.result(&telescope)?;
-    let lemma = check
-        .applied(luminus_kernel::Callee::Value(lemma), &arguments)?
-        .0;
+    let lemma = crate::unify::applied(check, luminus_kernel::Callee::Value(lemma), &arguments)?.0;
     Ok(Applied::Lemma(lemma, stated))
 }
 

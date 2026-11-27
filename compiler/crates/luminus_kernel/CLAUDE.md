@@ -48,10 +48,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   the telescope (`typing.rs`), the rule of a call and of a tuple
   (`call.rs`), the rules that bind binders (`binders.rs`), and the rules
   of a declaration (`admit.rs`). Each is written once. `Run` gives the
-  terms of the block in work and the solution of an unknown, is handed
-  what conversion left blocked where a question the elaborator takes
-  the answer of at once needs it (`Run::undecided`), and is told each
-  read of another block. What a later rule
+  terms of the block in work and the solution of an unknown, and is
+  told each read of another block; it is handed no comparison to solve. What a later rule
   needs of whoever runs it, as a fact about levels, is a method of `Run`.
 - Conversion answers equal, apart, or blocked, and calls no one
   (`convert.rs`, `undecided.rs`). Blocked is the pairs it could not
@@ -74,16 +72,19 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   its pairs and the two types (`Compared`), and the rule answers its
   driver that it waits (`Waiting`); the driver's answer is told the run
   and refused from the one place a fit refuses (`fitted_after`). A
-  question that is no rule and whose answer its asker takes at once,
-  the elaborator's `Check::convert`, `convert_at_last` and `fits`,
-  whether a lemma states a rule (`rule_stands.rs`), and the proposer's
-  application of values (`applied.rs`, through `has_type_kept`), hands a
-  blocked answer to the run from one place (`handed_on`,
-  `Run::undecided`); conversion alone (`Check::conversion`) is for a
-  question that solves nothing, as the unification of indices, a walk
-  that asks whether it met a type again, the lookup of a copy walked
-  before, and what a rule checks of a type it read off a part against
-  what it derives of its own values (`fits_alone`, `call.rs`). A question that answers yes,
+  question that is no rule, `Check::fits` and the proposer's
+  application of values (`applied.rs`, `constructor_fields`,
+  `written_back`), answers each comparison it left blocked beside its
+  answer (`Fitted`), which comes only from `Fitted::answered`, told what
+  came of each: the asker goes on from the pairs as a driver does from
+  a step that waits. Conversion alone (`Check::conversion`, and
+  `Check::at_last` around it) is what an asker that solves from the
+  pairs itself asks, and the whole of a question that solves nothing,
+  as the unification of indices, a walk that asks whether it met a type
+  again, the lookup of a copy walked before, whether a lemma states a
+  rule (`rule_stands.rs`, asked once its statement ends, over types with
+  no unknown left), and what a rule checks of a type it read off a part
+  against what it derives of its own values (`fits_alone`, `call.rs`). A question that answers yes,
   no or waits inside a comparison, as the marks of two binders, comes
   back as the pair of the turn blocked on what it waits on
   (`answer_of`).
@@ -181,7 +182,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   holds to values (`Check::applied`, `Callee`), builds a tuple at its
   tuple type (`tuple_at`) and gives a binder a value (`give_fitted`):
   each value's type is read off it (`type_of_value`) and asked to belong
-  to its binder's type as a part a rule takes (`has_type_kept`), and a value
+  to its binder's type as a part a rule takes (`has_type_or_waits`),
+  what it leaves blocked answered beside (`Fitted`), and a value
   whose type is not on its head, a function, is checked against the
   binder as the kernel checks it. A value of another type is
   `Wrong::Unfitted`, the run told both types. `as_type` is a value asked
@@ -592,8 +594,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   closes a cycle answered no. `Kernel::admit` never makes one.
 - Fit is a direction of conversion (`convert_fit`): a sort at a level at
   most the other's, a function type by its result, a `type` by its
-  covariant levels. `fit_or_waits` and `has_type_or_waits` ask it; `convert` makes two
-  sorts one level.
+  covariant levels. `fit_or_waits` and `has_type_or_waits` ask it;
+  conversion makes two sorts one level.
 - The rule of a statement that binds a name is `bind_type`, the walk of
   the value, then `Binding::answer` and `Valued::bound`, so that a driver
   may bind other names of the sequence in front of it while it walks the

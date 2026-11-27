@@ -634,7 +634,7 @@ impl Goal<'_> {
         for position in 0..telescope.count() as usize {
             let binder = check.parameter(&telescope)?;
             let local = check.proof_binder(binder);
-            check.give_fitted(&mut telescope, Value::Local(local))?;
+            crate::unify::give_fitted(check, &mut telescope, Value::Local(local))?;
             within.hypotheses.push((Value::Local(local), binder));
             let mark = signs.get(position).and_then(|sign| sign.mark);
             binders.push((local, ProofPart::Value(binder), mark));
@@ -1322,7 +1322,7 @@ fn opened<'g>(
             for position in 0..telescope.count() as usize {
                 let type_ = check.parameter(&telescope)?;
                 let local = check.proof_binder(type_);
-                check.give_fitted(&mut telescope, Value::Local(local))?;
+                crate::unify::give_fitted(check, &mut telescope, Value::Local(local))?;
                 let mark = signs.get(position).and_then(|sign| sign.mark);
                 binders.push((local, type_, mark));
             }
@@ -1521,12 +1521,13 @@ fn one_constructor_built<'s>(
                 Ok(value) => values.push(value),
                 Err(answer) => return Ok(Err(not_proved(answer))),
             }
-            check.give_fitted(
+            crate::unify::give_fitted(
+                check,
                 &mut telescope,
                 *values.last().ok_or(luminus_kernel::Wrong::Malformed)?,
             )?;
         }
-        let tuple = check.tuple_at(type_, &values)?;
+        let tuple = crate::unify::tuple_at(check, type_, &values)?;
         return Ok(Ok(Proof {
             steps,
             result: ProofPart::Value(tuple),
@@ -1535,7 +1536,7 @@ fn one_constructor_built<'s>(
     // The fields, each at the fields before it.
     let mut fields = Vec::new();
     loop {
-        let Some(at) = check.constructor_fields(type_, 0, &fields)? else {
+        let Some(at) = crate::unify::constructor_fields(check, type_, 0, &fields)? else {
             return Ok(Err(Answer::NotMine));
         };
         let Some(&field) = at.fields.get(fields.len()) else {
@@ -1549,7 +1550,7 @@ fn one_constructor_built<'s>(
     // The constructor at the parameters of the goal's former and the
     // fields: its type is the former at the indices it fixes.
     let target = check.run_mut().import(block, constructor);
-    let (_, declared) = check.applied(luminus_kernel::Callee::Member(target), &[])?;
+    let (_, declared) = crate::unify::applied(check, luminus_kernel::Callee::Member(target), &[])?;
     let binders = match check.weak_head(declared)? {
         Value::FunctionType(_) => check.telescope(declared)?.count() as usize,
         _ => 0,
@@ -1565,7 +1566,8 @@ fn one_constructor_built<'s>(
         given.push(check.argument_at(arguments, position)?);
     }
     given.extend(fields);
-    let (value, built) = check.applied(luminus_kernel::Callee::Member(target), &given)?;
+    let (value, built) =
+        crate::unify::applied(check, luminus_kernel::Callee::Member(target), &given)?;
     if check.converts_as_it_stands(built, type_)? {
         return Ok(Ok(Proof {
             steps,
@@ -1580,7 +1582,11 @@ fn one_constructor_built<'s>(
             at_goal.push(check.argument_at(arguments, position)?);
         }
     }
-    let (_, sort) = check.applied(luminus_kernel::Callee::Member(former_target), &at_goal)?;
+    let (_, sort) = crate::unify::applied(
+        check,
+        luminus_kernel::Callee::Member(former_target),
+        &at_goal,
+    )?;
     let Some(equation) = crate::contents::library_value(check, Role::Equal, &[sort, built, type_])?
     else {
         return Ok(Err(Answer::NotMine));

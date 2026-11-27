@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use luminus_kernel::{
-    Blocked, Check, Comparison, Conversion, Environment, Facts, Fresh, Kernel, LeastRanks, Limits,
-    Node, Ranks, Refused, Region, Run, Shown, Value, Writer, Wrong,
+    Blocked, Check, Conversion, Environment, Facts, Fresh, Kernel, LeastRanks, Limits, Node, Ranks,
+    Refused, Region, Run, Shown, Value, Writer, Wrong,
 };
 use luminus_structures::Map;
 use luminus_terms::{
@@ -523,26 +523,38 @@ impl<'s> Run<'s> for Trial<'s> {
     fn whole(&self, member: Member) -> bool {
         self.writer.termination(member).is_some()
     }
+}
 
-    fn undecided(
-        check: &mut Check<'s, Self>,
-        blocked: Blocked<Unknown>,
-        _kept: Option<Comparison<Unknown>>,
-    ) -> Result<Conversion<Unknown>, Wrong> {
-        let mut left = Vec::new();
-        for pair in check.blocked_pairs(blocked) {
-            let solution = pair
-                .headed()
-                .and_then(|(_, _, other)| check.run().terms.get(&other).copied());
-            match (pair.headed(), solution) {
-                (Some((unknown, Value::Unknown(_), _)), Some(solution)) => {
-                    check.run_mut().writer.solve(unknown, solution);
-                }
-                _ => left.push(pair),
+/// What conversion left blocked, gone on from as the test's run solves:
+/// a pair whose unknown stands alone against a value the test gave a term
+/// for is solved to it, and the rest is left.
+fn solved<'s>(check: &mut Check<'s, Trial<'s>>, blocked: Blocked<Unknown>) -> Conversion<Unknown> {
+    let mut left = Vec::new();
+    for pair in check.blocked_pairs(blocked) {
+        let solution = pair
+            .headed()
+            .and_then(|(_, _, other)| check.run().terms.get(&other).copied());
+        match (pair.headed(), solution) {
+            (Some((unknown, Value::Unknown(_), _)), Some(solution)) => {
+                check.run_mut().writer.solve(unknown, solution);
             }
+            _ => left.push(pair),
         }
-        Ok(check.of_pairs(left))
     }
+    check.of_pairs(left)
+}
+
+/// Whether two values convert, what conversion left blocked gone on
+/// from by the test's run (`solved`).
+fn converted<'s>(
+    check: &mut Check<'s, Trial<'s>>,
+    left: Value<Unknown>,
+    right: Value<Unknown>,
+) -> Result<Conversion<Unknown>, Wrong> {
+    Ok(match check.conversion(left, right)? {
+        Conversion::Blocked(blocked) => solved(check, blocked),
+        answer => answer,
+    })
 }
 
 #[test]
@@ -575,7 +587,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
         (value(unknown_term), value(zero), value(one), value(sum));
 
     // `add(?, 0)` against `0` waits on the unknown the `match` looks at.
-    let Ok(Conversion::Blocked(blocked)) = check.convert(sum, zero) else {
+    let Ok(Conversion::Blocked(blocked)) = converted(&mut check, sum, zero) else {
         panic!("the sum does not wait");
     };
     assert_eq!(check.first_waits_on(blocked), Some(unknown));
@@ -592,16 +604,25 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
 
     // With the unknown solved to `0`, the sum is `0`.
     let checkpoint = check.checkpoint();
-    assert_eq!(check.convert(unknown_value, zero), Ok(Conversion::Equal));
-    assert_eq!(check.convert(sum, zero), Ok(Conversion::Equal));
+    assert_eq!(
+        converted(&mut check, unknown_value, zero),
+        Ok(Conversion::Equal)
+    );
+    assert_eq!(converted(&mut check, sum, zero), Ok(Conversion::Equal));
 
     // Given up, and solved to `1` instead: the sum is `1`, and nothing the
     // first attempt computed or found equal is left.
     check.rollback(checkpoint);
     check.run_mut().writer.unsolve(unknown);
-    assert_eq!(check.convert(unknown_value, one), Ok(Conversion::Equal));
-    assert!(matches!(check.convert(sum, zero), Ok(Conversion::Apart(_))));
-    assert_eq!(check.convert(sum, one), Ok(Conversion::Equal));
+    assert_eq!(
+        converted(&mut check, unknown_value, one),
+        Ok(Conversion::Equal)
+    );
+    assert!(matches!(
+        converted(&mut check, sum, zero),
+        Ok(Conversion::Apart(_))
+    ));
+    assert_eq!(converted(&mut check, sum, one), Ok(Conversion::Equal));
 }
 
 #[test]

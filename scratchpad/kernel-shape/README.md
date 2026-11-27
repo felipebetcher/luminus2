@@ -61,14 +61,13 @@ rule of typing with parts is a value: the telescopes and the function
 label, the rules of a declaration and `checked`, the `match` and the
 statement that takes a value apart, the rules whose premises are parts
 (`parts.rs`). No rule calls the elaborator. `wave3.md` lists what is
-left for the wave after: the brackets of the count, and the questions
-that hand a blocked answer to the run.
+left for the wave after: the brackets of the count. No function of the
+kernel hands what conversion left blocked to whoever runs it: a
+question answers it beside its answer (`Fitted`), and the elaborator
+solves from the pairs in one place.
 
 ## Open
 
-- `Run::undecided` is the one call up left from a comparison, for the
-  questions whose asker takes the answer at once (`wave3.md` lists
-  them).
 - A comparison kept to wait (`Waits::Comparison`) holds the two types
   whole and is asked whole when woken. Its pairs would be enough.
 - The places a cast goes along come from the cast's own walk of the two

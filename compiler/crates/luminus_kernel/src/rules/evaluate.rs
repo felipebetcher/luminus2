@@ -157,7 +157,7 @@ pub(crate) struct State<'s, U> {
     /// is inside a turn of it, whatever its stack holds.
     running: bool,
     /// Whether two calls of one definition that wait are compared by their
-    /// arguments (`Check::convert_at_last`).
+    /// arguments (`Check::at_last`).
     pub(crate) at_last: bool,
     /// The source of each block of types the rules write themselves, once
     /// it is read, by the address of the block.

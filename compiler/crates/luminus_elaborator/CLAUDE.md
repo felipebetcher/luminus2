@@ -165,7 +165,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `unify`: going on from what conversion left blocked (an unknown
   alone, applied to variables, or inverted, and the pairs asked again),
   the one answer every driver gives a rule that waits (`went_on`,
-  `answered`), the end of a statement and the end of a definition.
+  `answered`), the askers of the kernel's questions that go on from what
+  they left blocked (`fit`, `converted`, `applied`, `give_fitted`,
+  `tuple_at`, `constructor_fields`, `written_back`), the end of a
+  statement and the end of a definition.
 - `unknowns`: the unknowns of the block in work, what waits on each, and
   the trail an attempt is given up by.
 - `usage`: what the classes and the count of uses refuse of a statement,

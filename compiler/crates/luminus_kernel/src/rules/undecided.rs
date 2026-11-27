@@ -51,12 +51,12 @@
 //! from the one place a fit is (`Check::fitted_after`). Where the
 //! answer is refused, the rule says what it comes to (`GoesOn::refused`):
 //! the refusal, or, for the rule of a part found where a type is asked,
-//! the part given back for whoever casts. A question that is no rule and
-//! whose asker takes its answer at once, `convert`, `convert_at_last` and
-//! `fits`, hands what conversion left blocked to whoever runs the rules
-//! from one place (`handed_on`, `Run::undecided`), with the comparison
-//! where it asks a value at a type (`Comparison`), so that a run that can
-//! wait keeps it.
+//! the part given back for whoever casts. A question that is no rule,
+//! as a fit the elaborator asks or the proposer's application of values,
+//! answers each comparison it left blocked beside its answer (`Fitted`),
+//! and its asker goes on from them the same way. No one is handed a
+//! blocked answer to solve: conversion calls no one, and neither does the
+//! kernel.
 //!
 //! The pairs hold values of the check, so they are kept in its region
 //! (`Region::blocked`), a pair or two lists joined in each node, and a
@@ -211,9 +211,9 @@ pub(crate) enum BlockedNode<U> {
 }
 
 /// A comparison of a type found with a type expected, which a rule that
-/// asks a part at a type hands with what conversion left blocked, so
-/// that whoever can wait keeps it: to its driver where the rule is a
-/// value (`Waiting`), to its run otherwise (`Run::undecided`).
+/// asks a part at a type, or a question that compares one, answers with
+/// what conversion left blocked (`Waiting`, `Fitted`), so that whoever
+/// can wait keeps it.
 #[derive(Clone, Copy, Debug)]
 pub struct Comparison<U> {
     pub found: Value<U>,
@@ -287,6 +287,70 @@ impl<U: Copy, S> Waiting<U, S> {
     }
 }
 
+/// What a question of the kernel answers where it compares a value with
+/// a type on the way, as the proposer's application of values does: its
+/// answer, and each comparison conversion left blocked, which its asker
+/// goes on from as a driver goes on from a step that waits. The answer
+/// comes only from `Fitted::answered`, told what came of each, so no
+/// asker takes a blocked comparison for one that holds.
+#[must_use]
+pub struct Fitted<U, T> {
+    answer: T,
+    waiting: Vec<(Blocked<U>, Comparison<U>)>,
+    /// Whether the values compared are values given to binders: a
+    /// mismatch is then `Unfitted`.
+    of_values: bool,
+}
+
+impl<U: Copy, T> Fitted<U, T> {
+    pub(crate) fn new(
+        answer: T,
+        waiting: Vec<(Blocked<U>, Comparison<U>)>,
+        of_values: bool,
+    ) -> Self {
+        Self {
+            answer,
+            waiting,
+            of_values,
+        }
+    }
+
+    /// Each comparison conversion left blocked, in the order it was asked.
+    #[must_use]
+    pub fn waiting(&self) -> &[(Blocked<U>, Comparison<U>)] {
+        &self.waiting
+    }
+
+    /// The answer, told what came of the pairs of each comparison, in
+    /// their order: refused or told the run from the one place a fit is
+    /// (`Check::fitted_after`).
+    ///
+    /// # Errors
+    ///
+    /// `Mismatch`, or `Unfitted` for values given to binders, `Level`, the
+    /// unknown an answer still blocked waits on, and `Malformed` where the
+    /// answers are not one for each comparison.
+    pub fn answered<'s, R: Run<'s, Unknown = U>>(
+        self,
+        check: &mut Check<'s, R>,
+        answers: Vec<Conversion<U>>,
+    ) -> Result<T, Refusal<U>> {
+        if answers.len() != self.waiting.len() {
+            return Err(Wrong::Malformed.into());
+        }
+        for ((_, comparison), answer) in self.waiting.into_iter().zip(answers) {
+            match check.fitted_after(comparison, answer) {
+                Ok(()) => {}
+                Err(Refusal::Wrong(Wrong::Mismatch)) if self.of_values => {
+                    return Err(Wrong::Unfitted.into());
+                }
+                Err(refusal) => return Err(refusal),
+            }
+        }
+        Ok(self.answer)
+    }
+}
+
 /// What a step answers where the one part it asks is compared with a
 /// type: the step after it, or that the comparison waits, with the rule
 /// stopped at `S`.
@@ -338,37 +402,14 @@ pub trait GoesOn<'s, R: Run<'s>>: sealed::Sealed {
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
-    /// Whether two values convert, with what conversion leaves blocked
-    /// handed to whoever runs the rules.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check, and for a value no typed term has.
-    pub fn convert(
-        &mut self,
-        left: Value<R::Unknown>,
-        right: Value<R::Unknown>,
-    ) -> Result<Conversion<R::Unknown>, Wrong> {
-        let answer = self.conversion(left, right)?;
-        self.handed_on(answer, None)
-    }
-
-    /// `conversion_at_last`, with what it leaves blocked handed to
-    /// whoever runs the rules, which asks its pairs at last too.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check, and for a value no typed term has.
-    pub fn convert_at_last(
-        &mut self,
-        left: Value<R::Unknown>,
-        right: Value<R::Unknown>,
-    ) -> Result<Conversion<R::Unknown>, Wrong> {
-        self.state.at_last = true;
-        let answer = self
-            .conversion(left, right)
-            .and_then(|answer| self.handed_on(answer, None));
-        self.state.at_last = false;
+    /// Runs `inside` with two calls of one definition that wait compared
+    /// by their arguments: a question asked at last, as the end of a
+    /// definition asks the comparisons still waiting, and the pairs it
+    /// leaves blocked gone on from at last too.
+    pub fn at_last<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> T {
+        let around = std::mem::replace(&mut self.state.at_last, true);
+        let answer = inside(self);
+        self.state.at_last = around;
         answer
     }
 
@@ -539,20 +580,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match self.first_waits_on(blocked) {
             Some(unknown) => crate::rules::run::Refusal::Stuck(unknown),
             None => Wrong::Malformed.into(),
-        }
-    }
-
-    /// The one place a blocked answer is handed to whoever runs the
-    /// rules. An answer that the two differ is given as it is: it solved
-    /// nothing.
-    pub(crate) fn handed_on(
-        &mut self,
-        answer: Conversion<R::Unknown>,
-        kept: Option<Comparison<R::Unknown>>,
-    ) -> Result<Conversion<R::Unknown>, Wrong> {
-        match answer {
-            Conversion::Blocked(blocked) => R::undecided(self, blocked, kept),
-            answer => Ok(answer),
         }
     }
 }

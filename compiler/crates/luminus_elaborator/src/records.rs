@@ -114,7 +114,7 @@ fn field_of(
             Some(held) => Value::Local(held),
             None => check.field_of(Value::Local(local), field)?,
         };
-        check.give_fitted(&mut telescope, current)?;
+        crate::unify::give_fitted(check, &mut telescope, current)?;
     }
     Ok(Some((number as u32, check.parameter(&telescope)?)))
 }
@@ -263,7 +263,7 @@ fn rebuilt(
         };
         parts.push(Operand::Walked { node, part });
         let given = check.field_of(whole, field)?;
-        check.give_fitted(&mut telescope, given)?;
+        crate::unify::give_fitted(check, &mut telescope, given)?;
     }
     crate::constructors::record_of(check, node, type_, parts)
 }
@@ -352,8 +352,8 @@ pub(crate) fn whole<'s>(
                 }
             }
         };
-        check.give_fitted(now, value)?;
-        check.give_fitted(was, as_it_was)?;
+        crate::unify::give_fitted(check, now, value)?;
+        crate::unify::give_fitted(check, was, as_it_was)?;
         parts.push(Operand::Walked { node, part });
     }
     let began = check.began();

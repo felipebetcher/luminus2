@@ -65,7 +65,8 @@ pub(crate) fn view_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<
     for position in 0..arguments.count() {
         values.push(check.argument_at(arguments, position)?);
     }
-    let Ok((view, view_type)) = check.applied(luminus_kernel::Callee::Member(target), &values)
+    let Ok((view, view_type)) =
+        crate::unify::applied(check, luminus_kernel::Callee::Member(target), &values)
     else {
         return Ok(None);
     };
@@ -102,7 +103,9 @@ pub(crate) fn lemma(
     let target = check.run_mut().import(block, member);
     let mut given = vec![view.of, view.system, view.view];
     given.extend_from_slice(values);
-    let Ok((proof, type_)) = check.applied(luminus_kernel::Callee::Member(target), &given) else {
+    let Ok((proof, type_)) =
+        crate::unify::applied(check, luminus_kernel::Callee::Member(target), &given)
+    else {
         return Ok(None);
     };
     Ok(Some((proof, type_)))
@@ -129,9 +132,8 @@ pub(crate) fn range_of(
     let Some(view) = view_of(check, type_)? else {
         return Ok(None);
     };
-    let number = check
-        .applied(luminus_kernel::Callee::Field(view.view, 0), &[value])?
-        .0;
+    let number =
+        crate::unify::applied(check, luminus_kernel::Callee::Field(view.view, 0), &[value])?.0;
     if !check.converts_as_it_stands(number, weak)? {
         return Ok(None);
     }
@@ -141,7 +143,10 @@ pub(crate) fn range_of(
         return Ok(None);
     };
     let range = luminus_kernel::Callee::Field(view.view, 2);
-    Ok(Some((proof, check.applied(range, &[weak])?.0)))
+    Ok(Some((
+        proof,
+        crate::unify::applied(check, range, &[weak])?.0,
+    )))
 }
 
 /// A goal `a == b` at a type with a view, read through it: the goal
@@ -163,13 +168,14 @@ pub(crate) fn through_goal(
     };
     // `number(a) == number(b)`, at the number system.
     let number = luminus_kernel::Callee::Field(view.view, 0);
-    let left = check.applied(number, &[found.left])?.0;
-    let right = check.applied(number, &[found.right])?.0;
+    let left = crate::unify::applied(check, number, &[found.left])?.0;
+    let right = crate::unify::applied(check, number, &[found.right])?.0;
     let Some((block, member)) = check.run_mut().role(Role::Equal) else {
         return Ok(None);
     };
     let equal = check.run_mut().import(block, member);
-    let Ok((numbers, _)) = check.applied(
+    let Ok((numbers, _)) = crate::unify::applied(
+        check,
         luminus_kernel::Callee::Member(equal),
         &[view.system, left, right],
     ) else {
@@ -192,7 +198,9 @@ pub(crate) fn through_goal(
         found.right,
         proof,
     ];
-    let Ok((value, _)) = check.applied(luminus_kernel::Callee::Member(target), &given) else {
+    let Ok((value, _)) =
+        crate::unify::applied(check, luminus_kernel::Callee::Member(target), &given)
+    else {
         return Ok(None);
     };
     Ok(Some(crate::deciders::Answer::Proved(

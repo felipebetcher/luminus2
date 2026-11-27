@@ -2307,7 +2307,7 @@ fn respected(
                 fits = false;
                 break;
             }
-            check.give_fitted(&mut telescope, name)?;
+            crate::unify::give_fitted(check, &mut telescope, name)?;
         }
         if !fits {
             continue;
@@ -2432,7 +2432,7 @@ fn excluded(
                 let (fields, bound) = &mut *guard;
                 if let Some(fields) = fields {
                     // A field given its value is read by the rule again.
-                    let _ = check.give_fitted(fields, local);
+                    let _ = crate::unify::give_fitted(check, fields, local);
                 }
                 bound.push(local);
             }
@@ -2485,7 +2485,7 @@ fn indexed_sides(
             if position < count {
                 let mut guard = state.borrow_mut();
                 let (family, bound) = &mut *guard;
-                let _ = check.give_fitted(family, local);
+                let _ = crate::unify::give_fitted(check, family, local);
                 bound.push(local);
             }
             check.run_mut().enter(None, local);
@@ -2497,7 +2497,11 @@ fn indexed_sides(
     left.push(exclusion.scrutinee);
     let mut right = check.excluded_indices(exclusion, fields)?;
     right.push(value);
-    Ok([of, check.tuple_at(of, &left)?, check.tuple_at(of, &right)?])
+    Ok([
+        of,
+        crate::unify::tuple_at(check, of, &left)?,
+        crate::unify::tuple_at(check, of, &right)?,
+    ])
 }
 
 /// Checks a pattern that opens a record against its type: a tuple
@@ -2635,7 +2639,8 @@ fn pattern_value(
                 if entry.name.is_some() {
                     return Ok(None);
                 }
-                let Some(at) = check.constructor_fields(type_, number, &values)? else {
+                let Some(at) = crate::unify::constructor_fields(check, type_, number, &values)?
+                else {
                     return Ok(None);
                 };
                 let Some(&of) = at.fields.get(values.len()) else {
@@ -2646,9 +2651,10 @@ fn pattern_value(
                     None => return Ok(None),
                 }
             }
-            Ok(check
-                .constructor_fields(type_, number, &values)?
-                .and_then(|at| at.value))
+            Ok(
+                crate::unify::constructor_fields(check, type_, number, &values)?
+                    .and_then(|at| at.value),
+            )
         }
         Pattern::Tuple { fields } => {
             let Some(luminus_kernel::Fields {
@@ -2671,13 +2677,13 @@ fn pattern_value(
                 let of = check.parameter(&telescope)?;
                 match check.nested(|check| pattern_value(check, entry.value, of))? {
                     Some(value) => {
-                        check.give_fitted(&mut telescope, value)?;
+                        crate::unify::give_fitted(check, &mut telescope, value)?;
                         values.push(value);
                     }
                     None => return Ok(None),
                 }
             }
-            Ok(Some(check.tuple_at(type_, &values)?))
+            Ok(Some(crate::unify::tuple_at(check, type_, &values)?))
         }
         _ => Ok(None),
     }

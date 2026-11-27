@@ -177,7 +177,7 @@ fn cast_over<'s>(
     let applied = |check: &mut Ck<'s>, function: Typed<Unknown>, side: Value<Unknown>| {
         let subject = check.subject();
         crate::call::called(check, function, &subject, 1, |check, parameter| {
-            Ok::<_, Stop>(check.written_back(side, parameter.expected)?)
+            Ok::<_, Stop>(crate::unify::written_back(check, side, parameter.expected)?)
         })
     };
     let mut value = Some(value);
@@ -197,8 +197,16 @@ fn cast_over<'s>(
             let step = check.ap(Fresh::NEW);
             crate::parts::driven(check, step, |check, part, expected| match part {
                 ApPart::Family => again(check, &family),
-                ApPart::Left => Ok(check.written_back(from_side, asked(expected)?)?),
-                ApPart::Right => Ok(check.written_back(to_side, asked(expected)?)?),
+                ApPart::Left => Ok(crate::unify::written_back(
+                    check,
+                    from_side,
+                    asked(expected)?,
+                )?),
+                ApPart::Right => Ok(crate::unify::written_back(
+                    check,
+                    to_side,
+                    asked(expected)?,
+                )?),
                 ApPart::Proof => proved(check, proof),
             })
         }
@@ -523,7 +531,7 @@ fn arguments(
     let mut telescope = check.telescope(type_)?;
     for argument in &asked {
         types.push(check.parameter(&telescope)?);
-        check.give_fitted(&mut telescope, *argument)?;
+        crate::unify::give_fitted(check, &mut telescope, *argument)?;
     }
     let mut open = check.telescope(type_)?;
     let mut binders = Vec::with_capacity(asked.len());

@@ -135,14 +135,12 @@ fn applied<'s>(
     values: &[Value<Unknown>],
 ) -> Elab<Value<Unknown>> {
     let target = check.run_mut().import(block, member);
-    Ok(check
-        .applied(luminus_kernel::Callee::Member(target), values)?
-        .0)
+    Ok(crate::unify::applied(check, luminus_kernel::Callee::Member(target), values)?.0)
 }
 
 fn converts(check: &mut Ck<'_>, left: Value<Unknown>, right: Value<Unknown>) -> Elab<bool> {
     Ok(matches!(
-        check.convert(left, right)?,
+        crate::unify::converted(check, left, right)?,
         luminus_kernel::Conversion::Equal
     ))
 }

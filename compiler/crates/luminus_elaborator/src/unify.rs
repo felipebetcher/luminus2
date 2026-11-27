@@ -2,10 +2,12 @@
 //! comparisons that wait, and the end of a definition.
 //!
 //! Conversion answers equal, apart, or blocked on the pairs it could not
-//! decide, and solves nothing (`luminus_kernel`, `undecided.rs`). Where a
-//! rule needs the answer, the kernel hands the pairs here
-//! (`Run::undecided`, `undecided`), and so does a cast with the pairs
-//! blocked beside where two types differ (`casts.rs`): a pair headed by
+//! decide, and solves nothing (`luminus_kernel`, `undecided.rs`). A rule
+//! that waits (`went_on`), a question of the kernel that left a
+//! comparison blocked (`Fitted`, `answered_question`), a conversion the
+//! elaborator asks (`converted`), and a cast with the pairs blocked
+//! beside where two types differ (`casts.rs`) go on from the pairs here,
+//! in one function (`undecided`): a pair headed by
 //! an unknown is solved where one value fits, by the rules below, and the
 //! rest are asked again as their unknowns are solved, never the two
 //! values whole.
@@ -117,8 +119,8 @@
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{
-    Blocked, Comparison, Conversion, EliminationShape, Environment, GoesOn, HeadShape, Held, Next,
-    Refusal, Shape, Undecided, Value, Waiting as KernelWaiting, Wrong,
+    Blocked, Comparison, Conversion, EliminationShape, Environment, Fitted, GoesOn, HeadShape,
+    Held, Next, Refusal, Shape, Undecided, Value, Waiting as KernelWaiting, Wrong,
 };
 use luminus_syntax::Expression;
 use luminus_terms::{Known, Unknown};
@@ -131,7 +133,7 @@ use crate::walk::take_up;
 use luminus_kernel::{Escape, Renaming};
 use luminus_structures::Map;
 
-/// Goes on from what conversion left blocked (`Run::undecided`): each
+/// Goes on from what conversion left blocked: each
 /// pair headed by an unknown is solved where it fits, a pair whose
 /// unknown was solved since is asked again by conversion alone, and what
 /// is left waits. A pair set aside goes again once what it waits on is
@@ -230,6 +232,149 @@ pub(crate) fn next<'s, S: GoesOn<'s, Elaboration<'s>>>(
         Next::Step(step) => Ok(step),
         Next::Waits(waiting) => went_on(check, *waiting),
     }
+}
+
+/// The answer of a question of the kernel that compares a value with a
+/// type on the way (`luminus_kernel`, `Fitted`): the pairs of each
+/// comparison it left blocked are solved from (`undecided`), and a
+/// comparison that still waits is kept to be asked again where `kept`,
+/// as for a rule that waits; otherwise it refuses on what it waits on.
+/// The one place an asker goes on from what a question left blocked.
+fn answered_question<T>(
+    check: &mut Ck<'_>,
+    fitted: Fitted<Unknown, T>,
+    kept: bool,
+) -> Result<T, Refusal<Unknown>> {
+    let waiting = fitted.waiting().to_vec();
+    let mut answers = Vec::with_capacity(waiting.len());
+    for (blocked, comparison) in waiting {
+        answers.push(undecided(check, blocked, kept.then_some(comparison))?);
+    }
+    fitted.answered(check, answers)
+}
+
+/// Whether a type found fits the type expected (`Check::fits`), what the
+/// comparison left blocked solved from and not kept: where it still
+/// waits, the refusal says on what.
+///
+/// # Errors
+///
+/// `Mismatch`, `Level`, and the unknown a comparison still waits on.
+pub(crate) fn fit(
+    check: &mut Ck<'_>,
+    found: Value<Unknown>,
+    expected: Value<Unknown>,
+) -> Result<(), Refusal<Unknown>> {
+    let fitted = check.fits(found, expected)?;
+    answered_question(check, fitted, false)
+}
+
+/// Whether two values convert, by conversion alone and what it leaves
+/// blocked solved from: an answer still blocked waits on its pairs.
+///
+/// # Errors
+///
+/// At the bound of the check, and for a value no typed term has.
+pub(crate) fn converted(
+    check: &mut Ck<'_>,
+    left: Value<Unknown>,
+    right: Value<Unknown>,
+) -> Result<Conversion<Unknown>, Wrong> {
+    match check.conversion(left, right)? {
+        Conversion::Blocked(blocked) => undecided(check, blocked, None),
+        answer => Ok(answer),
+    }
+}
+
+/// `converted` at last (`Check::at_last`): two calls of one definition
+/// that wait are one where their arguments are, and the pairs are gone on
+/// from so too.
+///
+/// # Errors
+///
+/// As `converted`.
+pub(crate) fn converted_at_last(
+    check: &mut Ck<'_>,
+    left: Value<Unknown>,
+    right: Value<Unknown>,
+) -> Result<Conversion<Unknown>, Wrong> {
+    check.at_last(|check| converted(check, left, right))
+}
+
+/// The proposer's application of values (`Check::applied`), what it left
+/// blocked gone on from and kept.
+///
+/// # Errors
+///
+/// As `Check::applied`, and what the comparisons refuse once solved.
+pub(crate) fn applied(
+    check: &mut Ck<'_>,
+    callee: luminus_kernel::Callee,
+    values: &[Value<Unknown>],
+) -> Result<(Value<Unknown>, Value<Unknown>), Refusal<Unknown>> {
+    let fitted = check.applied(callee, values)?;
+    answered_question(check, fitted, true)
+}
+
+/// A tuple at its tuple type over values (`Check::tuple_at`), as
+/// `applied`.
+///
+/// # Errors
+///
+/// As `Check::tuple_at`.
+pub(crate) fn tuple_at(
+    check: &mut Ck<'_>,
+    tuple_type: Value<Unknown>,
+    fields: &[Value<Unknown>],
+) -> Result<Value<Unknown>, Refusal<Unknown>> {
+    let fitted = check.tuple_at(tuple_type, fields)?;
+    answered_question(check, fitted, true)
+}
+
+/// The next binder of a telescope given a value fitted to it
+/// (`Check::give_fitted`), as `applied`.
+///
+/// # Errors
+///
+/// As `Check::give_fitted`.
+pub(crate) fn give_fitted(
+    check: &mut Ck<'_>,
+    telescope: &mut luminus_kernel::Telescope,
+    value: Value<Unknown>,
+) -> Result<(), Refusal<Unknown>> {
+    let fitted = check.give_fitted(telescope, value)?;
+    answered_question(check, fitted, true)
+}
+
+/// The constructors of the `type` a value is of, given fields
+/// (`Check::constructor_fields`), as `applied`.
+///
+/// # Errors
+///
+/// As `Check::constructor_fields`.
+pub(crate) fn constructor_fields(
+    check: &mut Ck<'_>,
+    of: Value<Unknown>,
+    number: usize,
+    fields: &[Value<Unknown>],
+) -> Result<Option<luminus_kernel::ConstructorAt>, Refusal<Unknown>> {
+    let fitted = check.constructor_fields(of, number, fields)?;
+    answered_question(check, fitted, true)
+}
+
+/// A value written back as the part a rule asked for at a type
+/// (`Check::written_back`), as `applied`.
+///
+/// # Errors
+///
+/// As `Check::written_back`.
+pub(crate) fn written_back(
+    check: &mut Ck<'_>,
+    value: Value<Unknown>,
+    expected: luminus_kernel::Expected<Unknown>,
+) -> Result<luminus_kernel::Typed<Unknown>, Refusal<Unknown>> {
+    let fitted = check.written_back(value, expected)?;
+    answered_question(check, fitted, true)
 }
 
 /// What solving a pair headed by an unknown comes to.
@@ -501,7 +646,7 @@ pub(crate) fn fits_or_waits(
     found: Value<Unknown>,
     expected: Value<Unknown>,
 ) -> Result<(), Refusal<Unknown>> {
-    match check.fits(found, expected) {
+    match crate::unify::fit(check, found, expected) {
         Err(Refusal::Stuck(unknown)) => {
             comparison_waits(check, found, expected, unknown);
             Ok(())
@@ -533,7 +678,7 @@ fn compare(
     place: Place,
     kept: Option<u32>,
 ) -> Elab<()> {
-    match check.fits(found, expected) {
+    match crate::unify::fit(check, found, expected) {
         Ok(()) => {
             if let Some(kept) = kept {
                 check.run_mut().unknowns.settle(kept);
@@ -630,7 +775,7 @@ fn solved_as(
 ) -> Elab<bool> {
     let mut fields = Vec::new();
     let value = loop {
-        let Some(at) = check.constructor_fields(type_, number, &fields)? else {
+        let Some(at) = crate::unify::constructor_fields(check, type_, number, &fields)? else {
             return Ok(false);
         };
         if let Some(value) = at.value {
@@ -1141,7 +1286,7 @@ fn token(check: &mut Ck<'_>, open: &Open) -> Elab<bool> {
         };
         let tried = crate::elaboration::attempt(check, |check| {
             Ok(
-                match check.fits(held, type_).is_ok()
+                match crate::unify::fit(check, held, type_).is_ok()
                     && check.solve_to(unknown, value, None)?.is_ok()
                 {
                     true => crate::elaboration::Tried::Kept(()),
@@ -1764,7 +1909,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                 let mark = signs.get(field).and_then(|sign| sign.mark);
                 let field_type = check.parameter(&telescope)?;
                 let field_value = check.field_of(value, field as u32)?;
-                check.give_fitted(&mut telescope, field_value)?;
+                crate::unify::give_fitted(check, &mut telescope, field_value)?;
                 let mut deeper = path.clone();
                 deeper.push(field as u32);
                 let field_held = check
@@ -2079,7 +2224,7 @@ pub(crate) fn spent_whole(
             }
         }
         let field_value = check.field_of(value, field)?;
-        check.give_fitted(&mut telescope, field_value)?;
+        crate::unify::give_fitted(check, &mut telescope, field_value)?;
     }
     Ok(last)
 }
@@ -2345,7 +2490,7 @@ fn answer_all<'s>(check: &mut Ck<'s>, open: &[(Unknown, Value<Unknown>)]) -> Ela
             let trial = crate::elaboration::begin_attempt(check);
             let fits = in_own_scope(check, unknown, |check, _| {
                 Ok::<_, crate::elaboration::Stop>(
-                    check.fits(held, type_).is_ok()
+                    crate::unify::fit(check, held, type_).is_ok()
                         && check.solve_to(unknown, value, None)?.is_ok(),
                 )
             })?;
@@ -2499,15 +2644,19 @@ fn ask_at_last(check: &mut Ck<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
         // An answer given up leaves what it waits on, or that the two are
         // apart, and none of its values.
         let tried = crate::elaboration::attempt(check, |check| {
-            Ok(match check.convert_at_last(found, expected) {
-                Ok(Conversion::Equal) => crate::elaboration::Tried::Kept(()),
-                Ok(Conversion::Apart(apart)) => crate::elaboration::Tried::GivenUp(Ok(Err(apart))),
-                Ok(Conversion::Blocked(blocked)) => match check.first_waits_on(blocked) {
-                    Some(on) => crate::elaboration::Tried::GivenUp(Ok(Ok(on))),
-                    None => crate::elaboration::Tried::GivenUp(Err(Wrong::Malformed)),
+            Ok(
+                match crate::unify::converted_at_last(check, found, expected) {
+                    Ok(Conversion::Equal) => crate::elaboration::Tried::Kept(()),
+                    Ok(Conversion::Apart(apart)) => {
+                        crate::elaboration::Tried::GivenUp(Ok(Err(apart)))
+                    }
+                    Ok(Conversion::Blocked(blocked)) => match check.first_waits_on(blocked) {
+                        Some(on) => crate::elaboration::Tried::GivenUp(Ok(Ok(on))),
+                        None => crate::elaboration::Tried::GivenUp(Err(Wrong::Malformed)),
+                    },
+                    Err(wrong) => crate::elaboration::Tried::GivenUp(Err(wrong)),
                 },
-                Err(wrong) => crate::elaboration::Tried::GivenUp(Err(wrong)),
-            })
+            )
         });
         stand_under(check, from);
         let compared = match tried? {

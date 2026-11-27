@@ -133,7 +133,7 @@ impl<'s> Writing<'s> {
             |check| {
                 let of = check.written_typed(type_)?;
                 let asked = check.as_expected(&of)?;
-                Ok(check.written_back(value, asked)?)
+                Ok(crate::unify::written_back(check, value, asked)?)
             },
             type_,
             mark,

@@ -287,7 +287,7 @@ pub(crate) fn fueled_type<'s>(
             // function; its type is read off the function's type at it.
             let name = names.get(position).copied().flatten();
             check.run_mut().enter_marked(name, local, None);
-            let _ = check.give_fitted(&mut telescope.borrow_mut(), local);
+            let _ = crate::unify::give_fitted(check, &mut telescope.borrow_mut(), local);
         },
         |check, _| {
             let at = *telescope.borrow();
@@ -619,7 +619,11 @@ fn library_applied(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let target = run.import(block, member);
-    Ok(check.applied(luminus_kernel::Callee::Member(target), values)?)
+    Ok(crate::unify::applied(
+        check,
+        luminus_kernel::Callee::Member(target),
+        values,
+    )?)
 }
 
 impl Measured {
@@ -768,9 +772,7 @@ fn entry(
         .map(|(_, maker)| *maker);
     let value = match maker {
         Some(maker) => {
-            check
-                .applied(luminus_kernel::Callee::Value(maker), &[measure])?
-                .0
+            crate::unify::applied(check, luminus_kernel::Callee::Value(maker), &[measure])?.0
         }
         None => library_value(check, Role::EveryNaturalIsAccessible, &[measure])?,
     };
@@ -1075,7 +1077,7 @@ fn below(check: &mut Ck<'_>, binder: Local<Unknown>, call: &Call) -> Elab<Result
     };
     let below_type = check.parameter(&telescope)?;
     let mut binders = check.telescope(below_type)?;
-    check.give_fitted(&mut binders, smaller_measure)?;
+    crate::unify::give_fitted(check, &mut binders, smaller_measure)?;
     let goal = check.parameter(&binders)?;
     let (answer, hole, typed) = crate::deciders::hole_quietly(check, goal, call.at)?;
     match answer {
@@ -1091,12 +1093,12 @@ fn below(check: &mut Ck<'_>, binder: Local<Unknown>, call: &Call) -> Elab<Result
         Quietly::Stopped(budget) => return Ok(Err(NotBelow::Stopped(budget))),
     }
     let smaller = check.value(&typed)?;
-    let passed = check
-        .applied(
-            luminus_kernel::Callee::Field(fuel, 0),
-            &[smaller_measure, smaller],
-        )?
-        .0;
+    let passed = crate::unify::applied(
+        check,
+        luminus_kernel::Callee::Field(fuel, 0),
+        &[smaller_measure, smaller],
+    )?
+    .0;
     solve_call(check, call, passed)?;
     Ok(Ok(()))
 }
@@ -1114,7 +1116,7 @@ fn fitted(
     measure: Value<Unknown>,
 ) -> Elab<()> {
     let given = made_at(check, maker_type, measure)?;
-    match check.fits(given, fuel.fuel_type) {
+    match crate::unify::fit(check, given, fuel.fuel_type) {
         Ok(()) => crate::unify::drain(check),
         Err(refusal) => Err(refusal.into()),
     }
@@ -1128,7 +1130,7 @@ fn made_at(
     measure: Value<Unknown>,
 ) -> Elab<Value<Unknown>> {
     let mut telescope = check.telescope(maker_type)?;
-    check.give_fitted(&mut telescope, measure)?;
+    crate::unify::give_fitted(check, &mut telescope, measure)?;
     Ok(check.result(&telescope)?)
 }
 
@@ -1332,7 +1334,7 @@ fn below_goal(
     };
     let below_type = check.parameter(&telescope)?;
     let mut binders = check.telescope(below_type)?;
-    check.give_fitted(&mut binders, smaller_measure)?;
+    crate::unify::give_fitted(check, &mut binders, smaller_measure)?;
     Ok(check.parameter(&binders)?)
 }
 
@@ -1434,7 +1436,7 @@ fn nested_fuel(
         )?;
         let pairs_telescope = check.telescope(pairs_type)?;
         let measure_type = check.parameter(&pairs_telescope)?;
-        measure = check.tuple_at(measure_type, &[value, measure])?;
+        measure = crate::unify::tuple_at(check, measure_type, &[value, measure])?;
         (maker, maker_type) = (pairs, pairs_type);
     }
     Ok(Some((maker, maker_type, measure)))
@@ -1899,9 +1901,12 @@ fn rewritten<'s>(
                                     );
                                 }
                                 let measure = measure_of(check, parameter.expected.type_())?;
-                                let value = check
-                                    .applied(luminus_kernel::Callee::Value(maker), &[measure])?
-                                    .0;
+                                let value = crate::unify::applied(
+                                    check,
+                                    luminus_kernel::Callee::Value(maker),
+                                    &[measure],
+                                )?
+                                .0;
                                 let typed = check.written_typed(value)?;
                                 crate::expression::checked(check, node, typed, parameter.expected)
                             },

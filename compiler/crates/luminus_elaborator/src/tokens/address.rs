@@ -416,9 +416,12 @@ pub(crate) fn access_holding(
         return Ok(None);
     };
     let target = check.run_mut().import(block, initialized);
-    values[2] = check
-        .applied(luminus_kernel::Callee::Member(target), &[held, value])?
-        .0;
+    values[2] = crate::unify::applied(
+        check,
+        luminus_kernel::Callee::Member(target),
+        &[held, value],
+    )?
+    .0;
     memory_value(check, Role::Access, &values)
 }
 
