@@ -157,6 +157,39 @@ Stage 1, the defects and the structures their fixes need, is done.
 - **Needs.** Unit 26 (landed).
 - **Size.** L.
 
+#### 26d. An instance of `Fractional` is proved, not assumed
+
+- **Subject.** Unit 26 made each instance of `Fractional` an `external`
+  (`fractional_of_access`, `_shell`, `_allocation`, `_seen`, `_stake` in
+  `library/memory.lus`, `fractional_of_device` in `device.lus`): an
+  assumption with a row in `model/README.md`. Three of them pair moves
+  the model already proves; `Device`'s is new, and assumed though
+  `split_device` and `join_device` prove it in Luminus. And a program's
+  own former gets its instance only by an `external` of its own: a user
+  assumes the law of split and join where the language should check it.
+  The first aim of the language is that every program the theory allows
+  can be written; here the proof exists and cannot be given.
+- **The cause, as unit 26 reported it.** `Fractional` is over the token
+  as a function of its part alone, so an instance has the former's other
+  binders, and its fields are tracked functions that mention them. Each
+  way to write that as a definition is refused today: an instance that
+  runs would be code with a symbol; an erased one is refused where a
+  move stands (LUS4002); a tracked lambda that captures `content:
+  Content(T)` is LUS4028. `Forgettable` at `Access` is a definition
+  (`.(forget = forget)`) because its family takes every binder, so
+  nothing is captured.
+- **What to weigh.** Whether the rules of unit 40 (a tracked lambda's
+  body is counted where it stands, its environment, what it may
+  capture) already let an instance with binders be a record of tracked
+  lambdas; if not, whether the refusals above are right for an instance,
+  whose fields are proofs that run nowhere; or whether the trait should
+  take its family another way.
+- **Rows.** Each `fractional_of_*` a definition over the moves it pairs,
+  its row gone from `model/README.md` or naming only what the moves
+  owe; a program whose own former states an instance by a definition.
+- **Needs.** Unit 40.
+- **Size.** M.
+
 #### 33. Steps of an address
 
 - **Subject.** `s3 f2` with `s1 f7`:
@@ -1121,8 +1154,8 @@ at most one of each. Within a lane a unit starts when the one before it
 has landed and its needs, named in brackets, have landed. Done, and so
 out of the lanes: units with no section left.
 
-1. **Tokens and memory:** 33, then 26b, 26c, 34 [33], 35 [34], 36 [33],
-   38 [33], 47 [33] and 48 [47], one at a time.
+1. **Tokens and memory:** 33, then 26b, 26c, 26d [40], 34 [33], 35 [34],
+   36 [33], 38 [33], 47 [33] and 48 [47], one at a time.
 2. **Functions, loops and waits:** 40 → 41b → 41 → 42 → 44 [40] →
    45 [42, 44] → 46 [45].
 3. **Alone:** 65 and 52, one at a time.
