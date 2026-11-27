@@ -62,7 +62,7 @@
 //! search, then the reading and the search again over what was used.
 //! Space: the problem.
 
-use crate::deciders::{Answer, Failure, Goal, Proof};
+use crate::deciders::{Answer, Failure, Goal, Proof, Said};
 use luminus_decide::{Answer as Searched, decide};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Reading, StandsFor, Value};
@@ -228,36 +228,44 @@ fn from_hypotheses(
         }
         Searched::Holds(values) => {
             let broken = products_broken(&reading, &values);
-            let (code, template) = if reading.depth && !broken {
-                (
-                    Code::DepthNotBelowLevel,
-                    "the type reaches a mask whose bound is not below the level, or one nothing in scope bounds: `{goal}`, asked for by {asked}, fails where {values}; the hypotheses read are {hypotheses}",
-                )
+            let template = if reading.depth && !broken {
+                Template::Depth
             } else if broken {
-                (
-                    Code::ArithmeticHoleNotDecided,
-                    "a product of numbers that are not closed is in play: `{goal}`, asked for by {asked}, read with each product as a number of its own fails where {values}, even with the facts of products, but only where {product}; the hypotheses read are {hypotheses}",
-                )
+                Template::Product
             } else {
-                (
-                    Code::ArithmeticHoleFails,
-                    "`{goal}`, asked for by {asked}, does not follow from the hypotheses in scope: they hold and it does not where {values}; the hypotheses read are {hypotheses}",
-                )
+                Template::Fails
             };
-            let message = counterexample(
-                check,
-                goal.hole(),
-                (type_, template),
-                &reading,
-                &values,
-                hypotheses,
-            );
-            let shown = shown(check, &reading, &values);
+            let read = atoms_read(&reading);
+            // The types of the hypotheses the problem read, each once.
+            let mut places = Vec::new();
+            for source in reading
+                .facts
+                .iter()
+                .chain(&reading.differences)
+                .chain(&reading.guarded)
+            {
+                if let luminus_kernel::Source::Hypothesis(place) = source
+                    && !places.contains(place)
+                {
+                    places.push(*place);
+                }
+            }
+            let hypotheses_read = places
+                .into_iter()
+                .map(|place| hypotheses[place].1)
+                .collect();
+            let counterexample = Counterexample {
+                template,
+                hole: goal.hole(),
+                goal: type_,
+                unknowns: reading.unknowns,
+                values,
+                hypotheses: hypotheses_read,
+            };
             Ok(Answer::Fails(Failure::refuted_by(
-                code,
-                message,
-                shown,
-                atoms_read(&reading),
+                template.code(),
+                Said::Counterexample(Box::new(counterexample)),
+                read,
                 undecided
                     .into_iter()
                     .map(crate::deciders::Split::Condition)
@@ -306,7 +314,8 @@ pub(crate) fn from_given(
     goal: Value<Unknown>,
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],
 ) -> Elab<crate::deciders::Quietly> {
-    crate::deciders::quietly(check, goal, None, Some(hypotheses))
+    // The closure keeps only a proof: no message is made of a failure.
+    crate::deciders::quietly(check, goal, None, Some(hypotheses), |_, _| ())
 }
 
 /// The range of each atom a reading met that is the number of a view
@@ -515,11 +524,153 @@ fn products_broken(reading: &Reading<Unknown>, values: &[Rational]) -> bool {
         })
 }
 
-/// The values of the atoms, as a message that says it in a clause shows
-/// them: `, where a = 3 and b = 0`, or nothing.
-fn shown(check: &mut Ck<'_>, reading: &Reading<Unknown>, values: &[Rational]) -> String {
-    let parts: Vec<String> = atoms(check, reading, values)
-        .into_iter()
+/// Which message a counterexample says: the goal reads a `depth`
+/// (LUS3006), a product of unknowns is broken by the values (LUS3008),
+/// or the goal fails (LUS3001).
+#[derive(Clone, Copy)]
+enum Template {
+    Depth,
+    Product,
+    Fails,
+}
+
+impl Template {
+    fn code(self) -> Code {
+        match self {
+            Template::Depth => Code::DepthNotBelowLevel,
+            Template::Product => Code::ArithmeticHoleNotDecided,
+            Template::Fails => Code::ArithmeticHoleFails,
+        }
+    }
+
+    fn text(self) -> &'static str {
+        match self {
+            Template::Depth => {
+                "the type reaches a mask whose bound is not below the level, or one nothing in scope bounds: `{goal}`, asked for by {asked}, fails where {values}; the hypotheses read are {hypotheses}"
+            }
+            Template::Product => {
+                "a product of numbers that are not closed is in play: `{goal}`, asked for by {asked}, read with each product as a number of its own fails where {values}, even with the facts of products, but only where {product}; the hypotheses read are {hypotheses}"
+            }
+            Template::Fails => {
+                "`{goal}`, asked for by {asked}, does not follow from the hypotheses in scope: they hold and it does not where {values}; the hypotheses read are {hypotheses}"
+            }
+        }
+    }
+}
+
+/// What the message of a failed goal of arithmetic is made from
+/// (`deciders::Said`): the goal, the hole that asked for it, what each
+/// unknown of the problem stands for and its value in the solution, and
+/// the types of the hypotheses the problem read. Nothing of it is
+/// printed until the message is made.
+pub(crate) struct Counterexample {
+    template: Template,
+    hole: Unknown,
+    goal: Value<Unknown>,
+    unknowns: Vec<StandsFor<Unknown>>,
+    values: Vec<Rational>,
+    hypotheses: Vec<Value<Unknown>>,
+}
+
+impl Counterexample {
+    /// What a failed goal of arithmetic names (`language/proofs.md`,
+    /// Outcomes; `language/errors.md`): the goal, what asked for it, a
+    /// value of every atom, the hypotheses the problem read, and the
+    /// first product the values break, in its template; and the values
+    /// as a clause shows them (`values`). O(the atoms and the hypotheses
+    /// read, each as a term).
+    pub(crate) fn made(&self, check: &mut Ck<'_>) -> (Message, String) {
+        let goal = crate::printer::printed(check, self.goal);
+        let asked = asked_by(check, self.hole);
+        let atoms = self.atoms(check);
+        let shown = shown(&atoms);
+        let values_named = match atoms.is_empty() {
+            true => Named::Text("any values".to_owned()),
+            false => Named::Record(
+                atoms
+                    .into_iter()
+                    .map(|(atom, value)| (atom, Named::Text(value)))
+                    .collect(),
+            ),
+        };
+        let read: Vec<Named> = self
+            .hypotheses
+            .iter()
+            .map(|&type_| Named::Text(format!("`{}`", crate::printer::printed(check, type_))))
+            .collect();
+        let hypotheses_named = match read.is_empty() {
+            true => Named::Text("none".to_owned()),
+            false => Named::List(read),
+        };
+        let message = Message::new(self.template.text())
+            .with("goal", Named::Text(goal))
+            .with("asked", Named::Text(asked))
+            .with("values", values_named)
+            .with("hypotheses", hypotheses_named)
+            .with("product", Named::Text(self.product_broken()));
+        (message, shown)
+    }
+
+    /// The values of the atoms, as a message that says it in a clause
+    /// shows them: `, where a = 3 and b = 0`, or nothing. O(the atoms,
+    /// each as a term).
+    pub(crate) fn values(&self, check: &mut Ck<'_>) -> String {
+        let atoms = self.atoms(check);
+        shown(&atoms)
+    }
+
+    /// Each atom the problem stands for, written as a term where the walk
+    /// stands, with its value in the solution: a number, `m/n` at the
+    /// rational sort. A product is not an atom. O(the atoms, and each as
+    /// a term).
+    fn atoms(&self, check: &mut Ck<'_>) -> Vec<(String, String)> {
+        let values = &self.values;
+        let mut atoms = Vec::new();
+        for (unknown, stands) in self.unknowns.iter().enumerate() {
+            let (atom, value) = match stands {
+                StandsFor::Natural(atom) | StandsFor::Fraction(atom) => {
+                    (*atom, values[unknown].clone())
+                }
+                StandsFor::Above(atom) => (*atom, values[unknown].minus(&values[unknown + 1])),
+                StandsFor::Below(_) | StandsFor::Made | StandsFor::Product(_) => continue,
+            };
+            atoms.push((crate::printer::printed(check, atom), value.to_string()));
+        }
+        atoms
+    }
+
+    /// The first product the values break, with the value they give it,
+    /// or nothing.
+    fn product_broken(&self) -> String {
+        let values = &self.values;
+        self.unknowns
+            .iter()
+            .enumerate()
+            .find_map(|(unknown, stands)| {
+                let StandsFor::Product(factors) = stands else {
+                    return None;
+                };
+                let mut product = Rational::whole(Integer::ONE);
+                for factor in factors {
+                    product = product.times(&values[*factor as usize]);
+                }
+                (product != values[unknown]).then(|| {
+                    let factors: Vec<String> = factors
+                        .iter()
+                        .map(|factor| values[*factor as usize].to_string())
+                        .collect();
+                    format!("{} is not {}", factors.join(" * "), values[unknown])
+                })
+            })
+            .unwrap_or_default()
+    }
+}
+
+/// Atoms and their values in a clause: `, where a = 3 and b = 0`, or
+/// nothing.
+fn shown(atoms: &[(String, String)]) -> String {
+    let parts: Vec<String> = atoms
+        .iter()
         .map(|(atom, value)| format!("`{atom}` = {value}"))
         .collect();
     match parts.as_slice() {
@@ -527,108 +678,6 @@ fn shown(check: &mut Ck<'_>, reading: &Reading<Unknown>, values: &[Rational]) ->
         [one] => format!(", where {one}"),
         [rest @ .., last] => format!(", where {} and {last}", rest.join(", ")),
     }
-}
-
-/// Each atom a reading stands for, written as a term where the walk
-/// stands, with its value in a solution: a number, `m/n` at the rational
-/// sort. A product is not an atom. O(the atoms, and each as a term).
-fn atoms(
-    check: &mut Ck<'_>,
-    reading: &Reading<Unknown>,
-    values: &[Rational],
-) -> Vec<(String, String)> {
-    let mut atoms = Vec::new();
-    for (unknown, stands) in reading.unknowns.iter().enumerate() {
-        let (atom, value) = match stands {
-            StandsFor::Natural(atom) | StandsFor::Fraction(atom) => {
-                (*atom, values[unknown].clone())
-            }
-            StandsFor::Above(atom) => (*atom, values[unknown].minus(&values[unknown + 1])),
-            StandsFor::Below(_) | StandsFor::Made | StandsFor::Product(_) => continue,
-        };
-        atoms.push((crate::printer::printed(check, atom), value.to_string()));
-    }
-    atoms
-}
-
-/// What a failed goal of arithmetic names (`language/proofs.md`,
-/// Outcomes; `language/errors.md`): the goal, what asked for it, a value
-/// of every atom, the hypotheses the problem read, and the first product
-/// the values break, in the template given.
-fn counterexample(
-    check: &mut Ck<'_>,
-    hole: Unknown,
-    (goal, template): (Value<Unknown>, &'static str),
-    reading: &Reading<Unknown>,
-    values: &[Rational],
-    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
-) -> Message {
-    let goal = crate::printer::printed(check, goal);
-    let asked = asked_by(check, hole);
-    let atoms = atoms(check, reading, values);
-    let values_named = match atoms.is_empty() {
-        true => Named::Text("any values".to_owned()),
-        false => Named::Record(
-            atoms
-                .iter()
-                .map(|(atom, value)| (atom.clone(), Named::Text(value.clone())))
-                .collect(),
-        ),
-    };
-    let mut read = Vec::new();
-    for source in reading
-        .facts
-        .iter()
-        .chain(&reading.differences)
-        .chain(&reading.guarded)
-    {
-        if let luminus_kernel::Source::Hypothesis(place) = source
-            && !read.contains(place)
-        {
-            read.push(*place);
-        }
-    }
-    let read: Vec<Named> = read
-        .into_iter()
-        .map(|place| {
-            Named::Text(format!(
-                "`{}`",
-                crate::printer::printed(check, hypotheses[place].1)
-            ))
-        })
-        .collect();
-    let hypotheses_named = match read.is_empty() {
-        true => Named::Text("none".to_owned()),
-        false => Named::List(read),
-    };
-    // The first product the values break, with the value they give it.
-    let product = reading
-        .unknowns
-        .iter()
-        .enumerate()
-        .find_map(|(unknown, stands)| {
-            let StandsFor::Product(factors) = stands else {
-                return None;
-            };
-            let mut product = Rational::whole(Integer::ONE);
-            for factor in factors {
-                product = product.times(&values[*factor as usize]);
-            }
-            (product != values[unknown]).then(|| {
-                let factors: Vec<String> = factors
-                    .iter()
-                    .map(|factor| values[*factor as usize].to_string())
-                    .collect();
-                format!("{} is not {}", factors.join(" * "), values[unknown])
-            })
-        })
-        .unwrap_or_default();
-    Message::new(template)
-        .with("goal", Named::Text(goal))
-        .with("asked", Named::Text(asked))
-        .with("values", values_named)
-        .with("hypotheses", hypotheses_named)
-        .with("product", Named::Text(product))
 }
 
 /// What asked for a hole, in words (`language/errors.md`): the `_` the

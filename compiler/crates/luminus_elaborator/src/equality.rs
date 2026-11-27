@@ -299,23 +299,18 @@ pub(crate) fn closure(check: &mut Ck<'_>, goal: &deciders::Goal<'_>) -> Elab<Ans
         }
         Searched::Stopped(budget) => Answer::Fails(Failure::Stopped(budget)),
         Searched::Unproved(place, read, splits) => {
-            let message = match opened.goal {
+            let said = match opened.goal {
                 Goal::Equal { left, right, .. } => {
-                    let left = crate::printer::printed(check, left);
-                    let right = crate::printer::printed(check, right);
-                    Message::new(
-                            "`{left}` and `{right}` are not proved equal by the equations in scope: they differ {place}",
-                        )
-                        .with("left", luminus_diagnostics::Value::Text(left))
-                        .with("right", luminus_diagnostics::Value::Text(right))
-                        .with("place", luminus_diagnostics::Value::Text(place))
+                    deciders::Said::NotEqual(NotEqual { left, right, place })
                 }
-                Goal::Empty => Message::new("the hypotheses in scope do not contradict each other"),
+                Goal::Empty => deciders::Said::Made(
+                    Message::new("the hypotheses in scope do not contradict each other"),
+                    String::new(),
+                ),
             };
             Answer::Fails(Failure::refuted_by(
                 Code::EqualityHoleFails,
-                message,
-                String::new(),
+                said,
                 read,
                 undecided
                     .into_iter()
@@ -785,10 +780,10 @@ enum Searched {
     Found(Vec<ProofStep>, Part),
     /// This budget was spent: nothing is known.
     Stopped(Budget),
-    /// Not proved: where the two sides differ, as a message says it, the
+    /// Not proved: where the two sides differ, the
     /// values of the calls the closure read, where cases look, and the
     /// splits it names.
-    Unproved(String, Vec<Value<Unknown>>, Vec<Split>),
+    Unproved(Place, Vec<Value<Unknown>>, Vec<Split>),
 }
 
 /// The closure of the hypotheses and the goal, and the proof it finds.
@@ -875,7 +870,7 @@ fn search(
             }
             let splits = splits_named(check, &reader, lemmas, hypotheses, &exchange, &roots)?;
             let read = calls_read(&reader);
-            return Ok(Searched::Unproved(String::new(), read, splits));
+            return Ok(Searched::Unproved(Place(None), read, splits));
         }
     };
     Ok(Searched::Found(writing.steps, result))
@@ -3244,9 +3239,55 @@ fn cycle_refuted(
     ))
 }
 
-/// Where the two sides of a goal not proved differ, as a message says
-/// it: down the arguments of one head while all but one are equal.
-fn differ_at(reader: &Reader, left: Node, right: Node) -> String {
+/// What the message of two terms not proved equal is made from
+/// (`deciders::Said`): the two, printed only when the message is made,
+/// and where they differ (`differ_at`).
+pub(crate) struct NotEqual {
+    left: Value<Unknown>,
+    right: Value<Unknown>,
+    place: Place,
+}
+
+impl NotEqual {
+    /// The message, the two sides printed where the walk stands.
+    pub(crate) fn message(&self, check: &mut Ck<'_>) -> Message {
+        let left = crate::printer::printed(check, self.left);
+        let right = crate::printer::printed(check, self.right);
+        Message::new(
+            "`{left}` and `{right}` are not proved equal by the equations in scope: they differ {place}",
+        )
+        .with("left", luminus_diagnostics::Value::Text(left))
+        .with("right", luminus_diagnostics::Value::Text(right))
+        .with("place", luminus_diagnostics::Value::Text(self.place.said()))
+    }
+}
+
+/// Where the two sides of a goal not proved differ: the argument taken
+/// at each head, outermost first, empty where they differ at their
+/// heads; or nothing said of where.
+struct Place(Option<Vec<usize>>);
+
+impl Place {
+    /// As a message says it.
+    fn said(&self) -> String {
+        let Some(path) = &self.0 else {
+            return String::new();
+        };
+        if path.is_empty() {
+            return "at their heads".to_string();
+        }
+        let places: Vec<String> = path
+            .iter()
+            .rev()
+            .map(|at| format!("argument {at}"))
+            .collect();
+        format!("at {}", places.join(" of "))
+    }
+}
+
+/// Where the two sides of a goal not proved differ: down the arguments
+/// of one head while all but one are equal.
+fn differ_at(reader: &Reader, left: Node, right: Node) -> Place {
     let mut path = Vec::new();
     let (mut one, mut other) = (left, right);
     while let (Some((head, one_arguments)), Some((other_head, other_arguments))) =
@@ -3269,13 +3310,5 @@ fn differ_at(reader: &Reader, left: Node, right: Node) -> String {
         one = one_arguments[*at];
         other = other_arguments[*at];
     }
-    if path.is_empty() {
-        return "at their heads".to_string();
-    }
-    let places: Vec<String> = path
-        .iter()
-        .rev()
-        .map(|at| format!("argument {at}"))
-        .collect();
-    format!("at {}", places.join(" of "))
+    Place(Some(path))
 }

@@ -321,12 +321,14 @@ fn decided_equation(
         let Some(goal) = equation_goal(check, at_node(node), [of, one, other])? else {
             return Ok(crate::deciders::Quietly::NoAnswer);
         };
-        crate::deciders::quietly(check, goal, Some(at_node(node)), None)
+        crate::deciders::quietly(check, goal, Some(at_node(node)), None, |_, _| ())
     })?;
     Ok(match decided {
         crate::deciders::Quietly::Proved(proof) => Some((Proof::Found(proof), of)),
         crate::deciders::Quietly::Blocked(_) => Some((Proof::Waits, of)),
-        crate::deciders::Quietly::Failed(_) | crate::deciders::Quietly::NoAnswer => None,
+        crate::deciders::Quietly::Refuted(())
+        | crate::deciders::Quietly::Stopped(_)
+        | crate::deciders::Quietly::NoAnswer => None,
     })
 }
 

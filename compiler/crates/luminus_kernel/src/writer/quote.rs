@@ -170,7 +170,12 @@ pub fn quote<'s, R: Writes<'s>>(
 /// Writes a value as a term of a scope for a message: as `quote`, and
 /// every neutral that computes to a value form written as that form, so
 /// that what a message names of a value is the same whatever an earlier
-/// step opened. O(the value as a term, and a weak head of each neutral).
+/// step opened. A message is no answer: it is written within steps of its
+/// own, which the check gets back, and a function the rules compute in
+/// binary is computed so whatever the tuning (`Shortcuts::computing`), so
+/// that it says the same wherever it is made and in every tuning, and
+/// spends nothing an answer reads. O(the value as a term, and a weak head
+/// of each neutral).
 ///
 /// # Errors
 ///
@@ -194,7 +199,11 @@ pub fn quote_settled<'s, R: Writes<'s>>(
         unfolding: 0,
         settled: true,
     };
-    state.write(check, value)
+    let shortcuts = check.state.shortcuts;
+    check.state.shortcuts.computing = true;
+    let written = check.steps_aside(|check| state.write(check, value));
+    check.state.shortcuts = shortcuts;
+    written
 }
 
 /// Writes a value as a term of a scope, where each of the locals of
@@ -684,7 +693,10 @@ impl Quote {
         neutral: Neutral<Unknown>,
     ) -> Result<Option<Term>, Escape> {
         let value = Value::Neutral(neutral);
-        let Ok(form) = check.natural_as_met(value) else {
+        // Within steps of its own, so that a neutral that computes past
+        // the bound is written as it stands and the rest of the term is
+        // written after it.
+        let Ok(form) = check.steps_aside(|check| check.natural_as_met(value)) else {
             return Ok(None);
         };
         let Some(of) = form.of else {

@@ -136,7 +136,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   written with a constructor or a tuple at its weak head as the value of
   that field: what a message says of a
   value is a function of the value, not of the cells an earlier opening
-  left, so it is the same whether the machine computed in binary.
+  left, so it is the same whether the machine computed in binary. A
+  message is no answer: its term is written within steps of its own,
+  which the check gets back, each neutral it settles within its own too,
+  and what the rules compute in binary is computed so whatever the
+  tuning (`Check::steps_aside`).
 - `writer/applied.rs` is the rule of a call run over values, the one way
   a proposer applies a member, a function value or a function a record
   holds to values (`Check::applied`, `Callee`), builds a tuple at its

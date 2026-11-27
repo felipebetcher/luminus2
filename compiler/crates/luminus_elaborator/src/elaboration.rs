@@ -1352,7 +1352,7 @@ impl<T: Leaves> Leaves for Vec<T> {}
 impl<A: Leaves, B: Leaves> Leaves for (A, B) {}
 impl Leaves for crate::deciders::GivenUp {}
 impl Leaves for crate::deciders::Unproved {}
-impl Leaves for crate::deciders::Unanswered {}
+impl<R: Leaves> Leaves for crate::deciders::Unanswered<R> {}
 impl Leaves for crate::measure::Down {}
 impl Leaves for crate::measure::Step {}
 impl Leaves for Stop {}
