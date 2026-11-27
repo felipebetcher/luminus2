@@ -34,7 +34,9 @@ pub use rules::judgment::{Bound as Reached, DepthBinder, FactAsked, JudgedFacts,
 pub use rules::layout_node::{LayoutNode, ScalarKind};
 pub use rules::level::{Found, Level};
 pub use rules::matching::{
-    BranchPart, Exclusion, Hypothesis, Motive, Offer, Respects, RespectsPart, Stated, Taking,
+    AskingBranch, AskingBranchAt, AskingHypothesis, AskingMotive, AskingRespects, AskingRest,
+    AskingStated, BranchPart, BranchWaits, Exclusion, Hypothesis, MatchEnds, Motive, OfMatch,
+    OfTake, Offer, Rest, RestStep, SplitKind, SplitStep, Stated, StatedStep, StatedWaits, Taking,
 };
 pub use rules::numbers::Numeric;
 pub use rules::numbers::integer_spelling;

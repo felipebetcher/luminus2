@@ -58,7 +58,7 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
         Wrong::Mark => (13, Mutant),
         Wrong::NotAnInductive => (14, Mutant),
         Wrong::BranchCount => (15, Mutant),
-        Wrong::MissingBranch => (16, Mutant),
+        Wrong::MissingBranch(_) => (16, Mutant),
         Wrong::HypothesisType => (17, Mutant),
         Wrong::NeverFits => (
             18,
@@ -318,7 +318,7 @@ pub fn reasons() -> Vec<Wrong> {
         Wrong::Mark,
         Wrong::NotAnInductive,
         Wrong::BranchCount,
-        Wrong::MissingBranch,
+        Wrong::MissingBranch(0),
         Wrong::HypothesisType,
         Wrong::NeverFits,
         Wrong::SequenceUnexpected,

@@ -103,15 +103,17 @@
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
     Arm, BinderPart, BranchPart, DefaultPart, Equation, Exclusion, Expected, Fresh, Hypothesis,
-    Motive, Offer, QuoteTarget, Respects, RespectsPart, Shape, Stated, Subject, Typed, Value,
-    Wrong,
+    MatchEnds, Motive, Offer, QuoteTarget, Refusal, RestStep, Shape, SplitKind, SplitStep, Stated,
+    StatedStep, Subject, Typed, Value, Wrong,
 };
 use luminus_syntax::{Children, Node, Pattern, Token};
 use luminus_terms::Unknown;
 
 use crate::call::{Entries, One, read_entries};
 use crate::constructors::unknown_constructor;
-use crate::elaboration::{Ck, Elab, Stop, node as at_node, sync_refinement, token as at_token};
+use crate::elaboration::{
+    Ck, Elab, Elaboration, Stop, node as at_node, sync_refinement, token as at_token,
+};
 use crate::expression::{Operand, builds, call_with, check_against, field_signs, stand_at, text};
 use crate::front::{self, Front};
 use crate::loops::Handed;
@@ -868,7 +870,7 @@ impl Rows {
         // constructor may fit.
         let (place, pattern) = match rows.first() {
             None if self.untaken => (0, self.scrutinee),
-            None => return Err(Wrong::MissingBranch.into()),
+            None => return Err(Wrong::BranchCount.into()),
             Some(first) => match first.tests.first() {
                 Some(test) => *test,
                 None => return self.leaf(check, &rows[0], expected),
@@ -930,74 +932,118 @@ impl Rows {
                     crate::meetings::decided_if_read(check, node, value)?;
                 }
                 let places = self.places.len();
-                let missing = std::cell::Cell::new(None);
                 stand_at(check, at_node(self.blamed(place, pattern)));
-                let eliminated = check.eliminate(
-                    Fresh::NEW,
-                    typed,
-                    &subject,
-                    &own,
-                    default,
-                    |check, inside, _| {
-                        let constant = Motive::Constant(expected);
-                        if !waits {
-                            return Ok::<_, Stop>(constant);
+                let asking = check.eliminate(Fresh::NEW, typed, &subject, own, default);
+                let asking = self.answered(check, place, &constructors, asking)?;
+                let constant = Motive::Constant(expected);
+                let motive = if waits {
+                    let level = check.run().writer.depth() - 1;
+                    let written = luminus_kernel::quote(check, expected.type_(), QuoteTarget::Here);
+                    let family =
+                        luminus_kernel::quote_abstracting(check, expected.type_(), value, level);
+                    match (family, written) {
+                        (Ok(family), Ok(written)) if family != written => {
+                            family_motive(check, family, asking.inside()).unwrap_or(constant)
                         }
-                        let level = check.run().writer.depth() - 1;
-                        let written =
-                            luminus_kernel::quote(check, expected.type_(), QuoteTarget::Here);
-                        let family = luminus_kernel::quote_abstracting(
-                            check,
-                            expected.type_(),
-                            value,
-                            level,
-                        );
-                        Ok(match (family, written) {
-                            (Ok(family), Ok(written)) if family != written => {
-                                match check.infer(family, inside) {
-                                    Ok(family) => Motive::Family(family),
-                                    Err(_) => constant,
-                                }
-                            }
-                            _ => constant,
-                        })
-                    },
-                    |check, hypothesis| stated(check, node, &hypothesis),
-                    |check, offer| {
-                        sync_refinement(check);
-                        if let Arm::Constructor(number) = offer.arm {
-                            let name = constructors[number as usize].name.clone();
-                            self.taken.insert(place, Taken::Constructor(name));
-                        }
-                        let branch = self.branch(check, &rows, &numbers, place, offer);
-                        self.taken.remove(&place);
-                        self.places.truncate(places);
-                        check.run_mut().leave(depth);
-                        branch
-                    },
-                    |_, number| {
-                        missing.set(Some(number));
-                        Stop::Reported
-                    },
-                    |check, respects| match respects {
-                        Respects::Branch { .. } => Err(Wrong::Malformed.into()),
-                        Respects::Proof {
-                            names, equation, ..
-                        } => {
-                            let proved = respected(check, node, names, equation);
+                        _ => constant,
+                    }
+                } else {
+                    constant
+                };
+                let step = asking.answer(check, motive);
+                let step = self.answered(check, place, &constructors, step)?;
+                let arms = Arms {
+                    rows: &rows,
+                    numbers: &numbers,
+                    place,
+                    constructors: &constructors,
+                    names_taken: true,
+                    depth,
+                    places,
+                };
+                let mut ends = self.split_driven(check, step, &arms)?;
+                let eliminated = loop {
+                    ends = match ends {
+                        MatchEnds::AsksBranchAt(_) => return Err(Wrong::Malformed.into()),
+                        MatchEnds::AsksRespects(asking) => {
+                            let proved = respected(check, node, asking.names(), asking.equation());
                             check.run_mut().leave(depth);
-                            Ok(RespectsPart::Proof(proved?))
+                            asking.answer(check, proved?)?
                         }
-                    },
-                );
-                if let Some(number) = missing.take() {
-                    let name = constructors[number as usize].name.as_deref();
-                    return Err(self.no_branch(check, place, name));
-                }
-                let eliminated = eliminated?;
+                        MatchEnds::Typed(typed) => break typed,
+                    }
+                };
                 sync_refinement(check);
                 Ok(eliminated)
             }
+        }
+    }
+
+    /// The branches the kernel's rule of a split asks, each the tree of
+    /// the rows it holds, walked under the refinement of its constructor,
+    /// which the rule keeps in force until the branch is answered; a
+    /// comparison that waits is answered from its pairs, as a call's is.
+    fn split_driven<'s, K: SplitKind<'s, Elaboration<'s>>>(
+        &mut self,
+        check: &mut Ck<'s>,
+        mut step: SplitStep<'s, Elaboration<'s>, K>,
+        arms: &Arms<'_>,
+    ) -> Elab<K::Ends> {
+        let node = self.node;
+        loop {
+            let next = match step {
+                SplitStep::AsksHypothesis(asking) => {
+                    let stated = stated(check, node, &asking.hypothesis())?;
+                    asking.answer(check, stated)
+                }
+                SplitStep::AsksBranch(mut asking) => {
+                    sync_refinement(check);
+                    let offer = asking.offer();
+                    // The rows of the branch of a `match` know which
+                    // constructor took the place apart.
+                    let named = arms.names_taken.then_some(offer.arm);
+                    if let Some(Arm::Constructor(number)) = named {
+                        let name = arms.constructors[number as usize].name.clone();
+                        self.taken.insert(arms.place, Taken::Constructor(name));
+                    }
+                    let branch = self.branch(check, arms.rows, arms.numbers, arms.place, offer);
+                    if named.is_some() {
+                        self.taken.remove(&arms.place);
+                    }
+                    self.places.truncate(arms.places);
+                    check.run_mut().leave(arms.depth);
+                    asking.answer(check, branch?)
+                }
+                SplitStep::Waits(waiting) => {
+                    let comparison = Some(waiting.comparison());
+                    let answer = crate::unify::undecided(check, waiting.blocked(), comparison)?;
+                    waiting.answered(check, answer)
+                }
+                SplitStep::Ends(ends) => return Ok(ends),
+            };
+            step = self.answered(check, arms.place, arms.constructors, next)?;
+        }
+    }
+
+    /// What a step of the kernel's rule of a split answers, with its
+    /// refusal of a constructor that fits and has no branch said as the
+    /// rows name it (LUS2014).
+    fn answered<T>(
+        &self,
+        check: &mut Ck<'_>,
+        place: usize,
+        constructors: &[Constructor],
+        answer: Result<T, Refusal<Unknown>>,
+    ) -> Elab<T> {
+        match answer {
+            Ok(answer) => Ok(answer),
+            Err(Refusal::Wrong(Wrong::MissingBranch(number))) => {
+                let name = constructors
+                    .get(number as usize)
+                    .and_then(|constructor| constructor.name.as_deref());
+                Err(self.no_branch(check, place, name))
+            }
+            Err(refusal) => Err(refusal.into()),
         }
     }
 
@@ -2082,7 +2128,6 @@ impl Rows {
                     let depth = check.run().scope.len();
                     let node = self.node;
                     let places = self.places.len();
-                    let missing = std::cell::Cell::new(None);
                     let signs = match check.fields_at(type_, taken)? {
                         Some(telescope) => {
                             let all = check.signature(&telescope)?;
@@ -2104,38 +2149,48 @@ impl Rows {
                         .iter()
                         .map(|written| written.map(|written| check.run_mut().writer.name(written)))
                         .collect();
-                    let mut bindings = Vec::new();
                     stand_at(check, at_node(self.blamed(place, pattern)));
-                    let taking = check.take_statement(
-                        &mut writing.sequence,
+                    let asking = check.take_statement(
+                        &writing.sequence,
                         typed,
-                        &subject,
+                        subject,
                         taken,
-                        &own,
+                        own,
                         default,
-                        |check, _, expected| Ok(check.written_typed(expected)?),
-                        |_, field, binding| {
-                            bindings.push(binding);
-                            interned.get(field).copied().flatten()
-                        },
-                        |check, hypothesis| stated(check, node, &hypothesis),
-                        |check, offer| {
-                            sync_refinement(check);
-                            let branch = self.branch(check, others, &numbers, place, offer);
-                            self.places.truncate(places);
-                            check.run_mut().leave(depth);
-                            branch
-                        },
-                        |_, number| {
-                            missing.set(Some(number));
-                            Stop::Reported
-                        },
                     );
-                    if let Some(number) = missing.take() {
-                        let name = constructors[number as usize].name.as_deref();
-                        return Err(self.no_branch(check, place, name));
-                    }
-                    taking?;
+                    let asking = self.answered(check, place, &constructors, asking)?;
+                    let stated_type = check.written_typed(asking.expected())?;
+                    let step = match asking.answer(check, stated_type)? {
+                        StatedStep::Split(step) => step,
+                        StatedStep::Waits(waiting) => {
+                            let comparison = Some(waiting.comparison());
+                            let answer =
+                                crate::unify::undecided(check, waiting.blocked(), comparison)?;
+                            let step = waiting.answered(check, answer);
+                            self.answered(check, place, &constructors, step)?
+                        }
+                    };
+                    let arms = Arms {
+                        rows: others,
+                        numbers: &numbers,
+                        place,
+                        constructors: &constructors,
+                        names_taken: false,
+                        depth,
+                        places,
+                    };
+                    let rest = self.split_driven(check, step, &arms)?;
+                    let step = rest.bind(check, &mut writing.sequence, interned);
+                    let mut step = self.answered(check, place, &constructors, step)?;
+                    let mut bindings = loop {
+                        step = match step {
+                            RestStep::AsksHypothesis(asking) => {
+                                let stated = stated(check, node, &asking.hypothesis())?;
+                                asking.answer(check, &mut writing.sequence, stated)?
+                            }
+                            RestStep::Bound(bound) => break bound,
+                        }
+                    };
                     // What the statement learned holds for the rest of
                     // the block.
                     sync_refinement(check);
@@ -2165,6 +2220,42 @@ impl Rows {
                     rows = split;
                 }
             }
+        }
+    }
+}
+
+/// What the driver of a split reads of the rows around it: the rows its
+/// branches hold, the constructor each names, the place taken apart and
+/// its constructors, whether the rows of a branch are told which
+/// constructor took the place, and the depth of the scope and the places
+/// to come back to after each branch.
+struct Arms<'r> {
+    rows: &'r [Row],
+    numbers: &'r [Option<u32>],
+    place: usize,
+    constructors: &'r [Constructor],
+    names_taken: bool,
+    depth: usize,
+    places: usize,
+}
+
+/// The motive of a `match` read off the type expected, the scrutinee
+/// abstracted, where it types: a family under the variable of the rule.
+/// None where it does not, and what typing it did is given up.
+fn family_motive(
+    check: &mut Ck<'_>,
+    family: luminus_terms::Term,
+    inside: luminus_kernel::Environment,
+) -> Option<Motive<Unknown>> {
+    let trial = crate::elaboration::begin_attempt(check);
+    match check.infer(family, inside) {
+        Ok(family) => {
+            crate::elaboration::keep(check, trial);
+            Some(Motive::Family(family))
+        }
+        Err(_) => {
+            crate::elaboration::give_up(check, trial);
+            None
         }
     }
 }

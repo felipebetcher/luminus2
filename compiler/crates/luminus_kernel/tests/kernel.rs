@@ -399,7 +399,7 @@ fn what_does_not_stand_is_refused_with_its_reason() {
     let member = one_branch(&mut builder, false);
     assert_eq!(
         admit(&mut kernel, builder),
-        refused(member, Wrong::MissingBranch)
+        refused(member, Wrong::MissingBranch(1))
     );
     // With a default branch every constructor has one.
     let mut builder = TermBuilder::new();

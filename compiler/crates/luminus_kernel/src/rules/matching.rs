@@ -73,9 +73,12 @@ use crate::rules::evaluate::Arm;
 use crate::rules::mentions::{Mentions, Met, Walk};
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Over, Typed, Writing};
-use crate::rules::typing::Telescope;
+use crate::rules::typing::{StatementAt, Telescope};
+use crate::rules::undecided::{Compared, GoesOn, Waiting};
 use crate::rules::unify::{Equation, Fit};
-use crate::rules::value::{Arguments, Environment, Global, Mention, Refinement, RigidNode, Value};
+use crate::rules::value::{
+    Arguments, Environment, Frame, Global, Mention, Refinement, RigidNode, Value,
+};
 
 /// A branch a rule asks its driver to check.
 #[derive(Debug)]
@@ -104,32 +107,6 @@ pub struct Offer<'a, U> {
     pub given_back: Option<Typed<U>>,
 }
 
-/// What the rule of a `match` on a class of a quotient asks its driver,
-/// where the type of the `match` is no proposition
-/// (`language/syntax.md`, A `match` on a quotient).
-#[derive(Debug)]
-pub enum Respects<'a, U> {
-    /// The value of the branch of the class at a value for its field,
-    /// in the environment of the `match`.
-    Branch {
-        field: Value<U>,
-        environment: Environment,
-    },
-    /// The type of the proof that the branch gives one value for related
-    /// values. It stands under three names, two values and the proof that
-    /// they are related, and it is to be the `Equal` of `equation`: the
-    /// branch at the first, cast to the type of the `match` at the class
-    /// of the second, and the branch at the second.
-    Proof {
-        inside: Environment,
-        names: [Value<U>; 3],
-        equation: &'a Equation<U>,
-    },
-}
-
-/// The environment of a branch with its hypotheses, and the hypotheses.
-type WithHypotheses<U> = (Environment, Vec<Value<U>>);
-
 /// The motive a driver answers for a `match`: the type expected of it,
 /// whatever the scrutinee, or a family typed under the variable the
 /// rule gave.
@@ -145,15 +122,6 @@ pub enum Motive<U> {
 pub struct BranchPart<U> {
     pub names: Vec<Option<Name>>,
     pub body: Typed<U>,
-}
-
-/// What a driver answers for what the rule of a `match` on a class of a
-/// quotient asks: the branch at a value, or the proof, typed under the
-/// three names the rule gave.
-#[derive(Debug)]
-pub enum RespectsPart<U> {
-    Branch(Value<U>),
-    Proof(Typed<U>),
 }
 
 /// The binders a rule that writes opened for a branch, and the type of
@@ -190,16 +158,6 @@ pub enum Stated<'a, U> {
     Excluded(Exclusion<U>),
 }
 
-/// What a default branch excludes: the constructors that have a branch
-/// of their own, by number, of the former the scrutinee is of.
-struct Excluded<'a, U> {
-    former: RigidNode,
-    constructors: &'a [Mention],
-    numbers: &'a [u32],
-    scrutinee: Value<U>,
-    scrutinee_type: Value<U>,
-}
-
 /// That the scrutinee of a default branch is no value of a constructor
 /// (`Stated::Excluded`): read by `Check::excluded_fields` and
 /// `Check::excluded_value`.
@@ -224,26 +182,306 @@ pub struct Taking<U> {
     before: Option<Refinement<U>>,
 }
 
-/// A constructor of a split whose branch a rule is about to offer.
-struct Entered<U> {
-    /// The refinements in force before the constructor was tried.
-    before: Option<Refinement<U>>,
-    inside: Environment,
-    fields: Vec<Value<U>>,
-    hypotheses: Vec<Value<U>>,
-    /// The value the motive is read at: the constructor where it is
-    /// known to have the type of the scrutinee, else the scrutinee.
-    at: Value<U>,
-    dead: bool,
-}
-
 /// What a rule does with a constructor of a split.
 enum Entry<U> {
     /// It does not fit and has no branch.
     Omitted,
     /// It fits and has no branch.
     Missing,
-    Branch(Entered<U>),
+    /// Its branch is entered, with the equations its hypotheses may
+    /// state.
+    Branch(Entering<U>, Vec<Equation<U>>),
+}
+
+/// The `match` before its branches: the rule asks the motive under one
+/// binder of the type of the scrutinee, whose position is entered
+/// (`Check::eliminate`).
+#[must_use]
+pub struct AskingMotive<'s, R: Run<'s>> {
+    split: Box<Split<'s, R, ()>>,
+    inside: Environment,
+    variable: Value<R::Unknown>,
+    motive_variable: Option<Variable>,
+}
+
+/// A statement that takes a value apart, before its other branches: the
+/// rule asks the type of the sequence it states, whose position is
+/// entered (`Check::take_statement`).
+#[must_use]
+pub struct AskingStated<'s, R: Run<'s>> {
+    split: Box<Split<'s, R, Stating<R::Unknown>>>,
+}
+
+/// What a statement that takes a value apart holds before the type it
+/// states is taken: where the statement stands, and the value as a
+/// subject of the count.
+pub struct Stating<U> {
+    constructor: u32,
+    expected: Value<U>,
+    at: StatementAt,
+    subject: Subject,
+}
+
+/// What the type a statement that takes a value apart states answers:
+/// the branches asked, or a comparison with the type expected that
+/// waits.
+#[must_use]
+pub enum StatedStep<'s, R: Run<'s>> {
+    Split(SplitStep<'s, R, OfTake<R::Unknown>>),
+    Waits(Box<Waiting<R::Unknown, StatedWaits<'s, R>>>),
+}
+
+/// Where a statement that takes a value apart waits: the type it states
+/// against the type expected of its sequence.
+pub struct StatedWaits<'s, R: Run<'s>> {
+    split: Box<Split<'s, R, Stating<R::Unknown>>>,
+    stated: Typed<R::Unknown>,
+}
+
+/// The branches of a `match`, or the other branches of a statement that
+/// takes a value apart, in work: each constructor asked in turn, then the
+/// default branch, each with its hypotheses and its body. `K` is the
+/// rule (`OfMatch`, `OfTake`), which says the type a branch has and what
+/// the rule does once each branch is checked.
+pub struct Split<'s, R: Run<'s>, K> {
+    /// The node of the rule, where it writes its branches; none for the
+    /// branches of a statement in a sequence that writes nothing.
+    node: Option<Over<'s, R>>,
+    environment: Environment,
+    scrutinee_type: Value<R::Unknown>,
+    scrutinee: Value<R::Unknown>,
+    scrutinee_term: Term,
+    /// The scrutinee as a subject of the count.
+    taken: Option<u32>,
+    former: RigidNode,
+    constructors: Vec<Mention>,
+    own: Vec<u32>,
+    default: bool,
+    /// The constructor a statement takes the value apart by: the rest
+    /// of its sequence is its branch.
+    but: Option<u32>,
+    /// The constructors asked in turn, and how many were; one past them
+    /// is the default branch.
+    numbers: Vec<u32>,
+    next: usize,
+    written: Vec<(u32, Branch)>,
+    otherwise: Option<Branch>,
+    fitting: usize,
+    kind: K,
+}
+
+/// A branch being entered: its arm, the refinement in force before it,
+/// which its end puts back, what it binds, and the value the type it has
+/// is read at.
+struct Entering<U> {
+    arm: Arm,
+    before: Option<Refinement<U>>,
+    fields: Vec<Value<U>>,
+    hypotheses: Vec<Value<U>>,
+    inside: Environment,
+    at: Value<U>,
+    dead: bool,
+}
+
+/// The hypotheses of a branch, asked in turn: in a frame after `offset`
+/// names, its fields.
+struct Binding<U> {
+    says: Says<U>,
+    frame: Frame,
+    offset: u32,
+}
+
+/// What each hypothesis of a branch says.
+enum Says<U> {
+    /// Of the branch of a constructor: the equations its unification
+    /// left.
+    Equations(Vec<Equation<U>>),
+    /// Of the default branch: each constructor with a branch of its own.
+    Exclusions(Vec<Exclusion<U>>),
+}
+
+impl<U> Says<U> {
+    fn len(&self) -> usize {
+        match self {
+            Self::Equations(equations) => equations.len(),
+            Self::Exclusions(exclusions) => exclusions.len(),
+        }
+    }
+}
+
+/// A rule whose branches a `Split` asks: a `match`, or a statement that
+/// takes a value apart. Sealed.
+pub trait SplitKind<'s, R: Run<'s>>: crate::rules::undecided::sealed::Sealed + Sized {
+    /// What the rule answers once each branch is checked.
+    type Ends;
+
+    /// The type a branch has, where the value taken apart is `at`.
+    ///
+    /// # Errors
+    ///
+    /// What reading the motive refuses.
+    fn branch_type(
+        &self,
+        check: &mut Check<'s, R>,
+        environment: Environment,
+        at: Value<R::Unknown>,
+    ) -> Rule<'s, Value<R::Unknown>, R>;
+
+    /// Once each branch is checked.
+    ///
+    /// # Errors
+    ///
+    /// What the rule refuses there.
+    fn ends(split: Box<Split<'s, R, Self>>, check: &mut Check<'s, R>) -> Rule<'s, Self::Ends, R>;
+}
+
+/// A `match` whose motive is answered: the motive, the branch it is
+/// written as, whether a class of a quotient owes a proof, and where the
+/// holdings of its branches begin.
+pub struct OfMatch<U> {
+    motive: Motive<U>,
+    motive_branch: Option<Branch>,
+    owes: bool,
+    held_before: usize,
+}
+
+/// A statement that takes a value apart: the constructor it takes, the
+/// type expected of its sequence, which each other branch has, and the
+/// terms of the value and of the type it states.
+pub struct OfTake<U> {
+    constructor: u32,
+    expected: Value<U>,
+    type_term: Term,
+}
+
+/// What a step of the branches of a `match`, or of a statement that
+/// takes a value apart, answers.
+#[must_use]
+pub enum SplitStep<'s, R: Run<'s>, K: SplitKind<'s, R>> {
+    /// The type a branch states for one of its hypotheses, asked where
+    /// nothing is counted.
+    AsksHypothesis(AskingHypothesis<'s, R, K>),
+    /// A branch, under the refinement of its constructor, in force while
+    /// the driver walks it and ended by the next step.
+    AsksBranch(AskingBranch<'s, R, K>),
+    /// The comparison of the type of a branch is blocked.
+    Waits(Box<Waiting<R::Unknown, BranchWaits<'s, R, K>>>),
+    /// Each branch is checked.
+    Ends(K::Ends),
+}
+
+/// The rule asks the type a branch states for a hypothesis.
+#[must_use]
+pub struct AskingHypothesis<'s, R: Run<'s>, K> {
+    split: Box<Split<'s, R, K>>,
+    entering: Entering<R::Unknown>,
+    binding: Binding<R::Unknown>,
+}
+
+/// The rule asks a branch: the refinement of its constructor is in force
+/// and its fields and hypotheses are bound.
+#[must_use]
+pub struct AskingBranch<'s, R: Run<'s>, K> {
+    split: Box<Split<'s, R, K>>,
+    entering: Entering<R::Unknown>,
+    expected: Expected<R::Unknown>,
+    /// The node the branch is written in, and the binders opened there.
+    node: Option<Over<'s, R>>,
+    opened: Option<Opened>,
+    given_back: Option<Typed<R::Unknown>>,
+}
+
+/// Where a branch waits: the step that asked it, and what was given.
+pub struct BranchWaits<'s, R: Run<'s>, K> {
+    asking: AskingBranch<'s, R, K>,
+    answered: BranchPart<R::Unknown>,
+}
+
+/// What a `match` answers once each branch is checked: what a class of
+/// a quotient owes, or the `match` typed.
+#[must_use]
+pub enum MatchEnds<'s, R: Run<'s>> {
+    /// The branch of the class at a value, where the rule did not write
+    /// it: a run that reads a finished term.
+    AsksBranchAt(AskingBranchAt<'s, R>),
+    /// The proof that the branch gives one value for related values.
+    AsksRespects(AskingRespects<'s, R>),
+    Typed(Typed<R::Unknown>),
+}
+
+/// What a `match` on a class of a quotient owes, in work: the two values
+/// and the proof that they are related, under which the proof is asked,
+/// and for each value given, the type of the `match` at its class and
+/// the branch at it.
+pub struct Respecting<'s, R: Run<'s>> {
+    split: Box<Split<'s, R, OfMatch<R::Unknown>>>,
+    names: [Value<R::Unknown>; 3],
+    inside: Environment,
+    parameters: Vec<Value<R::Unknown>>,
+    class: Mention,
+    first: Option<Branch>,
+    sides: Vec<(Value<R::Unknown>, Value<R::Unknown>)>,
+}
+
+/// The rule asks the branch of the class at a value, in the environment
+/// of the `match`.
+#[must_use]
+pub struct AskingBranchAt<'s, R: Run<'s>> {
+    respecting: Box<Respecting<'s, R>>,
+    value: Value<R::Unknown>,
+    type_: Value<R::Unknown>,
+}
+
+/// The rule asks the proof that the branch gives one value for related
+/// values, under the two values and the proof that they are related: its
+/// type is to be the `Equal` of `equation`, the branch at the first, cast
+/// to the type of the `match` at the class of the second, and the branch
+/// at the second. It stands where nothing is counted.
+#[must_use]
+pub struct AskingRespects<'s, R: Run<'s>> {
+    respecting: Box<Respecting<'s, R>>,
+    equation: Equation<R::Unknown>,
+    opened: Option<Opened>,
+}
+
+/// A statement that takes a value apart, its other branches checked: the
+/// rest of its sequence is the branch of its constructor, whose fields
+/// and hypotheses are names of the sequence (`Rest::bind`).
+#[must_use]
+pub struct Rest<'s, R: Run<'s>> {
+    split: Box<Split<'s, R, OfTake<R::Unknown>>>,
+}
+
+/// What binding the rest of a sequence as the branch of a constructor
+/// answers: a hypothesis it asks, or what it bound.
+#[must_use]
+pub enum RestStep<'s, R: Run<'s>> {
+    /// The type the statement states for a hypothesis of its
+    /// constructor, asked where nothing is counted.
+    AsksHypothesis(AskingRest<'s, R>),
+    /// The names bound, each field and then each hypothesis; the
+    /// statement is written, and what was learned holds to the end of
+    /// the sequence (`Check::take_ends`).
+    Bound(Vec<Value<R::Unknown>>),
+}
+
+/// The rule asks a hypothesis of the constructor a statement takes.
+#[must_use]
+pub struct AskingRest<'s, R: Run<'s>> {
+    taking: Box<BindingRest<'s, R>>,
+    inside: Environment,
+}
+
+/// The rest of a sequence being bound as the branch of a constructor:
+/// the refinement in force before it, the names bound and to bind, the
+/// equations left, and the names the driver gives them.
+struct BindingRest<'s, R: Run<'s>> {
+    split: Box<Split<'s, R, OfTake<R::Unknown>>>,
+    before: Option<Refinement<R::Unknown>>,
+    fields: usize,
+    bound: Vec<Value<R::Unknown>>,
+    equations: Vec<Equation<R::Unknown>>,
+    names: Vec<Option<Name>>,
 }
 
 /// A constructor that fits the type of a scrutinee.
@@ -269,257 +507,13 @@ pub(crate) struct Constructed<U> {
     pub(crate) fields: Vec<(Value<U>, Option<Class>)>,
 }
 
+type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+
 fn refusal<U, E: From<Refusal<U>>>(wrong: Wrong) -> E {
     Refusal::Wrong(wrong).into()
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
-    /// The rule of a `match`. The type of the scrutinee is a `type` that
-    /// is no record. `own` holds the numbers of the constructors that
-    /// have a branch, in order, and `default` says there is a branch for
-    /// the others. The motive is a type under a variable of the type of
-    /// the scrutinee, and the `match` has the motive at the scrutinee.
-    /// `motive_sort` is given the environment with the variable and the
-    /// variable, and answers the type of the motive; `motive` answers the
-    /// motive at a value; `hypothesis` answers the type a branch states
-    /// for one of its hypotheses; `branch` checks a branch offered;
-    /// `missing` answers the error for a constructor that fits and has no
-    /// branch; `respects` answers what a `match` on a class of a quotient
-    /// is asked where its type is no proposition.
-    ///
-    /// The scrutinee is what the driver walked as `subject`. A `match` on
-    /// a value in the program is one use of it; one that runs looks at a
-    /// value out of the program only where at most one constructor fits
-    /// (rule 5 of Rules). Each field a branch binds is held as the
-    /// scrutinee holds it, and the branches agree on what they use of the
-    /// values used once. A `match` with no branch never returns.
-    ///
-    /// # Errors
-    ///
-    /// `NotAnInductive`, `RecordMatched`, `BranchCount`, `NotAType`, what
-    /// `missing` answers, the unknown a type or an index waits on, and
-    /// what the parts refuse.
-    #[expect(clippy::too_many_arguments, reason = "a `match` has that many parts")]
-    pub fn eliminate<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        scrutinee: Typed<R::Unknown>,
-        subject: &Subject,
-        own: &[u32],
-        default: bool,
-        motive: impl FnOnce(&mut Self, Environment, Value<R::Unknown>) -> Result<Motive<R::Unknown>, E>
-        + Send,
-        mut hypothesis: impl FnMut(
-            &mut Self,
-            Hypothesis<'_, R::Unknown>,
-        ) -> Result<Option<Value<R::Unknown>>, E>,
-        mut branch: impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>
-        + Send,
-        mut missing: impl FnMut(&mut Self, u32) -> E,
-        respects: impl FnMut(&mut Self, Respects<'_, R::Unknown>) -> Result<RespectsPart<R::Unknown>, E>
-        + Send,
-    ) -> Result<Typed<R::Unknown>, E> {
-        let environment = self.run.writing().environment(node);
-        self.take(&scrutinee).map_err(refusal)?;
-        let scrutinee_type = scrutinee.type_();
-        let scrutinee_term = self.here(&scrutinee);
-        let scrutinee = self.value(&scrutinee).map_err(refusal)?;
-        let (former, constructors) = self.taken_apart(scrutinee_type)?;
-        if !own.is_sorted_by(|one, other| one < other)
-            || own
-                .last()
-                .is_some_and(|last| *last as usize >= constructors.len())
-        {
-            return Err(refusal(Wrong::BranchCount));
-        }
-
-        let variable = self.state.region.local(scrutinee_type);
-        let frame = self.state.region.frame(environment, 1);
-        let start = self.state.region.frames[frame.0].start;
-        self.state.region.give(start, variable);
-        let with_variable = Environment::of(environment, frame, 1);
-        self.names_its_value(subject).map_err(refusal)?;
-        let taken = self.take_subject(
-            subject,
-            SubjectKind::Taken {
-                type_: scrutinee_type,
-                constructors: constructors.len() as u32,
-                environment: Some(environment),
-            },
-        );
-        // The motive, under one binder of the type of the scrutinee.
-        let motive_variable = self.run.writing().bind(node);
-        self.run.writing().stand_in(node, with_variable);
-        self.enter_type();
-        let answered = motive(self, with_variable, variable).and_then(|answered| {
-            if let Motive::Family(family) = &answered {
-                self.take(family).map_err(refusal)?;
-            }
-            Ok(answered)
-        });
-        self.leave();
-        self.run.writing().stand_in(node, environment);
-        let answered = answered?;
-        let motive_term = match &answered {
-            Motive::Constant(expected) => match motive_variable {
-                Some(_) => Some(
-                    R::written_back(self, expected.type_(), Value::sort(None), &[])
-                        .map_err(E::from)?,
-                ),
-                None => None,
-            },
-            Motive::Family(family) => {
-                self.is_sort(family.type_())?;
-                Some(self.here(family))
-            }
-        };
-        let motive_branch = match (motive_variable, motive_term) {
-            (Some(variable), Some(body)) => Some(self.run.writing().write_branch(
-                &[(variable, None)],
-                &[],
-                body,
-            )),
-            _ => None,
-        };
-        let mut motive = |check: &mut Self, value: Value<R::Unknown>| match &answered {
-            Motive::Constant(expected) => Ok::<_, E>(expected.type_()),
-            Motive::Family(family) => Ok(check
-                .under(family.term(), environment, value)
-                .map_err(refusal)?),
-        };
-        // What may be read out of a proof, and of a class of a quotient.
-        let at_variable = motive(self, variable)?;
-        let owes = self.match_reads(former, scrutinee_type, at_variable)?;
-
-        let mut written = Vec::new();
-        let mut otherwise = None;
-        self.branches_begin();
-        // What the branches hold that may not end is the value's.
-        let held_before = self.recursion.branch_held.len();
-        let mut fitting = 0;
-        let numbers: Vec<u32> = if default {
-            own.to_vec()
-        } else {
-            (0..constructors.len() as u32).collect()
-        };
-        for number in numbers {
-            let has_branch = own.binary_search(&number).is_ok();
-            let global = constructors[number as usize];
-            let subject = (scrutinee_type, scrutinee, taken);
-            let entered = match self.enter_constructor(
-                former,
-                (global, number),
-                has_branch,
-                subject,
-                environment,
-                &mut hypothesis,
-            )? {
-                Entry::Omitted => continue,
-                Entry::Missing => return Err(missing(self, number)),
-                Entry::Branch(entered) => entered,
-            };
-            fitting += usize::from(!entered.dead);
-            let checked = motive(self, entered.at).and_then(|expected| {
-                self.offered(
-                    node,
-                    Offer {
-                        arm: Arm::Constructor(number),
-                        inside: entered.inside,
-                        fields: &entered.fields,
-                        hypotheses: &entered.hypotheses,
-                        expected: self.expected(expected),
-                        dead: entered.dead,
-                        given_back: None,
-                    },
-                    environment,
-                    &mut branch,
-                )
-            });
-            self.leave_constructor(&entered);
-            if let Some(written_branch) = checked? {
-                written.push((number, written_branch));
-            }
-        }
-        if default {
-            let expected = motive(self, scrutinee)?;
-            let excluded = Excluded {
-                former,
-                constructors: &constructors,
-                numbers: own,
-                scrutinee,
-                scrutinee_type,
-            };
-            let (others, written_branch) = self.default_branch(
-                node,
-                environment,
-                expected,
-                (constructors.len() - own.len(), taken),
-                (scrutinee_term, scrutinee_type),
-                excluded,
-                &mut hypothesis,
-                &mut branch,
-            )?;
-            fitting += others;
-            otherwise = written_branch;
-        }
-        self.branches_end();
-        self.subject_fits(taken, fitting as u32);
-        let respecting = if owes {
-            let class = *constructors
-                .first()
-                .ok_or(Wrong::Malformed)
-                .map_err(refusal)?;
-            let first = written.first().map(|(_, branch)| *branch);
-            self.respects(
-                node,
-                former,
-                class,
-                environment,
-                first,
-                &mut motive,
-                respects,
-            )?
-        } else {
-            None
-        };
-        let type_ = motive(self, scrutinee)?;
-        let held = self.recursion.branch_held.split_off(held_before);
-        let holding = crate::rules::holds::Holding::joined(held);
-        let typed = self.typed(node, type_, holding, |builder| match motive_branch {
-            Some(motive) => {
-                builder.match_respecting(scrutinee_term, motive, &written, otherwise, respecting)
-            }
-            None => scrutinee_term,
-        });
-        Ok(typed)
-    }
-
-    /// Offers a branch to its driver: a rule that writes opens a binder
-    /// for each field and each hypothesis, the hypothesis' type stated
-    /// under the names before it, and writes the branch the driver
-    /// answers. The body has the type the branch has.
-    fn offered<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        offer: Offer<'_, R::Unknown>,
-        environment: Environment,
-        branch: &mut impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>,
-    ) -> Result<Option<Branch>, E> {
-        let opened = self.open_branch(node, offer.fields, offer.hypotheses)?;
-        let expected = offer.expected;
-        self.run.writing().stand_in(node, offer.inside);
-        let answered = branch(self, offer).and_then(|mut answered| {
-            let held = answered.body.holding_taken();
-            self.part_at::<E>(&answered.body, expected)?;
-            self.recursion.branch_held.extend(held.map(|held| *held));
-            Ok(answered)
-        });
-        self.value_ends_path(expected.type_());
-        self.run.writing().stand_in(node, environment);
-        let answered = answered?;
-        Ok(self.close_branch(opened, &answered.names, &answered.body))
-    }
-
     /// Opens, in a writer, a binder for each field and each hypothesis of
     /// a branch, the type of each hypothesis written back first.
     fn open_branch<E: From<Refusal<R::Unknown>>>(
@@ -582,21 +576,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Where it does not fit and has a branch, the branch is walked where
     /// code runs, with nothing refined, and never returns. `subject` is the type of
     /// the value taken apart, the value, and its subject in the count.
-    fn enter_constructor<E: From<Refusal<R::Unknown>>>(
+    fn enter_constructor(
         &mut self,
         former: RigidNode,
         (constructor, number): (Mention, u32),
         has_branch: bool,
         (scrutinee_type, scrutinee, taken): (Value<R::Unknown>, Value<R::Unknown>, Option<u32>),
         environment: Environment,
-        hypothesis: &mut impl FnMut(
-            &mut Self,
-            Hypothesis<'_, R::Unknown>,
-        ) -> Result<Option<Value<R::Unknown>>, E>,
-    ) -> Result<Entry<R::Unknown>, E> {
+    ) -> Rule<'s, Entry<R::Unknown>, R> {
         let arm = Arm::Constructor(number);
         let before = self.state.region.refined();
-        let fits = self.fit(former, constructor, scrutinee_type, scrutinee, environment)?;
+        let fits = self.fit::<Refusal<R::Unknown>>(
+            former,
+            constructor,
+            scrutinee_type,
+            scrutinee,
+            environment,
+        )?;
         let Some(Fitted {
             constructed,
             left,
@@ -609,12 +605,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             // No value of the constructor is at this type: its branch is
             // no code and no path, and its hypotheses contradict.
-            let constructed = self
-                .constructed(former, constructor, environment)
-                .map_err(refusal)?;
-            let mut equations = self
-                .index_equations(former, constructed.type_)
-                .map_err(refusal)?;
+            let constructed = self.constructed(former, constructor, environment)?;
+            let mut equations = self.index_equations(former, constructed.type_)?;
             equations.push(Equation {
                 left: scrutinee,
                 right: constructed.value,
@@ -622,23 +614,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 right_type: constructed.type_,
             });
             self.unreached_branch_begins();
-            let bound =
-                self.bind_hypotheses(arm, &constructed, environment, &equations, hypothesis);
-            let (inside, hypotheses) = match bound {
-                Ok(bound) => bound,
-                Err(refused) => {
-                    self.branch_ends();
-                    return Err(refused);
-                }
-            };
-            return Ok(Entry::Branch(Entered {
+            let entering = Entering {
+                arm,
                 before,
-                inside,
                 fields: constructed.fields.iter().map(|field| field.0).collect(),
-                hypotheses,
+                hypotheses: Vec::new(),
+                inside: constructed.inside,
                 at: scrutinee,
                 dead: true,
-            }));
+            };
+            return Ok(Entry::Branch(entering, equations));
         };
         if !has_branch {
             self.state.region.restore(before);
@@ -664,148 +649,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.bound_out_of(*variable, *mark, (taken, field as u32), scrutinee);
             fields.push(*variable);
         }
-        let (inside, hypotheses) =
-            self.bind_hypotheses(arm, &constructed, environment, &left, hypothesis)?;
-        Ok(Entry::Branch(Entered {
+        let entering = Entering {
+            arm,
             before,
-            inside,
             fields,
-            hypotheses,
+            hypotheses: Vec::new(),
+            inside: constructed.inside,
             at: if typed { constructed.value } else { scrutinee },
             dead: false,
-        }))
-    }
-
-    /// The end of the branch of a constructor entered.
-    fn leave_constructor(&mut self, entered: &Entered<R::Unknown>) {
-        self.state.region.restore(entered.before);
-        self.branch_ends();
-    }
-
-    /// The branch of every constructor that has none of its own, where
-    /// `others` have none. It binds nothing and refines nothing, and it
-    /// does not take the value apart: the use the `match` made of the
-    /// scrutinee is the branch's to make (`default_begins`). Which of
-    /// those constructors fit is not asked here: each counts as one that
-    /// does, the answer is how many, and the replay asks each where rule
-    /// 5 needs the number (`fitting`). With none left the branch is no
-    /// code.
-    #[expect(clippy::too_many_arguments, reason = "the parts of a default branch")]
-    fn default_branch<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        environment: Environment,
-        expected: Value<R::Unknown>,
-        (others, taken): (usize, Option<u32>),
-        (scrutinee, scrutinee_type): (Term, Value<R::Unknown>),
-        excluded: Excluded<'_, R::Unknown>,
-        hypothesis: &mut impl FnMut(
-            &mut Self,
-            Hypothesis<'_, R::Unknown>,
-        ) -> Result<Option<Value<R::Unknown>>, E>,
-        branch: &mut impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>,
-    ) -> Result<(usize, Option<Branch>), E> {
-        let expected = self.expected(expected);
-        if others > 0 {
-            self.branch_begins();
-            self.default_begins(taken);
-        } else {
-            self.unreached_branch_begins();
-        }
-        let bound = self.bind_exclusions(environment, excluded, hypothesis);
-        let (inside, hypotheses) = match bound {
-            Ok(bound) => bound,
-            Err(refused) => {
-                self.branch_ends();
-                return Err(refused);
-            }
         };
-        let offer = Offer {
-            arm: Arm::Default,
-            inside,
-            fields: &[],
-            hypotheses: &hypotheses,
-            expected,
-            dead: others == 0,
-            given_back: <R::Writing as Writing>::WRITES
-                .then(|| self.given_back(scrutinee, scrutinee_type, environment)),
-        };
-        let written = self.offered(node, offer, environment, branch);
-        self.branch_ends();
-        Ok((others, written?))
-    }
-
-    /// The hypotheses of a default branch: for each constructor that has
-    /// a branch of its own, an erased variable of the type the driver
-    /// states for it, or none where the driver states none, that the scrutinee is no value of it
-    /// (`Stated::Excluded`), which the rule checks by reading
-    /// (`states_exclusion`). O(the constructors excluded and their fields
-    /// and indices).
-    fn bind_exclusions<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        environment: Environment,
-        excluded: Excluded<'_, R::Unknown>,
-        hypothesis: &mut impl FnMut(
-            &mut Self,
-            Hypothesis<'_, R::Unknown>,
-        ) -> Result<Option<Value<R::Unknown>>, E>,
-    ) -> Result<WithHypotheses<R::Unknown>, E> {
-        let Excluded {
-            former,
-            constructors,
-            numbers,
-            scrutinee,
-            scrutinee_type,
-        } = excluded;
-        let parameters = self
-            .state
-            .parameters(&self.run, former.global())
-            .map_err(refusal)?;
-        if numbers.is_empty() || former.arguments.map_or(0, |given| given.count) < parameters {
-            return Ok((environment, Vec::new()));
-        }
-        let frame = self.state.region.frame(environment, numbers.len());
-        let start = self.state.region.frames[frame.0].start;
-        let mut hypotheses = Vec::with_capacity(numbers.len());
-        for (position, &number) in numbers.iter().enumerate() {
-            let exclusion = Exclusion {
-                former,
-                constructor: *constructors
-                    .get(number as usize)
-                    .ok_or(Wrong::BranchCount)
-                    .map_err(refusal)?,
-                scrutinee,
-                scrutinee_type,
-            };
-            let inside = Environment::of(environment, frame, position as u32);
-            self.enter_type();
-            let stated = hypothesis(
-                self,
-                Hypothesis {
-                    arm: Arm::Default,
-                    position,
-                    stated: Stated::Excluded(exclusion),
-                    inside,
-                },
-            );
-            self.leave();
-            // A branch states all of them or none: none where nothing
-            // could state them, as a block with no `Equal`.
-            let stated = match stated? {
-                Some(stated) => stated,
-                None if position == 0 => return Ok((environment, Vec::new())),
-                None => return Err(refusal(Wrong::FieldCount)),
-            };
-            self.states_exclusion(stated, &exclusion)?;
-            let variable = self.state.region.local(stated);
-            self.bound(variable, Some(Class::Ghost), None, 0);
-            self.state.region.give(start + position as u32, variable);
-            hypotheses.push(variable);
-        }
-        Ok((
-            Environment::of(environment, frame, numbers.len() as u32),
-            hypotheses,
-        ))
+        Ok(Entry::Branch(entering, left))
     }
 
     /// Refuses unless a type is `function (fields, Equal(scrutinee,
@@ -845,7 +698,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Err(Wrong::HypothesisType.into());
             };
             let (stated, own) = (self.parameter(&telescope)?, self.parameter(fields)?);
-            let next = self.levels_aside(|check| check.convert(stated, own))?;
+            let next = self.levels_aside(|check| check.conversion(stated, own))?;
             answer = self.and(answer, next);
             let variable = self.bind(&mut telescope)?;
             self.give(fields, variable)?;
@@ -873,7 +726,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let mut bound = Vec::with_capacity(indices.len());
                 for _ in 0..indices.len() {
                     let (stated, own) = (self.parameter(&tuple)?, self.parameter(&family)?);
-                    let next = self.levels_aside(|check| check.convert(stated, own))?;
+                    let next = self.levels_aside(|check| check.conversion(stated, own))?;
                     answer = self.and(answer, next);
                     let variable = self.bind(&mut tuple)?;
                     self.give(&mut family, variable)?;
@@ -881,7 +734,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 let stated = self.parameter(&tuple)?;
                 let own = self.excluded_family(exclusion, &bound)?;
-                let next = self.levels_aside(|check| check.convert(stated, own))?;
+                let next = self.levels_aside(|check| check.conversion(stated, own))?;
                 answer = self.and(answer, next);
                 let mut left = indices;
                 left.push(exclusion.scrutinee);
@@ -901,7 +754,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (equality.left, sides[1]),
             (equality.right, sides[2]),
         ] {
-            let next = self.levels_aside(|check| check.convert(stated, of))?;
+            let next = self.levels_aside(|check| check.conversion(stated, of))?;
             answer = self.and(answer, next);
         }
         self.bind(&mut telescope)?;
@@ -1065,129 +918,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .collect()
     }
 
-    /// What a `match` on a class of a quotient owes where its type is no
-    /// proposition: for two values `a` and `b` and a proof that they are
-    /// related, the branch at `a`, seen at the type of the `match` at the
-    /// class of `b`, equals the branch at `b`. The driver answers the
-    /// branch at each value and the type of the proof, which is the
-    /// `Equal` of the two. Every part stands where nothing is counted,
-    /// and no value reads the proof: a `match` on a class takes its
-    /// branch as on any constructor (Lean, `quot.cpp`, `quot_reduce_rec`).
-    ///
-    /// Where the type of the `match` does not depend on the class, the
-    /// cast is between two types that convert and is its value, which
-    /// gives the plain form of the rule.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "what a quotient asks of a `match`"
-    )]
-    fn respects<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        former: RigidNode,
-        class: Mention,
-        environment: Environment,
-        written: Option<Branch>,
-        motive: &mut impl FnMut(&mut Self, Value<R::Unknown>) -> Result<Value<R::Unknown>, E>,
-        mut respects: impl FnMut(
-            &mut Self,
-            Respects<'_, R::Unknown>,
-        ) -> Result<RespectsPart<R::Unknown>, E>,
-    ) -> Result<Option<Branch>, E> {
-        let given = former.arguments.unwrap_or(Arguments::NONE);
-        let argument = |check: &Self, position| {
-            check
-                .state
-                .region
-                .value(given.start + position)
-                .ok_or(Wrong::Malformed)
-        };
-        let of = argument(self, 0).map_err(refusal)?;
-        let related = argument(self, 1).map_err(refusal)?;
-        let parameters: Vec<_> = (0..given.count)
-            .map(|position| argument(self, position))
-            .collect::<Result<_, _>>()
-            .map_err(refusal)?;
-        let (one, other) = (self.state.region.local(of), self.state.region.local(of));
-        let pair = self.values(&[one, other]);
-        let related = self
-            .state
-            .applied(&self.run, related, pair)
-            .map_err(refusal)?;
-        let proof = self.state.region.local(related);
-        let names = [one, other, proof];
-        let frame = self.state.region.frame(environment, 3);
-        let start = self.state.region.frames[frame.0].start;
-        for (position, name) in names.iter().enumerate() {
-            self.state.region.give(start + position as u32, *name);
-        }
-        let inside = Environment::of(environment, frame, 3);
-        self.enter_type();
-        let stated = (|| {
-            for name in names {
-                self.bound(name, Some(Class::Ghost), None, 0);
-            }
-            let mut sides = [(one, one, one); 2];
-            for (side, value) in sides.iter_mut().zip([one, other]) {
-                let mut arguments = parameters.clone();
-                arguments.push(value);
-                let arguments = self.values(&arguments);
-                let at_class = self.state.region.rigid(RigidNode {
-                    mention: class,
-                    arguments: Some(arguments),
-                });
-                let type_ = motive(self, at_class)?;
-                // The branch is the one written, where the rule wrote it,
-                // and the driver reads it otherwise.
-                let branch = match written {
-                    Some(written) => self
-                        .branch_at(written, environment, &[value])
-                        .map_err(refusal)?,
-                    None => {
-                        let RespectsPart::Branch(branch) = respects(
-                            self,
-                            Respects::Branch {
-                                field: value,
-                                environment,
-                            },
-                        )?
-                        else {
-                            return Err(refusal(Wrong::Malformed));
-                        };
-                        branch
-                    }
-                };
-                *side = (value, type_, branch);
-            }
-            let [(_, from, left), (_, to, right)] = sides;
-            let equation = Equation {
-                left: self.cast_value(from, to, left),
-                right,
-                left_type: to,
-                right_type: to,
-            };
-            let opened = self.open_branch::<E>(node, &names, &[])?;
-            self.run.writing().stand_in(node, inside);
-            let answered = respects(
-                self,
-                Respects::Proof {
-                    inside,
-                    names,
-                    equation: &equation,
-                },
-            );
-            self.run.writing().stand_in(node, environment);
-            let RespectsPart::Proof(proof) = answered? else {
-                return Err(refusal(Wrong::Malformed));
-            };
-            self.take(&proof).map_err(refusal)?;
-            self.states_equation(proof.type_(), &equation)?;
-            Ok(self.close_branch(opened, &[], &proof))
-        })();
-        self.leave();
-        stated
-    }
-
     /// The equations that are hypotheses: those whose two sides have one
     /// type, as the types stand.
     fn one_typed(
@@ -1202,75 +932,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         Ok(kept)
-    }
-
-    /// The environment of a branch with its hypotheses, and the
-    /// hypotheses: a variable for each equation that is one, after the
-    /// fields. With none, the environment is that of the fields.
-    /// O(the fields and the equations).
-    fn bind_hypotheses<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        arm: Arm,
-        constructed: &Constructed<R::Unknown>,
-        environment: Environment,
-        equations: &[Equation<R::Unknown>],
-        hypothesis: &mut impl FnMut(
-            &mut Self,
-            Hypothesis<'_, R::Unknown>,
-        ) -> Result<Option<Value<R::Unknown>>, E>,
-    ) -> Result<WithHypotheses<R::Unknown>, E> {
-        let equations = self.one_typed(equations).map_err(refusal)?;
-        if equations.is_empty() {
-            return Ok((constructed.inside, Vec::new()));
-        }
-        let fields = constructed.fields.len() as u32;
-        let names = fields + equations.len() as u32;
-        let frame = self.state.region.frame(environment, names as usize);
-        let start = self.state.region.frames[frame.0].start;
-        for (field, (variable, _)) in constructed.fields.iter().enumerate() {
-            self.state.region.give(start + field as u32, *variable);
-        }
-        let mut hypotheses = Vec::with_capacity(equations.len());
-        for (position, equation) in equations.iter().enumerate() {
-            let at = fields + position as u32;
-            let inside = Environment::of(environment, frame, at);
-            let variable = self.hypothesis_of(arm, position, equation, inside, hypothesis)?;
-            self.state.region.give(start + at, variable);
-            hypotheses.push(variable);
-        }
-        Ok((Environment::of(environment, frame, names), hypotheses))
-    }
-
-    /// One hypothesis of a branch as a variable: the type the driver
-    /// answers for it is the known `Equal` at the type and the two sides
-    /// of the equation, and the variable is erased.
-    fn hypothesis_of<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        arm: Arm,
-        position: usize,
-        equation: &Equation<R::Unknown>,
-        inside: Environment,
-        hypothesis: &mut impl FnMut(
-            &mut Self,
-            Hypothesis<'_, R::Unknown>,
-        ) -> Result<Option<Value<R::Unknown>>, E>,
-    ) -> Result<Value<R::Unknown>, E> {
-        self.enter_type();
-        let stated = hypothesis(
-            self,
-            Hypothesis {
-                arm,
-                position,
-                stated: Stated::Equation(equation),
-                inside,
-            },
-        );
-        self.leave();
-        let stated = stated?.ok_or(Wrong::FieldCount).map_err(refusal)?;
-        self.states_equation(stated, equation)?;
-        let variable = self.state.region.local(stated);
-        self.bound(variable, Some(Class::Ghost), None, 0);
-        Ok(variable)
     }
 
     /// Refuses unless a type is the known `Equal` at the type and the two
@@ -1292,7 +953,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (equality.left, equation.left),
             (equality.right, equation.right),
         ] {
-            let next = self.levels_aside(|check| check.convert(stated, of))?;
+            let next = self.levels_aside(|check| check.conversion(stated, of))?;
             answer = self.and(answer, next);
         }
         match answer {
@@ -1800,270 +1461,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
-    /// The rule of a statement that takes a value apart by the
-    /// constructor of a number: each field is a name of the sequence from
-    /// the next statement on, then each hypothesis, and what the
-    /// unification defines stays in force to the end of the sequence. `own` and `default` say which
-    /// other constructors have a branch, as for a `match`; such a branch
-    /// gives the value of the sequence, of the type `expected`. `room` is
-    /// told how many names the statement is about to bind, which a driver
-    /// that writes the sequence makes room for (`Check::room`) and one
-    /// that reads a finished term does not; `stated` walks the type of
-    /// the sequence the statement states, where nothing runs, given the
-    /// environment before the statement and the type expected, which the
-    /// rule checks that one fits, as a `match` states its motive: what a
-    /// sequence that stops at the statement is written back at
-    /// (`quote.rs`); `bound` is told each field and then each hypothesis;
-    /// `hypothesis`, `branch` and `missing` are those of `eliminate`.
-    /// The driver gives the answer back at the end of the sequence
-    /// (`take_ends`), the last taken first.
-    ///
-    /// # Errors
-    ///
-    /// Those of `eliminate`, and `NeverFits` where the constructor does
-    /// not fit the type of the value.
-    #[expect(clippy::too_many_arguments, reason = "the parts of the statement")]
-    pub fn take_statement<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        sequence: &mut crate::rules::typing::Sequence<R::Unknown>,
-        value: crate::rules::typed::Typed<R::Unknown>,
-        subject: &Subject,
-        constructor: u32,
-        own: &[u32],
-        default: bool,
-        stated: impl FnOnce(
-            &mut Self,
-            Environment,
-            Value<R::Unknown>,
-        ) -> Result<crate::rules::typed::Typed<R::Unknown>, E>
-        + Send,
-        mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>) -> Option<Name>,
-        mut hypothesis: impl FnMut(
-            &mut Self,
-            Hypothesis<'_, R::Unknown>,
-        ) -> Result<Option<Value<R::Unknown>>, E>,
-        mut branch: impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>
-        + Send,
-        mut missing: impl FnMut(&mut Self, u32) -> E,
-    ) -> Result<(), E> {
-        // The other branches give the value of the sequence, which has a
-        // type only where one is expected.
-        let expected = sequence
-            .expected()
-            .ok_or(Wrong::SequenceUnexpected)
-            .map_err(refusal)?
-            .type_();
-        self.take(&value).map_err(refusal)?;
-        let value_type = value.type_();
-        let value_term = self
-            .statement_part(sequence.next_at(), 0, &value)
-            .map_err(refusal)?;
-        let value = self.value(&value).map_err(refusal)?;
-        // The other branches stand where the statement does.
-        let node = <R::Writing as Writing>::fresh().filter(|_| sequence.writes());
-        let mut written = Vec::new();
-        let mut otherwise = None;
-        let (former, constructors) = self.taken_apart(value_type)?;
-        if !own.is_sorted_by(|one, other| one < other)
-            || own.binary_search(&constructor).is_ok()
-            || constructor as usize >= constructors.len()
-            || own
-                .last()
-                .is_some_and(|last| *last as usize >= constructors.len())
-        {
-            return Err(refusal(Wrong::BranchCount));
-        }
-        // The type of the sequence the statement states.
-        let before_names = sequence.inside();
-        self.enter_type();
-        let stated = stated(self, before_names, expected).and_then(|stated| {
-            self.take(&stated).map_err(refusal)?;
-            Ok(stated)
-        });
-        self.leave();
-        let stated = stated?;
-        self.is_sort(stated.type_())?;
-        let stated_type = self.value(&stated).map_err(refusal)?;
-        self.fits_kept(expected, stated_type)?;
-        let type_term = self
-            .statement_part(sequence.next_at(), 0, &stated)
-            .map_err(refusal)?;
-        let environment = sequence.inside();
-        // The rest of a block is no branch that could show it gives one
-        // value for related values: a class is read by a `match`.
-        if self.match_reads(former, value_type, expected)? {
-            return Err(refusal(Wrong::Fault(
-                crate::rules::count::FaultKind::QuotientRead,
-            )));
-        }
-        self.names_its_value(subject).map_err(refusal)?;
-        let taken = self.take_subject(
-            subject,
-            SubjectKind::Taken {
-                type_: value_type,
-                constructors: constructors.len() as u32,
-                environment: Some(environment),
-            },
-        );
-        self.branches_begin();
-        let mut fitting = 1;
-        let numbers: Vec<u32> = if default {
-            own.to_vec()
-        } else {
-            (0..constructors.len() as u32).collect()
-        };
-        let global = |number: u32| constructors[number as usize];
-        let subject = (value_type, value, taken);
-        for number in numbers {
-            if number == constructor {
-                continue;
-            }
-            let has_branch = own.binary_search(&number).is_ok();
-            let entered = match self.enter_constructor(
-                former,
-                (global(number), number),
-                has_branch,
-                subject,
-                environment,
-                &mut hypothesis,
-            )? {
-                Entry::Omitted => continue,
-                Entry::Missing => return Err(missing(self, number)),
-                Entry::Branch(entered) => entered,
-            };
-            fitting += usize::from(!entered.dead);
-            let offer = Offer {
-                arm: Arm::Constructor(number),
-                inside: entered.inside,
-                fields: &entered.fields,
-                hypotheses: &entered.hypotheses,
-                expected: self.expected(expected),
-                dead: entered.dead,
-                given_back: None,
-            };
-            let checked = match node {
-                Some(node) => self.offered(node, offer, environment, &mut branch),
-                None => branch(self, offer).and_then(|answered| {
-                    self.part_at::<E>(&answered.body, self.expected(expected))?;
-                    Ok(None)
-                }),
-            };
-            self.leave_constructor(&entered);
-            if let Some(written_branch) = checked? {
-                written.push((number, written_branch));
-            }
-        }
-        if default {
-            let others = constructors.len() - own.len() - 1;
-            // The constructor taken and those with a branch of their own.
-            let mut numbers = own.to_vec();
-            let at = numbers.partition_point(|&number| number < constructor);
-            numbers.insert(at, constructor);
-            let excluded = Excluded {
-                former,
-                constructors: &constructors,
-                numbers: &numbers,
-                scrutinee: value,
-                scrutinee_type: value_type,
-            };
-            let node = match node {
-                Some(node) => node,
-                None => Self::read_node(value_term, environment),
-            };
-            let (count, written_branch) = self.default_branch(
-                node,
-                environment,
-                expected,
-                (others, taken),
-                (value_term, value_type),
-                excluded,
-                &mut hypothesis,
-                &mut branch,
-            )?;
-            fitting += count;
-            otherwise = written_branch;
-        }
-        // The branch of the constructor is the rest of the sequence.
-        let before = self.state.region.refined();
-        let Some(Fitted {
-            constructed,
-            left,
-            defined,
-            ..
-        }) = self.fit(former, global(constructor), value_type, value, environment)?
-        else {
-            return Err(refusal(Wrong::NeverFits));
-        };
-        self.subject_fits(taken, fitting as u32);
-        self.branch_begins();
-        for (local, value) in defined {
-            self.refined(local, value);
-        }
-        // How many names the statement binds is known here and not
-        // before: its fields, and one for each equation left.
-        let equations = self.one_typed(&left).map_err(refusal)?;
-        self.room(sequence, constructed.fields.len() + equations.len());
-        let mut names = Vec::with_capacity(constructed.fields.len() + equations.len());
-        for (field, (variable, mark)) in constructed.fields.iter().enumerate() {
-            self.give_value(sequence.names_mut(), *variable)
-                .map_err(refusal)?;
-            names.push(bound(self, field, *variable));
-            self.bound_out_of(*variable, *mark, (taken, field as u32), value);
-        }
-        let fields = constructed.fields.len();
-        let mut hypotheses = Vec::with_capacity(equations.len());
-        for (position, equation) in equations.iter().enumerate() {
-            let inside = sequence.inside();
-            let variable = self.hypothesis_of(
-                Arm::Constructor(constructor),
-                position,
-                equation,
-                inside,
-                &mut hypothesis,
-            )?;
-            self.give_value(sequence.names_mut(), variable)
-                .map_err(refusal)?;
-            hypotheses.push(variable);
-            names.push(bound(self, fields + position, variable));
-        }
-        // The statement, then a binder for each name, the type of each
-        // hypothesis written under the names before it.
-        if <R::Writing as Writing>::WRITES && sequence.writes() {
-            let mut types = Vec::with_capacity(hypotheses.len());
-            let mut named = names.iter();
-            let mut naming = Vec::with_capacity(names.len());
-            for (variable, _) in &constructed.fields {
-                self.named_in(sequence, named.next().copied().flatten());
-                if let Value::Local(local) = *variable {
-                    naming.push((local, self.run.writing().depth() - 1));
-                }
-            }
-            for hypothesis in &hypotheses {
-                let Value::Local(local) = *hypothesis else {
-                    return Err(refusal(Wrong::Malformed));
-                };
-                let type_ = self.state.region.locals[local.0].type_;
-                let written = R::written_back(self, type_, Value::sort(None), &naming);
-                types.push(written.map_err(E::from)?);
-                self.named_in(sequence, named.next().copied().flatten());
-                naming.push((local, self.run.writing().depth() - 1));
-            }
-            sequence.push_written(luminus_terms::Bound::Take {
-                value: value_term,
-                type_: type_term,
-                constructor,
-                count: names.len() as u32,
-                hypotheses: types,
-                others: written,
-                default: otherwise,
-            });
-        }
-        sequence
-            .opened
-            .push(crate::rules::typing::Opened::Taking(Taking { before }));
-        Ok(())
-    }
-
     /// The refinement in force, the innermost: what the branches around
     /// what is checked now learned. A driver that leaves work for later
     /// keeps it, and stands under it again when it takes the work up
@@ -2119,5 +1516,1232 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.restore(taking.before);
         self.branch_ends();
         self.branches_end();
+    }
+}
+
+/// The constructors a rule asks in turn: those with a branch of their
+/// own where there is a default branch, every one otherwise.
+fn asked_in_turn(own: &[u32], default: bool, count: usize) -> Vec<u32> {
+    if default {
+        own.to_vec()
+    } else {
+        (0..count as u32).collect()
+    }
+}
+
+/// Refuses unless the constructors with a branch of their own are in
+/// order and of the type, and the one a statement takes, `but`, is of
+/// the type and has none.
+fn branches_stand(own: &[u32], but: Option<u32>, count: usize) -> Result<(), Wrong> {
+    let out = |number: u32| number as usize >= count;
+    if !own.is_sorted_by(|one, other| one < other)
+        || own.last().is_some_and(|last| out(*last))
+        || but.is_some_and(|but| out(but) || own.binary_search(&but).is_ok())
+    {
+        return Err(Wrong::BranchCount);
+    }
+    Ok(())
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// The rule of a `match`. The type of the scrutinee is a `type` that
+    /// is no record. `own` holds the numbers of the constructors that
+    /// have a branch, in order, and `default` says there is a branch for
+    /// the others. The motive is a type under a variable of the type of
+    /// the scrutinee, and the `match` has the motive at the scrutinee.
+    /// The first step asks the motive (`AskingMotive`); then each
+    /// hypothesis a branch binds and each branch (`SplitStep`); then, on
+    /// a class of a quotient whose type is no proposition, what it owes
+    /// (`MatchEnds`).
+    ///
+    /// The scrutinee is what the driver walked as `subject`. A `match` on
+    /// a value in the program is one use of it; one that runs looks at a
+    /// value out of the program only where at most one constructor fits
+    /// (rule 5 of Rules). Each field a branch binds is held as the
+    /// scrutinee holds it, and the branches agree on what they use of the
+    /// values used once. A `match` with no branch never returns.
+    ///
+    /// # Errors
+    ///
+    /// `NotAnInductive`, `RecordMatched`, `BranchCount`, and the unknown
+    /// the type of the scrutinee waits on.
+    pub fn eliminate(
+        &mut self,
+        node: Over<'s, R>,
+        scrutinee: Typed<R::Unknown>,
+        subject: &Subject,
+        own: Vec<u32>,
+        default: bool,
+    ) -> Rule<'s, AskingMotive<'s, R>, R> {
+        let environment = self.run.writing().environment(node);
+        self.take(&scrutinee)?;
+        let scrutinee_type = scrutinee.type_();
+        let scrutinee_term = self.here(&scrutinee);
+        let scrutinee = self.value(&scrutinee)?;
+        let (former, constructors) = self.taken_apart::<Refusal<R::Unknown>>(scrutinee_type)?;
+        branches_stand(&own, None, constructors.len())?;
+        let variable = self.state.region.local(scrutinee_type);
+        let frame = self.state.region.frame(environment, 1);
+        let start = self.state.region.frames[frame.0].start;
+        self.state.region.give(start, variable);
+        let inside = Environment::of(environment, frame, 1);
+        self.names_its_value(subject)?;
+        let taken = self.take_subject(
+            subject,
+            SubjectKind::Taken {
+                type_: scrutinee_type,
+                constructors: constructors.len() as u32,
+                environment: Some(environment),
+            },
+        );
+        // The motive, under one binder of the type of the scrutinee.
+        let motive_variable = self.run.writing().bind(node);
+        self.run.writing().stand_in(node, inside);
+        self.enter_type();
+        let numbers = asked_in_turn(&own, default, constructors.len());
+        let split = Split {
+            node: Some(node),
+            environment,
+            scrutinee_type,
+            scrutinee,
+            scrutinee_term,
+            taken,
+            former,
+            constructors,
+            own,
+            default,
+            but: None,
+            numbers,
+            next: 0,
+            written: Vec::new(),
+            otherwise: None,
+            fitting: 0,
+            kind: (),
+        };
+        Ok(AskingMotive {
+            split: Box::new(split),
+            inside,
+            variable,
+            motive_variable,
+        })
+    }
+
+    /// The rule of a statement that takes a value apart by the
+    /// constructor of a number: each field is a name of the sequence from
+    /// the next statement on, then each hypothesis, and what the
+    /// unification defines stays in force to the end of the sequence.
+    /// `own` and `default` say which other constructors have a branch, as
+    /// for a `match`; such a branch gives the value of the sequence, of
+    /// the type expected of it. The first step asks the type of the
+    /// sequence the statement states, where nothing runs, which the type
+    /// expected is to fit, as a `match` states its motive: what a
+    /// sequence that stops at the statement is written back at
+    /// (`quote.rs`). Then each other branch (`SplitStep`), then the rest
+    /// of the sequence (`Rest`), which the driver gives back at its end
+    /// (`take_ends`), the last taken first.
+    ///
+    /// # Errors
+    ///
+    /// `SequenceUnexpected` where no type is expected of the sequence,
+    /// `NotAnInductive`, `RecordMatched`, `BranchCount`, and the unknown
+    /// the type of the value waits on.
+    pub fn take_statement(
+        &mut self,
+        sequence: &crate::rules::typing::Sequence<R::Unknown>,
+        value: Typed<R::Unknown>,
+        subject: Subject,
+        constructor: u32,
+        own: Vec<u32>,
+        default: bool,
+    ) -> Rule<'s, AskingStated<'s, R>, R> {
+        // The other branches give the value of the sequence, which has a
+        // type only where one is expected.
+        let expected = sequence
+            .expected()
+            .ok_or(Wrong::SequenceUnexpected)?
+            .type_();
+        self.take(&value)?;
+        let value_type = value.type_();
+        let at = sequence.next_at();
+        let value_term = self.statement_part(at, 0, &value)?;
+        let value = self.value(&value)?;
+        // The other branches stand where the statement does.
+        let node = <R::Writing as Writing>::fresh().filter(|_| sequence.writes());
+        let (former, constructors) = self.taken_apart::<Refusal<R::Unknown>>(value_type)?;
+        branches_stand(&own, Some(constructor), constructors.len())?;
+        let environment = sequence.inside();
+        // The type of the sequence the statement states.
+        self.enter_type();
+        let numbers = asked_in_turn(&own, default, constructors.len());
+        let split = Split {
+            node,
+            environment,
+            scrutinee_type: value_type,
+            scrutinee: value,
+            scrutinee_term: value_term,
+            taken: None,
+            former,
+            constructors,
+            own,
+            default,
+            but: Some(constructor),
+            numbers,
+            next: 0,
+            written: Vec::new(),
+            otherwise: None,
+            // The constructor taken fits.
+            fitting: 1,
+            kind: Stating {
+                constructor,
+                expected,
+                at,
+                subject,
+            },
+        };
+        Ok(AskingStated {
+            split: Box::new(split),
+        })
+    }
+
+    /// The hypotheses of a default branch: for each constructor that has
+    /// a branch of its own, and the one a statement takes, that the
+    /// scrutinee is no value of it (`Stated::Excluded`); none where the
+    /// type of the scrutinee lacks a parameter.
+    fn exclusions(
+        &mut self,
+        former: RigidNode,
+        constructors: &[Mention],
+        numbers: &[u32],
+        (scrutinee, scrutinee_type): (Value<R::Unknown>, Value<R::Unknown>),
+    ) -> Result<Vec<Exclusion<R::Unknown>>, Wrong> {
+        let parameters = self.state.parameters(&self.run, former.global())?;
+        if numbers.is_empty() || former.arguments.map_or(0, |given| given.count) < parameters {
+            return Ok(Vec::new());
+        }
+        numbers
+            .iter()
+            .map(|&number| {
+                Ok(Exclusion {
+                    former,
+                    constructor: *constructors
+                        .get(number as usize)
+                        .ok_or(Wrong::BranchCount)?,
+                    scrutinee,
+                    scrutinee_type,
+                })
+            })
+            .collect()
+    }
+
+    /// A hypothesis a branch binds, of the type it states, once the rule
+    /// checked it: an erased variable.
+    fn hypothesis_bound(&mut self, stated: Value<R::Unknown>) -> Value<R::Unknown> {
+        let variable = self.state.region.local(stated);
+        self.bound(variable, Some(Class::Ghost), None, 0);
+        variable
+    }
+}
+
+impl<'s, R: Run<'s>> AskingMotive<'s, R> {
+    /// The environment the motive is under: that of the `match`, and the
+    /// variable.
+    #[must_use]
+    pub fn inside(&self) -> Environment {
+        self.inside
+    }
+
+    /// The variable of the type of the scrutinee the motive is under.
+    #[must_use]
+    pub fn variable(&self) -> Value<R::Unknown> {
+        self.variable
+    }
+
+    /// The motive: the type expected of the `match`, whatever the
+    /// scrutinee, or a family typed under the variable.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced`, `NotAType`, what is read of the motive, and what the
+    /// first branch refuses.
+    pub fn answer(
+        self,
+        check: &mut Check<'s, R>,
+        motive: Motive<R::Unknown>,
+    ) -> Rule<'s, SplitStep<'s, R, OfMatch<R::Unknown>>, R> {
+        let Self {
+            split,
+            variable,
+            motive_variable,
+            ..
+        } = self;
+        let node = split.node.ok_or(Wrong::Malformed)?;
+        if let Motive::Family(family) = &motive {
+            check.take(family)?;
+        }
+        check.leave();
+        check.run.writing().stand_in(node, split.environment);
+        let motive_term = match &motive {
+            Motive::Constant(expected) => match motive_variable {
+                Some(_) => Some(R::written_back(
+                    check,
+                    expected.type_(),
+                    Value::sort(None),
+                    &[],
+                )?),
+                None => None,
+            },
+            Motive::Family(family) => {
+                check.is_sort(family.type_())?;
+                Some(check.here(family))
+            }
+        };
+        let motive_branch = match (motive_variable, motive_term) {
+            (Some(variable), Some(body)) => Some(check.run.writing().write_branch(
+                &[(variable, None)],
+                &[],
+                body,
+            )),
+            _ => None,
+        };
+        let kind = OfMatch {
+            motive,
+            motive_branch,
+            owes: false,
+            held_before: 0,
+        };
+        // What may be read out of a proof, and of a class of a quotient.
+        let at_variable = kind.branch_type(check, split.environment, variable)?;
+        let owes = check.match_reads(split.former, split.scrutinee_type, at_variable)?;
+        check.branches_begin();
+        // What the branches hold that may not end is the value's.
+        let kind = OfMatch {
+            owes,
+            held_before: check.recursion.branch_held.len(),
+            ..kind
+        };
+        split.with_kind(kind).next_branch(check)
+    }
+}
+
+impl<'s, R: Run<'s>> AskingStated<'s, R> {
+    /// The environment the type is stated in: before the statement.
+    #[must_use]
+    pub fn inside(&self) -> Environment {
+        self.split.environment
+    }
+
+    /// The type expected of the sequence.
+    #[must_use]
+    pub fn expected(&self) -> Value<R::Unknown> {
+        self.split.kind.expected
+    }
+
+    /// The type of the sequence the statement states, which the type
+    /// expected is to fit.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced`, `NotAType`, `Mismatch`, and what comes after.
+    pub fn answer(
+        self,
+        check: &mut Check<'s, R>,
+        stated: Typed<R::Unknown>,
+    ) -> Rule<'s, StatedStep<'s, R>, R> {
+        let split = self.split;
+        check.take(&stated)?;
+        check.leave();
+        check.is_sort(stated.type_())?;
+        let stated_type = check.value(&stated)?;
+        match check.fit_or_waits(split.kind.expected, stated_type)? {
+            Compared::Holds => Ok(StatedStep::Split(split.stated_holds(check, stated)?)),
+            Compared::Waits(blocked, comparison) => Ok(StatedStep::Waits(Box::new(Waiting::new(
+                StatedWaits { split, stated },
+                blocked,
+                comparison,
+            )))),
+        }
+    }
+}
+
+impl<'s, R: Run<'s>> Split<'s, R, Stating<R::Unknown>> {
+    /// The type a statement states fits the type expected: the statement
+    /// takes its value apart, and its other branches are asked.
+    fn stated_holds(
+        self: Box<Self>,
+        check: &mut Check<'s, R>,
+        stated: Typed<R::Unknown>,
+    ) -> Rule<'s, SplitStep<'s, R, OfTake<R::Unknown>>, R> {
+        let type_term = check.statement_part(self.kind.at, 0, &stated)?;
+        // The rest of a block is no branch that could show it gives one
+        // value for related values: a class is read by a `match`.
+        if check.match_reads(self.former, self.scrutinee_type, self.kind.expected)? {
+            return Err(Wrong::Fault(crate::rules::count::FaultKind::QuotientRead).into());
+        }
+        check.names_its_value(&self.kind.subject)?;
+        let taken = check.take_subject(
+            &self.kind.subject,
+            SubjectKind::Taken {
+                type_: self.scrutinee_type,
+                constructors: self.constructors.len() as u32,
+                environment: Some(self.environment),
+            },
+        );
+        check.branches_begin();
+        let kind = OfTake {
+            constructor: self.kind.constructor,
+            expected: self.kind.expected,
+            type_term,
+        };
+        let mut split = self.with_kind(kind);
+        split.taken = taken;
+        split.next_branch(check)
+    }
+}
+
+impl<'s, R: Run<'s>> GoesOn<'s, R> for StatedWaits<'s, R> {
+    type Step = SplitStep<'s, R, OfTake<R::Unknown>>;
+
+    fn go_on(self, check: &mut Check<'s, R>) -> Rule<'s, Self::Step, R> {
+        self.split.stated_holds(check, self.stated)
+    }
+}
+
+impl<'s, R: Run<'s>> crate::rules::undecided::sealed::Sealed for StatedWaits<'s, R> {}
+
+impl<'s, R: Run<'s>, K> Split<'s, R, K> {
+    /// The same split, for the rule as it stands now.
+    fn with_kind<L>(self: Box<Self>, kind: L) -> Box<Split<'s, R, L>> {
+        let Split {
+            node,
+            environment,
+            scrutinee_type,
+            scrutinee,
+            scrutinee_term,
+            taken,
+            former,
+            constructors,
+            own,
+            default,
+            but,
+            numbers,
+            next,
+            written,
+            otherwise,
+            fitting,
+            kind: _,
+        } = *self;
+        Box::new(Split {
+            node,
+            environment,
+            scrutinee_type,
+            scrutinee,
+            scrutinee_term,
+            taken,
+            former,
+            constructors,
+            own,
+            default,
+            but,
+            numbers,
+            next,
+            written,
+            otherwise,
+            fitting,
+            kind,
+        })
+    }
+}
+
+impl<'s, R: Run<'s>, K: SplitKind<'s, R>> Split<'s, R, K> {
+    /// The next branch: of the next constructor that fits and has one,
+    /// then the default branch; once each is checked, what the rule ends
+    /// with.
+    fn next_branch(
+        mut self: Box<Self>,
+        check: &mut Check<'s, R>,
+    ) -> Rule<'s, SplitStep<'s, R, K>, R> {
+        while let Some(&number) = self.numbers.get(self.next) {
+            self.next += 1;
+            if Some(number) == self.but {
+                continue;
+            }
+            let has_branch = self.own.binary_search(&number).is_ok();
+            let constructor = *self
+                .constructors
+                .get(number as usize)
+                .ok_or(Wrong::BranchCount)?;
+            let subject = (self.scrutinee_type, self.scrutinee, self.taken);
+            let entry = check.enter_constructor(
+                self.former,
+                (constructor, number),
+                has_branch,
+                subject,
+                self.environment,
+            )?;
+            match entry {
+                Entry::Omitted => {}
+                Entry::Missing => return Err(Wrong::MissingBranch(number).into()),
+                Entry::Branch(entering, equations) => {
+                    self.fitting += usize::from(!entering.dead);
+                    return self.hypotheses(check, entering, Says::Equations(equations));
+                }
+            }
+        }
+        if self.default && self.next == self.numbers.len() {
+            self.next += 1;
+            return self.default_branch(check);
+        }
+        K::ends(self, check).map(SplitStep::Ends)
+    }
+
+    /// The branch of every constructor that has none of its own. It binds
+    /// nothing and refines nothing, and it does not take the value
+    /// apart: the use the rule made of the scrutinee is the branch's to
+    /// make (`default_begins`). Which of those constructors fit is not
+    /// asked here: each counts as one that does, and the replay asks each
+    /// where rule 5 needs the number (`fitting`). With none left the
+    /// branch is no code. Its hypotheses exclude the constructors with a
+    /// branch of their own and the one a statement takes.
+    fn default_branch(
+        mut self: Box<Self>,
+        check: &mut Check<'s, R>,
+    ) -> Rule<'s, SplitStep<'s, R, K>, R> {
+        let mut excluded = self.own.clone();
+        if let Some(but) = self.but {
+            let at = excluded.partition_point(|&number| number < but);
+            excluded.insert(at, but);
+        }
+        let others = self.constructors.len().saturating_sub(excluded.len());
+        if others > 0 {
+            check.branch_begins();
+            check.default_begins(self.taken);
+        } else {
+            check.unreached_branch_begins();
+        }
+        self.fitting += others;
+        let sides = (self.scrutinee, self.scrutinee_type);
+        let exclusions = check.exclusions(self.former, &self.constructors, &excluded, sides)?;
+        let entering = Entering {
+            arm: Arm::Default,
+            before: check.refinement(),
+            fields: Vec::new(),
+            hypotheses: Vec::new(),
+            inside: self.environment,
+            at: self.scrutinee,
+            dead: others == 0,
+        };
+        self.hypotheses(check, entering, Says::Exclusions(exclusions))
+    }
+
+    /// The hypotheses of a branch entered, each asked in turn, in a frame
+    /// of the fields and the hypotheses; none, and the branch asked, where
+    /// it binds none. An equation whose two sides have two types is no
+    /// hypothesis.
+    fn hypotheses(
+        self: Box<Self>,
+        check: &mut Check<'s, R>,
+        entering: Entering<R::Unknown>,
+        says: Says<R::Unknown>,
+    ) -> Rule<'s, SplitStep<'s, R, K>, R> {
+        let says = match says {
+            Says::Equations(equations) => Says::Equations(check.one_typed(&equations)?),
+            exclusions @ Says::Exclusions(_) => exclusions,
+        };
+        if says.len() == 0 {
+            return self.offers(check, entering);
+        }
+        let offset = entering.fields.len() as u32;
+        let frame = check
+            .state
+            .region
+            .frame(self.environment, offset as usize + says.len());
+        let start = check.state.region.frames[frame.0].start;
+        for (field, variable) in entering.fields.iter().enumerate() {
+            check.state.region.give(start + field as u32, *variable);
+        }
+        let binding = Binding {
+            says,
+            frame,
+            offset,
+        };
+        self.asks_hypothesis(check, entering, binding)
+    }
+
+    fn asks_hypothesis(
+        self: Box<Self>,
+        check: &mut Check<'s, R>,
+        entering: Entering<R::Unknown>,
+        binding: Binding<R::Unknown>,
+    ) -> Rule<'s, SplitStep<'s, R, K>, R> {
+        check.enter_type();
+        Ok(SplitStep::AsksHypothesis(AskingHypothesis {
+            split: self,
+            entering,
+            binding,
+        }))
+    }
+
+    /// Asks a branch, its fields and its hypotheses bound: a rule that
+    /// writes opens a binder for each and writes the branch the driver
+    /// answers, which stands in the environment of the branch. The
+    /// default branch of a statement is written where the statement
+    /// stands, as a `match`'s.
+    fn offers(
+        self: Box<Self>,
+        check: &mut Check<'s, R>,
+        entering: Entering<R::Unknown>,
+    ) -> Rule<'s, SplitStep<'s, R, K>, R> {
+        let expected = self
+            .kind
+            .branch_type(check, self.environment, entering.at)?;
+        let expected = check.expected(expected);
+        let default = entering.arm == Arm::Default;
+        let given_back = (default && <R::Writing as Writing>::WRITES)
+            .then(|| check.given_back(self.scrutinee_term, self.scrutinee_type, self.environment));
+        let node = match self.node {
+            Some(node) => Some(node),
+            None if default => Some(<Check<'s, R>>::read_node(
+                self.scrutinee_term,
+                self.environment,
+            )),
+            None => None,
+        };
+        let opened = match node {
+            Some(node) => {
+                let opened = check.open_branch::<Refusal<R::Unknown>>(
+                    node,
+                    &entering.fields,
+                    &entering.hypotheses,
+                )?;
+                check.run.writing().stand_in(node, entering.inside);
+                opened
+            }
+            None => None,
+        };
+        Ok(SplitStep::AsksBranch(AskingBranch {
+            split: self,
+            entering,
+            expected,
+            node,
+            opened,
+            given_back,
+        }))
+    }
+}
+
+impl<'s, R: Run<'s>, K: SplitKind<'s, R>> AskingHypothesis<'s, R, K> {
+    /// The hypothesis asked.
+    #[must_use]
+    pub fn hypothesis(&self) -> Hypothesis<'_, R::Unknown> {
+        let position = self.entering.hypotheses.len();
+        let stated = match &self.binding.says {
+            Says::Equations(equations) => Stated::Equation(&equations[position]),
+            Says::Exclusions(exclusions) => Stated::Excluded(exclusions[position]),
+        };
+        let inside = Environment::of(
+            self.split.environment,
+            self.binding.frame,
+            self.binding.offset + position as u32,
+        );
+        Hypothesis {
+            arm: self.entering.arm,
+            position,
+            stated,
+            inside,
+        }
+    }
+
+    /// The type the branch states for the hypothesis, none where it
+    /// states none: the known `Equal` of its equation, or that the
+    /// scrutinee is no value of the constructor it excludes. A default
+    /// branch states all of them or none.
+    ///
+    /// # Errors
+    ///
+    /// `FieldCount` where the branch states none, `HypothesisType` where
+    /// it states another, and what comes after.
+    pub fn answer(
+        self,
+        check: &mut Check<'s, R>,
+        stated: Option<Value<R::Unknown>>,
+    ) -> Rule<'s, SplitStep<'s, R, K>, R> {
+        let Self {
+            split,
+            mut entering,
+            binding,
+        } = self;
+        check.leave();
+        let position = entering.hypotheses.len();
+        let stated = match (&binding.says, stated) {
+            (Says::Equations(equations), stated) => {
+                let stated = stated.ok_or(Wrong::FieldCount)?;
+                let equation = equations.get(position).ok_or(Wrong::Malformed)?;
+                check.states_equation(stated, equation)?;
+                stated
+            }
+            (Says::Exclusions(exclusions), Some(stated)) => {
+                let exclusion = exclusions.get(position).ok_or(Wrong::Malformed)?;
+                check.states_exclusion(stated, exclusion)?;
+                stated
+            }
+            // None where nothing could state them, as a block with no
+            // `Equal`.
+            (Says::Exclusions(_), None) if position == 0 => {
+                entering.inside = split.environment;
+                return split.offers(check, entering);
+            }
+            (Says::Exclusions(_), None) => return Err(Wrong::FieldCount.into()),
+        };
+        let variable = check.hypothesis_bound(stated);
+        let start = check.state.region.frames[binding.frame.0].start;
+        let at = binding.offset + position as u32;
+        check.state.region.give(start + at, variable);
+        entering.hypotheses.push(variable);
+        if entering.hypotheses.len() < binding.says.len() {
+            return split.asks_hypothesis(check, entering, binding);
+        }
+        entering.inside = Environment::of(split.environment, binding.frame, at + 1);
+        split.offers(check, entering)
+    }
+}
+
+impl<'s, R: Run<'s>, K: SplitKind<'s, R>> AskingBranch<'s, R, K> {
+    /// The branch asked: the driver walks it under the refinement of its
+    /// constructor, in force until the next step. The scrutinee given
+    /// back to the default branch is in the first offer alone.
+    pub fn offer(&mut self) -> Offer<'_, R::Unknown> {
+        Offer {
+            arm: self.entering.arm,
+            inside: self.entering.inside,
+            fields: &self.entering.fields,
+            hypotheses: &self.entering.hypotheses,
+            expected: self.expected,
+            dead: self.entering.dead,
+            given_back: self.given_back.take(),
+        }
+    }
+
+    /// The branch: the names of its fields, and its body, of the type the
+    /// branch has. The refinement of the branch ends here.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced`, `Mismatch`, and what comes after.
+    pub fn answer(
+        self,
+        check: &mut Check<'s, R>,
+        answered: BranchPart<R::Unknown>,
+    ) -> Rule<'s, SplitStep<'s, R, K>, R> {
+        let found = answered.body.type_();
+        let expected = self.expected.type_();
+        if found != expected {
+            let compared = check.has_type_or_waits(found, expected, |check| {
+                check.value(&answered.body).map_err(Refusal::from)
+            })?;
+            if let Compared::Waits(blocked, comparison) = compared {
+                let waits = BranchWaits {
+                    asking: self,
+                    answered,
+                };
+                return Ok(SplitStep::Waits(Box::new(Waiting::new(
+                    waits, blocked, comparison,
+                ))));
+            }
+        }
+        self.taken(check, answered)
+    }
+
+    /// The branch, once its type is the one it has: taken, written, and
+    /// its refinement ended.
+    fn taken(
+        self,
+        check: &mut Check<'s, R>,
+        mut answered: BranchPart<R::Unknown>,
+    ) -> Rule<'s, SplitStep<'s, R, K>, R> {
+        let Self {
+            mut split,
+            entering,
+            expected,
+            node,
+            opened,
+            ..
+        } = self;
+        let written = match node {
+            Some(node) => {
+                let held = answered.body.holding_taken();
+                check.take(&answered.body)?;
+                check.recursion.branch_held.extend(held.map(|held| *held));
+                check.value_ends_path(expected.type_());
+                check.run.writing().stand_in(node, split.environment);
+                check.close_branch(opened, &answered.names, &answered.body)
+            }
+            None => {
+                check.take(&answered.body)?;
+                None
+            }
+        };
+        check.refine_to(entering.before);
+        check.branch_ends();
+        match (entering.arm, written) {
+            (Arm::Constructor(number), Some(branch)) => split.written.push((number, branch)),
+            (Arm::Default, written) => split.otherwise = written,
+            _ => {}
+        }
+        split.next_branch(check)
+    }
+}
+
+impl<'s, R: Run<'s>, K: SplitKind<'s, R>> GoesOn<'s, R> for BranchWaits<'s, R, K> {
+    type Step = SplitStep<'s, R, K>;
+
+    fn go_on(self, check: &mut Check<'s, R>) -> Rule<'s, Self::Step, R> {
+        self.asking.taken(check, self.answered)
+    }
+}
+
+impl<'s, R: Run<'s>, K> crate::rules::undecided::sealed::Sealed for BranchWaits<'s, R, K> {}
+
+impl<U> crate::rules::undecided::sealed::Sealed for OfMatch<U> {}
+
+impl<'s, R: Run<'s>> SplitKind<'s, R> for OfMatch<R::Unknown> {
+    type Ends = MatchEnds<'s, R>;
+
+    fn branch_type(
+        &self,
+        check: &mut Check<'s, R>,
+        environment: Environment,
+        at: Value<R::Unknown>,
+    ) -> Rule<'s, Value<R::Unknown>, R> {
+        match &self.motive {
+            Motive::Constant(expected) => Ok(expected.type_()),
+            Motive::Family(family) => Ok(check.under(family.term(), environment, at)?),
+        }
+    }
+
+    fn ends(
+        split: Box<Split<'s, R, Self>>,
+        check: &mut Check<'s, R>,
+    ) -> Rule<'s, MatchEnds<'s, R>, R> {
+        check.branches_end();
+        check.subject_fits(split.taken, split.fitting as u32);
+        if split.kind.owes {
+            return Respecting::begin(split, check);
+        }
+        Ok(MatchEnds::Typed(split.typed(check, None)?))
+    }
+}
+
+impl<'s, R: Run<'s>> Split<'s, R, OfMatch<R::Unknown>> {
+    /// The `match` typed, of the motive at the scrutinee, its node
+    /// written with what a class of a quotient owes.
+    fn typed(
+        self: Box<Self>,
+        check: &mut Check<'s, R>,
+        respecting: Option<Branch>,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let type_ = self
+            .kind
+            .branch_type(check, self.environment, self.scrutinee)?;
+        let held = check.recursion.branch_held.split_off(self.kind.held_before);
+        let holding = crate::rules::holds::Holding::joined(held);
+        let node = self.node.ok_or(Wrong::Malformed)?;
+        let Split {
+            scrutinee_term,
+            written,
+            otherwise,
+            kind: OfMatch { motive_branch, .. },
+            ..
+        } = *self;
+        Ok(
+            check.typed(node, type_, holding, |builder| match motive_branch {
+                Some(motive) => builder.match_respecting(
+                    scrutinee_term,
+                    motive,
+                    &written,
+                    otherwise,
+                    respecting,
+                ),
+                None => scrutinee_term,
+            }),
+        )
+    }
+}
+
+impl<'s, R: Run<'s>> Respecting<'s, R> {
+    /// What a `match` on a class of a quotient owes where its type is no
+    /// proposition: for two values `a` and `b` and a proof that they are
+    /// related, the branch at `a`, seen at the type of the `match` at the
+    /// class of `b`, equals the branch at `b`. The rule reads the branch
+    /// it wrote at each value, or asks it where it wrote none, then asks
+    /// the proof, whose type is the `Equal` of the two. Every part stands
+    /// where nothing is counted, and no value reads the proof: a `match`
+    /// on a class takes its branch as on any constructor (Lean,
+    /// `quot.cpp`, `quot_reduce_rec`).
+    ///
+    /// Where the type of the `match` does not depend on the class, the
+    /// cast is between two types that convert and is its value, which
+    /// gives the plain form of the rule.
+    fn begin(
+        split: Box<Split<'s, R, OfMatch<R::Unknown>>>,
+        check: &mut Check<'s, R>,
+    ) -> Rule<'s, MatchEnds<'s, R>, R> {
+        let class = *split.constructors.first().ok_or(Wrong::Malformed)?;
+        let first = split.written.first().map(|(_, branch)| *branch);
+        let given = split.former.arguments.unwrap_or(Arguments::NONE);
+        let argument = |check: &Check<'s, R>, position| {
+            check
+                .state
+                .region
+                .value(given.start + position)
+                .ok_or(Wrong::Malformed)
+        };
+        let of = argument(check, 0)?;
+        let related = argument(check, 1)?;
+        let parameters: Vec<_> = (0..given.count)
+            .map(|position| argument(check, position))
+            .collect::<Result<_, _>>()?;
+        let (one, other) = (check.state.region.local(of), check.state.region.local(of));
+        let pair = check.values(&[one, other]);
+        let related = check.state.applied(&check.run, related, pair)?;
+        let proof = check.state.region.local(related);
+        let names = [one, other, proof];
+        let frame = check.state.region.frame(split.environment, 3);
+        let start = check.state.region.frames[frame.0].start;
+        for (position, name) in names.iter().enumerate() {
+            check.state.region.give(start + position as u32, *name);
+        }
+        let inside = Environment::of(split.environment, frame, 3);
+        check.enter_type();
+        for name in names {
+            check.bound(name, Some(Class::Ghost), None, 0);
+        }
+        let respecting = Self {
+            split,
+            names,
+            inside,
+            parameters,
+            class,
+            first,
+            sides: Vec::with_capacity(2),
+        };
+        Box::new(respecting).next_side(check)
+    }
+
+    /// The branch at the next value, read where the rule wrote it and
+    /// asked otherwise; once both are known, the proof is asked.
+    fn next_side(mut self: Box<Self>, check: &mut Check<'s, R>) -> Rule<'s, MatchEnds<'s, R>, R> {
+        while self.sides.len() < 2 {
+            let value = self.names[self.sides.len()];
+            let mut arguments = self.parameters.clone();
+            arguments.push(value);
+            let arguments = check.values(&arguments);
+            let at_class = check.state.region.rigid(RigidNode {
+                mention: self.class,
+                arguments: Some(arguments),
+            });
+            let type_ = self
+                .split
+                .kind
+                .branch_type(check, self.split.environment, at_class)?;
+            let Some(written) = self.first else {
+                return Ok(MatchEnds::AsksBranchAt(AskingBranchAt {
+                    respecting: self,
+                    value,
+                    type_,
+                }));
+            };
+            let branch = check.branch_at(written, self.split.environment, &[value])?;
+            self.sides.push((type_, branch));
+        }
+        let [(from, left), (to, right)] = [self.sides[0], self.sides[1]];
+        let equation = Equation {
+            left: check.cast_value(from, to, left),
+            right,
+            left_type: to,
+            right_type: to,
+        };
+        let node = self.split.node.ok_or(Wrong::Malformed)?;
+        let opened = check.open_branch::<Refusal<R::Unknown>>(node, &self.names, &[])?;
+        check.run.writing().stand_in(node, self.inside);
+        Ok(MatchEnds::AsksRespects(AskingRespects {
+            respecting: self,
+            equation,
+            opened,
+        }))
+    }
+}
+
+impl<'s, R: Run<'s>> AskingBranchAt<'s, R> {
+    /// The value the branch is asked at, for its field.
+    #[must_use]
+    pub fn field(&self) -> Value<R::Unknown> {
+        self.value
+    }
+
+    /// The environment of the `match`.
+    #[must_use]
+    pub fn environment(&self) -> Environment {
+        self.respecting.split.environment
+    }
+
+    /// The value of the branch at the value asked.
+    ///
+    /// # Errors
+    ///
+    /// What comes after.
+    pub fn answer(
+        self,
+        check: &mut Check<'s, R>,
+        branch: Value<R::Unknown>,
+    ) -> Rule<'s, MatchEnds<'s, R>, R> {
+        let mut respecting = self.respecting;
+        respecting.sides.push((self.type_, branch));
+        respecting.next_side(check)
+    }
+}
+
+impl<'s, R: Run<'s>> AskingRespects<'s, R> {
+    /// The environment the proof is under: the two values and the proof
+    /// that they are related.
+    #[must_use]
+    pub fn inside(&self) -> Environment {
+        self.respecting.inside
+    }
+
+    /// The two values and the proof that they are related.
+    #[must_use]
+    pub fn names(&self) -> [Value<R::Unknown>; 3] {
+        self.respecting.names
+    }
+
+    /// What the proof is to be the `Equal` of.
+    #[must_use]
+    pub fn equation(&self) -> &Equation<R::Unknown> {
+        &self.equation
+    }
+
+    /// The proof, typed under the three names.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced`, `HypothesisType` where it proves another equation,
+    /// and the unknown its type waits on.
+    pub fn answer(
+        self,
+        check: &mut Check<'s, R>,
+        proof: Typed<R::Unknown>,
+    ) -> Rule<'s, MatchEnds<'s, R>, R> {
+        let Self {
+            respecting,
+            equation,
+            opened,
+        } = self;
+        let split = respecting.split;
+        let node = split.node.ok_or(Wrong::Malformed)?;
+        check.run.writing().stand_in(node, split.environment);
+        check.take(&proof)?;
+        check.states_equation(proof.type_(), &equation)?;
+        let written = check.close_branch(opened, &[], &proof);
+        check.leave();
+        Ok(MatchEnds::Typed(split.typed(check, written)?))
+    }
+}
+
+impl<U> crate::rules::undecided::sealed::Sealed for OfTake<U> {}
+
+impl<'s, R: Run<'s>> SplitKind<'s, R> for OfTake<R::Unknown> {
+    type Ends = Rest<'s, R>;
+
+    fn branch_type(
+        &self,
+        _: &mut Check<'s, R>,
+        _: Environment,
+        _: Value<R::Unknown>,
+    ) -> Rule<'s, Value<R::Unknown>, R> {
+        Ok(self.expected)
+    }
+
+    fn ends(split: Box<Split<'s, R, Self>>, _: &mut Check<'s, R>) -> Rule<'s, Rest<'s, R>, R> {
+        Ok(Rest { split })
+    }
+}
+
+impl<'s, R: Run<'s>> Rest<'s, R> {
+    /// The rest of the sequence is the branch of the constructor taken:
+    /// what its unification defines is in force, and its fields are the
+    /// next names of the sequence, each named as `names` says, then each
+    /// hypothesis, asked in turn.
+    ///
+    /// # Errors
+    ///
+    /// `NeverFits` where the constructor does not fit the type of the
+    /// value, and the unknown its indices wait on.
+    pub fn bind(
+        self,
+        check: &mut Check<'s, R>,
+        sequence: &mut crate::rules::typing::Sequence<R::Unknown>,
+        names: Vec<Option<Name>>,
+    ) -> Rule<'s, RestStep<'s, R>, R> {
+        let split = self.split;
+        let before = check.refinement();
+        let constructor = split.kind.constructor;
+        let mention = *split
+            .constructors
+            .get(constructor as usize)
+            .ok_or(Wrong::BranchCount)?;
+        let fitted = check.fit::<Refusal<R::Unknown>>(
+            split.former,
+            mention,
+            split.scrutinee_type,
+            split.scrutinee,
+            split.environment,
+        )?;
+        let Some(Fitted {
+            constructed,
+            left,
+            defined,
+            ..
+        }) = fitted
+        else {
+            return Err(Wrong::NeverFits.into());
+        };
+        check.subject_fits(split.taken, split.fitting as u32);
+        check.branch_begins();
+        for (local, value) in defined {
+            check.refined(local, value);
+        }
+        // How many names the statement binds is known here and not
+        // before: its fields, and one for each equation left.
+        let equations = check.one_typed(&left)?;
+        let fields = constructed.fields.len();
+        check.room(sequence, fields + equations.len());
+        let mut bound = Vec::with_capacity(fields + equations.len());
+        for (field, (variable, mark)) in constructed.fields.iter().enumerate() {
+            check.give_value(sequence.names_mut(), *variable)?;
+            check.bound_out_of(
+                *variable,
+                *mark,
+                (split.taken, field as u32),
+                split.scrutinee,
+            );
+            bound.push(*variable);
+        }
+        let binding = BindingRest {
+            split,
+            before,
+            fields,
+            bound,
+            equations,
+            names,
+        };
+        Box::new(binding).next(check, sequence)
+    }
+}
+
+impl<'s, R: Run<'s>> BindingRest<'s, R> {
+    /// The next hypothesis, asked; once each is bound, the statement is
+    /// written, a binder for each name and the type of each hypothesis
+    /// under the names before it.
+    fn next(
+        self: Box<Self>,
+        check: &mut Check<'s, R>,
+        sequence: &mut crate::rules::typing::Sequence<R::Unknown>,
+    ) -> Rule<'s, RestStep<'s, R>, R> {
+        if self.bound.len() < self.fields + self.equations.len() {
+            check.enter_type();
+            let inside = sequence.inside();
+            return Ok(RestStep::AsksHypothesis(AskingRest {
+                taking: self,
+                inside,
+            }));
+        }
+        let Self {
+            split,
+            before,
+            fields,
+            bound,
+            names,
+            ..
+        } = *self;
+        if <R::Writing as Writing>::WRITES && sequence.writes() {
+            let mut types = Vec::with_capacity(bound.len() - fields);
+            let mut naming = Vec::with_capacity(bound.len());
+            for (position, variable) in bound.iter().enumerate() {
+                if position >= fields {
+                    let Value::Local(local) = *variable else {
+                        return Err(Wrong::Malformed.into());
+                    };
+                    let type_ = check.state.region.locals[local.0].type_;
+                    types.push(R::written_back(check, type_, Value::sort(None), &naming)?);
+                }
+                check.named_in(sequence, names.get(position).copied().flatten());
+                if let Value::Local(local) = *variable {
+                    naming.push((local, check.run.writing().depth() - 1));
+                }
+            }
+            let Split {
+                scrutinee_term,
+                written,
+                otherwise,
+                kind:
+                    OfTake {
+                        constructor,
+                        type_term,
+                        ..
+                    },
+                ..
+            } = *split;
+            sequence.push_written(luminus_terms::Bound::Take {
+                value: scrutinee_term,
+                type_: type_term,
+                constructor,
+                count: bound.len() as u32,
+                hypotheses: types,
+                others: written,
+                default: otherwise,
+            });
+        }
+        sequence
+            .opened
+            .push(crate::rules::typing::Opened::Taking(Taking { before }));
+        Ok(RestStep::Bound(bound))
+    }
+}
+
+impl<'s, R: Run<'s>> AskingRest<'s, R> {
+    /// The hypothesis asked.
+    #[must_use]
+    pub fn hypothesis(&self) -> Hypothesis<'_, R::Unknown> {
+        let position = self.taking.bound.len() - self.taking.fields;
+        Hypothesis {
+            arm: Arm::Constructor(self.taking.split.kind.constructor),
+            position,
+            stated: Stated::Equation(&self.taking.equations[position]),
+            inside: self.inside,
+        }
+    }
+
+    /// The type the statement states for the hypothesis.
+    ///
+    /// # Errors
+    ///
+    /// `FieldCount` where it states none, `HypothesisType` where it
+    /// states another, and what comes after.
+    pub fn answer(
+        self,
+        check: &mut Check<'s, R>,
+        sequence: &mut crate::rules::typing::Sequence<R::Unknown>,
+        stated: Option<Value<R::Unknown>>,
+    ) -> Rule<'s, RestStep<'s, R>, R> {
+        let mut taking = self.taking;
+        check.leave();
+        let position = taking.bound.len() - taking.fields;
+        let equation = *taking.equations.get(position).ok_or(Wrong::Malformed)?;
+        let stated = stated.ok_or(Wrong::FieldCount)?;
+        check.states_equation(stated, &equation)?;
+        let variable = check.hypothesis_bound(stated);
+        check.give_value(sequence.names_mut(), variable)?;
+        taking.bound.push(variable);
+        taking.next(check, sequence)
     }
 }
