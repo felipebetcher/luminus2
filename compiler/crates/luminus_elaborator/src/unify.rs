@@ -4,9 +4,11 @@
 //! Conversion answers equal, apart, or blocked on the pairs it could not
 //! decide, and solves nothing (`luminus_kernel`, `undecided.rs`). Where a
 //! rule needs the answer, the kernel hands the pairs here
-//! (`Run::undecided`, `undecided`): a pair headed by an unknown is solved
-//! where one value fits, by the rules below, and the rest are asked again
-//! as their unknowns are solved, never the two values whole.
+//! (`Run::undecided`, `undecided`), and so does a cast with the pairs
+//! blocked beside where two types differ (`casts.rs`): a pair headed by
+//! an unknown is solved where one value fits, by the rules below, and the
+//! rest are asked again as their unknowns are solved, never the two
+//! values whole.
 //!
 //! An unknown that stands alone, read in the environment of the scope it
 //! was made in, is solved to the other side written back as a term of
@@ -133,7 +135,10 @@ use luminus_structures::Map;
 /// pair headed by an unknown is solved where it fits, a pair whose
 /// unknown was solved since is asked again by conversion alone, and what
 /// is left waits. A pair set aside goes again once what it waits on is
-/// solved, so no answer depends on the order of the pairs. Where nothing
+/// solved, so no answer depends on the order of the pairs. A pair waits
+/// only on an unknown not solved (`Check::waiting_on`), so a round asks
+/// a pair again only after a solution of the round before, and the loop
+/// ends with the unknowns it can solve. Where nothing
 /// else moves, a `match` on an unknown against a value written with a
 /// constructor is inverted (`inverted`). What still waits is kept, where
 /// the rule hands its comparison, to be asked again once the unknown is
@@ -166,7 +171,7 @@ pub(crate) fn undecided(
             };
             match check.as_asked(&pair, |check| solved_pair(check, unknown, flexible, other))? {
                 Solving::Solved => {}
-                Solving::Waits(on) => waiting.push(pair.waiting_on(on)),
+                Solving::Waits(on) => waiting.push(check.waiting_on(pair, on)),
                 Solving::Inverts => {
                     invertible.push((unknown, flexible, other));
                     waiting.push(pair);
@@ -2462,9 +2467,7 @@ fn ask_at_last(check: &mut Ck<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
         let tried = crate::elaboration::attempt(check, |check| {
             Ok(match check.convert_at_last(found, expected) {
                 Ok(Conversion::Equal) => crate::elaboration::Tried::Kept(()),
-                Ok(Conversion::Apart(apart)) => {
-                    crate::elaboration::Tried::GivenUp(Ok(Err(apart.no())))
-                }
+                Ok(Conversion::Apart(apart)) => crate::elaboration::Tried::GivenUp(Ok(Err(apart))),
                 Ok(Conversion::Blocked(blocked)) => match check.first_waits_on(blocked) {
                     Some(on) => crate::elaboration::Tried::GivenUp(Ok(Ok(on))),
                     None => crate::elaboration::Tried::GivenUp(Err(Wrong::Malformed)),

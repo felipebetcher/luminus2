@@ -70,12 +70,17 @@ value, or a pair whose difference read one, with the unknown it waits
 on. The two values convert exactly where every pair does, and apart is
 given only where nothing read waits on an unknown, so a later solution
 never turns a no into a yes. Conversion goes on past a pair it cannot
-decide, so a pair apart decides whatever the order of the pairs; apart
-keeps the pairs met unsolved on the way, which whoever solves solves as
-it meets them, for what is asked next, as a cast. A rule
+decide, so a pair apart decides whatever the order of the pairs. Apart
+says only that the two differ: it holds no pair, and a comparison that
+answers it has caused nothing to be solved. A rule
 that needs the answer to go on hands a blocked one to its run
 (`Run::undecided`), from one place: the elaborator solves from the
-pairs and asks the rest again, never the two values whole.
+pairs and asks the rest again, never the two values whole. Whoever
+needs more than the answer asks for it: where two types differ is the
+same comparison, going on past every pair apart, which gives the pairs
+blocked beside them (`Check::blocked_beside`). What an answer that two
+values differ holds is a type parameter of the answer, so the two are
+one text and a caller that asks only the answer pays nothing for it.
 
 Typing is shared in full. A rule of typing owns its steps and its checks
 and is given each part by its driver. The kernel's driver walks a
@@ -325,7 +330,10 @@ and wherever a part meets a type expected that it does not fit
 (`expression::checked`, the one place they meet): where the two types
 are one function, any function, at arguments that a proof in scope or a
 decider shows equal, the part is cast along each pair, with the family
-the type with a variable at the place of the pair.
+the type with a variable at the place of the pair. Where the two hold
+unknowns, the cast first asks where they differ and solves the pairs
+blocked beside the pairs apart, all of them or none, so what it casts
+along does not follow the order of the pairs.
 
 ## Modules
 
@@ -844,9 +852,11 @@ other side is written with each such variable named as its binder.
 What waits on an unknown hangs on a list of that unknown, and solving it
 wakes that list and nothing else. A comparison that waits is asked
 again. Conversion solves none: an unknown is solved from a pair a
-blocked answer holds (`unify.rs`, `undecided`), alone, applied to
-variables, or inverted, only where one value fits, and a pair is asked
-again once what it waits on is solved. A step of the walk that reads a type not known yet, a lambda
+blocked answer holds, or the question of where two types differ gives
+(`unify.rs`, `undecided`), alone, applied to variables, or inverted,
+only where one value fits, and a pair is asked again once what it
+waits on is solved. A pair waits only on an unknown not solved, so the
+solving ends with the unknowns it can solve and no budget stops it. A step of the walk that reads a type not known yet, a lambda
 against the type expected of it, a field of a value, is kept with the
 parts it has walked and with where it stood, and an unknown stands for
 its term; when it wakes it goes on from that step, in its own scope,

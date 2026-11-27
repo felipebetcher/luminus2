@@ -9,11 +9,12 @@ use std::sync::Arc;
 use luminus_terms::{Block, Declaration, Import, Member, OneKind, Read, Site, Stating, Term};
 
 use crate::rules::check::Check;
+use crate::rules::convert::No;
 use crate::rules::count::FaultKind;
 use crate::rules::level::Level;
 use crate::rules::rules_in_force::{Rules, Symbol};
 use crate::rules::typed::Writing;
-use crate::rules::undecided::{Blocked, Comparison, Unequal};
+use crate::rules::undecided::{Blocked, Comparison, Difference};
 use crate::rules::value::{Environment, Instance, Value};
 
 /// Who runs the rules: the kernel over a frozen block, or an elaborator
@@ -368,20 +369,23 @@ pub enum Part {
 /// What comparing two values answers. "Not yet" and "no" are two
 /// answers: `Apart` holds only where nothing the comparison read waits on
 /// an unknown, so it stays true whatever is solved later.
+///
+/// `A` is what an answer that they differ holds. Conversion's holds
+/// nothing but that they differ (`No`); the question of where two types
+/// differ holds the pairs blocked beside (`undecided.rs`, `Beside`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Conversion<U> {
+pub enum Conversion<U, A = No> {
     Equal,
     /// They differ, whatever is solved later: made only by
     /// `Check::different`, which gives `Blocked` where what was read
-    /// met an unknown not solved yet. It keeps the pairs met unsolved on
-    /// the way (`Unequal`).
-    Apart(Unequal<U>),
+    /// met an unknown not solved yet.
+    Apart(A),
     /// Not known until what the pairs wait on is solved: the two convert
     /// exactly where every pair does (`undecided.rs`).
     Blocked(Blocked<U>),
 }
 
-impl<U> Conversion<U> {
+impl<U, A> Conversion<U, A> {
     /// Whether the two differ, whatever is solved later.
     pub fn differs(&self) -> bool {
         matches!(self, Self::Apart(_))
@@ -390,6 +394,15 @@ impl<U> Conversion<U> {
     /// Whether the two are one.
     pub fn is_equal(&self) -> bool {
         matches!(self, Self::Equal)
+    }
+}
+
+impl<U, A: Difference<U>> Conversion<U, A> {
+    /// Whether a comparison of several pairs that must all hold ends at
+    /// this answer: at a pair apart, but where the question goes on past
+    /// every pair apart (`Difference::GOES_ON`).
+    pub(crate) fn ends(&self) -> bool {
+        !A::GOES_ON && self.differs()
     }
 }
 

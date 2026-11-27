@@ -1,5 +1,5 @@
-//! What conversion could not decide, and the one place it is handed to
-//! whoever runs the rules.
+//! What conversion could not decide, the one place it is handed to
+//! whoever runs the rules, and where two values differ.
 //!
 //! Conversion answers equal, apart or blocked, and calls no one
 //! (`convert.rs`). **Blocked** is the list of the pairs it could not
@@ -21,11 +21,24 @@
 //! how it was asked: whether its left side is to fit the right, and
 //! whether levels were set aside.
 //!
-//! **Apart** keeps the pairs met unsolved on the way to it (`Unequal`).
-//! No answer rests on them, but whoever solves solves them as it would
-//! have met them, so what it learns stays for what is asked next: a cast
-//! of a constructor along a hypothesis reads the fields solved by the
-//! comparison that found the two types apart.
+//! **Apart** says only that the two differ (`No`). It holds no pair,
+//! and a comparison that answers it has caused nothing to be solved.
+//!
+//! **Where two values differ** is another question, asked by whoever
+//! needs more than the answer: a part that meets a type it does not fit
+//! asks the pairs its comparison leaves blocked beside the pairs apart,
+//! to solve the unknowns the comparison fixes before it casts along
+//! those apart (`Check::blocked_beside`). It is the same comparison,
+//! which goes on past every pair apart, so which pairs it gives does not
+//! follow their order. What an answer that two values differ holds is a
+//! type parameter of the answer (`Difference`): conversion's holds
+//! nothing and ends at the first pair apart, the question's holds the
+//! pairs and goes on. So the two are one text; an alternative the
+//! comparison tries and passes over drops the pairs with its answer; a
+//! question asked inside the comparison, as the match of a rule of
+//! computation, is conversion's by its type; and a caller that asks only
+//! the answer pays nothing for the question, since which of the two a
+//! comparison is is fixed where it is compiled.
 //!
 //! A rule that compares and needs the answer before it goes on asks
 //! `convert`, `convert_fit` or `convert_at_last` here: conversion, then
@@ -38,18 +51,20 @@
 //!
 //! The pairs hold values of the check, so they are kept in its region
 //! (`Region::blocked`), a pair or two lists joined in each node, and a
-//! blocked answer names its node: an answer is as small as a value and
-//! is copied, so conversion pays nothing for it where it answers equal or
+//! blocked answer names its node by its index: an answer is copied, and
+//! conversion pays nothing for the pairs where it answers equal or
 //! apart. Joining two blocked answers is one node, and reading the pairs
 //! of one is O(its nodes). An attempt given up takes its nodes back with
 //! its values.
 
 use crate::rules::check::Check;
+use crate::rules::convert::No;
 use crate::rules::run::{Conversion, Run, Wrong};
 use crate::rules::value::Value;
 
 /// A pair conversion could not decide: it waits on `on`, an unknown not
-/// solved yet. Only conversion makes one.
+/// solved where the pair was made, since conversion reads an unknown
+/// through a forced value. Only conversion makes one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Undecided<U> {
     left: Value<U>,
@@ -106,13 +121,6 @@ impl<U: Copy> Undecided<U> {
             Side::Right => Some((self.on, self.right, self.left)),
         }
     }
-
-    /// The same pair, waiting on another unknown, which whoever tried to
-    /// solve it found it waits on.
-    #[must_use]
-    pub fn waiting_on(self, on: U) -> Self {
-        Self { on, ..self }
-    }
 }
 
 /// What a blocked comparison could not decide, one pair or more: its
@@ -120,37 +128,68 @@ impl<U: Copy> Undecided<U> {
 /// conversion makes one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Blocked<U> {
-    /// One past the index of the node, so that an answer that may hold
-    /// none is as small as one that holds one.
-    node: std::num::NonZeroU32,
+    /// The index of the node, which names any node the list can hold.
+    node: usize,
     of: std::marker::PhantomData<U>,
 }
 
-impl<U> Blocked<U> {
-    fn index(self) -> usize {
-        self.node.get() as usize - 1
+/// What an answer that two values differ holds, which says how a
+/// comparison of several pairs that must all hold joins their answers:
+/// conversion's holds nothing and ends at the first pair apart (`No`);
+/// the question of where two values differ holds the pairs blocked
+/// beside and goes on past every pair apart (`Beside`).
+pub trait Difference<U>: Copy {
+    /// Whether a comparison goes on past a pair apart.
+    const GOES_ON: bool;
+
+    /// That the two differ, as conversion found it.
+    fn made(no: No) -> Self;
+
+    /// The pairs it holds blocked beside the difference.
+    fn beside(self) -> Option<Blocked<U>>;
+
+    /// The same difference, holding these pairs beside it.
+    #[must_use]
+    fn holding(self, beside: Option<Blocked<U>>) -> Self;
+}
+
+impl<U> Difference<U> for No {
+    const GOES_ON: bool = false;
+
+    fn made(no: No) -> Self {
+        no
+    }
+
+    fn beside(self) -> Option<Blocked<U>> {
+        None
+    }
+
+    fn holding(self, _: Option<Blocked<U>>) -> Self {
+        self
     }
 }
 
-/// That two values differ whatever is solved later, and the pairs the
-/// comparison met unsolved on the way to that, which no answer rests on:
-/// whoever solves solves them as it meets them, and what it learned of
-/// them stays for whatever is asked next, as a cast of the two along a
-/// hypothesis.
+/// That two values differ, with the pairs the comparison left blocked
+/// beside where they differ, past every pair apart: what the question
+/// of where two values differ answers (`Check::blocked_beside`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Unequal<U> {
-    no: crate::rules::convert::No,
-    before: Option<Blocked<U>>,
+pub(crate) struct Beside<U> {
+    blocked: Option<Blocked<U>>,
 }
 
-impl<U> Unequal<U> {
-    pub(crate) fn new(no: crate::rules::convert::No) -> Self {
-        Self { no, before: None }
+impl<U: Copy> Difference<U> for Beside<U> {
+    const GOES_ON: bool = true;
+
+    fn made(_: No) -> Self {
+        Self { blocked: None }
     }
 
-    /// That the two differ.
-    pub fn no(&self) -> crate::rules::convert::No {
-        self.no
+    fn beside(self) -> Option<Blocked<U>> {
+        self.blocked
+    }
+
+    fn holding(self, beside: Option<Blocked<U>>) -> Self {
+        Self { blocked: beside }
     }
 }
 
@@ -257,8 +296,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// The pair, waiting on another unknown, which whoever tried to solve
+    /// it found it waits on; as it was where that one is solved already.
+    /// So a pair waits only on an unknown not solved, and whoever keeps
+    /// it asks it again only once one is solved.
+    #[must_use]
+    pub fn waiting_on(&self, pair: Undecided<R::Unknown>, on: R::Unknown) -> Undecided<R::Unknown> {
+        if self.run.solution(on).is_some() {
+            return pair;
+        }
+        Undecided { on, ..pair }
+    }
+
     /// A pair as a blocked answer.
-    pub(crate) fn blocked(&mut self, pair: Undecided<R::Unknown>) -> Conversion<R::Unknown> {
+    pub(crate) fn blocked<A>(&mut self, pair: Undecided<R::Unknown>) -> Conversion<R::Unknown, A> {
         Conversion::Blocked(self.node(BlockedNode::Pair(pair)))
     }
 
@@ -266,10 +317,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let blocked = &mut self.state.region.blocked;
         blocked.push(node);
         Blocked {
-            node: u32::try_from(blocked.len())
-                .ok()
-                .and_then(std::num::NonZeroU32::new)
-                .unwrap_or(std::num::NonZeroU32::MAX),
+            node: blocked.len() - 1,
             of: std::marker::PhantomData,
         }
     }
@@ -277,21 +325,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The pairs of both, the first's first.
     fn both(
         &mut self,
-        first: Option<Blocked<R::Unknown>>,
-        second: Option<Blocked<R::Unknown>>,
-    ) -> Option<Blocked<R::Unknown>> {
-        match (first, second) {
-            (Some(first), Some(second)) => {
-                Some(self.node(BlockedNode::Both(first.index(), second.index())))
-            }
-            (first, second) => first.or(second),
-        }
+        first: Blocked<R::Unknown>,
+        second: Blocked<R::Unknown>,
+    ) -> Blocked<R::Unknown> {
+        self.node(BlockedNode::Both(first.node, second.node))
     }
 
     /// The unknown the first pair of a blocked answer waits on. O(the
     /// nodes above that pair).
     pub fn first_waits_on(&self, blocked: Blocked<R::Unknown>) -> Option<R::Unknown> {
-        let mut at = blocked.index();
+        let mut at = blocked.node;
         loop {
             match self.state.region.blocked.get(at)? {
                 BlockedNode::Pair(pair) => return Some(pair.on),
@@ -301,32 +344,46 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The answer for two comparisons that must both hold: one that is
-    /// apart decides, with every pair met on the way, and the pairs of
-    /// both that are blocked are kept.
+    /// apart decides, and the pairs of both that are blocked are kept,
+    /// beside the difference where the comparison goes on past it
+    /// (`Difference`). O(1).
     #[inline]
-    pub fn and(
+    pub fn and<A: Difference<R::Unknown>>(
         &mut self,
-        one: Conversion<R::Unknown>,
-        other: Conversion<R::Unknown>,
-    ) -> Conversion<R::Unknown> {
+        one: Conversion<R::Unknown, A>,
+        other: Conversion<R::Unknown, A>,
+    ) -> Conversion<R::Unknown, A> {
         match (one, other) {
             (Conversion::Equal, other) => other,
             (one, Conversion::Equal) => one,
             (Conversion::Blocked(one), Conversion::Blocked(other)) => {
-                Conversion::Blocked(self.node(BlockedNode::Both(one.index(), other.index())))
+                Conversion::Blocked(self.both(one, other))
             }
-            (Conversion::Apart(apart), Conversion::Blocked(other)) => Conversion::Apart(Unequal {
-                before: self.both(apart.before, Some(other)),
-                ..apart
-            }),
-            (Conversion::Blocked(one), Conversion::Apart(apart)) => Conversion::Apart(Unequal {
-                before: self.both(Some(one), apart.before),
-                ..apart
-            }),
-            (Conversion::Apart(apart), Conversion::Apart(other)) => Conversion::Apart(Unequal {
-                before: self.both(apart.before, other.before),
-                ..apart
-            }),
+            (Conversion::Apart(apart), Conversion::Blocked(other)) => {
+                let beside = self.beside_both(apart.beside(), Some(other));
+                Conversion::Apart(apart.holding(beside))
+            }
+            (Conversion::Blocked(one), Conversion::Apart(apart)) => {
+                let beside = self.beside_both(Some(one), apart.beside());
+                Conversion::Apart(apart.holding(beside))
+            }
+            (Conversion::Apart(apart), Conversion::Apart(other)) => {
+                let beside = self.beside_both(apart.beside(), other.beside());
+                Conversion::Apart(apart.holding(beside))
+            }
+        }
+    }
+
+    /// The pairs of both that a difference holds beside it, the first's
+    /// first.
+    fn beside_both(
+        &mut self,
+        first: Option<Blocked<R::Unknown>>,
+        second: Option<Blocked<R::Unknown>>,
+    ) -> Option<Blocked<R::Unknown>> {
+        match (first, second) {
+            (Some(first), Some(second)) => Some(self.both(first, second)),
+            (first, second) => first.or(second),
         }
     }
 
@@ -334,11 +391,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// O(its nodes).
     pub fn blocked_pairs(&self, blocked: Blocked<R::Unknown>) -> Vec<Undecided<R::Unknown>> {
         let nodes = &self.state.region.blocked;
-        if let Some(BlockedNode::Pair(pair)) = nodes.get(blocked.index()) {
+        if let Some(BlockedNode::Pair(pair)) = nodes.get(blocked.node) {
             return vec![*pair];
         }
         let mut pairs = Vec::new();
-        let mut work = vec![blocked.index()];
+        let mut work = vec![blocked.node];
         while let Some(at) = work.pop() {
             match nodes.get(at) {
                 Some(BlockedNode::Pair(pair)) => pairs.push(*pair),
@@ -371,7 +428,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The one place a blocked answer is handed to whoever runs the
-    /// rules.
+    /// rules. An answer that the two differ is given as it is: it solved
+    /// nothing.
     fn handed_on(
         &mut self,
         answer: Conversion<R::Unknown>,
@@ -379,15 +437,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Conversion<R::Unknown>, Wrong> {
         match answer {
             Conversion::Blocked(blocked) => R::undecided(self, blocked, kept),
-            // What was met on the way is solved as it was met; the answer
-            // stays that the two differ.
-            Conversion::Apart(Unequal {
-                no,
-                before: Some(before),
-            }) => {
-                R::undecided(self, before, None)?;
-                Ok(Conversion::Apart(Unequal::new(no)))
-            }
             answer => Ok(answer),
         }
     }
