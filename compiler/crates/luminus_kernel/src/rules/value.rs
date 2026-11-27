@@ -1823,13 +1823,19 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.skipped_positions.clear();
     }
 
-    /// A run of `count` values, each to be given once.
+    /// A run of `count` values, each to be given once. The values are a
+    /// table indexed by 32 bits, as every table of the region is
+    /// (`luminus_structures::Id`), and stop as they do past it.
     pub(crate) fn reserve(&mut self, count: usize) -> Arguments {
         let start = self.values.len();
-        self.values.resize(start + count, None);
+        let end = start + count;
+        let fits =
+            |index: usize| u32::try_from(index).expect("a table holds fewer than 2^32 values");
+        fits(end);
+        self.values.resize(end, None);
         Arguments {
-            start: start as u32,
-            count: count as u32,
+            start: fits(start),
+            count: fits(count),
         }
     }
 
@@ -1919,17 +1925,19 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         Value::Literal(Literal(self.literals.push(literal)))
     }
 
-    /// The magnitude of a number written as words. O(the words).
-    pub(crate) fn magnitude(&mut self, words: &[u32]) -> Magnitude {
+    /// The magnitude of a number written as words; none where the table
+    /// of words cannot hold them, since a magnitude names its words by a
+    /// start and a length of 32 bits each, and its end fits too. O(the
+    /// words).
+    pub(crate) fn magnitude(&mut self, words: &[u32]) -> Option<Magnitude> {
         match luminus_structures::natural::to_word(words) {
-            Some(small) => Magnitude::Small(small),
+            Some(small) => Some(Magnitude::Small(small)),
             None => {
-                let start = u32::try_from(self.words.len()).expect("the words of a check fit");
+                let start = u32::try_from(self.words.len()).ok()?;
+                let length = u32::try_from(words.len()).ok()?;
+                start.checked_add(length)?;
                 self.words.extend_from_slice(words);
-                Magnitude::Large {
-                    start,
-                    length: words.len() as u32,
-                }
+                Some(Magnitude::Large { start, length })
             }
         }
     }
@@ -1945,8 +1953,11 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
                     2 - words.iter().rev().take_while(|&&w| w == 0).count(),
                 )
             }
+            // Its end fits a word: `magnitude` makes none whose end does
+            // not, and the collection slides a magnitude only down.
             Magnitude::Large { start, length } => {
-                Words::Large(&self.words[start as usize..(start + length) as usize])
+                let start = start as usize;
+                Words::Large(&self.words[start..start + length as usize])
             }
         }
     }

@@ -142,7 +142,9 @@ part stands twice only where nothing is counted (`Check::again`). The
 type a rule asks a part at is an `Expected`, which only a rule makes. A
 value written back as a term is quote, which is in the kernel behind
 what the elaborator answers for its unknowns (`Writes`); its answer is
-typed by the kernel's driver before a rule takes it. What the elaborator
+typed by the kernel's driver before a rule takes it, and a comparison
+that driver leaves blocked is handed back to the elaborator, which asks
+it again (`Check::take_handed_back`). What the elaborator
 searches, the solution of an unknown, it writes through quote too, and
 the kernel checks it against the unknown's type as it gives it (Unknowns).
 

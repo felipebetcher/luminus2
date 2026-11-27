@@ -77,7 +77,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(rest) => self.state.more(of, &form.closed, rest),
             None => self.state.number(of, &form.closed),
         };
-        let (left, right) = (side(&one), side(&other));
+        let (left, right) = (side(&one)?, side(&other)?);
         Ok(Some(Some(Cancelled {
             one,
             other,

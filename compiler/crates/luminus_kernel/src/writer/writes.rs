@@ -633,7 +633,12 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
         let term = self.stated_value(value, Value::sort(None), naming)?;
         let environment = self.run.writing().environment_now();
-        self.read_at(term, environment, None)
+        // The values were made by rules that compared their parts: what
+        // stays blocked here is handed back (`Check::reading_back`).
+        let reading = std::mem::replace(&mut self.reading_back, true);
+        let read = self.read_at(term, environment, None);
+        self.reading_back = reading;
+        read
     }
 
     /// The type of a sequence, which the other branches of a statement

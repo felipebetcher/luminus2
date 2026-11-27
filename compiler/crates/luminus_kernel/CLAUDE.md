@@ -181,7 +181,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - `writer/writes.rs` and `writer/quote.rs` are the rules that only a run
   that writes a block with unknowns reaches (`Writes`): an unknown, a
   value written back as a term, the statements a sequence binds in front
-  of the one in work, and the solution of an unknown. A value is written
+  of the one in work, and the solution of an unknown. A type written back
+  from values (`written_typed`) is read by the kernel's driver, and a
+  comparison it leaves blocked there is handed back
+  (`Check::take_handed_back`), the part taken at its type: the rules
+  that made the values compared their parts already, and whoever runs
+  the rules asks it again. A value is written
   as the term that was checked: a `match` on a variable that a
   computation has since given a value, or that a refinement in force
   makes a constructor, is written as the function of that variable
@@ -354,7 +359,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   of a sequence of the definition's own once it is finished, where no
   attempt is open and every unknown so far is solved
   (`Check::count_finished`), reading inside the parts still walked
-  around it, which it places early (`Count::place_early`), and
+  around it, which it places early (`Count::place_early`), up to a
+  subject no rule took yet, whose rule says where what follows it
+  stands (`take_subject`), and
   `Check::settle` over what is left once the member is whole; the kernel
   over the member, at its end. It answers what it refuses. Both runs
   write the same log and replay it by the same code, so the kernel takes
@@ -788,7 +795,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - `numbers.rs` is numbers in binary. A value has one more kind of node,
   the literal: a closed `Natural`, a closed number more than a value, an
   integer of a fixed type, a list. The magnitudes are in one table of
-  words of the region, which the collection slides. `constructor_parts`
+  words of the region, which the collection slides. A magnitude is made
+  only through `State::magnitude`, which refuses (`Budget::Space`) a
+  number the bound of space cannot hold alone and one the table, indexed
+  by 32 bits, cannot: one operation makes a number of any size in one
+  step, before the bound asked at the turns of the machine sees it. `constructor_parts`
   and `constructor_form` are the one place a literal is read as the
   constructor it stands for. A call of an operation of the `Natural` the
   machine computes (`computed_operands`), or of a view, is one step of

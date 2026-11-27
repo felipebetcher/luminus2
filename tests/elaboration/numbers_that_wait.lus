@@ -1,0 +1,12 @@
+// A number whose type nothing gives waits until its statement ends, and
+// what is compared with it meanwhile is asked again then: a statement
+// that declares `Equal(1, 1)` with a value that is a block, a `loop` or
+// a tuple taken apart (`luminus_elaborator`, `walk.rs`; and a type
+// written back with such a number, `unknowns.rs`, `told`).
+in_a_block: Equal(1, 1) = { m: Equal(1, 1) = .Reflexivity; m };
+in_a_value: Equal(1, 1) = { m: Equal(1, 1) = { .Reflexivity }; m };
+through_a_loop: Equal(1, 1) = { m: Equal(1, 1) = loop l { l.break(.Reflexivity) }; m };
+through_a_tuple: Equal(1, 1) = {
+    m: Equal(1, 1) = { pair: (m: Equal(1, 1)) = (m = .Reflexivity); (m) = pair; m };
+    m
+};

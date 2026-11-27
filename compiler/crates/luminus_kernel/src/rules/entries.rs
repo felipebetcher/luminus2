@@ -518,7 +518,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let writing = self.run.writing();
         let stood = (writing.depth(), writing.environment_now());
         let checkpoint = self.checkpoint();
+        // A value given is checked here, and a comparison that waits says
+        // what it waits on: none is handed back.
+        let reading = std::mem::replace(&mut self.reading_back, false);
         let read = self.read_at(value, environment, Some(type_));
+        self.reading_back = reading;
         self.rollback(checkpoint);
         self.run.writing().stand_back(stood.0, stood.1);
         match read.map_err(Refusal::bare) {

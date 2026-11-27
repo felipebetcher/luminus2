@@ -873,7 +873,7 @@ fn value_here(
             let written = match cells {
                 Cells::Written(written) => written,
                 Cells::Numbers(values) => {
-                    let Some(at) = check.natural_like(size_value, &words(start as u64)) else {
+                    let Some(at) = check.natural_like(size_value, &words(start as u64))? else {
                         return Ok(None);
                     };
                     return match kind {

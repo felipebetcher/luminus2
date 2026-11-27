@@ -44,7 +44,7 @@
 //! made can be reached again. Nothing is put on the trail outside an
 //! attempt.
 
-use luminus_kernel::{KindQuestion, Refinement, Value, Woken, Writer};
+use luminus_kernel::{Comparison, KindQuestion, Refinement, Value, Woken, Writer};
 use luminus_terms::Read as _;
 use luminus_terms::{Class, Unknown};
 
@@ -354,6 +354,14 @@ impl<'s> Unknowns<'s> {
         kept
     }
 
+    /// A new step woken from the start: a comparison handed back, asked
+    /// again at the next drain. An attempt given up drops it with the
+    /// steps and the woken made since its mark.
+    fn woken_new(&mut self, step: Waiting<'s>) {
+        self.steps.push(step);
+        self.ready.push(self.steps.len() as u32 - 1);
+    }
+
     /// A walk that waits on an unknown, which the end of its statement
     /// looks at; its number.
     pub(crate) fn wait_walk(&mut self, on: Unknown, step: Waiting<'s>) -> u32 {
@@ -534,9 +542,12 @@ impl<'s> Unknowns<'s> {
 
 /// Takes what the kernel told since this was last done: each question of
 /// a kind that waits becomes a step that waits on its entry
-/// (`Check::take_kinds_waiting`), then what waits on each entry given a
-/// value or a kind wakes (`Check::take_given`), in the order given. So a
-/// question kept before the entry it waits on was given wakes with it.
+/// (`Check::take_kinds_waiting`), each comparison its driver left
+/// blocked reading a term written back a step woken, asked again as a
+/// comparison kept is (`Check::take_handed_back`), then what waits on
+/// each entry given a value or a kind wakes (`Check::take_given`), in the
+/// order given. So a question kept before the entry it waits on was
+/// given wakes with it.
 /// Every reader of the steps and of what is woken below goes through it
 /// first, so none reads them short of what the kernel told. O(what was
 /// told and what waited on it).
@@ -546,6 +557,12 @@ pub(crate) fn told(check: &mut Ck<'_>) {
         let place = unknowns.entry(waits.question.unknown()).place;
         let step = Waiting::new(Waits::Kind(waits.question), place, waits.refined);
         unknowns.wait_new(waits.on, step);
+    }
+    for Comparison { found, expected } in check.take_handed_back() {
+        let run = check.run_mut();
+        let (place, refined) = (run.place(run.standing_at), run.refined);
+        let step = Waiting::new(Waits::Comparison { found, expected }, place, refined);
+        run.unknowns.woken_new(step);
     }
     for unknown in check.take_given() {
         check.run_mut().unknowns.wake(unknown);
