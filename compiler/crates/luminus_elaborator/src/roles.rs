@@ -164,6 +164,9 @@ roles! {
     Exited = "Exited": "tracked Type",
     Result = "Result": "ghost function (T: Type, E: Type) -> Type",
     Access = "Access",
+    // The traits of the moves of a token (`language/tokens.md`, The
+    // moves), whose instances the search writes its moves through.
+    Fractional = "Fractional",
     // The token of an invariant that is open, and the instructions of the
     // target an atomic region admits (`luminus_kernel`, `replay/region.rs`).
     Opened = "Opened",
@@ -223,8 +226,6 @@ roles! {
     Held = "held",
     EndCell = "end_cell",
     Forget = "forget": "tracked function (T: free Type = _, at: Pointer(T), content: Content(T) = _, access: Access(at, content) = _) -> (access: Access(at, .Uninitialized))",
-    SplitPart = "split_part": "tracked function (T: Type = _, at: Pointer(T), content: Content(T) = _, p: Part, q: Part, splits: Splits(T) = _, access: Access(at, content, part = p + q) = _) -> (left: Access(at, content, part = p), right: Access(at, content, part = q))",
-    JoinPart = "join_part": "tracked function (T: Type = _, at: Pointer(T), content: Content(T) = _, p: Part = _, q: Part = _, left: Access(at, content, part = p), right: Access(at, content, part = q)) -> (access: Access(at, content, part = p + q))",
     Thaw = "thaw": "tracked function (T: Type, at: Pointer(T), content: Content(T), splits: Splits(T), frozen: Frozen(at, content)) -> (part: Part, access: Access(at, content, part = part))",
     Freeze = "freeze": "tracked function (T: Type = _, at: Pointer(T), content: Content(T) = _, part: Part = _, access: Access(at, content, part = part) = _) -> Frozen(at, content)",
     Text = "Text": "free Type",
@@ -990,6 +991,17 @@ impl<'s> Elaboration<'s> {
 }
 
 impl Role {
+    /// The role of the trait whose instance at a former is the instance of
+    /// a judgment there: the judgment's former, and `Fractional` for
+    /// `Splits` (`language/proofs.md`, `Splits`).
+    #[must_use]
+    pub fn instancing(judgment: luminus_terms::Judgment) -> Option<Self> {
+        match judgment {
+            luminus_terms::Judgment::Splits => Some(Self::Fractional),
+            judgment => Self::of_judgment(judgment),
+        }
+    }
+
     /// The role of the former of a judgment read off a type; none for
     /// `Depth`, which is no goal.
     #[must_use]
@@ -1037,7 +1049,7 @@ pub(crate) fn rows_told(check: &mut Elaborator<'_>) {
         }
         let role = match row {
             StatedRow::Stating(Stating::Instance(judgment), Some(former)) => {
-                let Some(role) = Role::of_judgment(judgment) else {
+                let Some(role) = Role::instancing(judgment) else {
                     continue;
                 };
                 let Some((trait_block, trait_member)) = run.role_rested_on(role) else {

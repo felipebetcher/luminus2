@@ -1313,7 +1313,7 @@ fn state_instance(
     // (`Known::ViewOf`), which the row of `Equal` asks by the former.
     let ((trait_block, trait_member), (former_block, former_member)) = slot;
     let trait_ = trait_known(check, trait_block, trait_member);
-    let judgment = trait_.and_then(luminus_terms::Judgment::of);
+    let judgment = trait_.and_then(luminus_terms::Judgment::instanced_by);
     if (judgment.is_some() || trait_ == Some(Known::View)) && check.writer().known(member).is_none()
     {
         let mut target = |address: usize, member: Member| -> Elab<luminus_terms::Target> {
@@ -1407,6 +1407,7 @@ fn state_role(
         Role::Equivalent => Some(Known::Equivalent),
         Role::Objective => Some(Known::Judged(luminus_terms::Judgment::Objective)),
         Role::Splits => Some(Known::Judged(luminus_terms::Judgment::Splits)),
+        Role::Fractional => Some(Known::Fractional),
         Role::Capturable => Some(Known::Judged(luminus_terms::Judgment::Capturable)),
         Role::NoSize => Some(Known::Judged(luminus_terms::Judgment::NoSize)),
         Role::Plain => Some(Known::Judged(luminus_terms::Judgment::Plain)),
@@ -1682,8 +1683,6 @@ fn state_role(
         | Role::ContentAt
         | Role::FrameCell
         | Role::Forget
-        | Role::SplitPart
-        | Role::JoinPart
         | Role::Thaw
         | Role::Freeze
         | Role::Kept

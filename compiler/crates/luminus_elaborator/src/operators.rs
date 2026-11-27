@@ -527,7 +527,11 @@ fn field_member<'s>(
 }
 
 /// The number of the field of that name of a record type.
-fn field_index(check: &mut Elaborator<'_>, type_: Value, field: &str) -> Elab<Option<usize>> {
+pub(crate) fn field_index(
+    check: &mut Elaborator<'_>,
+    type_: Value,
+    field: &str,
+) -> Elab<Option<usize>> {
     let Some((_, signs)) = crate::expression::field_signs(check, type_)? else {
         return Ok(None);
     };
@@ -843,7 +847,8 @@ pub(crate) fn is_former(check: &Elaborator<'_>, mentioned: &luminus_kernel::Ment
 
 /// The slot of the table a type is at (`language/tokens.md`, The table
 /// of instances): its head, a declared former, which is the trait, and
-/// the former at the head of its first argument. None where the type is
+/// the former at the head of its first argument, of the body of that
+/// argument where it is a family (`Check::family_head`). None where the type is
 /// no such application; the unknown it waits on where the head of its
 /// first argument is still open.
 ///
@@ -871,10 +876,12 @@ pub(crate) fn slot_of(
         }
         (key_of(&trait_), check.argument_at(arguments, 0)?)
     };
-    if let Some(unknown) = check.waits_on(argument)? {
+    // A trait at a family of tokens, as `Fractional`, is at the former
+    // the family's body is headed by.
+    let weak = check.family_head(argument)?;
+    if let Some(unknown) = check.waits_on(weak)? {
         return Err(luminus_kernel::Refusal::Stuck(unknown));
     }
-    let weak = check.weak_head(argument)?;
     match check.shape(weak)? {
         (Shape::Rigid(former, _), _) if is_former(check, &former) => {
             Ok(Some((trait_, key_of(&former))))

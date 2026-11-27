@@ -866,11 +866,21 @@ public external Access: function (T: Type = _, at: Pointer(T), content: Content(
 public external no_mask_of_access: function (T: Type, at: Pointer(T), content: Content(T), part: Part)
     -> NoMask(Access(at, content, part = part));
 
-// An access splits where what its cell holds does: a part of it is a part of
-// each token the content holds.
-#[instance]
-public external splits_of_access: function (T: Type, at: Pointer(T), content: Content(T), part: Part, splits: Splits(T))
-    -> Splits(Access(at, content, part = part));
+// A token with a part splits into two of the parts that sum to it, and two
+// join into one, through its former's instance of `Fractional` (lang.md
+// 4.6, The moves): the token as a function of its part alone, its other
+// arguments fixed, as Iris's `Fractional` is of a predicate. `split` and
+// `join` are the two ways of one law. A former splits, `Splits` of it holds,
+// exactly where it has an instance (prelude.lus), whose binders are the
+// former's but its part, then what it asks. The checker writes
+// `instance.split(p, q, whole)` and `instance.join(p, q, left, right)`.
+#[role(Fractional)]
+public Fractional = free type (Token: function (part: Part) -> tracked Type) {
+    public (
+        split: tracked function (p: Part, q: Part, whole: Token(p + q)) -> (left: Token(p), right: Token(q)),
+        join: tracked function (p: Part, q: Part, left: Token(p), right: Token(q)) -> (whole: Token(p + q)),
+    ),
+};
 
 // Frozen(at, content) is a fact: the cell at `at` holds `content`, and a part of
 // its access is gone for good, so nobody writes the cell, moves out of it or
@@ -917,15 +927,17 @@ public external Shell: function (
 public external no_mask_of_shell: function (T: Type, at: Pointer(T), content: Content(T), part: Part, taken: List(Piece), kept: Option(Natural))
     -> NoMask(Shell(at, content, part = part, taken = taken, kept = kept));
 
+// By part, as an access is: a shell is what is left of an access, so it
+// splits where the access did, and the halves are mended with the halves of
+// the pieces.
 #[instance]
-public external splits_of_shell: function (
+public external fractional_of_shell: function (
     T: Type,
     at: Pointer(T),
     content: Content(T),
-    part: Part,
     taken: List(Piece),
     kept: Option(Natural),
-) -> Splits(Shell(at, content, part = part, taken = taken, kept = kept));
+) -> Fractional(function (part) { Shell(at, content, part = part, taken = taken, kept = kept) });
 
 // ---- Reads and writes ------------------------------------------------------
 // `p.dereference` and `p.f` where a value is expected are calls of `read` or of
@@ -1339,9 +1351,6 @@ public external no_mask_of_allocation: function (T: Type, at: Pointer(T), by: Re
 #[instance]
 public external objective_of_allocation: function (T: Type, at: Pointer(T), by: Region, part: Part)
     -> Objective(Allocation(at, by = by, part = part));
-#[instance]
-public external splits_of_allocation: function (T: Type, at: Pointer(T), by: Region, part: Part)
-    -> Splits(Allocation(at, by = by, part = part));
 
 // Gives an Allocation up, of any region and of any part. Nobody holds the whole
 // Allocation again, so the allocation is never freed: a leak is written, by name
@@ -1376,6 +1385,11 @@ public external join_allocation: tracked function (
     left: Allocation(at, by = by, part = p) = _,
     right: Allocation(at, by = by, part = q) = _,
 ) -> (allocation: Allocation(at, by = by, part = p + q));
+
+// Its instance of `Fractional`: its moves are the two above.
+#[instance]
+public external fractional_of_allocation: function (T: Type, at: Pointer(T), by: Region)
+    -> Fractional(function (part) { Allocation(at, by = by, part = part) });
 
 // ---- The C allocator -------------------------------------------------------
 // Each takes the Heap and gives it back as `state`, and a call names only what
@@ -1746,7 +1760,6 @@ public external gather: tracked function (
 // is split with its access, so every token it holds has to have a part:
 // `splits`, which the checker decides by looking at T (Splits in prelude.lus).
 // An access below part 1 never holds a token that cannot be shared.
-#[role(split_part)]
 public external split_part: tracked function (
     T: Type = _,
     at: Pointer(T),
@@ -1757,7 +1770,6 @@ public external split_part: tracked function (
     access: Access(at, content, part = p + q) = _,
 ) -> (left: Access(at, content, part = p), right: Access(at, content, part = q));
 
-#[role(join_part)]
 public external join_part: tracked function (
     T: Type = _,
     at: Pointer(T),
@@ -1767,6 +1779,12 @@ public external join_part: tracked function (
     left: Access(at, content, part = p),
     right: Access(at, content, part = q),
 ) -> (access: Access(at, content, part = p + q));
+
+// An access splits where what its cell holds does: a part of it is a part of
+// each token the content holds. Its moves are `split_part` and `join_part`.
+#[instance]
+public external fractional_of_access: function (T: Type, at: Pointer(T), content: Content(T), splits: Splits(T))
+    -> Fractional(function (part) { Access(at, content, part = part) });
 
 // By range: an access to an array is cut at `k` into the accesses to its first
 // `k` cells and to the rest, whose contents are the `take` and the `drop` of

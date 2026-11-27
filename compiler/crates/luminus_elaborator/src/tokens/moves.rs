@@ -9,22 +9,132 @@
 
 use super::*;
 
-/// Two pieces at one address joined into one by `join_part`.
+/// The instance of a trait of the moves at the former of a token
+/// (`language/tokens.md`, The moves): the member the table holds at the
+/// slot of the trait and the former, and the arguments of the token's
+/// type it is applied to, all but its part, in order, as its type states
+/// them (`luminus_kernel`, `known.rs`, `is_instance`). Its premises are
+/// left out, for the end of the move's statement to decide. None where
+/// the table holds none, or the former is of the block in work, which no
+/// block before it can give an instance.
+pub(super) struct Instance<'s> {
+    block: &'s std::sync::Arc<luminus_terms::Block>,
+    member: luminus_terms::Member,
+    arguments: Vec<Value>,
+}
+
+/// The instance of `Fractional` at the former of a token.
+pub(super) fn fractional<'s>(
+    check: &mut Elaborator<'s>,
+    held: &Held,
+) -> Elab<Option<Instance<'s>>> {
+    let Some(asked) = read(check, held.type_)? else {
+        return Ok(None);
+    };
+    let weak = check.weak_head(held.type_)?;
+    let (Shape::Rigid(former, _), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    let former = crate::operators::key_of(&former);
+    let Some((trait_block, trait_member)) = check.elaboration.role(Role::Fractional) else {
+        return Ok(None);
+    };
+    let trait_ = (std::sync::Arc::as_ptr(trait_block) as usize, trait_member);
+    let crate::operators::InTable::Declared(Some(block), member) =
+        check.elaboration.instance((trait_, former))
+    else {
+        return Ok(None);
+    };
+    let arguments = asked
+        .arguments
+        .iter()
+        .enumerate()
+        .filter(|&(position, _)| Some(position) != asked.roles.part)
+        .map(|(_, &argument)| argument)
+        .collect();
+    Ok(Some(Instance {
+        block,
+        member,
+        arguments,
+    }))
+}
+
+/// The instance of `Fractional` at the former of a token, or LUS4019
+/// where it has none: a token whose former has no instance has no part
+/// that splits (`language/proofs.md`, `Splits`).
+fn fractional_or_refused<'s>(
+    check: &mut Elaborator<'s>,
+    node: Node,
+    held: &Held,
+) -> Elab<Instance<'s>> {
+    match fractional(check, held)? {
+        Some(instance) => Ok(instance),
+        None => {
+            let token = crate::printer::printed(check, held.type_);
+            Err(check.elaboration.error_found_by(
+                Code::AccessNotWhole,
+                "proofs.md#splits",
+                at_node(node),
+                Message::new(
+                    "the token `{token}` is split by part, and its former has no instance of `Fractional`",
+                )
+                .with("token", Named::Text(token)),
+            ))
+        }
+    }
+}
+
+/// A token split into two at parts `p` and `q`, whose sum is its part as
+/// conversion reads it: `instance.split(p, q, whole)` of its former's
+/// instance of `Fractional`, bound in front of the statement.
+pub(super) fn split(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    held: &Held,
+    (p, q): (Value, Value),
+) -> Elab<(Held, Held)> {
+    let instance = fractional_or_refused(check, node, held)?;
+    let p = value_operand(check, node, p)?;
+    let q = value_operand(check, node, q)?;
+    let whole = token_operand(check, node, held)?;
+    let made = moved_through(
+        check,
+        node,
+        &instance,
+        "split",
+        vec![("p", p), ("q", q), ("whole", whole)],
+        2,
+    )?;
+    Ok((held_local(check, made[0])?, held_local(check, made[1])?))
+}
+
+/// Two pieces at one address joined into one:
+/// `instance.join(p, q, left, right)` of their former's instance of
+/// `Fractional`, `p` and `q` the parts of the two.
 pub(super) fn joined(
     check: &mut Elaborator<'_>,
     node: Node,
-    address: Value,
     left: Held,
     right: Held,
 ) -> Elab<Held> {
-    let at = value_operand(check, node, address)?;
+    let instance = fractional_or_refused(check, node, &left)?;
+    let part_of = |check: &mut Elaborator<'_>, held: &Held| -> Elab<Value> {
+        let asked = read(check, held.type_)?.ok_or(luminus_kernel::Wrong::Malformed)?;
+        let position = asked.roles.part.ok_or(luminus_kernel::Wrong::Malformed)?;
+        Ok(asked.arguments[position])
+    };
+    let p = part_of(check, &left)?;
+    let q = part_of(check, &right)?;
+    let p = value_operand(check, node, p)?;
+    let q = value_operand(check, node, q)?;
     let left = token_operand(check, node, &left)?;
     let right = token_operand(check, node, &right)?;
-    let made = moved(
+    let made = moved_through(
         check,
         node,
-        Role::JoinPart,
-        vec![("at", at), ("left", left), ("right", right)],
+        &instance,
+        "join",
+        vec![("p", p), ("q", q), ("left", left), ("right", right)],
         1,
     )?;
     held_local(check, made[0])
@@ -94,18 +204,8 @@ pub(super) fn part_taken(
         Some(closed) => closed,
         None => rest,
     };
-    let at = value_operand(check, node, address)?;
-    let p = value_operand(check, node, wanted)?;
-    let q = value_operand(check, node, rest)?;
-    let access = token_operand(check, node, &held)?;
-    let made = moved(
-        check,
-        node,
-        Role::SplitPart,
-        vec![("at", at), ("p", p), ("q", q), ("access", access)],
-        2,
-    )?;
-    held_local(check, made[0])
+    let (taken, _) = split(check, node, &held, (wanted, rest))?;
+    Ok(taken)
 }
 
 /// `a / b` less `c / d`, where both are closed: `(a d - c b) / (b d)`.
@@ -382,6 +482,54 @@ pub(crate) fn held_local(check: &mut Elaborator<'_>, local: Local) -> Elab<Held>
         path: Vec::new(),
         type_,
     })
+}
+
+/// A move through an instance: the instance applied to the arguments it
+/// is given, its premises left out, projected to the field of its trait
+/// named `field` and called on `operands`, bound in front of the
+/// statement and opened into `count` names with none written, as `moved`
+/// binds the call of a role.
+pub(super) fn moved_through<'s>(
+    check: &mut Elaborator<'s>,
+    node: Node,
+    instance: &Instance<'s>,
+    field: &str,
+    operands: Vec<(&'static str, Operand)>,
+    count: usize,
+) -> Elab<Vec<Local>> {
+    let Some(statement) = crate::front::statement_began(check) else {
+        return Err(no_room(check, node));
+    };
+    let mut given = Vec::with_capacity(instance.arguments.len());
+    for &argument in &instance.arguments {
+        given.push((None, value_operand(check, node, argument)?));
+    }
+    let operands: Vec<(Option<&'static str>, Operand)> = given
+        .into_iter()
+        .chain(
+            operands
+                .into_iter()
+                .map(|(name, operand)| (Some(name), operand)),
+        )
+        .collect();
+    let (block, member) = (instance.block, instance.member);
+    let made = crate::front::write_in_front(check, statement, operands, |check, operands| {
+        let began = check.began();
+        let mut operands = operands.into_iter();
+        let own: Vec<_> = operands.by_ref().take(instance.arguments.len()).collect();
+        let at = crate::resolve::member(check, block, member)?;
+        let applied = crate::expression::call_written(check, node, at, own)?;
+        let Some(index) = crate::operators::field_index(check, applied.type_(), field)? else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        };
+        let function = crate::expression::field_written(check, applied, index as u32)?;
+        let call = crate::expression::call_written(check, node, function, operands.collect())?;
+        crate::front::opened(check, node, &began, call, count)
+    })?;
+    match made {
+        Some(made) => Ok(made),
+        None => Err(no_room(check, node)),
+    }
 }
 
 /// A move: the call of a `tracked function` of the module of memory,

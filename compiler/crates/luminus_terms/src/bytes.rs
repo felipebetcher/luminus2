@@ -535,6 +535,7 @@ impl Out<'_> {
             Known::Content => self.word(24),
             Known::Replicate => self.word(25),
             Known::ArrayLength => self.word(26),
+            Known::Fractional => self.word(45),
             Known::Frame => self.word(27),
             Known::EndCell => self.word(28),
             Known::Held => self.word(29),
@@ -1051,6 +1052,7 @@ impl In<'_> {
             }),
             43 => Known::Lane,
             44 => Known::VectorLiteral,
+            45 => Known::Fractional,
             _ => return Err(Unreadable),
         })
     }

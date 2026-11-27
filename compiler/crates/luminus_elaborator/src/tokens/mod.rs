@@ -709,30 +709,20 @@ fn given_last_in(check: &mut Elaborator<'_>, value: Value, found: &mut Vec<Local
     Ok(())
 }
 
-/// An access split into two halves of its part by `split_part`.
+/// A token split into two halves of its part, through its former's
+/// instance of `Fractional` (`moves.rs`, `split`).
 pub(super) fn halved(check: &mut Elaborator<'_>, node: Node, held: Held) -> Elab<(Held, Held)> {
     let Some(asked) = read(check, held.type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let (Some(at), Some(part)) = (asked.roles.address, asked.roles.part) else {
+    let Some(part) = asked.roles.part else {
         return Err(several(check, node, std::iter::once(&held)));
     };
     let has = asked.arguments[part];
     let Some(half) = memory_value(check, Role::PartHalf, &[has])? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let address = value_operand(check, node, asked.arguments[at])?;
-    let p = value_operand(check, node, half)?;
-    let q = value_operand(check, node, half)?;
-    let access = token_operand(check, node, &held)?;
-    let made = moved(
-        check,
-        node,
-        Role::SplitPart,
-        vec![("at", address), ("p", p), ("q", q), ("access", access)],
-        2,
-    )?;
-    Ok((held_local(check, made[0])?, held_local(check, made[1])?))
+    split(check, node, &held, (half, half))
 }
 
 /// The token for a binder of the call in work given last, asked again:

@@ -173,7 +173,7 @@ pub(super) fn by_address(
     let mut pieces = pieces.into_iter();
     let mut held = pieces.next().ok_or(luminus_kernel::Wrong::Malformed)?;
     for other in pieces {
-        held = joined(check, node, address, held, other)?;
+        held = joined(check, node, held, other)?;
     }
     if let Some(part) = asked.roles.part {
         held = part_taken(check, node, asked, address, held, part, moves)?;

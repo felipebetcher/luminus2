@@ -26,7 +26,7 @@
 // Each is kept as it is written: none is dropped, merged with another or moved
 // over another.
 
-(Pointer, Part, at_offset, at_cell) = std.memory;
+(Pointer, Part, Fractional, at_offset, at_cell) = std.memory;
 (Plain) = std.bytes;
 
 public Device = tracked type (T: Type = _, at: Pointer(T), part: Part = 1) { () };
@@ -80,6 +80,13 @@ public join_device = tracked function (
     .() = right;
     (device = .())
 };
+
+// Its instance of `Fractional`: its moves are the two above, which an
+// instance cannot hold as fields, since an erased record holds no tracked
+// lambda, so it is assumed as they prove it.
+#[instance]
+public external fractional_of_device: function (T: Type, at: Pointer(T))
+    -> Fractional(function (part) { Device(at, part = part) });
 
 // By range and by cell, as an access is: `cut`, `mend`, `as_cell` and
 // `as_array` of memory.lus with no content. The Device of an array of
