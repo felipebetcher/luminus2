@@ -79,9 +79,21 @@ environment has one value. What the wave did not reach is one piece,
 below: the search for a token still keeps its own account of the
 statement in work.
 
-Wave 5 is in work on `refactor/unknowns-are-entries`: an unknown as an
-entry of the context, and the kernel no longer generic. `wave5.md` has
-its design, the order of its steps and where it stands.
+Wave 5 is in work on `refactor/no-run`: an unknown as an entry of the
+context, and the kernel no longer generic. Steps 1 to 6 are landed: an
+open entry is a row of the kernel's table, its scope is the environment
+it holds, and the entries a check made are a list the elaborator reads
+through one door. Step 7 is in work, and the trial of the writer is the
+kernel's checkpoint. `wave5.md` has the design, the order of the steps
+and where each stands.
+
+What is left runs in this order, one session at a time, since each
+changes what the next one reads: the rest of step 7 (the writer is the
+check's work), then the piece wave 4 left, then steps 8 and 9. The
+piece wave 4 left comes before step 8 because it removes the brackets
+of the count, which are five of the dozen functions of the kernel that
+still run a closure of the driver, and step 8 turns what is left of
+them into data.
 
 ## The piece wave 4 left
 
@@ -101,8 +113,9 @@ unknown its meeting solves, the reading lands, the index goes, a token
 left out is given in its turn (`answer_last`, `OthersWalked`,
 `AsksAgain`, `given_last` go), and the brackets that are left go or
 become steps. It changes `front.rs`, how a sequence writes its
-statements, and `meetings.rs`. It comes after wave 5, which changes
-what an unknown is.
+statements, and `meetings.rs`. It waited for an unknown to be an entry of the
+context, which steps 1 to 6 of wave 5 did, and it comes before step 8
+of that wave.
 
 ## For a round on speed, later
 

@@ -830,8 +830,24 @@ other once the parameter goes. Read so far:
   "holds a check" (a parameter again, on a dozen functions), or each
   becomes a bracket: a mark the kernel gives and takes back
   (`#[must_use]`), with the driver's code between, which is what "the
-  kernel never calls whoever runs it" asks. The second is the
-  recommendation: a mark is data, and the kernel calls nothing.
+  kernel never calls whoever runs it" asks.
+
+**Settled.** The elaborator holds the check and its own state side by
+side, and no function of the kernel takes a closure of the driver. For
+each of the dozen, in this order of questions:
+
+1. *Is it needed at all?* The brackets of the count (`computed`,
+   `definition_walked`, `found_at`, `as_at`, `aside`) go with the piece
+   wave 4 left, which runs before this step (`README.md`).
+2. *Is it a step of a rule?* Then it is a value its driver advances, as
+   the rules are (`call.rs`).
+3. *Otherwise it is a mark:* a value the kernel gives, which only its
+   close takes, by value. What a closure did when its body failed is
+   read first, since a `?` between the two ends skips the close: either
+   the close is owed on that path too, or what the mark opened is given
+   up with the checkpoint around it. A mark still open where its
+   statement ends is refused in every build, as a part dropped is
+   (`Wrong::PartDropped`).
 
 ## Beside the task
 
