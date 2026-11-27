@@ -866,22 +866,30 @@ other once the parameter goes. Read so far:
   (`#[must_use]`), with the driver's code between, which is what "the
   kernel never calls whoever runs it" asks.
 
-**Settled.** The elaborator holds the check and its own state side by
-side, and no function of the kernel takes a closure of the driver. For
-each of the dozen, in this order of questions:
+**Open, for the session of step 8 to decide.** What follows is what a
+session that did not do this step recommended and the coordinator
+wrote down without reading the code; weigh it, do not take it as given.
 
-1. *Is it needed at all?* The brackets of the count (`computed`,
-   `definition_walked`, `found_at`, `as_at`, `aside`) go with the piece
-   wave 4 left, which runs before this step (`README.md`).
-2. *Is it a step of a rule?* Then it is a value its driver advances, as
-   the rules are (`call.rs`).
-3. *Otherwise it is a mark:* a value the kernel gives, which only its
-   close takes, by value. What a closure did when its body failed is
-   read first, since a `?` between the two ends skips the close: either
-   the close is owed on that path too, or what the mark opened is given
-   up with the checkpoint around it. A mark still open where its
-   statement ends is refused in every build, as a part dropped is
-   (`Wrong::PartDropped`).
+- *Who holds whom.* The recommendation: the elaborator holds the check
+  and its own state side by side. What would show it wrong: a place
+  where the kernel needs the driver's state inside one borrow of the
+  check.
+- *The functions that take a closure of the driver.* The piece wave 4
+  left removed `as_at` and `found_at` and made `in_front` a mark the
+  kernel gives and only its close takes (`front_opens`,
+  `front_closes`, `Wrong::FrontOpen` for one left open). Still closures:
+  `walked`, `walked_apart`, `aside`, `at_last`, `nested`, `answered`,
+  `computed`, `given_to_name`, `definition_walked`, `as_asked`,
+  `resume`. For each the questions are: is it needed at all; is it a
+  step of a rule, a value its driver advances (`call.rs`); or a mark as
+  `in_front` now is. A closure the kernel is handed and calls at once
+  may also be no call up at all, if it reads nothing of the driver the
+  kernel names: say for each which it is and why.
+- *What a mark costs that a closure did not.* A `?` between the two
+  ends of a mark skips the close, where a closure's function closed on
+  every path. `in_front` answers this in one way (refused where the
+  member is settled); whether that way fits each of the others is to be
+  read at each.
 
 ## Beside the task
 
