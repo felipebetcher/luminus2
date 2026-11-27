@@ -488,6 +488,10 @@ pub struct Tuning {
     pub woken: Woken,
     /// When whoever runs the rules with unknowns replays the count.
     pub replayed: Replayed,
+    /// Conversion runs nested on the stack of the thread, as it ran
+    /// before its machine (`convert/nested.rs`), while the two are held
+    /// against each other.
+    pub nested: bool,
 }
 
 /// When the elaborator replays the count of a definition: the engine
