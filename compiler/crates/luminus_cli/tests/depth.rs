@@ -54,7 +54,8 @@ fn diagnostics(name: &str, text: &str) -> usize {
     let main = folder.join("main.lus");
     std::fs::write(&main, text).expect("a file is written");
     let roots = vec![(runner::LIBRARY.to_owned(), runner::library())];
-    let sources = Sources::load(&roots, &[main], &Map::default(), 4).expect("the files are read");
+    let sources = Sources::load(&roots, &[main], &Map::default(), runner::TARGET, 4)
+        .expect("the files are read");
     let report = runner::base(Limits::default()).check(&sources);
     // Again on the smallest stacks, on a thread of the room they are said
     // to have: a walk that nests with no guard overflows it.
@@ -299,8 +300,8 @@ fn a_stack_one_definition_grew_is_not_spent_by_the_next() {
         let main = folder.join("main.lus");
         std::fs::write(&main, &text).expect("a file is written");
         let roots = vec![(runner::LIBRARY.to_owned(), runner::library())];
-        let sources =
-            Sources::load(&roots, &[main], &Map::default(), 4).expect("the files are read");
+        let sources = Sources::load(&roots, &[main], &Map::default(), runner::TARGET, 4)
+            .expect("the files are read");
         let report = runner::base(limits).check(&sources);
         let _ = std::fs::remove_dir_all(&folder);
         let shallow_at = text.find("shallow =").expect("`shallow` is defined") as u32;

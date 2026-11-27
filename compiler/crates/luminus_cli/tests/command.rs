@@ -1,8 +1,11 @@
 //! The command line: a budget of the run is set by `--budget NAME=N`
 //! (`language/errors.md`, Limits), and a wrong one is a wrong use; `dump
-//! core` writes each definition as the core holds it (Terms).
+//! core` writes each definition as the core holds it (Terms); `--fix`
+//! applies the fixes in rounds to the files the paths name (Fixes); a
+//! run is for its target, which `std.target` names (`language/
+//! library.md`, The target), and has no root `--root` does not give.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Runs `luminus check` over a program of `tests/` with the root `std`
 /// at `library/` and the options given: its exit status and what it
@@ -64,4 +67,156 @@ fn dump_core_writes_every_call_by_its_name_and_every_constructor_with_its_type()
     assert!(written.contains("natural_sum(n, 1)"), "{written}");
     let (status, _) = run(&["dump"], &[], "elaboration/messages_core.lus");
     assert_eq!(status, 2);
+}
+
+/// Runs the command with exactly the arguments given: its exit status and
+/// what it wrote.
+fn command(arguments: &[String]) -> (u8, String) {
+    let (mut output, mut errors) = (Vec::new(), Vec::new());
+    let status = luminus_cli::run(arguments, &mut output, &mut errors);
+    let written = String::from_utf8(output).expect("the output is text")
+        + &String::from_utf8(errors).expect("the errors are text");
+    (status, written)
+}
+
+/// A folder of its own for a test, made new.
+fn folder(name: &str) -> PathBuf {
+    let folder =
+        std::env::temp_dir().join(format!("luminus-command-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(folder.join("app")).expect("the folder is made");
+    folder
+}
+
+/// A call whose entries have no names, where the callee runs: LUS2059,
+/// whose fix names them.
+const UNNAMED: &str = "minimum = function (a: u64, b: u64) -> u64 { a };\n\
+                       unnamed = function (x: u64, y: u64) -> u64 { minimum(x, y) };\n";
+
+#[test]
+fn fix_writes_the_files_the_paths_name_and_no_other() {
+    let folder = folder("fix");
+    let main = folder.join("main.lus");
+    let reached = folder.join("app/reached.lus");
+    std::fs::write(
+        &reached,
+        format!(
+            "public {}",
+            UNNAMED.replace("\nunnamed", "\npublic unnamed")
+        ),
+    )
+    .unwrap();
+    // `again` has a fix in its own file; `uses` rests on `unnamed`, so
+    // the error of the file it reaches is said, with a fix there.
+    std::fs::write(
+        &main,
+        "(minimum, unnamed) = app.reached;\n\
+         again = function (x: u64, y: u64) -> u64 { minimum(x, y) };\n\
+         uses = function (x: u64) -> u64 { unnamed(x = x, y = x) };\n",
+    )
+    .unwrap();
+    let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../library");
+    let arguments = |fix: bool| {
+        let mut arguments = vec!["check".to_owned()];
+        for (name, directory) in [("std", library.clone()), ("app", folder.join("app"))] {
+            arguments.push("--root".to_owned());
+            arguments.push(format!("{name}={}", directory.display()));
+        }
+        if fix {
+            arguments.push("--fix".to_owned());
+        }
+        arguments.push(main.display().to_string());
+        arguments
+    };
+    let (status, written) = command(&arguments(true));
+    let fixed = std::fs::read_to_string(&main).unwrap();
+    let left = std::fs::read_to_string(&reached).unwrap();
+    // The file of the path is fixed and checks; the file it only reaches
+    // is not written, and its error is said where the definition rests
+    // on it.
+    assert!(
+        fixed.contains("minimum(a = x, b = y)"),
+        "{fixed}\n{written}"
+    );
+    assert!(left.contains("minimum(x, y)"), "{left}");
+    assert_eq!(status, 1, "{written}");
+    assert!(written.contains("reached.lus:2"), "{written}");
+    assert!(!written.contains("main.lus:2"), "{written}");
+    // What was written checks as it was said.
+    let (again, said) = command(&arguments(false));
+    assert_eq!(again, 1, "{said}");
+    assert!(said.contains("reached.lus:2"), "{said}");
+    assert!(!said.contains("main.lus:2"), "{said}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn fix_stops_at_its_budget_of_rounds() {
+    let folder = folder("rounds");
+    let main = folder.join("main.lus");
+    std::fs::write(&main, UNNAMED).unwrap();
+    let (status, written) = run(
+        &["check"],
+        &["--fix", "--budget", "rounds=0"],
+        &main.display().to_string(),
+    );
+    assert_eq!(status, 1, "{written}");
+    assert!(written.contains("budget of 0 rounds"), "{written}");
+    assert_eq!(std::fs::read_to_string(&main).unwrap(), UNNAMED);
+    let (status, _) = run(&["dump", "core"], &["--fix"], &main.display().to_string());
+    assert_eq!(status, 2);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_run_is_for_its_target_and_std_target_names_it() {
+    let folder = folder("target");
+    let main = folder.join("main.lus");
+    std::fs::write(
+        &main,
+        "(Target, target) = std.target;\n\
+         linux = function () -> Equal(target, .X86_64Linux) { .Reflexivity };\n",
+    )
+    .unwrap();
+    // A `target.lus` under the root `std` is not read.
+    let std = folder.join("std");
+    std::fs::create_dir_all(&std).unwrap();
+    let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../library");
+    for entry in std::fs::read_dir(library).unwrap() {
+        let path = entry.unwrap().path();
+        std::fs::copy(&path, std.join(path.file_name().unwrap())).unwrap();
+    }
+    std::fs::write(std.join("target.lus"), "public target = 0;\n").unwrap();
+    let main = main.display().to_string();
+    let root = format!("std={}", std.display());
+    for (target, expected) in [("x86_64-linux", 0), ("arm64-apple", 1)] {
+        let arguments = ["check", "--root", &root, "--target", target, &main];
+        let arguments: Vec<String> = arguments.iter().map(|word| (*word).to_owned()).collect();
+        let (status, written) = command(&arguments);
+        assert_eq!(status, expected, "{target}: {written}");
+    }
+    let (status, written) = command(&[
+        "check".to_owned(),
+        "--target".to_owned(),
+        "vax".to_owned(),
+        main,
+    ]);
+    assert_eq!(status, 2, "{written}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_run_has_no_root_its_command_does_not_give() {
+    let folder = folder("roots");
+    let main = folder.join("main.lus");
+    // The prelude is a module of the root `std`, which this run lacks.
+    std::fs::write(
+        &main,
+        "same = function (n: u64) -> Equal(n, n) { .Reflexivity };\n",
+    )
+    .unwrap();
+    let (status, written) = command(&["check".to_owned(), main.display().to_string()]);
+    assert_eq!(status, 1, "{written}");
+    assert!(written.contains("LUS1004"), "{written}");
+    let _ = std::fs::remove_dir_all(&folder);
 }

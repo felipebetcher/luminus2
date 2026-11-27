@@ -942,7 +942,7 @@ Still moving: until the piece wave 4 left and step 8 of wave 5 land (`wave5.md`,
 | What can be built, a property of the walk (never, waits, yes; `Property::either`): `Check::built`, `Check::constructors_built`, `Check::constructor_built`, `Check::alone` | kernel `built.rs`, `matching.rs` (`alone`) | 4 (done) | 10, 16, 37, 39 |
 | A value taken apart in front of its statement, any constructor | elab `front.rs` (`taken_apart`) | 4 (done) | 16, 26, 34 |
 | The one reader of entries, by place; LUS2058, LUS2059 and their fixes | elab `call.rs` | 8 (done) | 16 (binders the search fills), 25 (instance binders), 40 (lambdas) |
-| Bringing an older program in line with the rule of entries | `scratchpad/foundation/fix_entries.py` (`tests/CLAUDE.md`) | 8 (done) | every unit that moves an audit program into `tests/` |
+| Bringing an older program in line with the rule of entries | `luminus check --fix` (`tests/CLAUDE.md`, Entries) | 8, 50 | every unit that moves an audit program into `tests/` |
 | A site read whole: `Read::of_site` gives `OfSite { path, mentioned }` | `luminus_terms`, kernel `level.rs` | 6b (done) | every reader of a site, the oracle's copy |
 | The stack's limit bounds the stacks in use, reset with the budgets at each definition (`Check::within`) | `luminus_structures/src/stack.rs` | 6b (done) | 52 |
 | The fields of a value by its constructor, read one way: `Check::fields_by_constructor`; a branch's field placed at its pattern (`Check::field_stands_at`) | kernel `typing.rs` | 37 (done) | 14, 36 (`cells.rs`, `places.rs`), 38 |

@@ -7,10 +7,14 @@
 use std::io::Write;
 use std::sync::Arc;
 
-use luminus_diagnostics::{Code, Severity, write_json, write_json_string, write_text};
+use std::path::PathBuf;
+
+use luminus_diagnostics::{
+    Code, Severity, Sources as _, write_json, write_json_string, write_text,
+};
 
 use crate::arguments::{self, Check, Command, Format, USAGE};
-use crate::{Base, Records, Sources, available_threads};
+use crate::{Base, Checked, Ended, ReadError, Records, Sources, available_threads, fix};
 use luminus_structures::Map;
 
 /// The run has no error.
@@ -46,10 +50,7 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
             PASSED
         }
         Command::DumpCore(arguments) => {
-            let texts = Map::default();
-            let threads = available_threads();
-            let loaded = Sources::load(&arguments.roots, &arguments.paths, &texts, threads);
-            let sources = match loaded {
+            let sources = match load(&arguments, &Map::default()) {
                 Ok(sources) => sources,
                 Err(error) => {
                     let _ = writeln!(errors, "luminus: {error}");
@@ -67,10 +68,7 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
             if report.fails(false) { FAILED } else { PASSED }
         }
         Command::Check(arguments) => {
-            let texts = Map::default();
-            let threads = available_threads();
-            let loaded = Sources::load(&arguments.roots, &arguments.paths, &texts, threads);
-            let sources = match loaded {
+            let sources = match load(&arguments, &Map::default()) {
                 Ok(sources) => sources,
                 Err(error) => {
                     let _ = writeln!(errors, "luminus: {error}");
@@ -78,7 +76,15 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
                 }
             };
             let records = records(&arguments, errors);
-            let report = Base::none(arguments.limits, records).check(&sources);
+            let (sources, report) = if arguments.fix {
+                match fixed(&arguments, sources, records, errors) {
+                    Ok(Checked { sources, report }) => (sources, report),
+                    Err(status) => return status,
+                }
+            } else {
+                let report = Base::none(arguments.limits, records).check(&sources);
+                (sources, report)
+            };
             for (index, diagnostic) in report.diagnostics().iter().enumerate() {
                 match arguments.format {
                     Format::Text => {
@@ -120,6 +126,91 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
     };
     let _ = output.write_all(written.as_bytes());
     status
+}
+
+/// The files of the run the arguments name, with the text of a file, by
+/// where the file system holds it, where it is not the one on disk.
+fn load(arguments: &Check, texts: &Map<PathBuf, String>) -> Result<Sources, ReadError> {
+    Sources::load(
+        &arguments.roots,
+        &arguments.paths,
+        texts,
+        arguments.target,
+        available_threads(),
+    )
+}
+
+/// Applies the fixes of the run in rounds, each checked over a base of
+/// the first check, and writes the files they changed: the check of
+/// what was written, or the exit status where it could not be done.
+/// Where the rounds stopped for a cause other than having no fix left,
+/// the run says it.
+fn fixed(
+    arguments: &Check,
+    sources: Sources,
+    records: Option<Arc<Records>>,
+    errors: &mut dyn Write,
+) -> Result<Checked, u8> {
+    let (base, report) = Base::new(&sources, arguments.limits, records);
+    let first = Checked { sources, report };
+    let rounds = fix(first, arguments.rounds, |texts| {
+        let sources = load(arguments, texts)?;
+        let report = base.check(&sources);
+        Ok::<_, ReadError>(Checked { sources, report })
+    });
+    let fixed = match rounds {
+        Ok(fixed) => fixed,
+        Err(error) => {
+            let _ = writeln!(errors, "luminus: {error}");
+            return Err(WRONG_USE);
+        }
+    };
+    if let Err((path, error)) = crate::fix::write(&fixed.texts) {
+        let _ = writeln!(errors, "luminus: cannot write {}: {error}", path.display());
+        return Err(WRONG_USE);
+    }
+    let _ = writeln!(
+        errors,
+        "luminus: the fixes: {} fixed, {} rounds, {} files written",
+        fixed.fixed,
+        fixed.rounds,
+        fixed.texts.len()
+    );
+    match &fixed.ended {
+        Ended::Done => {}
+        Ended::TakenBack(brought) => {
+            let _ = writeln!(
+                errors,
+                "luminus: the next round brought an error with no fix, so it was taken back \
+                 and the fixes stop:"
+            );
+            for diagnostic in brought {
+                let _ = write!(errors, "{diagnostic}");
+            }
+        }
+        Ended::Unheld(left) => {
+            let diagnostics = fixed.last.report.diagnostics();
+            for index in left {
+                let place = diagnostics[*index].place;
+                let source = fixed.last.sources.source(place.file);
+                let at = source.line_column(place.start);
+                let _ = writeln!(
+                    errors,
+                    "luminus: the fix of {} at {}:{} leaves it where it was, a fault of the \
+                     compiler; the fixes stop",
+                    diagnostics[*index].code, source.path, at.line
+                );
+            }
+        }
+        Ended::Budget => {
+            let _ = writeln!(
+                errors,
+                "luminus: the fixes stopped at the budget of {} rounds",
+                arguments.rounds
+            );
+        }
+    }
+    Ok(fixed.last)
 }
 
 /// The records the arguments name, where they can be opened: a store

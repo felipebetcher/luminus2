@@ -22,6 +22,10 @@
 //! `#[role` are parsed. A file that no module of roles reaches waits on
 //! each, as on the prelude (`waits_on_roles`).
 //!
+//! The path `std.target` ends in the module the compiler writes for the
+//! target of the run (`target.rs`), and a `target.lus` under the root
+//! `std` is not read (`language/library.md`, The target).
+//!
 //! A file's number is the order it was loaded in, which is the same on
 //! every run: the files of the paths in the order of their paths, then
 //! the modules bare in every file and the modules of roles in the order
@@ -39,7 +43,7 @@ use luminus_elaborator::{Reached, Roles, reaches, roles_declared};
 use luminus_structures::Lines;
 use luminus_syntax::{Statement, SyntaxTree, parse};
 
-use crate::in_parallel;
+use crate::{Target, in_parallel};
 use luminus_structures::{Map, Set};
 
 /// The root whose `prelude` and `fixed_integers` are in scope in every
@@ -53,6 +57,10 @@ const BARE: [&str; 2] = ["prelude", "fixed_integers"];
 /// The name the roots of a run are shown under, where an error is about
 /// them.
 const COMMAND: &str = "<roots>";
+/// The module of the root `std` the compiler writes, and the name its
+/// file is shown under.
+const TARGET: &str = "target";
+const TARGET_SHOWN: &str = "<std.target>";
 
 /// A module a file reaches.
 pub(crate) struct Edge {
@@ -66,6 +74,9 @@ pub(crate) struct Edge {
 
 struct SourceFile {
     path: String,
+    /// Where the file system holds it: none for the module the compiler
+    /// writes and for a file given as a text alone.
+    real: Option<PathBuf>,
     tree: SyntaxTree,
     lines: Lines,
     /// The name of its module: its path from the deepest root that holds
@@ -139,6 +150,9 @@ impl std::fmt::Display for ReadError {
 struct Wanted {
     shown: PathBuf,
     real: PathBuf,
+    /// Whether it is the module `std.target`, which the compiler writes
+    /// and nothing reads from disk.
+    written: bool,
 }
 
 /// A path a file writes from a root: the names, the root first, and
@@ -162,6 +176,7 @@ struct Loader<'run> {
     /// in every file, whose names the roots are checked against.
     ready: Map<PathBuf, SourceFile>,
     texts: &'run Map<PathBuf, String>,
+    target: Target,
     threads: usize,
     files: Vec<SourceFile>,
     /// The number of each file loaded or about to be, by its real path.
@@ -178,8 +193,8 @@ impl Sources {
     /// roots: a path that is a directory names every `.lus` file under
     /// it. A root is a name and a directory. `texts` holds the text of a
     /// file, by its path as the file system names it, where it is not
-    /// the one on disk. The files are read on `threads`, and a run of
-    /// them is checked on as many.
+    /// the one on disk. The run is for `target`. The files are read on
+    /// `threads`, and a run of them is checked on as many.
     ///
     /// # Errors
     ///
@@ -188,6 +203,7 @@ impl Sources {
         roots: &[(String, PathBuf)],
         paths: &[PathBuf],
         texts: &Map<PathBuf, String>,
+        target: Target,
         threads: usize,
     ) -> Result<Self, ReadError> {
         let Given {
@@ -240,6 +256,7 @@ impl Sources {
             roots: &roots,
             ready,
             texts,
+            target,
             threads,
             files: Vec::new(),
             numbers: Map::default(),
@@ -253,7 +270,11 @@ impl Sources {
                 path: shown.to_string_lossy().into_owned(),
                 error,
             })?;
-            loader.want(Wanted { shown, real });
+            loader.want(Wanted {
+                shown,
+                real,
+                written: false,
+            });
         }
         let named = loader.wave.len();
         // The modules always in scope are loaded whoever reaches them.
@@ -265,6 +286,7 @@ impl Sources {
                     let number = loader.want(Wanted {
                         shown: library.shown.join(&file),
                         real: library.directory.join(&file),
+                        written: false,
                     });
                     bare.push(number);
                 }
@@ -277,7 +299,8 @@ impl Sources {
             let mut under = Vec::new();
             collect(&library.directory, false, &mut under)?;
             let mut found = Vec::new();
-            for real in under {
+            let target = library.directory.join(format!("{TARGET}.lus"));
+            for real in under.into_iter().filter(|real| *real != target) {
                 let inside = real
                     .strip_prefix(&library.directory)
                     .expect("a file under a root")
@@ -286,6 +309,7 @@ impl Sources {
                 let module = loader.module(&Wanted {
                     shown: shown.clone(),
                     real: real.clone(),
+                    written: false,
                 });
                 if !module.starts_with(&format!("{LIBRARY}.")) {
                     continue;
@@ -310,7 +334,14 @@ impl Sources {
                     }
                 };
                 if declares {
-                    found.push((module, Wanted { shown, real }));
+                    found.push((
+                        module,
+                        Wanted {
+                            shown,
+                            real,
+                            written: false,
+                        },
+                    ));
                 }
             }
             found.sort_by(|left, right| left.0.cmp(&right.0));
@@ -421,6 +452,16 @@ impl Sources {
     #[must_use]
     pub fn path(&self, file: File) -> &str {
         &self.files[file.index()].path
+    }
+
+    /// Where a fix writes a file: a file a path of the run names, which
+    /// the file system holds (`language/errors.md`, Fixes). None for any
+    /// other: a file only reached, the module the compiler writes, and
+    /// the roots.
+    #[must_use]
+    pub fn written_at(&self, file: File) -> Option<&Path> {
+        let file = self.files.get(file.index())?;
+        file.real.as_deref().filter(|_| file.named)
     }
 
     /// The name of the module a file is.
@@ -545,6 +586,7 @@ impl SourceFile {
         match parse(text) {
             Ok(tree) => Ok(Self {
                 path,
+                real: None,
                 tree,
                 lines,
                 module,
@@ -690,7 +732,7 @@ impl Loader<'_> {
         let wave = std::mem::take(&mut self.wave);
         let names: Set<&str> = self.roots.iter().map(|root| root.name.as_str()).collect();
         let modules: Vec<String> = wave.iter().map(|wanted| self.module(wanted)).collect();
-        let texts = self.texts;
+        let (texts, target) = (self.texts, self.target);
         let ready: Vec<std::sync::Mutex<Option<SourceFile>>> = wave
             .iter()
             .map(|wanted| std::sync::Mutex::new(self.ready.remove(&wanted.real)))
@@ -698,14 +740,19 @@ impl Loader<'_> {
         let items: Vec<_> = wave.iter().zip(&modules).zip(&ready).collect();
         let read = in_parallel(&items, self.threads, |((wanted, module), ready)| {
             let read = ready.lock().expect("each file is read once").take();
-            let file = match read {
+            let mut file = match read {
                 Some(file) => file,
                 None => {
-                    let text = read_text(texts, &wanted.shown, &wanted.real)?;
+                    let text = if wanted.written {
+                        target.module()
+                    } else {
+                        read_text(texts, &wanted.shown, &wanted.real)?
+                    };
                     let shown = wanted.shown.to_string_lossy().into_owned();
                     SourceFile::new(shown, (*module).clone(), text)?
                 }
             };
+            file.real = (!wanted.written).then(|| wanted.real.clone());
             // A file with a syntax error is not checked, and reaches what
             // its statements that parsed whole write, so that the errors
             // of the files only it reaches are reported too
@@ -758,6 +805,21 @@ impl Loader<'_> {
         if steps.is_empty() {
             return None;
         }
+        if root.name == LIBRARY && steps == [TARGET] {
+            let to = self.want(Wanted {
+                shown: PathBuf::from(TARGET_SHOWN),
+                real: root.directory.join(format!("{TARGET}.lus")),
+                written: true,
+            });
+            let path = format!("{LIBRARY}.{TARGET}");
+            self.reached
+                .insert(path.clone(), Reached::File(to.index() as u32));
+            return Some(Edge {
+                to: Some(to),
+                place: Some(written.place),
+                path,
+            });
+        }
         let mut path = root.name.clone();
         let mut directory = root.directory.clone();
         let mut shown = root.shown.clone();
@@ -796,6 +858,7 @@ impl Loader<'_> {
                     let to = self.want(Wanted {
                         shown: shown.join(&file),
                         real: directory.join(&file),
+                        written: false,
                     });
                     self.reached
                         .insert(path.clone(), Reached::File(to.index() as u32));

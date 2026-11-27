@@ -11,7 +11,8 @@ a token, a term or a rule: whoever finds an error makes the diagnostic.
   the holder's; `Location` is the bytes of a file of the run.
 - `source`: what a writer reads of the files of a run.
 - `text`, `json`: the two written forms of `language/errors.md`.
-- `fix`: `FixRound`, the fixes that are applied together.
+- `fix`: `FixRound`, the fixes that are applied together, in the files
+  the round may write.
 
 The text of a message is with the code that finds the error, as a
 template, never here. Whatever a message names is a value of its

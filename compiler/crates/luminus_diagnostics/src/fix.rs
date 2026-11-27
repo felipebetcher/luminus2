@@ -4,7 +4,8 @@
 //! The edits of one diagnostic are taken together or not at all
 //! (`language/errors.md`, Fixes). A round goes through the diagnostics in
 //! the order they are reported and takes each whose edits meet none taken
-//! before; one left out is found again by the check after the round. Two
+//! before and stand in files the round may write; one left out is found
+//! again by the check after the round. Two
 //! edits meet when they share a byte, or when both insert at one offset,
 //! where no order between them is right. Two equal edits are one, so two
 //! diagnostics that ask for the same change are both fixed by it. An
@@ -38,9 +39,11 @@ pub struct FixRound {
 }
 
 impl FixRound {
-    /// The round over the diagnostics of one check.
+    /// The round over the diagnostics of one check, which writes only
+    /// the files `writes` holds: a fix with an edit in another file is
+    /// not taken.
     #[must_use]
-    pub fn choose(diagnostics: &[Diagnostic<Location>]) -> Self {
+    pub fn choose(diagnostics: &[Diagnostic<Location>], writes: impl Fn(File) -> bool) -> Self {
         // The edits taken, by file, start and end. That order puts an
         // insertion before a replacement that starts where it stands, and
         // makes the two neighbours of a new edit the only ones it can meet.
@@ -51,6 +54,10 @@ impl FixRound {
             added.clear();
             let mut whole = !diagnostic.edits.is_empty();
             for edit in &diagnostic.edits {
+                if !writes(edit.place.file) {
+                    whole = false;
+                    break;
+                }
                 let Location { file, start, end } = edit.place;
                 let key = (file, start, end);
                 if let Some(same) = taken.get(&key) {

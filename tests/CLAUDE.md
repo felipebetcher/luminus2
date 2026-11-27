@@ -79,11 +79,11 @@ it, and a program with a `std` of its own checks its own.
 **Entries.** A program writes the entries of each call, constructor,
 tuple and pattern in the order of the declaration, named where the callee
 runs (`language/syntax.md`, Application). A program written before that
-rule is brought in line by its fixes, applied in rounds:
-`python3 scratchpad/foundation/fix_entries.py PATH...` over programs or
-folders, and `--std` for `library/`, after `cargo build -p luminus_cli`.
-What it prints as `NOFIX`, the bare name of another binder, is written by
-hand with the meaning it had.
+rule is brought in line by its fixes, applied in rounds: `luminus check
+--root std=library --fix PATH...`, with the roots the program has, where
+each file to write is a path, `library/` among them. An entry that is the
+bare name of another binder has no fix, and is left as an error: it is
+written by hand with the meaning it had.
 
 Run them all, one folder or one program, by a part of the path:
 

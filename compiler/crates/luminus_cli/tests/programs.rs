@@ -62,12 +62,11 @@ mod oracle;
 mod runner;
 
 use std::fmt::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use luminus_cli::{Report, available_threads, check_with, in_parallel};
-use luminus_diagnostics::{Diagnostic, FixRound, Location, Sources as _};
 use luminus_kernel::Limits;
 use luminus_structures::Map;
 use runner::{
@@ -409,60 +408,36 @@ fn written(program: &Program, checked: &Checked<'_>, tunings: Tunings) -> Result
     Ok(how)
 }
 
-/// Applies one round of the fixes of a program and checks it again. What
-/// the new check reports may be what was not fixed, where the round moved
-/// it to, and a new diagnostic that has a fix of its own. Anything else is
-/// written to `how`: a fix that left its diagnostic, or a round that
-/// brought an error with no fix, which `--fix` would take back.
+/// Applies one round of the fixes of a program and checks it again, as
+/// `luminus check --fix` does (`luminus_cli::round`). What the new check
+/// reports may be what was not fixed, where the round moved it to, and a
+/// new diagnostic that has a fix of its own. Anything else is written to
+/// `how`: a fix that left its diagnostic, or a round that brought an
+/// error with no fix, which `--fix` would take back.
 fn fixes_hold(
     program: &Program,
     before: &Checked<'_>,
     tunings: Tunings,
     how: &mut String,
 ) -> Result<(), String> {
-    let diagnostics = before.report.diagnostics();
-    let round = FixRound::choose(diagnostics);
-    let mut texts = Map::default();
-    for file in round.files() {
-        let source = before.sources.source(file);
-        texts.insert(real(Path::new(source.path)), round.apply(file, source.text));
-    }
-    if texts.is_empty() {
+    let checked = |texts: &Map<PathBuf, String>| {
+        let Checked {
+            sources, report, ..
+        } = Checked::new(program, texts, tunings)?;
+        Ok::<_, String>(luminus_cli::Checked { sources, report })
+    };
+    let texts = Map::default();
+    let Some(round) = luminus_cli::round(&before.sources, &before.report, &texts, checked)? else {
         return Ok(());
-    }
-    let after = Checked::new(program, &texts, tunings)?;
-    let path = |checked: &Checked<'_>, place: Location| {
-        real(Path::new(checked.sources.source(place.file).path))
     };
-    let moved = |diagnostic: &Diagnostic<Location>| {
-        let place = diagnostic.place;
-        (
-            path(before, place),
-            round.moved(place.file, place.start),
-            diagnostic.code,
-        )
-    };
-    let (mut fixed, mut kept) = (Vec::new(), Vec::new());
-    for (index, diagnostic) in diagnostics.iter().enumerate() {
-        if round.fixes(index) {
-            fixed.push(moved(diagnostic));
-        } else {
-            kept.push(moved(diagnostic));
-        }
+    let diagnostics = round.after.report.diagnostics();
+    for index in round.judged.left {
+        how.push_str("  its fix leaves it where it was:\n");
+        runner::write(&round.after.sources, &diagnostics[index], how);
     }
-    kept.sort();
-    for diagnostic in after.report.diagnostics() {
-        let place = diagnostic.place;
-        let found = (path(&after, place), place.start, diagnostic.code);
-        if let Ok(index) = kept.binary_search(&found) {
-            kept.remove(index);
-        } else if fixed.contains(&found) {
-            how.push_str("  its fix leaves it where it was:\n");
-            after.write(diagnostic, how);
-        } else if diagnostic.edits.is_empty() {
-            how.push_str("  the fixes bring an error that has no fix:\n");
-            after.write(diagnostic, how);
-        }
+    for index in round.judged.brought {
+        how.push_str("  the fixes bring an error that has no fix:\n");
+        runner::write(&round.after.sources, &diagnostics[index], how);
     }
     Ok(())
 }

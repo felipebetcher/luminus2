@@ -1086,6 +1086,13 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          fingerprints",
     ),
     (
+        "luminus_cli/src/arguments.rs",
+        &["ROUNDS"],
+        "a bound of the run, which only stops: the rounds of `--fix` where the command \
+         sets none, `--budget rounds=N`. At it the run says it stopped, and the files hold \
+         the last round that held",
+    ),
+    (
         "luminus_cli/src/command.rs",
         &["PASSED", "FAILED", "WRONG_USE"],
         "the exit statuses of the program",
