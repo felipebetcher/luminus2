@@ -235,7 +235,7 @@ pub(crate) fn empty_type(check: &mut Ck<'_>) -> Elab<Option<Value<Unknown>>> {
     let Some((block, member)) = check.run_mut().role(Role::Empty) else {
         return Ok(None);
     };
-    let import = check.run_mut().import(block, member);
+    let import = check.writer_mut().import(block, member);
     Ok(Some(
         crate::unify::applied(check, luminus_kernel::Callee::Member(import), &[])?.0,
     ))
@@ -355,7 +355,7 @@ pub(crate) fn of_atoms(
     let mut types = [None, None];
     for (at, name) in [Role::Natural, Role::Integer].into_iter().enumerate() {
         if let Some((block, member)) = check.run_mut().role(name) {
-            let import = check.run_mut().import(block, member);
+            let import = check.writer_mut().import(block, member);
             types[at] =
                 Some(crate::unify::applied(check, luminus_kernel::Callee::Member(import), &[])?.0);
         }
@@ -720,7 +720,7 @@ fn lemmas(check: &mut Ck<'_>) -> Elab<Option<Lemmas>> {
         let Some((block, member)) = check.run_mut().role(name) else {
             return Ok(None);
         };
-        let import = check.run_mut().import(block, member);
+        let import = check.writer_mut().import(block, member);
         Ok(Some((
             import,
             crate::unify::applied(check, luminus_kernel::Callee::Member(import), &[])?.0,
@@ -1389,7 +1389,7 @@ fn intern_once<'s>(
         Shape::Rigid(mentioned, _) => {
             let declaration = match mentioned.block {
                 Some(block) => block.declaration(mentioned.member),
-                None => check.run().writer.declaration(mentioned.member),
+                None => check.writer().declaration(mentioned.member),
             };
             matches!(
                 declaration,
@@ -1946,12 +1946,12 @@ fn head_of<'s>(
         return Ok(head);
     }
     let import = match block {
-        Some(block) => check.run_mut().import(block, member),
+        Some(block) => check.writer_mut().import(block, member),
         None => Import::Own(member),
     };
     let declaration = match block {
         Some(block) => block.declaration(member),
-        None => check.run().writer.declaration(member),
+        None => check.writer().declaration(member),
     };
     let head = match declaration {
         Some(declaration) => read_head(check, reader, import, block, key, declaration, type_)?,
@@ -2028,7 +2028,7 @@ fn read_head<'s>(
         luminus_terms::Declaration::Constructor { former, number, .. } => {
             let former_declaration = match block {
                 Some(block) => block.declaration(former),
-                None => check.run().writer.declaration(former),
+                None => check.writer().declaration(former),
             };
             let Some(luminus_terms::Declaration::Former {
                 parameters: count, ..
@@ -2799,7 +2799,7 @@ fn refutation_at(
         let Value::Local(variable) = value else {
             return Ok(None);
         };
-        let environment = check.run().writer.environment_now();
+        let environment = check.writer().environment_now();
         let mut branches = Vec::with_capacity(count);
         for number in 0..count as u32 {
             let Some(probe) = check.probe(weak, value, number, environment)? else {

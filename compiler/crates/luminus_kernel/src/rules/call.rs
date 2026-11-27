@@ -725,7 +725,7 @@ impl<'s, R: Run<'s>> Call<'s, R> {
         // An argument not known yet, as an instance the end of its
         // statement fills, is asked where it is known.
         if through {
-            let forced = check.state.force(&check.run, value)?;
+            let forced = check.state.force(&check.work, value)?;
             if check.state.flexible(forced).is_some() {
                 check.oblige(Obligation::CalledThrough { value })?;
                 return Ok(());
@@ -836,7 +836,7 @@ impl<'s, R: Run<'s>> Function<'s, R> {
             }
         }
         let instruction = check.instruction(function, telescope)?;
-        let callee = check.state.force(&check.run, function)?;
+        let callee = check.state.force(&check.work, function)?;
         let runs = kind == Kind::Runs && !check.jumps_to(callee);
         check.called(
             place,
@@ -866,7 +866,7 @@ impl<'s, R: Run<'s>> Function<'s, R> {
             };
             check.called_in_cycle(mention, arguments, instances)?;
         }
-        let callee = check.state.force(&check.run, function)?;
+        let callee = check.state.force(&check.work, function)?;
         let arguments = check.given(telescope);
         check.join_called(callee, arguments)?;
         if let Value::Local(local) = callee
@@ -1190,7 +1190,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function: Value<R::Unknown>,
         telescope: &Telescope,
     ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
-        let Value::Rigid(rigid) = self.state.force(&self.run, function)? else {
+        let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
             return Ok(None);
         };
         let global = self.state.region.rigids[rigid.0].global();
@@ -1217,18 +1217,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// application is no call.
     /// What a callee builds a value with, where it does.
     fn builds_a_value(&mut self, function: Value<R::Unknown>) -> Result<Option<Builds>, Wrong> {
-        let Value::Rigid(rigid) = self.state.force(&self.run, function)? else {
+        let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
             return Ok(None);
         };
         let global = self.state.region.rigids[rigid.0].global();
         Ok(
-            match self.state.declaration(&self.run, global, Part::Kind) {
+            match self.state.declaration(&self.work, global, Part::Kind) {
                 Some(Declaration::Constructor { .. }) => {
                     let former = self
                         .state
-                        .former_of(&self.run, global)
+                        .former_of(&self.work, global)
                         .ok_or(Wrong::Malformed)?;
-                    let parameters = self.state.parameters(&self.run, former)?;
+                    let parameters = self.state.parameters(&self.work, former)?;
                     Some(Builds::Constructor { parameters })
                 }
                 Some(Declaration::Former { .. }) => Some(Builds::Former),
@@ -1245,7 +1245,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function: Value<R::Unknown>,
         telescope: &Telescope,
     ) -> Result<(), Wrong> {
-        let Value::Rigid(rigid) = self.state.force(&self.run, function)? else {
+        let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
             return Ok(());
         };
         let global = self.state.region.rigids[rigid.0].global();
@@ -1280,7 +1280,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function: Value<R::Unknown>,
         telescope: &Telescope,
     ) -> Result<Option<usize>, Wrong> {
-        let Value::Rigid(rigid) = self.state.force(&self.run, function)? else {
+        let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
             return Ok(None);
         };
         let global = self.state.region.rigids[rigid.0].global();

@@ -40,9 +40,9 @@
 //! so the two have one tag, and a rule that asks no more of a term before
 //! it walks it, as `define` of a member's root, reads the same of both.
 //!
-//! The reader is a type of the run, so the run of every other admission
-//! reads the block itself and pays nothing for the notes, and its driver
-//! one test of the tries it was given for each term it walks.
+//! The reader is the check's work (`Frozen`), which notes a read only
+//! where it was given tries: every other admission pays one test of
+//! them for each read, and its driver one for each term it walks.
 //!
 //! Time: one walk of the block, and for each try the walk of its
 //! alternative to where it ends or is refused, and a rollback of what it
@@ -50,10 +50,7 @@
 
 use std::cell::Cell;
 
-use luminus_terms::{
-    Block, Branch, BranchForm, Declaration, Form, Member, Name, Never, OfSite, Read, Site, Stated,
-    Term, Written,
-};
+use luminus_terms::Term;
 
 use crate::rules::check::Check;
 use crate::rules::run::{Refusal, Run, Wrong};
@@ -78,8 +75,7 @@ pub enum Tried {
 
 /// The terms of a block with tries, read with each read of a term that
 /// has them noted.
-pub(crate) struct Trying<'s> {
-    block: &'s Block,
+pub struct Trying {
     /// The group of each term that has tries.
     groups: Map<Term, usize>,
     /// For each group, its tries: the index of each and its alternative.
@@ -93,8 +89,8 @@ pub(crate) struct Trying<'s> {
     answers: Vec<Cell<Tried>>,
 }
 
-impl<'s> Trying<'s> {
-    pub(crate) fn new(block: &'s Block, tries: &[(Term, Term)]) -> Self {
+impl Trying {
+    pub(crate) fn new(tries: &[(Term, Term)]) -> Self {
         let mut groups: Map<Term, usize> = Map::default();
         let mut grouped: Vec<Vec<(usize, Term)>> = Vec::new();
         for (index, &(at, alternative)) in tries.iter().enumerate() {
@@ -105,7 +101,6 @@ impl<'s> Trying<'s> {
             grouped[group].push((index, alternative));
         }
         Self {
-            block,
             read: (0..grouped.len()).map(|_| Cell::new(false)).collect(),
             groups,
             tries: grouped,
@@ -123,7 +118,7 @@ impl<'s> Trying<'s> {
     }
 
     /// Notes a read of a term.
-    fn note(&self, term: Term) {
+    pub(crate) fn note(&self, term: Term) {
         let Some(&group) = self.groups.get(&term) else {
             return;
         };
@@ -191,72 +186,5 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
             });
         }
-    }
-}
-
-impl<'s> luminus_terms::Imports<'s> for Trying<'s> {
-    fn imported(&self, import: luminus_terms::Import) -> (&'s std::sync::Arc<Block>, Member) {
-        let block: &'s Block = self.block;
-        block.imported(import)
-    }
-}
-
-impl Read for Trying<'_> {
-    type Unknown = Never;
-
-    fn solution(&self, unknown: Never) -> Option<Term> {
-        match unknown {}
-    }
-
-    fn form(&self, term: Term) -> Form<'_, Never> {
-        self.note(term);
-        self.block.form(term)
-    }
-
-    fn branch_form(&self, branch: Branch) -> BranchForm<'_> {
-        self.block.branch_form(branch)
-    }
-
-    fn text(&self, name: Name) -> &str {
-        self.block.text(name)
-    }
-
-    fn free_range(&self, term: Term) -> u32 {
-        self.note(term);
-        self.block.free_range(term)
-    }
-
-    /// Not noted: an alternative is its term written again below its
-    /// head, which it keeps.
-    fn tag(&self, term: Term) -> luminus_terms::Tag {
-        self.block.tag(term)
-    }
-
-    fn declaration(&self, member: Member) -> Option<Declaration> {
-        self.block.declaration(member)
-    }
-
-    fn constructors(&self, former: Member) -> &[Member] {
-        self.block.constructors(former)
-    }
-
-    fn height(&self, member: Member) -> u32 {
-        self.block.height(member)
-    }
-
-    fn stated(&self, member: Member) -> Option<&Stated> {
-        self.block.stated(member)
-    }
-
-    fn written(&self, member: Member) -> Option<Written> {
-        self.block.written(member)
-    }
-
-    fn of_site(&self, site: Site) -> OfSite {
-        self.block.of_site(site)
-    }
-
-    fn defined(&self, site: Site) -> Option<&[luminus_terms::Atom]> {
-        self.block.defined(site)
     }
 }

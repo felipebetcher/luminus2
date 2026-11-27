@@ -165,7 +165,7 @@ pub(crate) fn kept(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
         return Ok(Answer::NotMine);
     };
     // `.Alone`, where the part converts to 1 and the type is whole.
-    let alone = check.run_mut().import(block, alone);
+    let alone = check.writer_mut().import(block, alone);
     if let Some(proof) = alone_proved(check, own, at, alone, &[held, bytes, part])? {
         return Ok(parts.proof(proof));
     }
@@ -178,7 +178,7 @@ pub(crate) fn kept(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     else {
         return Ok(Answer::NotMine);
     };
-    let valid_constructor = check.run_mut().import(valid_block, valid_constructor);
+    let valid_constructor = check.writer_mut().import(valid_block, valid_constructor);
     let valid = match valid_proof(check, own, at, valid_constructor, (held, bytes))? {
         Ok(valid) => valid,
         Err(reason) => return Ok(fails("Kept", reason)),
@@ -208,7 +208,7 @@ pub(crate) fn kept(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
         &[held, bytes, valid, pads],
     )?
     .0;
-    let exact = check.run_mut().import(block, exact);
+    let exact = check.writer_mut().import(block, exact);
     let (member, _) = crate::unify::applied(check, luminus_kernel::Callee::Member(exact), &[])?;
     let proof = crate::unify::applied(
         check,
@@ -382,7 +382,7 @@ fn asked(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Asked>> {
     else {
         return Ok(None);
     };
-    let constructor = check.run_mut().import(block, constructor);
+    let constructor = check.writer_mut().import(block, constructor);
     let held = check.argument_at(arguments, 0)?;
     let bytes = check.argument_at(arguments, 1)?;
     Ok(Some((constructor, held, bytes)))
@@ -390,9 +390,9 @@ fn asked(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Asked>> {
 
 /// A member of `bytes.lus`, of the file itself or of that module.
 fn bytes_member(check: &mut Ck<'_>, name: Role) -> Option<Target> {
-    let run = check.run_mut();
+    let (run, writer) = check.run_and_writer();
     let (block, member) = run.role(name)?;
-    Some(run.import(block, member))
+    Some(writer.import(block, member))
 }
 
 /// The item where the bytes are `to_bytes(item)` at a type that converts
@@ -710,7 +710,7 @@ fn constructor_number(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Option<
                 });
             block.declaration(mentioned.member)
         }
-        None => check.run().writer.declaration(mentioned.member),
+        None => check.writer().declaration(mentioned.member),
     };
     Ok(match declaration {
         Some(Declaration::Constructor { number, .. }) => Some(number),
@@ -1369,8 +1369,8 @@ fn list_value(
     let (Some(nil), Some(prepend)) = (nil.copied(), prepend.copied()) else {
         return Ok(None);
     };
-    let nil = check.run_mut().import(list_block, nil);
-    let prepend = check.run_mut().import(list_block, prepend);
+    let nil = check.writer_mut().import(list_block, nil);
+    let prepend = check.writer_mut().import(list_block, prepend);
     let mut list = crate::unify::applied(check, luminus_kernel::Callee::Member(nil), &[held])?.0;
     for item in items.iter().rev() {
         list = crate::unify::applied(
@@ -1409,10 +1409,10 @@ fn initialized_cells(
     ) else {
         return Ok(None);
     };
-    let initialized = check.run_mut().import(content_block, initialized);
-    let nil = check.run_mut().import(list_block, nil);
-    let prepend = check.run_mut().import(list_block, prepend);
-    let content_former = check.run_mut().import(content_block, content);
+    let initialized = check.writer_mut().import(content_block, initialized);
+    let nil = check.writer_mut().import(list_block, nil);
+    let prepend = check.writer_mut().import(list_block, prepend);
+    let content_former = check.writer_mut().import(content_block, content);
     let cell_type = crate::unify::applied(
         check,
         luminus_kernel::Callee::Member(content_former),
@@ -1465,7 +1465,7 @@ fn record(
                 return Ok(None);
             };
             let target = match former.block {
-                Some(block) => check.run_mut().import(block, constructor),
+                Some(block) => check.writer_mut().import(block, constructor),
                 None => Target::Own(constructor),
             };
             let mut parameters = Vec::new();

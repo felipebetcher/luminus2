@@ -214,8 +214,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(step);
         }
         // A list is the constructor it stands for.
-        let left = self.state.constructor_form(&self.run, left)?;
-        let right = self.state.constructor_form(&self.run, right)?;
+        let left = self.state.constructor_form(&self.work, left)?;
+        let right = self.state.constructor_form(&self.work, right)?;
         match (left, right) {
             (Value::Rigid(one), Value::Rigid(other)) => {
                 let (one, other) = (
@@ -223,12 +223,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     self.state.region.rigids[other.0],
                 );
                 let constructor = |check: &mut Self, global| match check.state.declaration(
-                    &check.run,
+                    &check.work,
                     global,
                     Part::Kind,
                 ) {
                     Some(Declaration::Constructor { .. }) => {
-                        check.state.former_of(&check.run, global)
+                        check.state.former_of(&check.work, global)
                     }
                     _ => None,
                 };
@@ -241,8 +241,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if !self.state.same_global(one.global(), other.global()) {
                     return Ok(Step::Never);
                 }
-                let parameters = self.state.parameters(&self.run, former)?;
-                let declared = self.state.declared_type(&self.run, one.mention)?;
+                let parameters = self.state.parameters(&self.work, former)?;
+                let declared = self.state.declared_type(&self.work, one.mention)?;
                 let telescope = match self.weak_head(declared)? {
                     Value::FunctionType(closure) => Some(self.telescope_of(closure)?),
                     _ => None,

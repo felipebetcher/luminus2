@@ -335,14 +335,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let function = Value::Rigid(self.state.rigid_member(words.call.mention));
         let arguments = self.state.run_of(&[type_]);
         self.state
-            .eliminate_value(&self.run, function, Elimination::Apply(arguments))
+            .eliminate_value(&self.work, function, Elimination::Apply(arguments))
     }
 
     /// `Layout`, the kind of a scalar, its flag and the `Natural`, read
     /// off the type of `layout` and the fields of `.Scalar`, which
     /// `known.rs` checked.
     pub(crate) fn layout_words(&mut self, call: RigidNode) -> Result<Option<Words>, Wrong> {
-        let declared = self.state.declared_type(&self.run, call.mention)?;
+        let declared = self.state.declared_type(&self.work, call.mention)?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Ok(None);
         };
@@ -383,7 +383,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let node = self.state.region.rigids[former.0];
-        let mentions = self.state.constructor_mentions(&self.run, node.mention);
+        let mentions = self.state.constructor_mentions(&self.work, node.mention);
         let mention = *mentions.get(constructor).ok_or(Wrong::Malformed)?;
         let (Some(mut telescope), _) = self.fields_of(node, mention)? else {
             return Ok(None);
@@ -438,9 +438,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Laid<R::Unknown>, Wrong> {
         let kind = match kind {
             ScalarKind::Number { signed } => {
-                let signed =
-                    self.state
-                        .constructed(&self.run, words.flag, flag(signed), Arguments::NONE)?;
+                let signed = self.state.constructed(
+                    &self.work,
+                    words.flag,
+                    flag(signed),
+                    Arguments::NONE,
+                )?;
                 ScalarKind::Number { signed }
             }
             ScalarKind::Byte {} => ScalarKind::Byte {},
@@ -661,7 +664,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     }
                     (Table::Float, 1) => {
                         let precision = self.weak_head(argument(self, 0)?)?;
-                        let bytes = match self.state.constructor_of(&self.run, precision)? {
+                        let bytes = match self.state.constructor_of(&self.work, precision)? {
                             Some((_, 0)) => 4,
                             Some((_, 1)) => 8,
                             _ => return Ok(self.stuck_on(precision)),
@@ -682,7 +685,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => {}
         }
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::Former { .. })
         ) {
             // A declared type the table does not hold.
@@ -702,7 +705,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         in_work: &mut Vec<Global>,
     ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
         let global = node.global();
-        let constructors = self.state.constructor_mentions(&self.run, node.mention);
+        let constructors = self.state.constructor_mentions(&self.work, node.mention);
         let declared = self.declared_former(global)?;
         match constructors[..] {
             [] => return self.laid_empty(words, false).map(Some),
@@ -755,7 +758,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
         };
-        let tag = match self.state.declaration(&self.run, global, Part::Kind) {
+        let tag = match self.state.declaration(&self.work, global, Part::Kind) {
             Some(Declaration::Former { tag, .. }) => tag.map(luminus_terms::TagWidth::bytes),
             _ => None,
         };
@@ -963,7 +966,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         values: &mut [Option<Values>],
     ) -> Result<bool, Wrong> {
         let field_of = |check: &mut Self, side: Value<R::Unknown>| -> Result<_, Wrong> {
-            let side = check.state.force(&check.run, side)?;
+            let side = check.state.force(&check.work, side)?;
             Ok(variables.iter().position(|&variable| variable == side))
         };
         if let Some(relation) = self.relation(fact)? {
@@ -1041,7 +1044,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The number of a literal of a fixed integer type at or above zero.
     fn word_number(&mut self, value: Value<R::Unknown>) -> Result<Option<i128>, Wrong> {
-        let Value::Literal(literal) = self.state.force(&self.run, value)? else {
+        let Value::Literal(literal) = self.state.force(&self.work, value)? else {
             return Ok(None);
         };
         let LiteralNode::Word {
@@ -1060,7 +1063,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// its fields read as they are declared.
     fn declared_former(&mut self, global: Global) -> Result<RigidNode, Wrong> {
         let mention = self.state.by_rule(global)?;
-        let declared = self.state.declared_type(&self.run, mention)?;
+        let declared = self.state.declared_type(&self.work, mention)?;
         let arguments = match self.weak_head(declared)? {
             Value::FunctionType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
@@ -1084,12 +1087,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         number: usize,
         in_work: &mut Vec<Global>,
     ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
-        let constructors = self.state.constructor_mentions(&self.run, node.mention);
+        let constructors = self.state.constructor_mentions(&self.work, node.mention);
         let constructor = *constructors.get(number).ok_or(Wrong::Malformed)?;
         let (Some(telescope), _) = self.fields_of(node, constructor)? else {
             return self.laid_empty(words, false).map(Some);
         };
-        let generic = self.state.constructor_mentions(&self.run, declared.mention);
+        let generic = self
+            .state
+            .constructor_mentions(&self.work, declared.mention);
         let generic = *generic.get(number).ok_or(Wrong::Malformed)?;
         let (declared, _) = self.fields_of(declared, generic)?;
         self.laid_record(words, telescope, declared, in_work)

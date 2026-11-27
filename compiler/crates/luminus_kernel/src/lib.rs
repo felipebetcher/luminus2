@@ -56,7 +56,7 @@ pub use rules::reading::{Reading, Related, Relation, Source, StandsFor};
 pub use rules::rules_in_force::{Assignment, InForce, Rule, Rules, RulesByBlock, Status, Symbol};
 pub use rules::run::{
     Budget, Collection, Conversion, Differ, Given, KindQuestion, Limits, Part, Refusal, Replayed,
-    Run, Shortcuts, Tuning, Woken, Wrong,
+    Run, Shortcuts, Tuning, Unknowns, Woken, Wrong,
 };
 pub use rules::shape::{
     Application, Arms, Asked, BinderShape, Body, BodyShape, DefaultShape, Differs,
@@ -67,7 +67,7 @@ pub use rules::stated::{RowsByBlock, RowsInForce, StatedRow, StatedRows};
 pub use rules::termination::{CycleMention, Handed, Passed, goes_down};
 pub use rules::tries::Tried;
 pub use rules::typed::{
-    Checked, CheckedWaits, Expected, HoldsWhat, Mismatched, Over, Reads, Typed, Writing,
+    Checked, CheckedWaits, Expected, Frozen, HoldsWhat, Mismatched, Over, Typed, Work, WorkOf,
 };
 pub use rules::typing::Statements;
 pub use rules::typing::{
@@ -90,4 +90,4 @@ pub use writer::quote::{
 pub use writer::ranks::LeastRanks;
 pub use writer::rule_stands::{Rank, RuleRefused, Stood, rule_stands};
 pub use writer::search::Probe;
-pub use writer::writes::{ConstructorAt, Late, Reserved, Writes};
+pub use writer::writes::{ConstructorAt, Late, Reserved};

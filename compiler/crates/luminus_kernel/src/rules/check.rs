@@ -9,13 +9,16 @@ use crate::rules::facts::{FactsMark, Keeping};
 use crate::rules::run::{Limits, Run, Wrong};
 use crate::rules::termination::{Recursion, RecursionMark};
 use crate::rules::tries::Trying;
-use crate::rules::typed::Writing as _;
+use crate::rules::typed::{Work as _, WorkOf};
 use crate::rules::value::{Environment, Region, RegionMark, Value};
 
 /// The rules, run by `R` over the block it has in work. The kernel makes
 /// one to admit a block; an elaborator makes one for the block it writes.
 pub struct Check<'s, R: Run<'s>> {
     pub(crate) run: R,
+    /// The block in work: the frozen block the kernel reads, or the
+    /// writer of a block with unknowns (`typed.rs`, `Work`).
+    pub(crate) work: WorkOf<'s, R::Unknown>,
     pub(crate) state: State<'s, R::Unknown>,
     /// The open entries of the block in work (`entries.rs`): none for a
     /// run that reads a frozen block.
@@ -71,10 +74,6 @@ pub struct Check<'s, R: Run<'s>> {
     /// the kernel's walk keeps each, an elaborator's none (`facts.rs`).
     /// Given when the check is made, and only there.
     keeping: Option<Box<Keeping<'s>>>,
-    /// The alternatives the kernel's driver tries of the terms of the
-    /// block where it first walks them (`tries.rs`): given when the
-    /// check is made, and none for every check but the oracle's.
-    tries: Option<&'s Trying<'s>>,
 }
 
 /// What a check did from a point on, with where the writer stood there
@@ -102,11 +101,18 @@ pub struct Checkpoint<'s, U> {
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
-    /// A check that uses the memory of a region, emptied first, and keeps
-    /// no fact about levels: each it is asked holds.
-    pub fn new(run: R, region: Region<R::Unknown>, limits: Limits) -> Self {
+    /// A check of the block in work `work`, that uses the memory of a
+    /// region, emptied first, and keeps no fact about levels: each it is
+    /// asked holds.
+    pub fn new(
+        run: R,
+        work: WorkOf<'s, R::Unknown>,
+        region: Region<R::Unknown>,
+        limits: Limits,
+    ) -> Self {
         Self {
             run,
+            work,
             state: State::new(region, limits),
             entries: crate::rules::entries::Entries::new(),
             count: Count::new(),
@@ -126,33 +132,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             stated: crate::rules::stated::RowsInForce::default(),
             rows_asked: luminus_structures::Set::new(),
             keeping: None,
-            tries: None,
         }
     }
 
     /// Runs `walk` over a check that keeps each fact about levels its
     /// rules ask and asks who finds the ranks whether it can stand, and
-    /// tries the alternatives given where its driver first walks a term:
-    /// the kernel's. Gives back what `walk` answered, who ran it, the
-    /// region, and the facts kept, which only this gives.
+    /// tries the alternatives its work holds where its driver first walks
+    /// a term: the kernel's. Gives back what `walk` answered, who ran it,
+    /// the region, and the facts kept, which only this gives.
     pub(crate) fn keeping<T>(
         run: R,
+        work: WorkOf<'s, R::Unknown>,
         region: Region<R::Unknown>,
         limits: Limits,
         keeping: Keeping<'s>,
-        tries: Option<&'s Trying<'s>>,
         walk: impl FnOnce(&mut Self) -> T,
     ) -> (T, R, Region<R::Unknown>, Keeping<'s>) {
-        let mut check = Self::new(run, region, limits);
+        let mut check = Self::new(run, work, region, limits);
         check.keeping = Some(Box::new(keeping));
-        check.tries = tries;
         let walked = walk(&mut check);
         let keeping = check
             .keeping
             .take()
             .expect("only `keeping` sets what is kept");
-        let (run, region) = check.finish();
-        (walked, run, region, *keeping)
+        let (work, _, region) = check.finish();
+        (walked, work, region, *keeping)
     }
 
     /// The facts kept, where the check keeps them.
@@ -166,14 +170,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The alternatives its driver tries, where it is given any.
-    pub(crate) fn tries(&self) -> Option<&'s Trying<'s>> {
-        self.tries
+    pub(crate) fn tries(&self) -> Option<&'s Trying> {
+        self.work.tries()
     }
 
-    /// Ends the check and gives back who ran it and the region, for the
-    /// next check.
-    pub fn finish(self) -> (R, Region<R::Unknown>) {
-        (self.run, self.state.region)
+    /// Ends the check and gives back who ran it, the block in work and
+    /// the region, for the next check.
+    pub fn finish(self) -> (R, WorkOf<'s, R::Unknown>, Region<R::Unknown>) {
+        (self.run, self.work, self.state.region)
     }
 
     pub fn run(&self) -> &R {
@@ -195,7 +199,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         environment: Environment,
     ) -> Result<Value<R::Unknown>, Wrong> {
         let root = self.state.root;
-        self.state.evaluate(&self.run, root, term, environment)
+        self.state.evaluate(&self.work, root, term, environment)
     }
 
     /// Marks the state of the check, to come back to with `rollback`.
@@ -206,6 +210,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn checkpoint(&mut self) -> Checkpoint<'s, R::Unknown> {
         let Self {
             run: _,
+            // The block in work: what a checkpoint gives up of it is the
+            // entries' (`Entries::back`), and where the writer stands the
+            // trial's (`tentative`).
+            work: _,
             state,
             entries,
             count,
@@ -231,7 +239,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // Told whatever came of the attempt, as what was read.
             rows_asked: _,
             keeping,
-            tries: _,
         } = self;
         *attempts += 1;
         Checkpoint {
@@ -277,7 +284,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.rollback(region);
         self.state.back(state);
         self.count.back(count);
-        self.entries.back(entries, self.run.writing());
+        self.entries.back(entries, &mut self.work);
         self.class_least = class_least;
         self.walking = walking;
         self.level_refused = level_refused;
@@ -301,8 +308,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// way and then find it cannot be written, and a question asked aside
     /// leaves nothing. O(1).
     pub(crate) fn tentative(&mut self) -> Tentative<'s, R::Unknown> {
-        let writing = self.run.writing();
-        let stood = (writing.depth(), writing.environment_now());
+        let stood = (self.work.depth(), self.work.environment_now());
         Tentative {
             checkpoint: self.checkpoint(),
             stood,
@@ -318,9 +324,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// back where it stood, which the checkpoint does not name.
     pub(crate) fn give_up_tentative(&mut self, tentative: Tentative<'s, R::Unknown>) {
         self.rollback(tentative.checkpoint);
-        self.run
-            .writing()
-            .stand_back(tentative.stood.0, tentative.stood.1);
+        self.work.stand_back(tentative.stood.0, tentative.stood.1);
     }
 
     /// Keeps what was done since a checkpoint.

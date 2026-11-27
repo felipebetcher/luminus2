@@ -210,7 +210,7 @@ pub(crate) fn tuple_of<'s>(
             }
             let term = quote_naming(check, type_, QuoteTarget::Here, &naming, &mut named)
                 .map_err(escaped)?;
-            let environment = check.run().writer.environment_now();
+            let environment = check.writer().environment_now();
             let typed = check.infer(term, environment)?;
             let type_value = check.value(&typed)?;
             types.push(type_value);
@@ -227,7 +227,7 @@ pub(crate) fn tuple_of<'s>(
                     Ok(luminus_kernel::Held::Ghost)
                 ))
             .then_some(Class::Ghost);
-            let name = Some(check.run_mut().writer.name(name));
+            let name = Some(check.writer_mut().name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark,

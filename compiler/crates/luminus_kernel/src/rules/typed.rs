@@ -25,11 +25,12 @@
 //! position it was made in, so a part made where nothing is counted
 //! cannot stand where its uses count, nor the other way round.
 //!
-//! **Who writes.** A run of the rules is either a run that writes the
-//! block in work, the elaborator's, or one that reads a finished block,
-//! the kernel's (`Run::Writing`). The trait is sealed: `Writer` holds the
-//! builder of the block and writes each node a rule makes, and `Reads`
-//! answers the node the kernel's driver read, with no builder at all. So
+//! **Who writes.** The block in work is the check's (`Work`): the writer
+//! of a block with unknowns, the elaborator's, or a finished block, the
+//! kernel's, named by the unknowns of the run (`Unknowns::Work`). The
+//! trait is sealed: `Writer` holds the builder of the block and writes
+//! each node a rule makes, and `Frozen` answers the node the kernel's
+//! driver read, with no builder at all. So
 //! `Kernel::admit` reaches no constructor of a term, by type, and the
 //! constructors of terms are reached from outside this crate only through
 //! the rules. A rule says what a node states that is a value it holds (the
@@ -52,7 +53,11 @@
 //! forty bytes, held on the stack of the walk; taking a part is O(1), and
 //! raising it O(1).
 
-use luminus_terms::{Form, Name, Never, Read, Site, Term, TermBuilder, Unknown, Variable};
+use luminus_terms::{
+    Block, Form, Imports, Name, Never, Read, Site, Term, TermBuilder, Unknown, Variable,
+};
+
+use crate::rules::tries::Trying;
 
 use crate::rules::check::Check;
 use crate::rules::count::{Logged, Position};
@@ -66,17 +71,29 @@ pub(crate) mod sealed {
     pub trait Sealed {}
 }
 
-/// Who writes the nodes the rules make: the builder of a block in work,
-/// or nobody, for a run that reads a finished block. Sealed: `Writer` and
-/// `Reads` are the only two.
-/// What a run that writes the block in work imports into it and states
-/// it read, for `'s`, how long the blocks it imports are held: the
-/// writer's, and none for a run that reads, whose block states what it
-/// read (`Check::stated_mention`).
-pub trait Importing<'s> {
+/// The block in work a check holds (`Check::work`): where the terms of
+/// the block are read, and the slots of its imports, each from its one
+/// table, and who writes the node of each rule. Sealed: `Frozen`, the
+/// kernel's, and `Writer`, of a block with unknowns, are the only two,
+/// each named by the unknowns of its run (`Unknowns::Work`).
+pub trait Work<'s>: sealed::Sealed + Read + Imports<'s> {
+    /// What a rule is run over: a node to write, for the writer, and the
+    /// term read and its environment, for a frozen block.
+    type Node: Copy;
+
+    /// Whether the block is written: what only a writer does is not in a
+    /// check of a frozen block, not even as code.
+    const WRITES: bool;
+
+    /// The alternatives the kernel's driver tries of the terms of the
+    /// block where it first walks them (`tries.rs`): none but for the
+    /// oracle's walk.
+    #[doc(hidden)]
+    fn tries(&self) -> Option<&'s Trying>;
+
     /// The mention, in the block in work, of a member of another block
     /// that the block states it read beside its terms (`Block::rules`),
-    /// where it states one already. None for a run that reads. O(1)
+    /// where it states one already. None for a frozen block. O(1)
     /// expected.
     fn stated_read(
         &self,
@@ -86,7 +103,7 @@ pub trait Importing<'s> {
 
     /// Imports a member of another block and states the block read it, at
     /// `site` where its block has levels: the mention, written once a
-    /// member. None for a run that reads.
+    /// member. None for a frozen block.
     fn state_read(
         &mut self,
         block: &'s std::sync::Arc<luminus_terms::Block>,
@@ -96,57 +113,16 @@ pub trait Importing<'s> {
 
     /// Imports a member of another block for a mention a rule reads at
     /// `site`, where its block has levels, and notes that site: the
-    /// target. None for a run that reads.
+    /// target. None for a frozen block.
     fn import_at(
         &mut self,
         block: &'s std::sync::Arc<luminus_terms::Block>,
         member: luminus_terms::Member,
         site: Option<Site>,
     ) -> Option<luminus_terms::Target>;
-}
-
-impl<'s> Importing<'s> for Reads {
-    fn stated_read(
-        &self,
-        _: &'s std::sync::Arc<luminus_terms::Block>,
-        _: luminus_terms::Member,
-    ) -> Option<Term> {
-        None
-    }
-
-    fn state_read(
-        &mut self,
-        _: &'s std::sync::Arc<luminus_terms::Block>,
-        _: luminus_terms::Member,
-        _: Option<Site>,
-    ) -> Option<Term> {
-        None
-    }
-
-    fn import_at(
-        &mut self,
-        _: &'s std::sync::Arc<luminus_terms::Block>,
-        _: luminus_terms::Member,
-        _: Option<Site>,
-    ) -> Option<luminus_terms::Target> {
-        None
-    }
-}
-
-pub trait Writing: sealed::Sealed {
-    /// What an unknown is to it.
-    type Unknown: Copy;
-
-    /// What a rule is run over: a node to write, for a run that writes,
-    /// and the term read and its environment, for one that reads.
-    type Node: Copy;
-
-    /// Whether the run writes the block: what only a writer does is not
-    /// in a run that reads, not even as code.
-    const WRITES: bool;
 
     /// A new unknown to stand for the kind of a function type not found
-    /// yet; none for a run that reads, whose every function type states
+    /// yet; none for a frozen block, whose every function type states
     /// its kind.
     #[doc(hidden)]
     fn kind_unknown(&mut self) -> Option<Self::Unknown>;
@@ -170,7 +146,7 @@ pub trait Writing: sealed::Sealed {
     fn kind_found(&self, unknown: Self::Unknown) -> Option<luminus_terms::Kind>;
 
     /// The environment of the scope the writer stands in; empty for a
-    /// run that reads, which raises nothing.
+    /// frozen block, which raises nothing.
     #[doc(hidden)]
     fn environment_now(&self) -> Environment;
 
@@ -196,7 +172,7 @@ pub trait Writing: sealed::Sealed {
     #[doc(hidden)]
     fn environment(&self, node: Self::Node) -> Environment;
 
-    /// A node to write, for a run that writes; none for one that reads.
+    /// A node to write, for the writer; none for a frozen block.
     #[doc(hidden)]
     fn fresh() -> Option<Self::Node>;
 
@@ -206,12 +182,12 @@ pub trait Writing: sealed::Sealed {
     fn existing(node: Self::Node) -> Option<(Term, Environment)>;
 
     /// A new site of the block in work, for a sort or a mention a rule
-    /// writes; none for a run that writes nothing.
+    /// writes; none for the writer nothing.
     #[doc(hidden)]
     fn site(&mut self) -> Option<Site>;
 
-    /// How many binders are open in the writer: zero for a run that
-    /// reads.
+    /// How many binders are open in the writer: zero for a frozen
+    /// block.
     #[doc(hidden)]
     fn depth(&self) -> u32;
 
@@ -220,7 +196,7 @@ pub trait Writing: sealed::Sealed {
     fn kind(kind: luminus_terms::Kinded<Self::Unknown>) -> luminus_terms::Kinded<Unknown>;
 
     /// Writes a branch, which closes its binders: none is written by a
-    /// run that reads, which opens none.
+    /// frozen block, which opens none.
     #[doc(hidden)]
     fn write_branch(
         &mut self,
@@ -253,14 +229,141 @@ pub trait Writing: sealed::Sealed {
     -> Option<(Term, Option<Self::Unknown>)>;
 }
 
-/// The kernel's: it reads a finished block and writes nothing.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Reads;
+/// The kernel's work: a frozen block, read, with the oracle's tries where
+/// it shows them, each read of a term that has tries noted (`tries.rs`).
+/// It writes nothing and has no unknown, so a check of it reaches no
+/// constructor of a term, by type.
+#[derive(Clone, Copy)]
+pub struct Frozen<'s> {
+    block: &'s Block,
+    tries: Option<&'s Trying>,
+}
 
-impl sealed::Sealed for Reads {}
+impl<'s> Frozen<'s> {
+    /// A frozen block, read with no tries.
+    #[must_use]
+    pub fn new(block: &'s Block) -> Self {
+        Self { block, tries: None }
+    }
 
-impl Writing for Reads {
+    /// A frozen block, read with tries, which note each read.
+    pub(crate) fn trying(block: &'s Block, tries: &'s Trying) -> Self {
+        Self {
+            block,
+            tries: Some(tries),
+        }
+    }
+
+    fn note(&self, term: Term) {
+        if let Some(tries) = self.tries {
+            tries.note(term);
+        }
+    }
+}
+
+impl sealed::Sealed for Frozen<'_> {}
+
+impl<'s> Imports<'s> for Frozen<'s> {
+    fn imported(
+        &self,
+        import: luminus_terms::Import,
+    ) -> (&'s std::sync::Arc<Block>, luminus_terms::Member) {
+        let block: &'s Block = self.block;
+        block.imported(import)
+    }
+}
+
+impl Read for Frozen<'_> {
     type Unknown = Never;
+
+    fn solution(&self, unknown: Never) -> Option<Term> {
+        match unknown {}
+    }
+
+    fn form(&self, term: Term) -> Form<'_, Never> {
+        self.note(term);
+        self.block.form(term)
+    }
+
+    fn branch_form(&self, branch: luminus_terms::Branch) -> luminus_terms::BranchForm<'_> {
+        self.block.branch_form(branch)
+    }
+
+    fn text(&self, name: Name) -> &str {
+        self.block.text(name)
+    }
+
+    fn free_range(&self, term: Term) -> u32 {
+        self.note(term);
+        self.block.free_range(term)
+    }
+
+    /// Not noted: an alternative is its term written again below its
+    /// head, which it keeps.
+    fn tag(&self, term: Term) -> luminus_terms::Tag {
+        self.block.tag(term)
+    }
+
+    fn declaration(&self, member: luminus_terms::Member) -> Option<luminus_terms::Declaration> {
+        self.block.declaration(member)
+    }
+
+    fn constructors(&self, former: luminus_terms::Member) -> &[luminus_terms::Member] {
+        self.block.constructors(former)
+    }
+
+    fn height(&self, member: luminus_terms::Member) -> u32 {
+        self.block.height(member)
+    }
+
+    fn stated(&self, member: luminus_terms::Member) -> Option<&luminus_terms::Stated> {
+        self.block.stated(member)
+    }
+
+    fn written(&self, member: luminus_terms::Member) -> Option<luminus_terms::Written> {
+        self.block.written(member)
+    }
+
+    fn of_site(&self, site: Site) -> luminus_terms::OfSite {
+        self.block.of_site(site)
+    }
+
+    fn defined(&self, site: Site) -> Option<&[luminus_terms::Atom]> {
+        self.block.defined(site)
+    }
+}
+
+impl<'s> Work<'s> for Frozen<'s> {
+    fn tries(&self) -> Option<&'s Trying> {
+        self.tries
+    }
+
+    fn stated_read(
+        &self,
+        _: &'s std::sync::Arc<luminus_terms::Block>,
+        _: luminus_terms::Member,
+    ) -> Option<Term> {
+        None
+    }
+
+    fn state_read(
+        &mut self,
+        _: &'s std::sync::Arc<luminus_terms::Block>,
+        _: luminus_terms::Member,
+        _: Option<Site>,
+    ) -> Option<Term> {
+        None
+    }
+
+    fn import_at(
+        &mut self,
+        _: &'s std::sync::Arc<luminus_terms::Block>,
+        _: luminus_terms::Member,
+        _: Option<Site>,
+    ) -> Option<luminus_terms::Target> {
+        None
+    }
+
     type Node = (Term, Environment);
     const WRITES: bool = false;
 
@@ -370,8 +473,15 @@ impl Writing for Reads {
     }
 }
 
+impl crate::rules::run::Unknowns for Never {
+    type Work<'s> = Frozen<'s>;
+}
+
 /// What a rule is run over, for whoever runs it.
-pub type Over<'s, R> = <<R as Run<'s>>::Writing as Writing>::Node;
+pub type Over<'s, R> = <WorkOf<'s, <R as Run<'s>>::Unknown> as Work<'s>>::Node;
+
+/// The work of a check whose unknowns are `U`.
+pub type WorkOf<'s, U> = <U as crate::rules::run::Unknowns>::Work<'s>;
 
 /// What may not end a part holds, carried to the part that stands for it.
 #[derive(Clone, Debug)]
@@ -585,14 +695,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `Malformed` for a run that writes nothing.
     pub(crate) fn new_site(&mut self) -> Result<Site, Wrong> {
-        let site = self.run.writing().site().ok_or(Wrong::Malformed)?;
+        let site = self.work.site().ok_or(Wrong::Malformed)?;
         self.sites_made.push((site, self.standing));
         Ok(site)
     }
 
     /// A value a node states: the type of a number or of a list, of a
     /// statement, of a hypothesis, a motive. Where the rule writes its
-    /// node it is written back (`Run::written_back`); where it reads one,
+    /// node it is written back (`Check::write_back`); where it reads one,
     /// it is the term the node states there, which `slot` reads, and the
     /// driver read the value from that term.
     ///
@@ -607,15 +717,54 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         type_: Value<R::Unknown>,
         slot: impl FnOnce(Form<'_, R::Unknown>) -> Option<Term>,
     ) -> Result<Term, Refusal<R::Unknown>> {
-        match <R::Writing as Writing>::existing(node) {
-            Some((term, _)) => Ok(slot(self.run.root().form(term)).ok_or(Wrong::Malformed)?),
-            None => R::written_back(self, value, type_, &[]),
+        match Self::existing(node) {
+            Some((term, _)) => Ok(slot(self.work.form(term)).ok_or(Wrong::Malformed)?),
+            None => self.write_back(value, type_, &[]),
         }
+    }
+
+    /// Whether the check writes the block in work: what only a writer
+    /// does is no code in a check of a frozen block.
+    pub(crate) const WRITES: bool = <WorkOf<'s, R::Unknown> as Work<'s>>::WRITES;
+
+    /// The term and the environment of a node that exists, as the
+    /// kernel's driver read it; none for a node to write.
+    pub(crate) fn existing(node: Over<'s, R>) -> Option<(Term, Environment)> {
+        <WorkOf<'s, R::Unknown> as Work<'s>>::existing(node)
+    }
+
+    /// A node to write, for a check that writes; none for one that reads.
+    pub(crate) fn fresh() -> Option<Over<'s, R>> {
+        <WorkOf<'s, R::Unknown> as Work<'s>>::fresh()
+    }
+
+    /// A kind as the builder writes it.
+    pub(crate) fn kind(kind: luminus_terms::Kinded<R::Unknown>) -> luminus_terms::Kinded<Unknown> {
+        <WorkOf<'s, R::Unknown> as Work<'s>>::kind(kind)
+    }
+
+    /// A value a node states, written back as a term of the scope now
+    /// where the work is the writer (`Check::stated_value`). A frozen
+    /// block, whose every node is read, writes none.
+    ///
+    /// # Errors
+    ///
+    /// What writing the value back refuses, and `Malformed` for a frozen
+    /// block. `naming` holds locals the rule bound whose binders whoever
+    /// runs the rules has not brought into its scope yet, each with the
+    /// level of its binder.
+    pub(crate) fn write_back(
+        &mut self,
+        value: Value<R::Unknown>,
+        type_: Value<R::Unknown>,
+        naming: &[(crate::rules::value::Local<R::Unknown>, u32)],
+    ) -> Result<Term, Refusal<R::Unknown>> {
+        <R::Unknown as crate::rules::run::Unknowns>::written_back(self, value, type_, naming)
     }
 
     /// The node of a term the kernel's driver reads.
     pub(crate) fn read_node(term: Term, environment: Environment) -> Over<'s, R> {
-        <R::Writing as Writing>::read(term, environment)
+        <WorkOf<'s, R::Unknown> as Work<'s>>::read(term, environment)
     }
 
     /// The type a rule asks a part at.
@@ -633,7 +782,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         holding: Option<Box<Holding>>,
         make: impl FnOnce(&mut TermBuilder<'_>) -> Term,
     ) -> Typed<R::Unknown> {
-        let writing = self.run.writing();
+        let writing = &mut self.work;
         let environment = writing.environment(node);
         let term = writing.write(node, make);
         let depth = writing.depth();
@@ -686,7 +835,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match part.made.logged {
             Some(logged) => self.stands(logged),
             // A run that reads walks each part where its term stands.
-            None if <R::Writing as Writing>::WRITES && part.made.position != self.position() => {
+            None if Check::<'s, R>::WRITES && part.made.position != self.position() => {
                 return Err(Wrong::Misplaced);
             }
             None => {}
@@ -721,7 +870,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let value = self
             .state
-            .argument(&self.run, root, typed.term, typed.made.environment)?;
+            .argument(&self.work, root, typed.term, typed.made.environment)?;
         typed.value.set(Some((value, now)));
         Ok(value)
     }
@@ -729,7 +878,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The term of a part as it stands under the binders open now, for
     /// the node of the rule that takes it. O(1).
     pub(crate) fn here(&mut self, typed: &Typed<R::Unknown>) -> Term {
-        let (term, made) = self.run.writing().raise(typed.term, typed.made.depth);
+        let (term, made) = self.work.raise(typed.term, typed.made.depth);
         if let Some(unknown) = made {
             self.give_part(unknown, typed.term, typed.type_, typed.made.environment);
             self.made_as(unknown, crate::rules::entries::MadeAs::Raised);
@@ -919,7 +1068,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         type_: Value<R::Unknown>,
         environment: Environment,
     ) -> Typed<R::Unknown> {
-        let depth = self.run.writing().depth();
+        let depth = self.work.depth();
         Typed {
             term,
             type_,

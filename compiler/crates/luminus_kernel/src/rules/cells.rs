@@ -289,7 +289,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if self.record_by_constructor(inner, None)?.is_some() {
                     record_type = inner;
                     record_value = match value {
-                        Some(value) => Some(self.state.project(&self.run, value, count - 1)?),
+                        Some(value) => Some(self.state.project(&self.work, value, count - 1)?),
                         None => None,
                     };
                 } else {
@@ -316,7 +316,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let local = match (record_value, each.get(binders.len())) {
                 (Some(record), _) => {
                     let field = telescope.given() - first;
-                    let projected = self.state.project(&self.run, record, field)?;
+                    let projected = self.state.project(&self.work, record, field)?;
                     self.give(&mut telescope, projected)?;
                     projected
                 }
@@ -415,7 +415,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let run = self.state.run_of(&[type_, item]);
         Ok(Some(self.state.eliminate_value(
-            &self.run,
+            &self.work,
             read,
             crate::rules::value::Elimination::Apply(run),
         )?))
@@ -482,7 +482,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Value<R::Unknown>, Wrong> {
         match value {
             Some(value) => {
-                let projected = self.state.project(&self.run, value, telescope.given())?;
+                let projected = self.state.project(&self.work, value, telescope.given())?;
                 self.give(telescope, projected)?;
                 Ok(projected)
             }
@@ -754,7 +754,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         value: Value<R::Unknown>,
     ) -> Result<Option<Constructed<R::Unknown>>, Wrong> {
         let value = self.weak_head(value)?;
-        let Some((rigid, number)) = self.state.constructor_of(&self.run, value)? else {
+        let Some((rigid, number)) = self.state.constructor_of(&self.work, value)? else {
             return Ok(None);
         };
         let mut fields = Vec::new();
@@ -785,7 +785,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(arguments) = rigid.arguments else {
             return Ok(false);
         };
-        let declared = self.state.type_by_rule(&self.run, rigid.global())?;
+        let declared = self.state.type_by_rule(&self.work, rigid.global())?;
         let mut telescope = self.telescope(declared)?;
         for at in 0..3 {
             let given = self
@@ -973,7 +973,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(arguments) = rigid.arguments else {
             return Ok(None);
         };
-        let declared = self.state.type_by_rule(&self.run, rigid.global())?;
+        let declared = self.state.type_by_rule(&self.work, rigid.global())?;
         let mut telescope = self.telescope(declared)?;
         for at in 0..arguments.count {
             if telescope.given() >= telescope.count() {
@@ -1596,9 +1596,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let prepend = self
             .state
-            .constructor_mention(&self.run, rigid.mention, 1)
+            .constructor_mention(&self.work, rigid.mention, 1)
             .ok_or(Wrong::Malformed)?;
-        let declared = self.state.declared_type(&self.run, prepend)?;
+        let declared = self.state.declared_type(&self.work, prepend)?;
         let mut telescope = self.telescope(declared)?;
         let of = self
             .state
@@ -1793,7 +1793,7 @@ impl<'s, R: Run<'s>> Items<'s, R> {
                 // opens otherwise.
                 if repeated
                     && !matches!(
-                        check.run.root().form(type_term),
+                        check.work.form(type_term),
                         Form::Application { arguments, .. } if arguments.iter().nth(1).is_some()
                     )
                 {

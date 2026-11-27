@@ -54,13 +54,13 @@ use luminus_terms::{
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
+use crate::rules::run::Run;
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::shape::{
     Body, BodyShape, DefaultShape, EliminationShape, HeadShape, LiteralShape, Mentioned,
     SequenceReader, Shape, StatementShape,
 };
 use crate::rules::value::{Arguments, Closure, Environment, Instance, Local, Neutral, Seen, Value};
-use crate::writer::writes::Writes;
 use luminus_structures::Set;
 
 /// Where the term of a quote stands.
@@ -159,7 +159,7 @@ struct Quote {
 }
 
 /// Writes a value as a term of a scope.
-pub fn quote<'s, R: Writes<'s>>(
+pub fn quote<'s, R: Run<'s, Unknown = Unknown>>(
     check: &mut Check<'s, R>,
     value: Value<Unknown>,
     target: Target,
@@ -180,7 +180,7 @@ pub fn quote<'s, R: Writes<'s>>(
 /// # Errors
 ///
 /// What writing the value refuses.
-pub fn quote_settled<'s, R: Writes<'s>>(
+pub fn quote_settled<'s, R: Run<'s, Unknown = Unknown>>(
     check: &mut Check<'s, R>,
     value: Value<Unknown>,
     target: Target,
@@ -210,7 +210,7 @@ pub fn quote_settled<'s, R: Writes<'s>>(
 /// `naming` is written as the binder at the level beside it: a local that
 /// a field of a tuple type being written stands for. `named` is told each
 /// such local the term mentions.
-pub fn quote_naming<'s, R: Writes<'s>>(
+pub fn quote_naming<'s, R: Run<'s, Unknown = Unknown>>(
     check: &mut Check<'s, R>,
     value: Value<Unknown>,
     target: Target,
@@ -241,7 +241,7 @@ pub fn quote_naming<'s, R: Writes<'s>>(
 /// of which is written as the binder at the level beside it: a proof
 /// written as the solution of the unknown (`proof.rs`). Every other local
 /// is checked against the unknown's scope.
-pub fn quote_within<'s, R: Writes<'s>>(
+pub fn quote_within<'s, R: Run<'s, Unknown = Unknown>>(
     check: &mut Check<'s, R>,
     value: Value<Unknown>,
     unknown: Unknown,
@@ -270,7 +270,7 @@ pub fn quote_within<'s, R: Writes<'s>>(
 /// value, so that whoever reads the term reads the local as at its site
 /// (`language/proofs.md`, The `decided` term). O(the value, and the
 /// values of the locals with a value at each mention).
-pub fn quote_closed<'s, R: Writes<'s>>(
+pub fn quote_closed<'s, R: Run<'s, Unknown = Unknown>>(
     check: &mut Check<'s, R>,
     value: Value<Unknown>,
     naming: &[(Local<Unknown>, u32)],
@@ -294,7 +294,7 @@ pub fn quote_closed<'s, R: Writes<'s>>(
 
 /// Writes a value as the solution of an unknown that stood in another
 /// environment than that of its scope, by the renaming that inverts it.
-pub fn quote_renamed<'s, R: Writes<'s>>(
+pub fn quote_renamed<'s, R: Run<'s, Unknown = Unknown>>(
     check: &mut Check<'s, R>,
     value: Value<Unknown>,
     unknown: Unknown,
@@ -330,7 +330,7 @@ pub fn quote_renamed<'s, R: Writes<'s>>(
 ///
 /// What writing the value refuses, and `OutOfScope` where the function
 /// type has another number of binders.
-pub fn quote_over_spine<'s, R: Writes<'s>>(
+pub fn quote_over_spine<'s, R: Run<'s, Unknown = Unknown>>(
     check: &mut Check<'s, R>,
     value: Value<Unknown>,
     unknown: Unknown,
@@ -373,7 +373,7 @@ pub fn quote_over_spine<'s, R: Writes<'s>>(
 /// waits. The comparison is untyped, so the caller gives a scrutinee whose
 /// type has more than one value: one that is a proof would convert with
 /// whatever it met.
-pub fn quote_abstracting<'s, R: Writes<'s>>(
+pub fn quote_abstracting<'s, R: Run<'s, Unknown = Unknown>>(
     check: &mut Check<'s, R>,
     type_: Value<Unknown>,
     scrutinee: Value<Unknown>,
@@ -397,13 +397,15 @@ pub fn quote_abstracting<'s, R: Writes<'s>>(
 }
 
 impl Quote {
-    fn builder<'a, 's, R: Writes<'s>>(check: &'a mut Check<'s, R>) -> &'a mut TermBuilder<'s> {
-        &mut check.run.writing().builder
+    fn builder<'a, 's, R: Run<'s, Unknown = Unknown>>(
+        check: &'a mut Check<'s, R>,
+    ) -> &'a mut TermBuilder<'s> {
+        &mut check.work.builder
     }
 
     /// Writes a value in the scope of the quote, and leaves the builder
     /// at the depth it stood at.
-    fn write<'s, R: Writes<'s>>(
+    fn write<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         value: Value<Unknown>,
@@ -436,7 +438,7 @@ impl Quote {
         }
     }
 
-    fn value<'s, R: Writes<'s>>(
+    fn value<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         value: Value<Unknown>,
@@ -450,7 +452,7 @@ impl Quote {
     }
 
     /// A value written by its shape, one level deep.
-    fn of_shape<'s, R: Writes<'s>>(
+    fn of_shape<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         value: Value<Unknown>,
@@ -577,7 +579,7 @@ impl Quote {
         }
     }
 
-    fn binders<'s, R: Writes<'s>>(
+    fn binders<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         value: Value<Unknown>,
@@ -637,7 +639,7 @@ impl Quote {
 
     /// The function of the variables of `spine` whose body is `value`, its
     /// binders those of the function type `type_` (`quote_over_spine`).
-    fn over_spine<'s, R: Writes<'s>>(
+    fn over_spine<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         value: Value<Unknown>,
@@ -687,7 +689,7 @@ impl Quote {
     /// literal, as the machine computing in binary gives them. None where
     /// it computes to nothing of that, or at the bound: it is written as
     /// it stands. O(its layers).
-    fn settled_number<'s, R: Writes<'s>>(
+    fn settled_number<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         neutral: Neutral<Unknown>,
@@ -721,7 +723,7 @@ impl Quote {
 
     /// A body: its value, or where it is a sequence its statements in a
     /// loop, each name a binder of the sequence written, then its result.
-    fn body<'s, R: Writes<'s>>(
+    fn body<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         body: Body,
@@ -735,7 +737,7 @@ impl Quote {
     /// A new variable for a name of a branch, bound in the builder. The
     /// variables of a branch are read by no rule here, so their type is
     /// not asked: a sort stands for it.
-    fn variable<'s, R: Writes<'s>>(
+    fn variable<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
     ) -> (Value<Unknown>, luminus_terms::Variable) {
@@ -750,7 +752,7 @@ impl Quote {
 
     /// The hypotheses of a branch, bound in the builder after its
     /// fields: the type of each, written under the names before it.
-    fn hypotheses<'s, R: Writes<'s>>(
+    fn hypotheses<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         hypotheses: &[Value<Unknown>],
@@ -772,7 +774,7 @@ impl Quote {
 
     /// The statements of a sequence from where its reader stands, in a
     /// loop, then its result.
-    fn sequence<'s, R: Writes<'s>>(
+    fn sequence<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         mut reader: SequenceReader,
@@ -938,16 +940,12 @@ impl Quote {
         if statements.is_empty() {
             return Ok(result);
         }
-        Ok(check
-            .run
-            .writing()
-            .builder
-            .sequence(&statements, &names, result))
+        Ok(check.work.builder.sequence(&statements, &names, result))
     }
 
     /// A statement that binds a join point: its type, then its name,
     /// then its function under that name. The name stays bound.
-    fn join<'s, R: Writes<'s>>(
+    fn join<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         type_: Value<Unknown>,
@@ -965,7 +963,7 @@ impl Quote {
         Ok((Bound::Join { type_, value, ends }, variable))
     }
 
-    fn arguments<'s, R: Writes<'s>>(
+    fn arguments<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         arguments: Arguments,
@@ -982,7 +980,7 @@ impl Quote {
     /// they were (`Form::Array`): its type, the type of its cells, and the
     /// value each cell `.Initialized` holds, the one item where it is
     /// repeated.
-    fn array<'s, R: Writes<'s>>(
+    fn array<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         type_: Value<R::Unknown>,
@@ -1013,7 +1011,7 @@ impl Quote {
         Ok(Self::builder(check).array(type_, cells, &terms, repeated.is_some()))
     }
 
-    fn application<'s, R: Writes<'s>>(
+    fn application<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         head: Term,
@@ -1032,7 +1030,7 @@ impl Quote {
     /// with no level, which mentions nothing at a site, and the path of
     /// another mention would name another block. O(the depth of the
     /// reading).
-    fn written_site<'s, R: Writes<'s>>(
+    fn written_site<'s, R: Run<'s, Unknown = Unknown>>(
         check: &mut Check<'s, R>,
         reading: Instance,
     ) -> Option<Site> {
@@ -1048,7 +1046,7 @@ impl Quote {
         Some(Self::builder(check).path(path, site))
     }
 
-    fn mention<'s, R: Writes<'s>>(
+    fn mention<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         mentioned: Mentioned<'s>,
@@ -1059,12 +1057,12 @@ impl Quote {
                 check.recursion.own_written += 1;
                 Mention::Own(mentioned.member)
             }
-            Some(block) => check.run.writing().import(block, mentioned.member),
+            Some(block) => check.work.import(block, mentioned.member),
         };
         Self::builder(check).mention(target, site)
     }
 
-    fn local<'s, R: Writes<'s>>(
+    fn local<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         local: Local<Unknown>,
@@ -1105,7 +1103,7 @@ impl Quote {
 
     /// A local with a value, written as that value where it is
     /// mentioned. A local with none escapes.
-    fn defined<'s, R: Writes<'s>>(
+    fn defined<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         local: Local<Unknown>,
@@ -1126,7 +1124,7 @@ impl Quote {
     /// finds only against one: such a value is the name of a sequence
     /// that binds it with the type of the local, as the solution of an
     /// unknown is (`Writer::bound_with_type`).
-    fn by_value<'s, R: Writes<'s>>(
+    fn by_value<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         local: Local<Unknown>,
@@ -1152,7 +1150,7 @@ impl Quote {
         Ok(builder.sequence(&[statement], &[(variable, None)], name))
     }
 
-    fn unknown<'s, R: Writes<'s>>(
+    fn unknown<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         unknown: Unknown,
@@ -1203,7 +1201,7 @@ impl Quote {
 
     /// Solves an unknown of a deeper scope to a new one of the scope the
     /// quote writes in, where its type stands there.
-    fn restrict<'s, R: Writes<'s>>(
+    fn restrict<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         unknown: Unknown,
@@ -1228,7 +1226,7 @@ impl Quote {
     }
 
     /// A neutral written as its head and what eliminates it.
-    fn of_neutral<'s, R: Writes<'s>>(
+    fn of_neutral<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         neutral: Neutral<Unknown>,
@@ -1277,7 +1275,7 @@ impl Quote {
         {
             let opened = check.weak_head(of)?;
             let written = matches!(check.shape(opened)?.0, Shape::Tuple(_))
-                || check.state.constructor_of(&check.run, opened)?.is_some();
+                || check.state.constructor_of(&check.work, opened)?.is_some();
             if written {
                 let value = check.field_of(opened, field)?;
                 return self.value(check, value);
@@ -1396,7 +1394,7 @@ impl Quote {
                 // written back.
                 HeadShape::Unopened(closure) => {
                     let node = check.state.region.closures[closure.0];
-                    let (parts, cut) = match check.state.form(&check.run, node.instance, node.term)
+                    let (parts, cut) = match check.state.form(&check.work, node.instance, node.term)
                     {
                         luminus_terms::Form::Cut { access, pieces } => (vec![access, pieces], true),
                         luminus_terms::Form::Mend {
@@ -1412,7 +1410,7 @@ impl Quote {
                     let mut written = Vec::with_capacity(parts.len());
                     for part in parts {
                         let value = check.state.argument(
-                            &check.run,
+                            &check.work,
                             node.instance,
                             part,
                             node.environment,
@@ -1435,7 +1433,7 @@ impl Quote {
                         goal,
                         locals,
                         certificate,
-                    } = check.state.form(&check.run, node.instance, node.term)
+                    } = check.state.form(&check.work, node.instance, node.term)
                     else {
                         return Err(Wrong::Malformed.into());
                     };
@@ -1443,7 +1441,7 @@ impl Quote {
                     let value =
                         check
                             .state
-                            .argument(&check.run, node.instance, goal, node.environment)?;
+                            .argument(&check.work, node.instance, goal, node.environment)?;
                     // Read where it is written: the block states what its
                     // reading reads.
                     check.decided_reads(value, locals, &certificate)?;
@@ -1464,10 +1462,12 @@ impl Quote {
             }
             Some(EliminationShape::Address(type_, field)) => {
                 let node = check.state.region.closures[type_.0];
-                let type_ =
-                    check
-                        .state
-                        .argument(&check.run, node.instance, node.term, node.environment)?;
+                let type_ = check.state.argument(
+                    &check.work,
+                    node.instance,
+                    node.term,
+                    node.environment,
+                )?;
                 let type_ = check.nested(|check| self.value(check, type_))?;
                 Ok(Self::builder(check).field(inner, type_, field))
             }
@@ -1486,7 +1486,7 @@ impl Quote {
     /// the equation of the scrutinee against each constructor, which a
     /// branch stated last: it is no hypothesis of the branch there, and a
     /// branch that reads it is not written (`Escape`).
-    fn match_written<'s, R: Writes<'s>>(
+    fn match_written<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         (scrutinee, solved): (Term, bool),
@@ -1497,11 +1497,7 @@ impl Quote {
         let (motive, _) = check.branch_body(closure, Arm::Motive, &[local])?;
         let motive = self.body(check, motive)?;
         self.bound.truncate(bound);
-        let motive = check
-            .run
-            .writing()
-            .builder
-            .branch(&[(bound_variable, None)], motive);
+        let motive = check.work.builder.branch(&[(bound_variable, None)], motive);
         let (written, default) = check.branches(closure)?;
         let mut branches = Vec::with_capacity(written.len());
         for (number, fields) in written {
@@ -1543,8 +1539,7 @@ impl Quote {
             false => None,
         };
         Ok(check
-            .run
-            .writing()
+            .work
             .builder
             .match_respecting(scrutinee, motive, &branches, default, respects))
     }
@@ -1560,7 +1555,7 @@ impl Quote {
     /// pattern lambda that waits is kept in Agda, as a call of the
     /// function it is lifted to. The statement states the function's
     /// type, since a function is checked and never has its type found.
-    fn match_over_variable<'s, R: Writes<'s>>(
+    fn match_over_variable<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         (index, taken): (u32, Value<Unknown>),
@@ -1612,7 +1607,7 @@ impl Quote {
     /// writes a `match`: the function of a new variable for it, at the
     /// type the statement states, whose body is the rest read with the
     /// variable, called on the value.
-    fn take_over_variable<'s, R: Writes<'s>>(
+    fn take_over_variable<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         reader: &SequenceReader,
@@ -1659,7 +1654,7 @@ impl Quote {
     }
 
     /// Binds a variable of the builder that stands for a local.
-    fn bind_local<'s, R: Writes<'s>>(
+    fn bind_local<'s, R: Run<'s, Unknown = Unknown>>(
         &mut self,
         check: &mut Check<'s, R>,
         local: Value<Unknown>,

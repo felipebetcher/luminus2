@@ -374,7 +374,7 @@ fn function_member<'s>(
     // The signature is the member's declared type before the body is
     // read, so a call of `self` there is a call of the member.
     let mut declare = |check: &mut Ck<'s>, signature: &Typed<Unknown>| {
-        check.run_mut().writer.declare(member, signature);
+        check.writer_mut().declare(member, signature);
         let type_ = check.value(signature)?;
         crate::definition::decide_by_type(check, member, type_);
         Ok(())
@@ -393,7 +393,7 @@ fn function_member<'s>(
             Ok(member)
         }
         Err(stop) => {
-            check.run_mut().writer.failed(member);
+            check.writer_mut().failed(member);
             Err(stop)
         }
     }
@@ -438,7 +438,7 @@ pub(crate) fn unbound_type(
 ///
 /// Time: the freeze of its members and a lookup of their words.
 fn shaped<'s>(check: &mut Ck<'s>, former: Member) -> Elab<Typed<Unknown>> {
-    let run = check.run_mut();
+    let (run, writer) = check.run_and_writer();
     let constructors = run.own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]);
     let group: Vec<Member> = std::iter::once(former)
         .chain(constructors.iter().map(|constructor| constructor.member))
@@ -448,7 +448,7 @@ fn shaped<'s>(check: &mut Ck<'s>, former: Member) -> Elab<Typed<Unknown>> {
         .iter()
         .map(|(members, block)| (members.as_slice(), block))
         .collect();
-    let Ok((block, sites)) = run.writer.freeze_group(&group, &before) else {
+    let Ok((block, sites)) = writer.freeze_group(&group, &before) else {
         return own(check, former);
     };
     let key = crate::definition::shape_key(&run.own_types, former);

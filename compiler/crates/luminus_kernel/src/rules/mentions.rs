@@ -263,7 +263,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         value: Value<R::Unknown>,
         under_constructors: bool,
     ) -> Result<Mentions<R::Unknown>, Wrong> {
-        let value = self.state.force(&self.run, value)?;
+        let value = self.state.force(&self.work, value)?;
         if !walk.values.insert((value, under_constructors)) {
             return Ok(Mentions::No);
         }
@@ -295,14 +295,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let (from, fields_from) =
                     match check
                         .state
-                        .declaration(&check.run, rigid.global(), Part::Kind)
+                        .declaration(&check.work, rigid.global(), Part::Kind)
                     {
                         Some(Declaration::Constructor { .. }) => {
                             let former = check
                                 .state
-                                .former_of(&check.run, rigid.global())
+                                .former_of(&check.work, rigid.global())
                                 .ok_or(Wrong::Malformed)?;
-                            let parameters = check.state.parameters(&check.run, former)?;
+                            let parameters = check.state.parameters(&check.work, former)?;
                             (if walk.values_only { parameters } else { 0 }, parameters)
                         }
                         _ => (0, arguments.count),
@@ -515,7 +515,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             // What is read of the environment, or of another block, is
             // walked with nothing of the term held.
-            let leaf = match self.state.form(&self.run, instance, term) {
+            let leaf = match self.state.form(&self.work, instance, term) {
                 Form::Variable(index) => Some(Ok(index)),
                 Form::Mention(target, _) => Some(Err(target)),
                 _ => None,
@@ -534,7 +534,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     continue;
                 }
                 Some(Err(target)) => {
-                    let global = self.state.resolve(&self.run, instance, target);
+                    let global = self.state.resolve(&self.work, instance, target);
                     if (walk.sought)(Met::Global(global)) {
                         mentions = mentions.and(Mentions::Somewhere);
                     }
@@ -542,14 +542,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 None => {}
             }
-            match self.state.form(&self.run, instance, term) {
-                Form::Unknown { unknown, under } => match self.run.root().solution(unknown) {
+            match self.state.form(&self.work, instance, term) {
+                Form::Unknown { unknown, under } => match self.work.solution(unknown) {
                     Some(solution) => work.push((solution, depth, raised + under)),
                     None => mentions = mentions.and(Mentions::Waits(unknown)),
                 },
                 _ => self
                     .state
-                    .parts(&self.run, instance, term, &mut |part, binders| {
+                    .parts(&self.work, instance, term, &mut |part, binders| {
                         work.push((part, depth + binders, raised));
                     }),
             }

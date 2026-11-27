@@ -163,7 +163,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let fields = self.state.region.reserve(from.count() as usize);
         for field in 0..from.count() {
             let (source, target) = (self.parameter(&from)?, self.parameter(&to)?);
-            let projected = self.state.project(&self.run, value, field)?;
+            let projected = self.state.project(&self.work, value, field)?;
             let seen = self.cast_value(source, target, projected);
             self.give(&mut from, projected)?;
             self.give(&mut to, seen)?;
@@ -185,12 +185,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         }
         let Some(Declaration::Former { parameters, .. }) =
-            self.state.declaration(&self.run, from.global(), Part::Kind)
+            self.state
+                .declaration(&self.work, from.global(), Part::Kind)
         else {
             return Ok(None);
         };
         let value = self.weak_head(value)?;
-        let (written, number) = match self.state.constructor_of(&self.run, value)? {
+        let (written, number) = match self.state.constructor_of(&self.work, value)? {
             Some(found) => found,
             // A record is read by eta, its constructor at its fields, as
             // a tuple is: observational type theory takes a record as
@@ -210,7 +211,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             .give(arguments.start + parameter, at.ok_or(Wrong::Malformed)?);
                     }
                     for field in 0..fields {
-                        let projected = self.state.project(&self.run, value, field)?;
+                        let projected = self.state.project(&self.work, value, field)?;
                         self.state
                             .region
                             .give(arguments.start + count + field, projected);
@@ -232,9 +233,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let number = number as usize;
         let (Some(at_from), Some(at_to)) = (
             self.state
-                .constructor_mention(&self.run, from.mention, number),
+                .constructor_mention(&self.work, from.mention, number),
             self.state
-                .constructor_mention(&self.run, to.mention, number),
+                .constructor_mention(&self.work, to.mention, number),
         ) else {
             return Err(Wrong::Malformed);
         };
@@ -269,7 +270,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if seen_at.count > parameters {
             let gives = match result {
                 Some(result) => result,
-                None => self.state.declared_type(&self.run, written.mention)?,
+                None => self.state.declared_type(&self.work, written.mention)?,
             };
             if !self.converts_as_it_stands(gives, to_type)? {
                 return Ok(None);
@@ -320,7 +321,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.state.region.give(back.start + position, seen);
         }
         let (source, target) = (self.result(&from)?, self.result(&to)?);
-        let result = self.state.applied(&self.run, node.value, back)?;
+        let result = self.state.applied(&self.work, node.value, back)?;
         Ok(Some(self.cast_value(source, target, result)))
     }
 

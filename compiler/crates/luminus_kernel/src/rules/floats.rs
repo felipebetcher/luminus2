@@ -29,15 +29,16 @@ use luminus_terms::{Declaration, Known, NumberOf, Stating};
 use crate::rules::check::Check;
 use crate::rules::evaluate::State;
 use crate::rules::run::{Part, Run, Wrong};
+use crate::rules::typed::Work;
 use crate::rules::value::{Elimination, Global, Head, LiteralNode, RigidNode, Value};
 
 impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// The bits of a float literal, a value opened as far as evaluation
     /// opens it: `from_bits` at a precision and a closed word, projected
     /// to its float. None for any other value. O(1).
-    pub(crate) fn float_bits<R: Run<'s, Unknown = U>>(
+    pub(crate) fn float_bits<W: Work<'s, Unknown = U>>(
         &mut self,
-        run: &R,
+        work: &W,
         value: Value<U>,
     ) -> Option<Vec<u32>> {
         let Value::Neutral(neutral) = value else {
@@ -65,7 +66,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
             _ => return None,
         };
         let global = self.region.rigids[rigid.0].global();
-        if !matches!(self.known(run, global), Some(Known::FromBits { .. })) || arguments.count != 2
+        if !matches!(self.known(work, global), Some(Known::FromBits { .. })) || arguments.count != 2
         {
             return None;
         }
@@ -92,7 +93,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         value: Value<R::Unknown>,
     ) -> Result<Option<Vec<u32>>, Wrong> {
         let value = self.weak_head(value)?;
-        Ok(self.state.float_bits(&self.run, value))
+        Ok(self.state.float_bits(&self.work, value))
     }
 
     /// Whether a value is `bits_of` of a variable: the member stated
@@ -103,7 +104,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         value: Value<R::Unknown>,
         variable: Value<R::Unknown>,
     ) -> Result<Option<Global>, Wrong> {
-        let Value::Neutral(neutral) = self.state.force(&self.run, value)? else {
+        let Value::Neutral(neutral) = self.state.force(&self.work, value)? else {
             return Ok(None);
         };
         let node = self.state.region.neutrals[neutral.0];
@@ -130,7 +131,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .region
             .value(arguments.start + arguments.count - 1)
             .ok_or(Wrong::Malformed)?;
-        if self.state.force(&self.run, read)? != variable {
+        if self.state.force(&self.work, read)? != variable {
             return Ok(None);
         }
         let Some(of) = self.state.block_of(global) else {
@@ -150,13 +151,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         bits: &[u32],
     ) -> Result<Option<Value<R::Unknown>>, Wrong> {
         if !matches!(
-            self.state.declaration(&self.run, from_bits, Part::Kind),
+            self.state.declaration(&self.work, from_bits, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(None);
         }
         let mention = self.state.by_rule(from_bits)?;
-        let declared = self.state.declared_type(&self.run, mention)?;
+        let declared = self.state.declared_type(&self.work, mention)?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Ok(None);
         };
@@ -191,9 +192,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let arguments = self.state.run_of(&[precision, word]);
         let call =
             self.state
-                .eliminate_value(&self.run, function, Elimination::Apply(arguments))?;
+                .eliminate_value(&self.work, function, Elimination::Apply(arguments))?;
         Ok(Some(self.state.eliminate_value(
-            &self.run,
+            &self.work,
             call,
             Elimination::Project(0),
         )?))

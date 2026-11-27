@@ -34,12 +34,12 @@
 use luminus_terms::{Target as Import, Unknown};
 
 use crate::rules::check::Check;
+use crate::rules::run::Run;
 use crate::rules::run::{Differ, Refusal, Wrong};
 use crate::rules::typed::Expected;
 use crate::rules::typing::Telescope;
 use crate::rules::undecided::{Blocked, Compared, Comparison, Fitted};
 use crate::rules::value::{Elimination, Head, LiteralNode, Value};
-use crate::writer::writes::Writes;
 
 /// What a value is applied to: a member of a block, mentioned where the
 /// rule is asked; a value, its type read off it; or a field of a value,
@@ -58,7 +58,7 @@ pub type ValueTyped = (Value<Unknown>, Value<Unknown>);
 /// pairs and the two types, which its asker goes on from (`Fitted`).
 pub(crate) type Waits = Vec<(Blocked<Unknown>, Comparison<Unknown>)>;
 
-impl<'s, R: Writes<'s>> Check<'s, R> {
+impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// The rule of a call over values: the callee applied to `values`,
     /// each fitted to its binder (`fitted`), and the type of the call.
     /// A member is mentioned at a site of its own where its block has
@@ -111,7 +111,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         }
         let result = self.call_result(function, &telescope)?;
         let arguments = self.values(values);
-        let value = self.state.applied(&self.run, function, arguments)?;
+        let value = self.state.applied(&self.work, function, arguments)?;
         Ok((value, result))
     }
 
@@ -304,7 +304,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         binder: Value<Unknown>,
     ) -> Result<(), Refusal<Unknown>> {
         let term = self.stated_value(value, binder, &[])?;
-        let environment = self.run.writing().environment_now();
+        let environment = self.work.environment_now();
         let held = self.hold_body();
         self.enter_erased();
         let checked = self.check(term, environment, binder);
@@ -355,7 +355,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             Value::Sort(_, level) => Some(Value::Sort(None, self.state.region.raised(level, 1)?)),
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
-                let declared = self.state.declared_type(&self.run, node.mention)?;
+                let declared = self.state.declared_type(&self.work, node.mention)?;
                 match node.arguments {
                     None => Some(declared),
                     Some(given) => {
@@ -427,7 +427,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     ) -> Result<(Value<Unknown>, Value<Unknown>), Refusal<Unknown>> {
         let site = self.member_site(target)?;
         let root = self.state.root;
-        let member = self.state.mention(&self.run, root, target, site)?;
+        let member = self.state.mention(&self.work, root, target, site)?;
         self.enter_erased();
         let type_ = self.mention_type(target, site);
         self.leave();

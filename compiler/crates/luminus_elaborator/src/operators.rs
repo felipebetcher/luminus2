@@ -548,7 +548,7 @@ fn instance_field<'s>(check: &mut Ck<'s>, former: Key, held: Held) -> Elab<Optio
     let InTable::Declared(Some(block), member) = check.run().instance((trait_, former)) else {
         return Ok(None);
     };
-    let target = check.run_mut().import(block, member);
+    let target = check.writer_mut().import(block, member);
     // The field is read off the instance's type, and what reading did is
     // taken back.
     let tried = crate::elaboration::attempt(check, |check| {
@@ -698,7 +698,7 @@ pub(crate) fn held<'s>(
     };
     let found = match check.run().instance((trait_, former)) {
         InTable::Declared(Some(block), member) => {
-            let target = check.run_mut().import(block, member);
+            let target = check.writer_mut().import(block, member);
             let tried = crate::elaboration::attempt(check, |check| {
                 Ok(crate::elaboration::Tried::<(), _>::GivenUp(field_member(
                     check,
@@ -754,7 +754,7 @@ fn gives_tuple<'s>(
     block: &'s std::sync::Arc<luminus_terms::Block>,
     member: luminus_terms::Member,
 ) -> Elab<bool> {
-    let target = check.run_mut().import(block, member);
+    let target = check.writer_mut().import(block, member);
     let mut type_ = check.declared_type_of(target)?;
     while let Value::FunctionType(_) = check.weak_head(type_)? {
         let mut telescope = check.telescope(type_)?;
@@ -776,7 +776,7 @@ pub(crate) fn held_by<'s>(
     block: &'s std::sync::Arc<luminus_terms::Block>,
     member: luminus_terms::Member,
 ) -> Elab<Option<(Held, Key)>> {
-    let target = check.run_mut().import(block, member);
+    let target = check.writer_mut().import(block, member);
     let mut type_ = check.declared_type_of(target)?;
     let mut last = None;
     while let Value::FunctionType(_) = check.weak_head(type_)? {
@@ -825,7 +825,7 @@ pub(crate) fn is_former(check: &Ck<'_>, mentioned: &luminus_kernel::Mentioned<'_
     matches!(
         match mentioned.block {
             Some(block) => block.declaration(mentioned.member),
-            None => check.run().writer.declaration(mentioned.member),
+            None => check.writer().declaration(mentioned.member),
         },
         Some(
             luminus_terms::Declaration::Former { .. } | luminus_terms::Declaration::External { .. }
@@ -1028,7 +1028,7 @@ pub(crate) fn from_table(
         above = check.run().premises.get(&parent).copied();
     }
     let target = match block {
-        Some(block) => check.run_mut().import(block, member),
+        Some(block) => check.writer_mut().import(block, member),
         None => luminus_terms::Target::Own(member),
     };
     // Given up where the instance is of another type (true), or does

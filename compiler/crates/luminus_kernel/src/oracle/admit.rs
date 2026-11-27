@@ -46,8 +46,8 @@
 use std::sync::{Arc, Mutex};
 
 use luminus_terms::{
-    Block, Class, Declaration, Form, Imports, Known, Levels, Member, Never, Read, Shape, Site,
-    Stating, Tag, Target, Term,
+    Block, Class, Declaration, Form, Known, Levels, Member, Never, Read, Shape, Site, Stating, Tag,
+    Target, Term,
 };
 
 use crate::rules::action::Reason;
@@ -60,7 +60,7 @@ use crate::rules::rules_in_force::{InForce, Rule, Rules, Symbol};
 use crate::rules::run::{Limits, Refusal, Run, Wrong};
 use crate::rules::tries::{Tried, Trying};
 use crate::rules::typed::Typed;
-use crate::rules::typed::{Expected, Reads};
+use crate::rules::typed::{Expected, Frozen};
 use crate::rules::value::{Environment, Global, Region, Value};
 use luminus_structures::Map;
 
@@ -74,11 +74,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// What the rules refuse, and the unknown a rule waits on.
     pub fn declare(&mut self, member: Member) -> Result<(), Refusal<R::Unknown>> {
-        let declaration = self
-            .run
-            .root()
-            .declaration(member)
-            .ok_or(Wrong::Undeclared)?;
+        let declaration = self.work.declaration(member).ok_or(Wrong::Undeclared)?;
         let type_ = declaration.type_();
         // The declared type of a definition is walked with its member in
         // work: a mention there of a member of its own cycle is one of its
@@ -89,7 +85,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         );
         if own {
             self.caller_begins(member, false);
-            if self.run.root().tag(type_) == Tag::FunctionType {
+            if self.work.tag(type_) == Tag::FunctionType {
                 self.signature_first();
             }
         }
@@ -110,10 +106,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // The kind of the type of a constructor says nothing: building a
         // value is no call, and the class of its type is not known until
         // every constructor is declared.
-        let typed = match (declaration, self.run.root().tag(type_)) {
+        let typed = match (declaration, self.work.tag(type_)) {
             (Declaration::Constructor { former, .. }, Tag::FunctionType) => {
                 // Its first binders are the parameters of its former.
-                let parameters = match self.run.root().declaration(former) {
+                let parameters = match self.work.declaration(former) {
                     Some(Declaration::Former { parameters, .. }) => parameters as usize,
                     _ => return Err(Wrong::Malformed.into()),
                 };
@@ -131,7 +127,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         self.leave();
         let levels = typed?;
-        if self.run.root().gives_proof(member) {
+        if self.work.gives_proof(member) {
             let type_ = self.evaluate(type_, Environment::EMPTY)?;
             if !self.class_of(type_)?.proposition {
                 return Err(Wrong::ProofNotShown.into());
@@ -314,7 +310,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `MarkDoesNotFit`, and what `class_of` refuses.
     pub fn stated_class_fits(&mut self, former: Member) -> Result<(), Refusal<R::Unknown>> {
-        let Some(Declaration::Former { type_, .. }) = self.run.root().declaration(former) else {
+        let Some(Declaration::Former { type_, .. }) = self.work.declaration(former) else {
             return Ok(());
         };
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
@@ -333,7 +329,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(());
         }
         let root = self.state.root;
-        let global = self.state.resolve(&self.run, root, Target::Own(former));
+        let global = self.state.resolve(&self.work, root, Target::Own(former));
         if self.fields_used_once(global, telescope.as_ref())? {
             return Err(Wrong::Fault(FaultKind::MarkDoesNotFit).into());
         }
@@ -347,15 +343,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// What the rules refuse, and the unknown a rule waits on.
     pub fn define(&mut self, member: Member) -> Result<(), Refusal<R::Unknown>> {
-        let declaration = self
-            .run
-            .root()
-            .declaration(member)
-            .ok_or(Wrong::Undeclared)?;
+        let declaration = self.work.declaration(member).ok_or(Wrong::Undeclared)?;
         let Declaration::Definition { body, .. } = declaration else {
             return Ok(());
         };
-        let function = self.run.root().tag(body) == Tag::Function;
+        let function = self.work.tag(body) == Tag::Function;
         self.caller_begins(member, function);
         let checked = self.body_of(member).and_then(|defining| {
             let expected = defining.expected();
@@ -381,7 +373,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         member: Member,
     ) -> Result<DefiningBody<R::Unknown>, Refusal<R::Unknown>> {
-        let type_ = match self.run.root().declaration(member) {
+        let type_ = match self.work.declaration(member) {
             Some(Declaration::Declared { type_ } | Declaration::Definition { type_, .. }) => type_,
             _ => return Err(Wrong::Undeclared.into()),
         };
@@ -446,9 +438,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         levels: &[crate::rules::level::Found],
     ) -> Result<(), Refusal<R::Unknown>> {
         let root = self.state.root;
-        let former = self.state.resolve(&self.run, root, Target::Own(former));
-        let stated = self.state.parameters(&self.run, former)?;
-        let former_type = self.state.type_by_rule(&self.run, former)?;
+        let former = self.state.resolve(&self.work, root, Target::Own(former));
+        let stated = self.state.parameters(&self.work, former)?;
+        let former_type = self.state.type_by_rule(&self.work, former)?;
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
         let mut parameters = Vec::new();
         let mut of_former = match self.weak_head(former_type)? {
@@ -524,7 +516,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         for (position, parameter) in parameters.iter().enumerate() {
             let argument = self.state.region.value(start + position as u32);
             let argument = argument.ok_or(Wrong::Malformed)?;
-            if self.state.force(&self.run, argument)? != *parameter {
+            if self.state.force(&self.work, argument)? != *parameter {
                 return Ok(false);
             }
         }
@@ -532,49 +524,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 }
 
-/// Who reads the terms of the block an admission walks: the block
-/// itself, or the block with tries (`tries.rs`), which the check is then
-/// given to try where its driver first walks a term.
-pub(crate) trait Reading<'s>: Copy {
-    type Root: Read<Unknown = Never> + Imports<'s>;
-
-    fn root(&self) -> &Self::Root;
-
-    /// The tries the check is given when it is made.
-    fn tries(self) -> Option<&'s Trying<'s>>;
-}
-
-impl<'s> Reading<'s> for &'s Block {
-    type Root = &'s Block;
-
-    fn root(&self) -> &&'s Block {
-        self
-    }
-
-    fn tries(self) -> Option<&'s Trying<'s>> {
-        None
-    }
-}
-
-impl<'s> Reading<'s> for &'s Trying<'s> {
-    type Root = Trying<'s>;
-
-    fn root(&self) -> &Trying<'s> {
-        self
-    }
-
-    fn tries(self) -> Option<&'s Trying<'s>> {
-        Some(self)
-    }
-}
-
 /// The kernel's run of the rules: over a frozen block, with no unknown.
-pub(crate) struct Admission<T> {
-    /// Who reads its terms and the slots of its imports.
-    reading: T,
-    /// It writes nothing.
-    reads: Reads,
-}
+/// Its block in work is the check's (`Frozen`).
+pub(crate) struct Admission;
 
 /// What a block states it reads beside what its terms mention: the
 /// rules of computation, and the mention of each member stated, by the
@@ -628,27 +580,8 @@ impl Stated {
     }
 }
 
-impl<T> Admission<T> {
-    fn new(reading: T) -> Self {
-        Self {
-            reading,
-            reads: Reads,
-        }
-    }
-}
-
-impl<'s, T: Reading<'s>> Run<'s> for Admission<T> {
+impl Run<'_> for Admission {
     type Unknown = Never;
-    type Root = T::Root;
-    type Writing = Reads;
-
-    fn root(&self) -> &T::Root {
-        self.reading.root()
-    }
-
-    fn writing(&mut self) -> &mut Reads {
-        &mut self.reads
-    }
 }
 
 /// A block the kernel admitted. Only `Kernel::admit` makes one.
@@ -892,13 +825,14 @@ impl Kernel {
             };
             let keeping = Keeping::new(&block, self.limits, Box::new(ranks));
             if tries.is_empty() {
-                let (walked, keeping) = self.walk(&block, &block, &stated, keeping);
+                let (walked, keeping) = self.walk(&block, Frozen::new(&block), &stated, keeping);
                 let blamed = keeping.blamed();
                 let recorded = keeping.finish();
                 (walked, recorded, blamed, Vec::new())
             } else {
-                let trying = Trying::new(&block, tries);
-                let (walked, keeping) = self.walk(&block, &trying, &stated, keeping);
+                let trying = Trying::new(tries);
+                let work = Frozen::trying(&block, &trying);
+                let (walked, keeping) = self.walk(&block, work, &stated, keeping);
                 let blamed = keeping.blamed();
                 let recorded = keeping.finish();
                 (walked, recorded, blamed, trying.answers())
@@ -938,21 +872,19 @@ impl Kernel {
         )
     }
 
-    /// The walk of a block, read through `reading`: each member typed by
-    /// a check that keeps the facts about levels its rules ask, which it
-    /// gives back.
-    fn walk<'s, T: Reading<'s>>(
+    /// The walk of a block, read as `work`: each member typed by a check
+    /// that keeps the facts about levels its rules ask, which it gives
+    /// back.
+    fn walk<'s>(
         &mut self,
         block: &'s Block,
-        reading: T,
+        work: Frozen<'s>,
         stated: &'s Stated,
         keeping: Keeping<'s>,
     ) -> (Result<(), Refused>, Keeping<'s>) {
-        let tries = reading.tries();
-        let run = Admission::new(reading);
         let region = std::mem::take(&mut self.region);
         let (walked, _, region, keeping) =
-            Check::keeping(run, region, self.limits, keeping, tries, |check| {
+            Check::keeping(Admission, work, region, self.limits, keeping, |check| {
                 // The rules the block states, on every head it reads, and
                 // the members of roles it states it read.
                 check.rules_in_force(InForce::new(&stated.rules, None));
@@ -1011,8 +943,8 @@ impl Kernel {
     }
 
     /// Types every member of a block, by the rules of a declaration.
-    pub(crate) fn check_members<'s, T: Reading<'s>>(
-        check: &mut Check<'s, Admission<T>>,
+    pub(crate) fn check_members<'s>(
+        check: &mut Check<'s, Admission>,
         block: &Block,
     ) -> Result<(), Refused> {
         let refused = |member| {
@@ -1024,7 +956,7 @@ impl Kernel {
                 }
             }
         };
-        let settle = |check: &mut Check<'s, Admission<T>>, member| {
+        let settle = |check: &mut Check<'s, Admission>, member| {
             let faults = check.settle().map_err(|reason| Refused {
                 member: Some(member),
                 reason,
@@ -1048,7 +980,7 @@ impl Kernel {
         // Each member is checked within the budgets of the run, or `n`
         // times each where the block states `budget(n)` on it.
         let run = check.limits();
-        let within = |check: &mut Check<'s, Admission<T>>, member| {
+        let within = |check: &mut Check<'s, Admission>, member| {
             check.within(run.times(block.budget(member)));
         };
         check.declaring(true);

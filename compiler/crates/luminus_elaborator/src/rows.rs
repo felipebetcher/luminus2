@@ -429,7 +429,7 @@ impl Rows {
         }
         let interned: Vec<Option<luminus_terms::Name>> = written
             .iter()
-            .map(|written| written.map(|written| check.run_mut().writer.name(written)))
+            .map(|written| written.map(|written| check.writer_mut().name(written)))
             .collect();
         // A proof is opened where its sequence reads its type, which a
         // meeting of the ends gives once decided (`meetings.rs`).
@@ -828,10 +828,10 @@ impl Rows {
                     signs.get(position).and_then(|sign| sign.name.clone()),
                 ),
             );
-            let run = check.run_mut();
+            let (run, writer) = check.run_and_writer();
             let level = run.scope.len() as u32;
             let written = name.map(|name| statement.token_text(name));
-            bound.push(written.map(|written| run.writer.name(written)));
+            bound.push(written.map(|written| writer.name(written)));
             run.enter(written, *field);
             let type_ = match field {
                 Value::Local(local) => check.local_type(*local),
@@ -926,7 +926,7 @@ impl Rows {
                 let asking = self.answered(check, place, &constructors, asking)?;
                 let constant = Motive::Constant(expected);
                 let motive = if waits {
-                    let level = check.run().writer.depth() - 1;
+                    let level = check.writer().depth() - 1;
                     let written = luminus_kernel::quote(check, expected.type_(), QuoteTarget::Here);
                     let family =
                         luminus_kernel::quote_abstracting(check, expected.type_(), value, level);
@@ -1456,7 +1456,7 @@ impl Rows {
                 all.get(position)
                     .copied()
                     .flatten()
-                    .map(|name| check.run_mut().writer.name(name))
+                    .map(|name| check.writer_mut().name(name))
             },
             |check, position, local, mark| {
                 let name = all.get(position).copied().flatten();
@@ -1576,7 +1576,7 @@ impl Rows {
                 let type_ = check
                     .written_typed_naming(type_, &naming(position))
                     .map_err(|_| paths_disagree(check, body))?;
-                let name = name.map(|name| check.run_mut().writer.name(name));
+                let name = name.map(|name| check.writer_mut().name(name));
                 Ok::<_, Stop>(BinderPart {
                     name,
                     mark,
@@ -1711,7 +1711,7 @@ impl Rows {
                     &constructors,
                     self.places[place].type_,
                 )?;
-                let environment = check.run().writer.environment_now();
+                let environment = check.writer().environment_now();
                 let places = self.places.len();
                 for &number in &own {
                     let Some(probe) = check.probe(type_, value, number, environment)? else {
@@ -2121,7 +2121,7 @@ impl Rows {
                     }
                     let interned: Vec<Option<luminus_terms::Name>> = written
                         .iter()
-                        .map(|written| written.map(|written| check.run_mut().writer.name(written)))
+                        .map(|written| written.map(|written| check.writer_mut().name(written)))
                         .collect();
                     stand_at(check, at_node(self.blamed(place, pattern)));
                     let asking = check.take_statement(

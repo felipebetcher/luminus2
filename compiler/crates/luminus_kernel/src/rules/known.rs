@@ -26,6 +26,7 @@ use luminus_terms::{
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::layout_node::{LayoutField, LayoutNode, ScalarKind};
+use crate::rules::typed::Work as _;
 
 /// A known name applied: the name, and its arguments.
 pub type KnownApplied<U> = (Known, Vec<Value<U>>);
@@ -61,7 +62,7 @@ pub(crate) enum Premise<U> {
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// The known name a member is stated to be. O(1).
     pub(crate) fn known_name(&self, global: Global) -> Option<Known> {
-        self.state.known(&self.run, global)
+        self.state.known(&self.work, global)
     }
 
     /// Whether a type is the `Unit` the rules know: what a function with
@@ -120,12 +121,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         judgment: Judgment,
         former: Global,
     ) -> Rule<'s, bool, R> {
-        let declared = self.state.type_by_rule(&self.run, former)?;
+        let declared = self.state.type_by_rule(&self.work, former)?;
         let arity = match self.weak_head(declared)? {
             Value::FunctionType(_) => self.telescope(declared)?.count(),
             _ => 0,
         };
-        let mut type_ = self.state.type_by_rule(&self.run, global)?;
+        let mut type_ = self.state.type_by_rule(&self.work, global)?;
         let mut parameters = Vec::with_capacity(arity as usize);
         // A judgment defined as a function type, as `Plain`, is the
         // result, and none of its binders is the instance's.
@@ -238,12 +239,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         view: Global,
         former: Global,
     ) -> Rule<'s, bool, R> {
-        let declared = self.state.type_by_rule(&self.run, former)?;
+        let declared = self.state.type_by_rule(&self.work, former)?;
         let arity = match self.weak_head(declared)? {
             Value::FunctionType(_) => self.telescope(declared)?.count(),
             _ => 0,
         };
-        let mut type_ = self.state.type_by_rule(&self.run, global)?;
+        let mut type_ = self.state.type_by_rule(&self.work, global)?;
         let mut parameters = Vec::with_capacity(arity as usize);
         if let Value::FunctionType(_) = self.weak_head(type_)? {
             let mut telescope = self.telescope(type_)?;
@@ -357,7 +358,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             },
             _ => return Err(Wrong::Malformed.into()),
         };
-        let type_ = self.state.declared_type(&self.run, mention)?;
+        let type_ = self.state.declared_type(&self.work, mention)?;
         let arguments = node
             .arguments
             .unwrap_or(crate::rules::value::Arguments::NONE);
@@ -409,7 +410,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The member a known name names beside itself: `target` is written
     /// in the block of `of`.
     pub(crate) fn companion(&mut self, of: Global, target: Target) -> Result<Global, Wrong> {
-        self.state.companion(&self.run, of, target)
+        self.state.companion(&self.work, of, target)
     }
 
     /// The member the block in work states it read beside its terms in
@@ -494,7 +495,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .map(|(block, member)| crate::rules::rules_in_force::Symbol::of(block, member));
             return Ok(stated.get(&(stating, named)).copied());
         }
-        if !<R::Writing as crate::rules::typed::Writing>::WRITES {
+        if !Check::<'s, R>::WRITES {
             return Ok(None);
         }
         let member = match (stating, named) {
@@ -504,21 +505,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some((block, member)) = member else {
             return Ok(None);
         };
-        if let Some(mention) =
-            crate::rules::typed::Importing::stated_read(self.run.writing(), block, member)
-        {
+        if let Some(mention) = self.work.stated_read(block, member) {
             return Ok(Some(mention));
         }
         let site = match block.has_levels() {
             true => Some(self.new_site()?),
             false => None,
         };
-        Ok(crate::rules::typed::Importing::state_read(
-            self.run.writing(),
-            block,
-            member,
-            site,
-        ))
+        Ok(self.work.state_read(block, member, site))
     }
 
     /// The member a row answers, a known name alone, applied to values,
@@ -540,7 +534,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         known: Known,
         values: &[Value<R::Unknown>],
     ) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        if !<R::Writing as crate::rules::typed::Writing>::WRITES {
+        if !Check::<'s, R>::WRITES {
             return Ok(None);
         }
         let Some((block, member)) = self.stated_row(row) else {
@@ -553,13 +547,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             true => Some(self.new_site()?),
             false => None,
         };
-        let Some(target) =
-            crate::rules::typed::Importing::import_at(self.run.writing(), block, member, site)
-        else {
+        let Some(target) = self.work.import_at(block, member, site) else {
             return Ok(None);
         };
         let root = self.state.root;
-        let mention = self.state.mention(&self.run, root, target, site)?;
+        let mention = self.state.mention(&self.work, root, target, site)?;
         Ok(Some(self.applied_to(mention, values)?))
     }
 
@@ -588,11 +580,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `KnownShape` where the shape is another, and what the rules
     /// refuse.
     pub fn stated_known(&mut self, member: Member) -> Rule<'s, (), R> {
-        let Some(known) = self.run.root().known(member) else {
+        let Some(known) = self.work.known(member) else {
             return Ok(());
         };
         let root = self.state.root;
-        let global = self.state.resolve(&self.run, root, Target::Own(member));
+        let global = self.state.resolve(&self.work, root, Target::Own(member));
         let holds = self.levels_aside(|check| check.known_holds(global, known))?;
         if holds {
             Ok(())
@@ -717,7 +709,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Known::Frame => self.is_frame(global)?,
             Known::EndCell => self.is_end_cell(global)?,
             Known::Held => matches!(
-                self.state.declaration(&self.run, global, Part::Kind),
+                self.state.declaration(&self.work, global, Part::Kind),
                 Some(Declaration::External { .. })
             ),
             Known::Opened => self.is_opened(global)?,
@@ -811,7 +803,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             NumberOf::Natural { fixed } | NumberOf::Integer { fixed } => fixed,
         };
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let signed = matches!(view, NumberOf::Integer { .. });
         {
             // Declared, from an integer of a fixed type to its number.
@@ -824,7 +816,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if !(of
                 && self.is_known(fixed, |known| matches!(known, Known::FixedInteger { .. }))
                 && matches!(
-                    self.state.declaration(&self.run, global, Part::Kind),
+                    self.state.declaration(&self.work, global, Part::Kind),
                     Some(Declaration::External { .. })
                 ))
             {
@@ -856,7 +848,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     }
                     // The first constructor of the sign, with no argument.
                     let sign = self.state.by_rule(sign)?;
-                    let Some(unsigned) = self.state.constructor_mention(&self.run, sign, 0) else {
+                    let Some(unsigned) = self.state.constructor_mention(&self.work, sign, 0) else {
                         return Ok(false);
                     };
                     let unsigned = self.state.region.rigid(RigidNode {
@@ -885,9 +877,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         operation: Operation,
         natural: Global,
     ) -> Rule<'s, bool, R> {
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Body),
+            self.state.declaration(&self.work, global, Part::Body),
             Some(Declaration::Definition { .. })
         ) {
             return Ok(false);
@@ -920,14 +912,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let of = self.state.bare(natural)?;
         let type_ = Value::Rigid(of);
         let function = self.state.defined(global)?;
-        let zero = self.state.constructed(&self.run, of, 0, Arguments::NONE)?;
+        let zero = self.state.constructed(&self.work, of, 0, Arguments::NONE)?;
         let next = |check: &mut Self, value| {
             let arguments = check.state.run_of(&[value]);
-            check.state.constructed(&check.run, of, 1, arguments)
+            check.state.constructed(&check.work, of, 1, arguments)
         };
         let at = |check: &mut Self, function, values: &[Value<R::Unknown>]| {
             let arguments = check.state.run_of(values);
-            check.state.applied(&check.run, function, arguments)
+            check.state.applied(&check.work, function, arguments)
         };
         let [a, b, c, d] = [(); 4].map(|()| self.state.region.local(type_));
         let (after_a, after_b) = (next(self, a)?, next(self, b)?);
@@ -1064,7 +1056,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let arguments = check.state.run_of(&[value]);
                     check
                         .state
-                        .constructed(&check.run, integer, constructor, arguments)
+                        .constructed(&check.work, integer, constructor, arguments)
                 };
                 equations.push((at(self, function, &[a, zero])?, signed(self, 0, a)?));
                 equations.push((at(self, function, &[zero, after_b])?, signed(self, 1, b)?));
@@ -1154,7 +1146,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             })
         };
         for (member, signed) in [(top, signed), (bottom, false)] {
-            let type_ = self.state.type_by_rule(&self.run, member)?;
+            let type_ = self.state.type_by_rule(&self.work, member)?;
             let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
                 return Ok(false);
             };
@@ -1162,7 +1154,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Ok(false);
             }
         }
-        let type_ = self.state.type_by_rule(&self.run, fraction)?;
+        let type_ = self.state.type_by_rule(&self.work, fraction)?;
         let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
@@ -1262,12 +1254,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// side is the second binder.
     fn is_array_length(&mut self, global: Global) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((types, own, result)) = self.opened_binders(type_, 3)? else {
             return Ok(false);
         };
@@ -1306,12 +1298,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// one.
     fn is_replicate(&mut self, global: Global) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Body),
+            self.state.declaration(&self.work, global, Part::Body),
             Some(Declaration::Definition { .. })
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((types, own, result)) = self.opened_binders(type_, 3)? else {
             return Ok(false);
         };
@@ -1337,11 +1329,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let function = self.state.defined(global)?;
         let at = |check: &mut Self, values: &[Value<R::Unknown>]| {
             let arguments = check.state.run_of(values);
-            check.state.applied(&check.run, function, arguments)
+            check.state.applied(&check.work, function, arguments)
         };
         let built = |check: &mut Self, of, number, values: &[Value<R::Unknown>]| {
             let arguments = check.state.run_of(values);
-            check.state.constructed(&check.run, of, number, arguments)
+            check.state.constructed(&check.work, of, number, arguments)
         };
         let zero = built(self, natural, 0, &[])?;
         let after = built(self, natural, 1, &[count])?;
@@ -1357,12 +1349,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `tracked` sort.
     fn is_frame(&mut self, global: Global) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((types, own, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
@@ -1383,12 +1375,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `Frame`.
     fn is_end_cell(&mut self, global: Global) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((types, _, result)) = self.opened_binders(type_, 4)? else {
             return Ok(false);
         };
@@ -1417,7 +1409,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function: Value<R::Unknown>,
         telescope: &crate::rules::typing::Telescope,
     ) -> Result<Option<crate::rules::count::Instructed<R::Unknown>>, Wrong> {
-        let Value::Rigid(rigid) = self.state.force(&self.run, function)? else {
+        let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
             return Ok(None);
         };
         let global = self.state.region.rigids[rigid.0].global();
@@ -1498,12 +1490,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `.Sequential(cells)` of an invariant.
     fn is_opened(&mut self, global: Global) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         if !matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
             return Ok(false);
         }
@@ -1554,12 +1546,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// address at its binder `at`.
     fn is_instruction(&mut self, global: Global, instruction: Instruction) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(false);
         };
@@ -1613,12 +1605,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         width: Global,
     ) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
@@ -1633,11 +1625,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     )]
     fn former_type(&mut self, global: Global) -> Rule<'s, Option<(Value<R::Unknown>, u32)>, R> {
         let Some(Declaration::Former { parameters, .. }) =
-            self.state.declaration(&self.run, global, Part::Kind)
+            self.state.declaration(&self.work, global, Part::Kind)
         else {
             return Ok(None);
         };
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         Ok(Some((type_, parameters)))
     }
 
@@ -1654,8 +1646,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     fn constructor_types(&mut self, former: Global) -> Rule<'s, Vec<Value<R::Unknown>>, R> {
         let mut types = Vec::new();
-        for constructor in self.state.constructor_globals(&self.run, former) {
-            types.push(self.state.type_by_rule(&self.run, constructor)?);
+        for constructor in self.state.constructor_globals(&self.work, former) {
+            types.push(self.state.type_by_rule(&self.work, constructor)?);
         }
         Ok(types)
     }
@@ -1687,11 +1679,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// (`computation.rs`).
     fn is_computes(&mut self, global: Global, equal: Global) -> Rule<'s, bool, R> {
         let Some(Declaration::Definition { body, .. }) =
-            self.state.declaration(&self.run, global, Part::Body)
+            self.state.declaration(&self.work, global, Part::Body)
         else {
             return Ok(false);
         };
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((_, variables, result)) = self.opened_binders(type_, 3)? else {
             return Ok(false);
         };
@@ -1708,18 +1700,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .region
                 .give(given.start + position as u32, *variable);
         }
-        let at = self.state.applied(&self.run, function, given)?;
+        let at = self.state.applied(&self.work, function, given)?;
         Ok(self.is_at(at, equal, &variables)?)
     }
 
     /// `(P: Type) -> Type`, a definition whose body is its binder.
     fn is_gives(&mut self, global: Global) -> Rule<'s, bool, R> {
         let Some(Declaration::Definition { body, .. }) =
-            self.state.declaration(&self.run, global, Part::Body)
+            self.state.declaration(&self.work, global, Part::Body)
         else {
             return Ok(false);
         };
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((binders, variables, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
@@ -1734,7 +1726,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let given = self.state.region.reserve(1);
         self.state.region.give(given.start, variables[0]);
-        let at = self.state.applied(&self.run, function, given)?;
+        let at = self.state.applied(&self.work, function, given)?;
         Ok(self.same(at, variables[0])?)
     }
 
@@ -1903,7 +1895,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let given = self.state.region.reserve(2);
                     self.state.region.give(given.start, field(left));
                     self.state.region.give(given.start + 1, field(right));
-                    let applied = self.state.applied(&self.run, own[1], given)?;
+                    let applied = self.state.applied(&self.work, own[1], given)?;
                     self.same(type_, applied)?
                 } else {
                     let arguments = [
@@ -1951,7 +1943,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         // The `objective` of the two formers is of one type, since a row
         // of `Equal` hands the one to the other.
-        let of_equivalent = self.state.type_by_rule(&self.run, equivalent)?;
+        let of_equivalent = self.state.type_by_rule(&self.work, equivalent)?;
         let mut telescope = self.telescope(of_equivalent)?;
         self.give(&mut telescope, variables[0])?;
         self.give(&mut telescope, variables[1])?;
@@ -1982,7 +1974,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(Memory::Access) => 4,
             Some(Memory::Shell) => 6,
         };
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((types, own, result)) = self.opened_binders(type_, count)? else {
             return Ok(false);
         };
@@ -2014,12 +2006,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// shape its row of the backend's table reads. O(the binders).
     fn is_table_former(&mut self, global: Global, table: Option<Table>) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let mut type_ = self.state.type_by_rule(&self.run, global)?;
+        let mut type_ = self.state.type_by_rule(&self.work, global)?;
         let mut binders = Vec::new();
         if matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
             let mut telescope = self.telescope(type_)?;
@@ -2046,12 +2038,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let node = self.state.region.rigids[rigid.0];
         if !matches!(
-            self.state.declaration(&self.run, node.global(), Part::Kind),
+            self.state
+                .declaration(&self.work, node.global(), Part::Kind),
             Some(Declaration::Former { .. })
         ) {
             return Ok(false);
         }
-        let constructors = self.state.constructor_mentions(&self.run, node.mention);
+        let constructors = self.state.constructor_mentions(&self.work, node.mention);
         let [above, at] = constructors[..] else {
             return Ok(false);
         };
@@ -2075,12 +2068,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// it to `natural`. O(1).
     fn is_nodes(&mut self, global: Global, natural: Global) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((types, variables, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
@@ -2102,12 +2095,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// O(1).
     fn is_depth(&mut self, global: Global, natural: Global) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
@@ -2133,13 +2126,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // names that only the judgment proves.
         let defined = matches!(judgment, Judgment::NoSize | Judgment::Plain);
         let external = matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         );
         if judgment == Judgment::Depth || external == defined {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
@@ -2177,12 +2170,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the type `rep` states (`rep.rs`).
     fn is_rep(&mut self, global: Global) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((types, variables, _)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
@@ -2196,7 +2189,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the type `rep` states where it is given (`rep.rs`).
     fn is_rep_word(&mut self, global: Global, word: luminus_terms::RepWord) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Body),
+            self.state.declaration(&self.work, global, Part::Body),
             Some(Declaration::Definition { .. })
         ) {
             return Ok(false);
@@ -2205,7 +2198,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             luminus_terms::RepWord::Integer => 3,
             luminus_terms::RepWord::Cells | luminus_terms::RepWord::Address => 2,
         };
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         Ok(self.opened_binders(type_, count)?.is_some())
     }
 
@@ -2215,12 +2208,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// four constructors, the first holding a flag of two of no field.
     fn is_layout(&mut self, global: Global) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };
@@ -2345,12 +2338,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// type to a tuple of a float and a proof.
     fn is_from_bits(&mut self, global: Global) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
@@ -2372,12 +2365,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `Natural`.
     fn is_bits_of(&mut self, global: Global) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
@@ -2393,12 +2386,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// O(the binders).
     fn is_static_address(&mut self, global: Global) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(false);
         };
@@ -2425,12 +2418,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// from another is a declared function whose result is a `Pointer`.
     fn is_address_at_offset(&mut self, global: Global) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         if !matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
             return Ok(false);
         }
@@ -2452,12 +2445,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `F`, two `Pointer(F)` and one more binder, to a `Pointer(F)`.
     fn is_outer(&mut self, global: Global) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((types, variables, result)) = self.opened_binders(type_, 4)? else {
             return Ok(false);
         };
@@ -2490,12 +2483,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `T` to `Unaligned(T)`, or of `Unaligned(T)` to `T`.
     fn is_packing(&mut self, global: Global, unaligned: Global, packs: bool) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Some((types, variables, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
@@ -2523,12 +2516,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     fn is_allocator(&mut self, global: Global) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let mut type_ = self.state.type_by_rule(&self.run, global)?;
+        let mut type_ = self.state.type_by_rule(&self.work, global)?;
         if matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
             let mut telescope = self.telescope(type_)?;
             while telescope.given() < telescope.count() {

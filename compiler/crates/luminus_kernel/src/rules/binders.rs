@@ -71,7 +71,7 @@ use crate::rules::class::Held;
 use crate::rules::count::{Framed, Obligation};
 use crate::rules::level::Found;
 use crate::rules::run::{Refusal, Run, Wrong};
-use crate::rules::typed::{Expected, Over, Typed, Writing};
+use crate::rules::typed::{Expected, Over, Typed, Work};
 use crate::rules::typing::{BinderPart, DefaultPart, Telescope};
 use crate::rules::undecided::{Compared, GoesOn, Waiting};
 use crate::rules::value::{Environment, Frame, Local, Value};
@@ -217,16 +217,10 @@ impl<'s, R: Run<'s>, E: Closing<'s, R>> Binders<'s, R, E> {
     /// The next binder, or the step after the last.
     fn next(self: Box<Self>, check: &mut Check<'s, R>) -> Rule<'s, BindersStep<'s, R, E>, R> {
         if self.position < self.count {
-            check
-                .run
-                .writing()
-                .stand_in(self.node, self.inside(self.position));
+            check.work.stand_in(self.node, self.inside(self.position));
             return Ok(BindersStep::Binder(AskingBinder { binders: self }));
         }
-        check
-            .run
-            .writing()
-            .stand_in(self.node, self.inside(self.count));
+        check.work.stand_in(self.node, self.inside(self.count));
         E::closed(self, check).map(BindersStep::Closed)
     }
 }
@@ -460,7 +454,7 @@ impl<'s, R: Run<'s>> Closing<'s, R> for OfTupleType {
             ..
         } = *binders;
         check.leave();
-        check.run.writing().stand_in(node, environment);
+        check.work.stand_in(node, environment);
         // A tuple type stands at the `max` of the levels of its fields,
         // the lowest level for none.
         let level = check.state.region.highest(&levels);
@@ -512,7 +506,7 @@ impl<'s, R: Run<'s>> AskingResult<'s, R> {
         let taken = check.take(&result);
         check.leave();
         check.body_awaited_again(of.held);
-        check.run.writing().stand_in(node, environment);
+        check.work.stand_in(node, environment);
         taken?;
         let result_level = check.is_sort(result.type_())?;
         let result_value = check.value(&result)?;
@@ -559,7 +553,7 @@ impl<'s, R: Run<'s>> AskingResult<'s, R> {
         parts.push(result_level);
         let level = check.state.region.highest(&parts);
         let result = check.here(&result);
-        let written_kind = <R::Writing as Writing>::kind(kind);
+        let written_kind = Check::<'s, R>::kind(kind);
         let typed = check.typed(node, Value::Sort(None, level), None, |builder| {
             builder.function_type(written_kind, &written_binders(&written), result)
         });
@@ -578,7 +572,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         (ghost, keys): (bool, bool),
         of: E,
     ) -> Rule<'s, BindersStep<'s, R, E>, R> {
-        let environment = self.run.writing().environment(node);
+        let environment = self.work.environment(node);
         let frame = self.state.region.frame(environment, count);
         let start = self.state.region.frames[frame.0].start;
         let binders = Box::new(Binders {
@@ -753,10 +747,7 @@ impl<'s, R: Run<'s>> Function<'s, R> {
             let asked = check.parameter(&self.telescope)?;
             let local = check.state.region.local(asked);
             check.give(&mut self.telescope, local)?;
-            check
-                .run
-                .writing()
-                .stand_in(self.node, self.inside(self.position));
+            check.work.stand_in(self.node, self.inside(self.position));
             check.enter_type();
             let binder = OfType {
                 mark: of.mark,
@@ -776,10 +767,7 @@ impl<'s, R: Run<'s>> Function<'s, R> {
             }
             self.entered_with(check, binder, written)?;
         }
-        check
-            .run
-            .writing()
-            .stand_in(self.node, self.inside(self.count));
+        check.work.stand_in(self.node, self.inside(self.count));
         let result = check.result(&self.telescope)?;
         check.lambda_result(result);
         let mark = check.positions_entered();
@@ -1110,10 +1098,10 @@ impl<'s, R: Run<'s>> AskingBody<'s, R> {
         if kind == Kinded::Is(Kind::Erased) {
             check.leave();
         }
-        check.run.writing().stand_in(node, environment);
+        check.work.stand_in(node, environment);
         let ran = check.function_ends(kind, begun);
         let body = check.here(&body);
-        let written_kind = <R::Writing as Writing>::kind(kind);
+        let written_kind = Check::<'s, R>::kind(kind);
         let typed = check.typed(node, expected.type_(), None, |builder| {
             builder.function(written_kind, &written_binders(&written), body)
         });
@@ -1170,10 +1158,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         type_: &Typed<R::Unknown>,
         count: usize,
     ) -> Rule<'s, FunctionStep<'s, R>, R> {
-        if type_.depth() != self.run.writing().depth() {
+        if type_.depth() != self.work.depth() {
             return Err(Wrong::Misplaced.into());
         }
-        let Form::FunctionType { binders, .. } = self.run.root().form(type_.term()) else {
+        let Form::FunctionType { binders, .. } = self.work.form(type_.term()) else {
             return Err(Wrong::Malformed.into());
         };
         let written: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
@@ -1192,7 +1180,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         count: usize,
         of_type: Option<Vec<Binder>>,
     ) -> Rule<'s, FunctionStep<'s, R>, R> {
-        let environment = self.run.writing().environment(node);
+        let environment = self.work.environment(node);
         let telescope = self.telescope_or(expected.type_(), Wrong::FunctionUnexpected)?;
         // A function that states a kind is of the kind of its type. One
         // that states none takes it, and where it is not found yet the

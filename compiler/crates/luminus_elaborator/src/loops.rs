@@ -477,7 +477,7 @@ pub(crate) struct WriterLevel(u32);
 impl WriterLevel {
     /// The level of the binder the writer opens next.
     pub(crate) fn now(check: &Ck<'_>) -> Self {
-        Self(check.run().writer.depth())
+        Self(check.writer().depth())
     }
 
     /// The level `binders` binders further in.
@@ -616,7 +616,7 @@ fn result_type<'s>(
                 None => fields[position],
             };
             let type_ = rebinding.written(check, type_, level, position)?;
-            let name = name.map(|name| check.run_mut().writer.name(name));
+            let name = name.map(|name| check.writer_mut().name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark,
@@ -1214,7 +1214,7 @@ fn join_in<'s>(
         .meeting
         .filter(|&meeting| !crate::meetings::is_decided(check, meeting));
     writing.reserve(check, 1);
-    let interned = check.run_mut().writer.name(name);
+    let interned = check.writer_mut().name(name);
     // A join point is code of the function around it, and of its kind
     // where it stands.
     let kind = match check.standing() {
@@ -1274,7 +1274,7 @@ fn join_in<'s>(
         Some(kind),
         count,
         |check, position| match names.get(position) {
-            Some(name) => name.map(|name| check.run_mut().writer.name(name)),
+            Some(name) => name.map(|name| check.writer_mut().name(name)),
             None if position == fuel_at => None,
             None => source.name(check, position - given),
         },
@@ -1398,7 +1398,7 @@ pub(crate) fn label_ended(
     let entry = crate::unify::next(check, entry)?;
     let interned: Vec<Option<luminus_terms::Name>> = names
         .iter()
-        .map(|name| name.map(|name| check.run_mut().writer.name(name)))
+        .map(|name| name.map(|name| check.writer_mut().name(name)))
         .collect();
     Ok(entry.ends(check, sequence, &interned)?)
 }
@@ -1451,7 +1451,7 @@ fn signature<'s>(
                 let constant = position < written.len()
                     && matches!(name.and_then(|name| local_of(check, name)),
                         Some((Value::Local(local), _)) if check.is_constant(local));
-                let name = name.map(|name| check.run_mut().writer.name(name));
+                let name = name.map(|name| check.writer_mut().name(name));
                 Ok::<_, Stop>(BinderPart {
                     name,
                     mark,
@@ -1973,7 +1973,7 @@ fn opened<'s>(
     );
     let interned: Vec<Option<luminus_terms::Name>> = names
         .iter()
-        .map(|name| name.map(|name| check.run_mut().writer.name(name)))
+        .map(|name| name.map(|name| check.writer_mut().name(name)))
         .collect();
     let mut bindings = Vec::with_capacity(names.len());
     // The name is opened where the statement in front stands, its use
@@ -2228,7 +2228,7 @@ fn label_signature<'s>(
         |check, position, _| {
             let (name, type_) = given[position];
             let type_ = rebinding.written(check, type_, level, position)?;
-            let name = name.map(|name| check.run_mut().writer.name(name));
+            let name = name.map(|name| check.writer_mut().name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark: None,
@@ -2560,7 +2560,7 @@ fn recursive_join<'s>(
     body: Node,
 ) -> Elab<luminus_kernel::Local<Unknown>> {
     writing.reserve(check, 1);
-    let interned = label.map(|label| check.run_mut().writer.name(label));
+    let interned = label.map(|label| check.writer_mut().name(label));
     // The join point has a fuel after the function's binders, whose
     // measure is found once its body is walked (`measure.rs`).
     let fueled = crate::measure::available(check);
@@ -2601,7 +2601,7 @@ fn recursive_join<'s>(
                 .get(position)
                 .copied()
                 .flatten()
-                .map(|name| check.run_mut().writer.name(name))
+                .map(|name| check.writer_mut().name(name))
         },
         |check, position, local, mark| match names.get(position) {
             Some(name) => check.run_mut().enter(*name, local),

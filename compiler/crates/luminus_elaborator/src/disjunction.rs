@@ -234,7 +234,7 @@ fn chain(
         return fields_proved(check, goal, type_, last, &more);
     };
     let variable = check.proof_binder(*decision_type);
-    let environment = check.run().writer.environment_now();
+    let environment = check.writer().environment_now();
     let mut branches = Vec::with_capacity(2);
     for number in 0..2u32 {
         let Some(probe) =

@@ -48,7 +48,7 @@ fn library_at(
     let Some((block, member)) = found else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let target = check.run_mut().import(block, member);
+    let target = check.writer_mut().import(block, member);
     Ok(crate::unify::applied(check, luminus_kernel::Callee::Member(target), arguments)?.0)
 }
 
@@ -72,7 +72,7 @@ fn constructor_at(
     else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let target = check.run_mut().import(block, constructor);
+    let target = check.writer_mut().import(block, constructor);
     Ok(crate::unify::applied(check, luminus_kernel::Callee::Member(target), arguments)?.0)
 }
 
@@ -539,7 +539,7 @@ fn record_of_cell(
             let Some(block) = mentioned.block else {
                 return Ok(None);
             };
-            let target = check.run_mut().import(block, constructor);
+            let target = check.writer_mut().import(block, constructor);
             let mut all = Vec::new();
             if let Some(arguments) = arguments {
                 for position in 0..arguments.count().min(parameters) {

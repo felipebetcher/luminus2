@@ -620,30 +620,19 @@ fn a_term_nests_as_deep_as_the_stack_may_grow() {
 /// Someone who runs the rules with unknowns: it solves an unknown that
 /// stands alone to a term the test gives for the other side, and waits
 /// otherwise.
-struct Trial<'s> {
-    writer: Writer<'s>,
+struct Trial {
     /// The term of each value the test may solve an unknown to.
     terms: Map<Value<Unknown>, Term>,
 }
 
-impl<'s> Run<'s> for Trial<'s> {
+impl Run<'_> for Trial {
     type Unknown = Unknown;
-    type Root = Writer<'s>;
-    type Writing = Writer<'s>;
-
-    fn root(&self) -> &Writer<'s> {
-        &self.writer
-    }
-
-    fn writing(&mut self) -> &mut Writer<'s> {
-        &mut self.writer
-    }
 }
 
 /// What conversion left blocked, gone on from as the test's run solves:
 /// a pair whose unknown stands alone against a value the test gave a term
 /// for is solved to it, and the rest is left.
-fn solved<'s>(check: &mut Check<'s, Trial<'s>>, blocked: Blocked<Unknown>) -> Conversion<Unknown> {
+fn solved<'s>(check: &mut Check<'s, Trial>, blocked: Blocked<Unknown>) -> Conversion<Unknown> {
     let mut left = Vec::new();
     for pair in check.blocked_pairs(blocked) {
         let solution = pair
@@ -664,7 +653,7 @@ fn solved<'s>(check: &mut Check<'s, Trial<'s>>, blocked: Blocked<Unknown>) -> Co
 /// Whether two values convert, what conversion left blocked gone on
 /// from by the test's run (`solved`).
 fn converted<'s>(
-    check: &mut Check<'s, Trial<'s>>,
+    check: &mut Check<'s, Trial>,
     left: Value<Unknown>,
     right: Value<Unknown>,
 ) -> Result<Conversion<Unknown>, Wrong> {
@@ -689,11 +678,14 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     let add = builder.mention(add, None);
     let sum = builder.application(add, &[unknown_term, zero]);
 
-    let trial = Trial {
-        writer: Writer::over(builder),
-        terms: Map::default(),
-    };
-    let mut check = Check::new(trial, Region::new(), Limits::default());
+    let mut check = Check::new(
+        Trial {
+            terms: Map::default(),
+        },
+        Writer::over(builder),
+        Region::new(),
+        Limits::default(),
+    );
     let natural = value_of(&mut check, natural);
     check.declare_entry(unknown, natural).unwrap();
     let mut value = |term| {
@@ -718,7 +710,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     let pairs = check.blocked_pairs(blocked);
     assert_eq!(pairs.len(), 1);
     assert_eq!(pairs[0].sides(), (unknown_value, zero));
-    assert!(check.run().writer.solution(unknown).is_none());
+    assert!(check.writer().solution(unknown).is_none());
 
     // With the unknown given `0`, the sum is `0`.
     let checkpoint = check.checkpoint();
@@ -732,7 +724,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     // sum is `1`, and nothing the first attempt computed or found equal
     // is left.
     check.rollback(checkpoint);
-    assert!(check.run().writer.solution(unknown).is_none());
+    assert!(check.writer().solution(unknown).is_none());
     assert_eq!(
         converted(&mut check, unknown_value, one),
         Ok(Conversion::Equal)
@@ -760,11 +752,14 @@ fn a_definition_opened_where_it_unfolds_is_shut_where_it_does_not() {
     builder.close_cycle(&[(member, &[], Box::default())]);
     let closed = builder.clock();
     let mention = builder.mention(Target::Own(member), None);
-    let trial = Trial {
-        writer: Writer::over(builder),
-        terms: Map::default(),
-    };
-    let mut check = Check::new(trial, Region::new(), Limits::default());
+    let mut check = Check::new(
+        Trial {
+            terms: Map::default(),
+        },
+        Writer::over(builder),
+        Region::new(),
+        Limits::default(),
+    );
     let zero = check.evaluate(zero, Environment::EMPTY).unwrap();
     let opened = check.evaluate(mention, Environment::EMPTY).unwrap();
     let weak = check.weak_head(opened).unwrap();
@@ -775,18 +770,21 @@ fn a_definition_opened_where_it_unfolds_is_shut_where_it_does_not() {
 }
 
 /// The value of a closed term.
-fn value_of<'s>(check: &mut Check<'s, Trial<'s>>, term: Term) -> Value<Unknown> {
+fn value_of<'s>(check: &mut Check<'s, Trial>, term: Term) -> Value<Unknown> {
     check.evaluate(term, Environment::EMPTY).unwrap()
 }
 
 /// The check of a block with a member `T`, a `type` with no
 /// constructor, and an unknown, by the test's run.
-fn with_a_type(builder: TermBuilder<'_>) -> Check<'_, Trial<'_>> {
-    let trial = Trial {
-        writer: Writer::over(builder),
-        terms: Map::default(),
-    };
-    Check::new(trial, Region::new(), Limits::default())
+fn with_a_type(builder: TermBuilder<'_>) -> Check<'_, Trial> {
+    Check::new(
+        Trial {
+            terms: Map::default(),
+        },
+        Writer::over(builder),
+        Region::new(),
+        Limits::default(),
+    )
 }
 
 /// That a value waits is told again only while the unknowns it read
@@ -824,11 +822,14 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
     let p = builder.bind();
     let at_successor = builder.branch(&[(p, None)], zero);
     let chosen = builder.match_(called, motive, &[(0, at_zero), (1, at_successor)], None);
-    let trial = Trial {
-        writer: Writer::over(builder),
-        terms: Map::default(),
-    };
-    let mut check = Check::new(trial, Region::new(), Limits::default());
+    let mut check = Check::new(
+        Trial {
+            terms: Map::default(),
+        },
+        Writer::over(builder),
+        Region::new(),
+        Limits::default(),
+    );
     let natural = value_of(&mut check, natural);
     check.declare_entry(unknown, natural).unwrap();
     let one = value_of(&mut check, one);
@@ -913,11 +914,14 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     let held_zero = builder.tuple(&[zero]);
     let held_one = builder.tuple(&[one]);
     let natural = naturals.type_(&mut builder);
-    let trial = Trial {
-        writer: Writer::over(builder),
-        terms: Map::default(),
-    };
-    let mut check = Check::new(trial, Region::new(), Limits::default());
+    let mut check = Check::new(
+        Trial {
+            terms: Map::default(),
+        },
+        Writer::over(builder),
+        Region::new(),
+        Limits::default(),
+    );
     let natural = value_of(&mut check, natural);
     check.declare_entry(unknown, natural).unwrap();
     let (zero_value, one_value) = (value_of(&mut check, zero), value_of(&mut check, one));
@@ -992,7 +996,7 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
 
     // Given once, and refused a second value.
     assert_eq!(check.give_entry(entry, zero, Showing::nothing()), Ok(()));
-    assert_eq!(check.run().writer.solution(entry), Some(zero));
+    assert_eq!(check.writer().solution(entry), Some(zero));
     assert_eq!(
         check.give_entry(entry, one, Showing::nothing()),
         Err(Wrong::Given(Given::Twice).into())
@@ -1006,7 +1010,7 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
     check.declare_entry(made_given_up, natural_value).unwrap();
     assert_eq!(check.entries_open(), 1);
     check.rollback(checkpoint);
-    assert_eq!(check.run().writer.solution(other), None);
+    assert_eq!(check.writer().solution(other), None);
     assert_eq!(check.entries_open(), 1);
     assert_eq!(
         check.give_entry(made_given_up, zero, Showing::nothing()),
@@ -1031,7 +1035,7 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
         check.give_entry(waiting, zero, Showing::nothing()),
         Err(Refusal::Stuck(of_a_type))
     );
-    assert_eq!(check.run().writer.solution(waiting), None);
+    assert_eq!(check.writer().solution(waiting), None);
     assert_eq!(check.entries_open(), 2);
     assert_eq!(
         check.give_entry(of_a_type, natural, Showing::nothing()),
@@ -1043,11 +1047,14 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
 
 #[test]
 fn a_part_stands_twice_only_where_nothing_is_counted() {
-    let trial = Trial {
-        writer: Writer::default(),
-        terms: Map::default(),
-    };
-    let mut check = Check::new(trial, Region::new(), Limits::default());
+    let mut check = Check::new(
+        Trial {
+            terms: Map::default(),
+        },
+        Writer::default(),
+        Region::new(),
+        Limits::default(),
+    );
 
     // Walked where its uses count, a part stands once.
     let counted = check.sort(Fresh::NEW, None, false).unwrap();
@@ -1071,11 +1078,14 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
 /// which the replay refuses in every build.
 #[test]
 fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
-    let trial = Trial {
-        writer: Writer::default(),
-        terms: Map::default(),
-    };
-    let mut check = Check::new(trial, Region::new(), Limits::default());
+    let mut check = Check::new(
+        Trial {
+            terms: Map::default(),
+        },
+        Writer::default(),
+        Region::new(),
+        Limits::default(),
+    );
     let dropped = check
         .walked(|check| {
             // An event logged: a subject no rule takes stands as nothing.
@@ -1089,11 +1099,14 @@ fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
 
 #[test]
 fn a_part_walked_is_taken_or_given_up() {
-    let trial = Trial {
-        writer: Writer::default(),
-        terms: Map::default(),
-    };
-    let mut check = Check::new(trial, Region::new(), Limits::default());
+    let mut check = Check::new(
+        Trial {
+            terms: Map::default(),
+        },
+        Writer::default(),
+        Region::new(),
+        Limits::default(),
+    );
     // Given up, they stand nowhere, said so.
     let given_up = check
         .walked(|check| {

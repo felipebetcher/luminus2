@@ -744,6 +744,7 @@ fn kind_word<U>(kind: Kinded<U>) -> &'static str {
 /// the members of the block in work and the binders open.
 pub(crate) struct Spelling<'r, 's> {
     run: &'r crate::elaboration::Elaboration<'s>,
+    writer: &'r luminus_kernel::Writer<'s>,
     /// The name of each binder open, by its level.
     levels: Vec<Option<String>>,
     /// The names of the fields of the binders whose fields the term
@@ -855,12 +856,13 @@ impl<'a> Reader<'a> {
 
 impl<'r, 's> Spelling<'r, 's> {
     /// The names where the walk stands now. O(the scope).
-    fn new(run: &'r crate::elaboration::Elaboration<'s>) -> Self {
+    fn new(check: &'r Ck<'s>) -> Self {
+        let run = check.run();
         let names = run.scope.iter().map(|entry| {
             let name = run.binders[entry.binder as usize].name;
             name.map(str::to_owned)
         });
-        Self::named(run, names.collect())
+        Self::named(check, names.collect())
     }
 
     /// The names of the scope an unknown was made in, which may have
@@ -873,14 +875,11 @@ impl<'r, 's> Spelling<'r, 's> {
             let binder = *run.locals.get(&check.scope_local(unknown, level)?)?;
             run.binders[binder as usize].name.map(str::to_owned)
         });
-        Self::named(run, names.collect())
+        Self::named(check, names.collect())
     }
 
     /// The names of a scope by level.
-    fn named(
-        run: &'r crate::elaboration::Elaboration<'s>,
-        mut levels: Vec<Option<String>>,
-    ) -> Self {
+    fn named(check: &'r Ck<'s>, mut levels: Vec<Option<String>>) -> Self {
         // A name an inner binder hides is written with `✝`, as Lean writes
         // one that cannot be reached: two binders of one name are told
         // apart, the innermost bare.
@@ -891,7 +890,8 @@ impl<'r, 's> Spelling<'r, 's> {
             }
         }
         Self {
-            run,
+            run: check.run(),
+            writer: check.writer(),
             levels,
             local_fields: Vec::new(),
         }
@@ -940,14 +940,14 @@ impl Naming for Spelling<'_, '_> {
         let (block, member) = match target {
             Target::Own(member) => (None, member),
             Target::Imported(import) => {
-                let (block, member) = self.run.writer.imported(import);
+                let (block, member) = self.writer.imported(import);
                 (Some(block), member)
             }
         };
         let (declaration, binders) = match block {
             None => {
-                let declaration = self.run.writer.declaration(member);
-                (declaration, binders_of(&self.run.writer, declaration))
+                let declaration = self.writer.declaration(member);
+                (declaration, binders_of(self.writer, declaration))
             }
             Some(block) => {
                 let declaration = block.declaration(member);
@@ -967,7 +967,7 @@ impl Naming for Spelling<'_, '_> {
                 .and_then(|constructor| constructor.name.clone())
                 .unwrap_or_default();
             let parameters = match block {
-                None => self.run.writer.declaration(former),
+                None => self.writer.declaration(former),
                 Some(block) => block.declaration(former),
             };
             let parameters = match parameters {
@@ -996,7 +996,7 @@ impl Naming for Spelling<'_, '_> {
     }
 
     fn fields(&self, of: FieldsOf) -> Option<Vec<Option<String>>> {
-        let work = Reader::Work(&self.run.writer);
+        let work = Reader::Work(self.writer);
         match of {
             FieldsOf::Local(level) => self
                 .local_fields
@@ -1024,11 +1024,11 @@ impl Naming for Spelling<'_, '_> {
 /// term reads, by its level, from the type of its local. O(the term as a
 /// tree, and the type of each such binder).
 fn local_fields(check: &mut Ck<'_>, term: Term) -> Vec<(u32, Vec<Option<String>>)> {
-    let depth = check.run().writer.depth();
+    let depth = check.writer().depth();
     let mut levels = Vec::new();
     let mut work = vec![(term, 0u32)];
     while let Some((term, around)) = work.pop() {
-        let writer = &check.run().writer;
+        let writer = &check.writer();
         let form = writer.form(term);
         if let Form::Projection { value, .. } = form
             && let Form::Variable(index) = writer.form(value)
@@ -1089,10 +1089,9 @@ pub(crate) fn printed(check: &mut Ck<'_>, value: Value<Unknown>) -> String {
     };
     let fields = local_fields(check, term);
     crate::operators::read_number_operations(check);
-    let run = check.run_mut();
-    let mut spelling = Spelling::new(run);
+    let writer = check.writer();
+    let mut spelling = Spelling::new(check);
     spelling.local_fields = fields;
-    let writer = &run.writer;
     print(
         writer,
         &spelling,
@@ -1111,7 +1110,7 @@ pub(crate) fn printed_in(check: &mut Ck<'_>, value: Value<Unknown>, unknown: Unk
         return "_".to_owned();
     };
     let spelling = Spelling::of_unknown(check, unknown);
-    let writer = &check.run().writer;
+    let writer = &check.writer();
     print(
         writer,
         &spelling,
@@ -1125,9 +1124,9 @@ pub(crate) fn printed_in(check: &mut Ck<'_>, value: Value<Unknown>, unknown: Unk
 /// The solution of an unknown written where the walk stands, where it
 /// has one. O(the solution as a term).
 pub(crate) fn printed_solution(check: &mut Ck<'_>, unknown: Unknown) -> Option<String> {
-    let term = check.run().writer.solution(unknown)?;
+    let term = check.writer().solution(unknown)?;
     let spelling = Spelling::of_unknown(check, unknown);
-    let writer = &check.run().writer;
+    let writer = &check.writer();
     Some(print(
         writer,
         &spelling,
@@ -1157,10 +1156,9 @@ pub(crate) fn mismatch(
         fields.extend(local_fields(check, term));
     }
     crate::operators::read_number_operations(check);
-    let run = check.run_mut();
-    let mut spelling = Spelling::new(run);
+    let writer = check.writer();
+    let mut spelling = Spelling::new(check);
     spelling.local_fields = fields;
-    let writer = &run.writer;
     let written = |term: Option<Term>, mode| {
         term.map_or_else(
             || "_".to_owned(),

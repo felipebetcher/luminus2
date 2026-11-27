@@ -1122,13 +1122,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let (true, Some(value)) = (node.refined, node.value) else {
                 break;
             };
-            let Some((rigid, _)) = self.state.constructor_of(&self.run, value)? else {
+            let Some((rigid, _)) = self.state.constructor_of(&self.work, value)? else {
                 break;
             };
-            let Some(former) = self.state.former_of(&self.run, rigid.global()) else {
+            let Some(former) = self.state.former_of(&self.work, rigid.global()) else {
                 break;
             };
-            let parameters = self.state.parameters(&self.run, former)?;
+            let parameters = self.state.parameters(&self.work, former)?;
             let given = rigid
                 .arguments
                 .unwrap_or(crate::rules::value::Arguments::NONE);

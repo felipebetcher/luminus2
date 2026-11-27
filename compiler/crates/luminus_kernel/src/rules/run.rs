@@ -4,38 +4,37 @@ use luminus_structures::Stacks;
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use luminus_terms::{Imports, Read, Term};
+use luminus_terms::Term;
 
 use crate::rules::check::Check;
 use crate::rules::convert::No;
 use crate::rules::count::FaultKind;
-use crate::rules::typed::Writing;
+use crate::rules::typed::Work;
 use crate::rules::undecided::{Blocked, Difference};
 use crate::rules::value::Value;
 
 /// Who runs the rules: the kernel over a frozen block, or an elaborator
-/// over the block it is writing, with its unknowns.
+/// over the block it is writing, with its unknowns. All it says is what
+/// an unknown is; the block in work is the check's (`Check::work`).
 ///
 /// `'s` is how long the blocks a check reads are held.
 pub trait Run<'s>: Sized {
     /// What an unknown is. The kernel's has no value.
-    type Unknown: Copy + Eq + Ord + Hash + Debug + crate::rules::entries::Numbered;
+    type Unknown: Unknowns;
+}
 
-    /// Where the terms of the block in work are read, and the slots of
-    /// its imports, each from the one table of the block or of its
-    /// builder.
-    type Root: Read<Unknown = Self::Unknown> + Imports<'s>;
-
-    fn root(&self) -> &Self::Root;
-
-    /// Who writes the node of each rule: the builder of the block in
-    /// work, or `Reads` for a run over a finished block (`typed.rs`).
-    type Writing: Writing<Unknown = Self::Unknown> + crate::rules::typed::Importing<'s>;
-
-    fn writing(&mut self) -> &mut Self::Writing;
+/// What an unknown is to the rules: a number in the table of open
+/// entries, and the block in work of a check whose unknowns these are
+/// (`Work`): a frozen block for the kernel's, which have no value, and
+/// the writer for those of a run that writes.
+pub trait Unknowns:
+    Copy + Eq + Ord + Hash + Debug + crate::rules::entries::Numbered + 'static
+{
+    type Work<'s>: Work<'s, Unknown = Self>;
 
     /// A value written back as a term of the scope now, for a node a rule
-    /// writes that states it (`Check::stated`). A run that reads writes
+    /// writes that states it (`Check::stated`): by quote, where the work
+    /// is the writer. A frozen block, whose every node is read, writes
     /// none.
     ///
     /// # Errors
@@ -44,12 +43,13 @@ pub trait Run<'s>: Sized {
     /// `naming` holds locals the rule bound whose binders whoever runs
     /// the rules has not brought into its scope yet, each with the level
     /// of its binder.
-    fn written_back(
-        _check: &mut Check<'s, Self>,
-        _value: Value<Self::Unknown>,
-        _type_: Value<Self::Unknown>,
-        _naming: &[(crate::rules::value::Local<Self::Unknown>, u32)],
-    ) -> Result<Term, Refusal<Self::Unknown>> {
+    #[doc(hidden)]
+    fn written_back<'s, R: Run<'s, Unknown = Self>>(
+        _check: &mut Check<'s, R>,
+        _value: Value<Self>,
+        _type_: Value<Self>,
+        _naming: &[(crate::rules::value::Local<Self>, u32)],
+    ) -> Result<Term, Refusal<Self>> {
         Err(Wrong::Malformed.into())
     }
 }

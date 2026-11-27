@@ -1,8 +1,10 @@
-//! What only a run that writes a block with unknowns reaches: the writer
-//! of the block, the rules that need it (`Writes`), quote, and what a
+//! What only a check that writes a block with unknowns reaches: the
+//! writer of the block, the rules that need it, quote, and what a
 //! proposer searches for, the ranks of levels and whether a lemma states
-//! a rule. `Kernel::admit` reaches none of it, by type: its run is no
-//! `Writes`, and its `Writing` is `Reads`.
+//! a rule. Each is a function of a check whose unknowns are the writer's
+//! (`Run<Unknown = Unknown>`), whose work is the `Writer`.
+//! `Kernel::admit` reaches none of it, by type: its unknowns are `Never`,
+//! and its work is `Frozen`.
 
 pub(crate) mod applied;
 pub(crate) mod builder;

@@ -199,7 +199,7 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     let refined = waiting.refined;
 
     let standing = standing_of(check, walk.placeholder);
-    let depth = check.run().writer.unknown_depth(walk.placeholder);
+    let depth = check.writer().unknown_depth(walk.placeholder);
     let there = crate::elaboration::Surroundings {
         standing,
         depth,

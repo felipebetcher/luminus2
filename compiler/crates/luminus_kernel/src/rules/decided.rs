@@ -121,7 +121,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         goal: Value<R::Unknown>,
         locals: u32,
     ) -> Result<Closed<R::Unknown>, Wrong> {
-        let Value::FunctionType(closure) = self.state.force(&self.run, goal)? else {
+        let Value::FunctionType(closure) = self.state.force(&self.work, goal)? else {
             return Err(Wrong::Malformed);
         };
         let mut telescope = self.telescope_of(closure)?;

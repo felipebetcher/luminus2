@@ -53,7 +53,7 @@ use luminus_terms::{Kind, Read as _, Term};
 use crate::rules::action::{Leaned, Verdict};
 use crate::rules::check::Check;
 use crate::rules::run::{Given, Refusal, Run, Wrong};
-use crate::rules::typed::Writing;
+use crate::rules::typed::Work;
 use crate::rules::value::{Environment, Value};
 
 /// What indexes the table: an unknown of the writer, or the unknown of a
@@ -84,7 +84,7 @@ pub(crate) enum Entry<U> {
         environment: Environment,
     },
     /// The kind of a function type not found yet (`count.rs`, `kind_of`):
-    /// the kind found so far is the builder's (`Writing::kind_found`),
+    /// the kind found so far is the builder's (`Work::kind_found`),
     /// and `last` says it is final, not the least so far of a function
     /// type that reads a `type` of the block that lacks constructors.
     Kind { last: bool },
@@ -314,22 +314,22 @@ impl<U: Numbered + Eq + std::hash::Hash> Entries<U> {
     /// made and given since is open no more either way. What the driver
     /// was not told of them it is never told; what it took inside the
     /// attempt it takes back itself.
-    pub(crate) fn back(
+    pub(crate) fn back<'s>(
         &mut self,
         mark: EntriesMark,
-        writing: &mut impl crate::rules::typed::Writing<Unknown = U>,
+        work: &mut impl crate::rules::typed::Work<'s, Unknown = U>,
     ) {
         self.told.truncate(mark.told);
         self.kinds_waiting.truncate(mark.kinds_waiting);
         self.stated_waiting.truncate(mark.stated_waiting);
         for (unknown, before) in self.kinds_found.drain(mark.kinds_found..).rev() {
-            writing.find_kind(unknown, before.map(|(kind, _)| kind));
+            work.find_kind(unknown, before.map(|(kind, _)| kind));
             if let Some(Entry::Kind { last }) = self.rows.get_mut(unknown.number()) {
                 *last = before.is_some_and(|(_, last)| last);
             }
         }
         for unknown in self.given.drain(mark.given..).rev() {
-            writing.take_back(unknown);
+            work.take_back(unknown);
             self.verdicts.remove(&unknown);
             self.open += 1;
         }
@@ -388,7 +388,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Entry::Kind { last } = self.entries.row(unknown) else {
             return None;
         };
-        let kind = self.run.writing().kind_found(unknown)?;
+        let kind = self.work.kind_found(unknown)?;
         Some((kind, last))
     }
 
@@ -401,7 +401,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if before == Some((kind, last)) {
             return;
         }
-        self.run.writing().find_kind(unknown, Some(kind));
+        self.work.find_kind(unknown, Some(kind));
         if let Some(Entry::Kind { last: row }) = self.entries.rows.get_mut(unknown.number()) {
             *row = last;
         }
@@ -538,7 +538,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Entry::Of { .. } = self.entries.row(unknown) else {
             return Err(Wrong::Given(Given::NotOpen));
         };
-        if self.run.root().solution(unknown).is_some() {
+        if self.work.solution(unknown).is_some() {
             return Err(Wrong::Given(Given::Twice));
         }
         self.entries.give_up(unknown);
@@ -580,7 +580,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         seen_from: Option<R::Unknown>,
     ) -> Option<u32> {
         let environment = match seen_from {
-            None => self.run.writing().environment_now(),
+            None => self.work.environment_now(),
             Some(unknown) => self.entry_environment(unknown)?,
         };
         self.level_in(local, environment)
@@ -610,7 +610,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// on from: the writer stands where every value of its environment
     /// is. False for an entry of no type. O(the frames walked).
     pub fn scope_open(&mut self, unknown: R::Unknown) -> bool {
-        let now = self.run.writing().environment_now();
+        let now = self.work.environment_now();
         self.entry_environment(unknown)
             .is_some_and(|home| self.environment_within(home, now))
     }
@@ -732,11 +732,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Entry::Of { type_, environment } = self.entries.row(unknown) else {
             return Err(Wrong::Given(Given::NotOpen));
         };
-        if self.run.root().solution(unknown).is_some() {
+        if self.work.solution(unknown).is_some() {
             return Err(Wrong::Given(Given::Twice));
         }
-        let depth = Writing::unknown_depth(&*self.run.writing(), unknown);
-        if self.run.root().free_range(value) > depth {
+        let depth = self.work.unknown_depth(unknown);
+        if self.work.free_range(value) > depth {
             return Err(Wrong::Given(Given::OutOfScope));
         }
         Ok((type_, environment))
@@ -746,7 +746,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// to take back: the one writer of a value, behind `give_entry` and
     /// `give_part`. O(1).
     fn filled(&mut self, unknown: R::Unknown, value: Term) {
-        self.run.writing().fill(unknown, value);
+        self.work.fill(unknown, value);
         self.entries.note_given(unknown, self.attempts);
     }
 
@@ -783,7 +783,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Gives an entry the writer made to stand for a term under fewer
-    /// binders (`Writing::raise`) that term: its row is the term's type
+    /// binders (`Work::raise`) that term: its row is the term's type
     /// in the term's environment, and what typed the term there shows it
     /// (a part, a statement a rule wrote), so the term is not read again.
     /// It is new, so it is open, and the raise made it at the term's own

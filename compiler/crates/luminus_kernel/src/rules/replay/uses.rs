@@ -705,7 +705,7 @@ impl Uses {
             };
             let mark = check.next_binder(telescope)?.mark;
             let field_type = check.parameter(telescope)?;
-            let projected = check.state.project(&check.run, value, field)?;
+            let projected = check.state.project(&check.work, value, field)?;
             check.give(telescope, projected)?;
             let field_held = check.held(mark, field_type, held)?;
             if !field_held.once() {

@@ -58,12 +58,12 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
-    Budget, Check, Checkpoint, Environment, Local, MadeAs, Refinement, Refusal, Run, Value, Writer,
-    Writing, Wrong,
+    Budget, Check, Checkpoint, Environment, Local, MadeAs, Refinement, Refusal, Run, Value,
+    Work as _, Wrong,
 };
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
-use luminus_terms::{Block, Class, Member, Target, Term, Unknown};
+use luminus_terms::{Block, Class, Member, Unknown};
 
 use crate::context::Context;
 use crate::logs::Logs;
@@ -83,6 +83,7 @@ pub(crate) type Ck<'s> = Check<'s, Elaboration<'s>>;
 /// stands, at the place the kernel says. O(1) beside the entries made.
 pub(crate) fn unknowns<'c, 's>(check: &'c mut Ck<'s>) -> &'c mut Unknowns<'s> {
     for made in check.take_made() {
+        let environment = check.writer().environment_now();
         let run = check.run_mut();
         let (in_statement, place, computed) = match made.as_ {
             MadeAs::Beside(other) => {
@@ -91,7 +92,7 @@ pub(crate) fn unknowns<'c, 's>(check: &'c mut Ck<'s>) -> &'c mut Unknowns<'s> {
             }
             MadeAs::Here | MadeAs::Raised | MadeAs::Kind => {
                 let place = Place::of_spot(made.spot).unwrap_or_else(|| run.place(run.standing_at));
-                (run.standing().in_statement(), place, false)
+                (run.standing(environment).in_statement(), place, false)
             }
         };
         let role = match made.as_ {
@@ -121,6 +122,10 @@ pub(crate) fn step<'c, 's>(check: &'c Ck<'s>, kept: u32) -> &'c crate::unknowns:
 /// the kernel made before is an entry of the statement before.
 pub(crate) fn start<'s>(check: &mut Ck<'s>, statement: Statement<'s>, index: u32) {
     unknowns(check);
+    // The binders a failed statement left open are given up.
+    let writer = check.writer_mut();
+    drop(writer.detach(0));
+    writer.stand_in(luminus_kernel::Fresh::NEW, Environment::EMPTY);
     check.run_mut().start(statement, index);
 }
 
@@ -128,9 +133,9 @@ pub(crate) fn start<'s>(check: &mut Ck<'s>, statement: Statement<'s>, index: u32
 /// (`Unknowns::solved_so_far`), the entries the kernel made taken first.
 pub(crate) fn solved_so_far(check: &mut Ck<'_>) -> Option<usize> {
     unknowns(check);
-    let run = check.run();
+    let (run, writer) = (check.run(), check.writer());
     run.unknowns
-        .solved_so_far(&run.writer, |unknown| check.entry_given_up(unknown))
+        .solved_so_far(writer, |unknown| check.entry_given_up(unknown))
 }
 
 /// Where an unknown stands: the scope of its entry, which is the
@@ -220,13 +225,15 @@ pub(crate) fn elsewhere<'s, T>(
     to: Surroundings,
     walk: impl FnOnce(&mut Ck<'s>) -> T,
 ) -> T {
-    let run = check.run_mut();
-    let from = (run.standing(), run.of_statement.result_parameters.take());
+    let (run, writer) = check.run_and_writer();
+    let from = (
+        run.standing(writer.environment_now()),
+        run.of_statement.result_parameters.take(),
+    );
     let standing = to.standing;
     run.move_to(standing.scope);
-    let detached = run.writer.detach(to.depth);
-    run.writer
-        .stand_in(luminus_kernel::Fresh::NEW, standing.environment);
+    let detached = writer.detach(to.depth);
+    writer.stand_in(luminus_kernel::Fresh::NEW, standing.environment);
     (run.of_statement.self_value, run.of_statement.self_type) =
         (standing.self_value, standing.self_type);
     run.aliases = standing.aliases;
@@ -235,14 +242,13 @@ pub(crate) fn elsewhere<'s, T>(
         Parts::Apart => Some(std::mem::take(&mut run.context)),
     };
     let answer = walk(check);
-    let run = check.run_mut();
+    let (run, writer) = check.run_and_writer();
     if let Some(context) = parts {
         run.context = context;
     }
-    run.writer.attach(detached);
+    writer.attach(detached);
     run.move_to(from.0.scope);
-    run.writer
-        .stand_in(luminus_kernel::Fresh::NEW, from.0.environment);
+    writer.stand_in(luminus_kernel::Fresh::NEW, from.0.environment);
     (run.of_statement.self_value, run.of_statement.self_type) =
         (from.0.self_value, from.0.self_type);
     run.aliases = from.0.aliases;
@@ -350,9 +356,6 @@ pub(crate) type Held<'s> = (&'s Arc<Block>, Member, bool);
 
 /// The elaboration of one block (the module's header, Lifetimes).
 pub(crate) struct Elaboration<'s> {
-    /// The block written, and the environment of the scope the next
-    /// node stands in.
-    pub(crate) writer: Writer<'s>,
     pub(crate) statement: Statement<'s>,
     pub(crate) statement_index: u32,
     /// Where the walk last said it stands.
@@ -554,7 +557,6 @@ impl<'s> Elaboration<'s> {
             held: Map::default(),
             premises: Map::default(),
             reading_role: None,
-            writer: Writer::new(),
             statement,
             statement_index: 0,
             standing_at: At::Node(statement.root()),
@@ -601,13 +603,9 @@ impl<'s> Elaboration<'s> {
     fn start(&mut self, statement: Statement<'s>, index: u32) {
         self.statement = statement;
         self.statement_index = index;
-        // The binders a failed statement left open are given up.
-        drop(self.writer.detach(0));
         self.leave(0);
         self.alias_versions.truncate(1);
         self.aliases = 0;
-        self.writer
-            .stand_in(luminus_kernel::Fresh::NEW, Environment::EMPTY);
         self.unknowns.start();
         self.finishing = false;
         self.logs.kept_decisions.clear();
@@ -787,11 +785,11 @@ impl<'s> Elaboration<'s> {
         self.scope.last().map(|entry| entry.binder)
     }
 
-    /// Where the walk stands now.
-    pub(crate) fn standing(&self) -> Standing {
+    /// Where the walk stands now, the writer standing in `environment`.
+    pub(crate) fn standing(&self, environment: Environment) -> Standing {
         Standing {
             scope: self.here(),
-            environment: self.writer.environment_now(),
+            environment,
             self_value: self.of_statement.self_value,
             self_type: self.of_statement.self_type,
             aliases: self.aliases,
@@ -834,11 +832,6 @@ impl<'s> Elaboration<'s> {
     /// How many binders stand outside the innermost binder of a name.
     pub(crate) fn find_depth(&self, name: &str) -> Option<usize> {
         self.innermost.get(name).copied()
-    }
-
-    /// What a mention of a member of another block names.
-    pub(crate) fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
-        self.writer.import(block, member)
     }
 
     /// The constructors of a `type`, where the member is one.
@@ -950,26 +943,6 @@ impl<'s> Elaboration<'s> {
 
 impl<'s> Run<'s> for Elaboration<'s> {
     type Unknown = Unknown;
-    /// None before the first place is said.
-    type Root = Writer<'s>;
-    type Writing = Writer<'s>;
-
-    fn root(&self) -> &Writer<'s> {
-        &self.writer
-    }
-
-    fn writing(&mut self) -> &mut Writer<'s> {
-        &mut self.writer
-    }
-
-    fn written_back(
-        check: &mut Ck<'s>,
-        value: Value<Unknown>,
-        type_: Value<Unknown>,
-        naming: &[(Local<Unknown>, u32)],
-    ) -> Result<Term, Refusal<Unknown>> {
-        check.stated_value(value, type_, naming)
-    }
 }
 
 /// What an attempt answers: what it keeps, or what leaves it given up.
@@ -1087,10 +1060,10 @@ pub(crate) fn begin_attempt<'s>(check: &mut Ck<'s>) -> Attempt<'s> {
     // What was given before the attempt wakes outside it.
     crate::unknowns::told(check);
     let kernel = check.checkpoint();
-    let run = check.run_mut();
+    let (run, writer) = check.run_and_writer();
     let unknowns = run.unknowns.mark();
     let logs = run.logs.mark();
-    let writer = (run.writer.depth(), run.writer.environment_now());
+    let writer = (writer.depth(), writer.environment_now());
     Attempt {
         kernel,
         unknowns,
@@ -1118,10 +1091,10 @@ pub(crate) fn keep<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
 pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
     // What the attempt made is an entry made inside it, given up with it.
     unknowns(check);
-    let run = check.run_mut();
+    let (run, writer) = check.run_and_writer();
     let (depth, environment) = attempt.writer;
-    run.writer.abandon(depth);
-    run.writer.stand_in(luminus_kernel::Fresh::NEW, environment);
+    writer.abandon(depth);
+    writer.stand_in(luminus_kernel::Fresh::NEW, environment);
     run.unknowns.give_up(attempt.unknowns);
     run.logs.truncate(attempt.logs);
     check.rollback(attempt.kernel);

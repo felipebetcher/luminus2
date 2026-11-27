@@ -123,10 +123,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A declared function is one by its type alone. O(1), and O(the
     /// binders) the first time for a declared function.
     pub(crate) fn acts_of(&mut self, global: Global) -> Rule<'s, Option<bool>, R> {
-        match self.state.declaration(&self.run, global, Part::Kind) {
+        match self.state.declaration(&self.work, global, Part::Kind) {
             Some(Declaration::Definition { .. } | Declaration::Declared { .. }) => {
                 Ok(match self.state.block_of(global) {
-                    None => self.run.root().acts(global.member).map(Acts::is_action),
+                    None => self.work.acts(global.member).map(Acts::is_action),
                     Some(block) => {
                         self.state.read_of(block, global, Part::Acts);
                         block.acts(global.member).map(Acts::is_action)
@@ -140,7 +140,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 {
                     return Ok(Some(*known));
                 }
-                let type_ = self.state.type_by_rule(&self.run, global)?;
+                let type_ = self.state.type_by_rule(&self.work, global)?;
                 let acts = match self.weak_head(type_)? {
                     Value::FunctionType(_) => self.takes_or_gives_used_once(type_)?,
                     _ => false,
@@ -161,7 +161,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let acts = self.acts_of(global)?;
         let defined = matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::Definition { .. } | Declaration::Declared { .. })
         );
         if defined && self.state.block_of(global).is_none() {
@@ -209,7 +209,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok((Verdict::NoTerm, true));
         }
         let verdict = self.known(function, members)?;
-        let callee = self.state.force(&self.run, function)?;
+        let callee = self.state.force(&self.work, function)?;
         let named = match callee {
             Value::Neutral(neutral) => {
                 let node = self.state.region.neutrals[neutral.0];
@@ -231,7 +231,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         value: Value<R::Unknown>,
         members: &mut Vec<Leaned<R::Unknown>>,
     ) -> Rule<'s, Verdict, R> {
-        let mut value = self.state.force(&self.run, value)?;
+        let mut value = self.state.force(&self.work, value)?;
         loop {
             match value {
                 Value::Function(closure) => return Ok(self.ran_by(closure, members)),
@@ -260,7 +260,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 Value::Local(local) => match self.state.opened_local(local) {
                     Some(bound) => {
-                        value = self.state.force(&self.run, bound)?;
+                        value = self.state.force(&self.work, bound)?;
                     }
                     None => return self.variable_known(local),
                 },
@@ -277,8 +277,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             }
                         });
                     }
-                    match self.state.unfolded(&self.run, neutral)? {
-                        Some(opened) => value = self.state.force(&self.run, opened)?,
+                    match self.state.unfolded(&self.work, neutral)? {
+                        Some(opened) => value = self.state.force(&self.work, opened)?,
                         None => {
                             return Ok(if self.field_held_ghost(neutral)? {
                                 Verdict::Term
@@ -315,7 +315,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// where it is not decided yet: a member as the block in work states
     /// it, a statement reserved in front as what its part gave.
     fn leaned_now(&self, leaned: Leaned<R::Unknown>) -> Option<bool> {
-        let root = self.run.root();
+        let root = &self.work;
         self.leaned_decided(leaned, |member| root.acts(member).map(Acts::is_action))
     }
 
@@ -436,7 +436,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Ok(false);
             };
             for before in 0..field {
-                let projected = self.state.project(&self.run, value, before)?;
+                let projected = self.state.project(&self.work, value, before)?;
                 self.give(&mut telescope, projected)?;
             }
             let mark = self.next_binder(&telescope)?.mark;
@@ -446,7 +446,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Ok(_) | Err(Refusal::Stuck(_)) => {}
                 Err(wrong) => return Err(wrong),
             }
-            value = self.state.project(&self.run, value, field)?;
+            value = self.state.project(&self.work, value, field)?;
             type_ = field_type;
         }
         Ok(false)
@@ -474,7 +474,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let mut called = Vec::new();
         match self.state.block_at(source) {
-            None => calls_through(self.run.root(), node.term, &mut called),
+            None => calls_through(&self.work, node.term, &mut called),
             Some(block) => calls_through(&**block, node.term, &mut called),
         }
         called.sort_unstable();
@@ -496,7 +496,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// action; `ActionNotWitnessed` where it is stated an action and no
     /// reason shows it at its rank.
     pub fn stated_action(&mut self, member: Member, reasons: &[Reason]) -> Result<(), Wrong> {
-        let of = |other: Member| self.run.root().acts(other).unwrap_or_default();
+        let of = |other: Member| self.work.acts(other).unwrap_or_default();
         let stated = of(member);
         match stated {
             Acts::No => {

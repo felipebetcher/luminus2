@@ -156,7 +156,7 @@ impl<'a> SourceBinders<'a> {
     /// The name of a binder, as the block holds it.
     pub(crate) fn name(&self, check: &mut Ck<'_>, position: usize) -> Option<luminus_terms::Name> {
         let written = self.written_name(check, position)?;
-        Some(check.run_mut().writer.name(written))
+        Some(check.writer_mut().name(written))
     }
 
     /// The name a binder writes, where it writes one.

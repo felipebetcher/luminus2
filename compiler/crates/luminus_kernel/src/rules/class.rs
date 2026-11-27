@@ -480,12 +480,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// sort `tracked Type`. O(the binders).
     fn is_token_former(&mut self, global: Global) -> Rule<'s, bool, R> {
         if !matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
+            self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
         }
-        let declared = self.state.type_by_rule(&self.run, global)?;
+        let declared = self.state.type_by_rule(&self.work, global)?;
         if !matches!(self.weak_head(declared)?, Value::FunctionType(_)) {
             return Ok(true);
         }
@@ -518,7 +518,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The class the sort that ends the declared type of a member writes,
     /// where the member is applied to all it takes.
     pub(crate) fn stated_class(&mut self, node: RigidNode) -> Rule<'s, Option<Class>, R> {
-        let declared = self.state.declared_type(&self.run, node.mention)?;
+        let declared = self.state.declared_type(&self.work, node.mention)?;
         let result = match node.arguments {
             None => declared,
             Some(arguments) => {
@@ -588,7 +588,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let node = self.state.region.rigids[rigid.0];
             if self.stated_class(node)? == Some(Class::Ghost)
                 && let Some(Declaration::Former { .. }) =
-                    self.state.declaration(&self.run, node.global(), Part::Kind)
+                    self.state
+                        .declaration(&self.work, node.global(), Part::Kind)
             {
                 return self.nested(|check| check.class_by_fields(node));
             }
@@ -684,7 +685,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut type_ = self.weak_head(type_)?;
         if let Value::Rigid(rigid) = type_ {
             let former = self.state.region.rigids[rigid.0];
-            let declared = self.state.declared_type(&self.run, former.mention)?;
+            let declared = self.state.declared_type(&self.work, former.mention)?;
             if let Value::FunctionType(closure) = self.weak_head(declared)? {
                 let mut telescope = self.telescope_of(closure)?;
                 while telescope.given() < telescope.count() {
@@ -806,7 +807,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // A key is given at each call that is compiled.
             let key = self
                 .state
-                .binder(&self.run, closure, given + position)?
+                .binder(&self.work, closure, given + position)?
                 .constant;
             let answered = open
                 || key

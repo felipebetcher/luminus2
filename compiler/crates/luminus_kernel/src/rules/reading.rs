@@ -677,7 +677,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     value,
                     read: &Polynomial|
          -> Result<bool, Wrong> {
-            let met = check.state.force(&check.run, value)?;
+            let met = check.state.force(&check.work, value)?;
             Ok(reader.atoms.iter().any(|&(atom, of, unknown)| {
                 atom == met && of == sort && *read == atom_polynomial(unknown, of)
             }))
@@ -711,7 +711,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match value {
             Value::Literal(_) => self.is_natural_literal(value),
             Value::Rigid(_) => {
-                self.state.layer(&self.run, value).of.is_some()
+                self.state.layer(&self.work, value).of.is_some()
                     || self.integer_constructor(value).is_some()
             }
             Value::Neutral(neutral) => matches!(self.linear_operation(neutral), Ok(Some(_))),
@@ -726,10 +726,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         reader: &mut Reader<R::Unknown>,
         value: Value<R::Unknown>,
     ) -> Result<Option<Sort>, Wrong> {
-        let value = self.state.force(&self.run, value)?;
+        let value = self.state.force(&self.work, value)?;
         Ok(match value {
             Value::Literal(_) if self.is_natural_literal(value) => Some(Sort::Natural),
-            Value::Rigid(_) if self.state.layer(&self.run, value).of.is_some() => {
+            Value::Rigid(_) if self.state.layer(&self.work, value).of.is_some() => {
                 Some(Sort::Natural)
             }
             Value::Rigid(_) if self.integer_constructor(value).is_some() => Some(Sort::Integer),
@@ -792,13 +792,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         neutral: crate::rules::value::Neutral<R::Unknown>,
     ) -> Result<Option<(Operation, Global)>, Wrong> {
-        if let Some(call) = self.state.computed_call(&self.run, neutral) {
+        if let Some(call) = self.state.computed_call(&self.work, neutral) {
             return Ok(match call.computed {
                 Computed::Operation(
                     operation @ (Operation::Sum
                     | Operation::Product { .. }
                     | Operation::SignedDifference { .. }),
-                ) => Some((operation, self.state.call_system(&self.run, &call)?)),
+                ) => Some((operation, self.state.call_system(&self.work, &call)?)),
                 _ => None,
             });
         }
@@ -1122,7 +1122,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a value, as it stands, has the head of a goal form.
     fn is_goal_form(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
         if let Value::Neutral(neutral) = value
-            && let Some(call) = self.state.computed_call(&self.run, neutral)
+            && let Some(call) = self.state.computed_call(&self.work, neutral)
         {
             return Ok(matches!(
                 call.computed,
@@ -1169,7 +1169,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if let Some(said) = self.fraction_order(reader, neutral)? {
                     return Ok(Some(said));
                 }
-                if let Some(call) = self.state.computed_call(&self.run, neutral)
+                if let Some(call) = self.state.computed_call(&self.work, neutral)
                     && matches!(
                         call.computed,
                         Computed::Operation(Operation::LessOrEqual { .. })
@@ -1574,7 +1574,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // statement of the order shows to say the same.
         let crossed = match self.opened_value(Value::Neutral(neutral))? {
             Some(next) => {
-                let next = self.state.force(&self.run, next)?;
+                let next = self.state.force(&self.work, next)?;
                 self.nested(|check| check.proposition(reader, next))?
             }
             None => Ok(Said::Nothing),
@@ -1599,7 +1599,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Result<Polynomial, Unread>, Wrong> {
         self.state.step()?;
         let fraction = reader.fractions[sort as usize];
-        let met = self.state.force(&self.run, value)?;
+        let met = self.state.force(&self.work, value)?;
         if self.state.flexible(met).is_some() {
             return Ok(Err(Unread));
         }
@@ -1689,7 +1689,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
         if fraction.bottom_positive
             && matches!(weak, Value::Rigid(_))
-            && self.state.constructor_of(&self.run, weak)?.is_some()
+            && self.state.constructor_of(&self.work, weak)?.is_some()
         {
             let number = if fraction.signed {
                 Sort::Integer
@@ -1765,7 +1765,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         top: &Polynomial,
         bottom: &Polynomial,
     ) -> Result<Option<Polynomial>, Wrong> {
-        let Some((written, _)) = self.state.constructor_of(&self.run, value)? else {
+        let Some((written, _)) = self.state.constructor_of(&self.work, value)? else {
             return Ok(None);
         };
         let former = self.state.bare(fraction.former)?;
@@ -1842,7 +1842,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Value<R::Unknown>, Wrong> {
         let function = self.state.defined(member)?;
         let arguments = self.state.run_of(values);
-        self.state.applied(&self.run, function, arguments)
+        self.state.applied(&self.work, function, arguments)
     }
 
     /// Whether a member computes what a function read by its rule is: at
@@ -1898,7 +1898,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 };
                 let value = self
                     .state
-                    .constructed(&self.run, former, constructor, arguments)?;
+                    .constructed(&self.work, former, constructor, arguments)?;
                 match self.read_number(&mut reader, value, *sort)? {
                     Ok(polynomial) => read.push(polynomial),
                     Err(Unread) => return Ok(false),
@@ -1907,7 +1907,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             let member = self.state.defined(global)?;
             let arguments = self.state.run_of(&values);
-            let call = self.state.applied(&self.run, member, arguments)?;
+            let call = self.state.applied(&self.work, member, arguments)?;
             let holds = match operation {
                 Operation::LessOrEqual { .. } => {
                     let mut fact = read[1].clone();
@@ -1982,7 +1982,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let number = if signed { Sort::Integer } else { Sort::Natural };
         let of_type = Value::Rigid(self.state.bare(former)?);
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(false);
         };
@@ -2141,7 +2141,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let number = if signed { Sort::Integer } else { Sort::Natural };
         let of_type = Value::Rigid(self.state.bare(former)?);
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -2179,7 +2179,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(opened) = self.opened_value(call)? else {
             return Ok(None);
         };
-        let opened = self.state.force(&self.run, opened)?;
+        let opened = self.state.force(&self.work, opened)?;
         Ok(Some((values, parts, opened)))
     }
 
@@ -2291,7 +2291,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         global: Global,
         values: &[Value<R::Unknown>],
     ) -> Result<bool, Wrong> {
-        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let type_ = self.state.type_by_rule(&self.work, global)?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(false);
         };
@@ -2333,7 +2333,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let former = self.state.bare(former)?;
         let former = self.state.region.rigids[former.0];
-        for constructor in self.state.constructor_mentions(&self.run, former.mention) {
+        for constructor in self.state.constructor_mentions(&self.work, former.mention) {
             let (telescope, _) = self.fields_of(former, constructor)?;
             let mut fields = Vec::new();
             if let Some(mut telescope) = telescope {
@@ -2410,7 +2410,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         is: fn(Operation) -> bool,
         of: Global,
     ) -> Result<Option<Vec<Value<R::Unknown>>>, Wrong> {
-        let Value::Neutral(neutral) = self.state.force(&self.run, value)? else {
+        let Value::Neutral(neutral) = self.state.force(&self.work, value)? else {
             return Ok(None);
         };
         let Some((called, operands)) = self.defined_call(reader, neutral)? else {
@@ -2478,7 +2478,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let former = self.state.bare(former)?;
         let former = self.state.region.rigids[former.0];
-        for constructor in self.state.constructor_mentions(&self.run, former.mention) {
+        for constructor in self.state.constructor_mentions(&self.work, former.mention) {
             let (telescope, _) = self.fields_of(former, constructor)?;
             let mut types = Vec::new();
             let mut fields = Vec::new();
@@ -2529,7 +2529,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .region
                 .value(given.start)
                 .ok_or(Wrong::Malformed)?;
-            let Value::Neutral(neutral) = self.state.force(&self.run, inner)? else {
+            let Value::Neutral(neutral) = self.state.force(&self.work, inner)? else {
                 return Ok(false);
             };
             let Some((called, operands)) = self.defined_call(&reader, neutral)? else {
@@ -2633,7 +2633,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let node = self.state.region.rigids[rigid.0];
         if !matches!(
             self.state
-                .declaration(&self.run, node.global(), crate::rules::run::Part::Kind),
+                .declaration(&self.work, node.global(), crate::rules::run::Part::Kind),
             Some(luminus_terms::Declaration::Former { .. })
         ) || matches!(self.known_name(node.global()), Some(Known::Quotient { .. }))
         {
@@ -2692,7 +2692,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             })
         };
         // A closed number, or one more than a value, read in one step.
-        let layer = self.state.layer(&self.run, counted);
+        let layer = self.state.layer(&self.work, counted);
         if layer.of.is_some() {
             let mut read = constant(Integer::from_natural(&layer.closed));
             let rest = match layer.rest {
@@ -2708,14 +2708,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             add(&mut read, rest, &Integer::ONE);
             return Ok(Some(Ok(read)));
         }
-        let Some((number, fields)) = self.state.taken(&self.run, counted)? else {
+        let Some((number, fields)) = self.state.taken(&self.work, counted)? else {
             return Ok(None);
         };
         let Value::Rigid(former) = self.weak_head(of)? else {
             return Ok(None);
         };
         let former = self.state.region.rigids[former.0];
-        let constructors = self.state.constructor_mentions(&self.run, former.mention);
+        let constructors = self.state.constructor_mentions(&self.work, former.mention);
         let constructor = *constructors.get(number as usize).ok_or(Wrong::Malformed)?;
         let mut read = constant(Integer::ONE);
         if let (Some(mut telescope), _) = self.fields_of(former, constructor)? {
@@ -2839,7 +2839,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Sort::Fraction(fraction) = sort {
             return self.read_fraction(reader, value, fraction);
         }
-        let mut met = self.state.force(&self.run, value)?;
+        let mut met = self.state.force(&self.work, value)?;
         let mut value = met;
         let (linear, opens) = match reader.extent {
             Extent::Whole => (false, true),
@@ -2859,7 +2859,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Ok(Err(Unread));
             }
             // A number of the `Natural`, or one more than a value.
-            let layer = self.state.layer(&self.run, value);
+            let layer = self.state.layer(&self.work, value);
             if layer.of.is_some() {
                 let closed = constant(Integer::from_natural(&layer.closed));
                 return Ok(match layer.rest {
@@ -2889,7 +2889,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Ok(Ok(field));
             }
             if let Value::Neutral(neutral) = value
-                && let Some(call) = self.state.computed_call(&self.run, neutral)
+                && let Some(call) = self.state.computed_call(&self.work, neutral)
             {
                 let operands: Vec<Value<R::Unknown>> = (0..call.operands)
                     .map(|position| self.state.operand(&call, position))
@@ -3068,7 +3068,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if let Value::Neutral(neutral) = value
                 && let Some(read) = self.rule_step_where_stuck(neutral)?
             {
-                value = self.state.force(&self.run, read)?;
+                value = self.state.force(&self.work, read)?;
                 met = value;
                 continue;
             }
@@ -3084,7 +3084,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 },
             };
             match next {
-                Some(next) => value = self.state.force(&self.run, next)?,
+                Some(next) => value = self.state.force(&self.work, next)?,
                 None => break,
             }
         }
@@ -3209,7 +3209,7 @@ fn telescope_count<'s, R: Run<'s>>(
     check: &mut Check<'s, R>,
     global: Global,
 ) -> Result<usize, Wrong> {
-    let type_ = check.state.type_by_rule(&check.run, global)?;
+    let type_ = check.state.type_by_rule(&check.work, global)?;
     Ok(match check.weak_head(type_)? {
         Value::FunctionType(closure) => check.telescope_of(closure)?.count() as usize,
         _ => 0,

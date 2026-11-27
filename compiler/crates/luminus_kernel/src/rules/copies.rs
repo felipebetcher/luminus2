@@ -198,12 +198,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mention = match self.definition_named(function)? {
             Some(mention) => mention,
             // A declared function crosses at the values it is given.
-            None => match self.state.force(&self.run, function)? {
+            None => match self.state.force(&self.work, function)? {
                 Value::Rigid(rigid)
                     if self.state.region.rigids[rigid.0].arguments.is_none()
                         && matches!(
                             self.state.declaration(
-                                &self.run,
+                                &self.work,
                                 self.state.region.rigids[rigid.0].global(),
                                 Part::Kind
                             ),
@@ -217,13 +217,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let external = matches!(
             self.state
-                .declaration(&self.run, mention.global(), Part::Kind),
+                .declaration(&self.work, mention.global(), Part::Kind),
             Some(Declaration::External { .. })
         );
         if !external && self.runs(mention)?.is_none() {
             return Ok(None);
         }
-        let type_ = self.state.declared_type(&self.run, mention)?;
+        let type_ = self.state.declared_type(&self.work, mention)?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -388,7 +388,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The definition a function value names, with no argument given.
     fn definition_named(&mut self, function: Value<R::Unknown>) -> Result<Option<Mention>, Wrong> {
         // As written: its head opened would be the function it is.
-        Ok(match self.state.force(&self.run, function)? {
+        Ok(match self.state.force(&self.work, function)? {
             Value::Neutral(neutral) => {
                 let node = self.state.region.neutrals[neutral.0];
                 match (node.head, node.elimination) {
@@ -404,12 +404,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn runs(&mut self, mention: Mention) -> Result<Option<Term>, Wrong> {
         let Some(Declaration::Definition { body, .. }) =
             self.state
-                .declaration(&self.run, mention.global(), Part::Body)
+                .declaration(&self.work, mention.global(), Part::Body)
         else {
             return Ok(None);
         };
         Ok(matches!(
-            self.state.form(&self.run, mention.reading(), body),
+            self.state.form(&self.work, mention.reading(), body),
             Form::Function {
                 kind: Kinded::Is(Kind::Runs),
                 ..
@@ -520,7 +520,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // A copy of a declared function is how it crosses there.
         if let Some(Declaration::External { variadic, .. }) =
             self.state
-                .declaration(&self.run, copy.mention.global(), Part::Kind)
+                .declaration(&self.work, copy.mention.global(), Part::Kind)
         {
             return self.crossed_at(layout, copy.mention, &copy.values, variadic, crossed);
         }
@@ -569,7 +569,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
             }
         }
-        let Form::Function { body: inside, .. } = self.state.form(&self.run, instance, body) else {
+        let Form::Function { body: inside, .. } = self.state.form(&self.work, instance, body)
+        else {
             return Err(Wrong::Malformed.into());
         };
         let mut parts = vec![Part2 {
@@ -618,7 +619,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.step()?;
         let Part2 { term, environment } = part;
         let at = |term| Part2 { term, environment };
-        match self.state.form(&self.run, instance, term) {
+        match self.state.form(&self.work, instance, term) {
             Form::Variable(_)
             | Form::Mention(..)
             | Form::Sort(..)
@@ -770,7 +771,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             self.bind(&mut telescope)?;
         }
-        let Form::Function { body, .. } = self.state.form(&self.run, instance, part.term) else {
+        let Form::Function { body, .. } = self.state.form(&self.work, instance, part.term) else {
             return Err(Wrong::Malformed.into());
         };
         parts.push(Part2 {
@@ -798,19 +799,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Option<CopyFails<R::Unknown>>, Refusal<R::Unknown>> {
         let at = |term| Part2 { term, environment };
         if !matches!(
-            self.state.form(&self.run, instance, function),
+            self.state.form(&self.work, instance, function),
             Form::Mention(..) | Form::Variable(_)
         ) {
             parts.push(at(function));
         }
         let head = self
             .state
-            .evaluate(&self.run, instance, function, environment)?;
+            .evaluate(&self.work, instance, function, environment)?;
         let mut values = Vec::with_capacity(arguments.len());
         for &argument in arguments {
             values.push(
                 self.state
-                    .argument(&self.run, instance, argument, environment)?,
+                    .argument(&self.work, instance, argument, environment)?,
             );
         }
         let mention = self
@@ -823,7 +824,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Function(closure) => Some(self.telescope_of(closure)?),
             other => {
                 let type_ = match mention {
-                    Some(mention) => Some(self.state.declared_type(&self.run, mention)?),
+                    Some(mention) => Some(self.state.declared_type(&self.work, mention)?),
                     None => self.type_of_waiting(other)?,
                 };
                 match type_ {
@@ -850,7 +851,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(Kind::Checked) => {
                 let arguments = self.state.run_of(&values);
                 let call = self.state.eliminate_value(
-                    &self.run,
+                    &self.work,
                     head,
                     crate::rules::value::Elimination::Apply(arguments),
                 )?;
@@ -882,7 +883,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         match self
             .state
-            .declaration(&self.run, mention.global(), Part::Kind)
+            .declaration(&self.work, mention.global(), Part::Kind)
         {
             Some(Declaration::Definition { .. }) => {
                 if let Some(copy) = self.demanded(head, &values)? {
@@ -908,7 +909,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         variadic: Option<u32>,
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails<R::Unknown>>, Refusal<R::Unknown>> {
-        let type_ = self.state.declared_type(&self.run, mention)?;
+        let type_ = self.state.declared_type(&self.work, mention)?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -969,7 +970,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         });
         let value = self
             .state
-            .evaluate(&self.run, instance, scrutinee, environment)?;
+            .evaluate(&self.work, instance, scrutinee, environment)?;
         let value = self.weak_head(value)?;
         if let Value::Local(local) = value
             && erased.contains(&local)
@@ -977,21 +978,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         {
             return Ok(Some(CopyFails::Erases));
         }
-        if let Some((number, arguments)) = self.state.taken(&self.run, value)? {
+        if let Some((number, arguments)) = self.state.taken(&self.work, value)? {
             let arm = arms
                 .iter()
                 .find(|(arm, _)| *arm == number)
                 .map(|(_, branch)| *branch)
                 .or(default);
             if let Some(branch) = arm {
-                let form = self.state.branch_form(&self.run, instance, branch);
+                let form = self.state.branch_form(&self.work, instance, branch);
                 let fields = (form.names.len() - form.hypotheses.len()) as u32;
                 let parameters = arguments
                     .count
                     .checked_sub(fields)
                     .ok_or(Wrong::Malformed)?;
                 let inside = self.state.under_names(
-                    &self.run,
+                    &self.work,
                     instance,
                     environment,
                     arguments.start + parameters,
@@ -1013,7 +1014,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         {
             let inside =
                 self.under_new_fields(instance, environment, branch, scrutinee_type, number)?;
-            let body = self.state.branch_form(&self.run, instance, branch).body;
+            let body = self.state.branch_form(&self.work, instance, branch).body;
             parts.push(Part2 {
                 term: body,
                 environment: inside,
@@ -1033,7 +1034,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         scrutinee_type: Option<Value<R::Unknown>>,
         constructor: Option<u32>,
     ) -> Result<Environment, Wrong> {
-        let form = self.state.branch_form(&self.run, instance, branch);
+        let form = self.state.branch_form(&self.work, instance, branch);
         let names = form.names.len();
         let fields = names - form.hypotheses.len();
         if names == 0 {
@@ -1044,7 +1045,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             && let Value::Rigid(rigid) = self.weak_head(type_)?
         {
             let former = self.state.region.rigids[rigid.0];
-            let mentions = self.state.constructor_mentions(&self.run, former.mention);
+            let mentions = self.state.constructor_mentions(&self.work, former.mention);
             if let Some(&mention) = mentions.get(number as usize)
                 && let (Some(mut telescope), _) = self.fields_of(former, mention)?
             {
@@ -1096,8 +1097,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     constant,
                     value,
                 } => {
-                    let type_ = self.state.evaluate(&self.run, instance, type_, inside)?;
-                    let bound = self.state.argument(&self.run, instance, value, inside)?;
+                    let type_ = self.state.evaluate(&self.work, instance, type_, inside)?;
+                    let bound = self.state.argument(&self.work, instance, value, inside)?;
                     if constant {
                         if let Some(stuck) = self.stuck_at(bound, Some(type_))? {
                             return Ok(Some(CopyFails::Stuck(stuck)));
@@ -1116,9 +1117,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 Statement::Open { value, names } => {
                     parts.push(here(value));
-                    let opened = self.state.argument(&self.run, instance, value, inside)?;
+                    let opened = self.state.argument(&self.work, instance, value, inside)?;
                     for field in 0..names {
-                        let projected = self.state.project(&self.run, opened, field)?;
+                        let projected = self.state.project(&self.work, opened, field)?;
                         self.state.region.give(start + given + field, projected);
                     }
                     given += names;
@@ -1131,10 +1132,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 } => {
                     let (arms, default) = others.next().ok_or(Wrong::Malformed)?;
                     parts.push(here(value));
-                    let taken = self.state.evaluate(&self.run, instance, value, inside)?;
+                    let taken = self.state.evaluate(&self.work, instance, value, inside)?;
                     let taken = self.weak_head(taken)?;
                     let fields = names - hypotheses;
-                    match self.state.taken(&self.run, taken)? {
+                    match self.state.taken(&self.work, taken)? {
                         Some((number, arguments)) if number == constructor => {
                             let parameters = arguments
                                 .count
@@ -1162,14 +1163,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 .map(|(_, branch)| *branch)
                                 .or(*default)
                                 .ok_or(Wrong::Malformed)?;
-                            let form = self.state.branch_form(&self.run, instance, arm);
+                            let form = self.state.branch_form(&self.work, instance, arm);
                             let fields = (form.names.len() - form.hypotheses.len()) as u32;
                             let parameters = arguments
                                 .count
                                 .checked_sub(fields)
                                 .ok_or(Wrong::Malformed)?;
                             let environment = self.state.under_names(
-                                &self.run,
+                                &self.work,
                                 instance,
                                 inside,
                                 arguments.start + parameters,
@@ -1191,7 +1192,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                     type_,
                                     Some(number),
                                 )?;
-                                let body = self.state.branch_form(&self.run, instance, branch).body;
+                                let body =
+                                    self.state.branch_form(&self.work, instance, branch).body;
                                 parts.push(Part2 {
                                     term: body,
                                     environment,
@@ -1201,7 +1203,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 let environment =
                                     self.under_new_fields(instance, inside, *branch, None, None)?;
                                 let body =
-                                    self.state.branch_form(&self.run, instance, *branch).body;
+                                    self.state.branch_form(&self.work, instance, *branch).body;
                                 parts.push(Part2 {
                                     term: body,
                                     environment,
@@ -1216,7 +1218,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     }
                 }
                 Statement::Join { type_, value, rest } => {
-                    let type_ = self.state.evaluate(&self.run, instance, type_, inside)?;
+                    let type_ = self.state.evaluate(&self.work, instance, type_, inside)?;
                     let join = self.state.region.local(type_);
                     self.state.region.give(start + given, join);
                     given += 1;

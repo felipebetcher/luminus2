@@ -214,7 +214,7 @@ pub(crate) fn applied<'s>(
     proof: &mut Vec<ProofStep>,
 ) -> Elab<Applied> {
     let (block, member) = matched.rule.lemma();
-    let target = check.run_mut().import(block, member);
+    let target = check.writer_mut().import(block, member);
     let (lemma, type_) = crate::unify::applied(check, luminus_kernel::Callee::Member(target), &[])?;
     let mut telescope = check.telescope(type_)?;
     let mut arguments = Vec::with_capacity(matched.values.len());

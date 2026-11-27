@@ -348,7 +348,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         value: Value<R::Unknown>,
     ) -> Result<Option<Mentioned<'s>>, Wrong> {
-        Ok(match self.state.force(&self.run, value)? {
+        Ok(match self.state.force(&self.work, value)? {
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
                 node.arguments
@@ -380,7 +380,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub fn force(&mut self, value: Value<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
-        self.state.force(&self.run, value)
+        self.state.force(&self.work, value)
     }
 
     /// The head of a goal, read a step at a time: each value met on the
@@ -519,7 +519,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         {
             weak = self.weak_head(step)?;
         }
-        self.state.constructor_form(&self.run, weak)
+        self.state.constructor_form(&self.work, weak)
     }
 
     /// A closed number of the `Natural` that `like`, a closed number, is
@@ -530,7 +530,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         like: Value<R::Unknown>,
         words: &[u32],
     ) -> Option<Value<R::Unknown>> {
-        let Value::Literal(literal) = self.state.force(&self.run, like).ok()? else {
+        let Value::Literal(literal) = self.state.force(&self.work, like).ok()? else {
             return None;
         };
         let LiteralNode::Natural { of, .. } = self.state.region.literals[literal.0] else {
@@ -633,7 +633,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         neutral: Neutral<R::Unknown>,
     ) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        self.state.unfolded(&self.run, neutral)
+        self.state.unfolded(&self.work, neutral)
     }
 
     /// A former, a constructor or a declared member called on other
@@ -783,7 +783,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         environment: Environment,
     ) -> Result<Value<R::Unknown>, Wrong> {
         let root = self.state.root;
-        self.state.argument(&self.run, root, term, environment)
+        self.state.argument(&self.work, root, term, environment)
     }
 
     /// The binders of a function type, of a function or of a tuple type,
@@ -818,7 +818,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let closure = self.closure_of(telescope);
         let name = binder
             .name
-            .map(|name| self.state.text(&self.run, closure, name).to_owned());
+            .map(|name| self.state.text(&self.work, closure, name).to_owned());
         Ok(BinderShape {
             name,
             mark: binder.mark,
@@ -839,7 +839,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Default::Written => DefaultShape::Written,
             Default::Found => DefaultShape::Found,
             Default::Given(term) => DefaultShape::Given(self.state.argument(
-                &self.run,
+                &self.work,
                 closure.instance,
                 term,
                 Self::inside(telescope),
@@ -856,8 +856,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `Undeclared` where the member has no type yet.
     pub fn declared_type_of(&mut self, target: Target) -> Result<Value<R::Unknown>, Wrong> {
         let root = self.state.root;
-        let global = self.state.resolve(&self.run, root, target);
-        self.state.type_by_rule(&self.run, global)
+        let global = self.state.resolve(&self.work, root, target);
+        self.state.type_by_rule(&self.work, global)
     }
 
     /// What each binder of a telescope, given or not, writes beside its
@@ -871,11 +871,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let closure = self.closure_of(telescope);
         (0..telescope.count() as usize)
             .map(|position| {
-                let binder = self.state.binder(&self.run, closure, position)?;
+                let binder = self.state.binder(&self.work, closure, position)?;
                 Ok(Sign {
                     name: binder
                         .name
-                        .map(|name| self.state.text(&self.run, closure, name).to_owned()),
+                        .map(|name| self.state.text(&self.work, closure, name).to_owned()),
                     mark: binder.mark,
                     asked: match binder.default {
                         Default::Written => Asked::Written,
@@ -896,10 +896,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let closure = self.closure_of(telescope);
         (0..telescope.count() as usize)
             .map(|position| {
-                let binder = self.state.binder(&self.run, closure, position)?;
+                let binder = self.state.binder(&self.work, closure, position)?;
                 Ok(binder
                     .name
-                    .map(|name| self.state.text(&self.run, closure, name).to_owned()))
+                    .map(|name| self.state.text(&self.work, closure, name).to_owned()))
             })
             .collect()
     }
@@ -916,7 +916,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `Malformed` where the closure is of no `match`.
     pub fn branches(&self, closure: Closure) -> Result<(Vec<(u32, usize)>, bool), Wrong> {
-        self.state.match_branches(&self.run, self.match_of(closure))
+        self.state
+            .match_branches(&self.work, self.match_of(closure))
     }
 
     /// Whether the `match` of an elimination holds the proof a `match`
@@ -925,7 +926,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn holds_respects(&self, closure: Closure) -> bool {
         let node = self.match_of(closure);
         matches!(
-            self.state.form(&self.run, node.instance, node.term),
+            self.state.form(&self.work, node.instance, node.term),
             luminus_terms::Form::Match {
                 respects: Some(_),
                 ..
@@ -944,7 +945,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::ArgumentCount);
         }
         let node = self.closure_of(telescope);
-        let (_, _, Some(term)) = self.state.shape(&self.run, node)? else {
+        let (_, _, Some(term)) = self.state.shape(&self.work, node)? else {
             return Err(Wrong::Malformed);
         };
         Ok(Body(ClosureNode {
@@ -1066,7 +1067,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         *at = self.nested(|check| check.replaced(*at, rest, new))?;
         let arguments = self.values(&arguments);
-        self.state.applied(&self.run, function, arguments)
+        self.state.applied(&self.work, function, arguments)
     }
 
     /// The value of a branch of the block in work at values for its
@@ -1083,7 +1084,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         environment: Environment,
         fields: &[Value<R::Unknown>],
     ) -> Result<Value<R::Unknown>, Wrong> {
-        self.state.branch_at(&self.run, branch, environment, fields)
+        self.state
+            .branch_at(&self.work, branch, environment, fields)
     }
 
     /// Where the `match` of an elimination takes apart a variable of its
@@ -1098,7 +1100,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `Malformed` where the closure is of no `match`.
     pub fn taken_variable(&mut self, closure: Closure) -> Result<Option<u32>, Wrong> {
         let node = self.match_of(closure);
-        let Form::Match { scrutinee, .. } = self.state.form(&self.run, node.instance, node.term)
+        let Form::Match { scrutinee, .. } = self.state.form(&self.work, node.instance, node.term)
         else {
             return Err(Wrong::Malformed);
         };
@@ -1115,7 +1117,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn taken_variable_at(&mut self, reader: &SequenceReader) -> Result<Option<u32>, Wrong> {
         let closure = reader.closure;
         let Form::Sequence { statements, .. } =
-            self.state.form(&self.run, closure.instance, closure.term)
+            self.state.form(&self.work, closure.instance, closure.term)
         else {
             return Err(Wrong::Malformed);
         };
@@ -1191,7 +1193,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn stated_type_at(&mut self, reader: &SequenceReader) -> Result<Value<R::Unknown>, Wrong> {
         let closure = reader.closure;
         let Form::Sequence { statements, .. } =
-            self.state.form(&self.run, closure.instance, closure.term)
+            self.state.form(&self.work, closure.instance, closure.term)
         else {
             return Err(Wrong::Malformed);
         };
@@ -1199,8 +1201,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Err(Wrong::Malformed);
         };
-        self.state
-            .evaluate(&self.run, closure.instance, type_, reader.sequence.inside())
+        self.state.evaluate(
+            &self.work,
+            closure.instance,
+            type_,
+            reader.sequence.inside(),
+        )
     }
 
     /// The index of a term that is a variable, where the environment
@@ -1217,7 +1223,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: luminus_terms::Term,
         environment: Environment,
     ) -> Result<Option<u32>, Wrong> {
-        let Form::Variable(index) = self.state.form(&self.run, instance, term) else {
+        let Form::Variable(index) = self.state.form(&self.work, instance, term) else {
             return Ok(None);
         };
         let value = match self.state.lookup(environment, index)? {
@@ -1225,7 +1231,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let head = self.weak_head(Value::Local(local))?;
                 return Ok(self
                     .state
-                    .taken(&self.run, head)?
+                    .taken(&self.work, head)?
                     .is_some()
                     .then_some(index));
             }
@@ -1233,7 +1239,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         // A value of a constructor is taken apart as it stands.
         let head = self.weak_head(value)?;
-        if matches!(head, Value::Local(_)) || self.state.taken(&self.run, head)?.is_some() {
+        if matches!(head, Value::Local(_)) || self.state.taken(&self.work, head)?.is_some() {
             return Ok(None);
         }
         Ok(Some(index))
@@ -1274,8 +1280,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         values: &[Value<R::Unknown>],
     ) -> Result<BranchBody<R::Unknown>, Wrong> {
         let node = self.match_of(closure);
-        let stated = self.state.branch(&self.run, node, arm)?.hypotheses.len();
-        let body = self.state.branch_body(&self.run, node, arm, values)?;
+        let stated = self.state.branch(&self.work, node, arm)?.hypotheses.len();
+        let body = self.state.branch_body(&self.work, node, arm, values)?;
         let hypotheses = self.after(body.environment, values.len(), stated)?;
         Ok((Body(body), hypotheses))
     }
@@ -1320,7 +1326,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<BranchBody<R::Unknown>, Wrong> {
         let sequence = arms.sequence;
         let Form::Sequence { statements, .. } =
-            self.state.form(&self.run, sequence.instance, sequence.term)
+            self.state
+                .form(&self.work, sequence.instance, sequence.term)
         else {
             return Err(Wrong::Malformed);
         };
@@ -1339,7 +1346,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Arm::Motive | Arm::Respects => None,
         };
         let form = self.state.branch_form(
-            &self.run,
+            &self.work,
             sequence.instance,
             branch.ok_or(Wrong::Malformed)?,
         );
@@ -1352,9 +1359,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .region
                 .give(given.start + position as u32, *value);
         }
-        let environment =
-            self.state
-                .under_names(&self.run, sequence.instance, arms.inside, given.start, form)?;
+        let environment = self.state.under_names(
+            &self.work,
+            sequence.instance,
+            arms.inside,
+            given.start,
+            form,
+        )?;
         let hypotheses = self.after(environment, values.len(), form.hypotheses.len())?;
         let body = Body(ClosureNode {
             instance: sequence.instance,
@@ -1377,12 +1388,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<SequenceReader, Wrong> {
         let stopped = self.state.region.closures[closure.0];
         let Form::Sequence { statements, .. } =
-            self.state.form(&self.run, stopped.instance, stopped.term)
+            self.state.form(&self.work, stopped.instance, stopped.term)
         else {
             return Err(Wrong::Malformed);
         };
         let (slots, at) = (statements.slots() as usize, statements.at(cursor));
-        let before = self.state.names_before(&self.run, stopped, cursor)?;
+        let before = self.state.names_before(&self.work, stopped, cursor)?;
         let outside = self.state.outside(stopped.environment, before)?;
         let mut sequence = self.names(outside, slots);
         for name in (0..before).rev() {
@@ -1406,7 +1417,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// At the bound of the check, and for a term no typed term reduces to.
     pub fn read_body(&mut self, body: Body) -> Result<BodyShape<R::Unknown>, Wrong> {
         let closure = body.0;
-        match self.state.form(&self.run, closure.instance, closure.term) {
+        match self.state.form(&self.work, closure.instance, closure.term) {
             Form::Sequence { statements, .. } => {
                 let (slots, cursor) = (statements.slots() as usize, statements.start());
                 Ok(BodyShape::Sequence(SequenceReader {
@@ -1416,7 +1427,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }))
             }
             _ => Ok(BodyShape::Value(self.state.evaluate(
-                &self.run,
+                &self.work,
                 closure.instance,
                 closure.term,
                 closure.environment,
@@ -1440,7 +1451,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Option<StatementShape<R::Unknown>>, Wrong> {
         let closure = reader.closure;
         let Form::Sequence { statements, .. } =
-            self.state.form(&self.run, closure.instance, closure.term)
+            self.state.form(&self.work, closure.instance, closure.term)
         else {
             return Err(Wrong::Malformed);
         };
@@ -1451,7 +1462,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         reader.cursor = next;
         let inside = reader.sequence.inside();
         let text = |check: &Self, name: Option<luminus_terms::Name>| {
-            name.map(|name| check.state.text(&check.run, closure, name).to_owned())
+            name.map(|name| check.state.text(&check.work, closure, name).to_owned())
         };
         match statement {
             SequenceStatement::Bind {
@@ -1464,10 +1475,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let name = text(self, name);
                 let type_ = self
                     .state
-                    .evaluate(&self.run, closure.instance, type_, inside)?;
+                    .evaluate(&self.work, closure.instance, type_, inside)?;
                 let value = self
                     .state
-                    .argument(&self.run, closure.instance, value, inside)?;
+                    .argument(&self.work, closure.instance, value, inside)?;
                 let binding = self.give_name(&mut reader.sequence, type_, value)?;
                 Ok(Some(StatementShape::Bind {
                     name,
@@ -1501,11 +1512,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 };
                 let type_ = self
                     .state
-                    .evaluate(&self.run, closure.instance, type_, inside)?;
+                    .evaluate(&self.work, closure.instance, type_, inside)?;
                 let binding = self.state.region.local(type_);
                 self.give_value(&mut reader.sequence, binding)?;
                 let value = self.state.evaluate(
-                    &self.run,
+                    &self.work,
                     closure.instance,
                     value,
                     reader.sequence.inside(),
@@ -1542,13 +1553,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     .collect();
                 let value = self
                     .state
-                    .evaluate(&self.run, closure.instance, value, inside)?;
+                    .evaluate(&self.work, closure.instance, value, inside)?;
                 let value = self.force(value)?;
                 if let Value::Tuple(_) = value {
                     // A tuple has no type to be found by, so it is not
                     // written as the value a statement opens.
                     for field in 0..names.len() {
-                        let field = self.state.project(&self.run, value, field as u32)?;
+                        let field = self.state.project(&self.work, value, field as u32)?;
                         self.give_value(&mut reader.sequence, field)?;
                     }
                     return Ok(Some(StatementShape::Fields));
@@ -1562,7 +1573,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         Some(telescope) => self.parameter(telescope)?,
                         None => Value::sort(None),
                     };
-                    let projected = self.state.project(&self.run, value, field as u32)?;
+                    let projected = self.state.project(&self.work, value, field as u32)?;
                     let binding = self.give_name(&mut reader.sequence, type_, projected)?;
                     if let Some(telescope) =
                         record.as_mut().and_then(|record| record.telescope.as_mut())
@@ -1598,9 +1609,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 };
                 let value = self
                     .state
-                    .evaluate(&self.run, closure.instance, value, inside)?;
+                    .evaluate(&self.work, closure.instance, value, inside)?;
                 let value = self.force(value)?;
-                if let Some((number, given)) = self.state.taken(&self.run, value)? {
+                if let Some((number, given)) = self.state.taken(&self.work, value)? {
                     if number != constructor {
                         let (arm, branch) = crate::rules::evaluate::other_arm(
                             |number| {
@@ -1615,7 +1626,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         .ok_or(Wrong::Malformed)?;
                         let branch_fields = self
                             .state
-                            .branch_form(&self.run, closure.instance, branch)
+                            .branch_form(&self.work, closure.instance, branch)
                             .fields();
                         let fields = (given.count as usize)
                             .checked_sub(branch_fields)
@@ -1645,7 +1656,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         Value::Rigid(former) => {
                             let former = self.state.region.rigids[former.0];
                             match self.state.constructor_mention(
-                                &self.run,
+                                &self.work,
                                 former.mention,
                                 constructor as usize,
                             ) {
@@ -1678,13 +1689,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let others: Vec<(u32, usize)> = others
                     .iter()
                     .map(|&(number, branch)| {
-                        let form = self.state.branch_form(&self.run, closure.instance, branch);
+                        let form = self.state.branch_form(&self.work, closure.instance, branch);
                         (number, form.fields())
                     })
                     .collect();
                 let type_ = self
                     .state
-                    .evaluate(&self.run, closure.instance, type_, inside)?;
+                    .evaluate(&self.work, closure.instance, type_, inside)?;
                 Ok(Some(StatementShape::Take {
                     value,
                     type_,
@@ -1711,7 +1722,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut variables = Vec::with_capacity(types.len());
         for &type_ in types {
             let inside = sequence.inside();
-            let type_ = self.state.argument(&self.run, instance, type_, inside)?;
+            let type_ = self.state.argument(&self.work, instance, type_, inside)?;
             let variable = self.state.region.local(type_);
             self.give_value(sequence, variable)?;
             variables.push(variable);
@@ -1728,7 +1739,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn sequence_result(&self, reader: &SequenceReader) -> Result<Body, Wrong> {
         let closure = reader.closure;
         let Form::Sequence { statements, result } =
-            self.state.form(&self.run, closure.instance, closure.term)
+            self.state.form(&self.work, closure.instance, closure.term)
         else {
             return Err(Wrong::Malformed);
         };

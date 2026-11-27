@@ -82,9 +82,9 @@ fn erased_here(check: &Ck<'_>) -> bool {
 /// `List(Content(held))`, the type of the cells of an array of `held`.
 fn cells_type(check: &mut Ck<'_>, node: Node, held: Value<Unknown>) -> Elab<Value<Unknown>> {
     let mut member = |name: Role| {
-        let run = check.run_mut();
+        let (run, writer) = check.run_and_writer();
         let (block, member) = run.role(name)?;
-        Some(run.import(block, member))
+        Some(writer.import(block, member))
     };
     let (Some(content), Some(list)) = (member(Role::Content), member(Role::List)) else {
         return Err(crate::literals::missing(
@@ -122,7 +122,7 @@ fn array_of_length(
     let Some(block) = former.block else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let array = check.run_mut().import(block, former.member);
+    let array = check.writer_mut().import(block, former.member);
     Ok(crate::unify::applied(
         check,
         luminus_kernel::Callee::Member(array),

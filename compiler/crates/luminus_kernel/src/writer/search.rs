@@ -8,9 +8,10 @@
 use crate::rules::check::Check;
 use crate::rules::count::Spot;
 use crate::rules::count::{Event, Later, SubjectKind};
+use crate::rules::run::Run;
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::value::{Environment, Local, Refinement, Value};
-use crate::writer::writes::Writes;
+use luminus_terms::Unknown;
 
 /// A constructor that fits a value, asked before a split is written
 /// (`Check::probe`): new variables for its fields, and the refinement
@@ -21,7 +22,7 @@ pub struct Probe<U> {
     before: Option<Refinement<U>>,
 }
 
-impl<'s, R: Writes<'s>> Check<'s, R> {
+impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// Reads the path where `later` stood while `read` runs: `spent` and
     /// `opened_into_names` answer of the uses before it, on the path to
     /// it, as a search answered later than where it stood asks. O(1).
@@ -236,7 +237,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let former = self.state.region.rigids[rigid.0];
         let Some(constructor) =
             self.state
-                .constructor_mention(&self.run, former.mention, number as usize)
+                .constructor_mention(&self.work, former.mention, number as usize)
         else {
             return Err(Wrong::BranchCount.into());
         };

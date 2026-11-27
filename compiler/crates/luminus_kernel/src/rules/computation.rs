@@ -140,7 +140,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Local(_) | Value::Neutral(_) => true,
             Value::Rigid(rigid) => {
                 let global = self.state.region.rigids[rigid.0].global();
-                self.state.has_no_body(&self.run, global)
+                self.state.has_no_body(&self.work, global)
             }
             _ => false,
         }
@@ -238,7 +238,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         // A number and a list are written with the constructor they
         // stand for.
-        let Ok(value) = self.state.constructor_form(&self.run, value) else {
+        let Ok(value) = self.state.constructor_form(&self.work, value) else {
             return Written::Other;
         };
         match value {
@@ -282,7 +282,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let words = self.state.region.words(magnitude).to_vec();
             return Ok(Written::Number(negative, words));
         }
-        if self.state.layer(&self.run, value).of.is_none() {
+        if self.state.layer(&self.work, value).of.is_none() {
             return Ok(Written::Other);
         }
         let form = self.natural_form(value)?;
@@ -324,7 +324,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let mut at = value;
             loop {
                 self.state.step()?;
-                at = self.state.force(&self.run, at)?;
+                at = self.state.force(&self.work, at)?;
                 if !node.numbers.is_empty() {
                     match self.closed_number(at)? {
                         Written::Unknown(unknown) => {
@@ -536,7 +536,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let left = self
             .state
-            .evaluate(&self.run, instance, rule.lhs, environment)?;
+            .evaluate(&self.work, instance, rule.lhs, environment)?;
         match self.calls_one(call.call, left)? {
             Conversion::Equal => {}
             Conversion::Apart(_) => return Ok(Reading::None),
@@ -549,9 +549,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let mut value = self
             .state
-            .evaluate(&self.run, instance, rule.right()?, environment)?;
+            .evaluate(&self.work, instance, rule.right()?, environment)?;
         for elimination in &call.eliminations {
-            value = self.state.eliminate_value(&self.run, value, *elimination)?;
+            value = self
+                .state
+                .eliminate_value(&self.work, value, *elimination)?;
         }
         Ok(Reading::Read(value))
     }
@@ -621,7 +623,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut at = from;
         loop {
             self.state.step()?;
-            at = self.state.force(&self.run, at)?;
+            at = self.state.force(&self.work, at)?;
             if let Reading::Read(read) = self.rule_step(at)? {
                 return Ok(Some(read));
             }
@@ -635,9 +637,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         .state
                         .region
                         .through
-                        .get(neutral, |unknown| {
-                            self.run.root().solution(unknown).is_none()
-                        })
+                        .get(neutral, |unknown| self.work.solution(unknown).is_none())
                         .map(|kept| self.state.region.answer(kept));
                     match (node.unfolded, through) {
                         (Some(unfolded), _) => Some(unfolded),
@@ -650,7 +650,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 self.nested(|check| check.read_until(inside, None))?
                             {
                                 let read =
-                                    self.state.eliminate_value(&self.run, read, elimination)?;
+                                    self.state.eliminate_value(&self.work, read, elimination)?;
                                 return Ok(Some(read));
                             }
                             Some(through)
@@ -686,7 +686,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         }
         let value = Value::Neutral(neutral);
-        let weak = self.nested(|check| check.state.weak_head(&check.run, value))?;
+        let weak = self.nested(|check| check.state.weak_head(&check.work, value))?;
         if !self.is_stuck(weak) {
             return Ok(None);
         }

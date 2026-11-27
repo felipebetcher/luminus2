@@ -155,7 +155,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Value<R::Unknown>, Wrong> {
         let (number, fields) = node.parts();
         let arguments = self.state.run_of(&fields);
-        self.state.constructed(&self.run, layout, number, arguments)
+        self.state
+            .constructed(&self.work, layout, number, arguments)
     }
 
     /// The kind of a scalar, a value of its former `kind`.
@@ -166,7 +167,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Value<R::Unknown>, Wrong> {
         let (number, fields) = node.parts();
         let arguments = self.state.run_of(&fields);
-        self.state.constructed(&self.run, kind, number, arguments)
+        self.state.constructed(&self.work, kind, number, arguments)
     }
 
     /// The number of the constructor a value of a `type` of no parameter
@@ -176,7 +177,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         value: Value<R::Unknown>,
     ) -> Result<Option<Numbered<R::Unknown>>, Wrong> {
         let value = self.weak_head(value)?;
-        let Some((node, number)) = self.state.constructor_of(&self.run, value)? else {
+        let Some((node, number)) = self.state.constructor_of(&self.work, value)? else {
             return Ok(None);
         };
         let given = node.arguments.unwrap_or(Arguments::NONE);
