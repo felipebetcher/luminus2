@@ -68,7 +68,8 @@ be a unit of its own. Then write its entry in `plan.md` yourself (its
 subject, the cause as you found it, its program, what you tried), tell
 the coordinator in a line, and go on. If your unit needs it, build it
 first; if not, and no lane in work owns it, it is yours once your unit
-has landed, while you still hold the cause.
+has landed, while you still hold the cause: that is your own work
+continued, not a new unit.
 
 Research the best known way to do each part before you design it, and
 design for every program that can be written, not for the library. The
@@ -154,13 +155,14 @@ showed only on a larger program. Then report, and delete your plan
 file and your entry in `plan.md` in the commit that lands, with what
 the unit left open placed where its next reader looks.
 
-**Then go on down your lane.** The lanes are in `plan.md`, What may run
-side by side. When your unit has landed, start the next unit of your
-lane whose needs are met, in the same session: you know the code the
-next one builds on. Say in the report that you did. If what you hold
-of the earlier unit has worn thin, say that instead and stop, and the
-coordinator starts the next with a session that reads from the
-documents.
+**Then the unit is over.** The next unit of the lane is started by the
+coordinator in a session that reads from the documents: a new subject
+is read best with nothing of the last one in the way. So what the next
+unit needs of yours is written where it will read it, before you land:
+`compiler/architecture.md`, the `CLAUDE.md` of the crate, the top of
+the module, and its entry in `plan.md` where yours changed what it
+stands on. A session goes on only with what continues its own work: a
+thing it found and holds the cause of, a question on what it landed.
 
 A change that fixes a defect lands with what refuses it (above), in the
 same commit. A list every piece adds to (`DECIDERS` and its like, a
