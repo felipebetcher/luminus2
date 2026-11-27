@@ -21,9 +21,11 @@ is your call, and you will keep building on it.
   test, with the three nets
   over every program, the oracle every mutant and meetings one check of
   each kind; it stops at the first failure. Fix a failure and rerun only what
-  failed, then `check.sh` once more before the commit. Every check of
-  the oracle and of meetings is the closing run of a phase
-  (`tests/CLAUDE.md`), which takes about five minutes.
+  failed, then `check.sh` once more before the commit. `check.sh`
+  does not run the closing run: what lands on `main` passes that too,
+  `cargo test -p luminus_cli --test programs -- tunings=all pairs=all`
+  (`tests/CLAUDE.md`), about six minutes, which checks every tuning and
+  the meetings with every rewrite and pair.
 - Every test and lint runs in the one profile `cargo test` builds, with
   no `--release`. After a change in the kernel that profile rebuilds in
   seconds, incrementally; `--release` rebuilds from scratch, about two
