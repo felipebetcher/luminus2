@@ -30,11 +30,21 @@ device = function (at: Pointer(u64), device: Device(at)) -> (device: Device(at),
     (device = _, x = 0)
 };
 
-// A lease of the program's own, with its instance: it splits as `Access`
-// does, with no change of the checker.
+// A lease of the program's own, with its instance stated by a definition
+// over its two moves: it splits as `Access` does, with no change of the
+// checker.
 external Lease: function (at: Pointer(u64), part: Part) -> tracked Type;
+external split_lease: tracked function (at: Pointer(u64), p: Part, q: Part, lease: Lease(at, p + q))
+    -> (left: Lease(at, p), right: Lease(at, q));
+external join_lease: tracked function (at: Pointer(u64), p: Part, q: Part, left: Lease(at, p), right: Lease(at, q))
+    -> (lease: Lease(at, p + q));
 #[instance]
-external fractional_of_lease: tracked function (at: Pointer(u64)) -> Fractional(function (part) { Lease(at, part) });
+fractional_of_lease = tracked function (at: Pointer(u64)) -> Fractional(function (part) { Lease(at, part) }) {
+    .(
+        split = function (p, q, whole) { split_lease(at, p, q, lease = whole) },
+        join = function (p, q, left, right) { join_lease(at, p, q, left, right) },
+    )
+};
 external rent: function (at: Pointer(u64), lease: Lease(at, 1/2) = _);
 lease = function (at: Pointer(u64), lease: Lease(at, 1)) -> (lease: Lease(at, 1/2), x: u64) {
     rent(at = at);
