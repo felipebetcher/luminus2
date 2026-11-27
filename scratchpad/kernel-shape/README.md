@@ -103,9 +103,7 @@ tunings=all pairs=all`) runs where a wave lands on the stage, not only
 where the stage closes: `check.sh` checks each kind of meeting once, on
 the smallest program that has it, and five steps of this round each
 broke a meeting of features that showed only on a larger one. `main`
-passes it. The stage at `44813950` fails 156 of its 51,391 checks of
-meetings, the two faults of `meetings.md`, and does not land on `main`
-with them.
+passes it, and so does the stage at `1d6e36ff`.
 
 ## The piece wave 4 left
 
