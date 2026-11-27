@@ -200,8 +200,9 @@ fn broken(
             Ok(true) | Err(_)
         )
     {
-        return Err(check.run_mut().error(
+        return Err(check.run_mut().error_found_by(
             Code::BlockHasValue,
+            "values.md#loop",
             crate::elaboration::node(node),
             Message::new("this loop gives no value: leave it with `name.break()`"),
         ));

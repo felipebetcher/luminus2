@@ -246,8 +246,9 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
         {
             check.gives_new_value();
         } else if walk.statement.is_some() {
-            return Err(check.run_mut().error(
+            return Err(check.run_mut().error_found_by(
                 Code::CannotInfer,
+                "syntax.md#application",
                 at,
                 Message::new(
                     "the type of what is called here was not known when its statement ended, and the call takes or gives a value used once: write the type",
@@ -304,7 +305,13 @@ fn solved_meanwhile(
     };
     match answer {
         Conversion::Equal => Ok(()),
-        _ => Err(crate::printer::mismatch(check, found, expected, at)),
+        _ => Err(crate::printer::mismatch(
+            check,
+            found,
+            expected,
+            "theory.md#conversion-and-equality",
+            at,
+        )),
     }
 }
 

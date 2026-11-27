@@ -124,7 +124,8 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
                 Message::new(
                     "this calls an action: it gives a new value each time it runs, and nothing runs here",
                 ),
-            ));
+            )
+            .found_by("theory.md#rules"));
         }
     }
     // Every definition is decided now: an action at its rank, or none.

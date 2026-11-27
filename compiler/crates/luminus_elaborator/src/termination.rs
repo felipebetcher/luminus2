@@ -291,7 +291,8 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
                     Message::new(
                         "this may not end: an `unbounded` loop, or a definition that holds one, stands where nothing runs or in a tracked function",
                     ),
-                ));
+                )
+                .found_by("syntax.md#termination"));
             }
             closed_one = true;
         }

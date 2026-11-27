@@ -51,7 +51,8 @@
 //!   program checked again, and the fix holds as `luminus check --fix`
 //!   asks (`language/errors.md`, Fixes): what was fixed is gone, and the
 //!   round brings no error that has no fix;
-//! - each tuning of the run reports what the check as written reports.
+//! - each tuning of the run reports what the check as written reports;
+//! - each diagnostic names the one section of its rule it was found by.
 //!
 //! Only the programs that fail are written, each with what was expected
 //! and with the whole text of a diagnostic nobody marked. The run holds
@@ -64,9 +65,10 @@ mod runner;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use luminus_cli::{Report, available_threads, check_with, in_parallel};
+use luminus_cli::{Elaborating, Report, available_threads, check_observed, in_parallel};
 use luminus_kernel::Limits;
 use luminus_structures::Map;
 use runner::{
@@ -109,6 +111,9 @@ struct First {
     /// How long its check took, which the estimates of its work read.
     took: Duration,
     units: Vec<oracle::Unit>,
+    /// What the kernel answered of each block the check refused for a
+    /// rule (`oracle::refusals_hold`).
+    refusals: oracle::Found,
     met: Option<Result<(meetings::Original, meetings::Outcome), meetings::Outcome>>,
 }
 
@@ -209,6 +214,7 @@ fn main() -> ExitCode {
     });
 
     let mut work: Vec<(Work, Duration)> = Vec::new();
+    let mut found = oracle::Found::default();
     let mut failed: Vec<String> = Vec::new();
     let mut kept = Vec::new();
     let mut units = Vec::new();
@@ -234,6 +240,7 @@ fn main() -> ExitCode {
         }
         kept.push(first.kept);
         units.extend(first.units);
+        found.join(first.refusals);
         read.extend(first.met);
     }
     let mutants = oracle::select(&mut units);
@@ -254,7 +261,6 @@ fn main() -> ExitCode {
         Work::Piece(piece) => Done::Oracle(oracle::piece(&units, piece, &run.oracle)),
         Work::Job(job) => Done::Meetings(meetings::job(&originals, job, &run.meetings)),
     });
-    let mut found = oracle::Found::default();
     for done in done {
         match done {
             Done::Program(index, how) => failed[index].push_str(&how),
@@ -308,8 +314,26 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
     let base = runner::base(Limits::default());
     let mut kernel = base.kernel();
     let poison = run.nets.oracle.then(|| oracle::poison(&mut kernel));
+    // Each block refused for a rule the kernel checks again, with where it
+    // stands, for the oracle.
+    let refused = Mutex::new(Vec::new());
+    let observer = |elaborating: Elaborating<'_>| {
+        if run.nets.oracle
+            && elaborating.elaborated.refused_for_a_rule()
+            && let Some(block) = elaborating.elaborated.block()
+        {
+            let first = elaborating.source.statements[0] as usize;
+            let statement = elaborating.statements[first];
+            let name = meetings::name_of(statement).unwrap_or("a statement");
+            let place = format!("`{name}` of {}", elaborating.names.module_name());
+            refused
+                .lock()
+                .expect("no observer panics under the lock")
+                .push((Arc::clone(block), place));
+        }
+    };
     let start = Instant::now();
-    let report = check_with(&sources, &kernel, &base);
+    let report = check_observed(&sources, &kernel, &base, &observer);
     first.took = start.elapsed();
     let checked = Checked {
         program: &program,
@@ -329,6 +353,8 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
         ));
     }
     if let Some(poison) = poison {
+        let refused = refused.into_inner().expect("no observer panicked");
+        first.refusals = oracle::refusals_hold(name, &kernel, &poison, &refused);
         first.units = oracle::units(name, kernel, &poison, &run.oracle);
     }
     if run.nets.programs {
@@ -403,6 +429,17 @@ fn written(program: &Program, checked: &Checked<'_>, tunings: Tunings) -> Result
     for diagnostic in unmarked {
         how.push_str("  reported and not marked:\n");
         checked.write(diagnostic, &mut how);
+    }
+    // A diagnostic names the one section whose rule the program broke at
+    // its place (`language/errors.md`): its maker names it where its code
+    // has several (`Diagnostic::found_by`).
+    for diagnostic in checked.report.diagnostics() {
+        if diagnostic.rules().len() > 1 {
+            how.push_str(
+                "  reported with every section of its code, not the one it was found by:\n",
+            );
+            checked.write(diagnostic, &mut how);
+        }
     }
     fixes_hold(program, checked, tunings, &mut how)?;
     Ok(how)

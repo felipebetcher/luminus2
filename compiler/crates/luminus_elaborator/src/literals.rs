@@ -94,8 +94,9 @@ pub(crate) fn library(
 /// What is said where a form reads a role that no declaration of the run
 /// plays, or none the file sees (LUS1004, `language/library.md`, Roles).
 pub(crate) fn missing(check: &mut Ck<'_>, node: Node, name: Role, form: &'static str) -> Stop {
-    check.run_mut().error(
+    check.run_mut().error_found_by(
         Code::UnknownName,
+        "library.md#roles",
         at_node(node),
         Message::new("{form} reads the role `{name}`, which no declaration of this run plays")
             .with("form", Named::Text(form.to_owned()))
@@ -317,8 +318,9 @@ pub(crate) fn number(
         // No integer type is the default: where nothing runs the
         // number is of the numbers the checker reasons with.
         if !matches!(check.standing(), Standing::Erased) {
-            return Err(check.run_mut().error(
+            return Err(check.run_mut().error_found_by(
                 Code::CannotInfer,
+                "values.md#literals",
                 at_node(node),
                 Message::new(
                     "nothing gives the type of this number: no integer type is the default",
@@ -326,8 +328,9 @@ pub(crate) fn number(
             ));
         }
         if check.waits_on(expected.type_())?.is_none() {
-            return Err(check.run_mut().error(
+            return Err(check.run_mut().error_found_by(
                 Code::CannotInfer,
+                "values.md#literals",
                 at_node(node),
                 Message::new("nothing gives the sign and the width of the type of this number"),
             ));
@@ -396,8 +399,9 @@ pub(crate) fn float(
     }
     match check.numeric(expected.type_())? {
         Numeric::Float { double } => float_at(check, node, expected, double),
-        _ => Err(check.run_mut().error(
+        _ => Err(check.run_mut().error_found_by(
             Code::TypeMismatch,
+            "values.md#literals",
             at_node(node),
             Message::new("a float stands where no float is expected"),
         )),

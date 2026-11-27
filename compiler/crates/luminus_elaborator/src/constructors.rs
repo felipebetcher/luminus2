@@ -364,8 +364,9 @@ pub(crate) fn unknown_constructor_of(
             "`{type}` has no constructor with no name; its constructors are {constructors}",
         ),
     };
-    check.run_mut().error(
+    check.run_mut().error_found_by(
         Code::UnknownConstructor,
+        "syntax.md#application",
         at_node(node),
         message
             .with("type", text(&type_text))

@@ -52,9 +52,9 @@ use features::{Declared, Feature, Features, NO_FEATURE, REWRITTEN, Table, WRITTE
 use luminus_diagnostics::{Code, Severity, Sources as _};
 use luminus_structures::Map;
 use luminus_syntax::{SyntaxTree, parse};
+pub use rewrites::name_of;
 use rewrites::{
-    Equality, Expectation, FIRST_MODULE, Moved, Rewrite, Site, cut_of, mentions, name_of, render,
-    sites,
+    Equality, Expectation, FIRST_MODULE, Moved, Rewrite, Site, cut_of, mentions, render, sites,
 };
 
 /// What a run asks of the test of meetings.

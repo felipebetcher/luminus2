@@ -139,9 +139,12 @@ pub enum FaultKind {
     /// A binder its function's type calls through is given what may not
     /// end (`holds.rs`): the type would run it.
     CalledThroughMayNotEnd,
-    /// A mark the type cannot have, or one inside a type that changes
-    /// its class.
+    /// A mark the type cannot have.
     MarkDoesNotFit,
+    /// A mark written inside a type, or at the head of a result, that
+    /// changes its class (`Check::mark_inside`). It leaves no trace in
+    /// the term, so only an elaborator finds it.
+    MarkInsideChangesClass,
     /// A field of a constructor of a proposition is no proposition, is
     /// not fixed by the indices, and is of no type known to be objective
     /// (`proposition.rs`).
@@ -229,6 +232,14 @@ impl FaultKind {
     #[must_use]
     pub fn is_warning(self) -> bool {
         matches!(self, Self::TrackedOnFree | Self::CountedInGhostFunction)
+    }
+
+    /// Whether what the fault judges is written in the term, so that the
+    /// kernel's replay of its own walk judges it again: all but a mark
+    /// inside a type, which leaves no trace there.
+    #[must_use]
+    pub fn of_the_term(self) -> bool {
+        self != Self::MarkInsideChangesClass
     }
 }
 
@@ -528,6 +539,24 @@ pub(crate) enum Obligation<U> {
         type_: Value<U>,
         given: bool,
     },
+}
+
+impl<U: Copy> Obligation<U> {
+    /// The type the obligation is owed of, where it is of one.
+    fn type_(&self) -> Option<Value<U>> {
+        match *self {
+            Self::Fits { type_, .. }
+            | Self::Unchanged { type_, .. }
+            | Self::Belongs { type_, .. }
+            | Self::Unchosen { type_, .. }
+            | Self::NoOpened { type_, .. }
+            | Self::InProgram { type_ }
+            | Self::NotCounted { type_ }
+            | Self::Defaulted { type_, .. }
+            | Self::DefaultedField { type_, .. } => Some(type_),
+            Self::CalledThrough { .. } => None,
+        }
+    }
 }
 
 /// An instruction of the target a call is, with the address a
@@ -1574,6 +1603,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             stuck: None,
             type_: None,
         });
+    }
+
+    /// A fault of an obligation, with the type it was owed of.
+    pub(crate) fn obligation_fault(
+        &mut self,
+        kind: FaultKind,
+        obligation: &Obligation<R::Unknown>,
+    ) {
+        self.fault(kind, None, None);
+        if let Some(fault) = self.count.faults.last_mut() {
+            fault.type_ = obligation.type_();
+        }
     }
 
     /// What the subject was, said by the rule that was given it.
@@ -2853,7 +2894,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match self.judge_whole(obligation) {
             Ok(Some(None)) => Ok(()),
             Ok(Some(Some(kind))) => {
-                self.fault(kind, None, None);
+                self.obligation_fault(kind, &obligation);
                 Ok(())
             }
             Ok(None) => {
@@ -2886,7 +2927,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Obligation::Unchanged { mark, type_ } => self
                 .class_of(type_)?
                 .changed_by(mark)
-                .then_some(FaultKind::MarkDoesNotFit),
+                .then_some(FaultKind::MarkInsideChangesClass),
             Obligation::Belongs { type_, sort } => {
                 (!self.class_of(type_)?.belongs(sort)).then_some(FaultKind::ClassDoesNotBelong)
             }
@@ -3190,7 +3231,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.count.place = at;
             match self.judge(obligation) {
                 Ok(None) => {}
-                Ok(Some(kind)) => self.fault(kind, None, None),
+                Ok(Some(kind)) => self.obligation_fault(kind, &obligation),
                 Err(Refusal::Stuck(_)) => self.fault(FaultKind::Waits, None, None),
                 Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
             }

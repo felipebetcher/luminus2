@@ -291,8 +291,13 @@ pub(crate) enum Standing {
     Stands(Option<Admitted>),
     /// A statement did not stand. The block frozen, where one was, still
     /// gives its names, with the types they kept, to what mentions them,
-    /// and no record is made of it.
-    Failed(Option<Arc<Block>>),
+    /// and no record is made of it. `for_a_rule` says that a judgement the
+    /// kernel makes again on its own walk refused it (`definition.rs`,
+    /// `judged`).
+    Failed {
+        block: Option<Arc<Block>>,
+        for_a_rule: bool,
+    },
 }
 
 impl Elaborated {
@@ -335,7 +340,7 @@ impl Elaborated {
     pub fn admitted(&self) -> Option<&Admitted> {
         match &self.standing {
             Standing::Stands(admitted) => admitted.as_ref(),
-            Standing::Failed(_) => None,
+            Standing::Failed { .. } => None,
         }
     }
 
@@ -344,8 +349,24 @@ impl Elaborated {
     pub fn block(&self) -> Option<&Arc<Block>> {
         match &self.standing {
             Standing::Stands(admitted) => admitted.as_ref().map(Admitted::block),
-            Standing::Failed(block) => block.as_ref(),
+            Standing::Failed { block, .. } => block.as_ref(),
         }
+    }
+
+    /// Whether the block failed where a judgement the kernel makes again
+    /// on its own walk refused it, once its statements were written: the
+    /// count of uses, the actions, positivity or the copies. The block
+    /// frozen is then one the kernel can judge, and must refuse
+    /// (`luminus_cli`, the oracle's `refusals_hold`).
+    #[must_use]
+    pub fn refused_for_a_rule(&self) -> bool {
+        matches!(
+            self.standing,
+            Standing::Failed {
+                for_a_rule: true,
+                ..
+            }
+        )
     }
 }
 

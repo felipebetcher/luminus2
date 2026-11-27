@@ -38,7 +38,8 @@ pub(super) fn part_short(
         Code::AccessNotWhole,
         check.run().place(at_node(node)),
         message,
-    );
+    )
+    .found_by("tokens.md#the-search-for-tokens");
     let spent =
         at_class(check, asked.key(), address).map_or_else(|_| Vec::new(), |(_, spent)| spent);
     for (went, place) in spent {
@@ -92,7 +93,8 @@ pub(super) fn missing(
         Code::NoAccessHere,
         check.run().place(at_node(node)),
         message,
-    );
+    )
+    .found_by("tokens.md#the-search-for-tokens");
     if let Some(went) = went {
         diagnostic = diagnostic.with_note(went, Message::new("the token went here"));
     }
@@ -127,8 +129,9 @@ pub(super) fn named(check: &Ck<'_>, held: &Held) -> String {
 
 /// The error of a budget passed while a request was decided.
 pub(super) fn budget(check: &mut Ck<'_>, node: Node, budget: Budget) -> Stop {
-    check.run_mut().error(
+    check.run_mut().error_found_by(
         Code::BudgetPassed,
+        "errors.md#limits",
         at_node(node),
         crate::elaboration::passed("the decision of a token searched for", budget),
     )
@@ -137,8 +140,9 @@ pub(super) fn budget(check: &mut Ck<'_>, node: Node, budget: Budget) -> Stop {
 /// The error of a request whose answer needs a move where none can be
 /// written: it waited past its call.
 pub(crate) fn no_room(check: &mut Ck<'_>, node: Node) -> Stop {
-    check.run_mut().error(
+    check.run_mut().error_found_by(
         Code::CannotInfer,
+        "tokens.md#the-search-for-tokens",
         at_node(node),
         Message::new(
             "the token asked here is found only by a move the checker cannot write here: give it by name",
@@ -158,8 +162,9 @@ pub(super) fn content_differs(
     let wanted = crate::printer::printed(check, wanted);
     let has = crate::printer::printed(check, has);
     let token = named(check, held);
-    check.run_mut().error(
+    check.run_mut().error_found_by(
         Code::EqualityHoleFails,
+        "tokens.md#the-search-for-tokens",
         at_node(node),
         Message::new(
             "the content `{asked}` is asked, and {token} at that address holds `{held}`, not proved the same",

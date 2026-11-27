@@ -216,9 +216,10 @@ fn instance(
 /// and the part of it that fails (`language/proofs.md`, Objective,
 /// Splits, Depth).
 fn fails(judgment: Judgment, (judged, failing): (Value<Unknown>, Value<Unknown>)) -> Failure {
-    let (code, template) = said(judgment);
+    let (code, section, template) = said(judgment);
     Failure::refuted_by(
         code,
+        section,
         Said::Judged(Judged {
             template,
             judged,
@@ -249,36 +250,43 @@ impl Judged {
     }
 }
 
-/// The code and the template of the error of a judgment that does not
-/// hold.
-fn said(judgment: Judgment) -> (Code, &'static str) {
+/// The code, the section of its rule and the template of the error of a
+/// judgment that does not hold.
+fn said(judgment: Judgment) -> (Code, &'static str, &'static str) {
     match judgment {
         Judgment::Objective => (
             Code::ObjectiveFails,
+            "proofs.md#objective",
             "`{part}`, a part of `{type}`, depends on what a thread has seen, as an `Access`, or nothing in scope says it is objective: put it under `At`, or take a fact `Objective` of it",
         ),
         Judgment::Capturable => (
             Code::ObjectiveFails,
+            "proofs.md#objective",
             "a lambda captures `{part}`, a part of `{type}`, which depends on what a thread has seen, as an `In`, or which nothing in scope says is capturable",
         ),
         Judgment::Depth => (
             Code::DepthNotBelowLevel,
+            "proofs.md#depth",
             "`{type}` reaches a mask at `{part}` whose bound is not below the level",
         ),
         Judgment::Splits => (
             Code::AccessNotWhole,
+            "proofs.md#splits",
             "`{part}`, in the content `{type}`, is a token that has no part, as a `Prophecy`, or one nothing in scope says splits",
         ),
         Judgment::NoSize => (
             Code::NoSizeFails,
+            "proofs.md#no-size",
             "`{part}`, a part of `{type}`, has a byte, or nothing in scope says it has none",
         ),
         Judgment::Plain => (
             Code::ValidFails,
+            "proofs.md#valid",
             "`{part}`, a part of `{type}`, asks more of its bytes than to be numbers, as an address, a tag or an erased field does, or nothing in scope says it is plain",
         ),
         Judgment::NoMask => (
             Code::OfItsThreadStored,
+            "concurrency.md#invariants",
             "`{part}`, a part of `{type}`, is of its thread, as a `Mask` or an `Opened` is, or nothing in scope says it is not",
         ),
     }

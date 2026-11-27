@@ -160,7 +160,7 @@ reasons! {
     Wrong::NewValueInsideExpression => Mutant,
     Wrong::Level => Mutant,
     Wrong::KeyOutOfPlace => Mutant,
-    Wrong::CopyFails => Owed(
+    Wrong::CopyFails(_) = Wrong::CopyFails(luminus_kernel::CopyStopped::Stuck) => Owed(
         "a `Type` argument of a call written `Poison`, where the callee binds a \
         value of that type that runs and the call gives none: a binder the call \
         gives takes a value of the type written before, since `poison` is held \
@@ -207,6 +207,9 @@ reasons! {
         has two such definitions in one block",
     ),
     Wrong::Fault(FaultKind::MarkDoesNotFit) => Mutant,
+    Wrong::Fault(FaultKind::MarkInsideChangesClass) => Never(
+        "a mark inside a type leaves no trace in the term, so the kernel's driver owes none"
+    ),
     Wrong::Fault(FaultKind::FieldNotObjective) => Mutant,
     Wrong::Fault(FaultKind::DataOutOfProof) => Mutant,
     Wrong::Fault(FaultKind::QuotientRead) => Mutant,

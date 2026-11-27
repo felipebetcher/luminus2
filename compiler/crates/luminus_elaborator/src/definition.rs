@@ -240,12 +240,15 @@ pub fn elaborate<'s>(
     let errors = check.run().logs.diagnostics.len();
     crate::termination::block_ends(&mut check);
     whole &= check.run().logs.diagnostics.len() == errors;
-    whole &= positivity(&mut check);
+    let positive = positivity(&mut check);
+    whole &= judged(&mut check, positive);
     // The copies the block demands owe what each is given.
-    whole &= crate::copies::settle(&mut check);
+    let copied = crate::copies::settle(&mut check);
+    whole &= judged(&mut check, copied);
     let errors = check.run().logs.diagnostics.len();
     crate::actions::settle(&mut check);
-    whole &= check.run().logs.diagnostics.len() == errors;
+    let acts = check.run().logs.diagnostics.len() == errors;
+    whole &= judged(&mut check, acts);
 
     crate::roles::rows_told(&mut check);
     // A block that said an error does not stand, whichever stage said it:
@@ -444,14 +447,17 @@ pub fn elaborate<'s>(
         }
         Some(Err(NotFrozen::Refused(FreezeError::TooLarge))) => {
             whole = false;
-            diagnostics.push(Diagnostic::new(
-                Code::BudgetPassed,
-                run.places[0],
-                Message::new(
-                    "the block holds more members or imports, or nests under more \
+            diagnostics.push(
+                Diagnostic::new(
+                    Code::BudgetPassed,
+                    run.places[0],
+                    Message::new(
+                        "the block holds more members or imports, or nests under more \
                          binders, than a block holds",
-                ),
-            ));
+                    ),
+                )
+                .found_by("errors.md#limits"),
+            );
             None
         }
         Some(Err(_)) => {
@@ -471,11 +477,18 @@ pub fn elaborate<'s>(
     // A block that stood is the one the kernel admitted; one that did not
     // holds no admission, though the kernel admitted it before a lemma
     // of it was found to state no rule.
+    let for_a_rule = run.refused_for_a_rule;
     let standing = match block {
         Some((_, Some(admitted))) if whole => Standing::Stands(Some(admitted)),
-        Some((block, _)) => Standing::Failed(Some(block)),
+        Some((block, _)) => Standing::Failed {
+            block: Some(block),
+            for_a_rule,
+        },
         None if whole => Standing::Stands(None),
-        None => Standing::Failed(None),
+        None => Standing::Failed {
+            block: None,
+            for_a_rule,
+        },
     };
     let elaborated = Elaborated {
         standing,
@@ -556,6 +569,16 @@ pub(crate) fn shape_key(own_types: &Map<Member, Vec<Constructor>>, former: Membe
     shape_key_of(own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]))
 }
 
+/// What a judgement the kernel makes again on its own walk answered of a
+/// block whose statements are written: positivity, the copies and the
+/// actions; the count of uses notes each fault the term shows
+/// (`usage.rs`, `report`). Where it refused, the block is noted refused
+/// for a rule (`Elaborated::refused_for_a_rule`). O(1).
+fn judged(check: &mut Ck<'_>, stood: bool) -> bool {
+    check.run_mut().refused_for_a_rule |= !stood;
+    stood
+}
+
 /// What a proposer adds to the key of a shape (`Kernel::admit_shape`):
 /// whether each constructor is `public`, and its name. Two `type`s of
 /// one shape whose constructors are named or seen otherwise are two
@@ -615,7 +638,8 @@ fn no_rule(names: &Names, refused: &RuleRefused, place: Place) -> Diagnostic<Pla
                 Code::BudgetPassed,
                 place,
                 crate::elaboration::passed("the check of the rule", *budget),
-            );
+            )
+            .found_by("errors.md#limits");
         }
     };
     Diagnostic::new(
@@ -654,18 +678,21 @@ pub(crate) fn kernel_refused(
             });
             let place = written.unwrap_or(place);
             Diagnostic::new(Code::UniverseCycle, place, Message::new(""))
+                .found_by("theory.md#universes")
         }
         Wrong::Bound(budget) => Diagnostic::new(
             Code::BudgetPassed,
             place,
             crate::elaboration::passed("the kernel", budget),
-        ),
+        )
+        .found_by("errors.md#limits"),
         reason => Diagnostic::new(
             Code::KernelRefuses,
             place,
             Message::new("the kernel says: {reason}")
                 .with("reason", Named::Text(format!("{reason:?}"))),
-        ),
+        )
+        .found_by("README.md#what-is-trusted"),
     })
 }
 
@@ -736,8 +763,9 @@ fn new_name<'s>(check: &mut Ck<'s>, name: Token) -> Elab<&'s str> {
             .get(written)
             .is_some_and(|named| named.statement < now);
     if earlier {
-        return Err(run.error(
+        return Err(run.error_found_by(
             Code::NameDefinedTwice,
+            "syntax.md#definitions",
             at_token(name),
             Message::new("`{name}` is defined before")
                 .with("name", Named::Text(written.to_owned())),
@@ -828,8 +856,9 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             // A mark before the type says how the name holds the value.
             let (mark, constant, unmarked) = crate::constructors::marked_type(check, declared_type);
             if constant {
-                return Err(check.run_mut().error(
+                return Err(check.run_mut().error_found_by(
                     Code::MarkDoesNotFit,
+                    "values.md#constants-and-keys",
                     crate::elaboration::node(declared_type),
                     Message::new("a declared value is no key: `constant` stands at the head of the type of a binder or of a result"),
                 ));
@@ -1030,8 +1059,9 @@ fn module_pattern<'s>(
     let run = check.run();
     let (statement, index) = (run.statement, run.statement_index);
     let no_module = |check: &mut Ck<'s>| {
-        check.run_mut().error(
+        check.run_mut().error_found_by(
             Code::StatementNotAllowedHere,
+            "syntax.md#modules-and-visibility",
             at_node(value),
             Message::new("bind a module, or take the value apart inside a body"),
         )
@@ -1046,8 +1076,9 @@ fn module_pattern<'s>(
     for entry in fields {
         let entry = statement.entry(entry);
         let luminus_syntax::Pattern::Name(bound) = statement.pattern(entry.value) else {
-            outcome = Err(check.run_mut().error(
+            outcome = Err(check.run_mut().error_found_by(
                 Code::StatementNotAllowedHere,
+                "syntax.md#modules-and-visibility",
                 at_node(entry.value),
                 Message::new("an entry of a pattern on a module is `name` or `name = other`"),
             ));
@@ -1059,8 +1090,9 @@ fn module_pattern<'s>(
             .any(|export| export.statement == index && export.name == statement.token_text(bound));
         let written = match new_name(check, bound) {
             Ok(_) if twice => {
-                outcome = Err(check.run_mut().error(
+                outcome = Err(check.run_mut().error_found_by(
                     Code::NameDefinedTwice,
+                    "syntax.md#modules-and-visibility",
                     at_token(bound),
                     Message::new("`{name}` is bound twice by this pattern")
                         .with("name", Named::Text(statement.token_text(bound).to_owned())),
@@ -1208,9 +1240,12 @@ fn state_instance(
         return outcome;
     };
     let does_not_fit = |check: &mut Ck<'_>, text: &'static str| {
-        check
-            .run_mut()
-            .error(Code::AttributeDoesNotFit, at_node(node), Message::new(text))
+        check.run_mut().error_found_by(
+            Code::AttributeDoesNotFit,
+            "tokens.md#traits-and-instances",
+            at_node(node),
+            Message::new(text),
+        )
     };
     let declared = check.declared_type_of(luminus_terms::Target::Own(member))?;
     // Read past the binders of each function type to the judgment or the
@@ -1255,8 +1290,9 @@ fn state_instance(
     if run.instances_in_work.iter().any(|(at, _)| *at == slot)
         || names.instances.contains_key(&slot)
     {
-        return Err(check.run_mut().error(
+        return Err(check.run_mut().error_found_by(
             Code::NameDefinedTwice,
+            "tokens.md#traits-and-instances",
             at_node(node),
             Message::new("this module declares the instance of this trait at this former twice"),
         ));
@@ -1735,8 +1771,9 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
         check.writer_mut().state_known(member, known);
         if check.stated_known(member).is_err() {
             check.writer_mut().state_known(member, None);
-            return Err(check.run_mut().error(
+            return Err(check.run_mut().error_found_by(
                 Code::AttributeDoesNotFit,
+                "library.md#roles",
                 at_node(node),
                 Message::new(
                     "this declaration does not have the shape the role `{role}` is read by",
@@ -2311,8 +2348,9 @@ fn type_labelled(
         finish(check, first)?;
         let at = form.name.map_or(at_node(constructor), at_token);
         if unbound && form.public {
-            return Err(check.run_mut().error(
+            return Err(check.run_mut().error_found_by(
                 Code::StatementNotAllowedHere,
+                "syntax.md#inductive-types",
                 at_node(constructor),
                 Message::new(
                     "a `type` that nothing binds belongs to no module: every module may build its values, so `public` says nothing here; a named `type` holds an invariant",

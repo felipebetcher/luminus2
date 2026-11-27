@@ -83,8 +83,10 @@ nets over that check: the marks, fixes and tunings of each program;
 a part of it passes through one more feature, and answered as it was
 (`tests/CLAUDE.md`, The test of meetings); and `tests/oracle/`, the
 test of the kernel alone, every block admitted, written again with one
-change that makes it wrong, must be refused (`tests/CLAUDE.md`, The
-oracle). The work of the three is one queue over the threads.
+change that makes it wrong, must be refused, and every block the
+elaborator refused for a rule the kernel judges again must be refused by
+the kernel too (`tests/CLAUDE.md`, The oracle). The net of programs also
+asks that each diagnostic names the one section of its rule. The work of the three is one queue over the threads.
 `tests/runner/` is what they share: which programs there are, what one
 is to a run, one check of it, the tunings each is checked again
 under, the base of the library for each set of limits, made once

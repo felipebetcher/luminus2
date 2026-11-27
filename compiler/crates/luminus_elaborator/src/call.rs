@@ -74,6 +74,17 @@ pub(crate) enum Entries {
     Patterns,
 }
 
+impl Entries {
+    /// The section whose rule reads the entries: that of a call for
+    /// values, and that of a `match` for patterns.
+    fn section(self) -> &'static str {
+        match self {
+            Entries::Values => "syntax.md#application",
+            Entries::Patterns => "syntax.md#match",
+        }
+    }
+}
+
 /// What one entry that is a bare name means.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum One {
@@ -146,8 +157,9 @@ pub(crate) fn read_entries(
                 }
                 // A field with no name is taken by its place.
                 None if one == One::FieldOnly && signs.iter().any(|sign| sign.name.is_some()) => {
-                    return Err(check.run_mut().error(
+                    return Err(check.run_mut().error_found_by(
                         Code::NoSuchField,
+                        "syntax.md#tuple-types",
                         at_token(name),
                         Message::new("no field is named `{name}`")
                             .with("name", Named::Text(written.to_owned())),
@@ -166,8 +178,9 @@ pub(crate) fn read_entries(
             let written = statement.token_text(name);
             match find(written) {
                 None => {
-                    return Err(check.run_mut().error(
+                    return Err(check.run_mut().error_found_by(
                         Code::NoBinderOfThatName,
+                        kind.section(),
                         at_token(name),
                         Message::new("no binder is named `{name}`")
                             .with("name", Named::Text(written.to_owned())),
@@ -182,7 +195,7 @@ pub(crate) fn read_entries(
                     ));
                 }
                 Some(position) if position < cursor => {
-                    return Err(out_of_order(check, &entries, signs, entry, find));
+                    return Err(out_of_order(check, kind, &entries, signs, entry, find));
                 }
                 Some(position) => position,
             }
@@ -196,7 +209,7 @@ pub(crate) fn read_entries(
                 None if (0..cursor)
                     .any(|at| signs[at].asked == Asked::Written && filled[at].is_none()) =>
                 {
-                    return Err(out_of_order(check, &entries, signs, entry, find));
+                    return Err(out_of_order(check, kind, &entries, signs, entry, find));
                 }
                 None => {
                     let written = signs
@@ -253,7 +266,8 @@ fn unnamed(
             place,
             Message::new("this entry fills `{name}`: write `{name} = ...`")
                 .with("name", Named::Text(name.to_owned())),
-        );
+        )
+        .found_by(kind.section());
         if !other {
             let first = statement.first_token(value);
             let text = statement.token_text(first);
@@ -275,6 +289,7 @@ fn unnamed(
 /// Where some entry has no binder in that reading, there is no fix.
 fn out_of_order(
     check: &mut Ck<'_>,
+    kind: Entries,
     entries: &[Node],
     signs: &[Sign],
     at: Node,
@@ -305,7 +320,8 @@ fn out_of_order(
         Code::EntryOutOfOrder,
         run.place(at_node(at)),
         Message::new("the entries go in the order of the declaration"),
-    );
+    )
+    .found_by(kind.section());
     if let Some(mut meant) = meant {
         meant.sort_unstable();
         if meant.windows(2).any(|pair| pair[0].0 == pair[1].0) {

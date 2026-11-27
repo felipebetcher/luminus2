@@ -800,16 +800,19 @@ fn graph_errors(
             .find(|edge| edge.to == Some(next) && edge.place.is_some())
             .and_then(|edge| edge.place.clone())
             .unwrap_or(0..0);
-        diagnostics.push(Diagnostic::new(
-            Code::ModuleCycle,
-            Location {
-                file: first,
-                start: written.start,
-                end: written.end,
-            },
-            Message::new("the modules reach one another: {cycle}")
-                .with("cycle", Value::List(names)),
-        ));
+        diagnostics.push(
+            Diagnostic::new(
+                Code::ModuleCycle,
+                Location {
+                    file: first,
+                    start: written.start,
+                    end: written.end,
+                },
+                Message::new("the modules reach one another: {cycle}")
+                    .with("cycle", Value::List(names)),
+            )
+            .found_by("syntax.md#modules-and-visibility"),
+        );
     }
     for file in sources.files().filter(|file| order.on_cycle[file.index()]) {
         if checked[file.index()] {

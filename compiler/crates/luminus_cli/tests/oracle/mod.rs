@@ -18,6 +18,13 @@
 //! with no shortcut, no collection and the smallest stacks, which must
 //! answer the same.
 //!
+//! The other way round, each block the elaborator refused for a rule
+//! the kernel checks again, its terms written whole (`luminus_elaborator`,
+//! `Elaborated::refused_for_a_rule`), is copied as it is and shown to a
+//! kernel beside the first, which must refuse it too (`refusals_hold`):
+//! where the kernel admits it, the elaborator refused a valid block, or
+//! the kernel admits a wrong one.
+//!
 //! Every reason the kernel refuses for is in `reached` (`refusals.rs`),
 //! matched with no rest: a reason the kernel gains does not compile here
 //! until it is said which mutant reaches it or why none can. A whole run
@@ -178,6 +185,9 @@ pub struct Found {
     /// What the tries answered, with how many: none for a mutant with no
     /// place to be tried at.
     tries: BTreeMap<String, usize>,
+    /// The blocks the elaborator refused for a rule that were shown to
+    /// the kernel.
+    refused_shown: usize,
 }
 
 impl Found {
@@ -194,6 +204,7 @@ impl Found {
         for (answer, count) in other.tries {
             *self.tries.entry(answer).or_default() += count;
         }
+        self.refused_shown += other.refused_shown;
     }
 }
 
@@ -314,6 +325,11 @@ pub fn finish(
     for (answer, count) in &found.tries {
         let _ = writeln!(summary, "  tried in place: {answer}: {count}");
     }
+    let _ = writeln!(
+        summary,
+        "  blocks the elaborator refused for a rule, shown to the kernel: {}",
+        found.refused_shown
+    );
     eprint!("{summary}");
     eprintln!(
         "oracle: {programs} programs, {blocks} blocks, {all} mutants, {checked_whole} of them checked whole too, {} failed",
@@ -405,19 +421,7 @@ pub fn units(name: &str, kernel: Kernel, poison: &Arc<Block>, options: &Options)
     if !options.beneath.swap(true, Ordering::Relaxed) {
         blocks.extend(kernel.beneath().blocks());
     }
-    let member = |index| {
-        poison
-            .members()
-            .nth(index)
-            .expect("poison has four members")
-    };
-    let others = Arc::new(Others {
-        poison_type: (Arc::clone(poison), member(0)),
-        poison: (Arc::clone(poison), member(1)),
-        once: (Arc::clone(poison), member(2)),
-        grow: (Arc::clone(poison), member(3)),
-        unit: unit_of(&kernel.admitted()).or_else(|| unit_of(&kernel.beneath().blocks())),
-    });
+    let others = Arc::new(others(&kernel, poison));
     let kernel = Arc::new(kernel);
     let mut units = Vec::new();
     for block in blocks {
@@ -440,6 +444,56 @@ pub fn units(name: &str, kernel: Kernel, poison: &Arc<Block>, options: &Options)
         });
     }
     units
+}
+
+/// What the mutants of a kernel's blocks name of other blocks: the
+/// members of `poison`, and a `Unit` among the blocks admitted.
+fn others(kernel: &Kernel, poison: &Arc<Block>) -> Others {
+    let member = |index| {
+        poison
+            .members()
+            .nth(index)
+            .expect("poison has four members")
+    };
+    Others {
+        poison_type: (Arc::clone(poison), member(0)),
+        poison: (Arc::clone(poison), member(1)),
+        once: (Arc::clone(poison), member(2)),
+        grow: (Arc::clone(poison), member(3)),
+        unit: unit_of(&kernel.admitted()).or_else(|| unit_of(&kernel.beneath().blocks())),
+    }
+}
+
+/// Shows the kernel each block a program's check refused for a rule the
+/// kernel checks again, copied as it is, each with where it stands: each
+/// must be refused. One admission of a copy of each.
+pub fn refusals_hold(
+    name: &str,
+    kernel: &Kernel,
+    poison: &Arc<Block>,
+    refused: &[(Arc<Block>, String)],
+) -> Found {
+    let others = others(kernel, poison);
+    let mut found = Found::default();
+    for (block, place) in refused {
+        let limits = kernel.limits();
+        let shown = shown(
+            kernel,
+            block,
+            &Change::Nothing,
+            &others,
+            limits,
+            Proposer::Least,
+        );
+        found.refused_shown += 1;
+        if shown.is_ok() {
+            found.failures.push(format!(
+                "{name}: the kernel admits the block at {place}, which the elaborator refused \
+                 for a rule"
+            ));
+        }
+    }
+    found
 }
 
 /// The fingerprint of each block reached, by its address, with the block.

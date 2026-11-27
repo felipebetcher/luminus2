@@ -795,6 +795,34 @@ fn measure_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Value<Unknown>>
     type_argument(check, weak, 2)?.ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
 
+/// What a measure is searched for: a loop, or a function or a cycle of
+/// them, each ended by the rule of its own section.
+#[derive(Clone, Copy)]
+pub(crate) enum Recursion {
+    Loop,
+    Function,
+    Cycle,
+}
+
+impl Recursion {
+    /// The word a message names it by.
+    fn word(self) -> &'static str {
+        match self {
+            Recursion::Loop => "loop",
+            Recursion::Function => "function",
+            Recursion::Cycle => "cycle",
+        }
+    }
+
+    /// The section whose rule says it ends.
+    fn section(self) -> &'static str {
+        match self {
+            Recursion::Loop => "values.md#loop",
+            Recursion::Function | Recursion::Cycle => "syntax.md#termination",
+        }
+    }
+}
+
 /// The body of a join point with a fuel is walked: the list its calls go
 /// down by, its binders where they do, else the fuel of the measure
 /// found (`decide`). `calls` is what each call passes, as the rules read
@@ -803,7 +831,7 @@ pub(crate) fn ends(
     check: &mut Ck<'_>,
     calls: &[Box<[Passed]>],
     place: Place,
-    what: &str,
+    what: Recursion,
 ) -> Elab<Vec<u32>> {
     let fuel = check.run_mut().context.pop::<Fuel>();
     let measured = &fuel.members[0];
@@ -852,14 +880,18 @@ const MOST_COLUMNS: usize = 64;
 /// counterexample of the column decided at the most calls, or the limit
 /// a search stopped at. Time: for C columns and K calls, C · K decisions
 /// for the first, and the table's for the order. Space: the table.
-fn decide(check: &mut Ck<'_>, part: &Fuel, place: Place, what: &str) -> Elab<Value<Unknown>> {
+fn decide(check: &mut Ck<'_>, part: &Fuel, place: Place, what: Recursion) -> Elab<Value<Unknown>> {
     let (every, every_type) = library_applied(check, Role::EveryNaturalIsAccessible, &[])?;
     let Some(columns) = columns(part) else {
-        return Err(check.run_mut().error(
+        return Err(check.run_mut().error_found_by(
             Code::BudgetPassed,
+            "errors.md#limits",
             place.at,
             crate::elaboration::passed(
-                &format!("the search for a measure of this {what} among {MOST_COLUMNS} columns of its candidates"),
+                &format!(
+                    "the search for a measure of this {} among {MOST_COLUMNS} columns of its candidates",
+                    what.word()
+                ),
                 Budget::Operations,
             ),
         ));
@@ -900,8 +932,9 @@ fn decide(check: &mut Ck<'_>, part: &Fuel, place: Place, what: &str) -> Elab<Val
         let what = format!(
             "the search for whether `{measure}` goes down at each call, where no other measure goes down,"
         );
-        return Err(check.run_mut().error(
+        return Err(check.run_mut().error_found_by(
             Code::BudgetPassed,
+            "errors.md#limits",
             place.at,
             crate::elaboration::passed(&what, budget),
         ));
@@ -926,13 +959,14 @@ fn decide(check: &mut Ck<'_>, part: &Fuel, place: Place, what: &str) -> Elab<Val
         Some((_, text, fails)) => format!(" `{text}` does not go down at a call{fails};"),
         None => String::new(),
     };
-    Err(check.run_mut().error(
+    Err(check.run_mut().error_found_by(
         Code::CannotProveItEnds,
+        what.section(),
         place.at,
         Message::new(
             "cannot prove that this {what} ends: no list of its binders goes down at every call, and no measure the checker reads, nor an order of them, is shown to ({tried});{best} write a `fuel`, or `unbounded`",
         )
-        .with("what", Named::Text(what.to_string()))
+        .with("what", Named::Text(what.word().to_owned()))
         .with("tried", Named::Text(tried))
         .with("best", Named::Text(best)),
     ))
@@ -1705,7 +1739,11 @@ fn walk_part<'s>(
     let fuel = check.run_mut().context.pop::<Fuel>();
     walked?;
     let place = check.run().place(At::Node(part[0].function));
-    let what = if part.len() == 1 { "function" } else { "cycle" };
+    let what = if part.len() == 1 {
+        Recursion::Function
+    } else {
+        Recursion::Cycle
+    };
     let maker = decide(check, &fuel, place, what)?;
     crate::unify::finish(check, first_unknown)?;
     Ok((part, maker))

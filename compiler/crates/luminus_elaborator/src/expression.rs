@@ -204,8 +204,9 @@ pub(crate) fn written_type(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown
 pub(crate) fn type_form(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
     // A tuple of values is no type (`language/syntax.md`, Tuple types).
     if let Expression::Tuple { .. } = check.run().statement.expression(node) {
-        return Err(check.run_mut().error(
+        return Err(check.run_mut().error_found_by(
             Code::TupleValueWhereTypeIsExpected,
+            "syntax.md#tuple-types",
             at_node(node),
             Message::new("a field of a tuple type is `name: type`"),
         ));
@@ -301,8 +302,9 @@ fn self_with_closed(check: &Ck<'_>) -> Elab<(Member, Vec<crate::signatures::Item
 /// A mark that changes a class, out of the head of the type of a binder
 /// or of a field of a result tuple (LUS2018).
 fn holding_out_of_place(check: &mut Ck<'_>, node: Node) -> crate::elaboration::Stop {
-    check.run_mut().error(
+    check.run_mut().error_found_by(
                 Code::MarkDoesNotFit,
+                "theory.md#where-marks-are-written",
                 at_node(node),
                 Message::new(
                     "a mark that changes a class stands at the head of the type of a binder or of a field of a result tuple",
@@ -350,13 +352,15 @@ fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
         Expression::Hole => hole(check, node, None),
         Expression::Type { .. } => crate::local::unbound_type(check, None, node),
         // `Self` names a `type` and `self` a function only in its body.
-        Expression::SelfType => Err(check.run_mut().error(
+        Expression::SelfType => Err(check.run_mut().error_found_by(
             Code::UnknownName,
+            "syntax.md#modules-and-visibility",
             at_node(node),
             Message::new("no `Self` is in scope here: it names a `type` in its body"),
         )),
-        Expression::SelfValue => Err(check.run_mut().error(
+        Expression::SelfValue => Err(check.run_mut().error_found_by(
             Code::UnknownName,
+            "syntax.md#modules-and-visibility",
             at_node(node),
             Message::new("no `self` is in scope here: it names a function in its body"),
         )),
@@ -400,8 +404,9 @@ fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
             let expected = unknown_expected(check, node)?;
             check_against(check, node, expected)
         }
-        Expression::Lambda { .. } => Err(check.run_mut().error(
+        Expression::Lambda { .. } => Err(check.run_mut().error_found_by(
             Code::CannotInfer,
+            "syntax.md#application",
             at_node(node),
             Message::new("nothing gives the type of this function: write the types of its binders"),
         )),
@@ -752,8 +757,9 @@ fn computed(
         walk(check)?
     };
     if matches!(check.weak_head(typed.type_())?, Value::Sort(..)) {
-        return Err(check.run_mut().error(
+        return Err(check.run_mut().error_found_by(
             Code::MarkDoesNotFit,
+            "values.md#constants-and-keys",
             at_node(node),
             Message::new(
                 "`constant` before a type stands at the head of the type of a binder or of a result",
@@ -875,8 +881,9 @@ fn met(
         return Ok(cast);
     }
     if let Some(message) = conversion_named(check, found, wanted) {
-        return Err(check.run_mut().error(
+        return Err(check.run_mut().error_found_by(
             Code::TypeMismatch,
+            "values.md#literals",
             at_node(node),
             Message::new(message),
         ));
@@ -887,6 +894,7 @@ fn met(
         check,
         found,
         wanted,
+        "theory.md#conversion-and-equality",
         at_node(node),
     ))
 }
@@ -916,8 +924,9 @@ pub(crate) fn read_at(
         _ => None,
     };
     let Some(held) = pointer else {
-        return Err(check.run_mut().error(
+        return Err(check.run_mut().error_found_by(
             Code::NoSuchField,
+            "memory.md",
             at_node(node),
             Message::new(
                 "`.dereference` names the cell an address points to, and this is no `Pointer`",
@@ -1302,8 +1311,9 @@ pub(crate) fn unknown_name(run: &mut crate::elaboration::Elaboration<'_>, name: 
             Named::List(close.into_iter().map(Named::Text).collect()),
         )
     };
-    run.error(
+    run.error_found_by(
         Code::UnknownName,
+        "syntax.md#modules-and-visibility",
         at_token(name),
         message.with("name", text(written)),
     )
@@ -1641,8 +1651,9 @@ pub(crate) fn operand<'s>(
             // `break` is the one field of the name of a loop, which a
             // jump reads (`loops.rs`, `jump`); no other value has it.
             Postfix::Break => {
-                return Err(check.run_mut().error(
+                return Err(check.run_mut().error_found_by(
                     Code::NoSuchField,
+                    "syntax.md#grammar",
                     at_node(node),
                     Message::new(
                         "only the name of a loop has the field `break`, called: `name.break(value)`",
@@ -1827,8 +1838,9 @@ pub(crate) fn project<'s>(
                 subject = check.subject();
                 continue;
             }
-            return Err(check.run_mut().error(
+            return Err(check.run_mut().error_found_by(
                 Code::NoSuchField,
+                "memory.md",
                 at_token(name),
                 Message::new("this value has no field `{name}`").with("name", text(written)),
             ));
@@ -1881,8 +1893,9 @@ fn taken_out(
              holds it: call a function of the module",
         ),
     };
-    Err(check.run_mut().error(
+    Err(check.run_mut().error_found_by(
         Code::TokensOpenedOutsideModule,
+        "syntax.md#modules-and-visibility",
         at_token(name),
         message.with("module", text(module.name())),
     ))
@@ -2316,8 +2329,9 @@ pub(crate) fn equal_of_role(
         None => None,
     };
     equal.ok_or_else(|| {
-        check.run_mut().error(
+        check.run_mut().error_found_by(
             Code::UnknownName,
+            "library.md#roles",
             at,
             Message::new(
                 "the checker states an `Equal` here, which reads the roles `Equal`, `Unit` and `Empty`, and this run does not play them all",

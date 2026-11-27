@@ -268,8 +268,9 @@ pub(super) fn content_taken(
     if class.in_program != luminus_kernel::Answer::Yes
         || class.used_once != luminus_kernel::Answer::No
     {
-        return Err(check.run_mut().error(
+        return Err(check.run_mut().error_found_by(
             Code::CellCannotDie,
+            "memory.md",
             at_node(node),
             Message::new(
                 "an empty cell is asked, and the cell holds a value used once: move it out first",

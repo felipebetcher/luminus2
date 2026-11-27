@@ -162,6 +162,9 @@ pub(crate) struct Rows {
     places: Vec<Place>,
     /// The `match`, or the statement, for what is said of it whole.
     node: Node,
+    /// The section of `language/` whose rule the rows keep: that of a
+    /// `match`, of a binding in a block, or of a binder of a function.
+    section: &'static str,
     /// The scrutinee as it is written.
     scrutinee: Node,
     /// Whether no split and no name took the scrutinee yet.
@@ -272,6 +275,7 @@ pub(crate) fn match_rows<'s>(
             value,
         }],
         node,
+        section: "syntax.md#match",
         scrutinee,
         untaken: true,
         root: Some(scrutinee_apart(root)?),
@@ -307,10 +311,16 @@ pub(crate) fn match_rows<'s>(
 
 /// A binding by a pattern, as statements of the sequence being written:
 /// the pattern on a value, and the branches after `else`. `expected` is
-/// the type of the block, which each of those branches gives.
+/// the type of the block, which each of those branches gives. `section`
+/// is that of the rule of the form that binds: a block, or a function.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the parts of a binding by a pattern"
+)]
 pub(crate) fn bind_rows<'s>(
     check: &mut Ck<'s>,
     writing: &mut Writing<'s>,
+    section: &'static str,
     node: Node,
     scrutinee: Node,
     pattern: Node,
@@ -326,6 +336,7 @@ pub(crate) fn bind_rows<'s>(
             value,
         }],
         node,
+        section,
         scrutinee,
         untaken: true,
         root: Some(scrutinee_apart(root)?),
@@ -868,8 +879,9 @@ impl Rows {
         match self.kind(check, place, pattern)? {
             Kind::Record if rows.is_empty() => {
                 let type_ = crate::printer::printed(check, self.places[place].type_);
-                Err(check.run_mut().error(
+                Err(check.run_mut().error_found_by(
                     Code::ConstructorHasNoBranch,
+                    self.section,
                     at_node(self.node),
                     Message::new("the constructor of `{type}` has no branch")
                         .with("type", text(&type_)),
@@ -1063,8 +1075,9 @@ impl Rows {
                 Pattern::Constructor { name, .. } => Some(statement.token_text(name)),
                 Pattern::UnnamedConstructor { .. } => None,
                 _ => {
-                    return Err(check.run_mut().error(
+                    return Err(check.run_mut().error_found_by(
                         Code::TypeMismatch,
+                        "syntax.md#application",
                         at_node(pattern),
                         Message::new("a tuple pattern takes a tuple apart, and this value is none"),
                     ));
@@ -2002,8 +2015,9 @@ impl Rows {
             };
             at = *parent;
         }
-        check.run_mut().error(
+        check.run_mut().error_found_by(
             Code::ConstructorHasNoBranch,
+            self.section,
             at_node(self.node),
             Message::new("no row takes a value of `{pattern}`: add a branch for it")
                 .with("pattern", text(&pattern)),
@@ -2334,7 +2348,8 @@ fn respected(
         // stages, which decide it once the unknown is solved, and say
         // what this says where it fails.
         crate::deciders::Quietly::Blocked(_) => {
-            let failing = crate::deciders::Failing::Said(Code::CannotInfer, owed());
+            let failing =
+                crate::deciders::Failing::Said(Code::CannotInfer, "syntax.md#application", owed());
             check.run_mut().logs.hole_fails.insert(hole, failing);
             return Ok(typed);
         }
@@ -2342,9 +2357,12 @@ fn respected(
         | crate::deciders::Quietly::Stopped(_)
         | crate::deciders::Quietly::NoAnswer => {}
     }
-    Err(check
-        .run_mut()
-        .error(Code::CannotInfer, at_node(node), owed()))
+    Err(check.run_mut().error_found_by(
+        Code::CannotInfer,
+        "syntax.md#application",
+        at_node(node),
+        owed(),
+    ))
 }
 
 /// The type a branch states for a hypothesis the rule asks of: the
@@ -2507,8 +2525,9 @@ fn opens(check: &mut Ck<'_>, type_: Value<Unknown>, pattern: Node, of_tuple: boo
     let written = match statement.pattern(pattern) {
         Pattern::Tuple { .. } if of_tuple => return Ok(()),
         Pattern::Tuple { .. } => {
-            return Err(check.run_mut().error(
+            return Err(check.run_mut().error_found_by(
                 Code::TypeMismatch,
+                "syntax.md#application",
                 at_node(pattern),
                 Message::new("a record is taken apart by its constructor: write `.(...)`"),
             ));
@@ -2716,8 +2735,9 @@ fn difference(check: &mut Ck<'_>, node: Node, sides: [Value<Unknown>; 3]) -> Ela
 fn empty(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
     let empty = crate::expression::role_mention(check, crate::roles::Role::Empty)?;
     empty.ok_or_else(|| {
-        check.run_mut().error(
+        check.run_mut().error_found_by(
             Code::UnknownName,
+            "library.md#roles",
             at_node(node),
             Message::new(
                 "the checker states an `Empty` here, which reads the roles `Empty`, `Unit` and `Equal`, and this run does not play them all",

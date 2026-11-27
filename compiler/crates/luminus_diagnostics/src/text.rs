@@ -62,8 +62,8 @@ pub fn write_text(diagnostic: &Diagnostic<Location>, sources: &impl Sources, out
     out.push_str(&"^".repeat(carets.max(1)));
     out.push('\n');
 
-    if !code.rules().is_empty() {
-        writeln!(out, "{gutter}= rule: {}", code.rules().join(", ")).expect(WRITES);
+    if !diagnostic.rules().is_empty() {
+        writeln!(out, "{gutter}= rule: {}", diagnostic.rules().join(", ")).expect(WRITES);
     }
     for edit in &diagnostic.edits {
         let source = sources.source(edit.place.file);

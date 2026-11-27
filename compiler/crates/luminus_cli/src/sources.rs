@@ -389,6 +389,7 @@ impl Sources {
                 },
                 message,
             )
+            .found_by("syntax.md#modules-and-visibility")
         }));
         let mut reached: Vec<_> = reached.into_iter().collect();
         reached.sort_by(|left, right| left.0.cmp(&right.0));
@@ -852,17 +853,20 @@ impl Loader<'_> {
             path.push_str(step);
             match (entry.file, entry.folder) {
                 (true, true) => {
-                    self.diagnostics.push(Diagnostic::new(
-                        Code::RootsClash,
-                        place,
-                        Message::new(
-                            "`{path}` is both the file `{name}.lus` and the folder `{name}` of \
+                    self.diagnostics.push(
+                        Diagnostic::new(
+                            Code::RootsClash,
+                            place,
+                            Message::new(
+                                "`{path}` is both the file `{name}.lus` and the folder `{name}` of \
                              {directory}",
+                            )
+                            .with("path", named(&path))
+                            .with("name", named(step))
+                            .with("directory", named(&shown.to_string_lossy())),
                         )
-                        .with("path", named(&path))
-                        .with("name", named(step))
-                        .with("directory", named(&shown.to_string_lossy())),
-                    ));
+                        .found_by("syntax.md#modules-and-visibility"),
+                    );
                     return Some(broken(path, written.place));
                 }
                 (true, false) => {

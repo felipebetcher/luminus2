@@ -627,8 +627,9 @@ pub(crate) fn fits_expected(
 /// LUS1004 at the attribute of a role: it reads `missing` beside it,
 /// which the run does not play where it is declared.
 pub(crate) fn not_played(check: &mut Ck<'_>, role: Role, missing: Role, attribute: Node) -> Stop {
-    check.run_mut().error(
+    check.run_mut().error_found_by(
         Code::UnknownName,
+        "library.md#roles",
         at_node(attribute),
         Message::new(
             "the role `{role}` reads the role `{missing}` beside it, which no declaration of this run plays",
@@ -640,8 +641,9 @@ pub(crate) fn not_played(check: &mut Ck<'_>, role: Role, missing: Role, attribut
 
 /// LUS1015: the declaration is not of the type its role is read at.
 fn differs(check: &mut Ck<'_>, role: Role, attribute: Node, expected: &str) -> Stop {
-    check.run_mut().error(
+    check.run_mut().error_found_by(
         Code::AttributeDoesNotFit,
+        "library.md#roles",
         at_node(attribute),
         Message::new("the role `{role}` is read at `{expected}`, and this declaration is not")
             .with("role", Named::Text(role.name().to_owned()))

@@ -217,6 +217,10 @@ pub struct Diagnostic<Place> {
     /// The fix: applied together or not at all. Empty where the compiler
     /// knows no edit that is sure to be what was meant.
     pub edits: Vec<Edit<Place>>,
+    /// The section of its rule its maker found it by, by its place among
+    /// the sections of the code (`found_by`); none where the maker named
+    /// none.
+    section: Option<u8>,
 }
 
 impl<Place> Diagnostic<Place> {
@@ -229,6 +233,42 @@ impl<Place> Diagnostic<Place> {
             message,
             notes: Vec::new(),
             edits: Vec::new(),
+            section: None,
+        }
+    }
+
+    /// The diagnostic found by the rule of `section`, one of the sections
+    /// of its code: a diagnostic names the one section whose rule the
+    /// program broke at its place (`language/errors.md`). A code of one
+    /// section needs none named.
+    ///
+    /// # Panics
+    ///
+    /// In a build with debug assertions, where `section` is none of the
+    /// sections of the code.
+    #[must_use]
+    pub fn found_by(mut self, section: &str) -> Self {
+        let at = self.code.rules().iter().position(|rule| *rule == section);
+        debug_assert!(
+            at.is_some(),
+            "{section} is no section of the rule of {}",
+            self.code
+        );
+        self.section = at.and_then(|at| u8::try_from(at).ok());
+        self
+    }
+
+    /// The section of `language/` whose rule the program broke at its
+    /// place: the one its maker found it by, or the only one of its code.
+    /// A code of several sections whose maker named none gives them all,
+    /// which the net of programs refuses (`luminus_cli`,
+    /// `tests/programs.rs`).
+    #[must_use]
+    pub fn rules(&self) -> &'static [&'static str] {
+        let all = self.code.rules();
+        match self.section {
+            Some(at) => &all[usize::from(at)..=usize::from(at)],
+            None => all,
         }
     }
 
@@ -273,6 +313,7 @@ impl<Place> Diagnostic<Place> {
                     replacement: edit.replacement,
                 })
                 .collect(),
+            section: self.section,
         }
     }
 }

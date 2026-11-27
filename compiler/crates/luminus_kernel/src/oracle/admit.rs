@@ -1206,10 +1206,10 @@ impl Kernel {
             member: None,
             reason,
         })?;
-        if let Some((_, member, _)) = walked.stopped.first() {
+        if let Some((stopped, member, _)) = walked.stopped.first() {
             return Err(Refused {
                 member: *member,
-                reason: Wrong::CopyFails,
+                reason: Wrong::CopyFails(stopped.stopped()),
             });
         }
         Ok(())

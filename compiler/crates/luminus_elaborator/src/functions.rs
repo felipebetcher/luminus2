@@ -103,8 +103,9 @@ fn signature(
         None => (None, false),
     };
     if checked && kind.is_some_and(|kind| kind != Kind::Checked) {
-        return Err(check.run_mut().error(
+        return Err(check.run_mut().error_found_by(
             Code::MarkDoesNotFit,
+            "values.md#constants-and-keys",
             at_node(node),
             Message::new(
                 "a function the checker runs, of a result `constant U`, states no other kind",
@@ -128,8 +129,9 @@ fn signature(
                 argument_holes(statement, result, &mut holes);
             }
             if let Some(&hole) = holes.first() {
-                return Err(check.run_mut().error(
+                return Err(check.run_mut().error_found_by(
                         Code::CannotInfer,
+                        "syntax.md#application",
                         at_node(hole),
                         Message::new(
                             "a result that is no tuple has no field to add for this `_`: write the result as a tuple type, or the argument",
@@ -426,6 +428,7 @@ pub(crate) fn lambda<'s>(
                         let bound = crate::rows::bind_rows(
                             check,
                             &mut writing,
+                            "syntax.md#functions",
                             pattern,
                             pattern,
                             pattern,

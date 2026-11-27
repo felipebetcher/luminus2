@@ -126,9 +126,29 @@ Branch `unit/50-the-command`, cut from `refactor/kernel-shape` at
    names the one section whose rule the program broke at its place ...
    an error names the one it was found by") and What a run reports
    (`rules` ... "in a list of one"). I change nothing of `language/`.
-3. **The net.** Answered once it is built: whether the bookkeeping is
-   kept in every run or only where the net asks, and how a refused
-   member sits with `give_up_open` and `Standing::Failed`.
+3. **The net.** No bookkeeping is added, in any run. A block is shown to
+   the kernel where a judgement the kernel makes again on its own walk
+   refused it after its statements were written whole: the replay of
+   the count (`usage::settle`, `settle_owed`), actions, positivity and
+   the copies. Each of those already runs after the bookkeeping of its
+   statement is kept: `usage::settle` runs in the branch of a statement
+   that stood, and the others at the end of the block. So the frozen
+   block is the one the kernel can judge, and all a run adds is one bit
+   of the `Elaborated` (`refused_for_a_rule`), set where such a judgement
+   refuses. A refusal that drops the bookkeeping (the class, an attribute,
+   an instance or a role, whose outcome is an error) is not shown: there
+   the elaborator and the kernel call the same function on the same
+   term, so the kernel would compare nothing.
+   With `give_up_open`: a member refused so has no open entry of its own
+   (its statement ended, `unify::finish` ran), so giving up what the
+   block left open takes nothing of its terms; a member that failed
+   while it was written is an assumed member of its declared type
+   (`keep_declared`), which the kernel takes as given. `Standing::Failed`
+   holds the frozen block, and the oracle copies it, as it copies a block
+   it mutates, and shows the copy to a kernel beside the first. Where the
+   kernel admits it, the run fails: either the elaborator refused a
+   valid block or the kernel admits a wrong one. Only the oracle's net
+   asks, in the check every net shares.
 4. **The bound of rounds.** On disk: the texts of the last round that
    held, written once the rounds end; at the bound that is round N. A
    round that brings an error with no edit is taken back whole, every

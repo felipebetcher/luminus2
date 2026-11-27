@@ -279,6 +279,7 @@ fn failed(answer: Answer) -> Answer {
 fn not_full() -> Answer {
     Answer::Fails(Failure::refuted(
         Code::ReadOfCellNotFull,
+        "proofs.md#contents",
         Message::new(
             "the cell is read and its content is not full: write it first, or give `Filled` of its value",
         ),

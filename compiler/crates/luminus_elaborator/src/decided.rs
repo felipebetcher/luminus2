@@ -264,6 +264,7 @@ fn from_hypotheses(
             };
             Ok(Answer::Fails(Failure::refuted_by(
                 template.code(),
+                template.section(),
                 Said::Counterexample(Box::new(counterexample)),
                 read,
                 undecided
@@ -540,6 +541,13 @@ impl Template {
             Template::Depth => Code::DepthNotBelowLevel,
             Template::Product => Code::ArithmeticHoleNotDecided,
             Template::Fails => Code::ArithmeticHoleFails,
+        }
+    }
+
+    fn section(self) -> &'static str {
+        match self {
+            Template::Depth => "proofs.md#depth",
+            Template::Product | Template::Fails => "proofs.md#decided-arithmetic",
         }
     }
 

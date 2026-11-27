@@ -171,6 +171,14 @@ refused, with every shortcut and with none. Each operator says, in
 a mutant the kernel admits is a defect of the kernel or of that
 argument, and is read once.
 
+The other way round, each block the elaborator refused for a rule the
+kernel judges again on its own walk, once the block's statements were
+written whole (the count of uses, the actions, positivity, the copies:
+`luminus_elaborator`, `Elaborated::refused_for_a_rule`), is copied as it
+is and shown to the kernel, which must refuse it too. Where it admits
+it, the elaborator refused a valid program, or the kernel admits a wrong
+one.
+
 ```text
 cd compiler
 cargo test -p luminus_cli --test programs -- net=oracle

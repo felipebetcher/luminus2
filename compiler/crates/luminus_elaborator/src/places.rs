@@ -779,8 +779,9 @@ fn opened(
     count: usize,
 ) -> Elab<Vec<luminus_kernel::Local<Unknown>>> {
     let Some(bindings) = crate::front::opened(check, node, began, call, count)? else {
-        return Err(check.run_mut().error(
+        return Err(check.run_mut().error_found_by(
             Code::OperatorCannotBeUsed,
+            "values.md#operators",
             at_node(node),
             Message::new(
                 "this takes an access, and no statement stands here to bind it in front: write it in the body of a function",
@@ -809,8 +810,9 @@ fn no_cell(check: &mut Ck<'_>, node: Node) -> Stop {
 }
 
 fn no_pointer(check: &mut Ck<'_>, node: Node) -> Stop {
-    check.run_mut().error(
+    check.run_mut().error_found_by(
         Code::NoSuchField,
+        "memory.md",
         at_node(node),
         Message::new(
             "`.dereference` names the cell an address points to, and this is no `Pointer`",
@@ -819,16 +821,18 @@ fn no_pointer(check: &mut Ck<'_>, node: Node) -> Stop {
 }
 
 fn no_array(check: &mut Ck<'_>, node: Node) -> Stop {
-    check.run_mut().error(
+    check.run_mut().error_found_by(
         Code::NoSuchField,
+        "memory.md",
         at_node(node),
         Message::new("an index reaches an element of an array, and this is none"),
     )
 }
 
 fn index_erased(check: &mut Ck<'_>, node: Node) -> Stop {
-    check.run_mut().error(
+    check.run_mut().error_found_by(
         Code::NoSuchField,
+        "memory.md",
         at_node(node),
         Message::new(
             "where nothing runs an index reads nothing: name the cell through its access, `content_at(cells, i)`",
@@ -837,8 +841,9 @@ fn index_erased(check: &mut Ck<'_>, node: Node) -> Stop {
 }
 
 fn through_address(check: &mut Ck<'_>, node: Node) -> Stop {
-    check.run_mut().error(
+    check.run_mut().error_found_by(
         Code::NoSuchField,
+        "memory.md",
         at_node(node),
         Message::new(
             "where nothing runs no path goes through an address: name what the cell holds through its access",

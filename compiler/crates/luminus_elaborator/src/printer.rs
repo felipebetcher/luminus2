@@ -264,7 +264,11 @@ impl<R: Read> Printer<'_, R> {
                 let mentioned = self.naming.mention(target);
                 then.push(Work::Owned(self.constructor_or_name(&mentioned, around)));
             }
-            Form::Sort(class, _) => {
+            Form::Sort(class, site) => {
+                // A sort with no site is at the lowest level.
+                if site.is_none() {
+                    then.push(Work::Text("lowest "));
+                }
                 then.push(Work::Text(class_word(class)));
                 then.push(Work::Text("Type"));
             }
@@ -1140,11 +1144,13 @@ pub(crate) fn printed_solution(check: &mut Ck<'_>, unknown: Unknown) -> Option<S
 /// LUS2001 where a part of the type `found` stands where `expected` is
 /// asked: the two types as written, and where they print the same, the
 /// first argument that differs, by name, on both sides (`language/
-/// syntax.md`, Messages). O(the two types as terms).
+/// syntax.md`, Messages), found by the rule of `section`. O(the two
+/// types as terms).
 pub(crate) fn mismatch(
     check: &mut Ck<'_>,
     found: Value<Unknown>,
     expected: Value<Unknown>,
+    section: &str,
     at: crate::names::At,
 ) -> crate::elaboration::Stop {
     let quoted = |check: &mut Ck<'_>, value| {
@@ -1239,9 +1245,12 @@ pub(crate) fn mismatch(
             (left, right) = (left_argument, right_argument);
         }
     }
-    check
-        .run_mut()
-        .error(luminus_diagnostics::Code::TypeMismatch, at, message)
+    check.run_mut().error_found_by(
+        luminus_diagnostics::Code::TypeMismatch,
+        section,
+        at,
+        message,
+    )
 }
 
 /// `luminus dump core`: each member of each block of a module, in the
