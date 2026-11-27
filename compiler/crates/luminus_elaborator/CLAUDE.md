@@ -108,8 +108,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   are walked there.
 - `front`: a part that gives a new value, bound in front of its
   statement.
-- `functions`: a function and a lambda, and the one driver of the rule
-  of a function (`driven`).
+- `functions`: a function and a lambda, the one reading of a signature
+  (`Signature`), which serves a function in a body and a member of its
+  own alike, and the one driver of the rule of a function (`driven`).
 - `kept`: what an answer kept across steps of the walk read, the
   deepest refinement its reading read (`Stamp`), and where it still
   holds; nothing kept is read again where the run takes no shortcut.

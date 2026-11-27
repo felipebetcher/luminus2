@@ -822,7 +822,12 @@ waits only on a key or a constant of the definition in work, which each
 copy of the definition is given. A key is a binder its function's type
 calls through, so a call through one is a term. A binder whose type is
 a sort or a family of types of a function that runs is a key without
-the word.
+the word. A function a block binds by name that has one is a member of
+its own over the locals it closes over (lambda lifting,
+`luminus_elaborator`, `local.rs`): its signature is read once where it
+is written, the kernel's rule says whether it chooses at compile time,
+and the member's declared type is that reading written back with a
+binder before its own for each local (`Check::written_over_locals`).
 
 A copy of a definition is keyed by the member and the value forms of
 its keys and of its `Type` binders, each read as a structure, equal by

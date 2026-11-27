@@ -209,10 +209,7 @@ impl<'a> SourceBinders<'a> {
                     .filter_map(|before| before.level.map(|level| (before.local, level)))
                     .collect();
                 let type_ = check.written_typed_naming(closed.type_, &naming)?;
-                let (mark, constant) = match closed.of_former {
-                    true => (None, false),
-                    false => ((!closed.constant).then_some(Class::Ghost), closed.constant),
-                };
+                let (mark, constant) = closed.binder();
                 return Ok(BinderPart {
                     name: None,
                     mark,
@@ -331,7 +328,7 @@ impl<'a> SourceBinders<'a> {
                 let level = run.scope.len() as u32;
                 let closed = &mut run.closed[index as usize];
                 closed.level = Some(level);
-                (!closed.constant && !closed.of_former).then_some(Class::Ghost)
+                closed.binder().0
             }
         };
         let run = &mut check.elaboration;

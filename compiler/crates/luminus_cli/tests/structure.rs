@@ -1071,6 +1071,26 @@ const DECIDERS: &[Decider] = &[
             "the block of no member, whose every statement stood",
         )],
     ),
+    // A local function's signature is read once, where it is written, and
+    // that one reading serves the function in the body and the member of
+    // its own alike (`functions.rs`, `Signature`), whatever its binder
+    // types hold (unit 40).
+    (
+        "functions::signature(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/local.rs free read",
+            "the signature of a function a block binds, read where it is written",
+        )],
+    ),
+    (
+        "type_chooses_at_compile_time(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/local.rs free read",
+            "whether that function is a member of its own, asked of the one reading",
+        )],
+    ),
 ];
 
 /// The integer constants of the sources, by file, each group with

@@ -1081,16 +1081,20 @@ impl<'s> Check<'s> {
     /// The rule of a function against the function type its signature
     /// writes, which a rule typed: its binders are those of the type,
     /// read off the term the rule wrote, and the driver is asked none. A
-    /// function is of the kind of the type its signature writes.
+    /// function is of the kind of the type its signature writes. The
+    /// signature is a part the rule takes, so its walk stands where the
+    /// function does, wherever the driver read it.
     ///
     /// # Errors
     ///
     /// `Misplaced` where a name was bound in front since the type was
-    /// written, and what the rule of a function refuses.
+    /// written, or where it was walked in place at another position, and
+    /// what the rule of a function refuses.
     pub fn function_of(&mut self, node: Fresh, type_: &Typed, count: usize) -> Rule<FunctionStep> {
         if type_.depth() != self.work.depth() {
             return Err(Wrong::Misplaced.into());
         }
+        self.take_place(type_)?;
         let Form::FunctionType { binders, .. } = self.work.form(type_.term()) else {
             return Err(Wrong::Malformed.into());
         };
