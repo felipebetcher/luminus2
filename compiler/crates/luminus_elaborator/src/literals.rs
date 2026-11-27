@@ -68,7 +68,6 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Expected, Fresh, Numeric, Standing, Typed, Value};
 use luminus_structures::natural;
 use luminus_syntax::{Children, Node, Token};
-use luminus_terms::Unknown;
 
 use crate::constructors::construct_numbered;
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
@@ -80,11 +79,11 @@ use crate::walk::{Step, postpone};
 /// A name of the library that a form of the language stands for, with
 /// its type: LUS1004, naming the form, where the run has none.
 pub(crate) fn library(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     name: Role,
     form: &'static str,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     match role_mention(check, name)? {
         Some(found) => Ok(found),
         None => Err(missing(check, node, name, form)),
@@ -93,8 +92,8 @@ pub(crate) fn library(
 
 /// What is said where a form reads a role that no declaration of the run
 /// plays, or none the file sees (LUS1004, `language/library.md`, Roles).
-pub(crate) fn missing(check: &mut Ck<'_>, node: Node, name: Role, form: &'static str) -> Stop {
-    check.run_mut().error(
+pub(crate) fn missing(check: &mut Ck<'_, '_>, node: Node, name: Role, form: &'static str) -> Stop {
+    check.elaboration.error(
         Code::UnknownName,
         at_node(node),
         Message::new("{form} reads the role `{name}`, which no declaration of this run plays")
@@ -104,19 +103,14 @@ pub(crate) fn missing(check: &mut Ck<'_>, node: Node, name: Role, form: &'static
 }
 
 /// A type of the library as a value.
-fn library_type(
-    check: &mut Ck<'_>,
-    node: Node,
-    name: Role,
-    form: &'static str,
-) -> Elab<Value<Unknown>> {
+fn library_type(check: &mut Ck<'_, '_>, node: Node, name: Role, form: &'static str) -> Elab<Value> {
     let typed = library(check, node, name, form)?;
     Ok(check.value(&typed)?)
 }
 
 /// The sign and the words of a number as written.
-pub(crate) fn read(check: &Ck<'_>, token: Token) -> (bool, Vec<u32>) {
-    luminus_syntax::number_value(check.run().statement.token_text(token))
+pub(crate) fn read(check: &Ck<'_, '_>, token: Token) -> (bool, Vec<u32>) {
+    luminus_syntax::number_value(check.elaboration.statement.token_text(token))
 }
 
 /// A number at an integer type that computation does not show it fits:
@@ -129,12 +123,12 @@ pub(crate) fn read(check: &Ck<'_>, token: Token) -> (bool, Vec<u32>) {
 /// each copy the sign and the width are closed, and the call computes to
 /// the literal of the type (`luminus_kernel`, `equation.rs`).
 fn converted(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
-    expected: Expected<Unknown>,
+    expected: Expected,
     negative: bool,
     words: &[u32],
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let form = "a number at an integer type";
     // A number no word holds is a value of no integer type: its fit is
     // `Empty`, and where a contradiction gives it the number is no value,
@@ -172,13 +166,13 @@ fn converted(
 /// At a type of a closed sign and width the message names the type and
 /// its range; at another it is what the hole read, `failed`.
 pub(crate) fn does_not_fit(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     token: Token,
-    type_: Value<Unknown>,
+    type_: Value,
     failed: Message,
 ) -> Stop {
-    let literal = check.run().statement.token_text(token).to_owned();
+    let literal = check.elaboration.statement.token_text(token).to_owned();
     let closed = match check.numeric(type_) {
         Ok(Numeric::Fixed {
             signed: Some(signed),
@@ -190,7 +184,7 @@ pub(crate) fn does_not_fit(
         let type_ = crate::printer::printed(check, type_);
         let (negative, words) = read(check, token);
         if !fits_a_word(negative, &words) {
-            return check.run_mut().error(
+            return check.elaboration.error(
                 Code::IntegerLiteralDoesNotFit,
                 at_node(node),
                 Message::new(
@@ -207,7 +201,7 @@ pub(crate) fn does_not_fit(
                 "`{literal}` is no value of `{type}`: `{goal}` fails where {values}; the hypotheses read are {hypotheses}",
             );
         return check
-            .run_mut()
+            .elaboration
             .error(Code::IntegerLiteralDoesNotFit, at_node(node), message);
     };
     let power = |bits: u32| natural::shifted_left(&[1], u64::from(bits));
@@ -222,7 +216,7 @@ pub(crate) fn does_not_fit(
         ("0".to_owned(), natural::to_decimal(&below(power(bits))))
     };
     let type_ = crate::printer::printed(check, type_);
-    check.run_mut().error(
+    check.elaboration.error(
         Code::IntegerLiteralDoesNotFit,
         at_node(node),
         Message::new("`{literal}` is no value of `{type}`, whose values are {lowest} to {highest}")
@@ -236,7 +230,7 @@ pub(crate) fn does_not_fit(
 /// The holes a call made since `first` for the binders `names`: the fit
 /// of a literal at the type `expected` of it, which LUS2015 names
 /// (`deciders.rs`, `reported`).
-fn fit_holes(check: &mut Ck<'_>, first: usize, names: &[&str], expected: Expected<Unknown>) {
+fn fit_holes(check: &mut Ck<'_, '_>, first: usize, names: &[&str], expected: Expected) {
     let count = crate::elaboration::unknowns(check).len();
     for index in first..count {
         let entry = crate::elaboration::unknowns(check).at(index).clone();
@@ -247,7 +241,7 @@ fn fit_holes(check: &mut Ck<'_>, first: usize, names: &[&str], expected: Expecte
         {
             let unknown = entry.unknown;
             check
-                .run_mut()
+                .elaboration
                 .logs
                 .hole_fails
                 .insert(unknown, crate::deciders::Failing::Literal(expected.type_()));
@@ -267,11 +261,11 @@ fn fits_a_word(negative: bool, words: &[u32]) -> bool {
 
 /// The word a literal is converted from: `u64`, or `i64` below zero.
 fn word_type(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     negative: bool,
     form: &'static str,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let former = library(check, node, Role::FixedInteger, form)?;
     let subject = check.subject();
     // The constructors of `Sign` and `Width` by their number: `.Signed`
@@ -292,12 +286,12 @@ fn word_type(
 /// found where none is. `forced` says its definition ends: a number
 /// whose type is still an unknown is decided.
 pub(crate) fn number(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     token: Token,
-    expected: Option<Expected<Unknown>>,
+    expected: Option<Expected>,
     forced: bool,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let expected = match expected {
         Some(expected) => expected,
         None => crate::expression::unknown_expected(check, node)?,
@@ -317,7 +311,7 @@ pub(crate) fn number(
         // No integer type is the default: where nothing runs the
         // number is of the numbers the checker reasons with.
         if !matches!(check.standing(), Standing::Erased) {
-            return Err(check.run_mut().error(
+            return Err(check.elaboration.error(
                 Code::CannotInfer,
                 at_node(node),
                 Message::new(
@@ -326,7 +320,7 @@ pub(crate) fn number(
             ));
         }
         if check.waits_on(expected.type_())?.is_none() {
-            return Err(check.run_mut().error(
+            return Err(check.elaboration.error(
                 Code::CannotInfer,
                 at_node(node),
                 Message::new("nothing gives the sign and the width of the type of this number"),
@@ -361,7 +355,7 @@ pub(crate) fn number(
         Numeric::Fixed { .. } => converted(check, node, expected, negative, &words),
         Numeric::Part => {
             if negative || words.is_empty() {
-                return Err(check.run_mut().error(
+                return Err(check.elaboration.error(
                     Code::PartWrittenWithZero,
                     at_node(node),
                     Message::new("a part is above zero: no part is written with zero or below it"),
@@ -381,11 +375,7 @@ pub(crate) fn number(
 
 /// A float literal, `1.5` or `6.02e23`, against the type expected of it;
 /// it waits on that type as a number does.
-pub(crate) fn float(
-    check: &mut Ck<'_>,
-    node: Node,
-    expected: Option<Expected<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+pub(crate) fn float(check: &mut Ck<'_, '_>, node: Node, expected: Option<Expected>) -> Elab<Typed> {
     let expected = match expected {
         Some(expected) => expected,
         None => crate::expression::unknown_expected(check, node)?,
@@ -396,7 +386,7 @@ pub(crate) fn float(
     }
     match check.numeric(expected.type_())? {
         Numeric::Float { double } => float_at(check, node, expected, double),
-        _ => Err(check.run_mut().error(
+        _ => Err(check.elaboration.error(
             Code::TypeMismatch,
             at_node(node),
             Message::new("a float stands where no float is expected"),
@@ -410,12 +400,12 @@ pub(crate) fn float(
 /// gives. It stands as `from_bits(precision, bits).x`, a value form, so
 /// the kernel reads nothing of the decimal.
 fn float_at(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
-    expected: Expected<Unknown>,
+    expected: Expected,
     double: Option<bool>,
-) -> Elab<Typed<Unknown>> {
-    let statement = check.run().statement;
+) -> Elab<Typed> {
+    let statement = check.elaboration.statement;
     let text: String = statement
         .token_text(statement.first_token(node))
         .chars()
@@ -485,7 +475,7 @@ fn float_at(
 /// A number where a part or a rational is expected (`language/values.md`,
 /// Literals, Parts): the member `fraction` of the module of its type at
 /// the number and `1`, which computes its one spelling.
-fn fraction_of(check: &mut Ck<'_>, node: Node, fraction: Role) -> Elab<Typed<Unknown>> {
+fn fraction_of(check: &mut Ck<'_, '_>, node: Node, fraction: Role) -> Elab<Typed> {
     let form = "a number where a part or a rational is expected";
     let function = crate::literals::library(check, node, fraction, form)?;
     let natural = library(check, node, Role::Natural, form)?;
@@ -506,10 +496,10 @@ fn fraction_of(check: &mut Ck<'_>, node: Node, fraction: Role) -> Elab<Typed<Unk
 /// A list against the type expected of it: one node, its values walked
 /// in a loop.
 pub(crate) fn list<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     items: Children<'s>,
-    expected: Expected<Unknown>,
-) -> Elab<Typed<Unknown>> {
+    expected: Expected,
+) -> Elab<Typed> {
     let items: Vec<Node> = items.collect();
     let count = items.len();
     let step = check.list(Fresh::NEW, expected, count)?;
@@ -522,12 +512,7 @@ pub(crate) fn list<'s>(
 }
 
 /// `[e; n]`: `replicate(n, e)` of the library.
-pub(crate) fn repeated(
-    check: &mut Ck<'_>,
-    node: Node,
-    item: Node,
-    count: Node,
-) -> Elab<Typed<Unknown>> {
+pub(crate) fn repeated(check: &mut Ck<'_, '_>, node: Node, item: Node, count: Node) -> Elab<Typed> {
     let function = library(check, node, Role::Replicate, "a value repeated, `[e; n]`,")?;
     call_written(
         check,
@@ -545,11 +530,11 @@ pub(crate) fn repeated(
 /// `Text` itself, where nothing does. The search reads its `Frozen` by its
 /// address (`tokens/`).
 pub(crate) fn string<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     node: Node,
     token: luminus_syntax::Token,
-) -> Elab<Typed<Unknown>> {
-    let bytes = luminus_syntax::string_bytes(check.run().statement.token_text(token));
+) -> Elab<Typed> {
+    let bytes = luminus_syntax::string_bytes(check.elaboration.statement.token_text(token));
     let name = if matches!(check.standing(), luminus_kernel::Standing::Erased) {
         Role::TextOf
     } else {
@@ -580,11 +565,7 @@ pub(crate) fn string<'s>(
 /// `.pointer` of a constant: `constant_address` of `memory.lus` at its
 /// value, a key, so the address is known when the program is built. The
 /// search reads its `Frozen` by its address (`tokens/`).
-pub(crate) fn constant_address(
-    check: &mut Ck<'_>,
-    node: Node,
-    value: Node,
-) -> Elab<Typed<Unknown>> {
+pub(crate) fn constant_address(check: &mut Ck<'_, '_>, node: Node, value: Node) -> Elab<Typed> {
     let function = crate::cells::role(check, node, Role::ConstantAddress)?.clone_walked(check)?;
     call_written(
         check,

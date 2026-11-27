@@ -18,8 +18,7 @@
 //! stand around each part; whoever walks terms as written goes through
 //! it (`mentions.rs`).
 
-use std::fmt::Debug;
-use std::hash::Hash;
+use luminus_terms::Read as _;
 
 use luminus_terms::{Form, Term};
 
@@ -31,13 +30,13 @@ use crate::rules::value::{ClosureNode, Instance};
 /// The mark of a variable read whole, in the place of a field.
 pub(crate) const WHOLE: u32 = u32::MAX;
 
-impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
+impl<'s> State<'s> {
     /// Each part of a term, one level deep, with how many binders of the
     /// term stand around it. A variable, a mention, a sort and an unknown
     /// have none.
-    pub(crate) fn parts<W: Work<'s, Unknown = U>>(
+    pub(crate) fn parts(
         &self,
-        work: &W,
+        work: &Work<'s>,
         instance: Instance,
         term: Term,
         part: &mut dyn FnMut(Term, u32),
@@ -52,9 +51,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// the term holds an unsolved unknown: it may read all it sees. With
     /// `past_scrutinee` the term is a `match` and its scrutinee is not
     /// walked: what the `match` waits on is compared apart.
-    pub(crate) fn reads<W: Work<'s, Unknown = U>>(
+    pub(crate) fn reads(
         &mut self,
-        work: &W,
+        work: &Work<'s>,
         closure: ClosureNode,
         past_scrutinee: bool,
     ) -> Result<Option<(u32, u32)>, Wrong> {

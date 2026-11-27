@@ -47,28 +47,28 @@ use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::Spot;
 use crate::rules::count::{Event, FaultKind, Framed, Given};
-use crate::rules::run::{Run, Wrong};
+use crate::rules::run::Wrong;
 use crate::rules::value::Value;
 use luminus_terms::{Instruction, Known};
 
 /// The number of a constructor and its fields.
-type Applied<U> = (u32, Vec<Value<U>>);
+type Applied = (u32, Vec<Value>);
 
 /// An `Opened` held: its binder, and the cells of a `.Sequential` one.
 #[derive(Clone, Copy)]
-struct Open<U> {
+struct Open {
     binder: u32,
-    cells: Option<Value<U>>,
+    cells: Option<Value>,
 }
 
 /// What a region is at a point: the `Opened`s held, and where its one
 /// instruction was spent.
-struct State<U> {
-    held: Vec<Open<U>>,
+struct State {
+    held: Vec<Open>,
     spent: Option<Spot>,
 }
 
-impl<U: Copy> Clone for State<U> {
+impl Clone for State {
     fn clone(&self) -> Self {
         Self {
             held: self.held.clone(),
@@ -77,7 +77,7 @@ impl<U: Copy> Clone for State<U> {
     }
 }
 
-impl<U> State<U> {
+impl State {
     fn empty() -> Self {
         Self {
             held: Vec::new(),
@@ -89,20 +89,20 @@ impl<U> State<U> {
 /// What the region keeps of a `match`: the state where its branches
 /// began, and what the first branch that returns left, with the
 /// instruction any of them spent.
-struct Branches<U> {
-    began: State<U>,
-    after: Option<State<U>>,
+struct Branches {
+    began: State,
+    after: Option<State>,
 }
 
-pub(super) struct Region<U> {
-    state: State<U>,
+pub(super) struct Region {
+    state: State,
     /// For each function around, the region around it; none for the
     /// rest of a sequence, which goes on in it.
-    functions: Vec<Option<State<U>>>,
-    branches: Vec<Branches<U>>,
+    functions: Vec<Option<State>>,
+    branches: Vec<Branches>,
 }
 
-impl<U: Copy> Region<U> {
+impl Region {
     pub(super) fn new() -> Self {
         Self {
             state: State::empty(),
@@ -112,7 +112,7 @@ impl<U: Copy> Region<U> {
     }
 
     /// Where the `Opened` held innermost was given.
-    fn given_at(&self, paths: &Paths<U>) -> Option<Spot> {
+    fn given_at(&self, paths: &Paths) -> Option<Spot> {
         self.state
             .held
             .last()
@@ -120,14 +120,14 @@ impl<U: Copy> Region<U> {
     }
 }
 
-impl<'s, R: Run<'s>> Analysis<'s, R> for Region<R::Unknown> {
+impl<'s> Analysis<'s> for Region {
     fn bound(
         &mut self,
-        check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown>,
-        _events: &[Event<R::Unknown>],
+        check: &mut Check<'s>,
+        paths: &Paths,
+        _events: &[Event],
         _index: usize,
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<()> {
         let binder = paths.binders.last().ok_or(Wrong::Malformed)?;
         if binder.held == Held::Ghost {
             return Ok(());
@@ -153,11 +153,11 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Region<R::Unknown> {
 
     fn used(
         &mut self,
-        check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown>,
-        events: &[Event<R::Unknown>],
-        using: &Using<R::Unknown>,
-    ) -> Rule<'s, (), R> {
+        check: &mut Check<'s>,
+        paths: &Paths,
+        events: &[Event],
+        using: &Using,
+    ) -> Rule<()> {
         let Some(at) = self
             .state
             .held
@@ -195,11 +195,11 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Region<R::Unknown> {
 
     fn called(
         &mut self,
-        check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown>,
-        events: &[Event<R::Unknown>],
+        check: &mut Check<'s>,
+        paths: &Paths,
+        events: &[Event],
         index: usize,
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<()> {
         let Event::Call {
             runs: true,
             instruction,
@@ -246,7 +246,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Region<R::Unknown> {
         Ok(())
     }
 
-    fn function_begins(&mut self, paths: &Paths<R::Unknown>) {
+    fn function_begins(&mut self, paths: &Paths) {
         let Some(frame) = paths.functions.last() else {
             return;
         };
@@ -259,42 +259,27 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Region<R::Unknown> {
         self.functions.push(around);
     }
 
-    fn function_ends(
-        &mut self,
-        _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown>,
-        _place: Spot,
-    ) -> Rule<'s, (), R> {
+    fn function_ends(&mut self, _check: &mut Check<'s>, _paths: &Paths, _place: Spot) -> Rule<()> {
         if let Some(around) = self.functions.pop().ok_or(Wrong::Malformed)? {
             self.state = around;
         }
         Ok(())
     }
 
-    fn branches_begin(
-        &mut self,
-        _paths: &Paths<R::Unknown>,
-        _events: &[Event<R::Unknown>],
-        _index: usize,
-    ) {
+    fn branches_begin(&mut self, _paths: &Paths, _events: &[Event], _index: usize) {
         self.branches.push(Branches {
             began: self.state.clone(),
             after: None,
         });
     }
 
-    fn branch_begins(&mut self, _paths: &Paths<R::Unknown>) {
+    fn branch_begins(&mut self, _paths: &Paths) {
         if let Some(branches) = self.branches.last() {
             self.state = branches.began.clone();
         }
     }
 
-    fn branch_ends(
-        &mut self,
-        _check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown>,
-        _place: Spot,
-    ) -> Rule<'s, (), R> {
+    fn branch_ends(&mut self, _check: &mut Check<'s>, paths: &Paths, _place: Spot) -> Rule<()> {
         if paths.never_returns {
             return Ok(());
         }
@@ -308,20 +293,17 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Region<R::Unknown> {
         Ok(())
     }
 
-    fn branches_end(&mut self, _paths: &Paths<R::Unknown>, _ended: &Match<R::Unknown>) {
+    fn branches_end(&mut self, _paths: &Paths, _ended: &Match) {
         if let Some(branches) = self.branches.pop() {
             self.state = branches.after.unwrap_or(branches.began);
         }
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// The number of the constructor a value is at its weak head, and its
     /// fields; none where it is no constructor applied.
-    fn applied_constructor(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Rule<'s, Option<Applied<R::Unknown>>, R> {
+    fn applied_constructor(&mut self, value: Value) -> Rule<Option<Applied>> {
         let head = self.weak_head(value)?;
         let Some((rigid, number)) = self.state.constructor_of(&self.work, head)? else {
             return Ok(None);
@@ -348,11 +330,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether an address is one of a `List` of them, by reduction: the
     /// list computes to its items, and one converts with the address.
     /// O(the items, each compared).
-    fn among(
-        &mut self,
-        address: Value<R::Unknown>,
-        mut list: Value<R::Unknown>,
-    ) -> Rule<'s, bool, R> {
+    fn among(&mut self, address: Value, mut list: Value) -> Rule<bool> {
         loop {
             match self.applied_constructor(list)? {
                 Some((1, fields)) if fields.len() == 2 => {

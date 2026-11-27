@@ -46,8 +46,7 @@
 use std::sync::{Arc, Mutex};
 
 use luminus_terms::{
-    Block, Class, Declaration, Form, Known, Member, Never, Read, Shape, Site, Stating, Tag, Target,
-    Term,
+    Block, Class, Declaration, Form, Known, Member, Read, Shape, Site, Stating, Tag, Target, Term,
 };
 
 use crate::rules::action::Reason;
@@ -57,7 +56,7 @@ use crate::rules::count::{FaultKind, Obligation};
 use crate::rules::facts::{Keeping, Ranks};
 use crate::rules::level::check_table;
 use crate::rules::rules_in_force::{InForce, Rule, Rules, Symbol};
-use crate::rules::run::{Limits, Refusal, Run, Wrong};
+use crate::rules::run::{Limits, Refusal, Wrong};
 use crate::rules::stated::{RowsInForce, StatedRow, StatedRows};
 use crate::rules::tries::{Tried, Trying};
 use crate::rules::typed::Typed;
@@ -65,7 +64,7 @@ use crate::rules::typed::{Expected, Frozen};
 use crate::rules::value::{Environment, Global, Region, Value};
 use luminus_structures::Map;
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Checks the declared type of a member of the block in work: it is a
     /// type; that of a former ends in a sort; that of a constructor ends
     /// in its former at the constructor's own leading binders, whose types
@@ -74,7 +73,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What the rules refuse, and the unknown a rule waits on.
-    pub fn declare(&mut self, member: Member) -> Result<(), Refusal<R::Unknown>> {
+    pub fn declare(&mut self, member: Member) -> Result<(), Refusal> {
         let declaration = self.work.declaration(member).ok_or(Wrong::Undeclared)?;
         let type_ = declaration.type_();
         // The declared type of a definition is walked with its member in
@@ -102,7 +101,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         member: Member,
         declaration: Declaration,
         type_: Term,
-    ) -> Result<(), Refusal<R::Unknown>> {
+    ) -> Result<(), Refusal> {
         self.enter_erased();
         // The kind of the type of a constructor says nothing: building a
         // value is no call, and the class of its type is not known until
@@ -222,10 +221,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// refuses.
     pub fn declared_class(
         &mut self,
-        type_: Value<R::Unknown>,
+        type_: Value,
         external: bool,
         mark: Option<Class>,
-    ) -> Result<Declared, Refusal<R::Unknown>> {
+    ) -> Result<Declared, Refusal> {
         if let Some(mark) = mark {
             self.oblige(crate::rules::count::Obligation::Fits { mark, type_ })?;
         }
@@ -310,7 +309,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `MarkDoesNotFit`, and what `class_of` refuses.
-    pub fn stated_class_fits(&mut self, former: Member) -> Result<(), Refusal<R::Unknown>> {
+    pub fn stated_class_fits(&mut self, former: Member) -> Result<(), Refusal> {
         let Some(Declaration::Former { type_, .. }) = self.work.declaration(former) else {
             return Ok(());
         };
@@ -343,7 +342,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What the rules refuse, and the unknown a rule waits on.
-    pub fn define(&mut self, member: Member) -> Result<(), Refusal<R::Unknown>> {
+    pub fn define(&mut self, member: Member) -> Result<(), Refusal> {
         let declaration = self.work.declaration(member).ok_or(Wrong::Undeclared)?;
         let Declaration::Definition { body, .. } = declaration else {
             return Ok(());
@@ -370,10 +369,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `Undeclared`.
-    pub fn body_of(
-        &mut self,
-        member: Member,
-    ) -> Result<DefiningBody<R::Unknown>, Refusal<R::Unknown>> {
+    pub fn body_of(&mut self, member: Member) -> Result<DefiningBody, Refusal> {
         let type_ = match self.work.declaration(member) {
             Some(Declaration::Declared { type_ } | Declaration::Definition { type_, .. }) => type_,
             _ => return Err(Wrong::Undeclared.into()),
@@ -390,7 +386,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What the classes of the binders refuse.
-    pub fn acts_by_type(&mut self, type_: Value<R::Unknown>) -> Result<bool, Refusal<R::Unknown>> {
+    pub fn acts_by_type(&mut self, type_: Value) -> Result<bool, Refusal> {
         match self.weak_head(type_)? {
             Value::FunctionType(_) => self.takes_or_gives_used_once(type_),
             _ => Ok(false),
@@ -399,7 +395,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The rule of a former: its type ends in a sort, under binders of
     /// which the first `parameters` are its parameters.
-    fn former(&mut self, type_: Term, parameters: u32) -> Result<(), Refusal<R::Unknown>> {
+    fn former(&mut self, type_: Term, parameters: u32) -> Result<(), Refusal> {
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
         let result = match self.weak_head(type_)? {
             Value::FunctionType(_) => {
@@ -437,7 +433,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         type_: Term,
         former: Member,
         levels: &[crate::rules::level::Found],
-    ) -> Result<(), Refusal<R::Unknown>> {
+    ) -> Result<(), Refusal> {
         let root = self.state.root;
         let former = self.state.resolve(&self.work, root, Target::Own(former));
         let stated = self.state.parameters(&self.work, former)?;
@@ -499,9 +495,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// parameters, and at `binders` arguments in all.
     fn is_former_at(
         &mut self,
-        type_: Value<R::Unknown>,
+        type_: Value,
         former: Global,
-        parameters: &[Value<R::Unknown>],
+        parameters: &[Value],
         binders: u32,
     ) -> Result<bool, Wrong> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
@@ -524,10 +520,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(true)
     }
 }
-
-/// The kernel's run of the rules: over a frozen block, with no unknown.
-/// Its block in work is the check's (`Frozen`).
-pub(crate) struct Admission;
 
 /// What a block states it reads beside what its terms mention: the
 /// rules of computation, and the mention of each member stated, by the
@@ -648,10 +640,6 @@ pub fn rows_stated(block: &Block) -> StatedRows {
     rows
 }
 
-impl Run<'_> for Admission {
-    type Unknown = Never;
-}
-
 /// A block the kernel admitted. Only `Kernel::admit` makes one.
 #[derive(Clone, Debug)]
 pub struct Admitted {
@@ -723,7 +711,7 @@ pub struct Kernel {
     shapes: Arc<Mutex<Shapes>>,
     /// The blocks admitted before the run, read beneath its own.
     beneath: AdmittedBlocks,
-    region: Region<Never>,
+    region: Region,
     limits: Limits,
 }
 
@@ -983,8 +971,8 @@ impl Kernel {
         keeping: Keeping<'s>,
     ) -> (Result<(), Refused>, Vec<StatedRow>, Keeping<'s>) {
         let region = std::mem::take(&mut self.region);
-        let ((walked, asked), _, region, keeping) =
-            Check::keeping(Admission, work, region, self.limits, keeping, |check| {
+        let ((walked, asked), region, keeping) =
+            Check::keeping(work.into(), region, self.limits, keeping, |check| {
                 // The rules the block states, on every head it reads, and
                 // the members of roles it states it read.
                 check.rules_in_force(InForce::new(&stated.rules, None));
@@ -1048,20 +1036,25 @@ impl Kernel {
     }
 
     /// Types every member of a block, by the rules of a declaration.
-    pub(crate) fn check_members<'s>(
-        check: &mut Check<'s, Admission>,
-        block: &Block,
-    ) -> Result<(), Refused> {
+    pub(crate) fn check_members<'s>(check: &mut Check<'s>, block: &Block) -> Result<(), Refused> {
         let refused = |member| {
             move |refusal| {
-                let (Refusal::Wrong(reason) | Refusal::Differs(reason, _)) = refusal;
+                let reason = match refusal {
+                    Refusal::Wrong(reason) | Refusal::Differs(reason, _) => reason,
+                    // A frozen block holds no unknown: its forms read
+                    // `Never` where one would stand (`Read for Block`),
+                    // and only the writer makes an open entry. So no rule
+                    // of its walk waits, and one that did would leave the
+                    // block not shown typed.
+                    Refusal::Stuck(_) => Wrong::Malformed,
+                };
                 Refused {
                     member: Some(member),
                     reason,
                 }
             }
         };
-        let settle = |check: &mut Check<'s, Admission>, member| {
+        let settle = |check: &mut Check<'s>, member| {
             let faults = check.settle().map_err(|reason| Refused {
                 member: Some(member),
                 reason,
@@ -1085,7 +1078,7 @@ impl Kernel {
         // Each member is checked within the budgets of the run, or `n`
         // times each where the block states `budget(n)` on it.
         let run = check.limits();
-        let within = |check: &mut Check<'s, Admission>, member| {
+        let within = |check: &mut Check<'s>, member| {
             check.within(run.times(block.budget(member)));
         };
         check.declaring(true);
@@ -1253,11 +1246,7 @@ impl DeclaringType {
     /// # Errors
     ///
     /// `NotAType`, and the unknown its type waits on.
-    pub fn answer<'s, R: Run<'s>>(
-        self,
-        check: &mut Check<'s, R>,
-        type_: Typed<R::Unknown>,
-    ) -> Result<Typed<R::Unknown>, Refusal<R::Unknown>> {
+    pub fn answer<'s>(self, check: &mut Check<'s>, type_: Typed) -> Result<Typed, Refusal> {
         let Self { entered: () } = self;
         check.take(&type_)?;
         check.leave();
@@ -1269,15 +1258,15 @@ impl DeclaringType {
 /// The first step of the rule of the body of a definition
 /// (`Check::body_of`): the position of its value is entered.
 #[must_use]
-pub struct DefiningBody<U> {
-    expected: Value<U>,
-    begun: crate::rules::count::DefinitionBegun<U>,
+pub struct DefiningBody {
+    expected: Value,
+    begun: crate::rules::count::DefinitionBegun,
 }
 
-impl<U: Copy> DefiningBody<U> {
+impl DefiningBody {
     /// The type the body is asked at: the one the member declares.
     #[must_use]
-    pub fn expected(&self) -> Expected<U> {
+    pub fn expected(&self) -> Expected {
         Expected::of(self.expected)
     }
 
@@ -1287,11 +1276,7 @@ impl<U: Copy> DefiningBody<U> {
     /// # Errors
     ///
     /// `Misplaced`.
-    pub fn answer<'s, R: Run<'s, Unknown = U>>(
-        self,
-        check: &mut Check<'s, R>,
-        body: Typed<U>,
-    ) -> Result<Typed<U>, Refusal<U>> {
+    pub fn answer<'s>(self, check: &mut Check<'s>, body: Typed) -> Result<Typed, Refusal> {
         check.definition_ends(self.begun, &body)?;
         Ok(body)
     }

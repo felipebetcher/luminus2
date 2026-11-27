@@ -1,8 +1,10 @@
 # The compiler
 
-- A rule of the language has one implementation, in `luminus_kernel`. The
-  rules are generic over the unknowns: the kernel uses them with none, the
-  elaborator with its own. The elaborator searches and proposes; a rule
+- A rule of the language has one implementation, in `luminus_kernel`,
+  over one type of value. The kernel runs it over a frozen block, which
+  holds no unknown; the elaborator over the block it writes, whose
+  unknowns are open entries of the check. The kernel runs no code of
+  whoever drives it. The elaborator searches and proposes; a rule
   decides.
 - A type that holds an invariant has no public field and no public
   constructor. Only the functions that keep the invariant make a value of
@@ -47,8 +49,11 @@ why nothing can.
 - **Only what was asked for exists.** Nothing can: whether a thing is
   made before it is read is a property of when code runs, which no type
   or scan reads.
-- **Whoever searches leaves evidence.** The kernel's run has no unknown,
-  and the oracle and the rules name nothing of the writer.
+- **Whoever searches leaves evidence.** A frozen block's forms read
+  `Never` where an unknown would stand, the oracle and the rules name
+  nothing of the writer but the arm of the block in work, and no public
+  function of the kernel takes code of its driver but those listed with
+  their reason (`HANDED_CODE`).
 - **Wait in place of doing again.** That two values differ has one maker
   (`No`, private), and so has a decider's refusal (`Failure::refuted`);
   an attempt is a closure and the stages are one driver (`DECIDERS`).

@@ -1,4 +1,4 @@
-//! One check: who runs the rules, and the state the rules work in.
+//! One check: the block in work, and the state the rules work in.
 //!
 //! Time: a check is made in O(1); a checkpoint costs the depth of the
 //! walk and the region's checkpoint, a rollback O(1) for each cell,
@@ -11,45 +11,47 @@ use luminus_terms::Term;
 use crate::rules::count::{Count, CountMark, Spot};
 use crate::rules::evaluate::{State, StateMark};
 use crate::rules::facts::{FactsMark, Keeping};
-use crate::rules::run::{Limits, Run, Wrong};
+use crate::rules::run::{Limits, Wrong};
 use crate::rules::termination::{Recursion, RecursionMark};
 use crate::rules::tries::Trying;
-use crate::rules::typed::{Work as _, WorkOf};
+use crate::rules::typed::Work;
 use crate::rules::value::{Environment, Region, RegionMark, Value};
 
-/// The rules, run by `R` over the block it has in work. The kernel makes
-/// one to admit a block; an elaborator makes one for the block it writes.
-pub struct Check<'s, R: Run<'s>> {
-    pub(crate) run: R,
+/// The rules, run over a block in work. The kernel makes one to admit a
+/// frozen block; an elaborator makes one for the block it writes, and
+/// holds its own state beside it: the check calls no code of whoever
+/// drives it, which opens brackets around its own (`count.rs`,
+/// `Bracket`).
+pub struct Check<'s> {
     /// The block in work: the frozen block the kernel reads, or the
     /// writer of a block with unknowns (`typed.rs`, `Work`).
-    pub(crate) work: WorkOf<'s, R::Unknown>,
-    pub(crate) state: State<'s, R::Unknown>,
+    pub(crate) work: Work<'s>,
+    pub(crate) state: State<'s>,
     /// The open entries of the block in work (`entries.rs`): none for a
     /// run that reads a frozen block.
-    pub(crate) entries: crate::rules::entries::Entries<R::Unknown>,
+    pub(crate) entries: crate::rules::entries::Entries,
     /// The log of the count of uses of the member in work.
-    pub(crate) count: Count<R::Unknown>,
+    pub(crate) count: Count,
     /// Whether a `type` that lacks constructors is read at the least
     /// class, for a kind found from below (`count.rs`, `kind_of`).
     pub(crate) class_least: bool,
     /// What the walks of a type are reading (`walk.rs`).
-    pub(crate) walking: crate::rules::walk::Walking<R::Unknown>,
+    pub(crate) walking: crate::rules::walk::Walking,
     /// Whether a fact about levels was refused since this was last
     /// lowered (`level.rs`).
     pub(crate) level_refused: bool,
     /// The mentions, in the bodies in work, of definitions whose cycle
     /// of calls is not whole (`termination.rs`).
-    pub(crate) recursion: Recursion<R::Unknown>,
+    pub(crate) recursion: Recursion,
     /// The reading of the turn of conversion in work, which a difference
     /// found in it rests on (`convert.rs`, `different`).
-    pub(crate) comparing: Option<crate::rules::convert::Comparing<R::Unknown>>,
+    pub(crate) comparing: Option<crate::rules::convert::Comparing>,
     /// Whether the rule that takes a part now is one that takes a frame
     /// mark: `end_cell` at its mark, a statement that opens a value.
     pub(crate) frame_taken: bool,
     /// While a layout is asked by `has_layout`, what it stopped at
     /// (`layout.rs`, `stuck_on`).
-    pub(crate) layout_stuck: Option<crate::rules::layout::Stuck<R::Unknown>>,
+    pub(crate) layout_stuck: Option<crate::rules::layout::Stuck>,
     /// How many checkpoints are open: the engine of the replay runs only
     /// where none is (`count_finished`), so none has to take it back.
     pub(crate) attempts: u32,
@@ -58,7 +60,7 @@ pub struct Check<'s, R: Run<'s>> {
     /// Where what stands is refused where a member not decided yet, or a
     /// statement reserved in front, turns out an action: a call of it
     /// where nothing runs, in the order the rules told it (`lean`).
-    pub(crate) leans_at: Vec<(crate::rules::action::Leaned<R::Unknown>, Spot)>,
+    pub(crate) leans_at: Vec<(crate::rules::action::Leaned, Spot)>,
     /// The spot the driver stands at (`Check::at`): where a walk taken
     /// up stands, which is not the spot its count blames.
     pub(crate) standing: Spot,
@@ -83,7 +85,7 @@ pub struct Check<'s, R: Run<'s>> {
     /// written back: it takes the part at its type, and whoever runs the
     /// rules asks each again (`take_handed_back`), as a rule that waits
     /// hands its comparison to its driver.
-    pub(crate) handed_back: Vec<crate::rules::undecided::Comparison<R::Unknown>>,
+    pub(crate) handed_back: Vec<crate::rules::undecided::Comparison>,
     /// The facts about levels the rules ask, where the check keeps them:
     /// the kernel's walk keeps each, an elaborator's none (`facts.rs`).
     /// Given when the check is made, and only there.
@@ -92,41 +94,35 @@ pub struct Check<'s, R: Run<'s>> {
 
 /// What a check did from a point on, with where the writer stood there
 /// (`Check::tentative`).
-pub(crate) struct Tentative<'s, U> {
-    checkpoint: Checkpoint<'s, U>,
+pub(crate) struct Tentative<'s> {
+    checkpoint: Checkpoint<'s>,
     stood: (u32, Environment),
 }
 
 /// The state of a check to come back to (`Check::checkpoint`).
-pub struct Checkpoint<'s, U> {
-    region: RegionMark<U>,
-    state: StateMark<'s, U>,
-    count: CountMark<U>,
+pub struct Checkpoint<'s> {
+    region: RegionMark,
+    state: StateMark<'s>,
+    count: CountMark,
     entries: crate::rules::entries::EntriesMark,
     class_least: bool,
-    walking: crate::rules::walk::Walking<U>,
+    walking: crate::rules::walk::Walking,
     level_refused: bool,
-    recursion: RecursionMark<U>,
-    comparing: Option<crate::rules::convert::Comparing<U>>,
+    recursion: RecursionMark,
+    comparing: Option<crate::rules::convert::Comparing>,
     frame_taken: bool,
-    layout_stuck: Option<crate::rules::layout::Stuck<U>>,
+    layout_stuck: Option<crate::rules::layout::Stuck>,
     leans_at: usize,
     handed_back: usize,
     facts: Option<FactsMark>,
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// A check of the block in work `work`, that uses the memory of a
     /// region, emptied first, and keeps no fact about levels: each it is
     /// asked holds.
-    pub fn new(
-        run: R,
-        work: WorkOf<'s, R::Unknown>,
-        region: Region<R::Unknown>,
-        limits: Limits,
-    ) -> Self {
+    pub fn new(work: Work<'s>, region: Region, limits: Limits) -> Self {
         Self {
-            run,
             work,
             state: State::new(region, limits),
             entries: crate::rules::entries::Entries::new(),
@@ -155,25 +151,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Runs `walk` over a check that keeps each fact about levels its
     /// rules ask and asks who finds the ranks whether it can stand, and
     /// tries the alternatives its work holds where its driver first walks
-    /// a term: the kernel's. Gives back what `walk` answered, who ran it,
-    /// the region, and the facts kept, which only this gives.
+    /// a term: the kernel's. Gives back what `walk` answered, the region,
+    /// and the facts kept, which only this gives.
     pub(crate) fn keeping<T>(
-        run: R,
-        work: WorkOf<'s, R::Unknown>,
-        region: Region<R::Unknown>,
+        work: Work<'s>,
+        region: Region,
         limits: Limits,
         keeping: Keeping<'s>,
         walk: impl FnOnce(&mut Self) -> T,
-    ) -> (T, R, Region<R::Unknown>, Keeping<'s>) {
-        let mut check = Self::new(run, work, region, limits);
+    ) -> (T, Region, Keeping<'s>) {
+        let mut check = Self::new(work, region, limits);
         check.keeping = Some(Box::new(keeping));
         let walked = walk(&mut check);
         let keeping = check
             .keeping
             .take()
             .expect("only `keeping` sets what is kept");
-        let (run, _, region) = check.finish();
-        (walked, run, region, *keeping)
+        let (_, region) = check.finish();
+        (walked, region, *keeping)
     }
 
     /// The facts kept, where the check keeps them.
@@ -191,19 +186,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.work.tries()
     }
 
-    /// Ends the check and gives back who ran it, the block in work and
-    /// the region, for the next check. The kernel's own: the writer
-    /// leaves a check only frozen (`Check::freeze`).
-    pub(crate) fn finish(self) -> (R, WorkOf<'s, R::Unknown>, Region<R::Unknown>) {
-        (self.run, self.work, self.state.region)
-    }
-
-    pub fn run(&self) -> &R {
-        &self.run
-    }
-
-    pub fn run_mut(&mut self) -> &mut R {
-        &mut self.run
+    /// Ends the check and gives back the block in work and the region,
+    /// for the next check. The kernel's own: the writer leaves a check
+    /// only frozen (`Check::freeze`).
+    pub(crate) fn finish(self) -> (Work<'s>, Region) {
+        (self.work, self.state.region)
     }
 
     /// The value of a term of the block in work.
@@ -211,11 +198,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check, and for a term no typed term reduces to.
-    pub fn evaluate(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+    pub fn evaluate(&mut self, term: Term, environment: Environment) -> Result<Value, Wrong> {
         let root = self.state.root;
         self.state.evaluate(&self.work, root, term, environment)
     }
@@ -225,9 +208,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// field of the check is named here, so one added does not compile
     /// until it says how it comes back. O(the depth of the walk), and
     /// what the region's checkpoint costs.
-    pub fn checkpoint(&mut self) -> Checkpoint<'s, R::Unknown> {
+    pub fn checkpoint(&mut self) -> Checkpoint<'s> {
         let Self {
-            run: _,
             // The block in work: what a checkpoint gives up of it is the
             // entries' (`Entries::back`), and where the writer stands the
             // trial's (`tentative`).
@@ -287,7 +269,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// forgotten, the open entries made since are given up and those
     /// given a value since are open again, and the rest of the check is
     /// as it was. The steps spent stay spent.
-    pub fn rollback(&mut self, checkpoint: Checkpoint<'s, R::Unknown>) {
+    pub fn rollback(&mut self, checkpoint: Checkpoint<'s>) {
         let Checkpoint {
             region,
             state,
@@ -331,7 +313,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `give_up_tentative`): writing a value back may solve entries on the
     /// way and then find it cannot be written, and a question asked aside
     /// leaves nothing. O(1).
-    pub(crate) fn tentative(&mut self) -> Tentative<'s, R::Unknown> {
+    pub(crate) fn tentative(&mut self) -> Tentative<'s> {
         let stood = (self.work.depth(), self.work.environment_now());
         Tentative {
             checkpoint: self.checkpoint(),
@@ -340,19 +322,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Keeps what was done since `tentative`.
-    pub(crate) fn keep_tentative(&mut self, tentative: Tentative<'s, R::Unknown>) {
+    pub(crate) fn keep_tentative(&mut self, tentative: Tentative<'s>) {
         self.commit(tentative.checkpoint);
     }
 
     /// Gives up what was done since `tentative`, and stands the writer
     /// back where it stood, which the checkpoint does not name.
-    pub(crate) fn give_up_tentative(&mut self, tentative: Tentative<'s, R::Unknown>) {
+    pub(crate) fn give_up_tentative(&mut self, tentative: Tentative<'s>) {
         self.rollback(tentative.checkpoint);
         self.work.stand_back(tentative.stood.0, tentative.stood.1);
     }
 
     /// Keeps what was done since a checkpoint.
-    pub fn commit(&mut self, _checkpoint: Checkpoint<'s, R::Unknown>) {
+    pub fn commit(&mut self, _checkpoint: Checkpoint<'s>) {
         self.attempts -= 1;
         if self.attempts == 0 {
             self.entries.settled();
@@ -372,13 +354,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Notes that what stands at a spot is refused where what it leaned
     /// on turns out an action: a call of it where nothing runs.
-    pub fn lean(&mut self, leaned: crate::rules::action::Leaned<R::Unknown>, spot: Spot) {
+    pub fn lean(&mut self, leaned: crate::rules::action::Leaned, spot: Spot) {
         self.leans_at.push((leaned, spot));
     }
 
     /// The spots noted since this was last asked, each with what it
     /// leaned on, in the order they were noted (`lean`).
-    pub fn take_leans(&mut self) -> Vec<(crate::rules::action::Leaned<R::Unknown>, Spot)> {
+    pub fn take_leans(&mut self) -> Vec<(crate::rules::action::Leaned, Spot)> {
         std::mem::take(&mut self.leans_at)
     }
 
@@ -443,7 +425,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// written back since this was last asked (`handed_back`), for
     /// whoever runs the rules to ask again. An attempt given up takes back
     /// those it handed. O(1) beside the list.
-    pub fn take_handed_back(&mut self) -> Vec<crate::rules::undecided::Comparison<R::Unknown>> {
+    pub fn take_handed_back(&mut self) -> Vec<crate::rules::undecided::Comparison> {
         std::mem::take(&mut self.handed_back)
     }
 
@@ -497,15 +479,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         made
     }
 
-    /// One level of a walk of the rules, or of whoever drives them,
-    /// that nests once for each level of what it reads. It runs on a
-    /// stack that grows, so its depth is bounded by `Limits::stack`.
+    /// The stack the walks of the check grow (`Limits::stack`). Whoever
+    /// drives the rules runs a level of its own walk on it
+    /// (`luminus_structures::deeper`), so one bound holds over both. O(1).
+    pub fn stack(&mut self) -> &mut luminus_structures::GrowingStack {
+        &mut self.state.stack
+    }
+
+    /// One level of a walk of the rules that nests once for each level
+    /// of what it reads. It runs on a stack that grows, so its depth is
+    /// bounded by `Limits::stack`.
     ///
     /// # Errors
     ///
     /// `Bound` where the stack may grow no more, and what `inside`
     /// refuses.
-    pub fn nested<T, E: From<Wrong>>(
+    pub(crate) fn nested<T, E: From<Wrong>>(
         &mut self,
         inside: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {

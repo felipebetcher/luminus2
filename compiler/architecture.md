@@ -62,12 +62,46 @@ or message reads which module that is.
 
 ## Who runs the rules
 
-The rules are the methods of `Check<R>` in `luminus_kernel`, and `R: Run`
-is who runs them. The kernel's `R` reads a frozen block and its type of
-unknowns has no value. An elaborator's `R` reads the builder of the block
-it is writing and answers for its unknowns. Both go through the same
-evaluation, conversion and telescope, over terms of the builder and of
-frozen blocks alike.
+The rules are the methods of `Check` in `luminus_kernel`, which is not
+generic over who runs it. A check holds its block in work (`Work`): the
+kernel's is a frozen block, whose terms hold no unknown, since its forms
+read `Never` where one would stand; an elaborator's is the writer of the
+block it is writing, whose unknowns are open entries of the check. Both
+go through the same evaluation, conversion and telescope, over one type
+of value, and every rule reaches the writer through the one door of the
+work, whose arm for a frozen block writes nothing and holds no open
+entry.
+
+The kernel runs no code of whoever drives it. What the check does around
+code of the driver is a bracket (`luminus_kernel`, `count.rs`,
+`Bracket`): a part walked in a record of its own, a question aside, a
+statement in front, a walk taken up where it stood. The kernel gives a
+mark where the bracket opens, the driver runs its code, and the function
+the mark is given back to closes it, taking what the code answered, so
+the path that failed is closed as the one that did not. This is how
+Lean's `MetaM` holds a bracket over `CoreM` (`withNewMCtxDepth`, a
+`try` and `finally` in the elaborator's monad) and Idris 2's `Core` a
+`Ref` (`wrapRef`), with the difference that a Rust error is an answer:
+the close takes it. Brackets nest, and one left open where the member is
+settled, or closed out of turn, is refused in every build
+(`Wrong::LeftOpen`). A question the kernel asks in the middle of a rule
+is a step the driver advances (the reading of a goal's head,
+`Check::goal_read`) or data the driver gives (the defaults no rule finds,
+the members a verdict leans on). What is left is listed with its reason
+(`luminus_cli/tests/structure.rs`, `HANDED_CODE`): the facts of the walk
+of a judgment, the visitors of the facts that whoever finds the ranks
+reads, and the proposer's question whether a lemma states a rule.
+
+The elaborator holds the check and its own state side by side (`Ck`,
+`luminus_elaborator`, `elaboration.rs`): two borrows of what
+`elaborate` owns, the check, which it freezes once the walk is done, and
+the elaboration. A function of the elaborator is given both; a function
+of the kernel is given the check alone, and reaches nothing of the
+elaborator by its type. Each bracket the elaborator runs its code inside
+is a method of `Ck`, which opens it, runs the code and closes it on
+every path; so does a level of its walk that nests, run on the stack
+the check grows (`Check::stack`), so one bound holds over the kernel's
+walks and the elaborator's.
 
 Conversion calls no one. It answers equal, apart, or blocked
 (`luminus_kernel`, `undecided.rs`): blocked holds the pairs it could not
@@ -128,13 +162,14 @@ the writer stood, and a statement that failed leaves nothing past
 itself. A rule writes its own
 node, through the work of its check: the elaborator's `Writer`, which
 holds the builder of the block and gives no one else a term of it, or
-the kernel's `Frozen`, which reads the node that is there. So the
+the kernel's `Frozen`, which reads the node that is there. The node is
+one type for both (`Fresh`): a node to write, or the term read. So the
 elaborator writes no term and types none, and a rule has one text.
 
 What crosses between a rule and a driver is made by a rule
 (`luminus_kernel`, `typed.rs`). A part is a `Typed`: its term, its type,
 and what the count holds of its walk, which no driver can write. Each
-driver walks every part through `Check::walked`, so a part carries the
+driver walks every part between `Check::part_begins` and `part_ends`, so a part carries the
 record of the events of its walk, and the rule that takes it places the
 record where it stands, once, wherever the part was walked: where
 nothing is counted, for what its walk owes alone. A part no rule takes
@@ -248,6 +283,7 @@ termination loop over stacks of their own. Every other walk nests as
 what it reads nests, a term, a value or a type, and is a recursion: the
 typing rules under both drivers, quote, conversion outside the last
 argument of a call. Each level of those goes through `Check::nested`,
+or the elaborator's `Ck::nested` on the same stack (`Check::stack`),
 which goes on to a new stack where the one in use is near its end
 (`luminus_structures`, `GrowingStack`), up to the bytes `Limits::stack`
 allows. So a check starts on any thread, and reserves nothing it does

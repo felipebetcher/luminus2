@@ -11,7 +11,7 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 
 use luminus_kernel::{Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::{Children, Node, Token};
-use luminus_terms::{Class, Target, Unknown};
+use luminus_terms::{Class, Target};
 
 use crate::call::{Answer, Entries, One, argument, read_entries};
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
@@ -24,10 +24,10 @@ use crate::statements::{alone, no_value};
 /// dot: the former as applied, or with every parameter left out, each
 /// found as a binder a call leaves out is.
 pub(crate) fn former_applied<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     former: Node,
-    typed: Typed<Unknown>,
-) -> Elab<Expected<Unknown>> {
+    typed: Typed,
+) -> Elab<Expected> {
     let value = check.value(&typed)?;
     let weak = check.weak_head(value)?;
     let (Shape::Rigid(_, None), _) = check.shape(weak)? else {
@@ -53,12 +53,12 @@ pub(crate) fn former_applied<'s>(
 /// the type are those the type expected gives, and the entries are the
 /// fields.
 pub(crate) fn construct<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     node: Node,
-    expected: Expected<Unknown>,
+    expected: Expected,
     name: Which,
     entries: Option<Children<'s>>,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     // A some-type is the one tuple type a constructor goes through.
     if let Some(count) = crate::some::fields(check, expected.type_())? {
         return crate::some::through(check, node, expected, count, |check, asked| {
@@ -132,12 +132,12 @@ pub(crate) fn construct<'s>(
 /// literal of a `type` whose values are written with a number stands
 /// for, as a negative number at the `Integer`.
 pub(crate) fn construct_numbered(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
-    expected: Expected<Unknown>,
+    expected: Expected,
     number: u32,
-    field: impl FnOnce(&mut Ck<'_>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+    field: impl FnOnce(&mut Ck<'_, '_>, Expected) -> Elab<Typed>,
+) -> Elab<Typed> {
     let Constructing {
         head,
         count,
@@ -195,7 +195,7 @@ pub(crate) enum Which {
 /// The constructor a value is written with, found in the type expected.
 struct Constructing {
     /// The mention of the constructor.
-    head: Typed<Unknown>,
+    head: Typed,
     /// How many of its binders are parameters of the type.
     count: usize,
     /// The arguments of the type expected, which give those parameters.
@@ -206,11 +206,11 @@ struct Constructing {
 /// tuple, or the one constructor of the `type` at the parameters the type
 /// gives, checked in one go (`records.rs`).
 pub(crate) fn record_of(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
-    type_: Value<Unknown>,
+    type_: Value,
     parts: Vec<Operand>,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let written = check.written_typed(type_)?;
     let expected = check.as_expected(&written)?;
     if matches!(check.weak_head(type_)?, Value::TupleType(_)) {
@@ -250,12 +250,12 @@ pub(crate) fn record_of(
 /// none of this.
 #[inline(never)]
 fn constructing(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
-    expected: Value<Unknown>,
+    expected: Value,
     which: Which,
 ) -> Elab<Constructing> {
-    let statement = check.run().statement;
+    let statement = check.elaboration.statement;
     let written = match which {
         Which::Name(name) => name.map(|name| statement.token_text(name)),
         Which::Only | Which::Numbered(_) => None,
@@ -265,7 +265,7 @@ fn constructing(
     let (mentioned, parameters) = match shape {
         Shape::Rigid(mentioned, parameters) => (mentioned, parameters),
         Shape::Unknown { .. } => {
-            return Err(check.run_mut().error(
+            return Err(check.elaboration.error(
                 Code::ConstructorWithoutType,
                 at_node(node),
                 Message::new(""),
@@ -274,7 +274,7 @@ fn constructing(
         _ => return Err(unknown_constructor(check, node, written, &[], expected)),
     };
     let Some(constructors) = check
-        .run()
+        .elaboration
         .constructors(mentioned.block, mentioned.member)
         .map(<[Constructor]>::to_vec)
     else {
@@ -306,7 +306,7 @@ fn constructing(
     };
     let constructor = &constructors[number];
     check
-        .run_mut()
+        .elaboration
         .may_write(address(mentioned.block), constructor, at_node(node))?;
     // The parameters of the type come from the type expected; its
     // indices are what the constructor gives.
@@ -327,11 +327,11 @@ fn constructing(
 }
 
 pub(crate) fn unknown_constructor(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     written: Option<&str>,
     constructors: &[Constructor],
-    type_: Value<Unknown>,
+    type_: Value,
 ) -> Stop {
     let type_text = crate::printer::printed(check, type_);
     unknown_constructor_of(check, node, written, constructors, type_text)
@@ -339,7 +339,7 @@ pub(crate) fn unknown_constructor(
 
 /// LUS2024 with the type expected already written.
 pub(crate) fn unknown_constructor_of(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     written: Option<&str>,
     constructors: &[Constructor],
@@ -364,7 +364,7 @@ pub(crate) fn unknown_constructor_of(
             "`{type}` has no constructor with no name; its constructors are {constructors}",
         ),
     };
-    check.run_mut().error(
+    check.elaboration.error(
         Code::UnknownConstructor,
         at_node(node),
         message
@@ -376,6 +376,6 @@ pub(crate) fn unknown_constructor_of(
 
 /// The mark, whether it is `constant`, and the type of a type written
 /// at the head of a binder or of a statement (`marks.rs`).
-pub(crate) fn marked_type(check: &Ck<'_>, declared_type: Node) -> (Option<Class>, bool, Node) {
-    marking(check.run().statement, declared_type).of_binder(declared_type)
+pub(crate) fn marked_type(check: &Ck<'_, '_>, declared_type: Node) -> (Option<Class>, bool, Node) {
+    marking(check.elaboration.statement, declared_type).of_binder(declared_type)
 }

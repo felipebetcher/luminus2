@@ -18,7 +18,6 @@
 //! one application and one comparison for an atom.
 
 use luminus_kernel::{Numeric, Shape, Value};
-use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab};
 use crate::operators::{InTable, is_former, key_of};
@@ -30,17 +29,17 @@ use crate::roles::Role;
 /// power_of_two(bits(.Bits8))`.
 #[derive(Clone, Copy)]
 pub(crate) struct ViewOf {
-    pub(crate) view: Value<Unknown>,
-    pub(crate) of: Value<Unknown>,
-    pub(crate) system: Value<Unknown>,
+    pub(crate) view: Value,
+    pub(crate) of: Value,
+    pub(crate) system: Value,
 }
 
 /// The view the table holds at the former of `type_`, where `type_` is a
 /// declared former applied and the instance's number system is the
 /// `Natural` or the `Integer`. None otherwise, and where the instance
 /// asks for more than the arguments of the former.
-pub(crate) fn view_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<ViewOf>> {
-    let Some((trait_block, trait_member)) = check.run_mut().role(Role::View) else {
+pub(crate) fn view_of(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<ViewOf>> {
+    let Some((trait_block, trait_member)) = check.elaboration.role(Role::View) else {
         return Ok(None);
     };
     let weak = check.weak_head(type_)?;
@@ -54,7 +53,7 @@ pub(crate) fn view_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<
         (std::sync::Arc::as_ptr(trait_block) as usize, trait_member),
         key_of(&former),
     );
-    let InTable::Declared(block, member) = check.run().instance(slot) else {
+    let InTable::Declared(block, member) = check.elaboration.instance(slot) else {
         return Ok(None);
     };
     let target = match block {
@@ -92,12 +91,12 @@ pub(crate) fn view_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<
 /// hypothesis, its proof and its type. None where the run plays no such
 /// role or the values do not fit it.
 pub(crate) fn lemma(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     role: Role,
     view: ViewOf,
-    values: &[Value<Unknown>],
-) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
-    let Some((block, member)) = check.run_mut().role(role) else {
+    values: &[Value],
+) -> Elab<Option<(Value, Value)>> {
+    let Some((block, member)) = check.elaboration.role(role) else {
         return Ok(None);
     };
     let target = check.writer_mut().import(block, member);
@@ -115,10 +114,7 @@ pub(crate) fn lemma(
 /// of the value it is called on last: `in_range(x)` at the view of the
 /// type of `x`, the atom read at its weak head, so that `pattern(x)`, met
 /// first, is `natural(x)`. None for any other atom.
-pub(crate) fn range_of(
-    check: &mut Ck<'_>,
-    atom: Value<Unknown>,
-) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+pub(crate) fn range_of(check: &mut Ck<'_, '_>, atom: Value) -> Elab<Option<(Value, Value)>> {
     let weak = check.weak_head(atom)?;
     let Some((_, arguments)) = check.application(weak)? else {
         return Ok(None);
@@ -154,7 +150,7 @@ pub(crate) fn range_of(
 /// hypotheses, and its proof given to `injective` (`Role::ViewInjective`).
 /// None where the goal is no such `Equal`, or the part is not proved.
 pub(crate) fn through_goal(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     goal: &crate::deciders::Goal<'_>,
 ) -> Elab<Option<crate::deciders::Answer>> {
     let Some(found) = check.relation(goal.type_())? else {
@@ -170,7 +166,7 @@ pub(crate) fn through_goal(
     let number = luminus_kernel::Callee::Field(view.view, 0);
     let left = crate::unify::applied(check, number, &[found.left])?.0;
     let right = crate::unify::applied(check, number, &[found.right])?.0;
-    let Some((block, member)) = check.run_mut().role(Role::Equal) else {
+    let Some((block, member)) = check.elaboration.role(Role::Equal) else {
         return Ok(None);
     };
     let equal = check.writer_mut().import(block, member);
@@ -186,7 +182,7 @@ pub(crate) fn through_goal(
         Ok(proof) => proof,
         Err(answer) => return Ok(Some(answer)),
     };
-    let Some((block, member)) = check.run_mut().role(Role::ViewInjective) else {
+    let Some((block, member)) = check.elaboration.role(Role::ViewInjective) else {
         return Ok(None);
     };
     let target = check.writer_mut().import(block, member);

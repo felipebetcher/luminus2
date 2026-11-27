@@ -28,12 +28,12 @@
 //! `type` again, each field's type from the memo. Space: the answers.
 
 use crate::rules::check::Check;
-use crate::rules::run::{Refusal, Run};
+use crate::rules::run::Refusal;
 use crate::rules::value::{Mention, RigidNode, Value};
 use crate::rules::walk::{Asked, Kept, Part, Property, Shape};
 use luminus_terms::Polarity;
 
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
 /// Whether a value of a type can be built.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -49,7 +49,7 @@ pub enum Built {
 /// The property of the walk.
 pub(crate) struct CanBeBuilt;
 
-impl<'s, R: Run<'s>> Property<'s, R> for CanBeBuilt {
+impl<'s> Property<'s> for CanBeBuilt {
     type Answer = Built;
 
     fn asked(&self) -> Asked {
@@ -64,12 +64,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for CanBeBuilt {
         Built::Never
     }
 
-    fn leaf(
-        &mut self,
-        check: &mut Check<'s, R>,
-        type_: Value<R::Unknown>,
-        shape: Shape<R::Unknown>,
-    ) -> Rule<'s, Option<Built>, R> {
+    fn leaf(&mut self, check: &mut Check<'s>, type_: Value, shape: Shape) -> Rule<Option<Built>> {
         Ok(match shape {
             Shape::Unknown(unknown) => return Err(Refusal::Stuck(unknown)),
             Shape::Sort | Shape::Function(_) | Shape::Row | Shape::Declared(..) => Some(Built::Yes),
@@ -91,7 +86,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for CanBeBuilt {
     }
 
     // The fields of a tuple type and of each constructor, of any mark.
-    fn enters(&self, part: &Part<R::Unknown>) -> bool {
+    fn enters(&self, part: &Part) -> bool {
         part.polarity == Polarity::Contained
     }
 
@@ -131,14 +126,14 @@ impl<'s, R: Run<'s>> Property<'s, R> for CanBeBuilt {
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Whether a value of a type can be built.
     ///
     /// # Errors
     ///
     /// The unknown the type waits on, `NotAType`, and the bound of the
     /// check.
-    pub fn built(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Built, R> {
+    pub fn built(&mut self, type_: Value) -> Rule<Built> {
         self.walk(&mut CanBeBuilt, type_)
     }
 
@@ -148,7 +143,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// The unknown a field's type waits on, and the bound of the check.
-    pub(crate) fn constructors_built(&mut self, node: RigidNode) -> Rule<'s, Vec<Built>, R> {
+    pub(crate) fn constructors_built(&mut self, node: RigidNode) -> Rule<Vec<Built>> {
         let constructors = self.state.constructor_mentions(&self.work, node.mention);
         let mut built = Vec::with_capacity(constructors.len());
         for (number, constructor) in constructors.into_iter().enumerate() {
@@ -168,7 +163,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: RigidNode,
         number: u32,
         constructor: Mention,
-    ) -> Rule<'s, Built, R> {
+    ) -> Rule<Built> {
         let mut product = Built::Yes;
         if let (Some(telescope), _) = self.fields_of(node, constructor)? {
             let of = Some((node.global(), number));

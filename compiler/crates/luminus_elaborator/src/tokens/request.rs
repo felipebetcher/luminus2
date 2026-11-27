@@ -25,9 +25,9 @@ use super::*;
 /// where it is no former, and the arguments of its last call.
 pub(crate) struct Headed {
     pub(crate) head: Head,
-    pub(crate) function: Option<Value<Unknown>>,
+    pub(crate) function: Option<Value>,
     arguments: Option<luminus_kernel::Arguments>,
-    forced: Value<Unknown>,
+    forced: Value,
 }
 
 /// Reads the head of a token type (`Head`): a former called, a variable,
@@ -37,7 +37,7 @@ pub(crate) struct Headed {
 /// waits, which the program names the token of; and a type that may
 /// convert with one of another head (`unify.rs`, `head_of`). O(the
 /// spine).
-pub(crate) fn headed(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Headed>> {
+pub(crate) fn headed(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<Headed>> {
     use luminus_kernel::{EliminationShape, HeadShape};
     if matches!(
         check.known_head(type_)?,
@@ -128,7 +128,7 @@ pub(crate) fn headed(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<H
 }
 
 /// The head of a token type, as the search reads it.
-pub(crate) fn token_head(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Head>> {
+pub(crate) fn token_head(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<Head>> {
     Ok(headed(check, type_)?.map(|headed| headed.head))
 }
 
@@ -137,7 +137,7 @@ pub(crate) fn token_head(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Opti
 /// The roles are read off the type of the head: a former's declared type,
 /// or the type of the value of a spine, `A.Owned`, whose binders say the
 /// same as a former's.
-pub(super) fn read(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Asked>> {
+pub(super) fn read(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<Asked>> {
     let Some(Headed {
         head,
         function,
@@ -200,7 +200,7 @@ pub(super) fn read(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Ask
 /// an unknown, or a binder of its call given last stands in it, as
 /// `.Initialized(v)` with `v` given last, which the token found fixes.
 /// O(the nodes of the argument down to what stands for a binder).
-pub(super) fn is_open(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<bool> {
+pub(super) fn is_open(check: &mut Ck<'_, '_>, value: Value) -> Elab<bool> {
     if check.holds_unknown(value)? {
         return Ok(true);
     }
@@ -236,12 +236,12 @@ pub(super) enum Matched {
 /// given last, or an unknown.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Variable {
-    Last(Local<Unknown>),
+    Last(Local),
     Unknown(Unknown),
 }
 
 /// What each variable of the pattern met so far was matched with.
-pub(super) type Bound = Vec<(Variable, Value<Unknown>)>;
+pub(super) type Bound = Vec<(Variable, Value)>;
 
 /// Matches an argument a request leaves open, wholly or in part, with the
 /// candidate's (`language/tokens.md`, The search): the argument is a
@@ -264,9 +264,9 @@ pub(super) type Bound = Vec<(Variable, Value<Unknown>)>;
 /// beyond the pattern, may pick a solution that is not the only one, and
 /// the search never guesses. O(the nodes of the argument).
 pub(super) fn matching(
-    check: &mut Ck<'_>,
-    asked: Value<Unknown>,
-    theirs: Value<Unknown>,
+    check: &mut Ck<'_, '_>,
+    asked: Value,
+    theirs: Value,
     bound: &mut Bound,
 ) -> Elab<Matched> {
     let asked = check.force(asked)?;
@@ -324,7 +324,7 @@ pub(super) fn matching(
 /// The arguments of two calls of one member, or the fields of two tuples,
 /// matched in order: no where one is no, else in doubt where one is.
 fn matched_all(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     ones: luminus_kernel::Arguments,
     others: luminus_kernel::Arguments,
     bound: &mut Bound,
@@ -344,7 +344,7 @@ fn matched_all(
 
 /// Two values a pattern compares, by conversion: two closed values that
 /// compute to a form and differ cannot be one.
-fn compared(check: &mut Ck<'_>, one: Value<Unknown>, other: Value<Unknown>) -> Elab<Matched> {
+fn compared(check: &mut Ck<'_, '_>, one: Value, other: Value) -> Elab<Matched> {
     Ok(if check.converts_as_it_stands(one, other)? {
         Matched::Yes
     } else if computed(check, one)? && computed(check, other)? {
@@ -357,7 +357,7 @@ fn compared(check: &mut Ck<'_>, one: Value<Unknown>, other: Value<Unknown>) -> E
 /// Whether a member is a former or a constructor: two calls of two such
 /// are never one.
 fn data_member(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     block: Option<&std::sync::Arc<luminus_terms::Block>>,
     member: luminus_terms::Member,
 ) -> bool {
@@ -376,22 +376,19 @@ fn data_member(
 }
 
 /// Whether a type is an application of the former of the library `name`.
-pub(super) fn former_is(check: &mut Ck<'_>, type_: Value<Unknown>, name: Role) -> Elab<bool> {
+pub(super) fn former_is(check: &mut Ck<'_, '_>, type_: Value, name: Role) -> Elab<bool> {
     let weak = check.weak_head(type_)?;
     let (Shape::Rigid(of, _), _) = check.shape(weak)? else {
         return Ok(false);
     };
-    let Some((block, member)) = check.run_mut().role(name) else {
+    let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(false);
     };
     Ok(of.member == member && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block)))
 }
 
 /// The address of a token type, where its former has one.
-pub(crate) fn address_of(
-    check: &mut Ck<'_>,
-    type_: Value<Unknown>,
-) -> Elab<Option<Value<Unknown>>> {
+pub(crate) fn address_of(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<Value>> {
     let Some(asked) = read(check, type_)? else {
         return Ok(None);
     };
@@ -402,8 +399,8 @@ pub(crate) fn address_of(
 /// path to here spent, and those spent with where. `function`, the value
 /// of a head that is no former, is what each candidate's converts with.
 pub(super) fn candidates(
-    check: &mut Ck<'_>,
-    (head, function): (&Head, Option<Value<Unknown>>),
+    check: &mut Ck<'_, '_>,
+    (head, function): (&Head, Option<Value>),
 ) -> Elab<(Vec<Held>, Vec<Spent>)> {
     let tokens = crate::unify::tokens_here(check, head)?;
     let tokens = same_head(check, function, tokens)?;
@@ -414,9 +411,9 @@ pub(super) fn candidates(
 /// address (`addresses.rs`), innermost first by root: those no use on the
 /// path to here spent, and those spent with where.
 pub(super) fn at_class(
-    check: &mut Ck<'_>,
-    (head, function): (&Head, Option<Value<Unknown>>),
-    address: Value<Unknown>,
+    check: &mut Ck<'_, '_>,
+    (head, function): (&Head, Option<Value>),
+    address: Value,
 ) -> Elab<(Vec<Held>, Vec<Spent>)> {
     let roots = match crate::addresses::key(check, head, Some(address))? {
         crate::addresses::Root::Local(root) => crate::addresses::class(check, root)?
@@ -441,8 +438,8 @@ pub(super) fn at_class(
 /// no former, those whose value converts with `function` (`Head`). One
 /// conversion of two spines for each.
 fn same_head(
-    check: &mut Ck<'_>,
-    function: Option<Value<Unknown>>,
+    check: &mut Ck<'_, '_>,
+    function: Option<Value>,
     tokens: Vec<crate::unify::Token>,
 ) -> Elab<Vec<crate::unify::Token>> {
     let Some(function) = function else {
@@ -463,7 +460,7 @@ fn same_head(
 /// Tokens of the scope sorted into those no use on the path to here
 /// spent, and those spent with where.
 pub(super) fn sorted(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     tokens: Vec<crate::unify::Token>,
 ) -> Elab<(Vec<Held>, Vec<Spent>)> {
     let (mut live, mut spent) = (Vec::new(), Vec::new());
@@ -471,9 +468,9 @@ pub(super) fn sorted(
     for token in tokens {
         // A local a join point, a label or a loop is handed stands for the
         // one outside, which its body reads no more.
-        let origin = check.run().origin_of(token.local);
+        let origin = check.elaboration.origin_of(token.local);
         let innermost = check
-            .run()
+            .elaboration
             .standing_for(origin)
             .is_none_or(|(_, standing)| standing == token.local);
         if !innermost {
@@ -525,7 +522,7 @@ pub(super) fn sorted(
 /// comparisons, each a decided goal only where conversion does not
 /// answer.
 pub(super) fn by_arguments(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     asked: &Asked,
     live: Vec<Held>,
@@ -552,7 +549,7 @@ pub(super) type Fit = (Held, Vec<usize>);
 /// argument of whose type the request fixes is proved the same, and each
 /// it leaves open matches (`matching`).
 pub(super) fn answering(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     asked: &Asked,
     live: Vec<Held>,
@@ -592,11 +589,7 @@ pub(super) fn answering(
 }
 
 /// An argument of a token type, by its position.
-pub(super) fn argument_of(
-    check: &mut Ck<'_>,
-    type_: Value<Unknown>,
-    position: usize,
-) -> Elab<Value<Unknown>> {
+pub(super) fn argument_of(check: &mut Ck<'_, '_>, type_: Value, position: usize) -> Elab<Value> {
     let Some(Headed {
         arguments: Some(arguments),
         ..
@@ -612,7 +605,7 @@ pub(super) enum Same {
     /// One converts with the other.
     Converts,
     /// Decided equality proves them the same: the proof.
-    Proved(Value<Unknown>),
+    Proved(Value),
     Apart,
     /// Neither is proved: what the arithmetic found.
     Doubt(String),
@@ -627,11 +620,11 @@ pub(super) enum Same {
 /// address is; otherwise it is in doubt. What the decision logs stands
 /// nowhere: only its answer is read.
 pub(super) fn same_argument(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
-    of: Value<Unknown>,
-    theirs: Value<Unknown>,
-    asked: Value<Unknown>,
+    of: Value,
+    theirs: Value,
+    asked: Value,
     apart: bool,
 ) -> Elab<Same> {
     if check.converts_as_it_stands(theirs, asked)? {
@@ -648,17 +641,17 @@ pub(super) fn same_argument(
 }
 
 /// Whether a value is closed and computes to a form at its head.
-fn computed(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<bool> {
+fn computed(check: &mut Ck<'_, '_>, value: Value) -> Elab<bool> {
     Ok(check.is_closed(value)? && !matches!(check.weak_head(value)?, Value::Neutral(_)))
 }
 
 /// Two arguments that do not convert, compared by decided equality.
 fn decided(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
-    of: Value<Unknown>,
-    theirs: Value<Unknown>,
-    asked: Value<Unknown>,
+    of: Value,
+    theirs: Value,
+    asked: Value,
     apart: bool,
 ) -> Elab<Same> {
     let Some(goal) =
@@ -689,7 +682,7 @@ fn decided(
 
 /// A goal decided where the search stands.
 pub(crate) enum Proved {
-    Yes(Value<Unknown>),
+    Yes(Value),
     No(String),
     Stopped(Budget),
     /// What it read waits on that unknown, not solved yet. The search
@@ -701,10 +694,10 @@ pub(crate) enum Proved {
 
 /// Decides a goal quietly, from the hypotheses where the search stands:
 /// its proof, or what was found against it.
-pub(crate) fn prove(check: &mut Ck<'_>, node: Node, goal: Value<Unknown>) -> Elab<Proved> {
+pub(crate) fn prove(check: &mut Ck<'_, '_>, node: Node, goal: Value) -> Elab<Proved> {
     use crate::deciders::Quietly;
     let values =
-        |check: &mut Ck<'_>, refutation: crate::deciders::Refutation| refutation.values(check);
+        |check: &mut Ck<'_, '_>, refutation: crate::deciders::Refutation| refutation.values(check);
     Ok(
         match crate::deciders::quietly(check, goal, Some(at_node(node)), None, values)? {
             Quietly::Proved(proof) => Proved::Yes(proof),

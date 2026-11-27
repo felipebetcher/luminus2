@@ -33,7 +33,7 @@ use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::Spot;
 use crate::rules::count::{Event, Fault, FaultKind, StuckAt, SubjectKind};
-use crate::rules::run::{Run, Wrong};
+use crate::rules::run::Wrong;
 use crate::rules::value::Value;
 use luminus_structures::Map;
 
@@ -110,13 +110,8 @@ impl Closed {
     }
 }
 
-impl<'s, R: Run<'s>> Analysis<'s, R> for Closed {
-    fn entered(
-        &mut self,
-        check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown>,
-        index: usize,
-    ) -> Rule<'s, (), R> {
+impl<'s> Analysis<'s> for Closed {
+    fn entered(&mut self, check: &mut Check<'s>, paths: &Paths, index: usize) -> Rule<()> {
         if paths
             .constant
             .is_some_and(|computing| computing.event == index as u32)
@@ -132,11 +127,11 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Closed {
 
     fn left(
         &mut self,
-        check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown>,
-        events: &[Event<R::Unknown>],
-        entered: Entered<R::Unknown>,
-    ) -> Rule<'s, (), R> {
+        check: &mut Check<'s>,
+        paths: &Paths,
+        events: &[Event],
+        entered: Entered,
+    ) -> Rule<()> {
         let closed = self.closed(entered.event);
         self.closed_parts.insert(entered.event, closed);
         if let At::Checked = entered.at
@@ -159,11 +154,11 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Closed {
 
     fn bound(
         &mut self,
-        check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown>,
-        events: &[Event<R::Unknown>],
+        check: &mut Check<'s>,
+        paths: &Paths,
+        events: &[Event],
         index: usize,
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<()> {
         let Event::Bind {
             local,
             inside,
@@ -198,11 +193,11 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Closed {
 
     fn used(
         &mut self,
-        check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown>,
-        _events: &[Event<R::Unknown>],
-        using: &Using<R::Unknown>,
-    ) -> Rule<'s, (), R> {
+        check: &mut Check<'s>,
+        paths: &Paths,
+        _events: &[Event],
+        using: &Using,
+    ) -> Rule<()> {
         let Binder { closed, refused } = self.binders[using.binder as usize];
         if !closed {
             self.opens += 1;
@@ -229,11 +224,11 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Closed {
 
     fn called(
         &mut self,
-        _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown>,
-        events: &[Event<R::Unknown>],
+        _check: &mut Check<'s>,
+        _paths: &Paths,
+        events: &[Event],
         index: usize,
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<()> {
         let Event::Call { no_term, .. } = events[index] else {
             return Err(Wrong::Malformed.into());
         };
@@ -244,27 +239,22 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Closed {
         Ok(())
     }
 
-    fn function_begins(&mut self, paths: &Paths<R::Unknown>) {
+    fn function_begins(&mut self, paths: &Paths) {
         if paths.functions.last().is_some() {
             self.functions.push(self.start.take());
         }
     }
 
-    fn function_ends(
-        &mut self,
-        _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown>,
-        _place: Spot,
-    ) -> Rule<'s, (), R> {
+    fn function_ends(&mut self, _check: &mut Check<'s>, _paths: &Paths, _place: Spot) -> Rule<()> {
         self.start = self.functions.pop().ok_or(Wrong::Malformed)?;
         Ok(())
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// The end of the outermost constant standing: what its part
     /// computes to is a value form, or it is `Stuck` (`constant.rs`).
-    fn constant_whole(&mut self, events: &[Event<R::Unknown>], event: u32) -> Rule<'s, (), R> {
+    fn constant_whole(&mut self, events: &[Event], event: u32) -> Rule<()> {
         let (type_, value, place) = match events[event as usize] {
             Event::EnterConstant {
                 type_,

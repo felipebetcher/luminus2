@@ -15,25 +15,25 @@ use luminus_terms::{Declaration, Known};
 
 use crate::rules::check::Check;
 use crate::rules::numbers::Layer;
-use crate::rules::run::{Part, Run, Wrong};
+use crate::rules::run::{Part, Wrong};
 use crate::rules::value::{LiteralNode, Value};
 
 /// Two numbers read as natural forms (`natural_form`) once the lesser
 /// of their closed parts is dropped from both, which is injectivity of
 /// `.Successor` that many times: what is left of each, as a value and as
 /// a layer, and whether anything was dropped.
-pub(crate) struct Cancelled<U> {
-    pub(crate) one: Layer<U>,
-    pub(crate) other: Layer<U>,
-    pub(crate) left: Value<U>,
-    pub(crate) right: Value<U>,
+pub(crate) struct Cancelled {
+    pub(crate) one: Layer,
+    pub(crate) other: Layer,
+    pub(crate) left: Value,
+    pub(crate) right: Value,
     pub(crate) dropped: bool,
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Whether a value is a number of the `Natural`: a closed one, or a
     /// closed number more than a value. O(1).
-    pub(crate) fn is_natural_literal(&self, value: Value<R::Unknown>) -> bool {
+    pub(crate) fn is_natural_literal(&self, value: Value) -> bool {
         match value {
             Value::Literal(literal) => matches!(
                 self.state.region.literals[literal.0],
@@ -50,9 +50,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// what `Natural` it is of. O(the words of the numbers).
     pub(crate) fn cancelled(
         &mut self,
-        left: Value<R::Unknown>,
-        right: Value<R::Unknown>,
-    ) -> Result<Option<Option<Cancelled<R::Unknown>>>, Wrong> {
+        left: Value,
+        right: Value,
+    ) -> Result<Option<Option<Cancelled>>, Wrong> {
         let (mut one, mut other) = (self.natural_form(left)?, self.natural_form(right)?);
         let Some(of) = one.of.or(other.of) else {
             return Ok(None);
@@ -73,7 +73,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if differ {
             return Ok(Some(None));
         }
-        let mut side = |form: &Layer<R::Unknown>| match form.rest {
+        let mut side = |form: &Layer| match form.rest {
             Some(rest) => self.state.more(of, &form.closed, rest),
             None => self.state.number(of, &form.closed),
         };
@@ -96,7 +96,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn closed_natural(&mut self, value: Value<R::Unknown>) -> Result<Option<Vec<u32>>, Wrong> {
+    pub fn closed_natural(&mut self, value: Value) -> Result<Option<Vec<u32>>, Wrong> {
         let form = self.natural_form(value)?;
         Ok(form.rest.is_none().then_some(form.closed))
     }
@@ -106,26 +106,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// was met, not opened: what a message writes of a number, the same
     /// whether the machine computed it in binary or by its definition.
     /// O(the layers, each costing the words of its closed part).
-    pub(crate) fn natural_as_met(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Result<Layer<R::Unknown>, Wrong> {
+    pub(crate) fn natural_as_met(&mut self, value: Value) -> Result<Layer, Wrong> {
         self.layers(value, true)
     }
 
-    pub(crate) fn natural_form(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Result<Layer<R::Unknown>, Wrong> {
+    pub(crate) fn natural_form(&mut self, value: Value) -> Result<Layer, Wrong> {
         self.layers(value, false)
     }
 
     /// The layers of a value, the rest kept as met or opened.
-    fn layers(
-        &mut self,
-        mut value: Value<R::Unknown>,
-        as_met: bool,
-    ) -> Result<Layer<R::Unknown>, Wrong> {
+    fn layers(&mut self, mut value: Value, as_met: bool) -> Result<Layer, Wrong> {
         let mut form = Layer {
             closed: Vec::new(),
             rest: None,
@@ -156,10 +146,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The constructor of an `Integer` a value is written with, and its
     /// field.
-    pub(crate) fn integer_constructor(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Option<(u32, Value<R::Unknown>)> {
+    pub(crate) fn integer_constructor(&mut self, value: Value) -> Option<(u32, Value)> {
         let Value::Rigid(rigid) = value else {
             return None;
         };

@@ -72,33 +72,33 @@
 //! kept. Space: the answers kept, and the stack of what is being read.
 
 use luminus_terms::Read as _;
+use luminus_terms::Unknown;
 use luminus_terms::{Class, Declaration, Polarities, Polarity};
 
 use crate::rules::check::Check;
 use crate::rules::class::TypeClass;
 use crate::rules::evaluate::Arm;
 use crate::rules::mentions::{Met, Walk as MentionsWalk};
-use crate::rules::run::{Part as Read, Refusal, Run, Wrong};
+use crate::rules::run::{Part as Read, Refusal, Wrong};
 use crate::rules::value::{
     Arguments, Closure, ClosureNode, Elimination, Global, Local, Neutral, RigidNode, Value,
 };
 
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
 /// A type at its weak head and its shape.
-type Shaped<U> = (Value<U>, Shape<U>);
+type Shaped = (Value, Shape);
 
 /// What reads each part of a type, and says whether the walk is done.
-type EachPart<'e, 's, R> =
-    dyn FnMut(&mut Check<'s, R>, Part<<R as Run<'s>>::Unknown>) -> Rule<'s, bool, R> + 'e;
+type EachPart<'e, 's> = dyn FnMut(&mut Check<'s>, Part) -> Rule<bool> + 'e;
 
 /// A variable the walk made, and the one made before at its field that it
 /// stands for.
-type Renamed<U> = (Local<U>, Value<U>);
+type Renamed = (Local, Value);
 
 /// A type at its weak head, as a walk of its parts reads it.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Shape<U> {
+pub(crate) enum Shape {
     /// A sort.
     Sort,
     /// A function type.
@@ -116,12 +116,12 @@ pub(crate) enum Shape<U> {
     /// its type alone is known.
     Ahead(RigidNode),
     /// A `match` that waits.
-    Branches(Neutral<U>),
+    Branches(Neutral),
     /// A value that waits on a variable: a variable, an application of
     /// one, a projection or a call that does not reduce.
     Waiting,
     /// A value that waits on an unknown of whoever runs the rules.
-    Unknown(U),
+    Unknown(Unknown),
 }
 
 /// Where a field is: the former, the number of its constructor, and the
@@ -134,12 +134,12 @@ pub(crate) type FieldPlace = (Global, u32, u32);
 /// and a field are read under a new variable (`variable`), a field with its
 /// place.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Part<U> {
-    pub(crate) type_: Value<U>,
+pub(crate) struct Part {
+    pub(crate) type_: Value,
     pub(crate) polarity: Polarity,
     pub(crate) mark: Option<Class>,
     pub(crate) of_a_sort: bool,
-    pub(crate) variable: Option<Value<U>>,
+    pub(crate) variable: Option<Value>,
     pub(crate) place: Option<FieldPlace>,
 }
 
@@ -183,17 +183,17 @@ pub(crate) enum Inside {
 
 /// The state of the walks being read (`Check::walking`).
 #[derive(Clone, Debug)]
-pub(crate) struct Walking<U> {
+pub(crate) struct Walking {
     /// What is being read, outermost first, each with the property that
     /// reads it.
     pub(crate) inside: Vec<(Asked, Inside)>,
     /// The fields the walks in work bound, and the pieces a branch bound
     /// of one: the values whoever builds the type read chooses
     /// (`each_field`).
-    pub(crate) chosen: Vec<Value<U>>,
+    pub(crate) chosen: Vec<Value>,
     /// The variables made for the binders and the fields a walk that
     /// records them entered, each field with its place (`Property::records`).
-    pub(crate) made: Vec<(Value<U>, Option<FieldPlace>)>,
+    pub(crate) made: Vec<(Value, Option<FieldPlace>)>,
     /// The outermost of them an answer leaned on since it was last
     /// raised: an answer found while leaning on one further out is not
     /// kept.
@@ -206,7 +206,7 @@ pub(crate) struct Walking<U> {
     pub(crate) comparing: bool,
 }
 
-impl<U> Walking<U> {
+impl Walking {
     pub(crate) fn new() -> Self {
         Self {
             inside: Vec::new(),
@@ -220,7 +220,7 @@ impl<U> Walking<U> {
 }
 
 /// A property of a type, read by the driver (`Check::walk`).
-pub(crate) trait Property<'s, R: Run<'s>> {
+pub(crate) trait Property<'s> {
     type Answer: Copy + PartialEq;
 
     /// Which property it is.
@@ -239,7 +239,7 @@ pub(crate) trait Property<'s, R: Run<'s>> {
 
     /// The answer the parts of a shape are joined to: by default the
     /// assumption.
-    fn start(&self, shape: Shape<R::Unknown>) -> Self::Answer {
+    fn start(&self, shape: Shape) -> Self::Answer {
         let _ = shape;
         self.assumed()
     }
@@ -252,13 +252,13 @@ pub(crate) trait Property<'s, R: Run<'s>> {
     /// What the rules it reads refuse.
     fn leaf(
         &mut self,
-        check: &mut Check<'s, R>,
-        type_: Value<R::Unknown>,
-        shape: Shape<R::Unknown>,
-    ) -> Rule<'s, Option<Self::Answer>, R>;
+        check: &mut Check<'s>,
+        type_: Value,
+        shape: Shape,
+    ) -> Rule<Option<Self::Answer>>;
 
     /// Whether the walk reads a part.
-    fn enters(&self, part: &Part<R::Unknown>) -> bool;
+    fn enters(&self, part: &Part) -> bool;
 
     /// Which constructors of a `type` at its arguments the walk reads,
     /// by number: by default every one. A property of what a value holds
@@ -269,9 +269,9 @@ pub(crate) trait Property<'s, R: Run<'s>> {
     /// What the rules it reads refuse.
     fn constructors_read(
         &mut self,
-        check: &mut Check<'s, R>,
+        check: &mut Check<'s>,
         node: RigidNode,
-    ) -> Rule<'s, Option<Vec<bool>>, R> {
+    ) -> Rule<Option<Vec<bool>>> {
         let _ = (check, node);
         Ok(None)
     }
@@ -282,11 +282,7 @@ pub(crate) trait Property<'s, R: Run<'s>> {
     /// # Errors
     ///
     /// What the walk of the part refuses.
-    fn part(
-        &mut self,
-        check: &mut Check<'s, R>,
-        part: &Part<R::Unknown>,
-    ) -> Rule<'s, Self::Answer, R>
+    fn part(&mut self, check: &mut Check<'s>, part: &Part) -> Rule<Self::Answer>
     where
         Self: Sized,
     {
@@ -317,10 +313,10 @@ pub(crate) trait Property<'s, R: Run<'s>> {
     /// What the rules it reads refuse.
     fn of_former(
         &mut self,
-        check: &mut Check<'s, R>,
+        check: &mut Check<'s>,
         node: RigidNode,
         fields: Self::Answer,
-    ) -> Rule<'s, Self::Answer, R> {
+    ) -> Rule<Self::Answer> {
         let _ = (check, node);
         Ok(fields)
     }
@@ -352,13 +348,13 @@ pub(crate) trait Property<'s, R: Run<'s>> {
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// The shape of a type at its weak head, and the type there.
     ///
     /// # Errors
     ///
     /// `NotAType` for what is no type.
-    pub(crate) fn shape_of(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Shaped<R::Unknown>, R> {
+    pub(crate) fn shape_of(&mut self, type_: Value) -> Rule<Shaped> {
         let type_ = self.weak_head(type_)?;
         if let Some(unknown) = self.state.flexible(type_) {
             return Ok((type_, Shape::Unknown(unknown)));
@@ -405,11 +401,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What `each` refuses, and the bound of the check.
-    pub(crate) fn each_part(
-        &mut self,
-        shape: Shape<R::Unknown>,
-        each: &mut EachPart<'_, 's, R>,
-    ) -> Rule<'s, bool, R> {
+    pub(crate) fn each_part(&mut self, shape: Shape, each: &mut EachPart<'_, 's>) -> Rule<bool> {
         match shape {
             Shape::Function(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
@@ -508,8 +500,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         telescope: crate::rules::typing::Telescope,
         of: Option<(Global, u32)>,
-        each: &mut EachPart<'_, 's, R>,
-    ) -> Rule<'s, bool, R> {
+        each: &mut EachPart<'_, 's>,
+    ) -> Rule<bool> {
         let chosen = self.walking.chosen.len();
         let done = self.each_field_chosen(telescope, of, each);
         self.walking.chosen.truncate(chosen);
@@ -521,8 +513,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         mut telescope: crate::rules::typing::Telescope,
         of: Option<(Global, u32)>,
-        each: &mut EachPart<'_, 's, R>,
-    ) -> Rule<'s, bool, R> {
+        each: &mut EachPart<'_, 's>,
+    ) -> Rule<bool> {
         let mut number = 0;
         while telescope.given() < telescope.count() {
             let mark = self.next_binder(&telescope)?.mark;
@@ -552,20 +544,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// The unknown the type waits on, `NotAType` for what is no type,
     /// what the property refuses, and the bound of the check.
-    pub(crate) fn walk<P: Property<'s, R>>(
+    pub(crate) fn walk<P: Property<'s>>(
         &mut self,
         property: &mut P,
-        type_: Value<R::Unknown>,
-    ) -> Rule<'s, P::Answer, R> {
+        type_: Value,
+    ) -> Rule<P::Answer> {
         self.walk_from(property, type_)
     }
 
     /// Whether a value names a field a walk in work bound, or a piece of
     /// one, and whether it names any other variable or an unknown.
-    fn names_of_walk(&mut self, value: Value<R::Unknown>) -> Result<(bool, bool), Wrong> {
+    fn names_of_walk(&mut self, value: Value) -> Result<(bool, bool), Wrong> {
         let mut met = Vec::new();
         let mut unknown = false;
-        let mut sought = |found: Met<R::Unknown>| {
+        let mut sought = |found: Met| {
             match found {
                 Met::Local(local) => met.push(local),
                 Met::Unknown(_) => unknown = true,
@@ -592,21 +584,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a value names a field a walk in work bound, or a piece of
     /// one.
-    fn names_chosen(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
+    fn names_chosen(&mut self, value: Value) -> Result<bool, Wrong> {
         Ok(self.names_of_walk(value)?.0)
     }
 
     /// Whether a value names fields a walk in work bound, or pieces of
     /// them, and no other variable and no unknown.
-    pub(crate) fn names_only_chosen(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
+    pub(crate) fn names_only_chosen(&mut self, value: Value) -> Result<bool, Wrong> {
         Ok(self.names_of_walk(value)? == (true, false))
     }
 
-    fn walk_from<P: Property<'s, R>>(
-        &mut self,
-        property: &mut P,
-        type_: Value<R::Unknown>,
-    ) -> Rule<'s, P::Answer, R> {
+    fn walk_from<P: Property<'s>>(&mut self, property: &mut P, type_: Value) -> Rule<P::Answer> {
         // What the weak head of the type read is read for the answer too.
         let start = self.reading_starts();
         let (type_, shape) = self.shape_of(type_)?;
@@ -638,12 +626,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(answer)
     }
 
-    fn walk_shape<P: Property<'s, R>>(
+    fn walk_shape<P: Property<'s>>(
         &mut self,
         property: &mut P,
-        type_: Value<R::Unknown>,
-        shape: Shape<R::Unknown>,
-    ) -> Rule<'s, P::Answer, R> {
+        type_: Value,
+        shape: Shape,
+    ) -> Rule<P::Answer> {
         if let Some(answer) = property.leaf(self, type_, shape)? {
             return Ok(answer);
         }
@@ -660,11 +648,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What the property refuses, and the bound of the check.
-    pub(crate) fn walk_former<P: Property<'s, R>>(
+    pub(crate) fn walk_former<P: Property<'s>>(
         &mut self,
         property: &mut P,
         node: RigidNode,
-    ) -> Rule<'s, P::Answer, R> {
+    ) -> Rule<P::Answer> {
         let own = self.state.own(node.global());
         self.walking.unwhole |= own && !self.state.former_whole(node.global().member);
         let asked = property.asked();
@@ -698,11 +686,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// (`constructors_read`), a constructor of no field among them:
     /// the fields of each joined from `start`, and the constructors
     /// joined by `either`. A `type` of no constructor gives `start`.
-    fn walk_parts<P: Property<'s, R>>(
-        &mut self,
-        property: &mut P,
-        shape: Shape<R::Unknown>,
-    ) -> Rule<'s, P::Answer, R> {
+    fn walk_parts<P: Property<'s>>(&mut self, property: &mut P, shape: Shape) -> Rule<P::Answer> {
         let Shape::Former(node) = shape else {
             let mut whole = property.start(shape);
             self.each_part(shape, &mut |check, part| {
@@ -738,12 +722,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Joins the answer of a part to a whole, where the property enters
     /// the part: whether no later part can change the whole.
-    fn join_part<P: Property<'s, R>>(
+    fn join_part<P: Property<'s>>(
         &mut self,
         property: &mut P,
         whole: &mut P::Answer,
-        part: Part<R::Unknown>,
-    ) -> Rule<'s, bool, R> {
+        part: Part,
+    ) -> Rule<bool> {
         if property.records()
             && let Some(variable) = part.variable
         {
@@ -761,12 +745,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// under the refinement of a scrutinee that is a variable, joined. A
     /// branch that is the same `match` again adds nothing, and a `match`
     /// whose scrutinee is of no `type` is read as a value that waits.
-    fn walk_branches<P: Property<'s, R>>(
+    fn walk_branches<P: Property<'s>>(
         &mut self,
         property: &mut P,
-        type_: Value<R::Unknown>,
-        neutral: Neutral<R::Unknown>,
-    ) -> Rule<'s, P::Answer, R> {
+        type_: Value,
+        neutral: Neutral,
+    ) -> Rule<P::Answer> {
         let node = self.state.region.neutrals[neutral.0];
         let Some(Elimination::Match(closure)) = node.elimination else {
             return Err(Wrong::Malformed.into());
@@ -803,12 +787,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let chosen = self.names_chosen(scrutinee)?;
         let constructors = self.state.constructor_mentions(&self.work, former.mention);
         let (written, default) = self.state.match_branches(&self.work, closure)?;
-        type Branch<U> = (Arm, Vec<Value<U>>, Option<Value<U>>);
-        let mut arms: Vec<Branch<R::Unknown>> = Vec::new();
+        type Branch = (Arm, Vec<Value>, Option<Value>);
+        let mut arms: Vec<Branch> = Vec::new();
         for (number, _) in written {
             let constructor = *constructors.get(number as usize).ok_or(Wrong::Malformed)?;
             let constructed = self.constructed(former, constructor, closure.environment)?;
-            let bound: Vec<Value<R::Unknown>> = constructed
+            let bound: Vec<Value> = constructed
                 .fields
                 .into_iter()
                 .map(|field| field.0)
@@ -883,13 +867,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The answer of one branch of a `match`, none where it is the same
     /// `match` again.
-    fn branch_answer<P: Property<'s, R>>(
+    fn branch_answer<P: Property<'s>>(
         &mut self,
         property: &mut P,
         closure: ClosureNode,
         arm: Arm,
-        bound: &[Value<R::Unknown>],
-    ) -> Rule<'s, Option<P::Answer>, R> {
+        bound: &[Value],
+    ) -> Rule<Option<P::Answer>> {
         let branch = self.state.enter_branch(&self.work, closure, arm, bound)?;
         let branch = self.weak_head(branch)?;
         if let Value::Neutral(neutral) = branch
@@ -909,13 +893,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the two arguments convert, or are two types with the same final
     /// answer of the property, where the mention did not come from the
     /// arguments above it.
-    fn walked_again<P: Property<'s, R>>(
+    fn walked_again<P: Property<'s>>(
         &mut self,
         property: &mut P,
         before: Option<Arguments>,
         made: usize,
         node: RigidNode,
-    ) -> Rule<'s, bool, R> {
+    ) -> Rule<bool> {
         if property.records() && self.renamed_alike(before, node, made)? {
             return Ok(true);
         }
@@ -984,7 +968,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         before: Option<Arguments>,
         node: RigidNode,
         opened: usize,
-    ) -> Rule<'s, bool, R> {
+    ) -> Rule<bool> {
         let parameters = self.state.parameters(&self.work, node.global())?;
         let now = node.arguments.unwrap_or(Arguments::NONE);
         let mut arguments = Vec::with_capacity(now.count.min(parameters) as usize);
@@ -995,7 +979,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let opened = opened.min(self.walking.made.len());
         // The variables made since that what is met now names, each with
         // the one made before at the same field.
-        let mut renamed: Vec<Renamed<R::Unknown>> = Vec::new();
+        let mut renamed: Vec<Renamed> = Vec::new();
         for at in opened..self.walking.made.len() {
             let (variable, place) = self.walking.made[at];
             let (Value::Local(local), Some(place)) = (variable, place) else {
@@ -1061,11 +1045,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The answer of a property of an argument, where it is a type whose
     /// answer is final and rests on no type still being read; none
     /// otherwise. Nothing it finds is kept beyond its own answers.
-    fn final_answer<P: Property<'s, R>>(
+    fn final_answer<P: Property<'s>>(
         &mut self,
         property: &mut P,
-        argument: Value<R::Unknown>,
-    ) -> Rule<'s, Option<P::Answer>, R> {
+        argument: Value,
+    ) -> Rule<Option<P::Answer>> {
         let leaned = std::mem::replace(&mut self.walking.leaned, usize::MAX);
         let unwhole = std::mem::replace(&mut self.walking.unwhole, false);
         self.walking.comparing = true;
@@ -1085,11 +1069,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// argument of a former, or the type of a field of a tuple type, at
     /// any depth. O(the nodes of `whole`, each a conversion), on a stack
     /// of its own.
-    pub(crate) fn occurs_within(
-        &mut self,
-        part: Value<R::Unknown>,
-        whole: Value<R::Unknown>,
-    ) -> Rule<'s, bool, R> {
+    pub(crate) fn occurs_within(&mut self, part: Value, whole: Value) -> Rule<bool> {
         let mut work = vec![whole];
         while let Some(at) = work.pop() {
             self.state.step()?;
@@ -1128,7 +1108,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 /// the function is not known.
 pub(crate) struct HoldsCode;
 
-impl<'s, R: Run<'s>> Property<'s, R> for HoldsCode {
+impl<'s> Property<'s> for HoldsCode {
     type Answer = bool;
 
     fn asked(&self) -> Asked {
@@ -1139,12 +1119,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for HoldsCode {
         false
     }
 
-    fn leaf(
-        &mut self,
-        check: &mut Check<'s, R>,
-        _: Value<R::Unknown>,
-        shape: Shape<R::Unknown>,
-    ) -> Rule<'s, Option<bool>, R> {
+    fn leaf(&mut self, check: &mut Check<'s>, _: Value, shape: Shape) -> Rule<Option<bool>> {
         Ok(match shape {
             Shape::Function(closure) => {
                 let node = check.state.region.closures[closure.0];
@@ -1160,7 +1135,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for HoldsCode {
         })
     }
 
-    fn enters(&self, part: &Part<R::Unknown>) -> bool {
+    fn enters(&self, part: &Part) -> bool {
         part.polarity == Polarity::Contained && part.mark != Some(Class::Ghost)
     }
 
@@ -1199,7 +1174,7 @@ pub(crate) enum Sought {
 /// or a field, or a `contained` argument of a declared former, holds one.
 pub(crate) struct Holds(pub(crate) Sought);
 
-impl<'s, R: Run<'s>> Property<'s, R> for Holds {
+impl<'s> Property<'s> for Holds {
     type Answer = bool;
 
     fn asked(&self) -> Asked {
@@ -1210,12 +1185,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for Holds {
         false
     }
 
-    fn leaf(
-        &mut self,
-        check: &mut Check<'s, R>,
-        type_: Value<R::Unknown>,
-        shape: Shape<R::Unknown>,
-    ) -> Rule<'s, Option<bool>, R> {
+    fn leaf(&mut self, check: &mut Check<'s>, type_: Value, shape: Shape) -> Rule<Option<bool>> {
         Ok(match shape {
             Shape::Declared(..)
                 if check.known_head(type_)?
@@ -1237,7 +1207,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for Holds {
         })
     }
 
-    fn enters(&self, part: &Part<R::Unknown>) -> bool {
+    fn enters(&self, part: &Part) -> bool {
         part.polarity == Polarity::Contained
     }
 
@@ -1270,7 +1240,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for Holds {
 /// reads it again where its kind is stated.
 pub(crate) struct HoldsChosen;
 
-impl<'s, R: Run<'s>> Property<'s, R> for HoldsChosen {
+impl<'s> Property<'s> for HoldsChosen {
     type Answer = bool;
 
     fn asked(&self) -> Asked {
@@ -1281,12 +1251,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for HoldsChosen {
         false
     }
 
-    fn leaf(
-        &mut self,
-        check: &mut Check<'s, R>,
-        _: Value<R::Unknown>,
-        shape: Shape<R::Unknown>,
-    ) -> Rule<'s, Option<bool>, R> {
+    fn leaf(&mut self, check: &mut Check<'s>, _: Value, shape: Shape) -> Rule<Option<bool>> {
         Ok(match shape {
             Shape::Function(closure) => {
                 let node = check.state.region.closures[closure.0];
@@ -1305,7 +1270,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for HoldsChosen {
         })
     }
 
-    fn enters(&self, part: &Part<R::Unknown>) -> bool {
+    fn enters(&self, part: &Part) -> bool {
         part.polarity == Polarity::Contained && part.mark != Some(Class::Ghost)
     }
 

@@ -38,28 +38,28 @@ use crate::rules::certificate::refutes;
 use crate::rules::check::Check;
 use crate::rules::judgment::{FactAsked, Judgment};
 use crate::rules::parts::{PartAt, PartStep, Parts};
-use crate::rules::run::{Refusal, Run, Wrong};
-use crate::rules::typed::{Over, Typed};
+use crate::rules::run::{Refusal, Wrong};
+use crate::rules::typed::{Fresh, Typed};
 use crate::rules::value::Value;
 
 /// The binders of a closed goal opened: the types of its hypotheses, and
 /// what it proves.
-struct Closed<U> {
-    hypotheses: Vec<Value<U>>,
-    proved: Value<U>,
+struct Closed {
+    hypotheses: Vec<Value>,
+    proved: Value,
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// The rule of a decided hole: its one part is the goal, a function
     /// type whose first `locals` binders are locals and whose others are
     /// the hypotheses, typed where no local is visible and nothing runs
     /// (`Decided`, `parts.rs`).
     pub fn decided(
         &mut self,
-        node: Over<'s, R>,
+        node: Fresh,
         locals: u32,
         certificate: Vec<u32>,
-    ) -> PartStep<'s, R, Decided<'s, R>> {
+    ) -> PartStep<Decided> {
         self.enter_erased();
         let rule = Decided {
             node,
@@ -82,10 +82,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// As `decided`.
     pub(crate) fn decided_reads(
         &mut self,
-        goal: Value<R::Unknown>,
+        goal: Value,
         locals: u32,
         certificate: &[u32],
-    ) -> Result<(), Refusal<R::Unknown>> {
+    ) -> Result<(), Refusal> {
         let Closed {
             hypotheses: types,
             proved,
@@ -116,11 +116,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The binders of a closed goal opened, each a new variable: the types
     /// of those past the first `locals`, the hypotheses, and the result.
-    fn closed_binders(
-        &mut self,
-        goal: Value<R::Unknown>,
-        locals: u32,
-    ) -> Result<Closed<R::Unknown>, Wrong> {
+    fn closed_binders(&mut self, goal: Value, locals: u32) -> Result<Closed, Wrong> {
         let Value::FunctionType(closure) = self.state.force(&self.work, goal)? else {
             return Err(Wrong::Malformed);
         };
@@ -152,11 +148,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn judged(
         &mut self,
         judgment: Judgment,
-        part: Value<R::Unknown>,
-        types: &[Value<R::Unknown>],
-    ) -> Result<Option<Vec<usize>>, Refusal<R::Unknown>> {
+        part: Value,
+        types: &[Value],
+    ) -> Result<Option<Vec<usize>>, Refusal> {
         let mut read = vec![false; types.len()];
-        let mut facts = |check: &mut Self, asked: FactAsked<R::Unknown>| {
+        let mut facts = |check: &mut Self, asked: FactAsked| {
             let first = check.first_answering(asked, types)?;
             if let Some(place) = first {
                 read[place] = true;
@@ -170,8 +166,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 }
 
 /// The rule of a decided hole in work: it asks the goal.
-pub struct Decided<'s, R: Run<'s>> {
-    node: Over<'s, R>,
+pub struct Decided {
+    node: Fresh,
     locals: u32,
     certificate: Vec<u32>,
 }
@@ -180,9 +176,9 @@ pub struct Decided<'s, R: Run<'s>> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Goal;
 
-impl<'s, R: Run<'s>> crate::rules::undecided::sealed::Sealed for Decided<'s, R> {}
+impl crate::rules::undecided::sealed::Sealed for Decided {}
 
-impl<'s, R: Run<'s>> Parts<'s, R> for Decided<'s, R> {
+impl Parts for Decided {
     type Part = Goal;
 
     fn asked(&self) -> Goal {
@@ -197,11 +193,11 @@ impl<'s, R: Run<'s>> Parts<'s, R> for Decided<'s, R> {
     /// where the certificate does not refute what the hypotheses and the
     /// proved read, or holds a step it does not read, and `Unread` where
     /// a hypothesis is read by no step.
-    fn taken(
+    fn taken<'s>(
         self: Box<Self>,
-        check: &mut Check<'s, R>,
-        goal: Typed<R::Unknown>,
-    ) -> Result<PartStep<'s, R, Self>, Refusal<R::Unknown>> {
+        check: &mut Check<'s>,
+        goal: Typed,
+    ) -> Result<PartStep<Self>, Refusal> {
         let Self {
             node,
             locals,

@@ -48,9 +48,9 @@ use luminus_kernel::{
     Asked, CallStep, DefaultShape, Expected, Held, Parameter, Refusal, Sign, Standing, Typed,
 };
 use luminus_syntax::{Expression, Node, Pattern, Statement, Token};
-use luminus_terms::{Class, Unknown};
+use luminus_terms::Class;
 
-use crate::elaboration::{Ck, Elab, Elaboration, node as at_node, token as at_token};
+use crate::elaboration::{Ck, Elab, node as at_node, token as at_token};
 use crate::expression::check_against;
 use crate::unknowns::Purpose;
 use luminus_structures::Map;
@@ -106,7 +106,7 @@ const SCANNED: usize = 8;
 /// The node of the entry of each binder, in the order of the binders;
 /// none for a binder the list leaves out.
 pub(crate) fn read_entries(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     entries: impl Iterator<Item = Node>,
     signs: &[Sign],
@@ -114,7 +114,7 @@ pub(crate) fn read_entries(
     kind: Entries,
     one: One,
 ) -> Elab<Vec<Option<Node>>> {
-    let statement = check.run().statement;
+    let statement = check.elaboration.statement;
     let entries: Vec<Node> = entries.collect();
     let by_name: Option<Map<&str, usize>> = (signs.len() > SCANNED).then(|| {
         let mut map = Map::with_capacity(signs.len());
@@ -146,7 +146,7 @@ pub(crate) fn read_entries(
                 }
                 // A field with no name is taken by its place.
                 None if one == One::FieldOnly && signs.iter().any(|sign| sign.name.is_some()) => {
-                    return Err(check.run_mut().error(
+                    return Err(check.elaboration.error(
                         Code::NoSuchField,
                         at_token(name),
                         Message::new("no field is named `{name}`")
@@ -166,7 +166,7 @@ pub(crate) fn read_entries(
             let written = statement.token_text(name);
             match find(written) {
                 None => {
-                    return Err(check.run_mut().error(
+                    return Err(check.elaboration.error(
                         Code::NoBinderOfThatName,
                         at_token(name),
                         Message::new("no binder is named `{name}`")
@@ -174,7 +174,7 @@ pub(crate) fn read_entries(
                     ));
                 }
                 Some(position) if filled[position].is_some() => {
-                    return Err(check.run_mut().error(
+                    return Err(check.elaboration.error(
                         Code::EntryMissingOrGivenTwice,
                         at_token(name),
                         Message::new("`{name}` is given twice")
@@ -203,7 +203,7 @@ pub(crate) fn read_entries(
                         .iter()
                         .filter(|sign| sign.asked == Asked::Written)
                         .count();
-                    return Err(check.run_mut().error(
+                    return Err(check.elaboration.error(
                         Code::WrongNumberOfArguments,
                         at_node(node),
                         Message::new(
@@ -227,13 +227,13 @@ pub(crate) fn read_entries(
 /// not the bare name of its binder, with the name written as its fix but
 /// where it is the bare name of another binder.
 fn unnamed(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     kind: Entries,
     signs: &[Sign],
     by_place: &[(Node, usize)],
     find: impl Fn(&str) -> Option<usize>,
 ) -> Elab<()> {
-    let statement = check.run().statement;
+    let statement = check.elaboration.statement;
     let mut reported = false;
     for &(entry, position) in by_place {
         // A binder with no name is given by its place alone.
@@ -246,7 +246,7 @@ fn unnamed(
             Some(written) => find(statement.token_text(written)).is_some(),
             None => false,
         };
-        let run = check.run_mut();
+        let run = &mut *check.elaboration;
         let place = run.place(at_node(value));
         let mut diagnostic = Diagnostic::new(
             Code::EntryWithoutName,
@@ -274,13 +274,13 @@ fn unnamed(
 /// binder, and the others at the written binders no name took, in order.
 /// Where some entry has no binder in that reading, there is no fix.
 fn out_of_order(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     entries: &[Node],
     signs: &[Sign],
     at: Node,
     find: impl Fn(&str) -> Option<usize>,
 ) -> crate::elaboration::Stop {
-    let statement = check.run().statement;
+    let statement = check.elaboration.statement;
     let named: Vec<Option<usize>> = entries
         .iter()
         .map(|&entry| {
@@ -300,7 +300,7 @@ fn out_of_order(
         .enumerate()
         .map(|(index, named)| named.or_else(|| open.next()).map(|binder| (binder, index)))
         .collect();
-    let run = check.run_mut();
+    let run = &mut *check.elaboration;
     let mut diagnostic = Diagnostic::new(
         Code::EntryOutOfOrder,
         run.place(at_node(at)),
@@ -327,12 +327,12 @@ fn out_of_order(
 /// its part, or that it gives it last, with the node the search for it
 /// is blamed at.
 pub(crate) enum Answer {
-    Given(Typed<Unknown>),
+    Given(Typed),
     Last(Node),
 }
 
-impl From<Typed<Unknown>> for Answer {
-    fn from(typed: Typed<Unknown>) -> Self {
+impl From<Typed> for Answer {
+    fn from(typed: Typed) -> Self {
         Self::Given(typed)
     }
 }
@@ -348,29 +348,29 @@ impl From<Typed<Unknown>> for Answer {
 /// in work while its arguments are walked (`tokens/`, `CallInWork`).
 /// O(the binders) beside what each argument and each step costs.
 pub(crate) fn driven<'s, A: Into<Answer>>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     last: Vec<bool>,
-    step: CallStep<'s, Elaboration<'s>>,
-    mut argument: impl FnMut(&mut Ck<'s>, Parameter<Unknown>) -> Elab<A>,
-) -> Elab<Typed<Unknown>> {
+    step: CallStep,
+    mut argument: impl FnMut(&mut Ck<'_, 's>, Parameter) -> Elab<A>,
+) -> Elab<Typed> {
     check
-        .run_mut()
+        .elaboration
         .context
         .push(crate::tokens::CallInWork::new(last));
     let typed = steps(check, step, &mut argument);
-    check.run_mut().context.pop::<crate::tokens::CallInWork>();
+    check.elaboration.context.pop::<crate::tokens::CallInWork>();
     typed
 }
 
 /// The rule of a call of `function`, which the walk asked `subject` of,
 /// driven over `count` arguments of which it gives none last.
 pub(crate) fn called<'s, A: Into<Answer>>(
-    check: &mut Ck<'s>,
-    function: Typed<Unknown>,
+    check: &mut Ck<'_, 's>,
+    function: Typed,
     subject: &luminus_kernel::Subject,
     count: usize,
-    argument: impl FnMut(&mut Ck<'s>, Parameter<Unknown>) -> Elab<A>,
-) -> Elab<Typed<Unknown>> {
+    argument: impl FnMut(&mut Ck<'_, 's>, Parameter) -> Elab<A>,
+) -> Elab<Typed> {
     let step = check.call(luminus_kernel::Fresh::NEW, function, subject, count)?;
     driven(check, Vec::new(), step, argument)
 }
@@ -378,21 +378,21 @@ pub(crate) fn called<'s, A: Into<Answer>>(
 /// The rule of a tuple of `count` fields at the type expected, driven,
 /// giving none last.
 pub(crate) fn tupled<'s, A: Into<Answer>>(
-    check: &mut Ck<'s>,
-    expected: Expected<Unknown>,
+    check: &mut Ck<'_, 's>,
+    expected: Expected,
     count: usize,
-    field: impl FnMut(&mut Ck<'s>, Parameter<Unknown>) -> Elab<A>,
-) -> Elab<Typed<Unknown>> {
+    field: impl FnMut(&mut Ck<'_, 's>, Parameter) -> Elab<A>,
+) -> Elab<Typed> {
     let step = check.tuple(luminus_kernel::Fresh::NEW, expected, count)?;
     driven(check, Vec::new(), step, field)
 }
 
 /// The steps of `driven`, each answered until the call is typed.
 fn steps<'s, A: Into<Answer>>(
-    check: &mut Ck<'s>,
-    mut step: CallStep<'s, Elaboration<'s>>,
-    argument: &mut impl FnMut(&mut Ck<'s>, Parameter<Unknown>) -> Elab<A>,
-) -> Elab<Typed<Unknown>> {
+    check: &mut Ck<'_, 's>,
+    mut step: CallStep,
+    argument: &mut impl FnMut(&mut Ck<'_, 's>, Parameter) -> Elab<A>,
+) -> Elab<Typed> {
     // Where the search for what is given last is blamed: at the first
     // binder given last.
     let mut searched_at = None;
@@ -428,18 +428,20 @@ fn steps<'s, A: Into<Answer>>(
 /// out. The term is kept for the application, and the answer is its
 /// value.
 pub(crate) fn argument(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     call: Node,
     entry: Option<Node>,
-    parameter: Parameter<Unknown>,
+    parameter: Parameter,
     sign: &Sign,
 ) -> Elab<Answer> {
     match entry {
         // A `_` given to a token, or to a binder given last, is left out.
         Some(entry)
-            if matches!(check.run().statement.expression(entry), Expression::Hole)
-                && (crate::tokens::goes_last(check, parameter.position)
-                    || one_token(check, &parameter)?) =>
+            if matches!(
+                check.elaboration.statement.expression(entry),
+                Expression::Hole
+            ) && (crate::tokens::goes_last(check, parameter.position)
+                || one_token(check, &parameter)?) =>
         {
             left_out(check, entry, parameter, sign)
         }
@@ -459,7 +461,7 @@ pub(crate) fn argument(
 /// Whether a binder is a token of one value, which a call that leaves it
 /// out gives last, for the search to find once the call's other
 /// arguments are walked.
-fn one_token(check: &mut Ck<'_>, parameter: &Parameter<Unknown>) -> Elab<bool> {
+fn one_token(check: &mut Ck<'_, '_>, parameter: &Parameter) -> Elab<bool> {
     if parameter.erased {
         return Ok(false);
     }
@@ -475,12 +477,7 @@ fn one_token(check: &mut Ck<'_>, parameter: &Parameter<Unknown>) -> Elab<bool> {
 /// What stands for a binder a call leaves out: an unknown of its type,
 /// which carries what the end of the statement needs to fill it. A written
 /// binder that runs is refused.
-fn left_out(
-    check: &mut Ck<'_>,
-    call: Node,
-    parameter: Parameter<Unknown>,
-    sign: &Sign,
-) -> Elab<Answer> {
+fn left_out(check: &mut Ck<'_, '_>, call: Node, parameter: Parameter, sign: &Sign) -> Elab<Answer> {
     let held = if parameter.erased {
         Ok(Held::Ghost)
     } else {
@@ -515,7 +512,7 @@ fn left_out(
             later: crate::tokens::index::later(check),
         },
         Ok(Held::Free | Held::Linear) if sign.asked == Asked::Written => {
-            return Err(check.run_mut().error(
+            return Err(check.elaboration.error(
                 Code::WrongNumberOfArguments,
                 at_node(call),
                 Message::new("`{name}` runs, and no entry gives it")
@@ -547,13 +544,9 @@ fn left_out(
 /// search fills, where it is given to a token; refused where a value of
 /// the program is asked (`language/syntax.md`, Holes). `expected` is its
 /// type, where one is known.
-pub(crate) fn hole(
-    check: &mut Ck<'_>,
-    node: Node,
-    expected: Option<Expected<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+pub(crate) fn hole(check: &mut Ck<'_, '_>, node: Node, expected: Option<Expected>) -> Elab<Typed> {
     // A `_` of a signature is the binder made for it.
-    let run = check.run_mut();
+    let run = &mut *check.elaboration;
     let of_signature = run
         .of_statement
         .signature_holes
@@ -582,7 +575,7 @@ pub(crate) fn hole(
         // The checker computes it: what it finds is closed.
         Standing::Constant { .. } => Ok(Held::Ghost),
     };
-    let owed = |check: &Ck<'_>| match check.standing() {
+    let owed = |check: &Ck<'_, '_>| match check.standing() {
         Standing::Held { type_, mark, .. } => Some((mark, type_)),
         Standing::Result { type_ } => Some((None::<Class>, type_)),
         Standing::Erased | Standing::Untyped | Standing::Constant { .. } => None,

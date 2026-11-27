@@ -20,17 +20,21 @@ use super::*;
 /// Whether a type is a fact the search answers: a fact of the kernel
 /// (`Check::is_fact`) whose head no decider answers, as the judgments
 /// `Objective` and `Splits` are answered (`deciders.rs`).
-pub(crate) fn is_fact(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
+pub(crate) fn is_fact(check: &mut Ck<'_, '_>, type_: Value) -> Elab<bool> {
     Ok(check.is_fact(type_)? && !crate::deciders::answers(check, type_, false)?)
 }
 
 /// A fact that answers a request: its value, its type, and the
 /// request's type with each argument proved the same written as asked.
-pub(super) type FactFit = (Value<Unknown>, Value<Unknown>, Value<Unknown>);
+pub(super) type FactFit = (Value, Value, Value);
 
 /// The facts in scope that answer a request, innermost first, those that
 /// convert with another counted once.
-pub(super) fn facts_answering(check: &mut Ck<'_>, node: Node, asked: &Asked) -> Elab<Vec<FactFit>> {
+pub(super) fn facts_answering(
+    check: &mut Ck<'_, '_>,
+    node: Node,
+    asked: &Asked,
+) -> Elab<Vec<FactFit>> {
     let mut fixed = Vec::with_capacity(asked.arguments.len());
     for &argument in &asked.arguments {
         fixed.push(!is_open(check, argument)?);
@@ -91,7 +95,7 @@ pub(super) fn facts_answering(check: &mut Ck<'_>, node: Node, asked: &Asked) -> 
 
 /// The fact that answers a request; none where none does, and LUS4020
 /// where several that say different things do.
-fn answering_fact(check: &mut Ck<'_>, node: Node, asked: &Asked) -> Elab<Option<FactFit>> {
+fn answering_fact(check: &mut Ck<'_, '_>, node: Node, asked: &Asked) -> Elab<Option<FactFit>> {
     let answering = facts_answering(check, node, asked)?;
     match answering.as_slice() {
         [] => Ok(None),
@@ -103,7 +107,7 @@ fn answering_fact(check: &mut Ck<'_>, node: Node, asked: &Asked) -> Elab<Option<
 /// The search for a fact given last: the fact, or the fact cast in front
 /// to the arguments asked where `moves` allows it.
 pub(super) fn fact_found(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     asked: &Asked,
     moves: bool,
@@ -135,9 +139,9 @@ pub(super) fn fact_found(
 /// `own`, of the type `type_` asked at `at`, at the end of its
 /// statement: whether it is solved.
 pub(crate) fn fact(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     own: &crate::unify::Own,
-    type_: Value<Unknown>,
+    type_: Value,
     at: crate::names::At,
 ) -> Elab<bool> {
     let crate::names::At::Node(node) = at else {

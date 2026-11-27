@@ -1,7 +1,7 @@
 //! The rules only a run that writes its block runs: a value written back
 //! where a node states it, a hole, and a part bound in front of the
 //! statement in work. `Kernel::admit`'s check does not write, so it
-//! reaches none of these, by type: its unknowns are `Never`.
+//! reaches none of these: its work is `Frozen`.
 //!
 //! Time: each is O(1) beside the quote of the value it writes back.
 
@@ -12,8 +12,8 @@ use luminus_terms::{Bound, Target as Import, Term, Unknown};
 use crate::rules::action::Verdict;
 use crate::rules::check::Check;
 use crate::rules::entries::Showing;
-use crate::rules::run::{Refusal, Run, Wrong};
-use crate::rules::typed::{Expected, Typed, Work as _};
+use crate::rules::run::{Refusal, Wrong};
+use crate::rules::typed::{Expected, Typed};
 use crate::rules::typing::Sequence;
 use crate::rules::undecided::Fitted;
 use crate::rules::value::{Environment, Value};
@@ -24,14 +24,14 @@ use crate::writer::quote::{
 /// A constructor of a `type` at its arguments: the types of its fields
 /// asked, and its value where every field was given.
 pub struct ConstructorAt {
-    pub fields: Vec<Value<Unknown>>,
-    pub value: Option<Value<Unknown>>,
+    pub fields: Vec<Value>,
+    pub value: Option<Value>,
 }
 
-impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// A term a rule of the writer wrote at the scope now, at the type
     /// the rule gives it: an unknown, a value written back.
-    pub(crate) fn written_here(&mut self, term: Term, type_: Value<Unknown>) -> Typed<Unknown> {
+    pub(crate) fn written_here(&mut self, term: Term, type_: Value) -> Typed {
         let environment = self.work.environment_now();
         self.part_now(term, type_, environment)
     }
@@ -40,9 +40,9 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     pub(crate) fn unknown_beside(
         &mut self,
         other: Unknown,
-        type_: Value<Unknown>,
+        type_: Value,
     ) -> Result<Unknown, Wrong> {
-        let builder = &mut self.work.builder;
+        let builder = &mut self.work.writer_mut().builder;
         let depth = builder.unknown_depth(other);
         let detached = builder.detach(depth);
         let (unknown, _) = builder.unknown();
@@ -71,7 +71,7 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     pub fn solve_to(
         &mut self,
         unknown: Unknown,
-        value: Value<Unknown>,
+        value: Value,
         renaming: Option<Renaming>,
     ) -> Result<Result<(), Escape>, Wrong> {
         self.solve_written(unknown, |check| match renaming {
@@ -91,9 +91,9 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     pub fn solve_to_spine(
         &mut self,
         unknown: Unknown,
-        type_: Value<Unknown>,
-        spine: &[crate::rules::value::Local<Unknown>],
-        value: Value<Unknown>,
+        type_: Value,
+        spine: &[crate::rules::value::Local],
+        value: Value,
     ) -> Result<Result<(), Escape>, Wrong> {
         self.solve_written(unknown, |check| {
             crate::writer::quote::quote_over_spine(check, value, unknown, type_, spine)
@@ -164,7 +164,7 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
         &mut self,
         unknown: Unknown,
         decided: &crate::writer::proof::DecidedPart,
-        outer: &[(crate::rules::value::Local<Unknown>, u32)],
+        outer: &[(crate::rules::value::Local, u32)],
     ) -> Result<Term, Escape> {
         let crate::writer::proof::DecidedPart {
             goal,
@@ -193,9 +193,9 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
         for local in locals {
             let type_ = self.state.region.locals[local.0].type_;
             let type_ = quote_closed(self, type_, &naming)?;
-            let at = self.work.builder.bind();
+            let at = self.work.writer_mut().builder.bind();
             binders.push((at, binder(type_)));
-            let level = self.work.builder.depth() - 1;
+            let level = self.work.writer_mut().builder.depth() - 1;
             naming.push((*local, level));
             // A branch of a proof by cases is written under its fields
             // probed again, each the variable of the search's field at
@@ -210,11 +210,11 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
         }
         for type_ in stated {
             let type_ = quote_closed(self, *type_, &naming)?;
-            let at = self.work.builder.bind();
+            let at = self.work.writer_mut().builder.bind();
             binders.push((at, binder(type_)));
         }
         let proved = quote_closed(self, *goal, &naming)?;
-        let builder = &mut self.work.builder;
+        let builder = &mut self.work.writer_mut().builder;
         let closed = builder.function_type(luminus_terms::Kind::Erased, &binders, proved);
         let count = u32::try_from(locals.len()).map_err(|_| Escape::Wrong(Wrong::Malformed))?;
         let callee = builder.decided(closed, count, certificate);
@@ -226,7 +226,11 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
         {
             arguments.push(quote_within(self, value, unknown, outer)?);
         }
-        Ok(self.work.builder.application(callee, &arguments))
+        Ok(self
+            .work
+            .writer_mut()
+            .builder
+            .application(callee, &arguments))
     }
 
     /// A term the kernel's driver only checks (`Check::inferable`) that
@@ -271,10 +275,10 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     }
 }
 
-impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// A new unknown of a type in the scope now, as a term and its value;
     /// whoever runs the rules says what fills it.
-    pub(crate) fn unknown_here(&mut self, type_: Value<Unknown>) -> Result<(Unknown, Term), Wrong> {
+    pub(crate) fn unknown_here(&mut self, type_: Value) -> Result<(Unknown, Term), Wrong> {
         let environment = self.work.environment_now();
         self.unknown_in(type_, environment)
     }
@@ -284,10 +288,10 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// (`Check::entry_made`). O(1).
     fn unknown_in(
         &mut self,
-        type_: Value<Unknown>,
+        type_: Value,
         environment: Environment,
     ) -> Result<(Unknown, Term), Wrong> {
-        let (unknown, term) = self.work.builder.unknown();
+        let (unknown, term) = self.work.writer_mut().builder.unknown();
         self.entry_made(unknown, type_, environment)?;
         self.made_as(unknown, crate::rules::entries::MadeAs::Here);
         Ok((unknown, term))
@@ -306,7 +310,7 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// `Malformed` where `naming` gives no local for such a level.
     fn environment_naming(
         &mut self,
-        naming: &[(crate::rules::value::Local<Unknown>, u32)],
+        naming: &[(crate::rules::value::Local, u32)],
     ) -> Result<Environment, Wrong> {
         let now = self.work.environment_now();
         let (outside, depth) = (self.state.region.depth(now), self.work.depth());
@@ -337,8 +341,8 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// # Errors
     ///
     /// None yet: reading an unknown refuses nothing.
-    pub fn unknown_read_here(&mut self, unknown: Unknown) -> Result<Value<Unknown>, Wrong> {
-        let term = self.work.builder.unknown_mention(unknown);
+    pub fn unknown_read_here(&mut self, unknown: Unknown) -> Result<Value, Wrong> {
+        let term = self.work.writer_mut().builder.unknown_mention(unknown);
         let environment = self.work.environment_now();
         self.evaluate(term, environment)
     }
@@ -355,10 +359,10 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     #[doc(hidden)]
     pub fn stated_value(
         &mut self,
-        value: Value<Unknown>,
-        type_: Value<Unknown>,
-        naming: &[(crate::rules::value::Local<Unknown>, u32)],
-    ) -> Result<Term, Refusal<Unknown>> {
+        value: Value,
+        type_: Value,
+        naming: &[(crate::rules::value::Local, u32)],
+    ) -> Result<Term, Refusal> {
         match quote_naming(self, value, Target::Here, naming, &mut Vec::new()) {
             Ok(term) => Ok(term),
             Err(Escape::Waits(on)) => {
@@ -384,10 +388,7 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// # Errors
     ///
     /// None yet: making an unknown refuses nothing.
-    pub fn hole(
-        &mut self,
-        expected: Expected<Unknown>,
-    ) -> Result<(Unknown, Typed<Unknown>), Refusal<Unknown>> {
+    pub fn hole(&mut self, expected: Expected) -> Result<(Unknown, Typed), Refusal> {
         let (unknown, term) = self.unknown_here(expected.type_())?;
         Ok((unknown, self.written_here(term, expected.type_())))
     }
@@ -400,10 +401,7 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// # Errors
     ///
     /// `NotAType` where the value is no type.
-    pub fn hole_of(
-        &mut self,
-        type_: Value<Unknown>,
-    ) -> Result<(Unknown, Typed<Unknown>), Refusal<Unknown>> {
+    pub fn hole_of(&mut self, type_: Value) -> Result<(Unknown, Typed), Refusal> {
         let expected = self.as_type(type_)?;
         self.hole(expected)
     }
@@ -414,7 +412,7 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// # Errors
     ///
     /// None yet: making an unknown refuses nothing.
-    pub fn type_hole(&mut self) -> Result<(Unknown, Typed<Unknown>), Refusal<Unknown>> {
+    pub fn type_hole(&mut self) -> Result<(Unknown, Typed), Refusal> {
         let any = self.expected(Value::sort(None));
         self.hole(any)
     }
@@ -435,7 +433,7 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
             return Ok(None);
         }
         let site = self.new_site()?;
-        self.work.builder.mention_read_at(site, import);
+        self.work.writer_mut().builder.mention_read_at(site, import);
         Ok(Some(site))
     }
 
@@ -450,10 +448,10 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// At the bound of the check.
     pub fn constructor_fields(
         &mut self,
-        of: Value<Unknown>,
+        of: Value,
         number: usize,
-        fields: &[Value<Unknown>],
-    ) -> Result<Fitted<Unknown, Option<ConstructorAt>>, Refusal<Unknown>> {
+        fields: &[Value],
+    ) -> Result<Fitted<Option<ConstructorAt>>, Refusal> {
         let mut waits = Vec::new();
         let answer = self.constructor_fields_waiting(of, number, fields, &mut waits)?;
         Ok(Fitted::new(answer, waits, true))
@@ -463,11 +461,11 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// `waits`.
     fn constructor_fields_waiting(
         &mut self,
-        of: Value<Unknown>,
+        of: Value,
         number: usize,
-        fields: &[Value<Unknown>],
+        fields: &[Value],
         waits: &mut crate::writer::applied::Waits,
-    ) -> Result<Option<ConstructorAt>, Refusal<Unknown>> {
+    ) -> Result<Option<ConstructorAt>, Refusal> {
         let Value::Rigid(rigid) = self.weak_head(of)? else {
             return Ok(None);
         };
@@ -548,12 +546,8 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// or where it holds events of a walk apart not placed; `Given` where
     /// the unknown is no open entry or has a value; and what the fit
     /// refuses.
-    pub fn fill_unknown(
-        &mut self,
-        unknown: Unknown,
-        part: Typed<Unknown>,
-    ) -> Result<Fitted<Unknown, ()>, Refusal<Unknown>> {
-        if part.depth() != self.work.builder.unknown_depth(unknown) {
+    pub fn fill_unknown(&mut self, unknown: Unknown, part: Typed) -> Result<Fitted<()>, Refusal> {
+        if part.depth() != self.work.writer_mut().builder.unknown_depth(unknown) {
             return Err(Wrong::Misplaced.into());
         }
         // The walk that gives it placed its events where it stood
@@ -599,7 +593,7 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
         term: Term,
         type_term: Term,
     ) -> Term {
-        let builder = &mut self.work.builder;
+        let builder = &mut self.work.writer_mut().builder;
         let depth = builder.unknown_depth(unknown);
         let detached = builder.detach(depth);
         let variable = builder.bind();
@@ -626,10 +620,7 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     ///
     /// What writing the value back refuses, and what the rules refuse of
     /// the term written.
-    pub fn written_typed(
-        &mut self,
-        value: Value<Unknown>,
-    ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
+    pub fn written_typed(&mut self, value: Value) -> Result<Typed, Refusal> {
         self.written_typed_naming(value, &[])
     }
 
@@ -642,9 +633,9 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// What writing the type back refuses.
     pub fn written_typed_naming(
         &mut self,
-        value: Value<Unknown>,
-        naming: &[(crate::rules::value::Local<Unknown>, u32)],
-    ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
+        value: Value,
+        naming: &[(crate::rules::value::Local, u32)],
+    ) -> Result<Typed, Refusal> {
         let term = self.stated_value(value, Value::sort(None), naming)?;
         let environment = self.work.environment_now();
         // The values were made by rules that compared their parts: what
@@ -663,10 +654,7 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// # Errors
     ///
     /// None yet: making an unknown refuses nothing.
-    pub fn sequence_type(
-        &mut self,
-        sequence: &mut Sequence<Unknown>,
-    ) -> Result<Expected<Unknown>, Refusal<Unknown>> {
+    pub fn sequence_type(&mut self, sequence: &mut Sequence) -> Result<Expected, Refusal> {
         if let Some(expected) = sequence.expected() {
             return Ok(expected);
         }
@@ -691,9 +679,9 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// `Unfitted`, and what writing the value back refuses.
     pub fn written_back(
         &mut self,
-        value: Value<Unknown>,
-        expected: Expected<Unknown>,
-    ) -> Result<Fitted<Unknown, Typed<Unknown>>, Refusal<Unknown>> {
+        value: Value,
+        expected: Expected,
+    ) -> Result<Fitted<Typed>, Refusal> {
         let mut waits = Vec::new();
         self.fitted_by_its_type(value, expected.type_(), &mut waits)?;
         let mentions = self.recursion.own_written;
@@ -719,7 +707,7 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// source, to the part, of the type the rule found for it, which the
     /// statement states. The answer is the binding; the name's binder is
     /// open in the writer, and the scope stands inside it. A `constant`
-    /// is a part the checker computed (`Check::computed`). `began` is
+    /// is a part the checker computed (`Check::computed_begins`). `began` is
     /// where the walk of the part began: the name is closed where what
     /// was walked since is, as the kernel reads the statement.
     ///
@@ -729,13 +717,13 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// what writing the type back refuses.
     pub fn bind_in_front(
         &mut self,
-        sequence: &mut Sequence<Unknown>,
-        (mut part, began): (Typed<Unknown>, &crate::rules::count::Began),
+        sequence: &mut Sequence,
+        (mut part, began): (Typed, &crate::rules::count::Began),
         verdict: Verdict,
-        members: &[Leaned<Unknown>],
+        members: &[Leaned],
         name: Option<&str>,
         constant: bool,
-    ) -> Result<Value<Unknown>, Refusal<Unknown>> {
+    ) -> Result<Value, Refusal> {
         // The name stands where the part did, once, in its statement:
         // what the part holds, whole, is the name's.
         let holding = part.holding_taken();
@@ -762,7 +750,7 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
             constant,
             value,
         });
-        let name = name.map(|name| self.work.builder.name(name));
+        let name = name.map(|name| self.work.writer_mut().builder.name(name));
         self.named_in(sequence, name);
         Ok(binding)
     }
@@ -785,11 +773,11 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// and what writing the type back refuses.
     pub fn reserve(
         &mut self,
-        sequence: &mut Sequence<Unknown>,
-        part: &Typed<Unknown>,
+        sequence: &mut Sequence,
+        part: &Typed,
         began: &crate::rules::count::Began,
         name: Option<&str>,
-    ) -> Result<(Value<Unknown>, Reserved), Refusal<Unknown>> {
+    ) -> Result<(Value, Reserved), Refusal> {
         let type_ = part.type_();
         let stated = self.stated_value(type_, Value::sort(None), &[])?;
         self.room(sequence, 1);
@@ -808,7 +796,7 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
             constant: false,
             value,
         });
-        let name = name.map(|name| self.work.builder.name(name));
+        let name = name.map(|name| self.work.writer_mut().builder.name(name));
         self.named_in(sequence, name);
         // The value of the name, until the part decides what it is.
         let (value, term) = self.unknown_here(type_)?;
@@ -842,17 +830,17 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
         &mut self,
         reserved: Reserved,
         verdict: Verdict,
-        members: &[Leaned<Unknown>],
-    ) -> Result<(), Refusal<Unknown>> {
+        members: &[Leaned],
+    ) -> Result<(), Refusal> {
         let local = reserved.local;
-        let depth = self.work.builder.unknown_depth(reserved.value);
-        let detached = self.work.builder.detach(depth);
+        let depth = self.work.writer_mut().builder.unknown_depth(reserved.value);
+        let detached = self.work.writer_mut().builder.detach(depth);
         let term = match verdict {
             // A new value: nothing read the value of the name, which had
             // none, and the value of the name is the name itself.
             Verdict::NoTerm => {
                 self.state.region.locals[local.0].value = None;
-                Some(self.work.builder.at(depth - 1))
+                Some(self.work.writer_mut().builder.at(depth - 1))
             }
             Verdict::Term | Verdict::Undecided => {
                 let (term, made) = self.work.raise(reserved.part, depth - 1);
@@ -864,7 +852,7 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
                 Some(term)
             }
         };
-        self.work.builder.attach(detached);
+        self.work.writer_mut().builder.attach(detached);
         let term = term.ok_or(Wrong::Misplaced)?;
         if verdict == Verdict::Undecided {
             let kept = &mut self.state.region.provisional;
@@ -882,7 +870,7 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     }
 }
 
-impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// A binding whose value is a call that is a term only where some
     /// members not decided yet are no actions (`Verdict::Undecided`): its
     /// value is set aside, and the name's value is an unknown of the scope
@@ -894,10 +882,7 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// # Errors
     ///
     /// What writing the value back refuses.
-    pub fn decide_late(
-        &mut self,
-        binding: Value<Unknown>,
-    ) -> Result<Option<Late>, Refusal<Unknown>> {
+    pub fn decide_late(&mut self, binding: Value) -> Result<Option<Late>, Refusal> {
         let Value::Local(local) = binding else {
             return Ok(None);
         };
@@ -909,7 +894,7 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
         // The value as a term, and the name, of the scope inside it, where
         // the unknown stands.
         let term = self.stated_value(value, node.type_, &[])?;
-        let builder = &mut self.work.builder;
+        let builder = &mut self.work.writer_mut().builder;
         let name = builder.at(builder.depth() - 1);
         let (unknown, mention) = self.unknown_here(node.type_)?;
         let environment = self.work.environment_now();
@@ -937,15 +922,11 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// # Errors
     ///
     /// What giving the entry its value refuses (`Check::give_entry`).
-    pub fn settle_late(
-        &mut self,
-        late: Late,
-        acts: impl Fn(luminus_terms::Member) -> bool,
-    ) -> Result<(), Refusal<Unknown>> {
-        let new_value = late.members.iter().any(|leaned| {
-            self.leaned_decided(*leaned, |member| Some(acts(member)))
-                .unwrap_or(false)
-        });
+    pub fn settle_late(&mut self, late: Late, acts: &[bool]) -> Result<(), Refusal> {
+        let new_value = late
+            .members
+            .iter()
+            .any(|leaned| self.leaned_decided_as(*leaned, acts));
         let term = match new_value {
             true => {
                 self.state.region.locals[late.local.0].value = None;
@@ -967,8 +948,8 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
 #[derive(Debug)]
 #[must_use]
 pub struct Late {
-    local: crate::rules::value::Local<Unknown>,
-    members: Vec<Leaned<Unknown>>,
+    local: crate::rules::value::Local,
+    members: Vec<Leaned>,
     value: Term,
     name: Term,
     unknown: Unknown,
@@ -992,7 +973,7 @@ pub struct Reserved {
     /// The environment the part was typed in.
     environment: Environment,
     value: Unknown,
-    local: crate::rules::value::Local<Unknown>,
+    local: crate::rules::value::Local,
 }
 
 impl Reserved {
@@ -1005,7 +986,7 @@ impl Reserved {
 
     /// The name the statement binds.
     #[must_use]
-    pub fn local(&self) -> crate::rules::value::Local<Unknown> {
+    pub fn local(&self) -> crate::rules::value::Local {
         self.local
     }
 }

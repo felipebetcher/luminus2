@@ -83,7 +83,7 @@ use std::rc::Rc;
 use luminus_kernel::{
     Budget, EliminationShape, HeadShape, Local, ProofCase, ProofPart, ProofStep, Shape, Value,
 };
-use luminus_terms::{Read as _, Unknown};
+use luminus_terms::Read as _;
 
 use crate::deciders::{self, Answer, Failure, Goal, Proof, When, Within};
 use crate::elaboration::{Ck, Elab};
@@ -97,18 +97,18 @@ type Former = (usize, u32);
 /// What a value waits on by a `match`.
 #[derive(Clone, Copy)]
 enum Waited {
-    Variable(Local<Unknown>),
-    Value(Value<Unknown>),
+    Variable(Local),
+    Value(Value),
 }
 
 /// The goal decided by cases on what it or a hypothesis waits on: the
 /// proof, the answer of the first branch not proved, or none where
 /// nothing is split.
 pub(crate) fn split(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
     when: When,
-    read: &[Value<Unknown>],
+    read: &[Value],
     named: &[deciders::Split],
 ) -> Elab<Option<Answer>> {
     let hypotheses = goal.hypotheses(check)?;
@@ -172,7 +172,7 @@ pub(crate) fn split(
     }
     // What the decider read, where it says; else the goal and the
     // hypotheses whole.
-    let roots: Vec<Value<Unknown>> = match read {
+    let roots: Vec<Value> = match read {
         [] => std::iter::once(goal.type_())
             .chain(hypotheses.iter().map(|&(_, type_)| type_))
             .collect(),
@@ -297,7 +297,7 @@ pub(crate) fn split(
 /// is sought again under it. None where no atom has bounds or the goal
 /// is not proved with them. So independent `match`es cost the sum of
 /// their cases, not the product, where their bounds are enough.
-fn by_bounds(check: &mut Ck<'_>, goal: &Goal<'_>, read: &[Value<Unknown>]) -> Elab<Option<Answer>> {
+fn by_bounds(check: &mut Ck<'_, '_>, goal: &Goal<'_>, read: &[Value]) -> Elab<Option<Answer>> {
     let mut facts = Vec::new();
     for &atom in read {
         let Some((least, greatest)) = bounds(check, atom)? else {
@@ -349,14 +349,14 @@ fn by_bounds(check: &mut Ck<'_>, goal: &Goal<'_>, read: &[Value<Unknown>]) -> El
 }
 
 /// The least value of an atom, none where it is zero, and its greatest.
-type Bounds = (Option<Value<Unknown>>, Value<Unknown>);
+type Bounds = (Option<Value>, Value);
 
 /// The least and the greatest value of an atom of the `Natural` that is
 /// a `match` on a variable and computes to a closed number under each
 /// constructor that fits: each the value in its case, the least none
 /// where it is zero. None for any other atom. O(the constructors), a
 /// probe and a weak head each.
-fn bounds(check: &mut Ck<'_>, atom: Value<Unknown>) -> Elab<Option<Bounds>> {
+fn bounds(check: &mut Ck<'_, '_>, atom: Value) -> Elab<Option<Bounds>> {
     let weak = check.weak_head(atom)?;
     let (Shape::Neutral(neutral), _) = check.shape(weak)? else {
         return Ok(None);
@@ -375,8 +375,8 @@ fn bounds(check: &mut Ck<'_>, atom: Value<Unknown>) -> Elab<Option<Bounds>> {
         return Ok(None);
     };
     let environment = check.writer().environment_now();
-    let mut least: Option<(Vec<u32>, Value<Unknown>)> = None;
-    let mut greatest: Option<(Vec<u32>, Value<Unknown>)> = None;
+    let mut least: Option<(Vec<u32>, Value)> = None;
+    let mut greatest: Option<(Vec<u32>, Value)> = None;
     for number in 0..count as u32 {
         let Some(probe) = check.probe(type_, Value::Local(variable), number, environment)? else {
             continue;
@@ -423,12 +423,12 @@ fn below(left: &[u32], right: &[u32]) -> bool {
 
 /// One question of the budget of cases of the question in work spent:
 /// whether one was left (`deciders::budget`).
-fn spent(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<bool> {
+fn spent(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<bool> {
     Ok(crate::deciders::budget(check, goal)?.split())
 }
 
 /// The former at the weak head of a type.
-fn former_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Former>> {
+fn former_of(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<Former>> {
     let weak = check.weak_head(type_)?;
     Ok(match check.shape(weak)? {
         (Shape::Rigid(mentioned, _), _) => Some((
@@ -444,10 +444,10 @@ fn former_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Former>> 
 /// arguments of a call or a constructor, the fields of a tuple and the
 /// value a neutral eliminates, and not under a binder. O(the values
 /// read).
-fn waited(check: &mut Ck<'_>, roots: &[Value<Unknown>]) -> Elab<Vec<Waited>> {
+fn waited(check: &mut Ck<'_, '_>, roots: &[Value]) -> Elab<Vec<Waited>> {
     let mut seen = Set::default();
     let mut found = Vec::new();
-    let mut work: Vec<Value<Unknown>> = roots.iter().rev().copied().collect();
+    let mut work: Vec<Value> = roots.iter().rev().copied().collect();
     while let Some(value) = work.pop() {
         if !seen.insert(value) {
             continue;
@@ -513,8 +513,8 @@ fn waited(check: &mut Ck<'_>, roots: &[Value<Unknown>]) -> Elab<Vec<Waited>> {
 /// constructors the probe is asked of, its former, and the formers of
 /// the splits it comes from.
 struct Split {
-    variable: Local<Unknown>,
-    type_: Value<Unknown>,
+    variable: Local,
+    type_: Value,
     count: usize,
     former: Former,
     ancestry: Rc<[Former]>,
@@ -525,10 +525,10 @@ struct Split {
 /// what `base` holds and the fields. The proof is the `match` on the
 /// variable at `motive`.
 fn split_variable(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
     when: When,
-    motive: Value<Unknown>,
+    motive: Value,
     base: Within,
     split: Split,
 ) -> Elab<Answer> {
@@ -553,7 +553,7 @@ fn split_variable(
         let Some(probe) = check.probe(type_, Value::Local(variable), number, environment)? else {
             continue;
         };
-        let fields: Vec<Local<Unknown>> = probe
+        let fields: Vec<Local> = probe
             .fields
             .iter()
             .filter_map(|field| match field {
@@ -628,7 +628,7 @@ fn split_variable(
 /// one inside another each add theirs, the outermost first. A
 /// refutation with no case as it is.
 fn in_case(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     refutation: deciders::Refutation,
     (name, case): (String, Option<String>),
     asked: String,
@@ -673,11 +673,11 @@ fn in_case(
 /// where the proposition was split on already on this path, or has no
 /// decision.
 fn split_decision(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
     when: When,
     base: Within,
-    proposition: Value<Unknown>,
+    proposition: Value,
 ) -> Elab<Option<Answer>> {
     for &before in &base.decided {
         if check.converts_as_it_stands(before, proposition)? {
@@ -701,7 +701,7 @@ fn split_decision(
         else {
             continue;
         };
-        let fields: Vec<Local<Unknown>> = probe
+        let fields: Vec<Local> = probe
             .fields
             .iter()
             .filter_map(|field| match field {
@@ -782,8 +782,8 @@ pub(crate) type ConstructorHead = (usize, luminus_terms::Member, u32);
 /// The constructor a value is written with at its weak head, a list
 /// literal read as its constructors; none for any other value.
 pub(crate) fn constructor_head(
-    check: &mut Ck<'_>,
-    value: Value<Unknown>,
+    check: &mut Ck<'_, '_>,
+    value: Value,
 ) -> Elab<Option<ConstructorHead>> {
     let mut weak = check.weak_head(value)?;
     if let (Shape::Literal(literal), _) = check.shape(weak)?
@@ -797,7 +797,7 @@ pub(crate) fn constructor_head(
     let declaration = match mentioned.block {
         Some(block) => {
             check
-                .run()
+                .elaboration
                 .parts_read
                 .borrow_mut()
                 .push(crate::names::ReadOf {
@@ -829,9 +829,9 @@ pub(crate) fn constructor_head(
 /// reads the cases as the kernel computes them. O(the constructors, a
 /// probe and a weak head each).
 pub(crate) fn inverse(
-    check: &mut Ck<'_>,
-    call: Value<Unknown>,
-) -> Elab<Option<(Local<Unknown>, Vec<ConstructorHead>)>> {
+    check: &mut Ck<'_, '_>,
+    call: Value,
+) -> Elab<Option<(Local, Vec<ConstructorHead>)>> {
     let weak = check.weak_head(call)?;
     let (Shape::Neutral(neutral), _) = check.shape(weak)? else {
         return Ok(None);
@@ -871,13 +871,13 @@ pub(crate) fn inverse(
 /// split. None where nothing reads `e` but `e`, which no split reduces.
 /// O(the hypotheses), and the split.
 fn generalized(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
     when: When,
     base: Within,
-    (scrutinee, type_, count, former): (Value<Unknown>, Value<Unknown>, usize, Former),
+    (scrutinee, type_, count, former): (Value, Value, usize, Former),
 ) -> Elab<Option<Answer>> {
-    let Some((block, member)) = check.run_mut().role(Role::Equal) else {
+    let Some((block, member)) = check.elaboration.role(Role::Equal) else {
         return Ok(None);
     };
     let equal = check.writer_mut().import(block, member);
