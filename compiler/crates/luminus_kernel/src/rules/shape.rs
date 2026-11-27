@@ -1165,7 +1165,50 @@ impl<'s> Check<'s> {
         else {
             return Err(Wrong::Malformed);
         };
-        self.variable_replaced(node.instance, scrutinee, node.environment)
+        let Some(index) = self.variable_replaced(node.instance, scrutinee, node.environment)?
+        else {
+            return Ok(None);
+        };
+        Ok((!self.states_equation_of(node, index)?).then_some(index))
+    }
+
+    /// Whether a branch of a `match` states a hypothesis that reads the
+    /// variable at `index` of the `match`'s environment: the equation of
+    /// a scrutinee the rule did not refine, as a name a statement bound
+    /// to a value. Such a `match` was not typed with the variable refined,
+    /// so it is written over the value, where the rule asks that equation
+    /// again; over a new variable it would ask none. A walk of the types
+    /// of the hypotheses as written, O(their nodes).
+    fn states_equation_of(&mut self, node: ClosureNode, index: u32) -> Result<bool, Wrong> {
+        let Form::Match {
+            branches, default, ..
+        } = self.state.form(&self.work, node.instance, node.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        // A term, and how many binders of the `match` stand around it.
+        let mut work: Vec<(luminus_terms::Term, u32)> = Vec::new();
+        for branch in branches.iter().map(|(_, branch)| branch).chain(default) {
+            let form = self.state.branch_form(&self.work, node.instance, branch);
+            let fields = form.fields() as u32;
+            for (position, type_) in form.hypotheses.iter().enumerate() {
+                work.push((type_, fields + position as u32));
+            }
+        }
+        while let Some((term, depth)) = work.pop() {
+            self.state.step()?;
+            if let Form::Variable(read) = self.state.form(&self.work, node.instance, term) {
+                if read.checked_sub(depth) == Some(index) {
+                    return Ok(true);
+                }
+                continue;
+            }
+            self.state
+                .parts(&self.work, node.instance, term, &mut |part, binders| {
+                    work.push((part, depth + binders));
+                });
+        }
+        Ok(false)
     }
 
     /// Where the statement a sequence being read stands at takes apart a

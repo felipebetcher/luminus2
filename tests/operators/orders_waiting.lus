@@ -38,3 +38,19 @@ decided = function () -> u8 {
     }
 };
 
+// Written back as the value of a block that waited, the `match` on `c` is
+// written over the value `c` names: its branches state the equation of
+// `c`, a name bound to a value, which a new variable would not ask.
+in_a_block = function () -> u8 {
+    kept: u8 = {
+        y = make();
+        w = make();
+        c = y < w;
+        z: u8 = y;
+        match c {
+            .Yes { z }
+            .No { w }
+        }
+    };
+    kept
+};
