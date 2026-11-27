@@ -1,6 +1,9 @@
 // A constructor is cast where it stands, as a variable is: `.Done`, a
 // `Ch(.Nil)`, where `Ch(items)` is expected with `items == .Nil` in
-// scope, in either order, and as a field.
+// scope, in either order, and as a field. An unknown the two types fix
+// beside the pair cast along is solved whatever the order of the pairs:
+// after it (`inside`), before it (`before`), or on both sides of it
+// (`between`).
 Ch = ghost type (items: List(u64)) {
     Done: Self(.Nil),
     Link(item: u64 = _, tail: List(u64) = _, more: Self(tail)): Self(.Prepend(item, tail)),
@@ -25,4 +28,25 @@ variable = function (items: List(u64), none: items == .Nil, d: Ch(.Nil)) -> Ch(i
 bound = function (items: List(u64), none: items == .Nil) -> Ch(items) {
     d: Ch(.Nil) = .Done;
     d
+};
+
+Back = type { Empty, Snoc(init: Self, last: u64) };
+
+Bk = ghost type (items: Back) {
+    Done: Self(.Empty),
+    Link(tail: Back = _, item: u64 = _, more: Self(tail)): Self(.Snoc(init = tail, last = item)),
+};
+
+before = function (items: Back, x: u64, none: items == .Empty) -> Bk(.Snoc(init = items, last = x)) {
+    .Link(.Done)
+};
+
+Three = type { Make(first: u64, middle: List(u64), last: u64) };
+
+Tr = ghost type (three: Three) {
+    Ends(first: u64 = _, last: u64 = _): Self(.Make(first = first, middle = .Nil, last = last)),
+};
+
+between = function (items: List(u64), x: u64, y: u64, none: items == .Nil) -> Tr(.Make(first = x, middle = items, last = y)) {
+    .Ends
 };

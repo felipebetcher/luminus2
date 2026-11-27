@@ -56,8 +56,18 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   decide, each with the unknown it waits on and how it was asked; the
   two values convert exactly where every pair does, and conversion goes
   on past a blocked pair, so a pair apart decides in any order. Apart
-  keeps the pairs met unsolved on the way (`Unequal`), which no answer
-  rests on and whoever solves solves as it meets them. A rule
+  says only that the two differ (`No`) and holds no pair. Where two
+  types differ is the same comparison going on past every pair apart,
+  with the pairs blocked beside them (`Check::blocked_beside`): what an
+  answer that two values differ holds is the type parameter of
+  `Conversion` (`Difference`), conversion's `No`, which ends a
+  conjunction at the first pair apart (`Conversion::ends`), or the
+  question's `Beside`. A loop over pairs that must all hold ends at
+  `ends`; an alternative tried where a part `differs` drops what the
+  part held with it; a spine goes on past a pair apart only where the
+  two are of one shape (`spines_compared`); and a question asked inside
+  a comparison is conversion's. A pair waits only on an unknown not
+  solved (`Check::waiting_on`). A rule
   that needs the answer asks `Check::convert`, `fits` or `has_type`,
   which hand a blocked answer to the run from one place
   (`Run::undecided`); conversion alone (`Check::conversion`) is for a

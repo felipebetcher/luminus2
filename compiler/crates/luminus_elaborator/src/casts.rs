@@ -15,6 +15,14 @@
 //! and `rewrite` abstract every occurrence of a side, which can make the
 //! motive no type, and take places that should stay).
 //!
+//! Where the two types hold unknowns, the cast first asks where they
+//! differ (`Check::blocked_beside`): the pairs their comparison leaves
+//! blocked beside the pairs apart, past every one of those, which it
+//! solves by the one function that solves from pairs (`unify.rs`,
+//! `undecided`), all or none (`solved_beside`). So what an unknown is
+//! solved with, and whether the cast stands, does not follow which pair
+//! of the two types comes first.
+//!
 //! A `match` on a proof of `Equal` whose type expected is no proposition,
 //! whose branch refines a variable that nothing else in scope names, is
 //! written as a `cast` along an `ap` (`transport`), its branch walked with
@@ -27,12 +35,12 @@
 //! where the arguments of a pair do not come out.
 
 use luminus_kernel::{
-    BinderPart, Binds, DefaultPart, Expected, Fresh, Refusal, Step, Typed, Value, Wrong,
+    BinderPart, Binds, Conversion, DefaultPart, Expected, Fresh, Refusal, Step, Typed, Value, Wrong,
 };
 use luminus_syntax::{Node, Pattern};
 use luminus_terms::{Kind, Unknown};
 
-use crate::elaboration::{Ck, Elab, Stop, node as at_node};
+use crate::elaboration::{Ck, Elab, Stop, Tried, attempt, node as at_node};
 use crate::expression::{check_against, checked, equal_of_role, escaped, sort, with_its_type};
 use crate::front::Front;
 use crate::statements::Writing;
@@ -574,7 +582,7 @@ pub(crate) fn cast_where_equal(
     expected: Value<Unknown>,
 ) -> Elab<Result<Typed<Unknown>, Typed<Unknown>>> {
     let found = typed.type_();
-    if check.holds_unknown(found)? || check.holds_unknown(expected)? {
+    if !solved_beside(check, found, expected)? {
         return Ok(Err(typed));
     }
     let mut pairs = Vec::new();
@@ -619,6 +627,39 @@ pub(crate) fn cast_where_equal(
     // a cast stands where its value does, so the value is kept to be
     // taken there.
     Ok(Ok(casts_over(check, node, &casts, typed.kept())?))
+}
+
+/// Whether two types that differ hold no unknown, once those the
+/// comparison of the two fixes are solved: the pairs it leaves blocked
+/// beside where they differ, past every pair apart
+/// (`Check::blocked_beside`), solved by the one function that solves
+/// from pairs (`unify.rs`, `undecided`). All of them or none: where a
+/// pair asked again comes out apart, or an unknown is left in either
+/// type, what was solved is given up, so what an unknown is solved with
+/// does not follow which pair came first. O(the comparison, and the
+/// pairs each solved or asked once for each unknown it waited on).
+fn solved_beside(
+    check: &mut Ck<'_>,
+    found: Value<Unknown>,
+    expected: Value<Unknown>,
+) -> Elab<bool> {
+    if !check.holds_unknown(found)? && !check.holds_unknown(expected)? {
+        return Ok(true);
+    }
+    let tried = attempt(check, |check| {
+        let answer = match check.blocked_beside(found, expected)? {
+            Some(blocked) => crate::unify::undecided(check, blocked, None)?,
+            None => Conversion::Equal,
+        };
+        let left =
+            answer.differs() || check.holds_unknown(found)? || check.holds_unknown(expected)?;
+        Ok(if left {
+            Tried::GivenUp(())
+        } else {
+            Tried::Kept(())
+        })
+    })?;
+    Ok(matches!(tried, Tried::Kept(())))
 }
 
 /// The proof of a pair the deciders could not decide yet: a hole where

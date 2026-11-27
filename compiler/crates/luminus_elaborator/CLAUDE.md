@@ -36,7 +36,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   case asked of the driver again; the splits a decider names
   (`deciders::Split`), and whether a call is inverted (`inverse`).
 - `casts`: casts and equal types: a value cast along the proofs in
-  scope, and a `match` on a proof written as a `cast` along an `ap`.
+  scope, once the unknowns the two types fix beside where they differ
+  are solved, and a `match` on a proof written as a `cast` along an `ap`.
 - `cells`: a binder with an address, and a value in no place that is
   indexed, as a cell in the frame.
 - `conditional`: the rules of computation with a condition, read by the

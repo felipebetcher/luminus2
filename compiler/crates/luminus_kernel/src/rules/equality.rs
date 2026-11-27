@@ -87,6 +87,7 @@ use crate::rules::check::Check;
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Over, Typed};
 use crate::rules::typing::Telescope;
+use crate::rules::undecided::Difference;
 use crate::rules::value::{
     Arguments, Environment, Global, Head, LiteralNode, RigidNode, RowNode, Value,
 };
@@ -128,12 +129,13 @@ pub(crate) struct Equality<U> {
 type KnownValue<'a, 's, R> =
     dyn Fn(&mut Check<'s, R>, luminus_terms::Target) -> Answer<Value<<R as Run<'s>>::Unknown>> + 'a;
 
-/// How two values are compared, for whoever compares two telescopes.
-pub(crate) type Compare<'a, 's, R> = dyn FnMut(
+/// How two values are compared, for whoever compares two telescopes,
+/// with what an answer that they differ holds (`undecided.rs`).
+pub(crate) type Compare<'a, 's, R, A> = dyn FnMut(
         &mut Check<'s, R>,
         Value<<R as Run<'s>>::Unknown>,
         Value<<R as Run<'s>>::Unknown>,
-    ) -> Answer<Conversion<<R as Run<'s>>::Unknown>>
+    ) -> Answer<Conversion<<R as Run<'s>>::Unknown, A>>
     + 'a;
 
 /// What an `Equal` stands for.
@@ -940,13 +942,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Two telescopes that have as many binders left: the types of the
     /// binders are one, each under the same new variable, and so are the
     /// results where `results` says they have one.
-    pub(crate) fn telescopes_one(
+    pub(crate) fn telescopes_one<A: Difference<R::Unknown>>(
         &mut self,
         mut left: Telescope,
         mut right: Telescope,
         results: bool,
-        compare: &mut Compare<'_, 's, R>,
-    ) -> Answer<Conversion<R::Unknown>> {
+        compare: &mut Compare<'_, 's, R, A>,
+    ) -> Answer<Conversion<R::Unknown, A>> {
         if left.count() - left.given() != right.count() - right.given() {
             return Ok(self.different());
         }
@@ -954,7 +956,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if results {
             let (left, right) = (self.telescope_kind(&left), self.telescope_kind(&right));
             answer = self.kinds_one(left, right)?;
-            if answer.differs() {
+            if answer.ends() {
                 return Ok(answer);
             }
         }
@@ -966,13 +968,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let (one, other) = (self.parameter(&left)?, self.parameter(&right)?);
             let next = compare(self, one, other)?;
             answer = self.and(answer, next);
-            if answer.differs() {
+            if answer.ends() {
                 return Ok(answer);
             }
             let held = self.marks_one(marks.0, marks.1, one);
             let next = self.answer_of(held)?;
             answer = self.and(answer, next);
-            if answer.differs() {
+            if answer.ends() {
                 return Ok(answer);
             }
             let variable = self.state.region.local(one);
