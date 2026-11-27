@@ -133,7 +133,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Closed {
         &mut self,
         check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        events: &mut [Event<R::Unknown, R::Place>],
+        events: &[Event<R::Unknown, R::Place>],
         entered: Entered<R::Unknown>,
     ) -> Rule<'s, (), R> {
         let closed = self.closed(entered.event);
@@ -160,7 +160,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Closed {
         &mut self,
         check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        events: &mut [Event<R::Unknown, R::Place>],
+        events: &[Event<R::Unknown, R::Place>],
         index: usize,
     ) -> Rule<'s, (), R> {
         let Event::Bind {
@@ -199,7 +199,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Closed {
         &mut self,
         check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        _events: &mut [Event<R::Unknown, R::Place>],
+        _events: &[Event<R::Unknown, R::Place>],
         using: &Using<R::Unknown, R::Place>,
     ) -> Rule<'s, (), R> {
         let Binder { closed, refused } = self.binders[using.binder as usize];
@@ -230,7 +230,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Closed {
         &mut self,
         _check: &mut Check<'s, R>,
         _paths: &Paths<R::Unknown, R::Place>,
-        events: &mut [Event<R::Unknown, R::Place>],
+        events: &[Event<R::Unknown, R::Place>],
         index: usize,
     ) -> Rule<'s, (), R> {
         let Event::Call { no_term, .. } = events[index] else {

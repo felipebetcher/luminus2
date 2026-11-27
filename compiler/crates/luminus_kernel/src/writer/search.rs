@@ -125,8 +125,23 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// taken as one too: what asks is a search, which the replay checks.
     /// O(the uses of the local, each the fields read of it).
     #[must_use]
-    pub fn spent(&self, local: Local<R::Unknown>, path: &[u32]) -> Option<R::Place> {
-        self.spent_reading(local, path, true)
+    ///
+    /// # Errors
+    ///
+    /// The unknown the count waits on there (`replay/ahead.rs`).
+    pub fn spent(
+        &mut self,
+        local: Local<R::Unknown>,
+        path: &[u32],
+    ) -> Result<Option<R::Place>, Refusal<R::Unknown>> {
+        let until = match self.count.reading_at {
+            Some((splice, _)) => match self.count.events[splice as usize] {
+                Event::Part { record, .. } => crate::rules::replay::Until::Later(record),
+                _ => crate::rules::replay::Until::Here,
+            },
+            None => crate::rules::replay::Until::Here,
+        };
+        self.refused_ahead(until, local, path)
     }
 
     /// As `spent`, of a use that read a field of the local on the way:

@@ -809,8 +809,15 @@ fn carried_operand<'s>(check: &mut Ck<'s>, node: Node, handed: Handed<'s>) -> El
 
 /// Whether what a part hands on is left out for the search where it is
 /// handed (`carried_operand`).
-fn searched(check: &Ck<'_>, handed: Handed<'_>) -> Elab<bool> {
-    Ok(handed.cell || (handed.token && check.spent(standing(check, handed)?, &[]).is_some()))
+fn searched(check: &mut Ck<'_>, handed: Handed<'_>) -> Elab<bool> {
+    if handed.cell {
+        return Ok(true);
+    }
+    if !handed.token {
+        return Ok(false);
+    }
+    let local = standing(check, handed)?;
+    Ok(check.spent(local, &[])?.is_some())
 }
 
 /// What a jump is: a call of a loop in work, `name(...)`, or its

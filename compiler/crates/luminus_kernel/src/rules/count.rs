@@ -590,11 +590,6 @@ pub(crate) enum Event<U, P> {
     },
     EnterSubject {
         kind: SubjectKind<U>,
-        /// How a value taken apart is held, once the replay knows.
-        held: Option<Held>,
-        /// The slot of a record that is opened, where it is a local or a
-        /// field of one: its fields stay in it.
-        opened: Option<u32>,
         place: P,
     },
     Leave,
@@ -737,7 +732,7 @@ pub(crate) struct Record {
     pub(crate) last: u32,
     /// The record its part was walked inside: one walked inside a part
     /// given up stands nowhere with it.
-    within: u32,
+    pub(crate) within: u32,
     stands: Stands,
     /// Whether its walk is in work, or waits to be taken up: events may
     /// still come to it, so the engine stops at its end.
@@ -747,9 +742,9 @@ pub(crate) struct Record {
     /// that was when it opened, and the engine may place it there before
     /// it is taken (`placed_early`). One a later rule places
     /// (`Check::walked_apart`) is read only once taken.
-    where_asked: bool,
+    pub(crate) where_asked: bool,
     /// Whether nothing is counted where it was opened.
-    erased: bool,
+    pub(crate) erased: bool,
     /// Whether the engine placed it before its rule took it.
     early: bool,
 }
@@ -919,7 +914,7 @@ pub(crate) struct Count<U, P> {
     pub(crate) records: Vec<Record>,
     /// The records being written, innermost last: an event goes to the
     /// last, or to the member's where none is.
-    writing: Vec<u32>,
+    pub(crate) writing: Vec<u32>,
     /// Each record placed nowhere (`placed_nowhere`), in the order they
     /// were, for an attempt given up to say them open again.
     nowhere: Vec<u32>,
@@ -936,6 +931,10 @@ pub(crate) struct Count<U, P> {
     /// finished so far (`Check::count_finished`). It runs only where no
     /// attempt is open, so an attempt given up leaves it as it was.
     pub(crate) engine: Option<Box<crate::rules::replay::Engine<U, P>>>,
+    /// How many times the engine read ahead (`replay/ahead.rs`): an
+    /// attempt given up after one takes the reading back, which may
+    /// stand under a refinement the attempt made.
+    pub(crate) readings: u32,
     /// Where a part walked later stands while it is walked: the uses
     /// logged then stand there.
     standing_at: Option<u32>,
@@ -1005,7 +1004,7 @@ pub(crate) struct CountMark<U, P> {
     closed: usize,
     placed_early_elsewhere: bool,
     taken_early: usize,
-    writing: Vec<u32>,
+    pub(crate) writing: Vec<u32>,
     erased: u32,
     place: P,
     faults: usize,
@@ -1028,6 +1027,7 @@ pub(crate) struct CountMark<U, P> {
     owed_kinds: usize,
     owed: usize,
     standing_at: Option<u32>,
+    readings: u32,
     open_branches: Vec<(u32, Vec<u32>)>,
     paths: usize,
     reading_at: Option<(u32, u32)>,
@@ -1085,6 +1085,7 @@ impl<U, P: Default> Count<U, P> {
             placed_early_elsewhere: false,
             taken_early: Vec::new(),
             engine: None,
+            readings: 0,
             standing_at: None,
             open_branches: Vec::new(),
             paths: Vec::new(),
@@ -1126,7 +1127,7 @@ impl<U, P: Default> Count<U, P> {
     }
 
     /// Whether a record is said: placed, or placed nowhere. O(1).
-    fn said(&self, record: u32) -> bool {
+    pub(crate) fn said(&self, record: u32) -> bool {
         self.records[record as usize].stands != Stands::Open
     }
 
@@ -1281,6 +1282,7 @@ impl<U, P: Default> Count<U, P> {
             taken_early,
             // It runs only where no attempt is open (`count_finished`).
             engine: _,
+            readings,
             standing_at,
             open_branches,
             paths,
@@ -1321,6 +1323,7 @@ impl<U, P: Default> Count<U, P> {
             owed_kinds: owed_kinds.len(),
             owed: owed.len(),
             standing_at: *standing_at,
+            readings: *readings,
             open_branches: open_branches.clone(),
             paths: paths.len(),
             reading_at: *reading_at,
@@ -1337,8 +1340,15 @@ impl<U, P: Default> Count<U, P> {
     pub(crate) fn back(&mut self, mark: CountMark<U, P>)
     where
         U: Copy + Eq + std::hash::Hash,
+        P: Copy,
     {
         let written = mark.events as u32;
+        // What the engine read ahead since the mark is taken back.
+        if let Some(engine) = &mut self.engine
+            && self.readings != mark.readings
+        {
+            engine.drop_ahead();
+        }
         // The uses logged since are named by the events since.
         for event in &self.events[mark.events..] {
             if let Event::Use { local, .. } = event
@@ -1440,6 +1450,7 @@ impl<U, P: Default> Count<U, P> {
             owed_kinds,
             owed,
             standing_at,
+            readings: _,
             open_branches,
             paths,
             reading_at,
@@ -1624,8 +1635,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         );
         self.count.events[event as usize] = Event::EnterSubject {
             kind,
-            held: None,
-            opened: None,
             place: self.count.place,
         };
         self.count.push(Event::Leave);

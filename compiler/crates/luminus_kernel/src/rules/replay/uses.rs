@@ -43,19 +43,20 @@
 //! fields once where its scope ends. Space: one slot for each local
 //! bound, and one for each field a path names.
 
+use super::trail::{Trailed, TrailedMap};
 use super::{Analysis, At, Entered, Match, Paths, Rule, Using};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::{Event, Fault, FaultKind, SubjectKind};
 use crate::rules::run::{Run, Wrong};
 use crate::rules::value::{Origin, Value};
-use luminus_structures::Map;
 
 /// What a `match` counted at a slot: its number, how many of its branches
 /// used the slot, and where one did.
 type Counted<P> = (u32, u32, Option<P>);
 
 /// The slot of a local, or of a field of one.
+#[derive(Clone, Copy)]
 struct Node<P> {
     used: Option<P>,
     field: u32,
@@ -72,14 +73,14 @@ struct Node<P> {
 }
 
 /// What the count keeps of a `match` whose branches run.
+#[derive(Clone, Copy)]
 struct Branches<P> {
     trail: usize,
     /// The binders bound before it: one bound inside is of one branch.
     binders: usize,
     bound: usize,
-    /// The slots its branches filled, each with what the `match` around
-    /// it had counted there, which stands again where this one ends.
-    touched: Vec<(u32, Counted<P>)>,
+    /// Where the slots its branches filled begin in `Uses::touched`.
+    touched: usize,
     /// Where the first branch that returns ends.
     first_end: Option<P>,
     /// The slot of the scrutinee that the default branch in work was
@@ -87,32 +88,92 @@ struct Branches<P> {
     given_back: Option<(u32, P)>,
 }
 
+/// The count's state. Each structure keeps its changes while the engine
+/// reads ahead (`trail.rs`).
 pub(super) struct Uses<P> {
-    nodes: Vec<Node<P>>,
+    nodes: Trailed<Node<P>>,
     /// The slot of each binder.
-    slots: Vec<u32>,
+    slots: Trailed<u32>,
     /// The slots filled since the innermost `match` started.
-    trail: Vec<u32>,
+    trail: Trailed<u32>,
     /// The binders in scope that are checked where their scope ends.
-    bound: Vec<u32>,
+    bound: Trailed<u32>,
     /// The slot each subject that was taken apart filled, by its event.
-    taken: Map<u32, u32>,
-    branches: Vec<Branches<P>>,
+    taken: TrailedMap<u32, u32>,
+    /// The slot of each record a pattern opened, by the event of its
+    /// subject: its fields stay in it.
+    opened: TrailedMap<u32, u32>,
+    branches: Trailed<Branches<P>>,
+    /// The slots the branches of each `match` open filled, each with what
+    /// the `match` around it had counted there, which stands again where
+    /// this one ends.
+    touched: Trailed<(u32, Counted<P>)>,
     /// Where `bound` stood where each function around began.
-    functions: Vec<usize>,
+    functions: Trailed<usize>,
 }
+
+/// Where the structures of `Uses` stood.
+#[derive(Clone, Copy)]
+pub(super) struct UsesMark([usize; 9]);
 
 impl<P: Copy> Uses<P> {
     pub(super) fn new() -> Self {
         Self {
-            nodes: Vec::new(),
-            slots: Vec::new(),
-            trail: Vec::new(),
-            bound: Vec::new(),
-            taken: Map::default(),
-            branches: Vec::new(),
-            functions: Vec::new(),
+            nodes: Trailed::new(),
+            slots: Trailed::new(),
+            trail: Trailed::new(),
+            bound: Trailed::new(),
+            taken: TrailedMap::new(),
+            opened: TrailedMap::new(),
+            branches: Trailed::new(),
+            touched: Trailed::new(),
+            functions: Trailed::new(),
         }
+    }
+
+    pub(super) fn keep(&mut self, keeping: bool) {
+        self.nodes.keep(keeping);
+        self.slots.keep(keeping);
+        self.trail.keep(keeping);
+        self.bound.keep(keeping);
+        self.taken.keep(keeping);
+        self.opened.keep(keeping);
+        self.branches.keep(keeping);
+        self.touched.keep(keeping);
+        self.functions.keep(keeping);
+    }
+
+    pub(super) fn mark(&self) -> UsesMark {
+        UsesMark([
+            self.nodes.mark(),
+            self.slots.mark(),
+            self.trail.mark(),
+            self.bound.mark(),
+            self.taken.mark(),
+            self.opened.mark(),
+            self.branches.mark(),
+            self.touched.mark(),
+            self.functions.mark(),
+        ])
+    }
+
+    pub(super) fn back(&mut self, UsesMark(mark): UsesMark) {
+        self.nodes.back(mark[0]);
+        self.slots.back(mark[1]);
+        self.trail.back(mark[2]);
+        self.bound.back(mark[3]);
+        self.taken.back(mark[4]);
+        self.opened.back(mark[5]);
+        self.branches.back(mark[6]);
+        self.touched.back(mark[7]);
+        self.functions.back(mark[8]);
+    }
+
+    /// Changes a slot.
+    fn change(&mut self, node: u32, change: impl FnOnce(&mut Node<P>)) {
+        let mut entry = self.nodes[node as usize];
+        change(&mut entry);
+        self.nodes.set(node as usize, entry);
     }
 
     fn node(&mut self, binder: u32, parent: Option<u32>, field: u32) -> u32 {
@@ -167,8 +228,9 @@ impl<P: Copy> Uses<P> {
         }
         let binder = self.nodes[node as usize].binder;
         let child = self.node(binder, Some(node), field);
-        self.nodes[child as usize].next = self.nodes[node as usize].first_child;
-        self.nodes[node as usize].first_child = Some(child);
+        let next = self.nodes[node as usize].first_child;
+        self.change(child, |entry| entry.next = next);
+        self.change(node, |entry| entry.first_child = Some(child));
         child
     }
 
@@ -191,6 +253,22 @@ impl<P: Copy> Uses<P> {
         place: P,
     ) -> Option<P> {
         let node = self.locate(binder, path);
+        if let Some(first) = self.used_in_a_whole(node) {
+            return Some(first);
+        }
+        // A whole used after a part of it is refused, and is used all the
+        // same: no path is then said to lack the parts left.
+        let part = self.used_below(node);
+        self.change(node, |entry| entry.used = Some(place));
+        if !paths.matches.is_empty() {
+            self.trail.push(node);
+        }
+        part
+    }
+
+    /// The use of a slot, or of a whole it is a part of, nearest first.
+    /// O(the fields of its path).
+    fn used_in_a_whole(&self, node: u32) -> Option<P> {
         let mut whole = Some(node);
         while let Some(at) = whole {
             if let Some(first) = self.nodes[at as usize].used {
@@ -198,14 +276,30 @@ impl<P: Copy> Uses<P> {
             }
             whole = self.nodes[at as usize].parent;
         }
-        // A whole used after a part of it is refused, and is used all the
-        // same: no path is then said to lack the parts left.
-        let part = self.used_below(node);
-        self.nodes[node as usize].used = Some(place);
-        if !paths.matches.is_empty() {
-            self.trail.push(node);
+        None
+    }
+
+    /// Where a use of the slot of a binder at a path, here, would be
+    /// refused: the earlier use of the slot or of a whole it is a part
+    /// of, else of a part of it. None where the count would take it.
+    /// It is the question `consume` asks before it fills the slot, and
+    /// makes no slot: a path no use named yet has the slot of its
+    /// longest part that one did. O(the fields of the path, and the
+    /// slots under it).
+    pub(super) fn refuses(&self, binder: u32, path: &[u32]) -> Option<P> {
+        let mut node = *self.slots.get(binder as usize)?;
+        let mut whole = true;
+        for &field in path {
+            match self.child(node, field) {
+                Some(child) => node = child,
+                None => {
+                    whole = false;
+                    break;
+                }
+            }
         }
-        part
+        self.used_in_a_whole(node)
+            .or_else(|| whole.then(|| self.used_below(node)).flatten())
     }
 
     /// The fields from a local to a node.
@@ -225,7 +319,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Uses<R::Place> {
         &mut self,
         check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        _events: &mut [Event<R::Unknown, R::Place>],
+        _events: &[Event<R::Unknown, R::Place>],
         entered: Entered<R::Unknown>,
     ) -> Rule<'s, (), R> {
         // A field read of a value with no name leaves the other fields
@@ -248,20 +342,13 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Uses<R::Place> {
         &mut self,
         _check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        events: &mut [Event<R::Unknown, R::Place>],
+        events: &[Event<R::Unknown, R::Place>],
         index: usize,
     ) -> Rule<'s, (), R> {
         let Event::Bind { inside, field, .. } = events[index] else {
             return Err(Wrong::Malformed.into());
         };
-        let opened = match inside.map(|event| events[event as usize]) {
-            Some(Event::EnterSubject {
-                held: Some(_),
-                opened,
-                ..
-            }) => opened,
-            _ => None,
-        };
+        let opened = inside.and_then(|event| self.opened.get(&event).copied());
         let binder = paths.binders.len() as u32 - 1;
         // A field of a record that has a slot is that part of the slot:
         // the record keeps the fields no name takes, and its scope
@@ -281,7 +368,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Uses<R::Place> {
         &mut self,
         check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        events: &mut [Event<R::Unknown, R::Place>],
+        events: &[Event<R::Unknown, R::Place>],
         using: &Using<R::Unknown, R::Place>,
     ) -> Rule<'s, (), R> {
         // What the checker computes counts nothing.
@@ -350,24 +437,13 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Uses<R::Place> {
                     .record(type_)?
                     .is_some_and(|record| record.fields() == 0);
                 let node = self.locate(binder, &path);
-                if let Event::EnterSubject {
-                    held: taken,
-                    opened,
-                    ..
-                } = &mut events[event as usize]
-                {
-                    *taken = Some(held);
-                    *opened = Some(node);
-                }
+                self.opened.insert(event, node);
                 if !no_field {
                     return Ok(());
                 }
                 None
             }
             (At::Taken { event }, _) => {
-                if let Event::EnterSubject { held: taken, .. } = &mut events[event as usize] {
-                    *taken = Some(held);
-                }
                 if held.once() {
                     let node = self.locate(binder, &path);
                     self.taken.insert(event, node);
@@ -421,7 +497,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Uses<R::Place> {
             trail: self.trail.len(),
             binders: paths.binders.len(),
             bound: self.bound.len(),
-            touched: Vec::new(),
+            touched: self.touched.len(),
             first_end: None,
             given_back: None,
         });
@@ -441,13 +517,15 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Uses<R::Place> {
         let Some(branches) = self.branches.pop() else {
             return;
         };
+        let touched = self.touched.split_off(branches.touched);
         if ended.returning == 0 {
             return;
         }
-        for (node, around) in branches.touched {
-            let entry = &mut self.nodes[node as usize];
-            entry.used = entry.joined;
-            (entry.stamp, entry.agree, entry.joined) = around;
+        for (node, around) in touched {
+            self.change(node, |entry| {
+                entry.used = entry.joined;
+                (entry.stamp, entry.agree, entry.joined) = around;
+            });
             if !paths.matches.is_empty() {
                 self.trail.push(node);
             }
@@ -458,15 +536,20 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Uses<R::Place> {
         &mut self,
         _check: &mut Check<'s, R>,
         _paths: &Paths<R::Unknown, R::Place>,
-        events: &mut [Event<R::Unknown, R::Place>],
+        events: &[Event<R::Unknown, R::Place>],
         index: usize,
     ) -> Rule<'s, (), R> {
         if let Event::GivenBack { subject } = events[index]
             && let Some(&node) = self.taken.get(&subject)
-            && let Some(used) = self.nodes[node as usize].used.take()
+            && let Some(used) = self.nodes[node as usize].used
         {
-            let branches = self.branches.last_mut().ok_or(Wrong::Malformed)?;
-            branches.given_back = Some((node, used));
+            self.change(node, |entry| entry.used = None);
+            let open = self
+                .branches
+                .update_last(|branches| branches.given_back = Some((node, used)));
+            if !open {
+                return Err(Wrong::Malformed.into());
+            }
         }
         Ok(())
     }
@@ -484,13 +567,14 @@ impl<P: Copy> Uses<P> {
         paths: &Paths<R::Unknown, P>,
         place: P,
     ) -> Rule<'s, (), R> {
-        let branches = self.branches.last_mut().ok_or(Wrong::Malformed)?;
-        let Some((node, first)) = branches.given_back.take() else {
+        let branches = *self.branches.last().ok_or(Wrong::Malformed)?;
+        let Some((node, first)) = branches.given_back else {
             return Ok(());
         };
+        self.branches
+            .update_last(|branches| branches.given_back = None);
         let trail = branches.trail;
-        let entry = &mut self.nodes[node as usize];
-        if entry.used.is_some() {
+        if self.nodes[node as usize].used.is_some() {
             if let Some(at) = self.trail[trail..]
                 .iter()
                 .rposition(|filled| *filled == node)
@@ -499,7 +583,7 @@ impl<P: Copy> Uses<P> {
             }
             return Ok(());
         }
-        entry.used = Some(first);
+        self.change(node, |entry| entry.used = Some(first));
         if !paths.never_returns && self.used_below(node).is_none() {
             let binder = &paths.binders[self.nodes[node as usize].binder as usize];
             check.count.faults.push(Fault {
@@ -533,28 +617,34 @@ impl<P: Copy> Uses<P> {
         let filled = self.trail.split_off(trail);
         let filled = self.whole_by_fields(check, paths, filled, binders)?;
         let returns = !paths.never_returns;
-        let branches = self.branches.last_mut().ok_or(Wrong::Malformed)?;
+        let branches = *self.branches.last().ok_or(Wrong::Malformed)?;
         let mut agreed = 0;
         let mut lacking = Vec::new();
         for node in filled {
-            let entry = &mut self.nodes[node as usize];
+            let entry = self.nodes[node as usize];
             if entry.binder as usize >= binders {
                 continue;
             }
-            let used = entry.used.take();
+            let used = entry.used;
             if !returns {
+                self.change(node, |entry| entry.used = None);
                 continue;
             }
             if entry.stamp == number {
-                entry.agree += 1;
+                self.change(node, |entry| {
+                    entry.used = None;
+                    entry.agree += 1;
+                });
                 agreed += 1;
             } else {
-                branches
-                    .touched
+                self.touched
                     .push((node, (entry.stamp, entry.agree, entry.joined)));
-                entry.stamp = number;
-                entry.agree = returning;
-                entry.joined = used;
+                self.change(node, |entry| {
+                    entry.used = None;
+                    entry.stamp = number;
+                    entry.agree = returning;
+                    entry.joined = used;
+                });
                 agreed += 1;
                 if returning > 1 {
                     lacking.push((node, branches.first_end));
@@ -562,16 +652,19 @@ impl<P: Copy> Uses<P> {
             }
         }
         if returns {
-            if agreed != branches.touched.len() {
-                for &(node, _) in &branches.touched {
-                    let entry = &mut self.nodes[node as usize];
-                    if entry.agree != returning {
-                        entry.agree = returning;
+            if agreed != self.touched.len() - branches.touched {
+                for at in branches.touched..self.touched.len() {
+                    let node = self.touched[at].0;
+                    if self.nodes[node as usize].agree != returning {
+                        self.change(node, |entry| entry.agree = returning);
                         lacking.push((node, Some(place)));
                     }
                 }
             }
-            branches.first_end.get_or_insert(place);
+            if branches.first_end.is_none() {
+                self.branches
+                    .update_last(|branches| branches.first_end = Some(place));
+            }
         }
         for (node, other) in lacking {
             let entry = &self.nodes[node as usize];
@@ -644,10 +737,10 @@ impl<P: Copy> Uses<P> {
         for node in filled {
             match whole.iter().find(|&&root| below(self, node, root)) {
                 Some(&root) => {
-                    let used = self.nodes[node as usize].used.take();
-                    let entry = &mut self.nodes[root as usize];
-                    if entry.used.is_none() {
-                        entry.used = used;
+                    let used = self.nodes[node as usize].used;
+                    self.change(node, |entry| entry.used = None);
+                    if self.nodes[root as usize].used.is_none() {
+                        self.change(root, |entry| entry.used = used);
                         kept.push(root);
                     }
                 }
