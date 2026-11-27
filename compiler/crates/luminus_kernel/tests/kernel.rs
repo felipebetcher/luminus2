@@ -4,13 +4,13 @@
 use std::sync::Arc;
 
 use luminus_kernel::{
-    Blocked, Check, Conversion, Environment, Facts, Fresh, Kernel, LeastRanks, Limits, Node, Ranks,
+    Blocked, Check, Conversion, Environment, Facts, Fresh, Kernel, LeastRanks, Limits, Ranks,
     Refused, Region, Run, Shown, Value, Writer, Wrong,
 };
 use luminus_structures::Map;
 use luminus_terms::{
-    Binder, Block, Bound, Declaration, Default, Kind, Known, Measure, Member, Read, Target, Term,
-    TermBuilder, Unknown, Variable,
+    Binder, Block, Bound, Declaration, Default, Kind, Known, Measure, Member, Read, Site, Target,
+    Term, TermBuilder, Unknown, Variable,
 };
 
 fn frozen(builder: TermBuilder) -> Block {
@@ -1453,12 +1453,17 @@ struct Told {
 impl Ranks for Told {
     fn holds(
         &mut self,
-        facts: &mut Facts<'_>,
-        lower: Option<Node>,
+        facts: &Facts<'_>,
+        lower: Option<&[Site]>,
         steps: u32,
-        upper: Option<Node>,
+        upper: Option<&[Site]>,
     ) -> Result<bool, Wrong> {
         let found = self.least.holds(facts, lower, steps, upper)?;
+        Ok(self.answer.unwrap_or(found))
+    }
+
+    fn linked(&mut self, facts: &Facts<'_>, left: &[Site], right: &[Site]) -> Result<bool, Wrong> {
+        let found = self.least.linked(facts, left, right)?;
         Ok(self.answer.unwrap_or(found))
     }
 
@@ -1470,7 +1475,7 @@ impl Ranks for Told {
         self.least.undo(mark);
     }
 
-    fn ranks(&self) -> Vec<(Node, u32)> {
+    fn ranks(&self) -> Vec<(Vec<Site>, u32)> {
         if self.gives_ranks {
             self.least.ranks()
         } else {
