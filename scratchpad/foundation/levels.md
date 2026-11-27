@@ -44,7 +44,9 @@ the scheme of levels the compiler holds, and why.
   one walk keeps each as it asks it (`luminus_kernel`, `facts.rs`), and
   that is what the block states. Whether they stand together is of the
   whole, and its evidence is the ranks, found by a search outside the
-  kernel (`ranks.rs`) that is asked as each fact comes.
+  kernel (`ranks.rs`) that is asked as each fact comes. The search reads
+  the facts and writes none, so a block states the same facts whoever
+  found its ranks.
 - The kernel keeps no graph. It checks, when its walk ends, that the
   ranks satisfy every fact it kept, which is what shows no cycle, and
   that a path raised satisfies each edge that leaves it in the block it
@@ -54,7 +56,9 @@ the scheme of levels the compiler holds, and why.
 - Two mentions of one member whose arguments are one are one where their
   levels can be equal, or the left ones at most the right ones, by
   variance; they unfold otherwise. Whether they can is what the search
-  answers. A wrong answer changes which facts the walk keeps and never
+  answers. The two are one link, kept once and read wherever a level
+  under one is read; the check of the table reads it from every level
+  that could break it, so no fact is kept for it a level at a time. A wrong answer changes which facts the walk keeps and never
   what is admitted: the ranks are checked against the facts kept.
 - The elaborator's walk keeps no level. A block is typed twice: by the
   walk that writes it, and by the kernel, where it was elaborated and

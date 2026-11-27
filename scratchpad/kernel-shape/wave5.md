@@ -335,23 +335,25 @@ changed what it says.
   back only the facts before; one mark of the facts is one thing to
   take back. Every report of the oracle and of the programs is the same.
 
-**`Ranks`, weighed again.** It stays the one call, for the reasons
-above: its answer steers the walk where a rule asks, it is handed in by
-the proposer and reads nothing of whoever runs the rules, and a wrong
-answer can only refuse. But it is not only a reader, as the note says:
-`LeastRanks` names the levels it reaches through the edges of the
-blocks read (`Facts::node`) and ties each level it raises
-(`Facts::tie`), and a tie keeps facts. So the edges a block states hold
-ties that only the ranks asked for, and depend on who found the ranks.
-That `check_table` misses no cycle without those ties rests on an
-argument written nowhere: a level raised under one of two mentions made
-one reaches the ends of the facts along the same edges of the block
-read, under either mention, and the kernel ties every end of a fact. The
-comment of `check_table` ("a level raised by this block was compared
-above") assumes it. No operator tries a proposer that raises without
-tying (`Agreeing` raises nothing). The structure that would make it a
-reader: the kernel ties each level it names under a mention made one,
-and the ranks read the facts and name nothing. Not done here.
+**`Ranks`, weighed again.** It stays the one call: its answer steers
+the walk where a rule asks, it is handed in by the proposer and reads
+nothing of whoever runs the rules, and a wrong answer can only refuse.
+It is a reader by its type (`refactor/the-kernel-ties-its-levels`): it
+is handed the facts by a shared reference, each level by its path, and
+names the levels its search reaches in its own state. Two mentions made
+one are one link, kept once and read where a level under one is read
+(`Facts::linked`); the kernel keeps no fact of a link a level at a time,
+and neither may the ranks. The top of `level.rs` says why the check of
+the table misses no cycle so: it reads every link from every level the
+block raised, and a level no block raised has one rank under both
+mentions. The oracle's `Untied` shows every mutant refused for its
+levels with ranks found through no link, and each is refused. On one
+check of the base of the library the facts asked stay 31,993 and the
+pairs made one 11,608; the facts kept go from 10,628 to 7,424, the edges
+stated from 10,578 to 7,400, the ties from 28,782 to none, the levels
+the kernel names from 31,056 to 29,681, and the ranks name 16,508 of
+their own; 21.72 to 21.80 G instructions and 45.9 to 46.4 MB before,
+21.53 to 21.66 G and 44.5 to 45.4 MB after.
 
 **Costs.** One check of the base of the library, dev profile: 21.83 G
 instructions and 45.3 to 46.0 MB before, 21.72 to 21.80 G and 45.9 to

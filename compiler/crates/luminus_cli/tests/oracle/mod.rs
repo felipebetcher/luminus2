@@ -57,10 +57,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use luminus_kernel::{
-    Collection, Facts, Kernel, LeastRanks, Limits, Node, Ranks, Shortcuts, Stacks, Tried, Tuning,
-    Wrong,
+    Collection, Facts, Kernel, LeastRanks, Limits, Ranks, Shortcuts, Stacks, Tried, Tuning, Wrong,
 };
-use luminus_terms::{Block, Class, Read, Target, Term, TermBuilder};
+use luminus_terms::{Block, Class, Read, Site, Target, Term, TermBuilder};
 
 use crate::runner::{Tunings, caught, on_large_stack};
 use copy::{Change, Others, copy, copy_trying, walk};
@@ -730,6 +729,28 @@ fn mutate(unit: &Unit, run: Range<usize>, options: &Options, found: &mut Found) 
                 ));
             }
         }
+        // Every mutant refused for its levels is shown again with ranks
+        // that tie nothing: the check of the table reads the links itself,
+        // so it refuses the mutant all the same.
+        if verdicts[0] == Err(Wrong::Level) && options.wants(Operator::Untied) {
+            let verdict = shown(
+                kernel,
+                block,
+                &mutant.change,
+                others,
+                Limits::default(),
+                Proposer::Untied,
+            );
+            record(found, Operator::Untied, &[verdict]);
+            if verdict.is_ok() {
+                found.failures.push(format!(
+                    "{program}, block {print:x}: a mutant refused for its levels is admitted with ranks that tie nothing: {:?}, {:?}{}",
+                    mutant.operator,
+                    mutant.change,
+                    place(block, &mutant.change, others),
+                ));
+            }
+        }
         if verdicts.iter().any(Result::is_ok) {
             found.failures.push(format!(
                 "{program}, block {print:x}: a mutant is admitted: {:?}, {:?} ({}){}",
@@ -846,6 +867,9 @@ enum Proposer<'a> {
     /// Yes to every fact and the highest rank for every level
     /// (`Agreeing`).
     Agreeing,
+    /// The least ranks along the facts kept and the edges of the blocks
+    /// read, through no link of two mentions made one: they tie nothing.
+    Untied,
 }
 
 /// What a kernel beside the first answers of a copy of a block, with the
@@ -868,11 +892,11 @@ fn shown(
             frozen,
             Lowered {
                 ranks,
-                own: Set::default(),
                 lowered: Arc::clone(lowered),
             },
         ),
         Proposer::Agreeing => beside.admit(frozen, Agreeing::default()),
+        Proposer::Untied => beside.admit(frozen, LeastRanks::through_no_link(limits)),
     };
     shown.admitted.map(|_| ()).map_err(|refused| refused.reason)
 }
@@ -885,18 +909,28 @@ fn shown(
 /// arithmetic of a step at the top refuses the cycle.
 #[derive(Default)]
 struct Agreeing {
-    named: Set<Node>,
+    named: Set<Vec<Site>>,
 }
 
 impl Ranks for Agreeing {
     fn holds(
         &mut self,
-        _facts: &mut Facts<'_>,
-        lower: Option<Node>,
+        _facts: &Facts<'_>,
+        lower: Option<&[Site]>,
         _steps: u32,
-        upper: Option<Node>,
+        upper: Option<&[Site]>,
     ) -> Result<bool, Wrong> {
-        self.named.extend([lower, upper].into_iter().flatten());
+        self.named
+            .extend([lower, upper].into_iter().flatten().map(<[Site]>::to_vec));
+        Ok(true)
+    }
+
+    fn linked(
+        &mut self,
+        _facts: &Facts<'_>,
+        _left: &[Site],
+        _right: &[Site],
+    ) -> Result<bool, Wrong> {
         Ok(true)
     }
 
@@ -906,8 +940,11 @@ impl Ranks for Agreeing {
 
     fn undo(&mut self, _mark: usize) {}
 
-    fn ranks(&self) -> Vec<(Node, u32)> {
-        self.named.iter().map(|node| (*node, u32::MAX)).collect()
+    fn ranks(&self) -> Vec<(Vec<Site>, u32)> {
+        self.named
+            .iter()
+            .map(|path| (path.clone(), u32::MAX))
+            .collect()
     }
 }
 
@@ -918,25 +955,22 @@ impl Ranks for Agreeing {
 /// stated, and lowering it changes nothing.
 struct Lowered {
     ranks: LeastRanks,
-    /// The levels asked of that are sorts of the block.
-    own: Set<Node>,
     lowered: Arc<AtomicBool>,
 }
 
 impl Ranks for Lowered {
     fn holds(
         &mut self,
-        facts: &mut Facts<'_>,
-        lower: Option<Node>,
+        facts: &Facts<'_>,
+        lower: Option<&[Site]>,
         steps: u32,
-        upper: Option<Node>,
+        upper: Option<&[Site]>,
     ) -> Result<bool, Wrong> {
-        for node in [lower, upper].into_iter().flatten() {
-            if facts.below(node)?.is_none() {
-                self.own.insert(node);
-            }
-        }
         self.ranks.holds(facts, lower, steps, upper)
+    }
+
+    fn linked(&mut self, facts: &Facts<'_>, left: &[Site], right: &[Site]) -> Result<bool, Wrong> {
+        self.ranks.linked(facts, left, right)
     }
 
     fn mark(&self) -> usize {
@@ -947,11 +981,12 @@ impl Ranks for Lowered {
         self.ranks.undo(mark);
     }
 
-    fn ranks(&self) -> Vec<(Node, u32)> {
+    fn ranks(&self) -> Vec<(Vec<Site>, u32)> {
         let mut ranks = self.ranks.ranks();
+        // A path of one site is a sort of the block.
         if let Some(rank) = ranks
             .iter_mut()
-            .find(|(node, rank)| *rank > 0 && self.own.contains(node))
+            .find(|(path, rank)| *rank > 0 && path.len() == 1)
         {
             rank.1 -= 1;
             self.lowered.store(true, Ordering::Relaxed);
