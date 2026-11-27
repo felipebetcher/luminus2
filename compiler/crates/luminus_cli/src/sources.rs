@@ -106,6 +106,8 @@ pub struct Sources {
     roles: Vec<File>,
     /// The errors of the roots and of the paths.
     diagnostics: Vec<Diagnostic<Location>>,
+    /// The threads its files are read on, and a run of them checked on.
+    threads: usize,
 }
 
 /// Why the files of a run could not be read.
@@ -176,7 +178,8 @@ impl Sources {
     /// roots: a path that is a directory names every `.lus` file under
     /// it. A root is a name and a directory. `texts` holds the text of a
     /// file, by its path as the file system names it, where it is not
-    /// the one on disk.
+    /// the one on disk. The files are read on `threads`, and a run of
+    /// them is checked on as many.
     ///
     /// # Errors
     ///
@@ -366,6 +369,7 @@ impl Sources {
             bare,
             roles,
             diagnostics,
+            threads,
         })
     }
 
@@ -392,7 +396,14 @@ impl Sources {
             bare: Vec::new(),
             roles: Vec::new(),
             diagnostics: Vec::new(),
+            threads: crate::parallel::available_threads(),
         })
+    }
+
+    /// The threads a run of these files is checked on.
+    #[must_use]
+    pub fn threads(&self) -> usize {
+        self.threads
     }
 
     /// The files, in the order of their numbers.

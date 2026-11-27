@@ -71,7 +71,7 @@ pub use outside::{Asked, Instance, Keyed, Row};
 pub mod answers {
     //! The one answer to each question a block asks of what is outside
     //! it (`outside.rs`).
-    pub use crate::outside::{constructors, instance, name, path, role, root, row, symbol};
+    pub use crate::outside::{constructors, instance, name, path, role, root, row, shape, symbol};
 }
 pub use printer::dump_core;
 pub use roles::{Role, Roles, declared as roles_declared};

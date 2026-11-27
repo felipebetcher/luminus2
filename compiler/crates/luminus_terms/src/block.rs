@@ -36,6 +36,10 @@ pub struct Block {
     /// The site of each path, by the site it stands under and the site
     /// read there.
     pub(crate) path_sites: Map<(u32, u32), u32>,
+    /// How many sites the terms write. The sites past them are paths the
+    /// levels name (`name_path`), which go with the levels: no part of
+    /// the words of the block (`written_paths`).
+    pub(crate) written: u32,
 }
 
 impl Drop for Block {
@@ -113,6 +117,26 @@ impl Block {
     /// with the ranks a proposer found, which it then checks.
     pub fn set_levels(&mut self, levels: Levels) {
         self.levels = levels;
+    }
+
+    /// Takes back what the block states of its levels, and the paths
+    /// named for it: the kernel does before its walk, which states them
+    /// again. O(the paths named for the levels).
+    pub fn forget_levels(&mut self) {
+        self.levels = Levels::default();
+        let written = self.written;
+        self.store.sites = written;
+        let paths = self.written_paths().len();
+        self.store.paths.truncate(paths);
+        self.path_sites.retain(|_, site| *site <= written);
+    }
+
+    /// The paths the terms write, before those the levels name, which
+    /// are past every site of the terms. O(log of the paths).
+    pub(crate) fn written_paths(&self) -> &[(u32, u32, u32)] {
+        let written = self.written;
+        let paths = &self.store.paths;
+        &paths[..paths.partition_point(|&(site, _, _)| site <= written)]
     }
 
     /// Whether a mention of a member of the block has a level to read: a
@@ -195,9 +219,9 @@ impl Block {
             .collect();
         table(&nodes);
         table(&store.extra);
-        table(&[store.sites]);
-        let paths: Vec<u32> = store
-            .paths
+        table(&[self.written]);
+        let paths: Vec<u32> = self
+            .written_paths()
             .iter()
             .flat_map(|&(site, parent, inner)| [site, parent, inner])
             .collect();
@@ -564,6 +588,7 @@ impl TermBuilder<'_> {
             .collect();
         let (store, kept) = crate::share::share(freezer.to, &kept);
         let block = Block {
+            written: store.sites,
             store,
             levels: Levels::default(),
             path_sites,

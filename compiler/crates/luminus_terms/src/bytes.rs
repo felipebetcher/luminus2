@@ -5,8 +5,10 @@
 //! word, and each import as the number its writer gives it: whoever
 //! writes a block says how another run finds each block it imports, and
 //! whoever reads it gives that block back. What a block states of its
-//! levels is not written: the kernel derives it again when it admits the
-//! block read back, as it does of any block shown to it.
+//! levels is not written, nor the paths named for it, past every site
+//! the terms write: the kernel derives them again when it admits the
+//! block read back, as it does of any block shown to it, from the levels
+//! of the blocks it reads as they stand then.
 //!
 //! The bytes are words of 32 bits, little-endian. They begin with
 //! `FORMAT`, and a reader of another format gives `Unreadable`. A table
@@ -43,7 +45,7 @@ use crate::store::{Entry, Node, Store, Tag, pack_target, unpack_target};
 
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 
 /// Bytes that are no block of this format.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -67,9 +69,10 @@ impl Block {
             out.word(node.payload);
         }
         out.table(&store.extra);
-        out.word(store.sites);
-        out.word(store.paths.len() as u32);
-        for &(site, parent, inner) in &store.paths {
+        out.word(self.written);
+        let paths = self.written_paths();
+        out.word(paths.len() as u32);
+        for &(site, parent, inner) in paths {
             out.words(&[site, parent, inner]);
         }
         out.table(&store.mentioned);
@@ -228,6 +231,7 @@ impl Block {
             .map(|&(site, parent, inner)| ((parent, inner), site))
             .collect();
         Ok(Block {
+            written: store.sites,
             store,
             levels: Levels::default(),
             path_sites,
