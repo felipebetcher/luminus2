@@ -481,13 +481,13 @@ fill = function (n: Natural = _, buffer: Pointer(Array(u64, n)), access: Access(
     ) {
         .Yes = i < count else {
             .No {
-                full = filled_prefix_without_spare_is_full(value, i, _, _, n = n, spare = truncated_difference(n, i));
+                full = filled_prefix_without_spare_is_full(value, i, n = n, _, spare = truncated_difference(n, i), _);
                 (access)
             }
         };
         mutable buffer[i] = value;
         next = i + 1;
-        step = writing_next_cell_grows_filled_prefix(value, next, _, _, k = i, spare = truncated_difference(n, i), rest = truncated_difference(n, next));
+        step = writing_next_cell_grows_filled_prefix(value, k = i, next, _, spare = truncated_difference(n, i), rest = truncated_difference(n, next), _);
         mutable i = next;
         cells()                        // `access` is found, with the content `step` names
     }
@@ -714,7 +714,10 @@ and no address of the checker's memory (LUS2035): an empty `Stack` holds the
 
 **What runs.** A binder runs, and has a layout
 ([Layout](compilation.md#layout)), exactly where the value it binds is in the
-program: in the body of a function that is code, where code runs. A function
+program: in the body of a function that is code, where code runs. The result
+of a function that is code is such a binder, the value the function gives
+back, whether or not a caller names it: `function (g: Flag) -> F(g)` with `F`
+of two types of two layouts has none, and with `g` a key each copy has one. A function
 is code where its value reaches the program: a definition that runs, a
 function written where code runs, and a function the value of a `constant`, or
 of a definition of the top level, holds. A function written inside what the

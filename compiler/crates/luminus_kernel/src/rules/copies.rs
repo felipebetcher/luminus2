@@ -20,8 +20,8 @@
 //! - a `constant` statement, and the argument of a key or of a `Type`
 //!   binder at a call, computes to a value form (`constant.rs`,
 //!   `stuck_at`), and so does a call of a function the checker runs;
-//! - a binder that runs, held `linear` or `free` at the copy, has a
-//!   layout (`layout.rs`);
+//! - a binder that runs, held `linear` or `free` at the copy, and the
+//!   result of the copy where it is held so, has a layout (`layout.rs`);
 //! - a call of a declared function: no binder in the program as declared
 //!   is erased there, and its prototype with its `Type` arguments and
 //!   keys known is read (`crossing.rs`), for the run to judge whether it
@@ -488,8 +488,8 @@ impl<'s> Check<'s> {
     /// Whether a value that is not known waits on a constant of the
     /// definition in work, which each copy gives a value: it is one, or
     /// its head is one (a call through a key, a `match` on one), or it is
-    /// a call that does not unfold, or a former, and names one. O(the
-    /// value).
+    /// a call that does not unfold, a former or a tuple type, and names
+    /// one. O(the value).
     fn waits_on_constant(&mut self, value: Value) -> Result<bool, Wrong> {
         Ok(match self.weak_head(value)? {
             Value::Local(local) => self.is_constant(local),
@@ -505,8 +505,9 @@ impl<'s> Check<'s> {
                 }
             }
             // A former at arguments that are not known, as a fixed
-            // integer of a sign that is a key.
-            Value::Rigid(_) => self.names_a_constant(value)?,
+            // integer of a sign that is a key, and a tuple type whose
+            // fields are.
+            Value::Rigid(_) | Value::TupleType(_) => self.names_a_constant(value)?,
             _ => false,
         })
     }
@@ -548,6 +549,13 @@ impl<'s> Check<'s> {
         // may differ.
         let mut telescope = self.telescope_of(closure)?;
         let mut declared = self.telescope_of(closure)?;
+        // The declared type, given what the body's binders are given: its
+        // result at the copy.
+        let stated = self.state.declared_type(&self.work, copy.mention)?;
+        let Value::FunctionType(stated) = self.weak_head(stated)? else {
+            return Err(Wrong::Malformed.into());
+        };
+        let mut signature = self.telescope_of(stated)?;
         let mut erased = Vec::new();
         for value in &copy.values {
             let binder = self.next_binder(&telescope)?;
@@ -555,6 +563,7 @@ impl<'s> Check<'s> {
             match value {
                 Some(value) => {
                     self.give(&mut telescope, *value)?;
+                    self.give(&mut signature, *value)?;
                     self.bind(&mut declared)?;
                 }
                 None => {
@@ -563,6 +572,7 @@ impl<'s> Check<'s> {
                     let was = self.held(binder.mark, as_declared, Held::Linear)?;
                     let local = self.state.region.local(type_);
                     self.give(&mut telescope, local)?;
+                    self.give(&mut signature, local)?;
                     self.bind(&mut declared)?;
                     match held {
                         Held::Ghost | Held::Tracked => {
@@ -580,6 +590,16 @@ impl<'s> Check<'s> {
                     }
                 }
             }
+        }
+        // The result, which the copy gives back, has a layout where it is
+        // in the program at the copy.
+        let result = self.result(&signature)?;
+        if matches!(
+            self.held(None, result, Held::Linear)?,
+            Held::Linear | Held::Free
+        ) && let Some(fails) = self.laid_out(layout, result)?
+        {
+            return Ok(Some(fails));
         }
         let Form::Function { body: inside, .. } = self.state.form(&self.work, instance, body)
         else {

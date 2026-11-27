@@ -1,7 +1,9 @@
 // compilation.md, Layout: a binder in the program with no layout is
-// LUS6002, a `type` that holds itself not behind an address among them;
-// `Pointer(T)` is one word whatever `T` is; an array count may be computed
-// from keys.
+// LUS6002, a `type` that holds itself not behind an address among them,
+// and so is the result of a function that runs (values.md, What runs):
+// one of a type that runtime values choose, and one a copy lays out
+// nowhere; `Pointer(T)` is one word whatever `T` is; an array count may be
+// computed from keys.
 (Pointer, Text) = std.memory;
 Chain = type (T: Type) { End, Link(value: T, rest: Self(T)) };
 by_value = function (c: Chain(u8)) -> u64 { 0 }; //~ ERROR LUS6002
@@ -10,3 +12,15 @@ text = function (t: Text) -> u64 { 0 }; //~ ERROR LUS6002
 huge = function (a: Array(u64, 4611686018427387904)) -> u64 { 0 }; //~ ERROR LUS6002
 behind = function (t: Pointer(Text)) -> Pointer(Text) { t };
 keyed = function (n: constant Natural, a: Array(u8, n)) -> Array(u8, n) { a };
+keyed_pair = function (T: Type, v: (first: T, second: T)) -> (first: T, second: T) { v };
+Flag = free type { A, B };
+Chosen = function (f: Flag) -> Type { match f { .A { u64 } .B { Chain(u8) } } };
+chosen = function (f: Flag) -> Chosen(f) { match f { .A { 1 } .B { .End } } }; //~ ERROR LUS6002
+copied = function (f: constant Flag) -> Chosen(f) { match f { .A { 1 } .B { .End } } };
+laid = function () -> u64 { copied(f = .A) };
+unlaid = function () -> u64 {
+    match copied(f = .B) { //~ ERROR LUS6002
+        .End { 0 }
+        .Link(value, rest) { 1 }
+    }
+};

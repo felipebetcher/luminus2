@@ -311,8 +311,42 @@ impl<'a> SourceBinders<'a> {
     /// Brings the variable of a binder into scope, with the mark it
     /// writes.
     pub(crate) fn bound(&self, check: &mut Elaborator<'_>, position: usize, local: Value) {
+        self.bound_for(check, position, local, None);
+    }
+
+    /// Brings the variable of a binder into scope, with the mark it
+    /// writes, standing for `origin` where one is given: a binder of a
+    /// loop's invariant stands for what the entry found
+    /// (`Elaboration::enter_standing_for`).
+    pub(crate) fn bound_for(
+        &self,
+        check: &mut Elaborator<'_>,
+        position: usize,
+        local: Value,
+        origin: Option<luminus_kernel::Local>,
+    ) {
         let written = self.written_name(check, position);
-        let mark = match self.binders[position] {
+        let mark = self.mark(check, position);
+        let run = &mut check.elaboration;
+        // A local a member closes over is found at its level from here.
+        if let Item::Closed(index, _) = self.binders[position] {
+            run.closed[index as usize].level = Some(run.scope.len() as u32);
+        }
+        if let (Item::Hole(hole), Value::Local(local)) = (self.binders[position], local) {
+            run.of_statement
+                .signature_holes
+                .push((hole, run.scope.len() as u32, local));
+        }
+        match origin {
+            Some(origin) => run.enter_standing_for(written, local, mark, origin),
+            None => run.enter_marked(written, local, mark),
+        }
+    }
+
+    /// The mark a binder writes: of its type, of the parameter it names,
+    /// `ghost` for a `_`, and of the local a member closes over.
+    pub(crate) fn mark(&self, check: &mut Elaborator<'_>, position: usize) -> Option<Class> {
+        match self.binders[position] {
             Item::Binder(binder) => match check.elaboration.statement.binder(binder) {
                 BinderForm::Binder { declared_type, .. } => marked_type(check, declared_type).0,
                 BinderForm::Given { name, .. } => {
@@ -324,21 +358,8 @@ impl<'a> SourceBinders<'a> {
                 _ => None,
             },
             Item::Hole(_) => Some(Class::Ghost),
-            Item::Closed(index, _) => {
-                let run = &mut check.elaboration;
-                let level = run.scope.len() as u32;
-                let closed = &mut run.closed[index as usize];
-                closed.level = Some(level);
-                closed.binder().0
-            }
-        };
-        let run = &mut check.elaboration;
-        if let (Item::Hole(hole), Value::Local(local)) = (self.binders[position], local) {
-            run.of_statement
-                .signature_holes
-                .push((hole, run.scope.len() as u32, local));
+            Item::Closed(index, _) => check.elaboration.closed[index as usize].binder().0,
         }
-        run.enter_marked(written, local, mark);
     }
 }
 
