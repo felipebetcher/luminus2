@@ -166,6 +166,7 @@ context holds.
 | step 2 | 21.71 to 21.77 G | 45.3 to 46.2 MB |
 | step 3, with step 6 | 21.78 to 21.82 G | 45.2 to 46.3 MB |
 | the imports (of step 7) | 21.82 to 21.85 G | 46.6 to 46.9 MB |
+| the ranks merged, and step 4's stated mentions | 21.61 to 21.64 G | 44.2 to 44.9 MB |
 
 The footprint moves by about a megabyte between two runs of the same
 binary, so step 1 holds nothing new: a `Standing` is twelve bytes in
