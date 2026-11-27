@@ -84,13 +84,7 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
     let rank = rank;
     // A statement reserved in front whose part was never walked stands in
     // a statement that failed, which says why.
-    let reserved = run.logs.reserved.take();
-    let gives_new_value = |leaned| {
-        crate::front::decided(&reserved, leaned, |member: Member| {
-            Some(acts[member.index()])
-        })
-        .unwrap_or(false)
-    };
+    let gives_new_value = |member: Member| acts[member.index()];
     for late in run.logs.late.take() {
         // What waited on the value in its statement was kept apart
         // (`late_comparisons`): its statement's list of waits is gone.
@@ -116,11 +110,14 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
     }
 
     let leans = check.take_leans();
-    let run = check.run_mut();
     for (leaned, spot) in leans {
+        let gives = check
+            .leaned_decided(leaned, |member| Some(gives_new_value(member)))
+            .unwrap_or(false);
+        let run = check.run_mut();
         // A lean is told where the driver said a part stands.
         let place = Place::of_spot(spot).unwrap_or_else(|| run.place(run.standing_at));
-        if gives_new_value(leaned) {
+        if gives {
             run.logs.diagnostics.push(Diagnostic::new(
                 Code::CallIsNoTerm,
                 place,
@@ -131,6 +128,7 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
         }
     }
     // Every definition is decided now: an action at its rank, or none.
+    let run = check.run_mut();
     for member in run.writer.members() {
         if let Some(Declaration::Definition { .. }) = run.writer.declaration(member) {
             let acts =

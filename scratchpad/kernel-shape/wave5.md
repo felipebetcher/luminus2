@@ -175,6 +175,7 @@ context holds.
 | step 5, the given up read off the table | 22.96 to 23.00 G | 45.0 to 45.3 MB |
 | step 5, the entries given told | 22.92 to 22.96 G | 44.8 to 44.9 MB |
 | step 5, the kinds the check's | 22.94 to 23.06 G | 43.9 to 44.8 MB |
+| step 5, the verdicts of reserved statements the check's | 22.99 to 23.02 G | 47.1 to 49.0 MB |
 
 The footprint moves by about a megabyte between two runs of the same
 binary, so step 1 holds nothing new: a `Standing` is twelve bytes in
@@ -629,8 +630,8 @@ run of one binary does not move.
   "The kinds are the check's" below. `kind_unknown` is left: the
   elaborator makes its own entry for it at once (its place), as for
   `made`, so it goes with the scope.
-- `reserved_decided`, which reads the elaborator's log of statements
-  reserved in front.
+- `reserved_decided`: done, see "What a reserved statement gave is the
+  check's" below.
 - The elaborator's `UnknownEntry::standing`, whose environment is the
   table's.
 
@@ -737,6 +738,22 @@ given wakes with it. Every reader of the steps goes through `told`
 the check's (`Check::refinement`), where the elaborator's step held its
 own `refined`, which is a copy of the check's that `sync_refinement`
 keeps (see beside the task). No program changed what it says.
+
+**Done: what a reserved statement gave is the check's.**
+`Run::reserved_decided` is gone, and so are the elaborator's log of
+verdicts (`Logs::reserved`) and its walk over them (`front::decided`).
+The verdict of a statement reserved in front is given to the kernel
+where the statement is settled (`settle_reserved`), so the check keeps
+it beside the value of the statement's entry, and taken back with that
+value (`Entries::verdicts`). The walk over what a verdict leaned on is
+the kernel's (`Check::leaned_decided`), asked by the rules with the
+members as the block in work states them, by `settle_late` with the
+members as the end of the block found them (it takes the members'
+answer, no longer one for a `Leaned`), and by the elaborator for the
+leans told at the end of the block. The footprint moved by 2 to 4 MB
+in two runs where the instructions did not; the map holds a few
+entries a block, so that is the spread of a run, as the table shows
+before.
 
 ## What the next step needs
 

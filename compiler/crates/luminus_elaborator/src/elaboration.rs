@@ -66,7 +66,7 @@ use luminus_kernel::{
 };
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
-use luminus_terms::{Acts, Block, Class, Member, Read as _, Target, Term, Unknown};
+use luminus_terms::{Block, Class, Member, Target, Term, Unknown};
 
 use crate::context::Context;
 use crate::logs::Logs;
@@ -997,14 +997,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
         let entry = self.entry(unknown, place, Purpose::Kind);
         self.unknowns.push(entry, false);
         Some(unknown)
-    }
-
-    fn reserved_decided(&self, reserved: Unknown) -> Option<bool> {
-        crate::front::decided(
-            self.logs.reserved.map(),
-            crate::front::Leaned::Reserved(reserved),
-            |member| self.writer.acts(member).map(Acts::is_action),
-        )
     }
 }
 

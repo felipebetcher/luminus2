@@ -69,14 +69,6 @@ pub trait Run<'s>: Sized {
     /// under fewer binders, given it already (`Writing::raise`).
     fn made(&mut self, _unknown: Self::Unknown) {}
 
-    /// Whether a statement reserved in front makes a call that leaned on
-    /// it a new value; none where it is not decided yet. It is one once
-    /// its part was walked and found to give a new value, or to lean on
-    /// what is decided so. The kernel's run reserves none.
-    fn reserved_decided(&self, _reserved: Self::Unknown) -> Option<bool> {
-        None
-    }
-
     /// A new unknown to stand for the kind of a function type that is
     /// not found yet; none for who has no unknown, to whom every class
     /// is known where a function type is written.

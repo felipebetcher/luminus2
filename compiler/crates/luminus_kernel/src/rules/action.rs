@@ -313,12 +313,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether what a verdict leaned on makes the call a new value; none
     /// where it is not decided yet: a member as the block in work states
-    /// it, a statement reserved in front as whoever reserved it says.
-    fn leaned_decided(&self, leaned: Leaned<R::Unknown>) -> Option<bool> {
-        match leaned {
-            Leaned::Member(member) => self.run.root().acts(member).map(Acts::is_action),
-            Leaned::Reserved(reserved) => self.run.reserved_decided(reserved),
-        }
+    /// it, a statement reserved in front as what its part gave.
+    fn leaned_now(&self, leaned: Leaned<R::Unknown>) -> Option<bool> {
+        let root = self.run.root();
+        self.leaned_decided(leaned, |member| root.acts(member).map(Acts::is_action))
     }
 
     /// What a call through a function written in place runs.
@@ -341,7 +339,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let mut verdict = Verdict::Term;
                 for at in start..end {
                     let leaned = self.leaned(at, at + 1)[0];
-                    match self.leaned_decided(leaned) {
+                    match self.leaned_now(leaned) {
                         Some(true) => return Verdict::NoTerm,
                         Some(false) => {}
                         None => {

@@ -798,7 +798,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.state.region.locals[local.0].value = Some(read);
         // A function whose body holds the statement leans on it until it
         // is settled: a call through the function asks then whether the
-        // part gave a new value (`Run::reserved_decided`).
+        // part gave a new value (`Check::leaned_decided`).
         self.count.leans.push(Leaned::Reserved(value));
         Ok((
             binding,
@@ -857,7 +857,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         // The name and the part are each of the type of the name, at
         // which `reserve` made the entry: the statement shows it.
         let shown = self.state.region.locals[local.0].type_;
-        self.give_entry(reserved.value, term, Showing::of_type(shown))
+        self.give_entry(reserved.value, term, Showing::of_type(shown))?;
+        self.reserved_gave(reserved.value, verdict, members);
+        Ok(())
     }
 }
 
@@ -906,10 +908,12 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     }
 
     /// Decides a binding set aside by `decide_late`, once the members it
-    /// leans on are: the call it binds gives a new value where one of
-    /// them is an action, and the name has no value; otherwise its value
-    /// is the call. Solving the unknown wakes what waited on it. O(1)
-    /// past giving the entry its value.
+    /// leans on are, each an action where `acts` says, or a statement
+    /// reserved in front as what its part gave: the call it binds gives
+    /// a new value where one of them is an action, and the name has no
+    /// value; otherwise its value is the call. What is not decided then
+    /// is no action. Solving the unknown wakes what waited on it. O(what
+    /// the members lean on) past giving the entry its value.
     ///
     /// # Errors
     ///
@@ -917,9 +921,13 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     pub fn settle_late(
         &mut self,
         late: Late,
-        acts: impl Fn(Leaned<Unknown>) -> bool,
+        acts: impl Fn(luminus_terms::Member) -> bool,
     ) -> Result<(), Refusal<Unknown>> {
-        let term = match late.members.iter().any(|leaned| acts(*leaned)) {
+        let new_value = late.members.iter().any(|leaned| {
+            self.leaned_decided(*leaned, |member| Some(acts(member)))
+                .unwrap_or(false)
+        });
+        let term = match new_value {
             true => {
                 self.state.region.locals[late.local.0].value = None;
                 late.name

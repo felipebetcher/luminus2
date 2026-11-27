@@ -413,7 +413,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   member, or a statement reserved in front whose part is not walked yet,
   on which a function whose body holds the statement leans too
   (`Ran::Leans`); the block in work answers a member once it states it,
-  and `Run::reserved_decided` a statement once it is decided.
+  and the check a statement once its part gave its verdict, which the
+  check keeps beside the value of the statement's entry
+  (`settle_reserved`, `Check::leaned_decided`).
 - `constant.rs` is what the checker computes (`language/values.md`,
   Constants and keys). A binder and a statement of a sequence hold
   whether their type is written `constant T`. The argument of a key at

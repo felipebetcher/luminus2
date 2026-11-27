@@ -39,6 +39,7 @@
 
 use luminus_terms::{Kind, Read as _, Term};
 
+use crate::rules::action::{Leaned, Verdict};
 use crate::rules::check::Check;
 use crate::rules::run::{Given, Refusal, Run, Wrong};
 use crate::rules::typed::Writing;
@@ -135,6 +136,10 @@ pub(crate) struct Entries<U> {
     /// The questions of a kind that wait on an open entry since the
     /// driver last took them, in the order asked (`Check::take_kinds_waiting`).
     kinds_waiting: Vec<KindWaits<U>>,
+    /// What the part of each statement reserved in front gave, by the
+    /// entry that stands for the statement's value, given with that value
+    /// (`settle_reserved`) and taken back with it.
+    verdicts: luminus_structures::Map<U, (Verdict, Vec<Leaned<U>>)>,
 }
 
 /// A question of the kind of a function type that waits on an open
@@ -157,7 +162,7 @@ pub(crate) struct EntriesMark {
     kinds_waiting: usize,
 }
 
-impl<U: Numbered> Entries<U> {
+impl<U: Numbered + Eq + std::hash::Hash> Entries<U> {
     pub(crate) fn new() -> Self {
         Self {
             rows: Vec::new(),
@@ -166,6 +171,7 @@ impl<U: Numbered> Entries<U> {
             told: Vec::new(),
             kinds_found: Vec::new(),
             kinds_waiting: Vec::new(),
+            verdicts: luminus_structures::Map::new(),
         }
     }
 
@@ -257,6 +263,7 @@ impl<U: Numbered> Entries<U> {
         }
         for unknown in self.given.drain(mark.given..).rev() {
             writing.take_back(unknown);
+            self.verdicts.remove(&unknown);
             self.open += 1;
         }
         let made = mark.rows.min(self.rows.len());
@@ -337,6 +344,49 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             on,
             refined,
         });
+    }
+
+    /// Keeps what the part of a statement reserved in front gave, beside
+    /// the value of the entry that stands for the statement, which was
+    /// given it at once (`settle_reserved`). O(the members).
+    pub(crate) fn reserved_gave(
+        &mut self,
+        reserved: R::Unknown,
+        verdict: Verdict,
+        members: &[Leaned<R::Unknown>],
+    ) {
+        self.entries
+            .verdicts
+            .insert(reserved, (verdict, members.to_vec()));
+    }
+
+    /// Whether what a verdict leaned on makes the call a new value, where
+    /// each member is as `acts` says: none where something is not decided
+    /// yet. A statement reserved in front is what its part gave, which may
+    /// lean on others in turn: a walk of those, O(what it reaches).
+    pub fn leaned_decided(
+        &self,
+        leaned: Leaned<R::Unknown>,
+        acts: impl Fn(luminus_terms::Member) -> Option<bool>,
+    ) -> Option<bool> {
+        let mut open = false;
+        let mut next = vec![leaned];
+        while let Some(leaned) = next.pop() {
+            match leaned {
+                Leaned::Member(member) => match acts(member) {
+                    Some(true) => return Some(true),
+                    Some(false) => {}
+                    None => open = true,
+                },
+                Leaned::Reserved(unknown) => match self.entries.verdicts.get(&unknown) {
+                    Some((Verdict::NoTerm, _)) => return Some(true),
+                    Some((Verdict::Term, _)) => {}
+                    Some((Verdict::Undecided, members)) => next.extend_from_slice(members),
+                    None => open = true,
+                },
+            }
+        }
+        (!open).then_some(false)
     }
 
     /// The questions of a kind that wait, kept since this was last asked,

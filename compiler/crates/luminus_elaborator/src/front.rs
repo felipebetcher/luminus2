@@ -56,7 +56,6 @@ use luminus_terms::Unknown;
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::stand_at;
 use crate::statements::Writing;
-use luminus_structures::Map;
 
 /// Where a part that gives a new value is bound.
 pub(crate) enum Front<'s> {
@@ -594,41 +593,11 @@ pub(crate) fn settle(
             .held_late
             .push((reservation.serial, verdict, members.clone()));
     }
-    run.logs.reserved.insert(unknown, (verdict, members));
     Ok(())
 }
 
 /// What a verdict leaned on, for the call that leaned on it.
 pub(crate) type Leaned = luminus_kernel::Leaned<Unknown>;
-
-/// Whether what a verdict leaned on makes the call a new value, where
-/// each member is as `acts` says: none where something is not decided
-/// yet. A statement reserved in front is what its part gave, which may
-/// lean on others in turn: a walk of those, O(what it reaches).
-pub(crate) fn decided(
-    reserved: &Map<Unknown, (Verdict, Vec<Leaned>)>,
-    leaned: Leaned,
-    acts: impl Fn(luminus_terms::Member) -> Option<bool>,
-) -> Option<bool> {
-    let mut open = false;
-    let mut next = vec![leaned];
-    while let Some(leaned) = next.pop() {
-        match leaned {
-            Leaned::Member(member) => match acts(member) {
-                Some(true) => return Some(true),
-                Some(false) => {}
-                None => open = true,
-            },
-            Leaned::Reserved(unknown) => match reserved.get(&unknown) {
-                Some((Verdict::NoTerm, _)) => return Some(true),
-                Some((Verdict::Term, _)) => {}
-                Some((Verdict::Undecided, members)) => next.extend_from_slice(members),
-                None => open = true,
-            },
-        }
-    }
-    (!open).then_some(false)
-}
 
 /// A part of the source as its name is written: its tokens with one space
 /// where the source has any, none after `(` or `[` nor before `)`, `]` or
