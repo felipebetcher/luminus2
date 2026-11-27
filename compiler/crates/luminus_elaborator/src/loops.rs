@@ -29,7 +29,10 @@
 //! local it stands for and not by its name (`Handed`), and the tokens the
 //! search could take inside; its result is the tuple of the written
 //! variables, its value and what it carries, which the statement in front
-//! opens. A token a use on the path spent is asked of the search at a call
+//! opens. The entry is a path of the loop: its invariants are found in
+//! front of the statement before the body is walked, so a token one takes
+//! is spent there and not carried, and the binder of each stands for what
+//! the entry found (`entry_invariants`). A token a use on the path spent is asked of the search at a call
 //! and at an end. A local with an address the loop writes is no written
 //! variable: the value of its cell is one, erased, and the access to the
 //! cell holds it (`with_cells`). A loop at an end of another part gives
