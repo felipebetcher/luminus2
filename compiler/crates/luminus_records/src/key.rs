@@ -6,8 +6,14 @@
 //! - the formats of a record and of a block, the identity of the
 //!   compiler its caller gives, and the limits the block is checked
 //!   within, which only refuse, so a block that stood within one bound
-//!   may not within another; the tuning changes no answer and is left
-//!   out;
+//!   may not within another; and the tuning, but the switch of records
+//!   itself. The tuning changes no answer, and it may change the block
+//!   proposed, as a certificate may differ where an answer may not: a
+//!   record is the elaboration under the tuning that made it, so a
+//!   check under another tuning elaborates, which is what the tests of
+//!   a tuning check (`luminus_cli/tests/runner`, `tunings`). The run
+//!   with records off finds the records of the run with them on, and
+//!   holds each against an elaboration;
 //! - what the file is that the elaboration reads of its header: whether
 //!   it is of the library and whether it is the root module of a build;
 //! - the skeleton of the statements of the block: each token's kind and
@@ -41,7 +47,7 @@ use std::sync::Arc;
 
 use luminus_cache::Key;
 use luminus_elaborator::{BlockSource, Found, Reached, Stands, answers, mentions, written};
-use luminus_kernel::{Limits, Part};
+use luminus_kernel::{Collection, Limits, Part, Shortcuts, Stacks, Tuning};
 use luminus_structures::{Map, Set};
 use luminus_syntax::Statement;
 use luminus_terms::{Block, Declaration, Member, Read as _};
@@ -51,11 +57,39 @@ use crate::naming::{Naming, Scope};
 use crate::words::Out;
 
 /// The key of a block, and the hash of the texts of its mentions, which
-/// its record keeps and its verification compares.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// its record keeps and its verification compares; and where the block's
+/// statements stand in its file. A record writes a statement as its
+/// place among the statements of its block, and is read back through the
+/// block where it stands now: a block moved in its file, or to another,
+/// keeps its key.
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Keyed {
     pub key: Key,
     pub texts: [u8; 16],
+    pub(crate) statements: Vec<u32>,
+}
+
+impl Keyed {
+    /// The first statement of the block in its file.
+    #[must_use]
+    pub fn first_statement(&self) -> u32 {
+        self.statements.first().copied().unwrap_or(0)
+    }
+
+    /// The place among the statements of the block of a statement of
+    /// its file.
+    pub(crate) fn place_of(&self, statement: u32) -> Option<u32> {
+        self.statements
+            .iter()
+            .position(|&own| own == statement)
+            .map(|place| place as u32)
+    }
+}
+
+/// The statement of the file at a place among the statements of the
+/// block.
+pub(crate) fn statement_at(statements: &[u32], place: u32) -> Option<u32> {
+    statements.get(place as usize).copied()
 }
 
 /// The key of a block before it is elaborated, in the scope it will be
@@ -84,7 +118,7 @@ pub fn key(
         operations,
         merges,
         splits,
-        tuning: _,
+        tuning,
     } = limits;
     for budget in [
         steps,
@@ -97,6 +131,7 @@ pub fn key(
     ] {
         key.0.extend_from_slice(&budget.to_le_bytes());
     }
+    tuned(&mut key, tuning);
     let header = scope.names.header();
     key.flag(header.library);
     key.flag(header.root_module);
@@ -166,7 +201,54 @@ pub fn key(
     Keyed {
         key: Key::of(&key.0),
         texts: kept,
+        statements: block.statements.clone(),
     }
+}
+
+/// Writes the tuning into a key, but the switch of records. `Tuning` is
+/// destructured with no rest, so a knob added does not compile here
+/// until it is in the key.
+fn tuned(key: &mut Out, tuning: Tuning) {
+    let Tuning {
+        collection: Collection { during, after },
+        shortcuts:
+            Shortcuts {
+                kept,
+                mentions,
+                values,
+                pairs,
+                types,
+                neutral_types,
+                through,
+                walked,
+                computing,
+                single,
+                stuck,
+                records: _,
+            },
+        stacks: Stacks { room, first },
+        woken,
+        replayed,
+    } = tuning;
+    for count in [during, after, room, first] {
+        key.0.extend_from_slice(&(count as u64).to_le_bytes());
+    }
+    for flag in [
+        kept,
+        mentions,
+        values,
+        pairs,
+        types,
+        neutral_types,
+        through,
+        walked,
+        computing,
+        single,
+        stuck,
+    ] {
+        key.flag(flag);
+    }
+    key.text(&format!("{woken:?} {replayed:?}"));
 }
 
 /// The member a path a statement writes resolves to, read in the order

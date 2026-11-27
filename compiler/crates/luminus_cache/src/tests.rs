@@ -79,6 +79,11 @@ fn a_read_gives_what_was_written() {
     written.sort();
     assert_eq!(read, written);
     assert_eq!(found(&store, &key(2)), vec![Vec::<u8>::new()]);
+    // A value says what its writer said it cost.
+    match store.read(&key(2)) {
+        Read::Found(values) => assert_eq!(values.values()[0].cost(), Steps::new(1)),
+        Read::Missed(miss) => panic!("the value written is missed: {miss:?}"),
+    }
     drop(store);
     let store = Store::open(&folder.0, MEGABYTE).expect("the store opens again");
     assert_eq!(found(&store, &key(1)).len(), 2);

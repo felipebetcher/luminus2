@@ -8,8 +8,8 @@ whose reads verify is the one used.
 
 - `key`: `Key`, the BLAKE3 hash of a question, made only by hashing
   (`Key::of`, `Key::hasher`); `Value`, the bytes kept under a key, made
-  only by a read that checked them against their digest; `Steps`, what
-  a value cost to make.
+  only by a read that checked them against their digest, with what its
+  writer said it cost; `Steps`, what a value cost to make.
 - `store`: `Store`, one SQLite database in WAL mode in a folder its
   caller gives. `read` gives the values of a key, the most worth first,
   or a `Miss` that says why there are none. `write` keeps bytes under a

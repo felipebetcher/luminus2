@@ -23,12 +23,11 @@ luminus_syntax = { workspace = true }
 luminus_diagnostics = { workspace = true }
 luminus_decide = { workspace = true }
 luminus_elaborator = { workspace = true }
+luminus_records = { path = "../luminus_records" }
+luminus_cache = { path = "../luminus_cache" }
 
 [[test]]
 name = "programs"
 path = "tests/programs.rs"
 harness = false
 
-
-[dev-dependencies]
-luminus_records = { path = "../luminus_records" }

@@ -44,6 +44,8 @@ use crate::words::Out;
 #[derive(Default)]
 pub struct Hashes {
     blocks: Map<usize, Hashed>,
+    /// The pairs of a node and a start hashed, of every block.
+    nodes: usize,
 }
 
 /// The hashes of one block.
@@ -69,10 +71,7 @@ impl Hashes {
     /// How many pairs of a node and a start were hashed, of every block.
     #[must_use]
     pub fn nodes_hashed(&self) -> usize {
-        self.blocks
-            .values()
-            .map(|hashed| hashed.digests.len())
-            .sum()
+        self.nodes
     }
 
     /// How many pairs of a node and a start of a block were hashed for
@@ -119,9 +118,14 @@ impl Hashes {
         if let Some(digest) = hashed.parts.get(&key) {
             return Some(*digest);
         }
-        let digest = hashed.make(member, part)?;
-        hashed.parts.insert(key, digest);
-        Some(digest)
+        let before = hashed.digests.len();
+        let digest = hashed.make(member, part);
+        let hashed_now = hashed.digests.len() - before;
+        if let Some(digest) = digest {
+            hashed.parts.insert(key, digest);
+        }
+        self.nodes += hashed_now;
+        digest
     }
 }
 

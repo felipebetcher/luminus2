@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use luminus_cli::{Base, Elaborating, Sources, check_observed};
 use luminus_elaborator::{Elaborated, Gives, Stands};
 use luminus_kernel::{Limits, Part};
-use luminus_records::{Hashes, Keyed, Naming, Refused, Scope, Verified};
+use luminus_records::{Hashes, Keyed, Naming, Refused, Scope};
 use luminus_structures::Map;
 use luminus_terms::Digest;
 
@@ -103,13 +103,16 @@ fn round_trip(seen: &Elaborating<'_>, naming: &mut Naming, tally: &mut Tally) {
     // The reads hold in the run that made them; a verification costs
     // the reads, and the parts it hashes in a run that hashed none.
     let mut fresh = Hashes::new();
-    let verified = luminus_records::verify(&bytes, &keyed, naming, scope, &mut fresh);
-    if verified != Verified::Holds {
-        tally.wrong.push(format!(
-            "{}: its reads do not hold in its own run: {verified:?}",
-            seen.names.module_name()
-        ));
-    }
+    let holding = match luminus_records::verify(&bytes, &keyed, naming, scope, &mut fresh) {
+        Ok(holding) => holding,
+        Err(unheld) => {
+            tally.wrong.push(format!(
+                "{}: its reads do not hold in its own run: {unheld:?}",
+                seen.names.module_name()
+            ));
+            return;
+        }
+    };
     tally.verify_hashed += fresh.nodes_hashed();
     let kinds = luminus_records::read_kinds(&bytes).expect("a record written is read");
     tally.reads += kinds.len();
@@ -122,7 +125,7 @@ fn round_trip(seen: &Elaborating<'_>, naming: &mut Naming, tally: &mut Tally) {
         tally.block_bytes += block.to_bytes(|_, _| 0).len();
     }
     let mut kernel = seen.kernel.beside();
-    let taken = match luminus_records::take(&bytes, naming, scope, &mut kernel) {
+    let taken = match luminus_records::take(holding, naming, &mut kernel) {
         Ok(taken) => taken,
         Err(miss) => {
             tally
@@ -259,11 +262,16 @@ fn every_block_is_its_record_read_back() {
     let library =
         Sources::load(&roots, &[], &Map::default(), 1).expect("the library of the tests is read");
     let base_tally = Mutex::new((Naming::new(), Tally::default()));
-    let (base, _) = Base::observed(&library, Limits::default(), Some(&observing(&base_tally)));
+    let (base, _) = Base::observed(
+        &library,
+        Limits::default(),
+        None,
+        Some(&observing(&base_tally)),
+    );
     let (_, base_tally) = base_tally.into_inner().expect("no record panics");
     // A second run of the base hashes each part as the first did.
     let again = Mutex::new((Naming::new(), Tally::default()));
-    let _ = Base::observed(&library, Limits::default(), Some(&observing(&again)));
+    let _ = Base::observed(&library, Limits::default(), None, Some(&observing(&again)));
     let (_, again) = again.into_inner().expect("no record panics");
     assert_eq!(base_tally.parts.len(), again.parts.len());
     let differing = base_tally
@@ -430,7 +438,7 @@ fn still_holding(changed: &str) -> Map<String, bool> {
         };
         let keyed = keyed(seen, naming, hashes);
         let held = luminus_records::verify(records.get(&name)?, &keyed, naming, scope, hashes);
-        Some(vec![u8::from(held == Verified::Holds)])
+        Some(vec![u8::from(held.is_ok())])
     });
     let _ = std::fs::remove_dir_all(&folder);
     verified
@@ -512,4 +520,80 @@ fn a_key_names_no_member_and_holds_its_interfaces() {
         first["named"], parameter["named"],
         "the key of named mentions no `Sized`"
     );
+}
+
+/// A store of records of a test's own, in a folder made for it.
+fn store(name: &str) -> (std::path::PathBuf, Arc<luminus_cli::Records>) {
+    let folder =
+        std::env::temp_dir().join(format!("luminus-records-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let records = luminus_cli::Records::open(&folder).expect("the records open");
+    (folder, Arc::new(records))
+}
+
+#[test]
+fn a_block_moved_in_its_file_is_taken_where_it_stands_now() {
+    let (folder, records) = store("moved");
+    let roots = [(runner::LIBRARY.to_owned(), runner::library())];
+    let library =
+        Sources::load(&roots, &[], &Map::default(), 1).expect("the library of the tests is read");
+    let (base, _) = Base::new(&library, Limits::default(), Some(Arc::clone(&records)));
+    let program = folder.join("program");
+    std::fs::create_dir_all(&program).expect("a folder for the program");
+    let file = program.join("moved.lus");
+    let check = |text: &str, base: &Base| {
+        std::fs::write(&file, text).expect("the program is written");
+        let sources = Sources::load(&roots, std::slice::from_ref(&file), &Map::default(), 1)
+            .expect("the program is read");
+        let report = base.check(&sources);
+        let codes: Vec<_> = report
+            .diagnostics()
+            .iter()
+            .map(|diagnostic| (diagnostic.code, diagnostic.place.start))
+            .collect();
+        codes
+    };
+    let first = "Count = type { Zero, More(less: Self) };\n\
+                 left: Count = .Zero;\n\
+                 right: Count = .Zero;\n\
+                 one: Count = .More(.Zero);\n";
+    assert_eq!(check(first, &base), Vec::new());
+    // `one` moves up, and `two`, new, reads it from below: `one` keeps
+    // its key and is taken, and its name stands where it is now.
+    let moved = "Count = type { Zero, More(less: Self) };\n\
+                 one: Count = .More(.Zero);\n\
+                 two: Count = one;\n";
+    let taken = records.counts().taken;
+    assert_eq!(check(moved, &base), Vec::new());
+    assert!(
+        records.counts().taken >= taken + 2,
+        "`Count` and `one` are taken where they stand now"
+    );
+    // And a run with no record says the same of it.
+    let (plain, _) = Base::new(&library, Limits::default(), None);
+    assert_eq!(check(moved, &plain), Vec::new());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn the_base_checked_again_takes_every_record_it_wrote() {
+    let (folder, records) = store("again");
+    let roots = [(runner::LIBRARY.to_owned(), runner::library())];
+    let library =
+        Sources::load(&roots, &[], &Map::default(), 1).expect("the library of the tests is read");
+    let (_, cold) = Base::new(&library, Limits::default(), Some(Arc::clone(&records)));
+    let after_cold = records.counts();
+    let (_, warm) = Base::new(&library, Limits::default(), Some(Arc::clone(&records)));
+    let after_warm = records.counts();
+    eprint!("the base cold:\n{after_cold}the base cold, then warm:\n{after_warm}");
+    let written = after_cold.written.values().sum::<usize>();
+    assert_eq!(
+        after_warm.taken - after_cold.taken,
+        written,
+        "a warm run takes each record the cold one wrote"
+    );
+    assert_eq!(after_cold.taken, 0, "a cold run takes nothing");
+    assert_eq!(warm.diagnostics(), cold.diagnostics());
+    assert_eq!(warm.not_checked(), cold.not_checked());
+    let _ = std::fs::remove_dir_all(&folder);
 }

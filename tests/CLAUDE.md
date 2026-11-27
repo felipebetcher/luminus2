@@ -117,9 +117,10 @@ Each program is checked again under each tuning of `Limits` at its
 extremes (`luminus_cli/tests/runner`, `tunings`): a collection at every
 turn, none at all, no shortcut taken (`Shortcuts`), the smallest
 stacks on a thread of that size, what a solution wakes taken up the
-first woken first, and held to the end of its statement (`Woken`), and
-the count replayed once each definition is whole rather than over each
-statement as it is finished (`Replayed`). No answer depends on how a check runs,
+first woken first, and held to the end of its statement (`Woken`), the
+count replayed once each definition is whole rather than over each
+statement as it is finished (`Replayed`), and no record taken
+(`Shortcuts::records`, below). No answer depends on how a check runs,
 so the report must be the same; where a run has a smaller bound, a
 budget passed may stand for an answer. A memo or a shortcut added to the
 kernel gets its switch in `Shortcuts`, and a knob added to `Tuning` does
@@ -127,6 +128,33 @@ not compile in `tunings` until it is run there. A collection at every
 turn costs about seven times the check, so the run before a commit
 takes it only on the programs of `computation/` and `loops/`, and
 `tunings=all` on every program.
+
+**Records.** Every check of a run keeps the record of each block it
+elaborates in a store made for the run and deleted at its end, so
+nothing an older build kept is read, and takes a block from its record
+where what it read is the same (`compiler/architecture.md`, What a run
+keeps); the run writes at its end what the records took and saved. The
+key of a record holds the tuning, so a tuning's check elaborates and
+never takes the elaboration of another. The tuning with records off has
+the key of the check as written: where a record holds it elaborates the
+block all the same, and the record of that must be the record kept.
+Where it is not, the check says LUS9003 at the block with the first
+read where the two part, and the run fails naming them, wherever the
+block is: a base's report and a file a program only reaches say
+nothing of it. What each net may take
+from a record:
+
+- the marks and the fixes: any record, as a run outside the tests does;
+  a fix checks again only what it changed;
+- a tuning: only a record made under it, by the key;
+- the oracle: the blocks it mutates are the ones the kernel admitted,
+  taken or elaborated alike; a mutant is shown to the kernel with no
+  check, so no record answers one;
+- meetings: a block the rewrite left as it was may be taken, where it
+  stands now, as one a rewrite moved to another module is; a statement
+  the rewrite wrote is in the key by its tokens, so no record of the
+  program as written answers it, only one of the same text made by a
+  check of it.
 
 ## The oracle
 
