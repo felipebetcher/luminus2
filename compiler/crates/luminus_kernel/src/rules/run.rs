@@ -11,7 +11,6 @@ use luminus_terms::{Block, Import, Member, OneKind, Read, Site, Stating, Term};
 use crate::rules::check::Check;
 use crate::rules::convert::No;
 use crate::rules::count::FaultKind;
-use crate::rules::count::Spot;
 use crate::rules::level::Level;
 use crate::rules::typed::Writing;
 use crate::rules::undecided::{Blocked, Difference};
@@ -138,16 +137,6 @@ pub trait Run<'s>: Sized {
     /// question is asked again (`Check::kind_asked`) once that one is
     /// solved.
     fn kind_waits(&mut self, _question: KindQuestion<Self::Unknown>, _on: Self::Unknown) {}
-
-    /// Told that what stands at a place is refused where a member not
-    /// decided yet is an action: a call of it where nothing runs. Only
-    /// who answers `acts` with none is told.
-    fn leans(&mut self, _leaned: crate::rules::action::Leaned<Self::Unknown>, _place: Spot) {}
-
-    /// Told each time a rule reads a part of a member of another block.
-    /// Every such read goes through here, so whoever keeps what a block
-    /// read of the others keeps it from this.
-    fn read(&self, _block: &'s Arc<Block>, _member: Member, _part: Part) {}
 
     /// Asked for the mention, in the block in work, of the member it
     /// states it read beside its terms (`Block::rules`) in the role

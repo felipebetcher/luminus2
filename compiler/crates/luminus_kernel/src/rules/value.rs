@@ -377,7 +377,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug>
                 .map(sibling)
                 .collect(),
             Some(block) => {
-                run.read(
+                self.read_of(
                     block,
                     former.global.member,
                     crate::rules::run::Part::Constructors,
@@ -406,7 +406,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug>
                 .get(number)
                 .copied(),
             Some(block) => {
-                run.read(
+                self.read_of(
                     block,
                     former.global.member,
                     crate::rules::run::Part::Constructors,

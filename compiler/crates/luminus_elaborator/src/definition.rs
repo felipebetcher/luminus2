@@ -192,6 +192,8 @@ pub fn elaborate<'s>(
     let first = statements[source.statements[0] as usize];
     let elaboration = Elaboration::new(first, (names, program), kernel);
     let mut check = Check::new(elaboration, region, limits);
+    // What the block read of the others is the record it holds by.
+    check.keep_reads();
     // The rules of the lemmas of the blocks of the file before this one,
     // and of the modules below that state one.
     check.rules_in_force(luminus_kernel::InForce::new(
@@ -235,6 +237,7 @@ pub fn elaborate<'s>(
     crate::actions::settle(&mut check);
     whole &= check.run().logs.diagnostics.len() == errors;
 
+    let reads = check.take_reads();
     let (mut run, region) = check.finish();
     let names_read = run.names_read();
     let roles_read = std::mem::take(&mut run.roles_read);
@@ -244,8 +247,7 @@ pub fn elaborate<'s>(
         .into_iter()
         .map(|(name, statement)| (name.to_owned(), statement))
         .collect();
-    let reads = run
-        .reads()
+    let reads = reads
         .into_iter()
         .map(|(block, member, part)| ReadOf {
             block: Arc::clone(block),

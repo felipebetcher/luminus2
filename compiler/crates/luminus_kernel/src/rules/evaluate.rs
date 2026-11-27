@@ -207,6 +207,23 @@ pub(crate) struct State<'s, U> {
     pub(crate) rows_depth: u32,
     /// Where the rules stand on the clock of the block in work.
     pub(crate) standing: Standing,
+    /// What the rules read of other blocks, where the driver asked for
+    /// it (`Check::keep_reads`).
+    pub(crate) reads: Option<std::cell::RefCell<Reads<'s>>>,
+}
+
+/// What the rules read of the members of other blocks, each part once, in
+/// the order it was first read. Every such read goes through
+/// `State::read_of`, so whoever keeps a record of the block by what it read
+/// keeps it from here (`Check::take_reads`). Only a driver that asks for
+/// them keeps them: the kernel's own walk reads what the walk that wrote
+/// the block read, or less. A read stays read when an
+/// attempt is given up: what an answer kept rests on it. O(1) expected a
+/// read, and one entry for each part read.
+#[derive(Default)]
+pub(crate) struct Reads<'s> {
+    seen: Set<(usize, luminus_terms::Member, Part)>,
+    order: Vec<(&'s Arc<Block>, luminus_terms::Member, Part)>,
 }
 
 /// Where the rules stand on the clock of the block in work
@@ -499,6 +516,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             rows_depth: 0,
             levels_aside: 0,
             standing: Standing::AFTER_ALL,
+            reads: None,
         }
     }
 
@@ -585,6 +603,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             rows_depth,
             // The driver says where it stands, between its attempts.
             standing: _,
+            // What was read stays read.
+            reads: _,
         } = self;
         StateMark {
             limits: *limits,
@@ -696,7 +716,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     .is_some_and(luminus_terms::Acts::is_action)
             }
             Some(block) => {
-                run.read(block, global.member, Part::Acts);
+                self.read_of(block, global.member, Part::Acts);
                 block
                     .acts(global.member)
                     .is_some_and(luminus_terms::Acts::is_action)
@@ -1295,10 +1315,33 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 self.declared_here(run.root(), global.member)
             }
             Some(block) => {
-                run.read(block, global.member, part);
+                self.read_of(block, global.member, part);
                 block.declaration(global.member)
             }
         }
+    }
+
+    /// Notes that a rule read a part of a member of another block.
+    pub(crate) fn read_of(&self, block: &'s Arc<Block>, member: luminus_terms::Member, part: Part) {
+        let Some(reads) = &self.reads else {
+            return;
+        };
+        let mut reads = reads.borrow_mut();
+        if reads
+            .seen
+            .insert((Arc::as_ptr(block) as usize, member, part))
+        {
+            reads.order.push((block, member, part));
+        }
+    }
+
+    /// What the rules read of other blocks since the last time it was
+    /// taken, in the order it was first read.
+    pub(crate) fn take_reads(&mut self) -> Vec<(&'s Arc<Block>, luminus_terms::Member, Part)> {
+        self.reads
+            .as_mut()
+            .map(|reads| std::mem::take(reads.get_mut()).order)
+            .unwrap_or_default()
     }
 
     pub(crate) fn constructors<R: Run<'s, Unknown = U>>(
@@ -1309,7 +1352,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         match self.sources[former.source.0 as usize].block {
             None => run.root().constructors(former.member).to_vec(),
             Some(block) => {
-                run.read(block, former.member, Part::Constructors);
+                self.read_of(block, former.member, Part::Constructors);
                 block.constructors(former.member).to_vec()
             }
         }

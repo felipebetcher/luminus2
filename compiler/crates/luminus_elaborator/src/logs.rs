@@ -249,8 +249,6 @@ logs! {
     symbols: Appended<crate::names::ExternalSymbol>,
     /// The reasons found for the members that have their bodies.
     reasons: Appended<(Member, luminus_kernel::Reason)>,
-    /// The places that are refused where a member is an action.
-    leans: Appended<(crate::front::Leaned, Place)>,
     /// The bindings whose values wait for the end of the block, which
     /// decides the members their calls lean on (`front::decided_late`).
     late: Appended<luminus_kernel::Late>,

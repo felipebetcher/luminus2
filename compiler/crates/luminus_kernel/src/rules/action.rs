@@ -128,7 +128,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Ok(match self.state.block_of(global) {
                     None => self.run.root().acts(global.member).map(Acts::is_action),
                     Some(block) => {
-                        self.run.read(block, global.member, Part::Acts);
+                        self.state.read_of(block, global.member, Part::Acts);
                         block.acts(global.member).map(Acts::is_action)
                     }
                 })

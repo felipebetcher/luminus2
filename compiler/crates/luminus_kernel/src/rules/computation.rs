@@ -399,7 +399,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(Reading::None);
         };
         if let Some(block) = self.state.block_of(call.global) {
-            self.run.read(block, call.global.member, Part::Rules);
+            self.state.read_of(block, call.global.member, Part::Rules);
         }
         let mut todo = Vec::with_capacity(call.arguments.count as usize);
         for position in (0..call.arguments.count).rev() {
@@ -443,7 +443,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(Vec::new());
         };
         if let Some(block) = self.state.block_of(call.global) {
-            self.run.read(block, call.global.member, Part::Rules);
+            self.state.read_of(block, call.global.member, Part::Rules);
         }
         let mut todo = Vec::with_capacity(call.arguments.count as usize);
         for position in (0..call.arguments.count).rev() {

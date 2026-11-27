@@ -3,7 +3,7 @@
 use luminus_structures::deeper;
 use luminus_terms::Term;
 
-use crate::rules::count::{Count, CountMark};
+use crate::rules::count::{Count, CountMark, Spot};
 use crate::rules::evaluate::{State, StateMark};
 use crate::rules::run::{Limits, Run, Wrong};
 use crate::rules::termination::{Recursion, RecursionMark};
@@ -41,6 +41,10 @@ pub struct Check<'s, R: Run<'s>> {
     pub(crate) attempts: u32,
     /// The rules of computation in force for the block in work.
     pub(crate) in_force: crate::rules::rules_in_force::InForce<'s>,
+    /// Where what stands is refused where a member not decided yet, or a
+    /// statement reserved in front, turns out an action: a call of it
+    /// where nothing runs, in the order the rules told it (`lean`).
+    pub(crate) leans_at: Vec<(crate::rules::action::Leaned<R::Unknown>, Spot)>,
 }
 
 /// The state of a check to come back to (`Check::checkpoint`).
@@ -55,6 +59,7 @@ pub struct Checkpoint<'s, U> {
     comparing: Option<crate::rules::convert::Comparing<U>>,
     frame_taken: bool,
     layout_stuck: Option<crate::rules::layout::Stuck<U>>,
+    leans_at: usize,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -73,6 +78,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             recursion: Recursion::new(),
             comparing: None,
             in_force: crate::rules::rules_in_force::InForce::default(),
+            leans_at: Vec::new(),
         }
     }
 
@@ -124,6 +130,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             attempts,
             // The driver gives it, between its attempts.
             in_force: _,
+            leans_at,
         } = self;
         *attempts += 1;
         Checkpoint {
@@ -137,6 +144,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             comparing: *comparing,
             frame_taken: *frame_taken,
             layout_stuck: layout_stuck.clone(),
+            leans_at: leans_at.len(),
         }
     }
 
@@ -158,6 +166,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             comparing,
             frame_taken,
             layout_stuck,
+            leans_at,
         } = checkpoint;
         self.state.region.rollback(region);
         self.state.back(state);
@@ -169,6 +178,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.comparing = comparing;
         self.frame_taken = frame_taken;
         self.layout_stuck = layout_stuck;
+        self.leans_at.truncate(leans_at);
         self.attempts -= 1;
     }
 
@@ -186,6 +196,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn stand_at(&mut self, position: u32, declared: u32) {
         self.state.stand_at(position, declared);
         self.position_moved();
+    }
+
+    /// Notes that what stands at a spot is refused where what it leaned
+    /// on turns out an action: a call of it where nothing runs.
+    pub fn lean(&mut self, leaned: crate::rules::action::Leaned<R::Unknown>, spot: Spot) {
+        self.leans_at.push((leaned, spot));
+    }
+
+    /// The spots noted since this was last asked, each with what it
+    /// leaned on, in the order they were noted (`lean`).
+    pub fn take_leans(&mut self) -> Vec<(crate::rules::action::Leaned<R::Unknown>, Spot)> {
+        std::mem::take(&mut self.leans_at)
+    }
+
+    /// Keeps what the rules read of other blocks from now on, for
+    /// `take_reads`.
+    pub fn keep_reads(&mut self) {
+        self.state.reads.get_or_insert_default();
+    }
+
+    /// What the rules read of the members of other blocks since this was
+    /// last asked, each part once, in the order it was first read: the
+    /// one list of what the block in work rests on outside itself.
+    pub fn take_reads(
+        &mut self,
+    ) -> Vec<(
+        &'s std::sync::Arc<luminus_terms::Block>,
+        luminus_terms::Member,
+        crate::rules::run::Part,
+    )> {
+        self.state.take_reads()
     }
 
     /// Gives the rules of computation in force for the block in work,

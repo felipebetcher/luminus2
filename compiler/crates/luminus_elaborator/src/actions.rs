@@ -38,6 +38,7 @@ use luminus_terms::{Acts, Declaration, Member, Read};
 use luminus_kernel::{Conversion, Wrong};
 
 use crate::elaboration::{Ck, Stop, blame, stand_under};
+use crate::names::Place;
 
 /// States on each definition of the block whether it is an action, from
 /// the reasons its walk found, decides each binding that waited for it,
@@ -110,8 +111,11 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
         blame(check, wrong, kept.place.at);
     }
 
+    let leans = check.take_leans();
     let run = check.run_mut();
-    for (leaned, place) in run.logs.leans.take() {
+    for (leaned, spot) in leans {
+        // A lean is told where the driver said a part stands.
+        let place = Place::of_spot(spot).unwrap_or_else(|| run.place(run.standing_at));
         if gives_new_value(leaned) {
             run.logs.diagnostics.push(Diagnostic::new(
                 Code::CallIsNoTerm,

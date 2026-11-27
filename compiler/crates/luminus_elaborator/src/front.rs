@@ -172,11 +172,10 @@ pub(crate) fn named_in_front(
         if verdict == Verdict::Undecided {
             // It stands where it is: refused where a member it leans on
             // is an action.
-            let run = check.run_mut();
-            let place = run.place(at_node(node));
-            run.logs
-                .leans
-                .extend(members.into_iter().map(|member| (member, place)));
+            let spot = check.run().place(at_node(node)).spot();
+            for member in members {
+                check.lean(member, spot);
+            }
             check.bound_since(mark);
             return Ok((typed, false));
         }

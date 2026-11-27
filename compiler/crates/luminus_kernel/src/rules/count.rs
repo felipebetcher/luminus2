@@ -1754,7 +1754,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Verdict::Undecided => {
                 let place = self.count.place;
                 for member in self.undecided_since(mark).to_vec() {
-                    self.run.leans(member, place);
+                    self.lean(member, place);
                 }
             }
             Verdict::Term => {}
@@ -2658,7 +2658,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Verdict::Undecided if self.count.erased > 0 => {
                 if self.count.read_back == 0 {
                     for &member in members {
-                        self.run.leans(member, place);
+                        self.lean(member, place);
                     }
                 }
             }
@@ -2722,7 +2722,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// where a member not decided yet is an action.
     pub(crate) fn lean_here(&mut self, leaned: Leaned<R::Unknown>) {
         let place = self.count.place;
-        self.run.leans(leaned, place);
+        self.lean(leaned, place);
     }
 
     pub(crate) fn called_through_not_known(&mut self) {

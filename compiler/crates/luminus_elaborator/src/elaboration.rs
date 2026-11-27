@@ -57,13 +57,12 @@
 //! and closes in the writer what the walk left open
 //! (`TermBuilder::attach`), whatever the walk answers.
 
-use std::cell::RefCell;
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
-    Budget, Check, Checkpoint, Environment, KindQuestion, Local, Part, Refinement, Refusal, Run,
-    Value, Writer, Writes, Writing, Wrong,
+    Budget, Check, Checkpoint, Environment, KindQuestion, Local, Refinement, Refusal, Run, Value,
+    Writer, Writes, Writing, Wrong,
 };
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
@@ -375,8 +374,6 @@ pub(crate) struct Elaboration<'s> {
     /// read, by the address of its block and its member.
     rule_mentions: Map<(usize, Member), Term>,
 
-    reads: RefCell<Reads<'s>>,
-
     /// The refinement in force, as the rules last told the walk
     /// (`sync_refinement`).
     pub(crate) refined: Option<Refinement<Unknown>>,
@@ -461,12 +458,6 @@ pub(crate) struct OfStatement<'s> {
     pub(crate) defining: Option<Member>,
 }
 
-#[derive(Default)]
-struct Reads<'s> {
-    seen: Set<(usize, Member, Part)>,
-    order: Vec<(&'s Arc<Block>, Member, Part)>,
-}
-
 impl<'s> Elaboration<'s> {
     pub(crate) fn new(
         statement: Statement<'s>,
@@ -519,7 +510,6 @@ impl<'s> Elaboration<'s> {
             places: Vec::new(),
             site_places: Vec::new(),
             rule_mentions: Map::default(),
-            reads: RefCell::default(),
             sequences_ended: Vec::new(),
             closed: Vec::new(),
             local_members: Vec::new(),
@@ -999,10 +989,6 @@ impl<'s> Elaboration<'s> {
         self.aliases = self.alias_versions.len() as u32 - 1;
     }
 
-    pub(crate) fn reads(&self) -> Vec<(&'s Arc<Block>, Member, Part)> {
-        self.reads.borrow().order.clone()
-    }
-
     pub(crate) fn error(&mut self, code: Code, at: At, message: Message) -> Stop {
         let place = self.place(at);
         self.logs
@@ -1161,21 +1147,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
             crate::front::Leaned::Reserved(reserved),
             |member| self.writer.acts(member).map(Acts::is_action),
         )
-    }
-
-    fn leans(&mut self, leaned: crate::front::Leaned, place: luminus_kernel::Spot) {
-        let place = Place::of_spot(place).unwrap_or_else(|| self.place(self.standing_at));
-        self.logs.leans.push((leaned, place));
-    }
-
-    fn read(&self, block: &'s Arc<Block>, member: Member, part: Part) {
-        let mut reads = self.reads.borrow_mut();
-        if reads
-            .seen
-            .insert((Arc::as_ptr(block) as usize, member, part))
-        {
-            reads.order.push((block, member, part));
-        }
     }
 
     fn content_of(
