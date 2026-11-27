@@ -31,103 +31,92 @@ when the wave closes.
   no more fields of `EnterSubject` that two analyses wrote and the
   engine read back.
 - **What the search reads is compared, not landed.** The reading of the
-  count ahead is on `refactor/front-opened-first` (`replay/ahead.rs`,
-  `trail.rs`), and the search still answers by the index
-  (`Check::spent`). Where a build has assertions, the search asks the
-  reading beside the index and the two must agree
-  (`Check::spent_compared`). `answer_last`, `OthersWalked`, `AsksAgain`,
-  `given_last` and the brackets are as they were. The next section says
-  where it stands.
+  count ahead (`replay/ahead.rs`, `trail.rs`) is on
+  `refactor/front-opened-first`, and the search still answers by the
+  index (`Check::spent`). A build with assertions compares what each
+  caller concludes from the two where the environment names
+  `LUMINUS_SPENT_COMPARED` (`luminus_elaborator`, `unify.rs`,
+  `compared`). `answer_last`, `OthersWalked`, `AsksAgain`, `given_last`
+  and the brackets are as they were, but `in_front`, which is a mark now.
+  The next section says where it stands.
 
 ## Where the piece of the front stands
 
-On `refactor/front-opened-first`, from `refactor/kernel-shape` at
-`ee30a56b`. The closing run of `ee30a56b` fails the 156 checks of
-`meetings.md` and nothing else.
+On `refactor/front-opened-first`. The piece is stopped at a decision:
+the writing part opened first did not let the reading answer what the
+index answers, and binding it whatever its meeting decides moves an
+answer.
 
-**The reading carried over.** `00685dc0` was carried onto the tip by
-hand: the engine's cursor (`Cursor`, `Step`) is the wip's, and the stop
-before a subject no rule took yet, which the tip added, is kept in
-`run_engine`. Two changes to it:
+**What is landed on the branch.**
 
-- *It asks the index's question.* The wip read `Uses::refuses`, whether
-  a use of the slot would be refused, which a use of a part of it
-  answers yes. The index answers whether the path or a whole it is part
-  of was used, and a caller asks the parts itself (`spent_whole`). The
-  reading now asks that (`Uses::used_on_the_way`). With `refuses`, 554
-  checks of meetings differed (`usage/paths`, `usage/erased`,
-  `usage/record_of_no_field`, ...): a record whose two fields an end
-  used, asked whole.
-- *A part a waiting step holds is read where the step stands*
-  (`held_by`). The value of the end of a branch whose ends meet is
-  walked where its rule asked it and held by `Step::Meet` until the
-  meeting is decided; nothing placed it, and the reading went past the
-  end and read the end of a `take_statement` of the branch without its
-  start, refused, and stopped short (`memory/constants` under
-  `under-waiting-match`, `under-default`, `binding-with-else`: a read
-  through a `Frozen` in a branch).
+- *The comparison is of what the callers conclude.* `unify.rs`,
+  `compared`, runs each conclusion twice, by the index and by the
+  reading: the tokens a path leaves (`live_held`), those a request finds
+  live and spent (`request.rs`, `sorted`), the tokens of a decider
+  (`live_tokens`), and the raw questions of a meeting, a loop and a mend.
+  The reading needs no `opened_into_names` and no `spent_through_field`:
+  a name a pattern gave a field shares the field's slot in the count,
+  and the count says where a record was opened into names
+  (`Uses::opened_on_the_way`), so a token by a path through such a
+  record is the name's. `named_field` stays in both: it reads the scope,
+  not the index. Where a token was spent is not compared: after a
+  `match` whose branches each used it, the index names the last use and
+  the count the use its join keeps (`tokens/under_an_or_pattern.lus`).
+  A run that compares keeps no records (`programs.rs`).
+- *A statement in front is a mark.* `Check::front_opens` gives an
+  `InFront`, which only `front_closes` takes; a front open where the
+  member is settled is `Wrong::FrontOpen`. The elaborator writes each
+  statement in front through `front::write_in_front`, which owes the
+  close whatever its body answers.
 
-**What the comparison says.** It runs where the environment names
-`LUMINUS_SPENT_COMPARED` (`Check::spent_compared`), so the closing run
-stays the stage's. Over every program of `tests/` as written, 18,070
-questions, the two agree and the reading never waits. The closing run
-with the comparison on (`c914865f`) fails 418 checks of meetings beyond
-the 156, each on the assertion. Most are `usage/paths` and
-`usage/erased` under nearly every rewrite: after `.(first) = pair;` the
-index answers that `pair.second` was used (the opening), the reading
-that it was not. The two questions part where a record was opened into
-names: the index answers them with `opened_into_names` and
-`spent_through_field` beside `spent`, which the reading folds into the
-slots. So the comparison has to be of what the callers conclude
-(`spent_whole`, `live_held`, `request.rs`), not of `spent` alone. Run on
-seven programs alone, where the store of records answers fewer checks,
-the rest is 10 checks in two shapes:
+**What the comparison says.** With records off, every program as
+written agrees on every conclusion. The meetings net with every pair
+parts on 10 checks, the two shapes the note before named:
 
 - `memory/constants` and `tokens/parts` under `bound-local` with
-  `under-waiting-match`, `under-default` or `binding-with-else`: the index
-  finds a use the reading does not. In
-  `match meeting_where() { .Here { { meeting: u64 = { answer.pointer.dereference }; meeting } } .There { ... } }`
-  the use is in a part walked where its rule asked it and done, inside
-  the record of the block of `meeting`, which is walked apart
-  (`loops.rs`, `writing_part`: a block is a meeting of one path); no
-  rule took it yet. Reading every such part at the end of the record it
-  was opened inside, as `place_early` would, makes 57 checks differ
-  the other way: such a part is often taken elsewhere. This is the
-  piece itself: the part has no place until its statement in front
-  has one.
+  `under-waiting-match`, `under-default` or `binding-with-else` (6). In
+  `{ meeting: u64 = { answer.pointer.dereference }; meeting }` the
+  meeting at the end of the inner block asks what is live
+  (`paths::leave`, `meetings::end`, `live_held`) after the block's value
+  is walked where its rule asked it and before the rule of the sequence
+  takes it. The uses of the tokens the thaw of the `Frozen` made are in
+  that value, a record done and placed by nothing yet, which the reading
+  does not enter. Reading such a record at the end of the one it was
+  opened inside makes 57 checks differ the other way (the note before):
+  the value of an end is often named in front once the meeting knows
+  what stands between it and where it is given, a statement in front
+  decided after its part again.
 - `matching/match_ended` under `under-or-pattern` with `bound-local`,
-  `through-loop`, `tuple-field` or `tuple-pattern`: not read yet.
+  `tuple-field`, `tuple-pattern` or `through-loop` (4). The body both
+  sides of the or-pattern take is a join point, and its calls `j(t)` are
+  written before its body is walked. The index reads their uses of `t`
+  as on the path inside the body; the count does not, since the body is
+  a function. Here the reading is right and the index is not; the end
+  has ended, so no answer shows it.
 
-**The statement opened first is not done.** What the code showed:
+**The writing part opened first** is on `wip/writing-part-opened-first`
+(`74f27acf`), not on the branch. The part is walked where its rule asked
+it inside the front opened where the statement in work began, and
+`front::bind_into` writes its statement into that front once the
+meeting decided its type. It needed the engine to read no statement
+while a front is open around it (`Check::count_finished`): a block that
+is the value of a body with nothing bound yet is read otherwise inside
+the part, placed early and taken elsewhere (`Misplaced`, 170 checks
+under `binding-with-else`). With that, every program as written answers
+as before, and the comparison parts on the same 10 checks. One answer
+moves: binding the part where its meeting decides no tuple adds a
+binder that runs. In `inductive/unbound.lus` under
+`under-match+called-function`,
+`two: Tree = { meeting = function () -> { Tree } { match Meeting.Here { .Here { .Node(children = ...) } } }; meeting() };`
+gives the `match` straight back as written, and bound to a name it is
+LUS6002, since `Tree` has no layout there.
 
-- In `writing_part` the part is bound in front only where the meeting
-  decides a tuple (`meetings::decide` answers it); otherwise it stays
-  where it stands (`expression::checked`). So opening its statement
-  before the walk means binding it in front whatever the meeting
-  decides: a change of the term where nothing crosses.
-- `front::bind` opens a front of its own (`in_front`). Opened before
-  the walk and again at the bind, the second `Front` is logged between
-  the walk and the take, which a part placed early refuses
-  (`Misplaced`): the bind needs a form that writes into a front already
-  open, the first step of turning `in_front` into a mark.
-- The scrutinee of a `match` and the value of a binding by a pattern are
-  bound in front only where they give a new value, which the verdict
-  says after the walk (`front::named`). Opening first means a statement
-  for every such part that is not a variable, a name the rows then take,
-  and a `match` on a name refines the name and not the value: that has
-  to be shown to move no answer.
-
-**Next.** Merge `origin/refactor/kernel-shape` (`1d6e36ff`, which
-passes the closing run whole; the entry of the statement in front, an
-unknown its meeting solves, is made through `unknown_in` as
-`stated_value` now makes its own). Move the comparison to what the
-callers conclude. Open the statement of a writing part first (always bound,
-its type the meeting's unknown, `bind` into the front already open),
-and run the comparison on the meetings again: the first shape should
-go. Then the second shape, then the reading answers, then the index
-goes (`spent_through_field`, `opened_into_names`, `fields_out_of`;
-`spent_whole` asks the slots of the parts through the reading). The
-programs owed below are still owed.
+**The decision asked.** Either (a) the parts whose place is said only
+at their take are placed where they are walked, the value of an end
+among them, which needs every statement in front opened before its
+part and so the question above about a binder the elaborator adds; or
+(b) the piece closes with the search keeping its own account, outside
+the kernel.
 
 ## The audit of parts read and never taken
 
@@ -347,9 +336,9 @@ their parts; steps 2 to 4 of the brief wait with it.
 **Step 5, a token given last.** It waits on step 4: the search would
 read the uses of the call's other arguments from their records.
 
-**Step 6, the brackets.** `in_front`, `resume`, `computed`,
-`definition_walked`, `found_at`, `as_at` and `aside` are as they were.
-`found_at` and `as_at` serve the search, and go with step 4.
+**Step 6, the brackets.** `in_front` is a mark (`front_opens`).
+`resume`, `computed`, `definition_walked`, `found_at`, `as_at` and
+`aside` are as they were. `found_at` and `as_at` serve the search.
 
 **Programs.** `tests/usage/counted_late.lus` holds statements counted
 where their definition ends. Still owed: a use inside a walk taken up

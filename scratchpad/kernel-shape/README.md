@@ -107,26 +107,21 @@ passes it, and so does the stage at `1d6e36ff`.
 
 ## The piece wave 4 left
 
-**A statement in front is opened before its part.** `wave4.md` has the
-evidence. The search for a token asks what a path has left while it
-stands inside a part bound in front of its statement (a part whose ends
-meet or that writes locals, the value of a binding by a pattern), and a
-statement in front is written only after its part is walked: the
-statements its own walk binds in front come before it, and its type is
-its meeting's result. So that part is in no place the count can read,
-and the search reads an index of its own (`Check::spent`,
-`writer/search.rs`). Reading the count ahead is carried onto the stage
-on `refactor/front-opened-first` and asked beside the index wherever a
-build has assertions: it agrees on every program as written and differs
-on ten checks of the meetings net with every pair, inside such parts
-(`wave4.md`, Where the piece of the front stands). With a statement in front opened first, its type an
-unknown its meeting solves, the reading lands, the index goes, a token
-left out is given in its turn (`answer_last`, `OthersWalked`,
-`AsksAgain`, `given_last` go), and the brackets that are left go or
-become steps. It changes `front.rs`, how a sequence writes its
-statements, and `meetings.rs`. It waited for an unknown to be an entry of the
-context, which steps 1 to 6 of wave 5 did, and it comes before step 8
-of that wave.
+**The search's account of the statement in work.** The search for a
+token asks what a path has left while it stands inside parts whose
+place is said only where a rule takes them, and reads an index of its
+own (`Check::spent`, `writer/search.rs`). The reading of the count
+ahead, which is to replace it, is on `refactor/front-opened-first`, and
+a build with assertions compares what each caller concludes from the
+two (`wave4.md`, Where the piece of the front stands). It agrees on every
+program as written and parts on ten checks of the meetings net with
+every pair. The writing part opened before its walk
+(`wip/writing-part-opened-first`) leaves those ten as they are and
+moves one answer, so it is not landed: the piece waits on a decision
+between placing every part where it is walked, the value of an end
+among them, and closing it with the search keeping its own account
+outside the kernel. `in_front` is a mark already (`front_opens`). The
+piece comes before step 8 of wave 5.
 
 ## For a round on speed, later
 
