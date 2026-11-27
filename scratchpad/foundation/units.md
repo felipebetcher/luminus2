@@ -123,23 +123,45 @@ may run side by side). A unit works in the worktree its brief gives, on
 a branch cut there from `origin/main`. Commit as you go and push the
 branch.
 
-**Tests, at their cost.** `compiler/check.sh` whole and the closing
-run (`tests/CLAUDE.md`) are the dearest things a unit does, so each is
-run whole as few times as the work allows:
+**Tests, at their cost.** Measured over two days of sessions: 40% of a
+session's time was waiting on tests and builds. `compiler/check.sh`
+whole takes about 2 minutes and the closing run (`tests/CLAUDE.md`)
+about 6, each half as long again when another session's run overlaps.
+So each is run whole as few times as the work allows, and the cheap
+check comes first:
 
-- While you iterate, run the one test a change concerns.
+- While you iterate, run the one test a change concerns:
+  `cargo test -q -p luminus_cli --test programs -- net=programs NAME`.
+- After you add, move or rename a function, a constant or a table, run
+  the structure test, 20 seconds, and edit the list it names
+  (`cargo test -q -p luminus_cli --test structure`). It failed 29 times
+  in whole runs, most often for a question not listed where it is
+  decided and a constant not said a bound or not.
 - After a change to something every program passes through (a net of
   the tests, a rewrite of the meetings, the printer, the form of a
   diagnostic, a role), run that one net over every program before
-  anything whole: it takes a minute and shows what one program hides.
-- `check.sh` stops at its first failure. Fix it, rerun what failed and
-  nothing else, and go through the rest of what `check.sh` runs by
-  hand, each part once; then `check.sh` whole once more only before
-  landing.
+  anything whole: `-- net=programs`, 40 seconds, or `-- net=meetings`.
+  One program hides what all of them show.
+- A failure of a whole run is looked at on the one program that failed
+  (`-- net=meetings pairs=all PROGRAM`, under a minute), never by
+  running the whole again. `check.sh` stops at its first failure: fix
+  it, rerun what failed, go through the rest of what `check.sh` runs
+  by hand, each part once, and run `check.sh` whole once more only
+  before landing.
+- A change in how rules meet (the count, the search, a `match`, a
+  meeting of paths) is checked on the meetings with every pair before
+  it is built upon, `-- net=meetings pairs=all`, about 4 minutes in the
+  background: five such changes each broke a meeting that `check.sh`
+  does not hold, and finding them later took a session two hours of
+  halving.
 - Merge `origin/main` before the whole runs, never after them: a result
-  on a tip without `main` does not carry over.
-- Run them in the background and keep working on what does not need
-  their answer: the documents, the plan file, the report.
+  on a tip without `main` does not carry over, and five sessions paid
+  both runs twice for it.
+- A long run goes in the background, and you work meanwhile on what
+  does not need its answer: the documents, the plan file, the report.
+  No loop that sleeps and looks; the harness tells you when it ends.
+- The shell is zsh: quote a pattern (`grep --include='*.rs'`), and there
+  is no `timeout`.
 
 **A unit lands itself.** With `origin/main` merged in, `check.sh` and
 the closing run passing on that commit, and the tree clean:
