@@ -502,7 +502,9 @@ pub(crate) fn list<'s>(
 ) -> Elab<Typed<Unknown>> {
     let items: Vec<Node> = items.collect();
     let count = items.len();
-    check.list(Fresh::NEW, expected, count, |check, position, asked| {
+    let step = check.list(Fresh::NEW, expected, count)?;
+    crate::parts::driven(check, step, |check, position, expected| {
+        let asked = crate::parts::asked(expected)?;
         let began = check.began();
         let typed = check_against(check, items[position], asked)?;
         crate::front::named(check, items[position], &began, typed)
@@ -550,9 +552,11 @@ pub(crate) fn string<'s>(
         let written = check.written_typed(list)?;
         let expected = check.as_expected(&written)?;
         let count = bytes.len();
-        check.list(Fresh::NEW, expected, count, |check, position, asked| {
+        let step = check.list(Fresh::NEW, expected, count)?;
+        crate::parts::driven(check, step, |check, position, expected| {
+            let asked = crate::parts::asked(expected)?;
             let byte = luminus_structures::natural::from_word(u64::from(bytes[position]));
-            Ok::<_, Stop>(check.number(Fresh::NEW, asked, false, &byte)?)
+            Ok(check.number(Fresh::NEW, asked, false, &byte)?)
         })
     })?;
     call_written(

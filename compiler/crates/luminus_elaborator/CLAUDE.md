@@ -120,6 +120,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the modules of a run.
 - `operators`: an operation as the field of an instance, and the table
   of instances: its slots, its lookup and its stage.
+- `parts`: the one driver of a rule whose premises are parts
+  (`luminus_kernel`, `parts.rs`): `cast`, `ap`, the address of a field,
+  the cut, the mend, a list, an array and a list of cells seen as an
+  array.
 - `paths`: the one point where a path leaves a block.
 - `places`: a path of the source as one place, a root and its steps,
   read, written and addressed; and which binders have a cell.
@@ -136,7 +140,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `root_module`: `main` of the root module of a build, its type and
   where it may be named.
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
-  the one level of constructors the core sees.
+  the one level of constructors the core sees, and the driver of the
+  kernel's rule of each split they write (`split_driven`).
 - `signatures`: the binders of a function type as the source writes
   them, and the holes in the place of their arguments.
 - `some`: some value of a type, which is a tuple type to the kernel.

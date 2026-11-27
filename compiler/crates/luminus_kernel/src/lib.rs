@@ -18,7 +18,7 @@ pub use rules::binders::{
 };
 pub use rules::built::Built;
 pub use rules::call::{Asking, AskingAgain, CallStep, CallWaits, OthersWalked, Parameter};
-pub use rules::cells::{FieldCell, Piece};
+pub use rules::cells::{CutPart, FieldCell, MendPart, Piece, SizedPart};
 pub use rules::certificate::{Reach, Read, Unrefuted, reach, refutes};
 pub use rules::check::{Check, Checkpoint};
 pub use rules::class::{Answer, Answered, Held, TypeClass};
@@ -32,6 +32,8 @@ pub use rules::count::{
     StatementDepth, StuckAt, Subject,
 };
 pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
+pub use rules::decided::{Decided, Goal};
+pub use rules::equality::{Ap, ApPart, Cast, CastPart};
 pub use rules::evaluate::Arm;
 pub use rules::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
 pub use rules::join::{
@@ -41,10 +43,13 @@ pub use rules::judgment::{Bound as Reached, DepthBinder, FactAsked, JudgedFacts,
 pub use rules::layout_node::{LayoutNode, ScalarKind};
 pub use rules::level::{Found, Level};
 pub use rules::matching::{
-    BranchPart, Exclusion, Hypothesis, Motive, Offer, Respects, RespectsPart, Stated, Taking,
+    AskingBranch, AskingBranchAt, AskingHypothesis, AskingMotive, AskingRespects, AskingRest,
+    AskingStated, BranchPart, BranchWaits, Exclusion, Hypothesis, MatchEnds, Motive, OfMatch,
+    OfTake, Offer, Rest, RestStep, SplitKind, SplitStep, Stated, StatedStep, StatedWaits, Taking,
 };
 pub use rules::numbers::Numeric;
 pub use rules::numbers::integer_spelling;
+pub use rules::parts::{PartAsking, PartAt, PartStep, PartWaits, Parts};
 pub use rules::reading::{Reading, Related, Relation, Source, StandsFor};
 pub use rules::rules_in_force::{Assignment, Rule, Rules, Status, Symbol};
 pub use rules::run::{

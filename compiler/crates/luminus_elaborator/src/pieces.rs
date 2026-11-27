@@ -28,7 +28,9 @@
 //! Time: O(the fields of the record) a cut or a mend, each piece one
 //! value written back.
 
-use luminus_kernel::{BinderPart, DefaultPart, Fresh, Piece, Shape, Typed, Value};
+use luminus_kernel::{
+    BinderPart, CutPart, DefaultPart, Fresh, MendPart, Piece, Shape, Typed, Value, Wrong,
+};
 use luminus_syntax::Node;
 use luminus_terms::Unknown;
 
@@ -103,9 +105,8 @@ pub(crate) fn field_address(
         memory_value(check, Role::Pointer, &[cell])?.ok_or(luminus_kernel::Wrong::Malformed)?;
     let typed = check.computed(|check| {
         let at = check.written_typed(at)?;
-        check.field_address(Fresh::NEW, at, field, |check| {
-            Ok::<_, Stop>(check.written_typed(pointer)?)
-        })
+        let step = check.field_address(Fresh::NEW, at, field)?;
+        crate::parts::driven(check, step, |check, _, _| Ok(check.written_typed(pointer)?))
     })?;
     Ok(check.value(&typed.part())?)
 }
@@ -281,11 +282,12 @@ pub(crate) fn cut(
     let token = token_walked(check, held)?;
     let made = check.in_front(statement, token, |check, token| {
         let began = check.began();
-        let cut = check.cut(
-            Fresh::NEW,
-            |check| pieces_type(check, access, &pieces),
-            |_| Ok(token.part()),
-        )?;
+        let mut token = Some(token);
+        let step = check.cut(Fresh::NEW);
+        let cut = crate::parts::driven(check, step, |check, part, _| match part {
+            CutPart::Pieces => pieces_type(check, access, &pieces),
+            CutPart::Access => Ok(token.take().ok_or(Wrong::Malformed)?.part()),
+        })?;
         crate::front::opened(check, node, &began, cut, count)
     })?;
     let Some(locals) = made.filter(|locals| locals.len() == count) else {
@@ -323,19 +325,16 @@ pub(crate) fn mend(
     }
     let made = check.in_front(statement, (shell, walked), |check, (shell, mut walked)| {
         let began = check.began();
-        let mend = check.mend(
-            Fresh::NEW,
-            |check| Ok::<_, Stop>(check.written_typed(access)?),
-            |_| Ok(shell.part()),
-            count,
-            |check, position| {
-                let _ = check;
-                walked[position]
-                    .take()
-                    .map(luminus_kernel::Walked::part)
-                    .ok_or_else(|| Stop::from(luminus_kernel::Wrong::Malformed))
-            },
-        )?;
+        let mut shell = Some(shell);
+        let step = check.mend(Fresh::NEW, count);
+        let mend = crate::parts::driven(check, step, |check, part, _| {
+            let walked = match part {
+                MendPart::Type => return Ok(check.written_typed(access)?),
+                MendPart::Shell => shell.take(),
+                MendPart::Piece(position) => walked.get_mut(position).and_then(Option::take),
+            };
+            Ok(walked.ok_or(Wrong::Malformed)?.part())
+        })?;
         crate::front::opened(check, node, &began, mend, 1)
     })?;
     match made.as_deref() {

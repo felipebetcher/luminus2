@@ -81,15 +81,19 @@ use crate::rules::action::Verdict;
 use crate::rules::asked::Asked;
 use crate::rules::binders::{BindersStep, Closing, FunctionStep};
 use crate::rules::call::CallStep;
+use crate::rules::cells::{CutPart, MendPart, SizedPart};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::{Given, Obligation, Raised, Subject, SubjectKind};
+use crate::rules::equality::{ApPart, CastPart};
 use crate::rules::evaluate::Arm;
 use crate::rules::level::Found;
 use crate::rules::matching::{
-    BranchPart, Hypothesis, Motive, Offer, Respects, RespectsPart, Taking,
+    BranchPart, Hypothesis, MatchEnds, Motive, Offer, RestStep, SplitKind, SplitStep, StatedStep,
+    Taking,
 };
 use crate::rules::numbers::Numeric;
+use crate::rules::parts::{PartStep, Parts};
 use crate::rules::run::{Conversion, Differ, Part, Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Over, Typed, Writing};
 use crate::rules::undecided::{Compared, Comparison, GoesOn, Next, Waiting};
@@ -2429,14 +2433,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     return Err(Wrong::Malformed.into());
                 }
                 let expected = self.expected(type_);
-                self.list(
-                    Self::read_node(term, environment),
-                    expected,
-                    items.len(),
-                    |check, position, expected| {
-                        check.check(items[position], environment, expected.type_())
-                    },
-                )
+                let step = self.list(Self::read_node(term, environment), expected, items.len())?;
+                self.parts_driven(step, |check, position, expected| {
+                    check.part_of(items[position], environment, expected)
+                })
             }
         }
     }
@@ -2472,14 +2472,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.leave();
         walked?;
         let expected = self.expected(stated[0]);
-        self.array(
-            Self::read_node(term, environment),
-            expected,
-            stated[1],
-            items.len(),
-            repeated,
-            |check, position, expected| check.check(items[position], environment, expected.type_()),
-        )
+        let node = Self::read_node(term, environment);
+        let step = self.array(node, expected, stated[1], items.len(), repeated)?;
+        self.parts_driven(step, |check, position, expected| {
+            check.part_of(items[position], environment, expected)
+        })
     }
 
     /// The type of a list of cells seen as an array, of a finished term.
@@ -2498,13 +2495,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Err(Wrong::Malformed.into());
         };
-        self.sized(
-            Self::read_node(term, environment),
-            |check| check.infer(type_, environment),
-            |check| check.infer(statement, environment),
-            |check| check.infer(cells, environment),
-            |check, expected| check.check(length, environment, expected.type_()),
-        )
+        let step = self.sized(Self::read_node(term, environment));
+        self.parts_driven(step, |check, part, expected| {
+            let term = match part {
+                SizedPart::Type => type_,
+                SizedPart::Statement => statement,
+                SizedPart::Cells => cells,
+                SizedPart::Length => length,
+            };
+            check.part_of(term, environment, expected)
+        })
     }
 
     /// The type of a tuple type of a finished term. Each form that holds
@@ -2629,9 +2629,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::Malformed.into());
         };
         let at = self.infer(at, environment)?;
-        self.field_address(Self::read_node(term, environment), at, field, |check| {
-            check.infer(type_, environment)
-        })
+        let step = self.field_address(Self::read_node(term, environment), at, field)?;
+        self.parts_driven(step, |check, _, _| check.infer(type_, environment))
     }
 
     /// The type of a cut of a finished term.
@@ -2644,11 +2643,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Form::Cut { access, pieces } = self.run.root().form(term) else {
             return Err(Wrong::Malformed.into());
         };
-        self.cut(
-            Self::read_node(term, environment),
-            |check| check.infer(pieces, environment),
-            |check| check.infer(access, environment),
-        )
+        let step = self.cut(Self::read_node(term, environment));
+        self.parts_driven(step, |check, part, _| {
+            let term = match part {
+                CutPart::Pieces => pieces,
+                CutPart::Access => access,
+            };
+            check.infer(term, environment)
+        })
     }
 
     /// The type of a mend of a finished term.
@@ -2667,13 +2669,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::Malformed.into());
         };
         let pieces: Vec<Term> = pieces.iter().collect();
-        self.mend(
-            Self::read_node(term, environment),
-            |check| check.infer(type_, environment),
-            |check| check.infer(shell, environment),
-            pieces.len(),
-            |check, position| check.infer(pieces[position], environment),
-        )
+        let step = self.mend(Self::read_node(term, environment), pieces.len());
+        self.parts_driven(step, |check, part, _| {
+            let term = match part {
+                MendPart::Type => type_,
+                MendPart::Shell => shell,
+                MendPart::Piece(position) => *pieces.get(position).ok_or(Wrong::Malformed)?,
+            };
+            check.infer(term, environment)
+        })
     }
 
     /// The type of a call of a finished term.
@@ -2756,6 +2760,46 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// The kernel's driver of a rule whose premises are parts
+    /// (`parts.rs`): `part` gives the term of the finished block for each
+    /// part the rule asks, walked by `part_of`. It has no unknown, so no
+    /// comparison of the rule waits: the rule is answered what it was
+    /// given.
+    fn parts_driven<P: Parts<'s, R>>(
+        &mut self,
+        mut step: PartStep<'s, R, P>,
+        mut part: impl FnMut(
+            &mut Self,
+            P::Part,
+            Option<Expected<R::Unknown>>,
+        ) -> Rule<'s, Typed<R::Unknown>, R>,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        loop {
+            step = match step {
+                PartStep::Asks(asking) => {
+                    let given = part(self, asking.part(), asking.expected())?;
+                    asking.answer(self, given)?
+                }
+                PartStep::Waits(waiting) => self.waited(*waiting)?,
+                PartStep::Typed(typed) => return Ok(typed),
+            }
+        }
+    }
+
+    /// A term of a finished block a rule asks as a part: checked against
+    /// the type the rule asks it at, or typed where it asks none.
+    fn part_of(
+        &mut self,
+        term: Term,
+        environment: Environment,
+        expected: Option<Expected<R::Unknown>>,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        match expected {
+            Some(expected) => self.check(term, environment, expected.type_()),
+            None => self.infer(term, environment),
+        }
+    }
+
     /// The type of a `match` of a finished term.
     #[inline(never)]
     fn infer_match(
@@ -2783,26 +2827,63 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let subject = self.subject();
         let scrutinee = self.infer(scrutinee, environment)?;
         let mut read = Asked::new(usize::from(respects.is_some()));
-        let typed = self.eliminate(
-            Self::read_node(term, environment),
-            scrutinee,
-            &subject,
-            &own,
-            default,
-            |check, inside, _| Ok(Motive::Family(check.infer(motive, inside)?)),
-            |check, hypothesis| check.stated_hypothesis(term, None, &hypothesis),
-            |check, offer| check.branch(term, None, &offer),
-            |_, _| Wrong::MissingBranch.into(),
-            |check, asked| {
-                // A proof the term lacks is said by the rule of the part.
-                if matches!(asked, Respects::Proof { .. }) && respects.is_some() {
-                    read.ask(0)?;
+        let node = Self::read_node(term, environment);
+        let asking = self.eliminate(node, scrutinee, &subject, own, default)?;
+        let motive = Motive::Family(self.infer(motive, asking.inside())?);
+        let step = asking.answer(self, motive)?;
+        let mut ends = self.split_driven(step, term, None)?;
+        let typed = loop {
+            ends = match ends {
+                MatchEnds::AsksBranchAt(asking) => {
+                    let branch = self.branch_of(term, None, Arm::Constructor(0))?;
+                    let branch = branch.ok_or(Wrong::MissingBranch(0))?;
+                    let value = self.branch_at(branch, asking.environment(), &[asking.field()])?;
+                    asking.answer(self, value)?
                 }
-                check.stated_respects(term, &asked)
-            },
-        )?;
+                MatchEnds::AsksRespects(asking) => {
+                    // A proof the term lacks is said by the rule of the
+                    // part.
+                    if respects.is_some() {
+                        read.ask(0)?;
+                    }
+                    let proof = self.stated_respects(term, asking.inside())?;
+                    asking.answer(self, proof)?
+                }
+                MatchEnds::Typed(typed) => break typed,
+            }
+        };
         read.whole()?;
         Ok(typed)
+    }
+
+    /// The kernel's driver of the branches of a `match` of a finished
+    /// term, or of the other branches of the statement at a cursor of a
+    /// sequence of one: each hypothesis the type the branch states, each
+    /// branch its body checked against the type it has. It has no
+    /// unknown, so no comparison waits.
+    fn split_driven<K: SplitKind<'s, R>>(
+        &mut self,
+        mut step: SplitStep<'s, R, K>,
+        term: Term,
+        statement: Option<StatementCursor>,
+    ) -> Rule<'s, K::Ends, R> {
+        loop {
+            step = match step {
+                SplitStep::AsksHypothesis(asking) => {
+                    let stated = self.stated_hypothesis(term, statement, &asking.hypothesis())?;
+                    asking.answer(self, stated)?
+                }
+                SplitStep::AsksBranch(mut asking) => {
+                    let branch = self.branch(term, statement, &asking.offer())?;
+                    asking.answer(self, branch)?
+                }
+                SplitStep::Waits(waiting) => {
+                    let blocked = Conversion::Blocked(waiting.blocked());
+                    waiting.answered(self, blocked)?
+                }
+                SplitStep::Ends(ends) => return Ok(ends),
+            }
+        }
     }
 
     /// The type of a `cast` of a finished term.
@@ -2821,13 +2902,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Err(Wrong::Malformed.into());
         };
-        self.cast(
-            Self::read_node(term, environment),
-            |check| check.infer(from, environment),
-            |check| check.infer(to, environment),
-            |check| check.infer(proof, environment),
-            |check, asked| check.check(value, environment, asked.type_()),
-        )
+        let step = self.cast(Self::read_node(term, environment));
+        self.parts_driven(step, |check, part, expected| {
+            let term = match part {
+                CastPart::From => from,
+                CastPart::To => to,
+                CastPart::Proof => proof,
+                CastPart::Value => value,
+            };
+            check.part_of(term, environment, expected)
+        })
     }
 
     /// The type of a decided hole of a finished term: its goal is read
@@ -2846,13 +2930,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Err(Wrong::Malformed.into());
         };
-        let certificate = certificate.to_vec();
-        self.decided(
+        let step = self.decided(
             Self::read_node(term, environment),
-            |check| check.infer(goal, Environment::EMPTY),
             locals,
-            &certificate,
-        )
+            certificate.to_vec(),
+        );
+        self.parts_driven(step, |check, _, _| check.infer(goal, Environment::EMPTY))
     }
 
     /// The type of an `ap` of a finished term, apart as `infer_cast` is.
@@ -2867,13 +2950,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Err(Wrong::Malformed.into());
         };
-        self.ap(
-            Self::read_node(term, environment),
-            |check| check.infer(family, environment),
-            |check, asked| check.check(left, environment, asked.type_()),
-            |check, asked| check.check(right, environment, asked.type_()),
-            |check| check.infer(proof, environment),
-        )
+        let step = self.ap(Self::read_node(term, environment));
+        self.parts_driven(step, |check, part, expected| {
+            let term = match part {
+                ApPart::Family => family,
+                ApPart::Left => left,
+                ApPart::Right => right,
+                ApPart::Proof => proof,
+            };
+            check.part_of(term, environment, expected)
+        })
     }
 
     /// The branch of an arm of a `match` of a finished term, or of the
@@ -2923,7 +3009,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let form = self
             .run
             .root()
-            .branch_form(branch.ok_or(Wrong::MissingBranch)?);
+            .branch_form(branch.ok_or_else(|| missing(offer.arm))?);
         if form.names.len() != offer.fields.len() + offer.hypotheses.len()
             || form.hypotheses.len() != offer.hypotheses.len()
         {
@@ -2936,40 +3022,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
-    /// What a `match` of a finished term on a class of a quotient holds
-    /// of what the rule asks: its branch at a value, or the type of its
-    /// proof that related values give one value.
+    /// The proof a `match` of a finished term on a class of a quotient
+    /// holds that related values give one value, typed under the three
+    /// names the rule gave.
     fn stated_respects(
         &mut self,
         term: Term,
-        respects: &Respects<'_, R::Unknown>,
-    ) -> Rule<'s, RespectsPart<R::Unknown>, R> {
-        match *respects {
-            Respects::Branch { field, environment } => {
-                let branch = self.branch_of(term, None, Arm::Constructor(0))?;
-                let branch = branch.ok_or(Wrong::MissingBranch)?;
-                Ok(RespectsPart::Branch(self.branch_at(
-                    branch,
-                    environment,
-                    &[field],
-                )?))
-            }
-            Respects::Proof { inside, .. } => {
-                let Form::Match {
-                    respects: Some(proof),
-                    ..
-                } = self.run.root().form(term)
-                else {
-                    return Err(Wrong::Fault(crate::rules::count::FaultKind::QuotientRead).into());
-                };
-                let form = self.run.root().branch_form(proof);
-                if form.names.len() != 3 || !form.hypotheses.is_empty() {
-                    return Err(Wrong::BinderCount.into());
-                }
-                let body = form.body;
-                Ok(RespectsPart::Proof(self.infer(body, inside)?))
-            }
+        inside: Environment,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let Form::Match {
+            respects: Some(proof),
+            ..
+        } = self.run.root().form(term)
+        else {
+            return Err(Wrong::Fault(crate::rules::count::FaultKind::QuotientRead).into());
+        };
+        let form = self.run.root().branch_form(proof);
+        if form.names.len() != 3 || !form.hypotheses.is_empty() {
+            return Err(Wrong::BinderCount.into());
         }
+        self.infer(form.body, inside)
     }
 
     /// The type a finished term states for a hypothesis a rule asks of:
@@ -3001,7 +3073,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let branch = self.branch_of(term, statement, hypothesis.arm)?;
                 self.run
                     .root()
-                    .branch_form(branch.ok_or(Wrong::MissingBranch)?)
+                    .branch_form(branch.ok_or_else(|| missing(hypothesis.arm))?)
                     .hypotheses
             }
         };
@@ -3213,27 +3285,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let inside = sequence.inside();
                     let subject = self.subject();
                     let value = self.infer(value, inside)?;
-                    let mut fields = 0;
                     // A statement that failed left its branches open: the
                     // member is refused whole.
-                    self.take_statement(
-                        &mut sequence,
-                        value,
-                        &subject,
-                        constructor,
-                        &own,
-                        default,
-                        |check, inside, _| check.infer(type_, inside),
-                        |_, _, _| {
-                            fields += 1;
-                            None
-                        },
-                        |check, hypothesis| {
-                            check.stated_hypothesis(term, Some(cursor), &hypothesis)
-                        },
-                        |check, offer| check.branch(term, Some(cursor), &offer),
-                        |_, _| Wrong::MissingBranch.into(),
-                    )?;
+                    let own = own.to_vec();
+                    let asking =
+                        self.take_statement(&sequence, value, subject, constructor, own, default)?;
+                    let stated = self.infer(type_, asking.inside())?;
+                    let step = match asking.answer(self, stated)? {
+                        StatedStep::Split(step) => step,
+                        StatedStep::Waits(waiting) => {
+                            let blocked = Conversion::Blocked(waiting.blocked());
+                            waiting.answered(self, blocked)?
+                        }
+                    };
+                    let rest = self.split_driven(step, term, Some(cursor))?;
+                    let mut binding = rest.bind(self, &mut sequence, Vec::new())?;
+                    let fields = loop {
+                        binding = match binding {
+                            RestStep::AsksHypothesis(asking) => {
+                                let hypothesis = asking.hypothesis();
+                                let stated =
+                                    self.stated_hypothesis(term, Some(cursor), &hypothesis)?;
+                                asking.answer(self, &mut sequence, stated)?
+                            }
+                            RestStep::Bound(bound) => break bound.len(),
+                        }
+                    };
                     if fields != count {
                         return Err(Wrong::FieldCount.into());
                     }
@@ -3440,5 +3517,14 @@ impl Statements {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.statements.is_empty()
+    }
+}
+
+/// What a finished term that lacks the branch of an arm a rule offers
+/// refuses: the constructor with no branch.
+fn missing(arm: Arm) -> Wrong {
+    match arm {
+        Arm::Constructor(number) => Wrong::MissingBranch(number),
+        Arm::Default | Arm::Motive | Arm::Respects => Wrong::Malformed,
     }
 }

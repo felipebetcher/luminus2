@@ -511,8 +511,9 @@ pub enum Wrong {
     /// The branches of a `match` are not in the order of the
     /// constructors of the type, or name none of them.
     BranchCount,
-    /// A constructor that fits the type of the scrutinee has no branch.
-    MissingBranch,
+    /// A constructor that fits the type of the scrutinee has no branch:
+    /// its number.
+    MissingBranch(u32),
     /// The type a branch states for a hypothesis is not the `Equal` of
     /// the equation its unification left.
     HypothesisType,

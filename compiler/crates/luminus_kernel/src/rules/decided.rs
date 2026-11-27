@@ -3,7 +3,8 @@
 //! type that reads nothing of the scope, typed where no local is visible,
 //! whose first binders are the locals the proof reads and whose others are
 //! its hypotheses, each at the type the reading read it at; its result is
-//! what is proved. The rule opens the goal's binders, each a new variable,
+//! what is proved. The goal is the rule's one part (`parts.rs`). The rule
+//! opens the goal's binders, each a new variable,
 //! reads the type of each hypothesis as a fact, and the certificate
 //! refutes what those types and the result read (`reading.rs`,
 //! `certificate.rs`). Every hypothesis must be read: those whose
@@ -36,6 +37,7 @@ use crate::rules::asked::Asked;
 use crate::rules::certificate::refutes;
 use crate::rules::check::Check;
 use crate::rules::judgment::{FactAsked, Judgment};
+use crate::rules::parts::{PartAt, PartStep, Parts};
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::{Over, Typed};
 use crate::rules::value::Value;
@@ -48,40 +50,23 @@ struct Closed<U> {
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
-    /// The rule of a decided hole: `goal` gives the goal, a function type
-    /// whose first `locals` binders are locals and whose others are the
-    /// hypotheses, typed where no local is visible and nothing runs.
-    ///
-    /// # Errors
-    ///
-    /// `NotAType` where the goal is none, `Malformed` where it is no
-    /// function type of at least `locals` binders, `NotRefuted` where the
-    /// proved is no goal form, where a hypothesis reads as no fact, or
-    /// where the certificate does not refute what the hypotheses and the
-    /// proved read, or holds a step it does not read, and `Unread` where
-    /// a hypothesis is read by no step.
-    pub fn decided<E: From<Refusal<R::Unknown>>>(
+    /// The rule of a decided hole: its one part is the goal, a function
+    /// type whose first `locals` binders are locals and whose others are
+    /// the hypotheses, typed where no local is visible and nothing runs
+    /// (`Decided`, `parts.rs`).
+    pub fn decided(
         &mut self,
         node: Over<'s, R>,
-        goal: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
         locals: u32,
-        certificate: &[u32],
-    ) -> Result<Typed<R::Unknown>, E> {
+        certificate: Vec<u32>,
+    ) -> PartStep<'s, R, Decided<'s, R>> {
         self.enter_erased();
-        let stated = (|| {
-            let goal = goal(self)?;
-            self.take(&goal).map_err(Refusal::from)?;
-            self.is_sort(goal.type_())?;
-            Ok::<_, E>(goal)
-        })();
-        self.leave();
-        let goal = stated?;
-        let goal_value = self.value(&goal).map_err(Refusal::from)?;
-        self.decided_reads(goal_value, locals, certificate)?;
-        let goal_term = self.here(&goal);
-        Ok(self.typed(node, goal_value, None, |builder| {
-            builder.decided(goal_term, locals, certificate)
-        }))
+        let rule = Decided {
+            node,
+            locals,
+            certificate,
+        };
+        PartStep::asks(Box::new(rule), PartAt::Any)
     }
 
     /// What the evidence of a decided term reads, checked: its goal
@@ -181,5 +166,58 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let holds = self.judge_type(judgment, part, &mut facts)?.is_none();
         let places = (0..types.len()).filter(|&place| read[place]).collect();
         Ok(holds.then_some(places))
+    }
+}
+
+/// The rule of a decided hole in work: it asks the goal.
+pub struct Decided<'s, R: Run<'s>> {
+    node: Over<'s, R>,
+    locals: u32,
+    certificate: Vec<u32>,
+}
+
+/// The one part the rule of a decided hole asks: its goal.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Goal;
+
+impl<'s, R: Run<'s>> crate::rules::undecided::sealed::Sealed for Decided<'s, R> {}
+
+impl<'s, R: Run<'s>> Parts<'s, R> for Decided<'s, R> {
+    type Part = Goal;
+
+    fn asked(&self) -> Goal {
+        Goal
+    }
+
+    /// # Errors
+    ///
+    /// `NotAType` where the goal is none, `Malformed` where it is no
+    /// function type of at least `locals` binders, `NotRefuted` where the
+    /// proved is no goal form, where a hypothesis reads as no fact, or
+    /// where the certificate does not refute what the hypotheses and the
+    /// proved read, or holds a step it does not read, and `Unread` where
+    /// a hypothesis is read by no step.
+    fn taken(
+        self: Box<Self>,
+        check: &mut Check<'s, R>,
+        goal: Typed<R::Unknown>,
+    ) -> Result<PartStep<'s, R, Self>, Refusal<R::Unknown>> {
+        let Self {
+            node,
+            locals,
+            certificate,
+        } = *self;
+        check.take(&goal)?;
+        check.is_sort(goal.type_())?;
+        check.leave();
+        let goal_value = check.value(&goal)?;
+        check.decided_reads(goal_value, locals, &certificate)?;
+        let goal_term = check.here(&goal);
+        Ok(PartStep::Typed(check.typed(
+            node,
+            goal_value,
+            None,
+            |builder| builder.decided(goal_term, locals, &certificate),
+        )))
     }
 }

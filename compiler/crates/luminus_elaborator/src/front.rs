@@ -47,7 +47,10 @@
 //! written back. Space: one statement for each part bound.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Began, Expected, Fresh, Standing, StatementDepth, Typed, Value, Verdict};
+use luminus_kernel::{
+    Began, Expected, Fresh, RestStep, SplitStep, Standing, StatedStep, StatementDepth, Typed,
+    Value, Verdict,
+};
 use luminus_syntax::{Node, Statement};
 use luminus_terms::Unknown;
 
@@ -332,22 +335,35 @@ pub(crate) fn taken_apart(
     let outcome = check.in_front(statement, (), |check, ()| {
         let subject = check.subject();
         let whole = check.variable(Fresh::NEW, proof)?;
-        check.take_statement(
-            &mut writing.sequence,
-            whole,
-            &subject,
-            constructor,
-            &[],
-            false,
-            |check, _, expected| Ok::<_, Stop>(check.written_typed(expected)?),
-            |_, _, binding| {
-                bindings.push(binding);
-                None
-            },
-            |check, hypothesis| crate::rows::stated(check, node, &hypothesis),
-            |_, _| Err(luminus_kernel::Wrong::Malformed.into()),
-            |_, _| luminus_kernel::Wrong::Malformed.into(),
-        )
+        let sequence = &mut writing.sequence;
+        let asking =
+            check.take_statement(sequence, whole, subject, constructor, Vec::new(), false)?;
+        let stated = check.written_typed(asking.expected())?;
+        let step = match asking.answer(check, stated)? {
+            StatedStep::Split(step) => step,
+            StatedStep::Waits(waiting) => {
+                let comparison = Some(waiting.comparison());
+                let answer = crate::unify::undecided(check, waiting.blocked(), comparison)?;
+                waiting.answered(check, answer)?
+            }
+        };
+        // It has no other branch: the type leaves one constructor.
+        let SplitStep::Ends(rest) = step else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        };
+        let mut step = rest.bind(check, sequence, Vec::new())?;
+        loop {
+            step = match step {
+                RestStep::AsksHypothesis(asking) => {
+                    let stated = crate::rows::stated(check, node, &asking.hypothesis())?;
+                    asking.answer(check, sequence, stated)?
+                }
+                RestStep::Bound(bound) => {
+                    bindings = bound;
+                    return Ok::<_, Stop>(());
+                }
+            }
+        }
     });
     for binding in &bindings {
         writing.entered(check, None, *binding);

@@ -1602,7 +1602,7 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
                 (Code::WrongNumberOfArguments, "")
             }
             Wrong::NotAnInductive => (Code::MatchOnTypeWithoutConstructors, ""),
-            Wrong::BranchCount | Wrong::MissingBranch => (Code::ConstructorHasNoBranch, ""),
+            Wrong::BranchCount | Wrong::MissingBranch(_) => (Code::ConstructorHasNoBranch, ""),
             Wrong::NeverFits => (
                 Code::TypeMismatch,
                 "no value of this type is of the constructor the pattern names",

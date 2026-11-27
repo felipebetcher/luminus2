@@ -84,8 +84,9 @@ use luminus_terms::{
 };
 
 use crate::rules::check::Check;
+use crate::rules::parts::{PartAt, PartStep, Parts};
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
-use crate::rules::typed::{Expected, Over, Typed};
+use crate::rules::typed::{Over, Typed};
 use crate::rules::typing::Telescope;
 use crate::rules::undecided::Difference;
 use crate::rules::value::{
@@ -1193,51 +1194,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The rule of a `cast`: `from` and `to` are types, the proof is of
     /// an `Equal` of the two, and the value is of `from`. The cast is of
     /// `to`. The three first stand where nothing is counted, and the
-    /// value where the cast stands: a cast compiles to its value. `from`
-    /// and `to` answer the value of the type and its type; `proof` the
-    /// type of the proof; `value` is given the type the value has.
+    /// value where the cast stands: a cast compiles to its value. Its
+    /// first step asks `from` (`Cast`, `parts.rs`).
     ///
     /// The levels of the equality add no fact: the proof is read for its
     /// two sides, in either order, at whatever sort it states them.
-    ///
-    /// # Errors
-    ///
-    /// `NotAType`, `Mismatch` where the proof is of another equality,
-    /// and what the parts refuse.
-    pub fn cast<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        from: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
-        to: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
-        proof: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
-        value: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E> + Send,
-    ) -> Result<Typed<R::Unknown>, E> {
+    pub fn cast(&mut self, node: Over<'s, R>) -> PartStep<'s, R, Cast<'s, R>> {
         self.enter_type();
-        let types = (|| {
-            let from = from(self)?;
-            self.take(&from).map_err(Refusal::from)?;
-            self.is_sort(from.type_())?;
-            let to = to(self)?;
-            self.take(&to).map_err(Refusal::from)?;
-            self.is_sort(to.type_())?;
-            let proof = proof(self)?;
-            self.take(&proof).map_err(Refusal::from)?;
-            let sides = (
-                self.value(&from).map_err(Refusal::from)?,
-                self.value(&to).map_err(Refusal::from)?,
-            );
-            self.proves_equal(proof.type_(), sides.0, sides.1)?;
-            Ok::<_, E>((from, to, proof, sides))
-        })();
-        self.leave();
-        let (from, to, proof, (from_type, to_type)) = types?;
-        let asked = self.expected(from_type);
-        let value = value(self, asked)?;
-        self.part_at::<E>(&value, asked)?;
-        let parts = [&from, &to, &proof, &value].map(|part| self.here(part));
-        Ok(self.typed(node, to_type, None, |builder| {
-            builder.cast(parts[0], parts[1], parts[2], parts[3])
-        }))
+        PartStep::asks(Box::new(Cast::From { node }), PartAt::Any)
     }
 
     /// Refuses unless a type is an `Equal` of two given sides, in either
@@ -1260,7 +1224,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         for (one, other) in [(left, right), (right, left)] {
             let mut answer = Conversion::Equal;
             for (stated, side) in [(equality.left, one), (equality.right, other)] {
-                let next = self.levels_aside(|check| check.convert(stated, side))?;
+                let next = self.levels_aside(|check| check.conversion(stated, side))?;
                 answer = self.and(answer, next);
             }
             match answer {
@@ -1299,60 +1263,259 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// proof is of the `Equal` of the two. The `ap` proves the `Equal`,
     /// at that sort, of the family at the one and at the other. Every
     /// part stands where nothing is counted. It states no level of its
-    /// own: its type is made here and not typed.
-    ///
+    /// own: its type is made here and not typed. Its first step asks the
+    /// family (`Ap`, `parts.rs`).
+    pub fn ap(&mut self, node: Over<'s, R>) -> PartStep<'s, R, Ap<'s, R>> {
+        self.enter_erased();
+        PartStep::asks(Box::new(Ap::Family { node }), PartAt::Any)
+    }
+}
+
+/// Which part the rule of a `cast` asks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CastPart {
+    /// The type it casts from, where nothing is counted.
+    From,
+    /// The type it casts to, where nothing is counted.
+    To,
+    /// The proof that the two are equal, where nothing is counted.
+    Proof,
+    /// The value, at the type it casts from, where the cast stands.
+    Value,
+}
+
+/// The rule of a `cast` in work, each step with the parts given before
+/// it.
+pub enum Cast<'s, R: Run<'s>> {
+    From {
+        node: Over<'s, R>,
+    },
+    To {
+        node: Over<'s, R>,
+        from: Typed<R::Unknown>,
+    },
+    Proof {
+        node: Over<'s, R>,
+        from: Typed<R::Unknown>,
+        to: Typed<R::Unknown>,
+    },
+    Value {
+        node: Over<'s, R>,
+        parts: [Typed<R::Unknown>; 3],
+        to_type: Value<R::Unknown>,
+    },
+}
+
+impl<'s, R: Run<'s>> crate::rules::undecided::sealed::Sealed for Cast<'s, R> {}
+
+impl<'s, R: Run<'s>> Parts<'s, R> for Cast<'s, R> {
+    type Part = CastPart;
+
+    fn asked(&self) -> CastPart {
+        match self {
+            Self::From { .. } => CastPart::From,
+            Self::To { .. } => CastPart::To,
+            Self::Proof { .. } => CastPart::Proof,
+            Self::Value { .. } => CastPart::Value,
+        }
+    }
+
     /// # Errors
     ///
-    /// `NotAFunction`, `ArgumentCount`, `NotAType`, `Mismatch`, and what
-    /// the parts refuse.
-    pub fn ap<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        node: Over<'s, R>,
-        family: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
-        left: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E> + Send,
-        right: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E> + Send,
-        proof: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
-    ) -> Result<Typed<R::Unknown>, E> {
-        self.enter_erased();
-        let proved = (|| {
-            let family = family(self)?;
-            self.take(&family).map_err(Refusal::from)?;
-            let applied = self.value(&family).map_err(Refusal::from)?;
-            let mut telescope = self.telescope(family.type_())?;
-            if telescope.count() != 1 {
-                return Err(Refusal::from(Wrong::ArgumentCount).into());
+    /// `NotAType`, `Misplaced`, `Mismatch` where the proof is of another
+    /// equality, and the unknown a type waits on.
+    fn taken(
+        self: Box<Self>,
+        check: &mut Check<'s, R>,
+        part: Typed<R::Unknown>,
+    ) -> Rule<'s, PartStep<'s, R, Self>, R> {
+        match *self {
+            Self::From { node } => {
+                check.take(&part)?;
+                check.is_sort(part.type_())?;
+                let next = Self::To { node, from: part };
+                Ok(PartStep::asks(Box::new(next), PartAt::Any))
             }
-            let binder = self.parameter(&telescope).map_err(Refusal::from)?;
-            let asked = self.expected(binder);
-            let left = left(self, asked)?;
-            let one = self.value_at::<E>(&left, asked)?;
-            let right = right(self, asked)?;
-            let other = self.value_at::<E>(&right, asked)?;
-            self.give(&mut telescope, one).map_err(Refusal::from)?;
-            let sort = self.result(&telescope).map_err(Refusal::from)?;
-            self.is_sort(sort)?;
-            let proof = proof(self)?;
-            self.take(&proof).map_err(Refusal::from)?;
-            self.proves_equal(proof.type_(), one, other)?;
-            let Some(equality) = self.equality(proof.type_()).map_err(Refusal::from)? else {
-                return Err(Refusal::from(Wrong::Mismatch).into());
-            };
-            let at = |check: &mut Self, value| {
-                let given = check.values(&[value]);
-                check.state.applied(&check.run, applied, given)
-            };
-            let (at_one, at_other) = (
-                at(self, one).map_err(Refusal::from)?,
-                at(self, other).map_err(Refusal::from)?,
-            );
-            let type_ = self.equal_at(equality.former, sort, at_one, at_other);
-            Ok::<_, E>((family, left, right, proof, type_))
-        })();
-        self.leave();
-        let (family, left, right, proof, type_) = proved?;
-        let parts = [&family, &left, &right, &proof].map(|part| self.here(part));
-        Ok(self.typed(node, type_, None, |builder| {
-            builder.ap(parts[0], parts[1], parts[2], parts[3])
-        }))
+            Self::To { node, from } => {
+                check.take(&part)?;
+                check.is_sort(part.type_())?;
+                let next = Self::Proof {
+                    node,
+                    from,
+                    to: part,
+                };
+                Ok(PartStep::asks(Box::new(next), PartAt::Any))
+            }
+            Self::Proof { node, from, to } => {
+                check.take(&part)?;
+                let sides = (check.value(&from)?, check.value(&to)?);
+                check.proves_equal(part.type_(), sides.0, sides.1)?;
+                check.leave();
+                let asked = check.expected(sides.0);
+                let next = Self::Value {
+                    node,
+                    parts: [from, to, part],
+                    to_type: sides.1,
+                };
+                Ok(PartStep::asks(Box::new(next), PartAt::Type(asked)))
+            }
+            Self::Value {
+                node,
+                parts,
+                to_type,
+            } => {
+                check.take(&part)?;
+                let [from, to, proof] = parts.each_ref().map(|part| check.here(part));
+                let value = check.here(&part);
+                Ok(PartStep::Typed(check.typed(
+                    node,
+                    to_type,
+                    None,
+                    |builder| builder.cast(from, to, proof, value),
+                )))
+            }
+        }
+    }
+}
+
+/// Which part the rule of an `ap` asks; each stands where nothing is
+/// counted.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ApPart {
+    /// The family, a function of one binder to a sort.
+    Family,
+    /// The one side, at the type of the binder.
+    Left,
+    /// The other side, at the type of the binder.
+    Right,
+    /// The proof that the two sides are equal.
+    Proof,
+}
+
+/// The rule of an `ap` in work, each step with the parts given before
+/// it and what the rule read of them.
+pub enum Ap<'s, R: Run<'s>> {
+    Family {
+        node: Over<'s, R>,
+    },
+    Left {
+        node: Over<'s, R>,
+        family: Typed<R::Unknown>,
+        telescope: Telescope,
+    },
+    Right {
+        node: Over<'s, R>,
+        family: Typed<R::Unknown>,
+        telescope: Telescope,
+        left: Typed<R::Unknown>,
+    },
+    Proof {
+        node: Over<'s, R>,
+        parts: [Typed<R::Unknown>; 3],
+        sides: [Value<R::Unknown>; 2],
+        sort: Value<R::Unknown>,
+    },
+}
+
+impl<'s, R: Run<'s>> crate::rules::undecided::sealed::Sealed for Ap<'s, R> {}
+
+impl<'s, R: Run<'s>> Parts<'s, R> for Ap<'s, R> {
+    type Part = ApPart;
+
+    fn asked(&self) -> ApPart {
+        match self {
+            Self::Family { .. } => ApPart::Family,
+            Self::Left { .. } => ApPart::Left,
+            Self::Right { .. } => ApPart::Right,
+            Self::Proof { .. } => ApPart::Proof,
+        }
+    }
+
+    /// # Errors
+    ///
+    /// `NotAFunction`, `ArgumentCount`, `NotAType`, `Misplaced`,
+    /// `Mismatch`, and the unknown a type waits on.
+    fn taken(
+        self: Box<Self>,
+        check: &mut Check<'s, R>,
+        part: Typed<R::Unknown>,
+    ) -> Rule<'s, PartStep<'s, R, Self>, R> {
+        match *self {
+            Self::Family { node } => {
+                check.take(&part)?;
+                let telescope = check.telescope(part.type_())?;
+                if telescope.count() != 1 {
+                    return Err(Wrong::ArgumentCount.into());
+                }
+                let binder = check.parameter(&telescope)?;
+                let asked = check.expected(binder);
+                let next = Self::Left {
+                    node,
+                    family: part,
+                    telescope,
+                };
+                Ok(PartStep::asks(Box::new(next), PartAt::Type(asked)))
+            }
+            Self::Left {
+                node,
+                family,
+                telescope,
+            } => {
+                check.take(&part)?;
+                let binder = check.parameter(&telescope)?;
+                let asked = check.expected(binder);
+                let next = Self::Right {
+                    node,
+                    family,
+                    telescope,
+                    left: part,
+                };
+                Ok(PartStep::asks(Box::new(next), PartAt::Type(asked)))
+            }
+            Self::Right {
+                node,
+                family,
+                mut telescope,
+                left,
+            } => {
+                check.take(&part)?;
+                let (one, other) = (check.value(&left)?, check.value(&part)?);
+                check.give(&mut telescope, one)?;
+                let sort = check.result(&telescope)?;
+                check.is_sort(sort)?;
+                let next = Self::Proof {
+                    node,
+                    parts: [family, left, part],
+                    sides: [one, other],
+                    sort,
+                };
+                Ok(PartStep::asks(Box::new(next), PartAt::Any))
+            }
+            Self::Proof {
+                node,
+                parts,
+                sides: [one, other],
+                sort,
+            } => {
+                check.take(&part)?;
+                check.proves_equal(part.type_(), one, other)?;
+                let Some(equality) = check.equality(part.type_())? else {
+                    return Err(Wrong::Mismatch.into());
+                };
+                let applied = check.value(&parts[0])?;
+                let mut at = |value| {
+                    let given = check.values(&[value]);
+                    check.state.applied(&check.run, applied, given)
+                };
+                let (at_one, at_other) = (at(one)?, at(other)?);
+                let type_ = check.equal_at(equality.former, sort, at_one, at_other);
+                check.leave();
+                let [family, left, right] = parts.each_ref().map(|part| check.here(part));
+                let proof = check.here(&part);
+                Ok(PartStep::Typed(check.typed(node, type_, None, |builder| {
+                    builder.ap(family, left, right, proof)
+                })))
+            }
+        }
     }
 }

@@ -76,58 +76,37 @@ Kernel files: `typing.rs` (but `call`/`tuple`, which are `call.rs`),
   alone, which then answers `Waits` itself; group B's drivers call that
   wrapper and need no change.
 
-## Group B: `match`, casts, cells, decisions, and the walks apart
+## Group B: the walks apart
 
-Kernel files: `matching.rs`, `equality.rs`, `cells.rs`, `decided.rs`,
-`count.rs` (the brackets below), `typed.rs` (`walked_apart` only),
-`writer/search.rs`. Elaborator: `rows.rs`, `cases.rs`, `casts.rs`,
-`equality.rs`, `cells.rs`, `places.rs`, `pieces.rs`, `arrays.rs`,
-`decide.rs`, `meetings.rs`, and the call sites of the brackets.
+`match`, `take_statement`, `cast`, `ap`, the rules of `cells.rs` and
+`decided` are values (`matching.rs`, `parts.rs`; the top of `call.rs`
+says what the pattern added for them). What is left of the group:
 
-- `eliminate` and `take_statement`: five closures (`motive`,
-  `hypothesis`, `branch`, `missing`, `respects`). Needs what `call` did
-  not: a branch is walked under a refinement the rule puts in force for
-  the extent of the branch and takes back after, so the step that asks
-  a branch holds the refinement in force while the driver walks, and
-  the next step ends it; the elaborator takes up work left under a
-  branch under it (`architecture.md`, A match). `missing` makes the
-  driver's error: it becomes the refusal of the step, with the
-  constructor. `take_statement` compares by `fits_kept`, and the
-  unification of indices asks conversion alone (no hand-on).
-- `cast` and `ap`: four closures each, each part at a type the earlier
-  parts fix. The family of a cast stands where nothing is counted three
-  times (`luminus_elaborator/src/casts.rs` keeps it in a
-  `OnceLock<Walked>` to cross the closures): with steps, the driver
-  holds the `Typed` and gives it again (`Check::again`).
-- `cells.rs`: `field_address`, `cut`, `mend`, `list`, `array`, `sized`,
-  each part at a type the rule states, compared by `fits` and
-  `part_at`.
-- `decided`: one closure.
 - The brackets of the count: `walked_apart` (`typed.rs`), `apart`,
   `aside`, `in_front`, `resume`, `computed`, `definition`,
   `definition_walked` (`count.rs`), `found_at` and `as_at`
   (`writer/search.rs`). They are no rules with premises: each lets the
   driver walk inside a position of the log. A bracket becomes a begin
   that gives a token and an end that takes it with the part. They are
-  called in some twenty-five files of the elaborator, each a line; this
-  group edits those lines and group A leaves them as they are.
+  called in some twenty-five files of the elaborator, each a line. The
+  wave after moves the count of uses to a pass over a finished
+  statement, and they go with the log.
 
 ## What goes once both groups land
 
 - `Run::undecided` and `handed_on`, and `has_type`, `has_type_kept`,
-  `fits_kept` with them: today they are reached from `fits` (admit,
-  cells), `fits_kept` (`label_begins`, `take_statement`), `part_at` and
-  `value_at` (`bind_value`, `sequence_ends`, the binders of a function
-  type, the body of a function, join points, `ap`, cells, `eliminate`),
-  `convert` (`rule_stands`, copies, the levels of `equality.rs` and
-  `matching.rs`), `checked`, and the proposer's `give_fitted` and
-  `applied` (`writer/applied.rs`). A question that solves nothing stays
-  conversion alone.
+  `fits_kept` with them: today they are reached from `fits` (admit),
+  `fits_kept` (`label_begins`), `part_at` and `value_at` (`bind_value`,
+  `sequence_ends`, the binders of a function type, the body of a
+  function, join points), `convert` (`rule_stands`, copies), `checked`,
+  and the proposer's `give_fitted` and `applied` (`writer/applied.rs`).
+  A question that solves nothing stays conversion alone.
 - `Walked`, `Typed::walked` and `Typed::kept`, and the marker that makes
   `Typed` and `Subject` not `Send`: they exist so that a closure the
   rule calls cannot hold a part walked before its position. Once no
   rule calls a closure, `take` (`Misplaced`) is the guard, as it is for
-  the call now.
+  the call now. The `.kept()` the structure test still lists, and
+  `Walked` as the answer of `walked_apart`, go with them.
 - `Check::given_last` takes the elaborator's test of a fact as a
   closure (`searched`). It is a question asked before the rule, not a
   step, but it is a call up: it can take, for each binder, whether the

@@ -469,9 +469,9 @@ pub(crate) fn field(
     let Some(pointer) = crate::tokens::memory_value(check, Role::Pointer, &[cell])? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let address = check.field_address(Fresh::NEW, at, position as u32, |check| {
-        Ok::<_, Stop>(check.written_typed(pointer)?)
-    })?;
+    let step = check.field_address(Fresh::NEW, at, position as u32)?;
+    let address =
+        crate::parts::driven(check, step, |check, _, _| Ok(check.written_typed(pointer)?))?;
     Ok(Field::Cell(address))
 }
 
