@@ -1,4 +1,0 @@
-inductive/unbound.lus bound-local+called-function two LUS6002 unit 40
-inductive/unbound.lus called-function+bound-local two LUS6002 unit 40
-inductive/unbound.lus tuple-field+called-function two LUS6002 unit 40
-inductive/unbound.lus tuple-pattern+called-function two LUS6002 unit 40

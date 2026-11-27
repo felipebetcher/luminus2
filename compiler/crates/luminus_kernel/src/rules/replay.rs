@@ -178,6 +178,11 @@ struct Frame {
     /// call is compiled again.
     never_returns: bool,
     constant: Option<Computing>,
+    /// The outermost constant standing it stands in where it is not the
+    /// whole value of that standing, or a function around it does: its
+    /// body is run by the checker, and is code only where the value
+    /// computed holds a function (`replay/compiled.rs`).
+    beside: Option<Computing>,
 }
 
 /// A `match` whose branches the replay walks.
@@ -194,7 +199,7 @@ struct Match {
 /// The outermost constant standing in work: the event that entered it,
 /// and the first binder bound inside it.
 #[derive(Clone, Copy)]
-struct Computing {
+pub(super) struct Computing {
     event: u32,
     first: u32,
 }
@@ -280,6 +285,20 @@ impl Paths {
 
     fn tracked(&self) -> bool {
         self.functions.last().is_some_and(|frame| frame.tracked)
+    }
+
+    /// The constant standing the function in work stands beside, where it
+    /// is not its whole value: what its body owes as code is owed only
+    /// where the value computed holds a function.
+    fn beside(&self) -> Option<Computing> {
+        self.functions.last().and_then(|frame| frame.beside)
+    }
+
+    /// The outermost constant standing in work, where `entered` is its
+    /// position.
+    fn standing_of(&self, entered: Entered) -> Option<Computing> {
+        self.constant
+            .filter(|computing| computing.event == entered.event)
     }
 
     fn checked(&self) -> bool {
@@ -879,6 +898,16 @@ impl<'s> Check<'s> {
                 }
                 let in_checker = kind == Kind::Checked
                     || paths.functions.last().is_some_and(|frame| frame.in_checker);
+                // A function written inside a constant standing that is not
+                // its whole value is run by the checker; it is code only
+                // where what the checker computes holds it.
+                let whole = paths.constant.is_some_and(|computing| {
+                    paths
+                        .positions
+                        .last()
+                        .is_some_and(|entered| entered.event == computing.event)
+                });
+                let beside = paths.beside().or_else(|| paths.constant.filter(|_| !whole));
                 paths.functions.push(Frame {
                     tracked: kind == Kind::Tracked,
                     checked: kind == Kind::Checked,
@@ -886,6 +915,7 @@ impl<'s> Check<'s> {
                     framed,
                     never_returns: paths.never_returns,
                     constant: paths.constant.take(),
+                    beside,
                 });
                 paths.never_returns = false;
                 paths.enter(if erased { At::Erased } else { At::Result }, index);

@@ -1,0 +1,20 @@
+// The kept part (`language/concurrency.md`; `language/syntax.md`, A lambda's
+// environment): a call of `make` that leaves `Kept` out keeps the tokens of
+// the scope that the lambda's body uses, and one that writes it builds the
+// kept part field by field. A kept part mentions nothing of its thread
+// (`NoMask`), and the step of a trade is tracked, so what it calls is too.
+(make, Trade) = std.trade;
+external A: tracked Type;
+external B: tracked Type;
+external K: tracked Type;
+#[instance]
+external no_mask_of_k: NoMask(K);
+external swap: tracked function (k: K = _, a: A = _) -> (b: B);
+traded = function (k: K, x: u64) -> (t: Trade(A, B), x: u64) {
+    (trade = t) = make(Give = A, Get = B, step = function () { swap() });
+    (t = t, x = x)
+};
+given = function (k: K, x: u64) -> (t: Trade(A, B), x: u64) {
+    (trade = t) = make(Give = A, Get = B, Kept = (k: K), step = function () { swap() });
+    (t = t, x = x)
+};

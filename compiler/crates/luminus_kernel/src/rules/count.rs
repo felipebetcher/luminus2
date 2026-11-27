@@ -2177,6 +2177,12 @@ impl<'s> Check<'s> {
             .is_some_and(|lambda| local.0.index() < lambda.locals)
     }
 
+    /// How many lambdas are open around the walk: a lambda's own body is
+    /// where as many are open as where it began, and one more.
+    pub fn lambdas_open(&self) -> usize {
+        self.count.lambdas.len()
+    }
+
     /// The type of the body of the lambda opened last, under its binders.
     pub(crate) fn lambda_result(&mut self, result: Value) {
         if let Some(lambda) = self.count.lambdas.last_mut() {

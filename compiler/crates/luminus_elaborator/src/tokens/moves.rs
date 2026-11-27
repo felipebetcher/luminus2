@@ -346,6 +346,9 @@ pub(super) fn pointed(check: &mut Elaborator<'_>, asked: &Asked) -> Elab<Option<
 /// A token as a part, walked where it is asked: the local and the fields
 /// read of it.
 pub(crate) fn written(check: &mut Elaborator<'_>, held: &Held) -> Elab<Typed> {
+    if let Some(part) = crate::environment::through(check, held.local, &held.path, held.type_)? {
+        return Ok(part);
+    }
     let subjects: Vec<luminus_kernel::Subject> =
         held.path.iter().map(|_| check.subject()).collect();
     let mut part = check.variable(Fresh::NEW, held.local)?;

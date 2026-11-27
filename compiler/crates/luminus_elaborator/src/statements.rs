@@ -487,6 +487,12 @@ pub(crate) fn block_value(
         (Some(value), None) => infer(check, value),
         (None, None) => unit(check, node),
         (None, Some(expected)) => {
+            // The body of a lambda with an environment closes it before
+            // its end meets the result, which may be of its type
+            // (`environment.rs`).
+            if check.elaboration.of_statement.body == Some(node) {
+                crate::environment::closes(check)?;
+            }
             let weak = check.weak_head(expected.type_())?;
             match check.shape(weak)? {
                 // A body that ends with no value leaves every field of a

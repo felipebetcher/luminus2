@@ -553,7 +553,7 @@ pub(crate) fn decided_late(check: &mut Elaborator<'_>, binding: Value) -> Elab<(
 /// statement: the part then stays where it is.
 pub(crate) fn reserved(
     check: &mut Elaborator<'_>,
-    node: Node,
+    (text, node): (String, Option<Node>),
     began: &Began,
     placeholder: &Typed,
 ) -> Elab<Option<(Typed, Reservation)>> {
@@ -564,7 +564,6 @@ pub(crate) fn reserved(
         return Ok(None);
     };
     writing.reserve(check, 1);
-    let text = as_written(check.elaboration.statement, node);
     let sequence = &mut writing.sequence;
     let made = write_in_front(
         check,
@@ -583,7 +582,9 @@ pub(crate) fn reserved(
     let Value::Local(local) = binding else {
         return Err(Stop::from(luminus_kernel::Wrong::Malformed));
     };
-    stand_at(check, at_node(node));
+    if let Some(node) = node {
+        stand_at(check, at_node(node));
+    }
     let name = check.variable(Fresh::NEW, local)?;
     Ok(Some((name, Reservation { reserved, serial })))
 }

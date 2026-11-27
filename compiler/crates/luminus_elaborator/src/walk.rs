@@ -100,6 +100,15 @@ pub(crate) enum Step<'s> {
         given: crate::meetings::Given,
         expected: Expected,
     },
+    /// A token of the scope around a lambda, read through its
+    /// environment once the type of the environment is solved: the field
+    /// of the environment binder, and how a message names the token
+    /// (`environment.rs`).
+    Kept {
+        binder: luminus_kernel::Local,
+        field: u32,
+        text: String,
+    },
     /// A comparison of two operands walked, one of a type that waits
     /// (`operators.rs`, `compared`).
     Compare {
@@ -155,7 +164,14 @@ pub(crate) fn postpone<'s>(
     // is its name.
     let (typed, reservation) = match &step {
         Step::Call { node, .. } | Step::Match { node, .. } => {
-            match crate::front::reserved(check, *node, &began, &typed)? {
+            let text = crate::front::as_written(check.elaboration.statement, *node);
+            match crate::front::reserved(check, (text, Some(*node)), &began, &typed)? {
+                Some((name, reservation)) => (name, Some(reservation)),
+                None => (typed, None),
+            }
+        }
+        Step::Kept { text, .. } => {
+            match crate::front::reserved(check, (text.clone(), None), &began, &typed)? {
                 Some((name, reservation)) => (name, Some(reservation)),
                 None => (typed, None),
             }
@@ -334,6 +350,16 @@ impl<'s> Step<'s> {
                     let typed = tuple_of_its_fields(check, node, entries)?;
                     return checked(check, node, typed, expected);
                 }
+                // A lambda that waited for its statement is walked at its
+                // end with what is left open (`functions.rs`).
+                if let (true, Expression::Lambda { parameters, body }) =
+                    (forced, statement.expression(node))
+                    && check.waits_on(expected.type_())?.is_none()
+                {
+                    return crate::expression::walked_lambda(
+                        check, node, parameters, body, expected,
+                    );
+                }
                 if let (true, Expression::Number(token)) = (forced, statement.expression(node)) {
                     // A number whose type nothing gave is decided.
                     return crate::literals::number(check, node, token, Some(expected), true);
@@ -345,6 +371,13 @@ impl<'s> Step<'s> {
                 subject,
                 name,
             } => project(check, value, subject, name),
+            // The subject of the field is told before the binder is
+            // walked, so the use is of that field alone.
+            Self::Kept { binder, field, .. } => {
+                let subject = check.subject();
+                let whole = check.variable(luminus_kernel::Fresh::NEW, binder)?;
+                Ok(check.projection(luminus_kernel::Fresh::NEW, whole, &subject, field)?)
+            }
             Self::Call {
                 node,
                 function,
@@ -385,15 +418,12 @@ impl<'s> Step<'s> {
         }
     }
 
-    /// Whether the step is one that chooses for itself where the end of
-    /// its statement comes: a tuple, which makes its own type.
-    pub(crate) fn chooses(&self, check: &Elaborator<'s>) -> bool {
+    /// The part a step walks against the type expected of it, where it is
+    /// one.
+    pub(crate) fn checked_part(&self) -> Option<(Node, Expected)> {
         match self {
-            Self::Check { node, .. } => matches!(
-                check.elaboration.statement.expression(*node),
-                Expression::Tuple { .. }
-            ),
-            _ => false,
+            Self::Check { node, expected } => Some((*node, *expected)),
+            _ => None,
         }
     }
 }
@@ -420,4 +450,19 @@ impl<'s> Walk<'s> {
     pub(crate) fn step(&self) -> &Step<'s> {
         &self.step
     }
+}
+
+/// Whether a part that waits chooses for itself where the end of its
+/// statement comes: a tuple, which makes its own type, and a lambda whose
+/// type is a function type by then, whose binders are of what is left
+/// open (`functions.rs`).
+pub(crate) fn chooses(
+    check: &mut Elaborator<'_>,
+    (node, expected): (Node, Expected),
+) -> Elab<bool> {
+    Ok(match check.elaboration.statement.expression(node) {
+        Expression::Tuple { .. } => true,
+        Expression::Lambda { .. } => check.waits_on(expected.type_())?.is_none(),
+        _ => false,
+    })
 }

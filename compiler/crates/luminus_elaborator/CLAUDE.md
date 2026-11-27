@@ -92,6 +92,14 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `elaboration`: the check and the elaboration side by side (`Elaborator`),
   with the brackets of the kernel the elaborator runs its code inside,
   the scope as a tree, and the walk from one scope to another.
+- `environment`: the environment of a lambda (1.15): a binder of the
+  type expected whose type is an unknown of a `tracked` sort left open
+  when its statement ends, through which the body reads each token of
+  the scope around, a name reserved in front at its first use on a path
+  whose part is the field (`walk.rs`, `Step::Kept`); the type solved to
+  the tuple of those tokens where the body ends. A callee declares the
+  shape (`Kept: tracked Type = _`, `kept: Kept = _`, a function binder
+  that takes a `Kept`); no name is read.
 - `equality`: decided equality, and its explanation written as a proof;
   the equalities it and the arithmetic share until nothing is new.
 - `expression`: the walk over an expression, each form asking the

@@ -901,17 +901,29 @@ fn settled_statement(check: &mut Elaborator<'_>, since: Since) -> Elab<()> {
     drain(check)?;
     stages(check, Over::Unsettled(since.unknowns), Ending::Statement)?;
     propositions_with_unknowns(check, since.unknowns)?;
-    crate::elaboration::unknowns(check).unknowns_settled(since.unknowns);
     let mut next = since.walks;
+    let mut chose = false;
     while let Some(kept) = crate::elaboration::unknowns(check).unsettled_walk_at(next) {
         next += 1;
-        let waiting = crate::elaboration::step(check, kept);
-        if let Waits::Walk(walk) = &waiting.what
-            && walk.step().chooses(check)
+        let checked = match &crate::elaboration::step(check, kept).what {
+            Waits::Walk(walk) => walk.step().checked_part(),
+            _ => None,
+        };
+        if let Some(checked) = checked
+            && crate::walk::chooses(check, checked)?
         {
             take_up(check, kept, true)?;
+            chose = true;
         }
     }
+    // What a walk that chose for itself fixed, as the type of the
+    // environment of a lambda, and what it made, are asked of the stages
+    // again, where the statement stands (`environment.rs`).
+    if chose {
+        stages(check, Over::Unsettled(since.unknowns), Ending::Statement)?;
+        propositions_with_unknowns(check, since.unknowns)?;
+    }
+    crate::elaboration::unknowns(check).unknowns_settled(since.unknowns);
     crate::elaboration::unknowns(check).walks_settled(since.walks);
     Ok(())
 }
@@ -1187,6 +1199,21 @@ pub(crate) struct ByStages(());
 fn staged(check: &mut Elaborator<'_>, stage: Stage, open: &Open, ending: Ending) -> Elab<Staged> {
     let by = ByStages(());
     Ok(match stage {
+        // A token of a type not known yet waits for it, and so does one
+        // no token answers whose type holds an unknown: the environment
+        // the statement's lambda closes may fix it (`environment.rs`).
+        Stage::Token if matches!(open.role, Purpose::Token { .. }) => {
+            match check.waits_on(open.type_)? {
+                Some(on) => Staged::Waits(on),
+                None => match token(check, open)? {
+                    true => Staged::Solved,
+                    false => match check.unknown_held(open.type_)? {
+                        Some(on) if on != open.unknown => Staged::Waits(on),
+                        _ => Staged::NotMine,
+                    },
+                },
+            }
+        }
         Stage::Token => token(check, open)?.into(),
         Stage::OneValue => one_value(check, open)?.into(),
         Stage::Table => from_table(check, &by, open)?.into(),
@@ -1290,7 +1317,19 @@ fn token(check: &mut Elaborator<'_>, open: &Open) -> Elab<bool> {
         let settled = crate::tokens::settled(check, node, type_);
         crate::tokens::index::stand_back(check, stood);
         let Some(settled) = settled? else {
-            return Ok(false);
+            // A tuple of tokens, as the type of an environment, is built
+            // where the request stood, each field found as a binder left
+            // out is, as the search of a call builds it.
+            if !crate::tokens::buildable(check, type_)? {
+                return Ok(false);
+            }
+            let expected = check.as_type(type_)?;
+            let (built, _) = check.resume(later, (), |check, ()| {
+                crate::statements::block_value(check, node, None, Some(expected))
+            });
+            let fitted = check.fill_unknown(unknown, built?)?;
+            crate::unify::fitted_at(check, fitted, at)?;
+            return Ok(true);
         };
         let (value, path) = match settled {
             crate::tokens::Settled::Token(local, path) => {
@@ -1448,9 +1487,12 @@ pub(crate) fn in_own_scope<'s, T>(
 /// `_`, and a binder left out with no default, which its default answers
 /// for otherwise.
 fn decides(role: &Purpose) -> bool {
+    // A fact a call left to the search that no fact in scope answers,
+    // once what its type waited on is fixed, is decided as a binder
+    // left out is.
     matches!(
         role,
-        Purpose::Hole { .. } | Purpose::Binder { default: None, .. }
+        Purpose::Hole { .. } | Purpose::Binder { default: None, .. } | Purpose::Token { .. }
     )
 }
 
