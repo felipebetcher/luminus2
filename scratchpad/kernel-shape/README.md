@@ -55,7 +55,7 @@ Wave 2 is landed. The rule of a call and of a tuple is a value its
 driver advances (`luminus_kernel`, `call.rs`, whose top says the
 pattern), and it hands nothing to its run.
 
-Wave 3 is on `refactor/binders-as-values`, both groups merged. Every
+Wave 3 is landed. Every
 rule of typing with parts is a value: the telescopes and the function
 (`binders.rs`), the statements of a sequence, the join point and the
 label, the rules of a declaration and `checked`, the `match` and the
@@ -68,16 +68,40 @@ of a rule by value, so a part from one rule cannot be given to another,
 and the elaborator answers a blocked step at once and never keeps a
 rule waiting.
 
-Wave 4 is on `refactor/count-per-statement`, and `wave4.md` says where
-it stands. Every part carries its record, and one neither taken nor
-given up is refused in every build. A record taken where nothing is
-counted is read for what it owes, which mutants of a default had
-slipped through. The engine of the count is a value that runs over each
-finished statement of a sequence of the definition's own, and reads
-what is left where the definition is whole. The tests compare it with
-the replay of the whole definition on every program. The search that
-reads what the analysis left, the token given last and the brackets
-are next.
+Wave 4 is landed as far as the kernel's rules reach. Every part
+carries the record of its walk, and one neither taken nor given up is
+refused in every build. The engine of the count is a value that runs
+over each finished statement of a sequence of the definition's own, and
+reads what is left where the definition is whole; the tests compare it
+with the replay of the whole definition on every program. The answers
+the region keeps say what they read (`answers.rs`), and a term in an
+environment has one value. What the wave did not reach is one piece,
+below: the search for a token still keeps its own account of the
+statement in work.
+
+Wave 5 is next: an unknown as an entry of the context, and the kernel
+no longer generic.
+
+## The piece wave 4 left
+
+**A statement in front is opened before its part.** `wave4.md` has the
+evidence. The search for a token asks what a path has left while it
+stands inside a part bound in front of its statement (a part whose ends
+meet or that writes locals, the value of a binding by a pattern), and a
+statement in front is written only after its part is walked: the
+statements its own walk binds in front come before it, and its type is
+its meeting's result. So that part is in no place the count can read,
+and the search reads an index of its own (`Check::spent`,
+`writer/search.rs`). Reading the count ahead is built and unlanded
+(`wip/search-reads-the-count-ahead`): it agrees with the index on every
+program as written and differs on ten rewrites of the meetings net, all
+inside such parts. With a statement in front opened first, its type an
+unknown its meeting solves, the reading lands, the index goes, a token
+left out is given in its turn (`answer_last`, `OthersWalked`,
+`AsksAgain`, `given_last` go), and the brackets that are left go or
+become steps. It changes `front.rs`, how a sequence writes its
+statements, and `meetings.rs`. It comes after wave 5, which changes
+what an unknown is.
 
 ## Open
 
@@ -86,11 +110,13 @@ are next.
 - The places a cast goes along come from the cast's own walk of the two
   types (`casts.rs`, `differing`), not from the pairs conversion found
   apart, which carry no place in the type as written.
-- Wave 4: what is left of the count over a finished statement is in
-  `wave4.md`. The answers of the region keep what they read; what that
-  left open is in `answers.md`. A term in an environment has one value,
-  and a member one value under its mention; what that left open is in
-  `values.md`.
+- What the answers of the region left open is in `answers.md`, and
+  what one value of a term left open in `values.md`.
+- A rule still logs an event where it enters a position, and the take
+  of the part could write it instead, at about seventy places
+  (`wave4.md`). The engine waits on any unknown open, not only on those
+  the count reads, so a quarter of the statements of the base are
+  counted later than where they end.
 - The deciders: a quiet question of the closure is a whole decision
   over every hypothesis in scope. A branch of cases refuted at closed
   values, and a failure that crosses an attempt inside a decision,
