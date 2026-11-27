@@ -183,7 +183,7 @@ impl Polarity {
 /// three bits each. A binder not stated is `Mixed`, so a declaration that
 /// states none holds zero.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub struct Polarities(u64);
+pub struct Polarities(pub(crate) u64);
 
 impl Polarities {
     /// Every binder mixed.

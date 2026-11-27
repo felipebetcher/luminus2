@@ -37,6 +37,7 @@ mod measure;
 mod meetings;
 mod names;
 mod operators;
+mod outside;
 mod parts;
 mod paths;
 mod pieces;
@@ -60,12 +61,18 @@ mod valid;
 mod views;
 mod walk;
 
-pub use blocks::{BlockSource, PathWritten, blocks, exported, reaches, written};
-pub use definition::elaborate;
+pub use blocks::{BlockSource, PathWritten, blocks, exported, mentions, reaches, written};
+pub use definition::{elaborate, shape_key_of};
 pub use names::{
     At, Below, Constructor, Elaborated, Export, ExternalSymbol, Failure, Found, Gives, Header,
     Module, NameRead, Names, NotChecked, Place, Program, Reached, ReadOf, Stands,
 };
+pub use outside::{Asked, Instance, Keyed, Row};
+pub mod answers {
+    //! The one answer to each question a block asks of what is outside
+    //! it (`outside.rs`).
+    pub use crate::outside::{constructors, instance, name, path, role, root, row, symbol};
+}
 pub use printer::dump_core;
 pub use roles::{Role, Roles, declared as roles_declared};
 pub use root_module::MAIN;

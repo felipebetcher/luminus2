@@ -36,6 +36,7 @@ use luminus_terms::{Block, Member, Unknown};
 
 use crate::elaboration::{Ck, Elab, Elaboration, Stop, node as at_node, token as at_token};
 use crate::names::{Failure, Found, Module, Names, Program, Reached, Stands};
+use crate::outside::{Asked, Asking};
 
 /// What a name stands for where it is written.
 pub(crate) enum Resolved<'s> {
@@ -65,15 +66,21 @@ pub(crate) fn resolve<'s>(run: &Elaboration<'s>, written: &'s str, head: bool) -
         return Resolved::Own(own.member);
     }
     let names: &'s Names = run.names;
-    if let Some(named) = names
-        .entries
-        .get(written)
-        .filter(|named| named.statement < now)
-    {
-        return Resolved::Stands(&named.stands);
+    Asking::ask(
+        &run.asked,
+        Asked::Name {
+            name: written.to_owned(),
+            before: now,
+        },
+    );
+    if let Some(stands) = crate::outside::name(names, written, now) {
+        return Resolved::Stands(stands);
     }
-    if head && run.program.is_root(written) {
-        return Resolved::Root;
+    if head {
+        Asking::ask(&run.asked, Asked::Root(written.to_owned()));
+        if crate::outside::root(run.program, written) {
+            return Resolved::Root;
+        }
     }
     Resolved::Outside
 }
@@ -183,7 +190,8 @@ fn through<'s>(
                 path.push('.');
                 path.push_str(statement.token_text(step));
                 let program: &'s Program = run.program;
-                standing = match program.reached(&path) {
+                Asking::ask(&run.asked, Asked::Path(path.clone()));
+                standing = match crate::outside::path(program, &path) {
                     Some(Reached::Folder) => Standing::Root(path),
                     Some(Reached::File(file)) => match program.module(file) {
                         Some(module) => {

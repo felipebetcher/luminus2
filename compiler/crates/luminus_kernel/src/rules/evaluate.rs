@@ -166,6 +166,10 @@ pub(crate) struct State<'s, U> {
     pub(crate) limits: Limits,
     /// The steps left of `limits.steps`.
     pub(crate) steps: u64,
+    /// The steps taken since the check was made, whatever budget they
+    /// were spent within: what a record of the block cost to make. Taken
+    /// steps stay taken where the check goes back to a checkpoint.
+    pub(crate) taken: u64,
     /// The stack the walks of the check nest on (`nested`).
     pub(crate) stack: GrowingStack,
     /// The stack of the machine of evaluation: empty between two runs
@@ -501,6 +505,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             root,
             limits,
             steps: limits.steps,
+            taken: 0,
             stack: GrowingStack::new(limits.stack, limits.tuning.stacks),
             pending: Vec::new(),
             computing: true,
@@ -587,6 +592,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             root: _,
             limits,
             steps: _,
+            taken: _,
             stack: _,
             pending,
             computing,
@@ -669,6 +675,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     pub(crate) fn step(&mut self) -> Result<(), Wrong> {
+        self.taken += 1;
         self.steps = self
             .steps
             .checked_sub(1)
@@ -750,7 +757,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     pub(crate) fn gives_proof<R: Run<'s, Unknown = U>>(&self, run: &R, global: Global) -> bool {
         match self.sources[global.source.0 as usize].block {
             None => run.root().gives_proof(global.member),
-            Some(block) => block.gives_proof(global.member),
+            Some(block) => {
+                self.read_of(block, global.member, Part::Kind);
+                block.gives_proof(global.member)
+            }
         }
     }
 
@@ -763,7 +773,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     ) -> bool {
         match self.sources[global.source.0 as usize].block {
             None => run.root().only_when_closed(global.member),
-            Some(block) => block.only_when_closed(global.member),
+            Some(block) => {
+                self.read_of(block, global.member, Part::Kind);
+                block.only_when_closed(global.member)
+            }
         }
     }
 
@@ -1393,7 +1406,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     pub(crate) fn height<R: Run<'s, Unknown = U>>(&self, run: &R, global: Global) -> u32 {
         match self.sources[global.source.0 as usize].block {
             None => run.root().height(global.member),
-            Some(block) => block.height(global.member),
+            Some(block) => {
+                self.read_of(block, global.member, Part::Kind);
+                block.height(global.member)
+            }
         }
     }
 

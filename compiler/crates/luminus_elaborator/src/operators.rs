@@ -916,42 +916,42 @@ impl<'s> crate::elaboration::Elaboration<'s> {
     }
 
     pub(crate) fn instance(&self, slot: Slot) -> InTable<'s> {
+        let keyed = |(address, member): crate::names::Key| match address {
+            0 => Some((None, member)),
+            address => Some((Some(std::sync::Arc::clone(self.block_at(address)?)), member)),
+        };
+        if let (Some(trait_), Some(former)) = (keyed(slot.0), keyed(slot.1)) {
+            crate::outside::Asking::ask(
+                &self.asked,
+                crate::outside::Asked::Instance(trait_, former),
+            );
+        }
+        self.instance_unasked(slot)
+    }
+
+    /// The instance at a slot as `instance` finds it, with no question
+    /// noted: for a row a rule asked, which is the read (`roles.rs`,
+    /// `rows_told`).
+    pub(crate) fn instance_unasked(&self, slot: Slot) -> InTable<'s> {
         if let Some((_, member)) = self.instances_in_work.iter().find(|(at, _)| *at == slot) {
             return InTable::Declared(None, *member);
         }
         let names: &'s crate::names::Names = self.names;
-        if let Some((block, member)) = names.instances.get(&slot) {
-            return InTable::Declared(Some(block), *member);
-        }
-        let own = |address: usize| address == 0 || names.holds(address);
-        let mut rests = None;
-        if own(slot.0.0) || own(slot.1.0) {
-            rests = self
-                .instances_failed
-                .first()
-                .map(|(name, _)| (*name, None))
-                .or(names
-                    .instances_failed
-                    .first()
-                    .map(|(name, failure)| (name.as_str(), Some(failure))));
-        }
         let program: &'s crate::names::Program = self.program;
-        for address in [slot.0.0, slot.1.0] {
-            if own(address) {
-                continue;
+        let own = |address: usize| address == 0 || names.holds(address);
+        match crate::outside::instance(names, program, slot) {
+            crate::outside::Instance::Declared(block, member) => {
+                InTable::Declared(Some(block), member)
             }
-            if let Some((found, failed)) = program.instance(address, slot) {
-                if let Some((block, member)) = found {
-                    return InTable::Declared(Some(block), *member);
-                }
-                rests = rests.or(failed
-                    .first()
-                    .map(|(name, failure)| (name.as_str(), Some(failure))));
+            // A failed instance of the block in work comes before one of
+            // the file or of another module.
+            _ if (own(slot.0.0) || own(slot.1.0)) && !self.instances_failed.is_empty() => {
+                InTable::RestsOn(self.instances_failed[0].0, None)
             }
-        }
-        match rests {
-            Some((name, failure)) => InTable::RestsOn(name, failure),
-            None => InTable::Absent,
+            crate::outside::Instance::RestsOn(name, failure) => {
+                InTable::RestsOn(name, Some(failure))
+            }
+            crate::outside::Instance::Absent => InTable::Absent,
         }
     }
 }

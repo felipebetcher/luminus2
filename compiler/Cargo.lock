@@ -140,6 +140,7 @@ dependencies = [
  "luminus_diagnostics",
  "luminus_elaborator",
  "luminus_kernel",
+ "luminus_records",
  "luminus_structures",
  "luminus_syntax",
  "luminus_terms",
@@ -178,6 +179,19 @@ name = "luminus_kernel"
 version = "0.0.0"
 dependencies = [
  "luminus_structures",
+ "luminus_terms",
+]
+
+[[package]]
+name = "luminus_records"
+version = "0.0.0"
+dependencies = [
+ "blake3",
+ "luminus_cache",
+ "luminus_elaborator",
+ "luminus_kernel",
+ "luminus_structures",
+ "luminus_syntax",
  "luminus_terms",
 ]
 

@@ -247,6 +247,12 @@ pub struct Elaborated {
     /// first looked up. With `reads`, this is all the block depended on
     /// outside its file: a name at a module, and a part of a member.
     pub names_read: Vec<NameRead>,
+    /// What it asked of the file and the run beside those, each once in
+    /// the order first asked (`outside.rs`).
+    pub asked: Vec<crate::outside::Asked>,
+    /// The steps its elaboration took, beside the kernel's walk of it:
+    /// what a record of it saves.
+    pub steps: u64,
     /// The rules of computation its lemmas state, each asked what
     /// LUS2051 asks: they are in force in the blocks after this one.
     pub rules: Vec<luminus_kernel::Stood>,
@@ -426,6 +432,16 @@ pub struct Names {
     pub(crate) order: Map<usize, u32>,
     /// The blocks added, which keeps each address one block's.
     pub(crate) blocks: Vec<Arc<Block>>,
+    /// The name of each block added, by its address: the first name of
+    /// a member it exports, and how many blocks before it have that
+    /// name. It is how another run finds the block again
+    /// (`luminus_records`), as rustc names an item by its path and a
+    /// disambiguator.
+    block_names: Map<usize, (String, u32)>,
+    /// Each block added, by its name.
+    named_blocks: Map<(String, u32), Arc<Block>>,
+    /// How many blocks added have each first name.
+    first_names: Map<String, u32>,
     /// The blocks of the shapes of the `type`s that nothing binds the file
     /// writes, which belong to no module: their constructors are read
     /// through any module that writes them (`Program::add`).
@@ -494,6 +510,9 @@ impl Names {
             instances_failed: Vec::new(),
             order: Map::default(),
             blocks: Vec::new(),
+            block_names: Map::default(),
+            named_blocks: Map::default(),
+            first_names: Map::default(),
             shapes: Map::default(),
             written: OnceLock::new(),
         }
@@ -569,6 +588,17 @@ impl Names {
             let place = self.order.len() as u32;
             self.order.insert(Arc::as_ptr(block) as usize, place);
             self.blocks.push(Arc::clone(block));
+            let name = elaborated
+                .exports
+                .iter()
+                .find(|export| export.member().is_some())
+                .map_or_else(String::new, |export| export.name.clone());
+            let count = self.first_names.entry(name.clone()).or_insert(0);
+            let ordinal = *count;
+            *count += 1;
+            self.block_names
+                .insert(Arc::as_ptr(block) as usize, (name.clone(), ordinal));
+            self.named_blocks.insert((name, ordinal), Arc::clone(block));
         }
         for (block, former, constructors) in &elaborated.types {
             let address = Arc::as_ptr(block) as usize;
@@ -649,6 +679,49 @@ impl Names {
         self.shapes.get(&address)
     }
 
+    /// Whether a block is the block of a shape the file wrote. O(1)
+    /// expected.
+    #[must_use]
+    pub fn writes_shape(&self, block: &Arc<Block>) -> bool {
+        self.shapes.contains_key(&(Arc::as_ptr(block) as usize))
+    }
+
+    /// The constructors of the former of a block, as the file holds
+    /// them: the first member of the block of a shape is its former.
+    /// O(1) expected.
+    #[must_use]
+    pub fn constructors_of(&self, block: &Arc<Block>, former: Member) -> Option<&[Constructor]> {
+        self.types
+            .get(&(Arc::as_ptr(block) as usize, former))
+            .map(Vec::as_slice)
+    }
+
+    /// The name of a block added (`block_names`). O(1) expected.
+    #[must_use]
+    pub fn block_name(&self, block: &Arc<Block>) -> Option<(&str, u32)> {
+        self.block_names
+            .get(&(Arc::as_ptr(block) as usize))
+            .map(|(name, ordinal)| (name.as_str(), *ordinal))
+    }
+
+    /// The block added of a name. O(1) expected.
+    #[must_use]
+    pub fn block_named(&self, name: &str, ordinal: u32) -> Option<&Arc<Block>> {
+        self.named_blocks.get(&(name.to_owned(), ordinal))
+    }
+
+    /// The name of the module the file is.
+    #[must_use]
+    pub fn module_name(&self) -> &str {
+        &self.header.name
+    }
+
+    /// What the file is in its run.
+    #[must_use]
+    pub fn header(&self) -> &Header {
+        &self.header
+    }
+
     /// Whether a block added gives the file a name.
     #[must_use]
     pub fn defines(&self, name: &str) -> bool {
@@ -677,6 +750,23 @@ impl Names {
     /// Whether a module below the file states a rule of computation.
     pub(crate) fn rules_below(&self) -> bool {
         self.header.below.rules
+    }
+
+    /// The members of the file, of the module of each block of another
+    /// file and of the modules of roles below by the row a rule asks them
+    /// by, for a block of the file added next (`luminus_kernel`,
+    /// `RowsInForce`).
+    #[must_use]
+    pub fn rows_in_force<'a>(&'a self, program: &'a Program) -> luminus_kernel::RowsInForce<'a> {
+        luminus_kernel::RowsInForce::new(&self.rows, program.rows(), self.header.below.rows())
+    }
+
+    /// The rules of computation in force for a block of the file added
+    /// next: those of the blocks of the file before it, and of the
+    /// modules below that state one (`luminus_kernel`, `InForce`).
+    #[must_use]
+    pub fn rules_in_force<'a>(&'a self, program: &'a Program) -> luminus_kernel::InForce<'a> {
+        luminus_kernel::InForce::new(&self.rules, self.rules_below().then(|| program.rules()))
     }
 }
 
@@ -734,7 +824,8 @@ impl Module {
 
     /// What a name stands for to another module, and whether it may be
     /// read there. O(1) expected.
-    pub(crate) fn field(&self, name: &str) -> (Found, Option<&Stands>) {
+    #[must_use]
+    pub fn field(&self, name: &str) -> (Found, Option<&Stands>) {
         match self.names.entries.get(name) {
             Some(named) if named.public => (Found::Public, Some(&named.stands)),
             Some(_) => (Found::Private, None),
@@ -754,6 +845,12 @@ impl Module {
     /// The blocks of the module.
     fn blocks(&self) -> &[Arc<Block>] {
         &self.names.blocks
+    }
+
+    /// The names of the file the module is.
+    #[must_use]
+    pub fn names(&self) -> &Names {
+        &self.names
     }
 }
 
@@ -785,6 +882,8 @@ pub struct Program {
     modules: PersistentMap<u32, Stands>,
     /// The module of each block, by the address of the block.
     homes: PersistentMap<usize, Arc<Module>>,
+    /// Each module, by its name.
+    named: PersistentMap<String, Arc<Module>>,
     /// The rules of the module of each block of a module that states a
     /// rule, by the address of the block: what the rules read on a head
     /// of another file (`luminus_kernel`, `InForce`).
@@ -847,6 +946,9 @@ impl Program {
         for address in module.names.shapes.keys() {
             self.shapes = self.shapes.with(*address, Arc::clone(&module));
         }
+        self.named = self
+            .named
+            .with(module.name().to_owned(), Arc::clone(&module));
         self.modules = self.modules.with(file, Stands::Module(module));
     }
 
@@ -864,13 +966,34 @@ impl Program {
         self.paths.get(path).copied()
     }
 
-    pub(crate) fn module(&self, file: u32) -> Option<&Stands> {
+    #[must_use]
+    pub fn module(&self, file: u32) -> Option<&Stands> {
         self.modules.get(&file)
     }
 
     /// The module of a block of another file.
     pub(crate) fn home(&self, block: usize) -> Option<&Arc<Module>> {
         self.homes.get(&block)
+    }
+
+    /// The module of a block of another file. O(log32 of the blocks).
+    #[must_use]
+    pub fn home_of(&self, block: &Arc<Block>) -> Option<&Arc<Module>> {
+        self.home(Arc::as_ptr(block) as usize)
+    }
+
+    /// The module of a name. O(log32 of the modules).
+    #[must_use]
+    pub fn module_named(&self, name: &str) -> Option<&Arc<Module>> {
+        self.named.get(&name.to_owned())
+    }
+
+    /// A module of the run that writes the shape a block is, where it
+    /// is one: it holds the names of its constructors. O(log32 of the
+    /// shapes).
+    #[must_use]
+    pub fn writer_of_shape(&self, block: &Arc<Block>) -> Option<&Arc<Module>> {
+        self.shape(Arc::as_ptr(block) as usize)
     }
 
     /// The instance a module of the run declares at a slot, and the names

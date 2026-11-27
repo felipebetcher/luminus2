@@ -44,6 +44,16 @@ use std::path::{Path, PathBuf};
 /// and the file, and what bounds the depth of the recursion.
 const RECURSIONS: &[(&str, &str)] = &[
     (
+        "luminus_records/src/naming.rs name",
+        "two levels: a shape names each block it imports once each shape among them is \
+         named, so `name` finds those it asks of `shape` named already",
+    ),
+    (
+        "luminus_records/src/naming.rs shape",
+        "two levels: a shape names each block it imports once each shape among them is \
+         named, so `name` finds those it asks of `shape` named already",
+    ),
+    (
         "luminus_elaborator/src/tokens/mend.rs mended_at",
         "one level for each field of a record held in place in a cell, mended from the \
          pieces of its cut: the nesting of the cell type as written",
@@ -408,8 +418,9 @@ const DECIDERS: &[Decider] = &[
         ".roles.get(",
         "luminus_elaborator/",
         &[(
-            "luminus_elaborator/src/roles.rs method role",
-            "the one lookup of a role: the file's own, then the module of roles the run's table names",
+            "luminus_elaborator/src/outside.rs free role",
+            "the one lookup of a role: the file's own, then the module of roles the run's table \
+             names, which the elaboration asks and whoever verifies a record of it",
         )],
     ),
     (
@@ -1030,6 +1041,22 @@ const DECIDERS: &[Decider] = &[
 /// whether it bounds a check: what it refuses at, or why no answer
 /// depends on it.
 const CONSTANTS: &[(&str, &[&str], &str)] = &[
+    (
+        "luminus_terms/src/bytes.rs",
+        &["FORMAT"],
+        "a mark: the format of a block as bytes",
+    ),
+    (
+        "luminus_records/src/record.rs",
+        &["FORMAT"],
+        "a mark: the format of a record",
+    ),
+    (
+        "luminus_records/src/lib.rs",
+        &["ANSWER"],
+        "the bytes kept of the hash of an answer: a width, 128 bits, as rustc's \
+         fingerprints",
+    ),
     (
         "luminus_cli/src/command.rs",
         &["PASSED", "FAILED", "WRONG_USE"],

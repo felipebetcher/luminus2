@@ -35,7 +35,7 @@ pub struct Block {
     pub(crate) levels: Levels,
     /// The site of each path, by the site it stands under and the site
     /// read there.
-    path_sites: Map<(u32, u32), u32>,
+    pub(crate) path_sites: Map<(u32, u32), u32>,
 }
 
 impl Drop for Block {
@@ -129,6 +129,15 @@ impl Block {
         self.store.imports.iter().map(|(block, _)| block)
     }
 
+    /// The member each slot of the table of imports names, with its
+    /// block, in the order of the slots.
+    pub fn imported_members(&self) -> impl Iterator<Item = (&Arc<Block>, Member)> {
+        self.store
+            .imports
+            .iter()
+            .map(|(block, member)| (block, *member))
+    }
+
     /// How many sites the mentions and the sorts of the block write.
     #[must_use]
     pub fn sites(&self) -> u32 {
@@ -138,6 +147,13 @@ impl Block {
     #[must_use]
     pub fn name(&self, name: Name) -> &str {
         self.store.names.text(name)
+    }
+
+    /// How many sites the terms of the block lay out beside their
+    /// structures (`share.rs`).
+    #[must_use]
+    pub fn sites_laid_out(&self) -> usize {
+        self.store.site_words.len()
     }
 
     /// How many structures the block holds: a term and every term that

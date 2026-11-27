@@ -407,6 +407,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.within(limits);
     }
 
+    /// The steps the check took since it was made, whatever budget each
+    /// was spent within.
+    #[must_use]
+    pub fn steps_taken(&self) -> u64 {
+        self.state.taken
+    }
+
     /// Runs `aside` with a budget of steps of its own, whole, and gives
     /// the check back the steps it had left: what `aside` spends is
     /// spent by no answer. For what is made of an answer and read by no

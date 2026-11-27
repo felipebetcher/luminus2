@@ -84,7 +84,6 @@ pub(crate) enum Reading<U> {
 /// The call at the head of a value, and what eliminates it, innermost
 /// first.
 struct Call<U> {
-    global: Global,
     arguments: Arguments,
     call: Value<U>,
     eliminations: Vec<Elimination>,
@@ -115,9 +114,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The tree of the left sides on a member, of the rules with no
     /// condition or of those with one.
+    /// Whether rules are in force is read off the scope of the block in
+    /// work; past that, the rules on a member of another block are noted
+    /// read whether or not it has one, so a rule given it later is a
+    /// read that changed.
     fn tree_of(&self, global: Global, conditional: bool) -> Option<&'s Node> {
         if !self.in_force.any() {
             return None;
+        }
+        if let Some(block) = self.state.block_of(global) {
+            self.state.read_of(block, global.member, Part::Rules);
         }
         let symbol = self.symbol(global);
         let head = self.in_force.on(symbol)?.head(symbol)?;
@@ -151,7 +157,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let tree = check.tree_of(node.global(), conditional)?;
             Some((
                 Call {
-                    global: node.global(),
                     arguments: node.arguments?,
                     call: Value::Rigid(rigid),
                     eliminations,
@@ -183,11 +188,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     if let (None, Elimination::Apply(arguments)) =
                         (self.state.region.rigids[rigid.0].arguments, elimination)
                     {
-                        let global = self.state.region.rigids[rigid.0].global();
                         eliminations.reverse();
                         return Some((
                             Call {
-                                global,
                                 arguments,
                                 call: Value::Neutral(neutral),
                                 eliminations,
@@ -199,8 +202,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     eliminations.reverse();
                     return rigid_call(self, rigid, eliminations);
                 }
-                (Some(of), Some(elimination), Head::Definition(mention)) => {
-                    let global = mention.global();
+                (Some(of), Some(elimination), Head::Definition(_)) => {
                     let below = self.state.region.neutrals[of.0];
                     if let (None, Elimination::Apply(arguments)) = (below.of, elimination)
                         && below.elimination.is_none()
@@ -208,7 +210,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         eliminations.reverse();
                         return Some((
                             Call {
-                                global,
                                 arguments,
                                 call: Value::Neutral(neutral),
                                 eliminations,
@@ -399,9 +400,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some((call, tree)) = self.head_call(value, false) else {
             return Ok(Reading::None);
         };
-        if let Some(block) = self.state.block_of(call.global) {
-            self.state.read_of(block, call.global.member, Part::Rules);
-        }
         let mut todo = Vec::with_capacity(call.arguments.count as usize);
         for position in (0..call.arguments.count).rev() {
             let argument = self.state.region.value(call.arguments.start + position);
@@ -443,9 +441,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some((call, tree)) = self.head_call(value, true) else {
             return Ok(Vec::new());
         };
-        if let Some(block) = self.state.block_of(call.global) {
-            self.state.read_of(block, call.global.member, Part::Rules);
-        }
         let mut todo = Vec::with_capacity(call.arguments.count as usize);
         for position in (0..call.arguments.count).rev() {
             let argument = self.state.region.value(call.arguments.start + position);

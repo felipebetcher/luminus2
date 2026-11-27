@@ -59,7 +59,8 @@
 
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, Value};
 use luminus_elaborator::{
-    Below, Failure, Gives, Header, Module, Names, Program, Stands, blocks, elaborate, written,
+    Below, Elaborated, Failure, Gives, Header, Module, Names, Program, Stands, blocks, elaborate,
+    written,
 };
 use luminus_kernel::{AdmittedBlocks, Kernel, Limits, Prototype, Region, Rule};
 use std::ops::Range;
@@ -235,7 +236,37 @@ pub fn check_within(sources: &Sources, limits: Limits) -> Report {
 /// kernel stands on the base and checks within its bounds.
 #[must_use]
 pub fn check_with(sources: &Sources, kernel: &Kernel, base: &Base) -> Report {
-    let run = run(sources, kernel, base);
+    let run = run(sources, kernel, base, None);
+    run.report(sources)
+}
+
+/// What a run shows of each block it elaborates, where it is asked to:
+/// the block's names and program, as it was elaborated under them, what
+/// it gave, and the kernel it was admitted by. A test reads it; no stage
+/// does.
+pub struct Elaborating<'a> {
+    pub statements: &'a [luminus_syntax::Statement<'a>],
+    pub source: &'a luminus_elaborator::BlockSource,
+    pub names: &'a Names,
+    pub program: &'a Program,
+    pub elaborated: &'a Elaborated,
+    pub kernel: &'a Kernel,
+}
+
+/// Who is shown each block a run elaborates, on the thread that
+/// elaborated it.
+pub type Observer<'a> = &'a (dyn Fn(Elaborating<'_>) + Sync);
+
+/// Checks the files as `check_with` does, and shows the observer each
+/// block elaborated, as it is elaborated.
+#[must_use]
+pub fn check_observed(
+    sources: &Sources,
+    kernel: &Kernel,
+    base: &Base,
+    observer: Observer<'_>,
+) -> Report {
+    let run = run(sources, kernel, base, Some(observer));
     run.report(sources)
 }
 
@@ -279,9 +310,20 @@ impl Base {
     /// check of the files reports.
     #[must_use]
     pub fn new(sources: &Sources, limits: Limits) -> (Self, Report) {
+        Self::observed(sources, limits, None)
+    }
+
+    /// Checks the files as `new` does, and shows the observer each block
+    /// elaborated, where there is one.
+    #[must_use]
+    pub fn observed(
+        sources: &Sources,
+        limits: Limits,
+        observer: Option<Observer<'_>>,
+    ) -> (Self, Report) {
         let none = Self::none(limits);
         let kernel = none.kernel();
-        let run = run(sources, &kernel, &none);
+        let run = run(sources, &kernel, &none, observer);
         let mut modules = Map::default();
         for file in sources.files() {
             let Some(module) = &run.modules[file.index()] else {
@@ -542,7 +584,7 @@ struct Taken {
     reached: Option<Vec<Arc<Module>>>,
 }
 
-fn run(sources: &Sources, kernel: &Kernel, base: &Base) -> Run {
+fn run(sources: &Sources, kernel: &Kernel, base: &Base, observer: Option<Observer<'_>>) -> Run {
     let limits = kernel.limits();
     let base = (kernel.beneath().same(&base.admitted) && limits == base.limits).then_some(base);
     let order = order(sources);
@@ -644,6 +686,7 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base) -> Run {
                     &taken.program,
                     limits,
                     kernel,
+                    observer,
                 );
                 (found, module, false)
             }
@@ -686,7 +729,7 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base) -> Run {
 #[must_use]
 pub fn dump_core(sources: &Sources, limits: Limits) -> (Report, String) {
     let base = Base::none(limits);
-    let run = run(sources, &base.kernel(), &base);
+    let run = run(sources, &base.kernel(), &base, None);
     let mut out = String::new();
     for file in &run.order.files {
         let Some(module) = &run.modules[file.index()] else {
@@ -838,6 +881,7 @@ fn check_file(
     program: &Program,
     limits: Limits,
     kernel: &Kernel,
+    observer: Option<Observer<'_>>,
 ) -> (Found, Arc<Module>) {
     let tree = sources.tree(file);
     let at = |bytes: std::ops::Range<u32>| Location {
@@ -862,6 +906,16 @@ fn check_file(
             &mut kernel,
         );
         region = used;
+        if let Some(observer) = observer {
+            observer(Elaborating {
+                statements: &statements,
+                source: &block,
+                names: &names,
+                program,
+                elaborated: &elaborated,
+                kernel: &kernel,
+            });
+        }
         let place = |place: luminus_elaborator::Place| {
             at(place.bytes(statements[place.statement as usize]))
         };

@@ -1,0 +1,515 @@
+//! The record of each block (`luminus_records`), over every block the
+//! base of the library and the programs of `tests/` elaborate: written
+//! as bytes, taken back in the run that made it, and admitted by the
+//! kernel as the block elaborated was, giving what it gave.
+
+mod runner;
+
+use std::sync::{Arc, Mutex};
+
+use luminus_cli::{Base, Elaborating, Sources, check_observed};
+use luminus_elaborator::{Elaborated, Gives, Stands};
+use luminus_kernel::{Limits, Part};
+use luminus_records::{Hashes, Keyed, Naming, Refused, Scope, Verified};
+use luminus_structures::Map;
+use luminus_terms::Digest;
+
+/// The parts a rule reads of a member.
+const PARTS: [Part; 5] = [
+    Part::Kind,
+    Part::Type,
+    Part::Body,
+    Part::Constructors,
+    Part::Acts,
+];
+
+/// What the records of a run came to.
+#[derive(Default)]
+struct Tally {
+    written: usize,
+    refused: Map<String, usize>,
+    /// The blocks read back that differ from the block elaborated, each
+    /// with why.
+    wrong: Vec<String>,
+    /// The hash of each part of each member of each block recorded, by
+    /// its module, the number of the block there, the member and the
+    /// part.
+    parts: Map<(String, usize, usize, Part), Digest>,
+    /// How many blocks of each module were seen.
+    blocks: Map<String, usize>,
+    /// The pairs of a node and a start hashed, and the structures and
+    /// sites of the blocks hashed.
+    hashed: usize,
+    held: usize,
+    /// The bytes of the records, and of the blocks they hold.
+    record_bytes: usize,
+    block_bytes: usize,
+    /// How many reads of each kind.
+    kinds: Map<&'static str, usize>,
+    /// The steps the blocks recorded took to elaborate, and the reads and
+    /// the nodes and starts hashed to verify their records in a run that
+    /// hashed nothing before.
+    steps: u64,
+    reads: usize,
+    verify_hashed: usize,
+    /// How many blocks have each key.
+    keys: Map<[u8; 32], usize>,
+}
+
+/// The identity of the compiler the keys of the tests are made with.
+const COMPILER: &[u8] = b"the compiler of the tests";
+
+/// The key of a block seen, made in the scope it was elaborated in.
+fn keyed(seen: &Elaborating<'_>, naming: &mut Naming, hashes: &mut Hashes) -> Keyed {
+    let scope = Scope {
+        names: seen.names,
+        program: seen.program,
+    };
+    luminus_records::key(
+        seen.statements,
+        seen.source,
+        scope,
+        Limits::default(),
+        COMPILER,
+        naming,
+        hashes,
+    )
+}
+
+/// Writes the record of a block elaborated, takes it back, and notes
+/// where what it gives differs.
+fn round_trip(seen: &Elaborating<'_>, naming: &mut Naming, tally: &mut Tally) {
+    let scope = Scope {
+        names: seen.names,
+        program: seen.program,
+    };
+    let mut hashes = Hashes::new();
+    let keyed = keyed(seen, naming, &mut hashes);
+    *tally.keys.entry(*keyed.key.as_bytes()).or_insert(0) += 1;
+    let bytes = match luminus_records::write(seen.elaborated, &keyed, naming, scope, &mut hashes) {
+        Ok(bytes) => bytes,
+        Err(refused) => {
+            *tally.refused.entry(format!("{refused:?}")).or_insert(0) += 1;
+            if refused == Refused::Unnamed {
+                tally.wrong.push(format!(
+                    "{}: a block it names has no name",
+                    seen.names.module_name()
+                ));
+            }
+            return;
+        }
+    };
+    tally.written += 1;
+    // The reads hold in the run that made them; a verification costs
+    // the reads, and the parts it hashes in a run that hashed none.
+    let mut fresh = Hashes::new();
+    let verified = luminus_records::verify(&bytes, &keyed, naming, scope, &mut fresh);
+    if verified != Verified::Holds {
+        tally.wrong.push(format!(
+            "{}: its reads do not hold in its own run: {verified:?}",
+            seen.names.module_name()
+        ));
+    }
+    tally.verify_hashed += fresh.nodes_hashed();
+    let kinds = luminus_records::read_kinds(&bytes).expect("a record written is read");
+    tally.reads += kinds.len();
+    for kind in kinds {
+        *tally.kinds.entry(kind).or_insert(0) += 1;
+    }
+    tally.record_bytes += bytes.len();
+    tally.steps += seen.elaborated.steps;
+    if let Some(block) = &seen.elaborated.block {
+        tally.block_bytes += block.to_bytes(|_, _| 0).len();
+    }
+    let mut kernel = seen.kernel.beside();
+    let taken = match luminus_records::take(&bytes, naming, scope, &mut kernel) {
+        Ok(taken) => taken,
+        Err(miss) => {
+            tally
+                .wrong
+                .push(format!("{}: not taken: {miss:?}", seen.names.module_name()));
+            return;
+        }
+    };
+    if let Some(why) = differs(seen.elaborated, &taken) {
+        tally
+            .wrong
+            .push(format!("{}: {why}", seen.names.module_name()));
+    }
+    let module = seen.names.module_name().to_owned();
+    let number = *tally.blocks.entry(module.clone()).or_insert(0);
+    *tally.blocks.entry(module.clone()).or_insert(0) += 1;
+    // Each part hashes alike in the block and in its copy read back.
+    let (Some(block), Some(again)) = (&seen.elaborated.block, &taken.block) else {
+        return;
+    };
+    for member in block.members() {
+        for part in PARTS {
+            let one = hashes.part(block, member, part, naming, scope);
+            let other = hashes.part(again, member, part, naming, scope);
+            if one != other || one.is_none() {
+                tally.wrong.push(format!(
+                    "{module}: {part:?} of {member:?} hashes otherwise read back"
+                ));
+            }
+            if let Some(digest) = one {
+                tally
+                    .parts
+                    .insert((module.clone(), number, member.index(), part), digest);
+            }
+        }
+    }
+    tally.hashed += hashes.hashed(block);
+    tally.held += block.structures() + block.sites_laid_out();
+}
+
+/// Where a block taken from its record gives otherwise than the block
+/// elaborated, the first difference.
+fn differs(elaborated: &Elaborated, taken: &Elaborated) -> Option<String> {
+    let (Some(block), Some(again)) = (&elaborated.block, &taken.block) else {
+        return Some("no block".to_owned());
+    };
+    if block.shape() != again.shape() {
+        return Some("the block read back is of another shape".to_owned());
+    }
+    if elaborated.shapes.len() != taken.shapes.len()
+        || elaborated
+            .shapes
+            .iter()
+            .zip(&taken.shapes)
+            .any(|(one, other)| !Arc::ptr_eq(one, other))
+    {
+        return Some("the shapes set apart".to_owned());
+    }
+    let exports = |elaborated: &Elaborated| -> Vec<String> {
+        elaborated
+            .exports
+            .iter()
+            .map(|export| {
+                let gives = match &export.gives {
+                    Gives::Own(member) => format!("own {member:?}"),
+                    Gives::Alias(Stands::Member(block, member)) => {
+                        format!("alias {:p} {member:?}", Arc::as_ptr(block))
+                    }
+                    Gives::Alias(Stands::Module(module)) => format!("module {}", module.name()),
+                    Gives::Alias(Stands::Failed(failure)) => format!("failed {failure:?}"),
+                };
+                format!(
+                    "{} {} {} {gives}",
+                    export.name, export.statement, export.public
+                )
+            })
+            .collect()
+    };
+    if exports(elaborated) != exports(taken) {
+        return Some("the exports".to_owned());
+    }
+    let types = |elaborated: &Elaborated, own: &Arc<luminus_terms::Block>| -> Vec<String> {
+        elaborated
+            .types
+            .iter()
+            .map(|(of, former, constructors)| {
+                let of = if Arc::ptr_eq(of, own) {
+                    "own".to_owned()
+                } else {
+                    format!("{:p}", Arc::as_ptr(of))
+                };
+                format!("{of} {former:?} {constructors:?}")
+            })
+            .collect()
+    };
+    if types(elaborated, block) != types(taken, again) {
+        return Some("the types".to_owned());
+    }
+    if elaborated.places != taken.places {
+        return Some("the places".to_owned());
+    }
+    if elaborated.roles != taken.roles {
+        return Some("the roles".to_owned());
+    }
+    if elaborated.instances != taken.instances {
+        return Some("the instances".to_owned());
+    }
+    let symbols = |elaborated: &Elaborated| -> Vec<String> {
+        elaborated
+            .symbols
+            .iter()
+            .map(|symbol| format!("{symbol:?}"))
+            .collect()
+    };
+    if symbols(elaborated) != symbols(taken) {
+        return Some("the externals".to_owned());
+    }
+    None
+}
+
+/// The observer of a run: each block's record, with one naming for the
+/// run.
+fn observing(tally: &Mutex<(Naming, Tally)>) -> impl Fn(Elaborating<'_>) + Sync + '_ {
+    move |seen| {
+        let mut held = tally.lock().expect("no record panics");
+        let (naming, tally) = &mut *held;
+        round_trip(&seen, naming, tally);
+    }
+}
+
+#[test]
+fn every_block_is_its_record_read_back() {
+    let roots = [(runner::LIBRARY.to_owned(), runner::library())];
+    let library =
+        Sources::load(&roots, &[], &Map::default(), 1).expect("the library of the tests is read");
+    let base_tally = Mutex::new((Naming::new(), Tally::default()));
+    let (base, _) = Base::observed(&library, Limits::default(), Some(&observing(&base_tally)));
+    let (_, base_tally) = base_tally.into_inner().expect("no record panics");
+    // A second run of the base hashes each part as the first did.
+    let again = Mutex::new((Naming::new(), Tally::default()));
+    let _ = Base::observed(&library, Limits::default(), Some(&observing(&again)));
+    let (_, again) = again.into_inner().expect("no record panics");
+    assert_eq!(base_tally.parts.len(), again.parts.len());
+    let differing = base_tally
+        .parts
+        .iter()
+        .filter(|(key, digest)| again.parts.get(*key) != Some(*digest))
+        .count();
+    assert_eq!(differing, 0, "parts hashed otherwise in another run");
+    assert!(
+        base_tally.hashed <= base_tally.held,
+        "the parts of a block hash {} pairs of a node and a start, past its {} structures \
+         and sites",
+        base_tally.hashed,
+        base_tally.held
+    );
+    eprintln!(
+        "the base: {} parts hashed alike in two runs, {} nodes and starts hashed of {} \
+         structures and sites",
+        base_tally.parts.len(),
+        base_tally.hashed,
+        base_tally.held
+    );
+    let shared = base_tally.keys.values().filter(|&&count| count > 1).count();
+    let sharing: usize = base_tally.keys.values().filter(|&&count| count > 1).sum();
+    eprintln!(
+        "the base: {} blocks under {} keys; {} keys are shared, by {} blocks",
+        base_tally.keys.values().sum::<usize>(),
+        base_tally.keys.len(),
+        shared,
+        sharing
+    );
+    eprintln!(
+        "the base: {} records of {} bytes, holding blocks of {} bytes; {} reads, {:?}; \
+         {} steps of elaboration saved against {} reads and {} nodes and starts hashed \
+         to verify",
+        base_tally.written,
+        base_tally.record_bytes,
+        base_tally.block_bytes,
+        base_tally.reads,
+        base_tally.kinds,
+        base_tally.steps,
+        base_tally.reads,
+        base_tally.verify_hashed
+    );
+    let mut all = base_tally;
+    for (name, path) in runner::programs(&[]) {
+        if name.starts_with("syntax/") {
+            continue;
+        }
+        let program = runner::Program::new(&name, &path).expect("a program of the tests");
+        let Ok(sources) = program.sources(&Map::default()) else {
+            continue;
+        };
+        let tally = Mutex::new((Naming::new(), Tally::default()));
+        let _ = check_observed(&sources, &base.kernel(), &base, &observing(&tally));
+        let (_, tally) = tally.into_inner().expect("no record panics");
+        all.written += tally.written;
+        all.hashed += tally.hashed;
+        all.held += tally.held;
+        for (refused, count) in tally.refused {
+            *all.refused.entry(refused).or_insert(0) += count;
+        }
+        all.wrong.extend(
+            tally
+                .wrong
+                .into_iter()
+                .map(|wrong| format!("{name}: {wrong}")),
+        );
+    }
+    eprintln!(
+        "records written and taken back: {}; refused: {:?}",
+        all.written, all.refused
+    );
+    assert!(
+        all.wrong.is_empty(),
+        "{} blocks read back differ:\n{}",
+        all.wrong.len(),
+        all.wrong[..all.wrong.len().min(30)].join("\n")
+    );
+}
+
+/// The program of the test of the cutoff, with the body of `one` and
+/// the name of the parameter of `Sized` given.
+fn counting(one: &str, parameter: &str) -> String {
+    format!(
+        "Count = type {{ Zero, More(less: Self) }};\n\
+         one: Count = {one};\n\
+         named: Count = one;\n\
+         Sized = type ({parameter}: Count) {{ Make }};\n\
+         fixed: Sized(.More(.Zero)) = .Make;\n\
+         read: Sized(one) = fixed;\n"
+    )
+}
+
+/// Checks a program of one file over the base, and gives each block it
+/// elaborated with what the observer made of it, by the first name the
+/// block exports.
+fn each_block(
+    folder: &std::path::Path,
+    text: &str,
+    made: impl Fn(&Elaborating<'_>, &mut Naming, &mut Hashes) -> Option<Vec<u8>> + Sync,
+) -> Map<String, Option<Vec<u8>>> {
+    std::fs::create_dir_all(folder).expect("a folder for the test");
+    let file = folder.join("counting.lus");
+    std::fs::write(&file, text).expect("the program is written");
+    let roots = [(runner::LIBRARY.to_owned(), runner::library())];
+    let sources = Sources::load(&roots, &[file], &Map::default(), 1).expect("the program is read");
+    let base = runner::base(Limits::default());
+    let found = Mutex::new((Naming::new(), Hashes::new(), Map::default()));
+    let observer = |seen: Elaborating<'_>| {
+        let mut held = found.lock().expect("no record panics");
+        let (naming, hashes, found) = &mut *held;
+        let Some(name) = seen
+            .elaborated
+            .exports
+            .first()
+            .map(|export| export.name.clone())
+        else {
+            return;
+        };
+        if seen.names.module_name().ends_with("counting.lus") {
+            let made = made(&seen, naming, hashes);
+            found.insert(name, made);
+        }
+    };
+    let _ = check_observed(&sources, &base.kernel(), &base, &observer);
+    found.into_inner().expect("no record panics").2
+}
+
+/// The records of each block of the program of the cutoff as first
+/// written, verified in a run of the program written otherwise: by the
+/// first name each block exports, whether its record still holds.
+fn still_holding(changed: &str) -> Map<String, bool> {
+    // The program is one module in both runs, in a folder of the test's
+    // own: the tests run side by side.
+    static TESTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let test = TESTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let folder =
+        std::env::temp_dir().join(format!("luminus-records-{}-{test}", std::process::id()));
+    let records = each_block(
+        &folder,
+        &counting(".More(.Zero)", "size"),
+        |seen, naming, hashes| {
+            let scope = Scope {
+                names: seen.names,
+                program: seen.program,
+            };
+            let keyed = keyed(seen, naming, hashes);
+            luminus_records::write(seen.elaborated, &keyed, naming, scope, hashes).ok()
+        },
+    );
+    let records: Map<String, Vec<u8>> = records
+        .into_iter()
+        .map(|(name, bytes)| {
+            let bytes = bytes.unwrap_or_else(|| panic!("{name} has a record"));
+            (name, bytes)
+        })
+        .collect();
+    let verified = each_block(&folder, changed, |seen, naming, hashes| {
+        let name = seen.elaborated.exports.first()?.name.clone();
+        let scope = Scope {
+            names: seen.names,
+            program: seen.program,
+        };
+        let keyed = keyed(seen, naming, hashes);
+        let held = luminus_records::verify(records.get(&name)?, &keyed, naming, scope, hashes);
+        Some(vec![u8::from(held == Verified::Holds)])
+    });
+    let _ = std::fs::remove_dir_all(&folder);
+    verified
+        .into_iter()
+        .map(|(name, held)| (name, held == Some(vec![1])))
+        .collect()
+}
+
+#[test]
+fn a_body_changed_drops_the_records_that_read_it_and_no_other() {
+    // `one` keeps its type and changes its body: `named` reads its type,
+    // `read` unfolds it, and the others read nothing of it.
+    let holding = still_holding(&counting(".More(.More(.Zero))", "size"));
+    for name in ["Count", "named", "Sized", "fixed"] {
+        assert!(holding[name], "the record of {name} holds");
+    }
+    assert!(
+        !holding["read"],
+        "the record of `read`, which unfolded `one`, holds"
+    );
+}
+
+#[test]
+fn a_parameter_renamed_drops_the_records_that_read_its_type() {
+    // The parameter of `Sized` is part of its type: `fixed` and `read`
+    // read that type, and `named` does not.
+    let holding = still_holding(&counting(".More(.Zero)", "count"));
+    for name in ["Count", "one", "named"] {
+        assert!(holding[name], "the record of {name} holds");
+    }
+    for name in ["fixed", "read"] {
+        assert!(
+            !holding[name],
+            "the record of {name}, which read the type of `Sized`, holds"
+        );
+    }
+}
+
+#[test]
+fn a_key_names_no_member_and_holds_its_interfaces() {
+    // Each key by the first name its block exports, the block named in
+    // the program as first written.
+    // The programs are one module, one after another in one folder.
+    let folder = std::env::temp_dir().join(format!("luminus-keys-{}", std::process::id()));
+    let keys = |text: &str| -> Map<String, Vec<u8>> {
+        let found = each_block(&folder, text, |seen, naming, hashes| {
+            Some(keyed(seen, naming, hashes).key.as_bytes().to_vec())
+        });
+        found
+            .into_iter()
+            .map(|(name, key)| (name.replace("uno", "one"), key.expect("a key")))
+            .collect()
+    };
+    let first = keys(&counting(".More(.Zero)", "size"));
+    // A body changed: no key changes but that of the block changed.
+    let body = keys(&counting(".More(.More(.Zero))", "size"));
+    // A definition renamed, and each user writing the new name.
+    let renamed = keys(&counting(".More(.Zero)", "size").replace("one", "uno"));
+    // A parameter renamed: who mentions its `type` has another key.
+    let parameter = keys(&counting(".More(.Zero)", "count"));
+    for name in ["named", "fixed", "read"] {
+        assert_eq!(
+            first[name], body[name],
+            "the key of {name} after a body changed"
+        );
+        assert_eq!(
+            first[name], renamed[name],
+            "the key of {name} after a rename"
+        );
+    }
+    assert_ne!(first["one"], body["one"], "the key of the block changed");
+    for name in ["fixed", "read"] {
+        assert_ne!(
+            first[name], parameter[name],
+            "the key of {name} after a parameter renamed"
+        );
+    }
+    assert_eq!(
+        first["named"], parameter["named"],
+        "the key of named mentions no `Sized`"
+    );
+}

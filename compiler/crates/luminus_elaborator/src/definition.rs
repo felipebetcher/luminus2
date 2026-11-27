@@ -198,17 +198,10 @@ pub fn elaborate<'s>(
     check.keep_reads();
     // The rules of the lemmas of the blocks of the file before this one,
     // and of the modules below that state one.
-    check.rules_in_force(luminus_kernel::InForce::new(
-        &names.rules,
-        names.rules_below().then(|| program.rules()),
-    ));
+    check.rules_in_force(names.rules_in_force(program));
     // The members of the file, of the modules of the blocks it reads
     // and of the modules of roles below by the row a rule asks them by.
-    check.rows_in_force(luminus_kernel::RowsInForce::new(
-        &names.rows,
-        program.rows(),
-        names.header.below.rows(),
-    ));
+    check.rows_in_force(names.rows_in_force(program));
     let mut exports = Vec::new();
     let mut whole = true;
     for &index in &source.statements {
@@ -259,6 +252,7 @@ pub fn elaborate<'s>(
         }
     }
     let reads = check.take_reads();
+    let steps = check.steps_taken();
     let sites_made = check.take_sites();
     let (mut run, region) = check.finish();
     let names_read = run.names_read();
@@ -269,7 +263,7 @@ pub fn elaborate<'s>(
         .into_iter()
         .map(|(name, statement)| (name.to_owned(), statement))
         .collect();
-    let reads = reads
+    let mut reads: Vec<ReadOf> = reads
         .into_iter()
         .map(|(block, member, part)| ReadOf {
             block: Arc::clone(block),
@@ -277,6 +271,8 @@ pub fn elaborate<'s>(
             part,
         })
         .collect();
+    reads.extend(run.parts_read.take());
+    let asked = crate::outside::Asking::take(&run.asked);
     // A row of a `match` reached on several paths is walked on each, and
     // says there what it says once.
     let mut diagnostics = run.logs.diagnostics.into_vec();
@@ -479,6 +475,8 @@ pub fn elaborate<'s>(
             .collect(),
         reads,
         names_read,
+        asked,
+        steps,
         roles,
         roles_read,
         instances,
@@ -531,8 +529,17 @@ fn types_of(
 /// each constructor, which the program reads it by. The label is in no
 /// table, so two `type`s that differ only by it are one.
 pub(crate) fn shape_key(own_types: &Map<Member, Vec<Constructor>>, former: Member) -> Vec<u8> {
+    shape_key_of(own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]))
+}
+
+/// What a proposer adds to the key of a shape (`Kernel::admit_shape`):
+/// whether each constructor is `public`, and its name. Two `type`s of
+/// one shape whose constructors are named or seen otherwise are two
+/// blocks.
+#[must_use]
+pub fn shape_key_of(constructors: &[Constructor]) -> Vec<u8> {
     let mut key = Vec::new();
-    for constructor in own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]) {
+    for constructor in constructors {
         key.push(u8::from(constructor.public));
         match &constructor.name {
             Some(name) => {
@@ -1282,7 +1289,15 @@ fn trait_known(check: &mut Ck<'_>, address: usize, member: Member) -> Option<lum
     use luminus_terms::Read as _;
     match address {
         0 => check.run().writer.known(member),
-        address => check.run_mut().block_at(address)?.known(member),
+        address => {
+            let block = std::sync::Arc::clone(check.run_mut().block_at(address)?);
+            check.run().parts_read.borrow_mut().push(ReadOf {
+                block: std::sync::Arc::clone(&block),
+                member,
+                part: luminus_kernel::Part::Kind,
+            });
+            block.known(member)
+        }
     }
 }
 

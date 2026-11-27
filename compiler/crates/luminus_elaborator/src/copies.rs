@@ -43,22 +43,12 @@ pub(crate) fn settle(check: &mut Ck<'_>) -> bool {
                 .map(|symbol| symbol.symbol.clone()),
             None => None,
             Some(block) => {
-                let address = std::sync::Arc::as_ptr(block) as usize;
-                let program: &crate::names::Program = run.program;
-                match run.names.external_symbols.get(&(address, crossed.member)) {
-                    Some(symbol) if !run.names.header.library => Some(symbol.clone()),
-                    Some(_) => None,
-                    None => program
-                        .home(address)
-                        .filter(|module| !module.names.header.library)
-                        .and_then(|module| {
-                            module
-                                .names
-                                .external_symbols
-                                .get(&(address, crossed.member))
-                        })
-                        .cloned(),
-                }
+                crate::outside::Asking::ask(
+                    &run.asked,
+                    crate::outside::Asked::Symbol(std::sync::Arc::clone(block), crossed.member),
+                );
+                crate::outside::symbol(run.names, run.program, block, crossed.member)
+                    .map(<[u8]>::to_vec)
             }
         };
         let (Some(symbol), Some(place)) = (symbol, crate::names::Place::of_spot(place)) else {
