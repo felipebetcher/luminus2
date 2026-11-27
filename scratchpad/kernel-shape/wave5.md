@@ -1059,6 +1059,11 @@ is one visit of each part.
 runs it, with one exception: whoever finds the ranks, for the reason
 above, which no data given before the walk can replace.
 
+**Costs.** 21.05 to 21.06 G instructions and 45.0 to 49.3 MB on the
+base, from 21.07 G and 42.3 to 43.6 MB after step 8: nothing a run of one
+binary does not move. The oracle makes 423,644 mutants, as the stage
+does with the operators of unit 11c.
+
 **What step 8 left that this did not take.**
 
 - *A read that waits as a type*: a read of the value of an open entry
