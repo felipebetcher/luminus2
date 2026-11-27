@@ -1,0 +1,6 @@
+// A key is no variable of the program: a lambda that runs may mention one,
+// and is compiled once for each value of the keys (`language/syntax.md`,
+// Lambdas). A variable of the program it mentions is LUS4004.
+apply = function (f: function (left: u64, right: u64) -> u64) -> u64 { f(left = 1, right = 2) };
+keyed = function (k: constant u64) -> u64 { apply(f = function (a, b) { k }) };
+unkeyed = function (k: u64) -> u64 { apply(f = function (a, b) { k }) }; //~ ERROR LUS4004

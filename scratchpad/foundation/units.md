@@ -63,13 +63,31 @@ message with no data, a table that trails the code, a line of the plan
 or of a document that is no longer true. You hold its cause in your
 head now; a session sent for it later starts from nothing and pays two
 whole runs of the tests to land a change of minutes. "Outside my unit"
-is no reason to leave a thing. The one reason is size: a fix that would
-be a unit of its own. Then write its entry in `plan.md` yourself (its
-subject, the cause as you found it, its program, what you tried), tell
-the coordinator in a line, and go on. If your unit needs it, build it
-first; if not, and no lane in work owns it, it is yours once your unit
-has landed, while you still hold the cause: that is your own work
-continued, not a new unit.
+is no reason to leave a thing.
+
+**A unit makes no unit.** The plan is done when its rows are closed,
+and it does not get there while each unit closes some of its rows and
+writes the rest as an entry further down: four units landed and four
+entries were added, two of them a unit's own rows under a new number.
+So:
+
+- Your rows are yours until they pass. A row is moved to another unit
+  only where it needs a mechanism that unit builds, said in your plan
+  before you build, not found at the end. "It is a design, not a line"
+  is the work, not a reason.
+- If you cannot finish (what you hold has worn thin, the unit is larger
+  than one session), the unit stays open. Land what passes, write in
+  `unit-N.md` exactly what is left, what you learned that the documents
+  do not say, and what you would do next, and report "not finished".
+  The coordinator starts a session on the same unit at once, which
+  reads that file. The lane does not move on past a unit left open.
+- A defect you meet that is not yours and is too large to fix in
+  passing gets an entry only if the language is not whole without it: a
+  row of the maps, a sentence of `language/` the compiler does not
+  keep, a program refused that should pass. Write the entry with its
+  program and that sentence. A structure that could be better, a cost,
+  an idea go to the `README.md` beside this file, under Open, in three
+  lines, and are no unit.
 
 Research the best known way to do each part before you design it, and
 design for every program that can be written, not for the library. The

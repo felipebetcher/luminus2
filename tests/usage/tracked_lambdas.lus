@@ -1,0 +1,29 @@
+// A lambda for a tracked function type (`language/syntax.md`, Lambdas):
+// its tokens are its binders, no outer token is used, and its result is
+// found where its body ends. A tracked function type is `ghost`, so a
+// lambda given to a binder of one stands where nothing runs; its body
+// counts its tokens all the same, as a value of it is called where code
+// runs (`language/theory.md`, Three kinds of function).
+external Token: tracked Type;
+external Other: tracked Type;
+external swap: tracked function (t: Token) -> Other;
+external make: tracked function () -> (o: Other);
+
+step = function (f: tracked function (t: Token) -> (o: Other), t: Token) -> Other { (o) = f(t); o };
+found = function (t: Token) -> Other { step(f = function (t) { swap(t); }, t) };
+valued = function (t: Token) -> Other { step(f = function (t) { (o = swap(t)) }, t) };
+written = function (t: Token) -> Other {
+    step(f = tracked function (t: Token) -> (o: Other) { swap(t); }, t)
+};
+
+// The outer `t` is no token of the lambda: its binder is the one found.
+same = function (f: tracked function (t: Token) -> (t: Token), t: Token) -> Token { (t) = f(t); t };
+identity = function (t: Token) -> Token { same(f = function (t) { }, t) };
+
+// A token the lambda drops is refused wherever the lambda stands.
+dropped = function (t: Token) -> Other {
+    step(f = function (t) { make() }, t) //~ ERROR LUS4001
+};
+dropped_written = function (t: Token) -> Other {
+    step(f = tracked function (t: Token) -> (o: Other) { make() }, t) //~ ERROR LUS4001
+};

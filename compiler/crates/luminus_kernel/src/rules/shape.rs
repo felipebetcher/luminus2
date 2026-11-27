@@ -934,6 +934,32 @@ impl<'s> Check<'s> {
             .collect()
     }
 
+    /// The first binder not given of a telescope whose type is, at its
+    /// head, an unknown not solved, each binder before it a new variable:
+    /// what a value there is of is not known yet. A lambda waits on it
+    /// until the end of its statement (`luminus_elaborator`,
+    /// `functions.rs`). O(the binders), a weak head each.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn open_binder(
+        &mut self,
+        telescope: &Telescope,
+    ) -> Result<Option<(usize, Unknown)>, Wrong> {
+        let mut telescope = self.telescope_anew(telescope)?;
+        for position in telescope.given() as usize..telescope.count() as usize {
+            let type_ = self.parameter(&telescope)?;
+            let weak = self.weak_head(type_)?;
+            if let Some(unknown) = self.state.flexible(weak) {
+                return Ok(Some((position, unknown)));
+            }
+            let variable = self.new_variable(type_);
+            self.give(&mut telescope, variable)?;
+        }
+        Ok(None)
+    }
+
     /// The names of the binders of a telescope, given or not, in order.
     ///
     /// # Errors

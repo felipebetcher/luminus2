@@ -1,0 +1,16 @@
+// A lambda given as an entry waits for an unknown that a token of its
+// statement fixes: `P` is fixed by the search for `kept`, and only then is
+// the pattern of the lambda's binder read (`language/syntax.md`, Lambdas).
+external Box: function (P: tracked Type) -> tracked Type;
+external Tok: function (n: Natural) -> tracked Type;
+external step: tracked function (P: tracked Type = _, Q: tracked Type = _, kept: Box(P) = _, f: tracked function (held: P = _) -> (got: Q)) -> (kept: Box(Q));
+swapped = tracked function (b: Box((left: Tok(0), right: Tok(1)))) -> (kept: Box((left: Tok(1), right: Tok(0)))) {
+    step(
+        Q = (left: Tok(1), right: Tok(0)),
+        f = function (held = (left = mine, right = theirs)) { (got = (left = theirs, right = mine)) },
+    )
+};
+// A token the pattern opens and the lambda drops is refused.
+dropped = tracked function (b: Box((left: Tok(0), right: Tok(1)))) -> (kept: Box(Tok(0))) {
+    step(Q = Tok(0), f = function (held = (left = mine)) { (got = mine) }) //~ ERROR LUS4001
+};

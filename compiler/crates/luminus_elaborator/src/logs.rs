@@ -268,6 +268,9 @@ logs! {
     /// Each join point of the definition that has a fuel, with the
     /// position of its fuel binder.
     fueled: Appended<(Local, usize)>,
+    /// Each use of a token of the scope around a lambda read through its
+    /// environment (`environment.rs`).
+    environments: Appended<crate::environment::Reached>,
     /// What a statement reserved in front of a statement of a sequence
     /// gave once its part was walked, for the sequence to hold when it
     /// ends (`front::settle`).

@@ -1,0 +1,46 @@
+// A lambda's environment (`language/syntax.md`, Functions, A lambda's
+// environment): where a call leaves `Kept` out, it is the tuple of the
+// tokens of the scope that the lambda's body uses, in the order it first
+// uses them, the lambda reads them through its binder, and `kept` is found
+// by the search.
+external Token: tracked Type;
+external Other: tracked Type;
+external touch: function (t: Token = _) -> (t: Token);
+external both: function (t: Token = _, o: Other = _) -> (t: Token, o: Other);
+external spend: function (t: Token = _);
+once = function (Kept: tracked Type = _, kept: Kept = _, step: function (kept: Kept) -> Kept) -> Kept {
+    step(kept)
+};
+kept_token = function (t: Token) -> Token {
+    once(step = function (kept) { touch(); });
+    _
+};
+
+// Read by name, two tokens in the order of their first use; what `once`
+// gives back is the tuple, whose fields are found where the body ends.
+named = function (t: Token, o: Other) -> (t: Token, o: Other) {
+    once(step = function (kept) { both(t = t, o = o); });
+};
+
+// A token used once on each path of a `match`, in a tracked lambda, which
+// admits any `match`.
+external advance: tracked function (t: Token = _) -> (t: Token);
+Choice = type { Left, Right };
+keep = tracked function (Kept: tracked Type = _, kept: Kept = _, step: tracked function (kept: Kept = _) -> (kept: Kept = _)) -> (kept: Kept) {
+    step()
+};
+branched = tracked function (t: Token, c: Choice) -> (t: Token) {
+    keep(step = function () {
+        match c {
+            .Left { advance(); }
+            .Right { advance(); }
+        };
+    });
+};
+
+// A token of the scope is read once through the environment: spent there,
+// it answers nothing after.
+twice = function (t: Token) -> Token {
+    once(step = function (kept) { spend(); spend(); }); //~ ERROR LUS4018
+    _
+};

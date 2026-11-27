@@ -81,12 +81,15 @@ public join_device = tracked function (
     (device = .())
 };
 
-// Its instance of `Fractional`: its moves are the two above, which an
-// instance cannot hold as fields, since an erased record holds no tracked
-// lambda, so it is assumed as they prove it.
+// Its instance of `Fractional`: its moves are the two above.
 #[instance]
-public external fractional_of_device: tracked function (T: Type, at: Pointer(T))
-    -> Fractional(function (part) { Device(at, part = part) });
+public fractional_of_device = tracked function (T: Type, at: Pointer(T))
+    -> Fractional(function (part) { Device(at, part = part) }) {
+    .(
+        split = function (p, q, whole) { split_device(T, at, p, q, device = whole) },
+        join = function (p, q, left, right) { join_device(T, at, p, q, left, right) },
+    )
+};
 
 // By field, with no shell: the Device of a block of registers is the Devices
 // of its registers, at one part. The checker cuts and mends it through this

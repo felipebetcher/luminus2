@@ -458,6 +458,14 @@ pub(super) fn sorted(
     let (mut live, mut spent) = (Vec::new(), Vec::new());
     let mut by_path = Vec::new();
     for token in tokens {
+        // A lambda uses no token of the scope around it: it would capture
+        // it (`language/syntax.md`, Lambdas). Its environment reads one
+        // (`environment.rs`).
+        if check.made_outside_lambda(token.local)
+            && !crate::environment::offers(check, token.local, &token.path)
+        {
+            continue;
+        }
         // A local a join point, a label or a loop is handed stands for the
         // one outside, which its body reads no more.
         let origin = check.elaboration.origin_of(token.local);

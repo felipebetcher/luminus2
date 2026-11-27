@@ -1075,7 +1075,7 @@ fn reaches(
 /// Whether a value of a type is built where no token answers: a tuple
 /// type, or a `type` that its indices leave one constructor of that can
 /// be built (`Check::alone`), which the module may write.
-pub(super) fn buildable(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
+pub(crate) fn buildable(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
     let weak = check.weak_head(type_)?;
     match check.shape(weak)? {
         (Shape::TupleType, _) => Ok(true),

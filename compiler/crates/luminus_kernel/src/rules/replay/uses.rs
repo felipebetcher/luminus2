@@ -301,14 +301,17 @@ impl<'s> Analysis<'s> for Uses {
                 type_: None,
             });
         };
-        // A function closes over what is erased alone; the function of
-        // a join point is code of the one around it, and reads the rest
+        // A function closes over what is erased alone, and a key, which
+        // is no variable of the program: it is compiled once for each
+        // value of its keys (`language/syntax.md`, Lambdas). The function
+        // of a join point is code of the one around it, and reads the rest
         // but a value used once, which it is given.
         if paths
             .closures
             .last()
             .is_some_and(|&closure| depth <= closure)
             && whole != Held::Ghost
+            && !check.is_constant(local)
         {
             fault(check, FaultKind::Captured, None);
             return Ok(());

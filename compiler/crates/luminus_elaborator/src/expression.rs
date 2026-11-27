@@ -404,6 +404,11 @@ fn infer_other<'s>(check: &mut Elaborator<'s>, node: Node) -> Elab<Typed> {
             let expected = unknown_expected(check, node)?;
             check_against(check, node, expected)
         }
+        // `function () { body }` where nothing is expected is a function
+        // with no value (`language/syntax.md`, Functions).
+        Expression::Lambda { parameters, .. } if parameters.is_empty() => {
+            function(check, node, None, Before::Nothing).map(|written| written.typed)
+        }
         Expression::Lambda { .. } => Err(check.elaboration.error_found_by(
             Code::CannotInfer,
             "syntax.md#application",
@@ -447,6 +452,15 @@ fn check_form<'s>(check: &mut Elaborator<'s>, node: Node, expected: Expected) ->
         let step = Step::Check { node, expected };
         return postpone(check, step, Some(expected), on, at_node(node));
     }
+    // A lambda whose binder is of a type not known yet waits for what its
+    // statement fixes, and is walked at its end whatever is left open
+    // (`functions.rs`, The environment of a lambda).
+    if let Expression::Lambda { .. } = statement.expression(node)
+        && let Some(on) = crate::functions::open_binder(check, expected)?
+    {
+        let step = Step::Check { node, expected };
+        return postpone(check, step, Some(expected), on, at_node(node));
+    }
     if let Some(member) = named_member(check, node)?
         && let Some(typed) = unapplied(check, node, member, expected)?
     {
@@ -456,8 +470,8 @@ fn check_form<'s>(check: &mut Elaborator<'s>, node: Node, expected: Expected) ->
         return Ok(typed);
     }
     match statement.expression(node) {
-        Expression::Lambda { parameters, body } if lifts(check) => {
-            lifted_lambda(check, node, parameters, body, expected)
+        Expression::Lambda { parameters, body } => {
+            walked_lambda(check, node, parameters, body, expected)
         }
         Expression::Function { body: Some(_), .. } if lifts(check) => {
             lifted_function(check, node, node, None, expected)
@@ -475,15 +489,10 @@ fn check_form<'s>(check: &mut Elaborator<'s>, node: Node, expected: Expected) ->
             };
             lifted_function(check, node, function_node, Some(kind), expected)
         }
-        Expression::Lambda { parameters, body } => lambda(check, node, parameters, body, expected),
-        // A function with its binders written, its result too and no
-        // kind written, is of the kind of the type expected, as a lambda
-        // is (`language/theory.md`, Three kinds of function).
-        Expression::Function {
-            body: Some(_),
-            result: Some(_),
-            ..
-        } => {
+        // A function with its binders written and no kind written is of
+        // the kind of the type expected, as a lambda is, whether it writes
+        // `->` or not (`language/theory.md`, Three kinds of function).
+        Expression::Function { body: Some(_), .. } => {
             let kind = expected_kind(check, expected)?;
             let written = function(check, node, kind, Before::Expected(expected.type_()))?;
             checked(check, node, written.typed, expected)
@@ -1130,6 +1139,21 @@ fn lifted<'s>(
     }
 }
 
+/// A lambda against the type expected, a member of the block of its own
+/// where it is the value of a field of the top level.
+pub(crate) fn walked_lambda<'s>(
+    check: &mut Elaborator<'s>,
+    node: Node,
+    parameters: Children<'s>,
+    body: Node,
+    expected: Expected,
+) -> Elab<Typed> {
+    match lifts(check) {
+        true => lifted_lambda(check, node, parameters, body, expected),
+        false => lambda(check, node, parameters, body, expected),
+    }
+}
+
 /// A lambda as a member of the block of its own, against the type
 /// expected of the field that holds it.
 #[inline(never)]
@@ -1157,15 +1181,8 @@ fn lifted_function(
     expected: Expected,
 ) -> Elab<Typed> {
     lifted(check, node, expected, |check| {
-        let writes_result = matches!(
-            check.elaboration.statement.expression(function_node),
-            Expression::Function {
-                result: Some(_),
-                ..
-            }
-        );
         let kind = match kind {
-            None if writes_result => expected_kind(check, expected)?,
+            None => expected_kind(check, expected)?,
             kind => kind,
         };
         let written = function(
@@ -1259,6 +1276,11 @@ fn mention<'s>(check: &mut Elaborator<'s>, node: Node, name: Token) -> Elab<Type
             let Value::Local(local) = local else {
                 return Err(luminus_kernel::Wrong::Malformed.into());
             };
+            // A token of the scope around a lambda is read through its
+            // environment (`environment.rs`).
+            if let Some(typed) = crate::environment::named(check, local)? {
+                return Ok(typed);
+            }
             // A local with an address is read through its cell.
             if let Some(cell) = crate::cells::cell_of(check, local) {
                 return crate::cells::read(check, node, local, cell);

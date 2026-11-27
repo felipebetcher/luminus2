@@ -22,6 +22,7 @@ mod deciders;
 mod definition;
 mod disjunction;
 mod elaboration;
+mod environment;
 mod equality;
 mod expression;
 mod front;

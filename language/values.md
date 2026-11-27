@@ -712,6 +712,33 @@ where it is written, in the order of its block, whatever its binder.
 and no address of the checker's memory (LUS2035): an empty `Stack` holds the
 `.Nil` of `Holds` (`chain.lus`) and is no constant.
 
+**What runs.** A binder runs, and has a layout
+([Layout](compilation.md#layout)), exactly where the value it binds is in the
+program: in the body of a function that is code, where code runs. A function
+is code where its value reaches the program: a definition that runs, a
+function written where code runs, and a function the value of a `constant`, or
+of a definition of the top level, holds. A function written inside what the
+checker computes that is not the whole of it is run by the checker as the
+value is computed, as a function of result `constant U` is, and its binders
+need no layout there. Where the type of what is computed holds a function, the
+value may hold this one: its body is then code, and owes what code owes.
+
+```
+// `Tree` has no layout: its `Forest` holds itself.
+two: Tree = {
+    meeting = function () -> { Tree } { { meeting: Tree = .Node(children = .Nil); meeting } };
+    meeting()
+};
+```
+
+Here no function reaches the program, so `meeting` runs nowhere and `two` is a
+`Tree` the checker computed. A binder the checker adds, as the name a part is
+bound to in front of its statement ([Blocks](syntax.md#blocks)), is a binder as
+any other: it runs where what it binds is in the program. Only what is asked
+for exists, and code is asked for by what reaches the program: rustc makes
+code of a constant from the value it computes, not from how it was computed,
+and Zig analyses the body of a function only where code that runs reaches it.
+
 **The address of a constant.** A constant is a top-level definition that is a
 value in the program, a key, or a local of type `constant T`. `.pointer` of it
 is the address of its value in read-only static data, a value form that makes
