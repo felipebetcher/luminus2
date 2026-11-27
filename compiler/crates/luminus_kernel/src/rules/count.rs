@@ -882,9 +882,13 @@ pub(crate) enum Event {
         end: u32,
         place: Spot,
     },
+    /// A function begins. `erased` says it stands where nothing is
+    /// counted, which the walk logged nothing of: its body is counted
+    /// only where it is tracked (`Check::function_begins`).
     Function {
         kind: Kinded<Unknown>,
         framed: Framed,
+        erased: bool,
     },
     EndFunction {
         place: Spot,
@@ -2160,6 +2164,19 @@ impl<'s> Check<'s> {
         });
     }
 
+    /// Whether a mention of `local` where the walk stands would capture
+    /// it: a lambda is open around the walk and the local was made before
+    /// it began. The rule of a variable notes such a mention
+    /// (`captured`), and the search for tokens asks it of each token in
+    /// scope, since a lambda uses no token of the scope around it
+    /// (`language/syntax.md`, Lambdas). O(1).
+    pub fn made_outside_lambda(&self, local: Local) -> bool {
+        self.count
+            .lambdas
+            .last()
+            .is_some_and(|lambda| local.0.index() < lambda.locals)
+    }
+
     /// The type of the body of the lambda opened last, under its binders.
     pub(crate) fn lambda_result(&mut self, result: Value) {
         if let Some(lambda) = self.count.lambdas.last_mut() {
@@ -2964,7 +2981,21 @@ impl<'s> Check<'s> {
         kind: Kinded<Unknown>,
         framed: Framed,
     ) -> FunctionMark {
-        self.log(Event::Function { kind, framed });
+        // A tracked function emits no code, so its type is `ghost` and a
+        // position may erase it; yet a value of it is called where code
+        // runs and moves tokens, so its body counts them wherever it
+        // stands (`language/theory.md`, Three kinds of function). One
+        // whose kind is not found yet is logged too, and the replay
+        // erases its body where it is not tracked.
+        let erased = match kind {
+            Kinded::Is(Kind::Tracked) | Kinded::Waits(_) => std::mem::take(&mut self.count.erased),
+            Kinded::Is(_) => 0,
+        };
+        self.log(Event::Function {
+            kind,
+            framed,
+            erased: erased > 0,
+        });
         if kind == Kinded::Is(Kind::Tracked) {
             self.count.tracked += 1;
         }
@@ -2988,6 +3019,7 @@ impl<'s> Check<'s> {
             leans: self.count.leans.len() as u32,
             raised: self.raised(),
             lambda,
+            erased,
         }
     }
 
@@ -3008,6 +3040,7 @@ impl<'s> Check<'s> {
         if kind == Kinded::Is(Kind::Checked) {
             self.count.checked -= 1;
         }
+        self.count.erased += begun.erased;
         self.bound_since(begun.raised);
         if self.count.acted > begun.surely {
             Ran::Action
@@ -3024,7 +3057,7 @@ impl<'s> Check<'s> {
     /// The end of the rest of a sequence a label made its body: what it
     /// runs is what the sequence runs, so its calls stay those of the
     /// sequence.
-    pub(crate) fn rest_ends(&mut self, kind: Kinded<Unknown>, _begun: FunctionMark) {
+    pub(crate) fn rest_ends(&mut self, kind: Kinded<Unknown>, begun: FunctionMark) {
         let place = self.count.place;
         self.log(Event::EndFunction { place });
         if kind == Kinded::Is(Kind::Tracked) {
@@ -3033,6 +3066,7 @@ impl<'s> Check<'s> {
         if kind == Kinded::Is(Kind::Checked) {
             self.count.checked -= 1;
         }
+        self.count.erased += begun.erased;
     }
 
     /// The members not decided yet of a range of those leaned on.
