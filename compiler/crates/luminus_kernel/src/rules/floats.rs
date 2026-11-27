@@ -41,30 +41,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         work: &W,
         value: Value<U>,
     ) -> Option<Vec<u32>> {
-        let Value::Neutral(neutral) = value else {
-            return None;
-        };
-        let node = self.region.neutrals[neutral.0];
-        if !matches!(node.elimination, Some(Elimination::Project(0))) {
-            return None;
-        }
-        // The call, as the rigid of the member at its arguments or the
-        // member applied.
-        let (rigid, arguments) = match (node.of, node.head) {
-            (None, Head::Member(rigid)) => (rigid, self.region.rigids[rigid.0].arguments?),
-            (Some(of), Head::Member(rigid)) => {
-                let call = self.region.neutrals[of.0];
-                match (call.of, call.elimination) {
-                    (None, Some(Elimination::Apply(arguments)))
-                        if self.region.rigids[rigid.0].arguments.is_none() =>
-                    {
-                        (rigid, arguments)
-                    }
-                    _ => return None,
-                }
-            }
-            _ => return None,
-        };
+        let (rigid, arguments) = self.first_of_call(value)?;
         let global = self.region.rigids[rigid.0].global();
         if !matches!(self.known(work, global), Some(Known::FromBits { .. })) || arguments.count != 2
         {
@@ -82,6 +59,63 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
             _ => None,
         }
     }
+    /// A call of a member at its arguments, projected to its first
+    /// field: the member as its rigid and the arguments. None for any
+    /// other value. O(1).
+    pub(crate) fn first_of_call(
+        &self,
+        value: Value<U>,
+    ) -> Option<(crate::rules::value::Rigid, crate::rules::value::Arguments)> {
+        let (call, field) = self.field_of_call(value)?;
+        (field == 0).then_some((call.member, call.arguments))
+    }
+
+    /// A call of a member at its arguments, projected to a field: the
+    /// call, and the field. The arguments are those the member holds or
+    /// is applied to; a call at runs of arguments is none. O(1).
+    pub(crate) fn field_of_call(&self, value: Value<U>) -> Option<(Call<U>, u32)> {
+        let Value::Neutral(neutral) = value else {
+            return None;
+        };
+        let node = self.region.neutrals[neutral.0];
+        let Some(Elimination::Project(field)) = node.elimination else {
+            return None;
+        };
+        let call = match (node.of, node.head) {
+            (None, Head::Member(rigid)) => Call {
+                member: rigid,
+                arguments: self.region.rigids[rigid.0].arguments?,
+                value: Value::Rigid(rigid),
+            },
+            (Some(of), Head::Member(rigid)) => {
+                let call = self.region.neutrals[of.0];
+                match (call.of, call.elimination) {
+                    (None, Some(Elimination::Apply(arguments)))
+                        if self.region.rigids[rigid.0].arguments.is_none() =>
+                    {
+                        Call {
+                            member: rigid,
+                            arguments,
+                            value: Value::Neutral(of),
+                        }
+                    }
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        Some((call, field))
+    }
+}
+
+/// A call of a member at its arguments, as a value is projected from.
+#[derive(Clone, Copy)]
+pub(crate) struct Call<U> {
+    /// The member, as its rigid.
+    pub(crate) member: crate::rules::value::Rigid,
+    pub(crate) arguments: crate::rules::value::Arguments,
+    /// The call itself.
+    pub(crate) value: Value<U>,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {

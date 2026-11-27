@@ -339,7 +339,7 @@ roles! {
     LaneCount = "count": "function (lanes: _) -> Natural",
     Lane = "lane",
     Splat = "splat": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _, x: FixedInteger(sign, width)) -> (v: Vector(sign, width, lanes), same: _)",
-    Insert = "insert": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, v: Vector(sign, width, lanes), i: FixedInteger(.Unsigned, .Bits64), x: FixedInteger(sign, width), inside: _ = _) -> (result: Vector(sign, width, lanes), at: _, others: _)",
+    Insert = "insert": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, v: Vector(sign, width, lanes), i: FixedInteger(.Unsigned, .Bits64), x: FixedInteger(sign, width), inside: _ = _) -> (result: Vector(sign, width, lanes), at: lane(result, _) == _, others: ghost function (j: Natural, below: j < count(lanes), other: _) -> lane(result, j) == lane(v, j))",
     // A value seen through its layout (the prelude, `rep`) and the words
     // of `bytes.lus` it gives.
     Rep = "rep",

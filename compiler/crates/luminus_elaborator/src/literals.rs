@@ -57,7 +57,9 @@
 //! is `Empty`, and it is `absurd()` of the prelude, which a contradiction
 //! in scope decides, as any fit that fails where no value reaches.
 //!
-//! Not read yet: a vector. An array is read in `arrays.rs`.
+//! Where a vector is expected, a list is `splat` of its first item, then
+//! `insert` of each other at its lane, and `[e; n]` is `splat(e)`
+//! (`vector`). An array is read in `arrays.rs`.
 //!
 //! Time: O(d²/81) for a number of d decimal digits
 //! (`luminus_structures::natural`), and O(the values) for a list. A
@@ -537,6 +539,159 @@ pub(crate) fn repeated(
             (Some("count"), Operand::Node(count)),
             (Some("item"), Operand::Node(item)),
         ],
+    )
+}
+
+/// What a vector literal is written of: its items, or one item and a
+/// count.
+pub(crate) enum VectorItems {
+    Listed(Vec<Node>),
+    Repeated { item: Node, count: Node },
+}
+
+/// A list where a vector is expected (`language/memory.md`, Vectors):
+/// `splat` of its first item, then `insert` of each other at its lane;
+/// `[e; n]` is `splat(e)`. The lanes are those expected where their count
+/// is the count written, and else the lanes of that count, cast to the
+/// type expected by `checked`, so a count that differs is LUS2001 there.
+/// None where no vector is expected.
+pub(crate) fn vector(
+    check: &mut Ck<'_>,
+    node: Node,
+    items: VectorItems,
+    expected: Expected<Unknown>,
+) -> Elab<Option<Typed<Unknown>>> {
+    let form = "a vector literal";
+    if !check.is_vector_type(expected.type_())? {
+        return Ok(None);
+    }
+    let counted = check
+        .lanes_counted(expected.type_())?
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    let lanes_expected = check
+        .known_applied(expected.type_())?
+        .and_then(|(_, arguments)| arguments.get(2).copied())
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    let (first, rest, written) = match items {
+        VectorItems::Listed(items) => {
+            let Some((&first, rest)) = items.split_first() else {
+                return Err(no_lanes(check, node, 0));
+            };
+            let written = natural::from_word(items.len() as u64);
+            (first, rest.to_vec(), Some(written))
+        }
+        VectorItems::Repeated { item, count } => {
+            let natural = library(check, node, Role::Natural, form)?;
+            let natural = check.as_expected(&natural)?;
+            // The count is read for its value, which the type holds.
+            let length = check.aside(|check| {
+                let length = check_against(check, count, natural)?;
+                Ok::<_, Stop>(check.value(&length)?)
+            })?;
+            let written = match check.closed_natural(length)? {
+                Some(written) => Some(written),
+                // A count that is not closed is the count of the lanes
+                // expected, or no count of lanes.
+                None => match crate::unify::converted(check, length, counted)? {
+                    luminus_kernel::Conversion::Equal => None,
+                    _ => {
+                        return Err(check.run_mut().error(
+                            Code::TypeMismatch,
+                            at_node(count),
+                            Message::new(
+                                "the count of `[e; n]` where a vector is expected is the count of its lanes, a closed number or `count(lanes)`",
+                            ),
+                        ));
+                    }
+                },
+            };
+            (item, Vec::new(), written)
+        }
+    };
+    let lanes = match written {
+        None => lanes_expected,
+        Some(written) if check.closed_natural(counted)?.as_deref() == Some(&written[..]) => {
+            lanes_expected
+        }
+        Some(written) => {
+            let wanted = natural::to_word(&written);
+            match wanted.map(|wanted| check.lanes_of_count(expected.type_(), wanted)) {
+                Some(found) => match found? {
+                    Some(lanes) => lanes,
+                    None => return Err(no_lanes(check, node, wanted.unwrap_or(u64::MAX))),
+                },
+                None => return Err(no_lanes(check, node, u64::MAX)),
+            }
+        }
+    };
+    let lanes_type = check
+        .type_of_value(lanes)?
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    let lanes_type = check.written_typed(lanes_type)?;
+    let lanes_type = check.as_expected(&lanes_type)?;
+    let lanes = check.walked_apart(|check| {
+        Ok::<_, Stop>(crate::unify::written_back(check, lanes, lanes_type)?)
+    })?;
+    let splat = library(check, node, Role::Splat, form)?;
+    let mut vector = check.walked_apart(|check| {
+        let built = call_written(
+            check,
+            node,
+            splat,
+            vec![
+                (Some("lanes"), Operand::Walked { node, part: lanes }),
+                (Some("x"), Operand::Node(first)),
+            ],
+        )?;
+        crate::expression::field_written(check, built, 0)
+    })?;
+    if !rest.is_empty() {
+        // Each lane is a `u64`, read where nothing runs and written back.
+        let reading = check.read_type();
+        let word = word_type(check, node, false, form)?;
+        let word = reading.answer(check, word)?;
+        let word = check.written_typed(word)?;
+        let at_word = check.as_expected(&word)?;
+        for (lane, &item) in rest.iter().enumerate() {
+            let index = natural::from_word(lane as u64 + 1);
+            let index = check.walked_apart(|check| {
+                Ok::<_, Stop>(check.number(Fresh::NEW, at_word, false, &index)?)
+            })?;
+            let insert = library(check, item, Role::Insert, form)?;
+            let before = vector;
+            vector = check.walked_apart(|check| {
+                let built = call_written(
+                    check,
+                    item,
+                    insert,
+                    vec![
+                        (Some("v"), Operand::Walked { node, part: before }),
+                        (
+                            Some("i"),
+                            Operand::Walked {
+                                node: item,
+                                part: index,
+                            },
+                        ),
+                        (Some("x"), Operand::Node(item)),
+                    ],
+                )?;
+                crate::expression::field_written(check, built, 0)
+            })?;
+        }
+    }
+    crate::expression::checked(check, node, vector, expected).map(Some)
+}
+
+/// LUS2001: a vector literal of a count no lanes have.
+fn no_lanes(check: &mut Ck<'_>, node: Node, count: u64) -> Stop {
+    check.run_mut().error(
+        Code::TypeMismatch,
+        at_node(node),
+        Message::new(
+            "no vector has {count} lanes: a vector literal has as many items as its lanes",
+        )
+        .with("count", Named::Text(count.to_string())),
     )
 }
 

@@ -2333,7 +2333,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a type is `Vector(sign, width, lanes)` of a former the
     /// table lays out as a vector.
-    pub(crate) fn is_vector_type(&mut self, type_: Value<R::Unknown>) -> Result<bool, Wrong> {
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn is_vector_type(&mut self, type_: Value<R::Unknown>) -> Result<bool, Wrong> {
         Ok(matches!(
             self.known_head(type_)?,
             Some(Known::Former {

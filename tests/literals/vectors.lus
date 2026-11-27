@@ -1,0 +1,40 @@
+// memory.md, Vectors: where a vector is expected, a list literal of
+// `count(lanes)` items builds one and `[e; n]` with `n` the count is
+// `splat(e)`; another count is LUS2001. `lane` of a vector literal at a
+// closed index below the count is the item there.
+// values.md, Value forms: a vector literal whose items are all closed is
+// one constant vector.
+(Vector, Lanes, count, u32x4, i8x16, lane, splat, wrapping_sum) = std.simd;
+four: u32x4 = [1, 2, 3, 4];
+zero: u32x4 = [0; 4];
+three: u32x4 = [1, 2, 3]; //~ ERROR LUS2001
+eight: u32x4 = [1, 2, 3, 4, 5, 6, 7, 8]; //~ ERROR LUS2001
+seven: u32x4 = [7; 3]; //~ ERROR LUS2001
+empty: u32x4 = []; //~ ERROR LUS2001
+first: Equal(lane(v = four, i = 0), 1) = .Reflexivity;
+second: Equal(lane(v = four, i = 1), 2) = .Reflexivity;
+last: Equal(lane(v = four, i = 3), 4) = .Reflexivity;
+wrong: Equal(lane(v = four, i = 2), 2) = .Reflexivity; //~ ERROR LUS2001
+zeros: Equal(lane(v = zero, i = 2), 0) = .Reflexivity;
+// A signed lane is its bits.
+signed: i8x16 = [-1; 16];
+bits: Equal(lane(v = signed, i = 15), 255) = .Reflexivity;
+// A lane of an operation of `simd.lus` at constant vectors is computed by
+// what it states.
+summed: Equal(lane(v = wrapping_sum(a = four, b = four).sum, i = 3), 8) = .Reflexivity;
+// Where code runs, the items need not be closed.
+built = function (x: u32) -> u32x4 { [x, x, x, x] };
+repeated = function (x: u32) -> u32x4 { [x; 4] };
+mixed = function (x: u32) -> u32x4 { [x, 1, x, 2] };
+// A constant vector needs closed items.
+not_closed = function (x: u32) -> u32x4 {
+    v: constant u32x4 = [x, 1, 2, 3]; //~ ERROR LUS2030
+    v
+};
+// At lanes that are a key, `[e; count(lanes)]` is `splat(e)` at them.
+any = function (lanes: constant Lanes, x: u32) -> Vector(.Unsigned, .Bits32, lanes) {
+    [x; count(lanes)]
+};
+any_four = function (lanes: constant Lanes, x: u32) -> Vector(.Unsigned, .Bits32, lanes) {
+    [x; 4] //~ ERROR LUS2001
+};

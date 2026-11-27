@@ -86,10 +86,10 @@ const VECTOR_ALIGN: u64 = 16;
 /// A vector type read at its arguments: the sign and the bytes of a
 /// lane, and the count of its lanes, which the library's `count` gives.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct VectorShape {
-    pub signed: bool,
-    pub lane_bytes: u64,
-    pub count: u64,
+struct VectorShape {
+    signed: bool,
+    lane_bytes: u64,
+    count: u64,
 }
 
 /// What a layout is written with: `layout` itself, `Layout`, the kind of
@@ -569,29 +569,125 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// The vector a type is at its weak head, where its sign, its width
-    /// and the count of its lanes are known; none for any other type,
-    /// and where one of them is not.
+    /// `count(lanes)` of a vector type at its weak head, the count of its
+    /// lanes as the library computes it, as a value; none for any other
+    /// type.
     ///
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn vector_shape_of(
+    pub fn lanes_counted(
         &mut self,
         type_: Value<R::Unknown>,
-    ) -> Result<Option<VectorShape>, Wrong> {
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let Some((node, count)) = self.vector_former(type_)? else {
+            return Ok(None);
+        };
+        let lanes = self.weak_argument(node, 2)?;
+        let count = self.count_member(node, count)?;
+        Ok(Some(self.applied_to(count, &[lanes])?))
+    }
+
+    /// The constructor of the lanes of a vector type whose count is
+    /// `wanted`, as a value; none where no constructor has that count,
+    /// and for a type that is no vector. Each constructor of the type of
+    /// `count`'s binder is counted by `count`. O(the constructors).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    pub fn lanes_of_count(
+        &mut self,
+        type_: Value<R::Unknown>,
+        wanted: u64,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let Some((node, count)) = self.vector_former(type_)? else {
+            return Ok(None);
+        };
+        let count = self.count_member(node, count)?;
+        let type_of_count = self.type_of_count(count)?;
+        let Value::FunctionType(closure) = self.weak_head(type_of_count)? else {
+            return Ok(None);
+        };
+        let telescope = self.telescope_of(closure)?;
+        let lanes_type = self.parameter(&telescope)?;
+        let Value::Rigid(lanes) = self.weak_head(lanes_type)? else {
+            return Ok(None);
+        };
+        let mention = self.state.region.rigids[lanes.0].mention;
+        let constructors = self.state.constructor_mentions(&self.work, mention).len();
+        for number in 0..constructors {
+            let value = self
+                .state
+                .constructed(&self.work, lanes, number, Arguments::NONE)?;
+            if self.counted(count, value)? == Some(wanted) {
+                return Ok(Some(value));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The former of a vector at the weak head of a type, with the member
+    /// `count` its row names.
+    fn vector_former(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Result<Option<(RigidNode, luminus_terms::Target)>, Wrong> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
         let node = self.state.region.rigids[rigid.0];
-        let Some(Known::Former {
-            table: Some(Table::Vector { count }),
-            ..
-        }) = self.known_name(node.global())
-        else {
-            return Ok(None);
+        Ok(match self.known_name(node.global()) {
+            Some(Known::Former {
+                table: Some(Table::Vector { count }),
+                ..
+            }) if node.arguments.is_some_and(|given| given.count == 3) => Some((node, count)),
+            _ => None,
+        })
+    }
+
+    /// The argument of a former at a place, at its weak head.
+    fn weak_argument(&mut self, node: RigidNode, at: usize) -> Result<Value<R::Unknown>, Wrong> {
+        let value = self.argument_at(node.arguments.unwrap_or(Arguments::NONE), at)?;
+        self.weak_head(value)
+    }
+
+    /// `count` as the row of a vector former names it, read under the
+    /// reading of the former's mention.
+    fn count_member(
+        &mut self,
+        node: RigidNode,
+        count: luminus_terms::Target,
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        let count = self.companion(node.global(), count)?;
+        let mention = self.state.unsited(count, node.mention.reading())?;
+        self.state.member(&self.work, mention)
+    }
+
+    /// The type of the member `count` is, a function of the lanes.
+    fn type_of_count(&mut self, count: Value<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
+        let Value::Neutral(neutral) = count else {
+            return Err(Wrong::Malformed);
         };
-        Ok(self.vector_shape(node, count)?.ok())
+        let crate::rules::value::Head::Definition(mention) =
+            self.state.region.neutrals[neutral.0].head
+        else {
+            return Err(Wrong::Malformed);
+        };
+        self.state.declared_type(&self.work, mention)
+    }
+
+    /// The count `count` computes of lanes, where it is a closed number.
+    fn counted(
+        &mut self,
+        count: Value<R::Unknown>,
+        lanes: Value<R::Unknown>,
+    ) -> Result<Option<u64>, Wrong> {
+        let counted = self.applied_to(count, &[lanes])?;
+        Ok(match self.closed_integer(counted)? {
+            Some((false, magnitude)) => natural::to_word(&magnitude),
+            _ => None,
+        })
     }
 
     /// The vector of a former of the table at its three arguments: the
@@ -605,36 +701,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: RigidNode,
         count: luminus_terms::Target,
     ) -> Result<Result<VectorShape, Value<R::Unknown>>, Wrong> {
-        let given = node.arguments.unwrap_or(Arguments::NONE);
-        if given.count != 3 {
-            return Err(Wrong::Malformed);
-        }
-        let mut arguments = [None; 3];
-        for (position, argument) in arguments.iter_mut().enumerate() {
-            let value = self
-                .state
-                .region
-                .value(given.start + position as u32)
-                .ok_or(Wrong::Malformed)?;
-            *argument = Some(self.weak_head(value)?);
-        }
-        let [Some(sign), Some(width), Some(lanes)] = arguments else {
-            return Err(Wrong::Malformed);
-        };
+        let sign = self.weak_argument(node, 0)?;
+        let width = self.weak_argument(node, 1)?;
+        let lanes = self.weak_argument(node, 2)?;
         let Some((_, sign_number)) = self.state.constructor_of(&self.work, sign)? else {
             return Ok(Err(sign));
         };
         let Some((_, width_number)) = self.state.constructor_of(&self.work, width)? else {
             return Ok(Err(width));
         };
-        let count = self.companion(node.global(), count)?;
-        let mention = self.state.unsited(count, node.mention.reading())?;
-        let count = self.state.member(&self.work, mention)?;
-        let counted = self.applied_to(count, &[lanes])?;
-        let Some((false, magnitude)) = self.closed_integer(counted)? else {
-            return Ok(Err(lanes));
-        };
-        let Some(count) = natural::to_word(&magnitude) else {
+        let count = self.count_member(node, count)?;
+        let Some(count) = self.counted(count, lanes)? else {
             return Ok(Err(lanes));
         };
         Ok(Ok(VectorShape {

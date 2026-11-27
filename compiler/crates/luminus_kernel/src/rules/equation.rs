@@ -33,6 +33,22 @@
 //! is proved where `P` is refuted, so on literals a decision is one side
 //! or the other, with no rule of its own.
 //!
+//! **The lanes of a vector.** A vector is known by its lanes, as an
+//! integer is by its number: `lane(v, i)` (`Known::Lane`) of a `v` that
+//! is a field of a call of a declared function is what a later field of
+//! the call's result states of it, `lane(v, i) == e`, or a function of
+//! the index and of propositions to that, with the index given and each
+//! proposition proved on closed values as `one_side` proves one
+//! (`lane_value`). So `lane` of `splat`, of `insert` and of every
+//! operation of `simd.lus` computes at a closed lane by the statement the
+//! library declares, and a lane of a vector literal is its item. Each
+//! such statement has a condition, the lane below the count or another
+//! than the one written, so it is no rule of computation, which
+//! conversion reads with no condition (`language/theory.md`, Rules of
+//! computation): it is read here, at closed values, where each condition
+//! is decided. Where two fields hold, they must give values that convert,
+//! or the call stays as it is: no order of the fields shows.
+//!
 //! **Where it is read.** A rule that compares reads it, as a rule of
 //! computation is read (`computation.rs`): `Check::weak_head` asks it of
 //! a call used whole, a rigid value, and of a value that waits on such a
@@ -137,6 +153,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             // Its result is the float literal itself.
             Some(Known::FromBits { .. }) => return Ok(None),
+            Some(Known::Lane) => return self.lane_value(member, runs),
             // `unpack(pack(x))` and `pack(unpack(x))` are `x`: the bits
             // are the same.
             Some(Known::Packing { packs, .. }) => {
@@ -210,6 +227,187 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(computed) => Ok(Some(computed)),
             None => self.one_side(result),
         }
+    }
+
+    /// `lane(v, i)` where `v` is a field of a call of a declared function:
+    /// what the statements of that call's result say of the lane, as the
+    /// top of the module says. Each field after the vector whose type is
+    /// an equation of `lane` at the same arguments, under binders that
+    /// are the index and propositions, is read with the index given to
+    /// its one binder that is no proposition and each proposition proved
+    /// on closed values (`proved_closed`); the other side is the lane.
+    /// Where two fields hold, the lane is what they give only where the
+    /// two convert, so no order of the fields shows. None where no field
+    /// holds. O(the fields and their binders), beside the weak head of
+    /// `v` and the proofs.
+    fn lane_value(
+        &mut self,
+        lane: crate::rules::value::RigidNode,
+        runs: &[crate::rules::value::Arguments],
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let mut asked = Vec::new();
+        for run in runs {
+            for position in 0..run.count {
+                asked.push(
+                    self.state
+                        .region
+                        .value(run.start + position)
+                        .ok_or(Wrong::Malformed)?,
+                );
+            }
+        }
+        let [.., vector, index] = asked[..] else {
+            return Ok(None);
+        };
+        let vector = self.weak_head(vector)?;
+        let Some((call, field)) = self.state.field_of_call(vector) else {
+            return Ok(None);
+        };
+        let callee = self.state.region.rigids[call.member.0];
+        if !matches!(
+            self.state
+                .declaration(&self.work, callee.global(), Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(None);
+        }
+        let type_ = self.state.declared_type(&self.work, callee.mention)?;
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        if call.arguments.count != telescope.count() {
+            return Ok(None);
+        }
+        for position in 0..call.arguments.count {
+            let argument = self
+                .state
+                .region
+                .value(call.arguments.start + position)
+                .ok_or(Wrong::Malformed)?;
+            self.give(&mut telescope, argument)?;
+        }
+        let result = self.result(&telescope)?;
+        let Value::TupleType(closure) = self.weak_head(result)? else {
+            return Ok(None);
+        };
+        let mut fields = self.telescope_of(closure)?;
+        let mut found: Option<Value<R::Unknown>> = None;
+        let mut position = 0;
+        while fields.given() < fields.count() {
+            if position > field {
+                let statement = self.parameter(&fields)?;
+                if let Some(lane_is) = self.lane_stated(lane, &asked, index, statement)? {
+                    match found {
+                        None => found = Some(lane_is),
+                        Some(before) => {
+                            if !self.converts_as_it_stands(before, lane_is)? {
+                                return Ok(None);
+                            }
+                        }
+                    }
+                }
+            }
+            let value = self.state.eliminate_value(
+                &self.work,
+                call.value,
+                Elimination::Project(position),
+            )?;
+            self.give(&mut fields, value)?;
+            position += 1;
+        }
+        Ok(found)
+    }
+
+    /// What a statement of a result says lane `index` is, where it is an
+    /// equation of `lane` at the arguments `asked`: under binders, the
+    /// index given to the one that is no proposition and each other
+    /// proved on closed values; none where it says nothing of that lane.
+    fn lane_stated(
+        &mut self,
+        lane: crate::rules::value::RigidNode,
+        asked: &[Value<R::Unknown>],
+        index: Value<R::Unknown>,
+        statement: Value<R::Unknown>,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let equation = match self.weak_head(statement)? {
+            Value::FunctionType(closure) => {
+                let mut binders = self.telescope_of(closure)?;
+                let mut index_given = false;
+                while binders.given() < binders.count() {
+                    let type_ = self.parameter(&binders)?;
+                    if self.is_proposition(type_)? {
+                        if !self.proved_closed(type_)? {
+                            return Ok(None);
+                        }
+                        let proof = self.state.region.local(type_);
+                        self.give(&mut binders, proof)?;
+                    } else if index_given {
+                        return Ok(None);
+                    } else {
+                        index_given = true;
+                        self.give(&mut binders, index)?;
+                    }
+                }
+                self.result(&binders)?
+            }
+            _ => statement,
+        };
+        let Some(equal) = self.equality(equation)? else {
+            return Ok(None);
+        };
+        for (side, other) in [(equal.left, equal.right), (equal.right, equal.left)] {
+            if self.is_lane_at(lane, asked, side)? {
+                return Ok(Some(other));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Whether a value is a call of `lane` at the arguments `asked`, read
+    /// as evaluation opens it: a rule that compares would read the lane
+    /// again. O(the arguments, each compared).
+    fn is_lane_at(
+        &mut self,
+        lane: crate::rules::value::RigidNode,
+        asked: &[Value<R::Unknown>],
+        side: Value<R::Unknown>,
+    ) -> Result<bool, Wrong> {
+        let side = self.state.force(&self.work, side)?;
+        let (rigid, arguments) = match side {
+            Value::Rigid(rigid) => match self.state.region.rigids[rigid.0].arguments {
+                Some(arguments) => (rigid, arguments),
+                None => return Ok(false),
+            },
+            Value::Neutral(neutral) => {
+                let node = self.state.region.neutrals[neutral.0];
+                match (node.of, node.head, node.elimination) {
+                    (None, Head::Member(rigid), Some(Elimination::Apply(arguments)))
+                        if self.state.region.rigids[rigid.0].arguments.is_none() =>
+                    {
+                        (rigid, arguments)
+                    }
+                    _ => return Ok(false),
+                }
+            }
+            _ => return Ok(false),
+        };
+        let called = self.state.region.rigids[rigid.0].global();
+        if !self.state.same_global(called, lane.global()) || arguments.count as usize != asked.len()
+        {
+            return Ok(false);
+        }
+        for (position, &wanted) in asked.iter().enumerate() {
+            let argument = self
+                .state
+                .region
+                .value(arguments.start + position as u32)
+                .ok_or(Wrong::Malformed)?;
+            if !self.converts_as_it_stands(argument, wanted)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// The value of a result type `(r: FixedInteger(s, w), same: P(r))`

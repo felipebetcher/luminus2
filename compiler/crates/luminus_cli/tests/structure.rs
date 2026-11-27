@@ -1142,6 +1142,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          (language/compilation.md, Layout)",
     ),
     (
+        "luminus_kernel/src/rules/layout.rs",
+        &["VECTOR_ALIGN"],
+        "the greatest alignment of a vector, which `malloc` gives on every target \
+         (language/compilation.md, Layout)",
+    ),
+    (
         "luminus_kernel/src/rules/numbers.rs",
         &["NEGATIVE"],
         "a mark: the constructor of the Integer below zero, which known.rs checks",
