@@ -601,37 +601,52 @@ run of one binary does not move.
   it. A block that failed still freezes its names with entries open in
   terms it drops: blocks not whole hold up to three on the base.
 
-**What step 5 has left.** The tells and the scope:
+**What step 5 has left.** The scope, and the tells that make the
+elaborator's own entry, which go with it:
 
 - `Run::level_of`, `Writes::within` and `Writes::open` read the
   elaborator's tree of binders (`Elaboration::sees`, with the clock of
   each binder opened and closed, and spans when a binder is entered
-  again). The table holds the environment of each entry. Answering
-  them from environments is a walk of frames, O(the frames between),
-  where the tree answers in O(1); and a binder entered again by a walk
-  taken up elsewhere may be a frame of its own. Read so far: a walk
-  taken up elsewhere stands in the environment its `Standing` kept
+  again). The table holds the environment of each entry. Read so far: a
+  walk taken up elsewhere stands in the environment its `Standing` kept
   (`elsewhere`, `stand_in`), the same value, and a binder entered again
   keeps its `Local` (`move_to`); the spans say what an unknown made
   while a binder was closed does not see, which an environment that
   lacks the binder's frame says too. So the scope is the environment,
-  and what is left to settle is a membership test of a local in an
-  environment in O(1) (the level of its frame against the depth of the
-  frames, as `level_of` answers).
-- `Run::made` and `Writes::made_here`, `made_beside`: the elaborator
-  makes its own entry (purpose, place, refinement, where it stood) at
-  the moment the kernel makes the row. Told later as a list, the
-  elaborator would read where it stood after the rule moved on; what it
-  needs of where it stood is the spot (`Check::standing`), the
-  refinement in force and `Standing`, of which the scope is the point
-  above. They go with the scope.
-- `Writes::now_solved`: done, see "The entries given are told" below.
-- The kinds: `kind_found`, `kind_stands` and `kind_waits` done, see
-  "The kinds are the check's" below. `kind_unknown` is left: the
-  elaborator makes its own entry for it at once (its place), as for
-  `made`, so it goes with the scope.
-- `reserved_decided`: done, see "What a reserved statement gave is the
-  check's" below.
+  and the spans have no counterpart: a binder entered again is the same
+  frame. The kernel's three uses are quote (`quote.rs`, the level of a
+  local seen from the scope now or from an entry's, and whether one
+  entry's scope is within another's or is open now) and the rule of a
+  variable (`typing.rs`, `variable`, the level of the binder it
+  writes). What is left to settle is a membership test of a local in an
+  environment, and its cost. A local knows no level today (`LocalNode`
+  has none); the level of the binder that put it in the writer's
+  environment is known where the rule opens the binder, so it can be
+  kept on the local, and membership is then "the value of the
+  environment at that level is this local". `State::lookup` finds a
+  value by walking frames from the innermost, O(the frames between the
+  scope and the local's frame): the frames are binder groups and
+  sequences, not statements, so this is the nesting of binding forms
+  between the two, where the tree answers in O(1) but for spans. Count
+  the frames walked on the base before choosing; if it is past a few,
+  a frame that keeps how many values stand outside it lets the walk
+  stop at the frame that holds the level, and nothing smaller than
+  that is known that keeps environments persistent. `within(outer,
+  inner)` is then whether `inner`'s environment holds the frame of
+  `outer`'s innermost value at its level, and `open(entry)` whether the
+  environment now does.
+- `Run::made`, `Writes::made_here`, `made_beside` and `Run::kind_unknown`:
+  the elaborator makes its own entry (purpose, place, refinement, where
+  it stood) at the moment the kernel makes the row, and every reader of
+  the elaborator's entries indexes them by the unknown, so an entry
+  made later than its row would shift the rest. What it needs of where
+  it stood is the spot (`Check::standing`), the refinement in force
+  (the check's, see beside the task) and `Standing`, of which the scope
+  is the point above. Once the scope is the table's, the entry can be
+  made where the elaborator takes what the kernel told
+  (`unknowns::told`, which every reader of the steps already goes
+  through), from a list of entries made with the spot and the
+  refinement: the same door as the kinds that wait.
 - The elaborator's `UnknownEntry::standing`, whose environment is the
   table's.
 
@@ -755,7 +770,29 @@ in two runs where the instructions did not; the map holds a few
 entries a block, so that is the spread of a run, as the table shows
 before.
 
+## Beside the task
+
+- *The elaborator's refinement is a copy of the check's.*
+  `Elaboration::refined` is set from `Check::refinement` by
+  `sync_refinement` at nine places, and every unknown and step the
+  elaborator makes keeps it. A question of a kind kept by the kernel
+  now keeps the check's. One place for it is the check's, read where
+  the elaborator makes an entry or a step.
+- *The records of a block cost 0.85 G on the base.* The merge of
+  `23ae4c15` alone moves one check of the base from 22.12 to 22.14 G to
+  22.95 to 23.09 G. Not read further here: the session of the records
+  is the one to say what in the notes of a read it is.
+- *The check of a value is 66 thousand instructions.* The checks of the
+  7,319 values nothing showed are 0.46 G on the base. Each is a walk of
+  a term written by quote, under a checkpoint; skipping the walk and
+  keeping the checkpoint costs nothing measurable. The terms are small,
+  so the walk itself is what to count next, if the cost is to come down
+  without giving a pair a type.
+
 ## What the next step needs
 
 Step 4 is done, and step 5 is in work: what it has left is above,
-under "What step 5 has left", in that order.
+under "What step 5 has left", the scope first, since the tells that
+make the elaborator's entry go with it. Then steps 7, 8 and 9. The
+freeze refusal (LUS9003 before `finish`) moves inside the check's
+freezing at step 7, as said above; it was not moved in this session.
