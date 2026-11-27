@@ -142,7 +142,7 @@ commit or a few.
    call; the oracle's tries as data. Removes `fact`, `one`, `field`,
    `definable`, `facts_mark`, `facts_undo`, `walks`. Done on
    `refactor/levels-are-the-checks`; see "Step 6".
-7. **The block in work held by the check.** One `Work`: a frozen block,
+7. **The block in work held by the check.** In work; see "Step 7". One `Work`: a frozen block,
    or the writer. A rule writes its node one way. Removes `root`,
    `writing`, `imported`, `written_back`, `stands_for`, `Writing`,
    `Writes`.
@@ -176,6 +176,7 @@ context holds.
 | step 5, the entries given told | 22.92 to 22.96 G | 44.8 to 44.9 MB |
 | step 5, the kinds the check's | 22.94 to 23.06 G | 43.9 to 44.8 MB |
 | step 5, the verdicts of reserved statements the check's | 22.99 to 23.02 G | 47.1 to 49.0 MB |
+| step 5 done, the trial the kernel's, `bfe490a6` merged | 22.14 to 22.18 G | 44.9 to 48.8 MB |
 
 The footprint moves by about a megabyte between two runs of the same
 binary, so step 1 holds nothing new: a `Standing` is twelve bytes in
@@ -773,11 +774,78 @@ in two runs where the instructions did not; the map holds a few
 entries a block, so that is the spread of a run, as the table shows
 before.
 
+## Step 7
+
+**In work.** Done: the trial of the writer is the kernel's.
+`Writes::Trial`, `attempt`, `keep` and `give_up` are gone: quote, the
+proof of a hole and the check of a value given try what they write under
+`Check::tentative`, the checkpoint and where the writer stood, given up
+together. Nothing inside a trial touches the elaborator's state now (its
+entries are told by the list, its steps wake from what the checkpoint
+keeps), so its attempt added nothing there. The structure test no
+longer lists the elaborator's `Writes::attempt` as a place that begins
+an attempt.
+
+**What is left of the parameter.** Of `Run`: `Unknown`, `Root` and
+`root`, `Writing` and `writing`, and `written_back`. Of `Writes`:
+`stands_for`, and the bound `Writing = Writer` that the writer's
+functions rest on.
+
+- *`stands_for` is the last call up.* `stated_value` (a value a node
+  states, written back; `written_back` of the elaborator) makes an entry
+  where the value cannot be written yet and asks the elaborator's
+  `fits_or_waits` to make the two one. As data it is a pair kept by the
+  check, as a kind that waits is (`kind_waits_on`), which the driver
+  makes a comparison that waits where it takes what the kernel told.
+  What to read when it is done: the pair is asked at the next `told`
+  rather than at once, so a program that solved it on the spot may wait
+  a step longer; the programs say whether any answer moves.
+- *`written_back` exists only because a rule generic over `R` cannot
+  name `stated_value`.* It goes with `Work`: a rule asks the check, and
+  the check writes back where its work is the writer.
+- *`Work`.* The writer is the elaborator's field (`run.writer`, 162
+  mentions in the elaborator) and the kernel reaches it through
+  `Run::writing`. Moving it into the check is the change; `root` is then
+  the work's reader, and `Writing` an enum of the two ways a node is
+  written, matched once where a rule writes.
+- *Freezing.* The elaborator asks `entries_open` before the writer
+  freezes; with the writer in the check, `Check::freeze` refuses an
+  entry still open, and the elaborator's guard goes.
+
+## Step 8: who holds whom
+
+No `R` means the check cannot hold `Elaboration`, which today is its
+`run` (`Ck = Check<Elaboration>`; 1,230 mentions of `run()` and
+`run_mut()` in the elaborator). The note does not settle who holds the
+other once the parameter goes. Read so far:
+
+- The elaborator holds both, side by side: a `Ck` of its own that is
+  the check and the elaboration (deref to the check, `run()` and
+  `run_mut()` its own fields), so most mentions do not change.
+- What does not fit: a dozen functions of the kernel run a closure of
+  the driver over `&mut Check` (`walked`, `walked_apart`, `aside`,
+  `as_at`, `at_last`, `nested`, `answered`, `computed`, `found_at`,
+  `given_to_name`, `definition_walked`, `as_asked`). The closure needs
+  the elaborator's state too. Either each takes a host generic over
+  "holds a check" (a parameter again, on a dozen functions), or each
+  becomes a bracket: a mark the kernel gives and takes back
+  (`#[must_use]`), with the driver's code between, which is what "the
+  kernel never calls whoever runs it" asks. The second is the
+  recommendation: a mark is data, and the kernel calls nothing.
+
 ## Beside the task
 
 - *A doc comment of no field.* `Elaboration` had two lines of a doc
   comment whose field was gone, which read as the start of the next
   field's; removed.
+- *A record parted once from an elaboration.* One run of the programs
+  in four said `FAILED a record that held parts from its elaboration`
+  (`modules/shapes`, `app.right`: read 1 is whether a shape has levels
+  in the record and the part `Type` of its member 0 in the
+  elaboration); eight runs of that program alone did not. Every check of
+  the run, tunings among them, shares one store of records, so which
+  tuning wrote the record first is a race, and two tunings read in
+  another order. For the session of the records.
 - *The records of a block cost 0.85 G on the base.* The merge of
   `23ae4c15` alone moves one check of the base from 22.12 to 22.14 G to
   22.95 to 23.09 G. Not read further here: the session of the records
@@ -791,8 +859,7 @@ before.
 
 ## What the next step needs
 
-Step 4 is done, and step 5 is in work: what it has left is above,
-under "What step 5 has left", the scope first, since the tells that
-make the elaborator's entry go with it. Then steps 7, 8 and 9. The
-freeze refusal (LUS9003 before `finish`) moves inside the check's
-freezing at step 7, as said above; it was not moved in this session.
+Steps 1 to 6 are done, and step 7 is in work: what it has left is
+under "Step 7", `stands_for` first, then `Work`, `written_back` and
+freezing. Step 8 needs the question under "Step 8: who holds whom"
+settled first. Then step 9.
