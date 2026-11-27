@@ -280,8 +280,11 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         match read {
             Ok(read) => {
                 R::keep(self, trial);
-                self.give_typed(unknown, &read)?;
-                self.run.now_solved(unknown);
+                self.give_entry(
+                    unknown,
+                    read.term,
+                    crate::rules::entries::Showing::part(&read),
+                )?;
                 Ok(Ok(()))
             }
             Err(refusal) => {

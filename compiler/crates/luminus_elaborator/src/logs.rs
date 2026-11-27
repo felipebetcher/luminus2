@@ -147,10 +147,6 @@ impl<K: Copy + Eq + Hash, V> Keyed<K, V> {
         self.map.get(key)
     }
 
-    pub(crate) fn map(&self) -> &Map<K, V> {
-        &self.map
-    }
-
     pub(crate) fn insert(&mut self, key: K, value: V) {
         let before = self.map.insert(key, value);
         if self.marks > 0 {
@@ -170,12 +166,6 @@ impl<K: Copy + Eq + Hash, V> Keyed<K, V> {
         if self.marks > 0 && before.is_some() {
             self.changes.push((*key, before));
         }
-    }
-
-    /// Takes every entry.
-    pub(crate) fn take(&mut self) -> Map<K, V> {
-        assert_eq!(self.marks, 0, "a log shrinks only where no attempt is open");
-        std::mem::take(&mut self.map)
     }
 
     pub(crate) fn clear(&mut self) {
@@ -293,10 +283,6 @@ logs! {
     /// The holes a part left to the stages that say the part's own error
     /// where they fail (`deciders.rs`, `Failing`).
     hole_fails: Keyed<Unknown, crate::deciders::Failing>,
-    /// What the part of each statement reserved in front gave once it
-    /// was walked, for whatever leaned on the statement
-    /// (`front::decided`).
-    reserved: Keyed<Unknown, (luminus_kernel::Verdict, Vec<crate::front::Leaned>)>,
     /// The cells of the locals with an address in scope, by their
     /// address, which their name stands for (`cells.rs`).
     cells: Keyed<Local<Unknown>, crate::cells::Cell>,

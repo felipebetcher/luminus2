@@ -3,8 +3,9 @@
 //!
 //! **Entries.** An entry for each unknown the writer made, at the index
 //! of the unknown: the writer numbers them and no rollback takes a
-//! number back, so an unknown an attempt made and gave up stays, marked
-//! dead.
+//! number back, so an unknown an attempt made and gave up stays. Whether
+//! it was given up, so, or as no term holds it, is the kernel's table
+//! (`Check::entry_given_up`).
 //!
 //! **Scope and refinement.** An unknown belongs to the scope it was made
 //! in and is applied to nothing. It keeps the refinement it was made
@@ -22,32 +23,34 @@
 //! way.
 //!
 //! **Kinds.** The kind of a function type whose result or binders are left
-//! to be found waits on them: the question hangs on the unknown it waits
-//! on (`Waits::Kind`), finding the kind wakes what waited on it, and a
-//! call through such a type waits as a step of the walk (`walk.rs`).
+//! to be found waits on them: the kernel keeps the question and the kind
+//! found (`luminus_kernel`, `entries.rs`), the question becomes a step
+//! that hangs on the unknown it waits on (`Waits::Kind`, `told`), finding
+//! the kind wakes what waited on it, and a call through such a type waits
+//! as a step of the walk (`walk.rs`).
 //!
 //! **Steps that wait.** A step waits on one unknown at a time, in a list
 //! that hangs on the unknown, newest first: linking one is O(1), and
 //! solving the unknown moves its whole list to `ready`. A step is linked
-//! only by `wait`, and only `woken` and `kind_stands` take a list off.
+//! only by `wait`, and only `wake` takes a list off, for each entry the
+//! kernel says it gave a value or a kind (`told`).
 //!
 //! **Giving up.** Inside an attempt each change to an entry, to a list or
 //! to a step is put on the trail with what it was, and giving up undoes
 //! the trail newest first: O(1) for each change. What the attempt
 //! appended, the steps, the unknowns and walks no end of a statement
 //! looked at, and `ready`, is then truncated to the lengths the attempt
-//! began at, and a dead unknown holds no list, so no step the attempt
+//! began at, and an unknown given up holds no list, so no step the attempt
 //! made can be reached again. Nothing is put on the trail outside an
 //! attempt.
 
 use luminus_kernel::{KindQuestion, Refinement, Value, Woken, Writer};
 use luminus_terms::Read as _;
-use luminus_terms::{Class, Kind, Unknown};
+use luminus_terms::{Class, Unknown};
 
-use crate::elaboration::Standing;
+use crate::elaboration::{Ck, Standing};
 use crate::names::Place;
 use crate::walk::Walk;
-use luminus_structures::Set;
 
 /// What an unknown stands for: which stage of the end of its statement
 /// fills it, and what is said where nothing does.
@@ -95,8 +98,6 @@ pub(crate) struct UnknownEntry {
     pub(crate) standing: Standing,
     pub(crate) made: u64,
     pub(crate) place: Place,
-    /// It was made by a comparison that was given up.
-    pub(crate) dead: bool,
     /// It stands in what the checker computes: where it fails, the part
     /// is stuck there, which is the one error (`decided.rs`, `fails`).
     pub(crate) computed: bool,
@@ -156,8 +157,6 @@ pub(crate) enum Waits<'s> {
 enum Undo<'s> {
     /// A step that waited, answered since, with what it was.
     Settled(u32, Waits<'s>),
-    /// The kind an unknown stood for before it was told another.
-    Kind(Unknown, Option<(Kind, bool)>),
     /// The list an unknown held before it was woken.
     Woke(Unknown, Option<u32>),
     /// A step linked to an unknown, with the list the unknown held and
@@ -204,17 +203,13 @@ pub(crate) struct Unknowns<'s> {
     /// at those made since it began, and takes them off.
     unsettled: Vec<u32>,
     unsettled_walks: Vec<u32>,
-    /// The unknowns that stand for a kind which is the least so far: it
-    /// reads a `type` of the block that lacks constructors, and is
-    /// final when the block ends.
-    kinds_least: Set<Unknown>,
     trail: Vec<Undo<'s>>,
     attempts: u32,
     floor: Floor,
     /// A statement ends, so what is woken is taken up even where the run
     /// holds it to the end (`Woken::AtStatementEnd`).
     ending: bool,
-    /// How many unknowns were found solved, or dead, outside every
+    /// How many unknowns were found solved, or given up, outside every
     /// attempt: none of them is open again (`solved_so_far`).
     seen_solved: usize,
 }
@@ -234,29 +229,42 @@ impl<'s> Unknowns<'s> {
     }
 
     /// Whether every unknown the statement in work made so far is solved,
-    /// a kind found, or dead, where no attempt is open: the count of a
-    /// statement is replayed as it is finished only then (`statements.rs`,
-    /// `count_finished`), so no class it reads waits. An unknown found
-    /// so stays so, since only an attempt given up takes a solution back:
-    /// each is looked at until it is, O(1) for each beside the first
-    /// still open.
-    pub(crate) fn solved_so_far(&mut self, writer: &Writer<'_>) -> bool {
+    /// a kind found, or given up (`given_up`, the kernel's table), where
+    /// no attempt is open: the count of a statement is replayed as it is
+    /// finished only then (`statements.rs`, `count_finished`), so no
+    /// class it reads waits. An unknown found so stays so, since only an
+    /// attempt given up takes a solution back: each is looked at until it
+    /// is, O(1) for each beside the first still open. The answer is how
+    /// far they are, which `seen_solved_to` keeps.
+    pub(crate) fn solved_so_far(
+        &self,
+        writer: &Writer<'_>,
+        given_up: impl Fn(Unknown) -> bool,
+    ) -> Option<usize> {
         if self.attempts > 0 {
-            return false;
+            return None;
         }
-        while let Some(entry) = self.entries.get(self.seen_solved) {
+        let mut seen = self.seen_solved;
+        while let Some(entry) = self.entries.get(seen) {
             let entry = &entry.entry;
-            let solved = entry.dead
+            let solved = given_up(entry.unknown)
                 || match entry.role {
                     Purpose::Kind => writer.kind_found(entry.unknown).is_some(),
                     _ => writer.solution(entry.unknown).is_some(),
                 };
             if !solved {
-                return false;
+                break;
             }
-            self.seen_solved += 1;
+            seen += 1;
         }
-        true
+        Some(seen)
+    }
+
+    /// Keeps how far the unknowns are found solved (`solved_so_far`),
+    /// and says whether that is all of them.
+    pub(crate) fn seen_solved_to(&mut self, seen: usize) -> bool {
+        self.seen_solved = seen;
+        seen == self.entries.len()
     }
 
     /// Whether what is woken waits for the end of the statement around
@@ -316,13 +324,9 @@ impl<'s> Unknowns<'s> {
         }
     }
 
-    /// Wakes what waits on an unknown given its value. The kernel's
-    /// checkpoint takes the value back where an attempt is given up.
-    pub(crate) fn woken(&mut self, unknown: Unknown) {
-        self.wake(unknown);
-    }
-
-    /// Moves the list of an unknown to `ready`.
+    /// Moves the list of an unknown given its value to `ready`. The
+    /// kernel's checkpoint takes the value back where an attempt is
+    /// given up, and the trail what it woke.
     fn wake(&mut self, unknown: Unknown) {
         let mut next = self.entries[unknown.index()].waiting.take();
         if self.attempts > 0 {
@@ -340,33 +344,6 @@ impl<'s> Unknowns<'s> {
         if self.attempts > 0 {
             self.trail.push(Undo::Woke(unknown, before));
         }
-    }
-
-    pub(crate) fn kind_least(&self, unknown: Unknown) -> bool {
-        self.kinds_least.contains(&unknown)
-    }
-
-    /// The kind of an unknown is found, the least so far or the last:
-    /// what waited on it goes on, as on an unknown solved. `before` is
-    /// what it stood for.
-    pub(crate) fn kind_stands(
-        &mut self,
-        writer: &mut Writer<'_>,
-        unknown: Unknown,
-        kind: Kind,
-        last: bool,
-        before: Option<(Kind, bool)>,
-    ) {
-        writer.find_kind(unknown, Some(kind));
-        if last {
-            self.kinds_least.remove(&unknown);
-        } else {
-            self.kinds_least.insert(unknown);
-        }
-        if self.attempts > 0 {
-            self.trail.push(Undo::Kind(unknown, before));
-        }
-        self.wake(unknown);
     }
 
     /// A new step that waits on an unknown; its number.
@@ -407,7 +384,7 @@ impl<'s> Unknowns<'s> {
         &mut self.steps[kept as usize]
     }
 
-    pub(crate) fn steps(&self) -> usize {
+    fn steps(&self) -> usize {
         self.steps.len()
     }
 
@@ -423,7 +400,7 @@ impl<'s> Unknowns<'s> {
 
     /// How many steps are woken and not taken up: a mark for
     /// `next_ready`, of what is woken from here on.
-    pub(crate) fn woken_so_far(&self) -> usize {
+    fn woken_so_far(&self) -> usize {
         self.ready.len()
     }
 
@@ -432,7 +409,7 @@ impl<'s> Unknowns<'s> {
     /// The next step woken since `mark` to take up, in the order the run
     /// says (`Woken`): the last woken first, or, as a test of that order,
     /// the first, which costs the steps woken after it.
-    pub(crate) fn next_ready(&mut self, mark: usize, woken: Woken) -> Option<u32> {
+    fn next_ready(&mut self, mark: usize, woken: Woken) -> Option<u32> {
         let from = self.floor.ready.max(mark);
         if self.ready.len() <= from {
             return None;
@@ -443,7 +420,7 @@ impl<'s> Unknowns<'s> {
         }
     }
 
-    pub(crate) fn clear_ready(&mut self) {
+    fn clear_ready(&mut self) {
         self.ready.truncate(self.floor.ready);
     }
 
@@ -520,17 +497,11 @@ impl<'s> Unknowns<'s> {
 
     /// Takes back what was done since a mark: the unknowns solved, the
     /// kinds found, the lists woken and linked, and the steps answered;
-    /// the unknowns made are dead, and what was appended is dropped.
-    pub(crate) fn give_up(&mut self, writer: &mut Writer<'_>, mark: Mark) {
+    /// the unknowns made wait on nothing, the kernel's checkpoint having
+    /// given them up, and what was appended is dropped.
+    pub(crate) fn give_up(&mut self, mark: Mark) {
         for undo in self.trail.drain(mark.trail..).rev() {
             match undo {
-                Undo::Kind(unknown, before) => {
-                    writer.find_kind(unknown, before.map(|(kind, _)| kind));
-                    match before {
-                        Some((_, false)) => self.kinds_least.insert(unknown),
-                        _ => self.kinds_least.remove(&unknown),
-                    };
-                }
                 Undo::Woke(unknown, waiting) => self.entries[unknown.index()].waiting = waiting,
                 Undo::Linked {
                     unknown,
@@ -541,11 +512,7 @@ impl<'s> Unknowns<'s> {
                     self.entries[unknown.index()].waiting = first;
                     self.steps[step as usize].next = next;
                 }
-                Undo::Made(unknown) => {
-                    let entry = &mut self.entries[unknown.index()];
-                    entry.entry.dead = true;
-                    entry.waiting = None;
-                }
+                Undo::Made(unknown) => self.entries[unknown.index()].waiting = None,
                 Undo::Settled(kept, what) => self.steps[kept as usize].what = what,
             }
         }
@@ -563,4 +530,51 @@ impl<'s> Unknowns<'s> {
             self.trail.clear();
         }
     }
+}
+
+/// Takes what the kernel told since this was last done: each question of
+/// a kind that waits becomes a step that waits on its entry
+/// (`Check::take_kinds_waiting`), then what waits on each entry given a
+/// value or a kind wakes (`Check::take_given`), in the order given. So a
+/// question kept before the entry it waits on was given wakes with it.
+/// Every reader of the steps and of what is woken below goes through it
+/// first, so none reads them short of what the kernel told. O(what was
+/// told and what waited on it).
+pub(crate) fn told(check: &mut Ck<'_>) {
+    for waits in check.take_kinds_waiting() {
+        let unknowns = &mut check.run_mut().unknowns;
+        let place = unknowns.entry(waits.question.unknown()).place;
+        let step = Waiting::new(Waits::Kind(waits.question), place, waits.refined);
+        unknowns.wait_new(waits.on, step);
+    }
+    for unknown in check.take_given() {
+        check.run_mut().unknowns.wake(unknown);
+    }
+}
+
+/// How many steps wait or waited, what the kernel told taken first.
+pub(crate) fn steps(check: &mut Ck<'_>) -> usize {
+    told(check);
+    check.run().unknowns.steps()
+}
+
+/// How many steps are woken and not taken up, what the kernel gave since
+/// woken first: a mark for `next_ready`, of what is woken from here on.
+pub(crate) fn woken_so_far(check: &mut Ck<'_>) -> usize {
+    told(check);
+    check.run().unknowns.woken_so_far()
+}
+
+/// The next step woken since `mark` to take up (`Unknowns::next_ready`),
+/// what the kernel gave since woken first.
+pub(crate) fn next_ready(check: &mut Ck<'_>, mark: usize, woken: Woken) -> Option<u32> {
+    told(check);
+    check.run_mut().unknowns.next_ready(mark, woken)
+}
+
+/// Drops what is woken above the floor of the innermost attempt, what
+/// the kernel gave since woken first.
+pub(crate) fn clear_ready(check: &mut Ck<'_>) {
+    told(check);
+    check.run_mut().unknowns.clear_ready();
 }

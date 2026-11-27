@@ -11,6 +11,7 @@ use luminus_terms::{Bound, Target as Import, Term, Unknown};
 
 use crate::rules::action::Verdict;
 use crate::rules::check::Check;
+use crate::rules::entries::Showing;
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Typed, Writing as _};
 use crate::rules::typing::Sequence;
@@ -42,10 +43,6 @@ pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer<'s>> {
 
     /// Told of an unknown the writer made in the scope of another.
     fn made_beside(&mut self, unknown: Unknown, other: Unknown);
-
-    /// Told that an unknown was solved in the writer: what waits on it
-    /// wakes.
-    fn now_solved(&mut self, unknown: Unknown);
 
     /// Told of an unknown the writer made in the scope now, which the end
     /// of its statement must see filled.
@@ -102,9 +99,11 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// A function and a tuple are written as the name of a sequence that
     /// binds them with the type of the unknown (`bound_with_type`). What
     /// writing did on the way is given up where the value cannot be
-    /// written, and the answer then says why. That the value has the
-    /// type of the unknown is what the comparison found; the kernel's
-    /// walk of the frozen block checks the term.
+    /// written, and the answer then says why. Conversion is untyped, so
+    /// nothing shows that the value has the type of the unknown: the
+    /// term is checked against it (`Check::give_entry`), and where that
+    /// check waits on another unknown nothing is given and the answer
+    /// says what it waits on.
     ///
     /// # Errors
     ///
@@ -142,7 +141,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     }
 
     /// Solves an unknown to the term `write` writes in its scope, what
-    /// writing did given up where it cannot be written.
+    /// writing did given up where it cannot be written, or where the
+    /// check of the term against the unknown's type waits: the entry is
+    /// then given nothing, and the answer says what the check waits on.
     fn solve_written(
         &mut self,
         unknown: Unknown,
@@ -150,19 +151,10 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     ) -> Result<Result<(), Escape>, Wrong> {
         let trial = R::attempt(self);
         let mentions = self.recursion.own_written;
-        let written = write(self);
-        match written {
-            Ok(term) => {
+        let given = write(self).and_then(|term| self.give_written(unknown, term, mentions));
+        match given {
+            Ok(()) => {
                 R::keep(self, trial);
-                let term = self.with_its_type(unknown, term);
-                // No rule walked the solution where the unknown stands:
-                // what it mentions of the block in work is logged as the
-                // kernel's driver logs it there.
-                if self.recursion.own_written != mentions {
-                    let home = self.entry_environment(unknown).ok_or(Wrong::Malformed)?;
-                    self.written_read(term, home)?;
-                }
-                self.solve_unknown(unknown, term)?;
                 Ok(Ok(()))
             }
             Err(Escape::Wrong(wrong)) => {
@@ -174,6 +166,23 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 Ok(Err(escape))
             }
         }
+    }
+
+    /// Gives an unknown a term written back in its scope: bound with the
+    /// unknown's type where the kernel's driver only checks it, what it
+    /// mentions of the block in work logged, and given through the check
+    /// of its type (`Check::give_entry`). `mentions` is how many
+    /// mentions of the block in work quote had written before it.
+    fn give_written(&mut self, unknown: Unknown, term: Term, mentions: u64) -> Result<(), Escape> {
+        let term = self.with_its_type(unknown, term);
+        // No rule walked the solution where the unknown stands: what it
+        // mentions of the block in work is logged as the kernel's driver
+        // logs it there.
+        if self.recursion.own_written != mentions {
+            let home = self.entry_environment(unknown).ok_or(Wrong::Malformed)?;
+            self.written_read(term, home)?;
+        }
+        Ok(self.give_entry(unknown, term, Showing::nothing())?)
     }
 
     /// The decided term (`language/proofs.md`, The `decided` term),
@@ -299,18 +308,6 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             Ok(_) | Err(Refusal::Stuck(_)) => Ok(()),
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
         }
-    }
-
-    /// Gives an open entry its value (`Check::give_entry`), and wakes
-    /// what waits on it.
-    ///
-    /// # Errors
-    ///
-    /// What `give_entry` refuses.
-    pub(crate) fn solve_unknown(&mut self, unknown: Unknown, solution: Term) -> Result<(), Wrong> {
-        self.give_entry(unknown, solution)?;
-        self.run.now_solved(unknown);
-        Ok(())
     }
 }
 
@@ -522,18 +519,26 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     }
 
     /// Fills an unknown that stood for a part whose walk waited: the
-    /// part, walked in the unknown's scope, is its solution. The type of
-    /// the part is the driver's to compare with the unknown's.
+    /// part, walked in the unknown's scope, is its solution, and shows
+    /// its type where it was walked at the unknown's. Where it was walked
+    /// at another, the answer is the fit of the part's type to the
+    /// unknown's, as the rule of a part found where a type is asked
+    /// compares them (`checked`), with the comparison it left blocked
+    /// beside it (`Fitted`), which whoever filled it goes on from: the value is
+    /// given, and stands only once they are answered. O(1) beside the
+    /// fit and the type written.
     ///
     /// # Errors
     ///
     /// `Misplaced` where the part was not written in the unknown's scope,
-    /// or where it holds events of a walk apart not placed.
+    /// or where it holds events of a walk apart not placed; `Given` where
+    /// the unknown is no open entry or has a value; and what the fit
+    /// refuses.
     pub fn fill_unknown(
         &mut self,
         unknown: Unknown,
         part: Typed<Unknown>,
-    ) -> Result<(), Refusal<Unknown>> {
+    ) -> Result<Fitted<Unknown, ()>, Refusal<Unknown>> {
         if part.depth() != self.run.writing().builder.unknown_depth(unknown) {
             return Err(Wrong::Misplaced.into());
         }
@@ -542,8 +547,29 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         if part.made.logged.is_some_and(|logged| !logged.is_empty()) {
             return Err(Wrong::Misplaced.into());
         }
+        let type_ = self
+            .entry_type(unknown)
+            .ok_or(Wrong::Given(crate::rules::run::Given::NotOpen))?;
+        // As the rule of a part found where a type is asked compares
+        // (`checked`): a type belongs to a marked sort by its class.
+        let waiting = if part.type_() == type_ {
+            Vec::new()
+        } else {
+            match self.has_type_or_waits(part.type_(), type_, |check| {
+                check.value(&part).map_err(Refusal::from)
+            })? {
+                crate::rules::undecided::Compared::Holds => Vec::new(),
+                crate::rules::undecided::Compared::Waits(blocked, comparison) => {
+                    vec![(blocked, comparison)]
+                }
+            }
+        };
+        let fitted = Fitted::new((), waiting, false);
+        // A function or a tuple is bound with the unknown's type, which
+        // the part fits.
         let term = self.with_its_type(unknown, part.term());
-        Ok(self.solve_unknown(unknown, term)?)
+        self.give_entry(unknown, term, Showing::of_type(type_))?;
+        Ok(fitted)
     }
 
     /// A function or a tuple that solves an unknown, as the name of a
@@ -772,7 +798,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.state.region.locals[local.0].value = Some(read);
         // A function whose body holds the statement leans on it until it
         // is settled: a call through the function asks then whether the
-        // part gave a new value (`Run::reserved_decided`).
+        // part gave a new value (`Check::leaned_decided`).
         self.count.leans.push(Leaned::Reserved(value));
         Ok((
             binding,
@@ -798,7 +824,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         reserved: Reserved,
         verdict: Verdict,
         members: &[Leaned<Unknown>],
-    ) -> Result<(), Wrong> {
+    ) -> Result<(), Refusal<Unknown>> {
         let local = reserved.local;
         let depth = self.run.writing().builder.unknown_depth(reserved.value);
         let detached = self.run.writing().builder.detach(depth);
@@ -828,7 +854,12 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             let end = kept.len() as u32;
             self.state.region.locals[local.0].provisional = Some((start, end));
         }
-        self.solve_unknown(reserved.value, term)
+        // The name and the part are each of the type of the name, at
+        // which `reserve` made the entry: the statement shows it.
+        let shown = self.state.region.locals[local.0].type_;
+        self.give_entry(reserved.value, term, Showing::of_type(shown))?;
+        self.reserved_gave(reserved.value, verdict, members);
+        Ok(())
     }
 }
 
@@ -877,10 +908,12 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     }
 
     /// Decides a binding set aside by `decide_late`, once the members it
-    /// leans on are: the call it binds gives a new value where one of
-    /// them is an action, and the name has no value; otherwise its value
-    /// is the call. Solving the unknown wakes what waited on it. O(1)
-    /// past giving the entry its value.
+    /// leans on are, each an action where `acts` says, or a statement
+    /// reserved in front as what its part gave: the call it binds gives
+    /// a new value where one of them is an action, and the name has no
+    /// value; otherwise its value is the call. What is not decided then
+    /// is no action. Solving the unknown wakes what waited on it. O(what
+    /// the members lean on) past giving the entry its value.
     ///
     /// # Errors
     ///
@@ -888,16 +921,23 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     pub fn settle_late(
         &mut self,
         late: Late,
-        acts: impl Fn(Leaned<Unknown>) -> bool,
-    ) -> Result<(), Wrong> {
-        let term = match late.members.iter().any(|leaned| acts(*leaned)) {
+        acts: impl Fn(luminus_terms::Member) -> bool,
+    ) -> Result<(), Refusal<Unknown>> {
+        let new_value = late.members.iter().any(|leaned| {
+            self.leaned_decided(*leaned, |member| Some(acts(member)))
+                .unwrap_or(false)
+        });
+        let term = match new_value {
             true => {
                 self.state.region.locals[late.local.0].value = None;
                 late.name
             }
             false => late.value,
         };
-        self.solve_unknown(late.unknown, term)
+        // The name and its value are each of the type of the binding, at
+        // which `decide_late` made the entry: the binding shows it.
+        let shown = self.state.region.locals[late.local.0].type_;
+        self.give_entry(late.unknown, term, Showing::of_type(shown))
     }
 }
 

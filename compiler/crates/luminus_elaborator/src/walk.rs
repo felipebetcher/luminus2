@@ -56,11 +56,10 @@ use luminus_kernel::{Expected, Later, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 use luminus_terms::Unknown;
 
-use crate::elaboration::{Ck, Elab, blame};
+use crate::elaboration::{Ck, Elab, Stop, blame};
 use crate::expression::{call, check_against, checked, match_on, project};
 use crate::names::At;
 use crate::tuples::tuple_of_its_fields;
-use crate::unify::fits;
 use crate::unknowns::{Purpose, Waiting, Waits};
 
 /// A step of the walk that reads the head of a type, with what it was
@@ -115,9 +114,8 @@ pub(crate) enum Step<'s> {
 /// A step that waits. It is taken up where its placeholder was made.
 pub(crate) struct Walk<'s> {
     step: Step<'s>,
-    /// The unknown that stands for its term, and the type of that term.
+    /// The unknown that stands for its term: its type is the entry's.
     placeholder: Unknown,
-    type_: Value<Unknown>,
     later: Later<Unknown>,
     /// The statement whose value it stood in; none at the top of a
     /// definition.
@@ -148,7 +146,6 @@ pub(crate) fn postpone<'s>(
             check.as_expected(&typed)?
         }
     };
-    let type_ = asked.type_();
     let (placeholder, typed) = crate::expression::unknown_at(check, asked, at, Purpose::Part)?;
     // The walk goes on where its placeholder was made, without the name
     // reserved for it.
@@ -170,7 +167,6 @@ pub(crate) fn postpone<'s>(
     let walk = Walk {
         step,
         placeholder,
-        type_,
         later,
         statement: run
             .context
@@ -216,7 +212,7 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
         let resumed = check.resume(&walk.later, walk.step, |check, step| {
             let around = check.raised();
             let outcome = crate::front::closed(check, |check| step.go_on(check, forced))
-                .map(|(typed, found)| (check.taken_up(typed), found));
+                .map(|typed| check.taken_up(typed));
             let members = check.undecided_since(around).to_vec();
             (outcome, members)
         });
@@ -225,7 +221,7 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     });
     let (outcome, members) = outcome;
 
-    let (typed, found) = outcome.map_err(|stop| blame(check, stop, at))?;
+    let typed = outcome.map_err(|stop| blame(check, stop, at))?;
     // What a statement reserved in front binds is decided now: its
     // sequence, and the functions around it, leaned on it until then.
     let reserved = walk.reservation.is_some();
@@ -256,25 +252,22 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     }
     // The part is written where the walk stood, under what its branches
     // learned: a function or a tuple is bound with its type, written
-    // there (`luminus_kernel`, `fill_unknown`).
+    // there (`luminus_kernel`, `fill_unknown`), and its type is fitted to
+    // the placeholder's, as the step that waited would have.
     let under = crate::elaboration::stand_under(check, refined);
-    let filled = check.fill_unknown(walk.placeholder, typed);
+    let filled = check
+        .fill_unknown(walk.placeholder, typed)
+        .map_err(Stop::Refusal)
+        .and_then(|fitted| crate::unify::fitted_at(check, fitted, at));
     crate::elaboration::stand_under(check, under);
     filled?;
-    match found {
-        Some(found) => fits(check, found, walk.type_, at),
-        None => crate::unify::drain(check),
-    }
+    crate::unify::drain(check)
 }
 
 impl<'s> Step<'s> {
-    /// Goes on with the step: its term, and the type it finds where it
+    /// Goes on with the step: its part, of the type it finds where it
     /// was given none.
-    fn go_on(
-        self,
-        check: &mut Ck<'s>,
-        forced: bool,
-    ) -> Elab<(Typed<Unknown>, Option<Value<Unknown>>)> {
+    fn go_on(self, check: &mut Ck<'s>, forced: bool) -> Elab<Typed<Unknown>> {
         match self {
             Self::Check { node, expected } => {
                 let statement = check.run().statement;
@@ -283,49 +276,37 @@ impl<'s> Step<'s> {
                 {
                     // A tuple with no type to take makes its own.
                     let typed = tuple_of_its_fields(check, node, entries)?;
-                    return Ok((checked(check, node, typed, expected)?, None));
+                    return checked(check, node, typed, expected);
                 }
                 if let (true, Expression::Number(token)) = (forced, statement.expression(node)) {
                     // A number whose type nothing gave is decided.
-                    let typed = crate::literals::number(check, node, token, Some(expected), true)?;
-                    return Ok((typed, None));
+                    return crate::literals::number(check, node, token, Some(expected), true);
                 }
-                Ok((check_against(check, node, expected)?, None))
+                check_against(check, node, expected)
             }
             Self::Project {
                 value,
                 subject,
                 name,
-            } => {
-                let typed = project(check, value, subject, name)?;
-                let found = typed.type_();
-                Ok((typed, Some(found)))
-            }
+            } => project(check, value, subject, name),
             Self::Call {
                 node,
                 function,
                 subject,
                 entries,
-            } => {
-                let typed = call(check, node, function, subject, entries)?;
-                let found = typed.type_();
-                Ok((typed, Some(found)))
-            }
+            } => call(check, node, function, subject, entries),
             Self::Match {
                 node,
                 scrutinee,
                 branches,
                 value,
                 expected,
-            } => {
-                let typed = match_on(check, node, scrutinee, branches, value, expected)?;
-                Ok((typed, None))
-            }
+            } => match_on(check, node, scrutinee, branches, value, expected),
             Self::Meet {
                 node,
                 given,
                 expected,
-            } => Ok((crate::meetings::give(check, node, given, expected)?, None)),
+            } => crate::meetings::give(check, node, given, expected),
             Self::Compare {
                 node,
                 relation,
@@ -343,7 +324,7 @@ impl<'s> Step<'s> {
                     proposition,
                     forced,
                 )?;
-                Ok((checked(check, node, typed, expected)?, None))
+                checked(check, node, typed, expected)
             }
         }
     }

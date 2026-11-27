@@ -154,6 +154,15 @@ pub trait Writing: sealed::Sealed {
     #[doc(hidden)]
     fn fill(&mut self, unknown: Self::Unknown, value: Term);
 
+    /// Writes the kind an entry that stands for the kind of a function
+    /// type stands for; none takes it back (`Check::kind_stands`).
+    #[doc(hidden)]
+    fn find_kind(&mut self, unknown: Self::Unknown, kind: Option<luminus_terms::Kind>);
+
+    /// The kind an entry stands for, once one is found.
+    #[doc(hidden)]
+    fn kind_found(&self, unknown: Self::Unknown) -> Option<luminus_terms::Kind>;
+
     /// The environment of the scope the writer stands in; empty for a
     /// run that reads, which raises nothing.
     #[doc(hidden)]
@@ -254,6 +263,14 @@ impl Writing for Reads {
     }
 
     fn fill(&mut self, unknown: Never, _: Term) {
+        match unknown {}
+    }
+
+    fn find_kind(&mut self, unknown: Never, _: Option<luminus_terms::Kind>) {
+        match unknown {}
+    }
+
+    fn kind_found(&self, unknown: Never) -> Option<luminus_terms::Kind> {
         match unknown {}
     }
 

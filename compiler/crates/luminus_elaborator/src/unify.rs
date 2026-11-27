@@ -51,9 +51,11 @@
 //! attempt given up.
 //!
 //! A comparison that waits is kept in a list threaded from the unknown it
-//! waits on, with the walks that wait on it (`walk.rs`); solving the
-//! unknown moves the list to a queue, which the driver empties after each
-//! comparison it asks. O(1) to wait and to wake; a comparison is asked
+//! waits on, with the walks that wait on it (`walk.rs`); the kernel
+//! tells the unknowns it gave a value (`Check::take_given`), and each
+//! one's list moves to a queue before the queue is read
+//! (`unknowns::told`), which the driver empties after each comparison it
+//! asks. O(1) to wait and to wake; a comparison is asked
 //! again once for each unknown it waited on. This is the list of goals of
 //! an attributed variable (Holzbaur, "Metastructures vs. attributed
 //! variables in the context of extensible unification", 1992): what a
@@ -252,6 +254,25 @@ fn answered_question<T>(
         answers.push(undecided(check, blocked, kept.then_some(comparison))?);
     }
     fitted.answered(check, answers)
+}
+
+/// What a question of the kernel answers once what it left blocked is
+/// gone on from (`answered_question`), a comparison that still waits
+/// kept to be asked again, and a refusal blamed at a place as a fit
+/// there is (`fits`).
+pub(crate) fn fitted_at<T>(check: &mut Ck<'_>, fitted: Fitted<Unknown, T>, at: At) -> Elab<T> {
+    match answered_question(check, fitted, true) {
+        Ok(answer) => Ok(answer),
+        Err(Refusal::Differs(wrong, differ)) if Refusal::<Unknown>::Wrong(wrong).is_mismatch() => {
+            Err(crate::printer::mismatch(
+                check,
+                differ.found,
+                differ.expected,
+                at,
+            ))
+        }
+        Err(refusal) => Err(blame(check, Stop::Refusal(refusal), at)),
+    }
 }
 
 /// Whether a type found fits the type expected (`Check::fits`), what the
@@ -808,7 +829,7 @@ pub(crate) fn drain_since(check: &mut Ck<'_>, mark: usize) -> Elab<()> {
     if check.run().unknowns.holds_woken(woken) {
         return Ok(());
     }
-    while let Some(kept) = check.run_mut().unknowns.next_ready(mark, woken) {
+    while let Some(kept) = crate::unknowns::next_ready(check, mark, woken) {
         let waiting = &check.run().unknowns.step(kept);
         match waiting.what {
             Waits::Done => {}
@@ -1033,7 +1054,7 @@ impl Open {
     /// answers.
     fn at(check: &Ck<'_>, index: usize) -> Elab<Option<Self>> {
         let entry = &check.run().unknowns.at(index);
-        if entry.dead
+        if check.entry_given_up(entry.unknown)
             || matches!(entry.role, Purpose::Kind)
             || check.run().writer.solution(entry.unknown).is_some()
         {
@@ -1200,7 +1221,7 @@ fn held_hole(check: &mut Ck<'_>, index: usize) -> Elab<()> {
         Purpose::Hole {
             owed: Some((mark, type_)),
         },
-    ) = (entry.dead, &entry.role)
+    ) = (check.entry_given_up(entry.unknown), &entry.role)
     {
         let (unknown, at, mark, type_) = (entry.unknown, entry.place.at, *mark, *type_);
         if let Ok(Held::Free | Held::Linear) = check.held(mark, type_, Held::Linear) {
@@ -2412,7 +2433,7 @@ fn propositions_with_unknowns(check: &mut Ck<'_>, since: usize) -> Elab<()> {
     while let Some(index) = check.run().unknowns.unsettled_at(next) {
         next += 1;
         let entry = &check.run().unknowns.at(index);
-        if entry.dead
+        if check.entry_given_up(entry.unknown)
             || !matches!(
                 entry.role,
                 Purpose::Binder { default: None, .. } | Purpose::Hole { .. }
@@ -2757,7 +2778,7 @@ fn finished(check: &mut Ck<'_>, first: usize) -> Elab<()> {
     // The literals are decided first: a number that still waits on its
     // type is of the numbers the checker reasons with, where nothing
     // runs.
-    for kept in 0..check.run().unknowns.steps() {
+    for kept in 0..crate::unknowns::steps(check) {
         let waiting = check.run().unknowns.step(kept as u32);
         if let Waits::Walk(walk) = &waiting.what
             && walk.step().is_number(check)
@@ -2766,11 +2787,11 @@ fn finished(check: &mut Ck<'_>, first: usize) -> Elab<()> {
             drain(check)?;
         }
     }
-    let every = (0..check.run().unknowns.steps()).collect();
+    let every = (0..crate::unknowns::steps(check)).collect();
     ask_at_last(check, every, true)?;
     // A type that an unknown fixed since may have one value.
     stages(check, Over::Made(first), Ending::Definition)?;
-    let run = check.run_mut();
+    let run = check.run();
     let unsolved = (first..run.unknowns.len()).find(|index| {
         let entry = &run.unknowns.at(*index);
         let found = match entry.role {
@@ -2783,11 +2804,12 @@ fn finished(check: &mut Ck<'_>, first: usize) -> Elab<()> {
             .late
             .iter()
             .any(|late| late.unknown() == entry.unknown);
-        !entry.dead && !found && !late
+        !check.entry_given_up(entry.unknown) && !found && !late
     });
     let Some(index) = unsolved else {
         return Ok(());
     };
+    let run = check.run_mut();
     let at = run.unknowns.at(index).place.at;
     let unknown = run.unknowns.at(index).unknown;
     if let (Purpose::Part, At::Node(node)) = (&run.unknowns.at(index).role, at) {

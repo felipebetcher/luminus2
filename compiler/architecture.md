@@ -144,7 +144,7 @@ value written back as a term is quote, which is in the kernel behind
 what the elaborator answers for its unknowns (`Writes`); its answer is
 typed by the kernel's driver before a rule takes it. What the elaborator
 searches, the solution of an unknown, it writes through quote too, and
-the kernel's walk of the frozen block checks it.
+the kernel checks it against the unknown's type as it gives it (Unknowns).
 
 ## A call
 
@@ -929,8 +929,10 @@ written by quoting the other side of a comparison at that depth: the
 side as conversion found it, a call as the call, and its weak head only
 where the call does not stand in that scope. An unknown
 is an open entry of the kernel's table (`luminus_kernel`, `entries.rs`):
-its type and its scope, and the value it is given once, by one function
-that checks the value against the type in the scope. Freezing
+its type and its scope, and the value it is given once, by one function,
+which reads what showed the value's type where a rule typed it and
+checks the value against the type in the scope where nothing did; a
+check that waits on another entry gives nothing until that one is. Freezing
 writes each solution in place of its unknown, so a block holds none.
 Read in another environment than that of its scope, an unknown is solved
 where each binder whose value differs holds a variable met once: the

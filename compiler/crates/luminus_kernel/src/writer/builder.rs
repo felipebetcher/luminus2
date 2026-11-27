@@ -49,6 +49,14 @@ impl Writing for Writer<'_> {
         self.builder.solve(unknown, value);
     }
 
+    fn find_kind(&mut self, unknown: Unknown, kind: Option<luminus_terms::Kind>) {
+        self.builder.find_kind(unknown, kind);
+    }
+
+    fn kind_found(&self, unknown: Unknown) -> Option<luminus_terms::Kind> {
+        self.builder.kind_found(unknown)
+    }
+
     fn unknown_depth(&self, unknown: Unknown) -> u32 {
         self.builder.unknown_depth(unknown)
     }
@@ -168,11 +176,6 @@ impl<'s> Writer<'s> {
     /// found yet: no term, a number the kind is found for.
     pub fn kind_unknown(&mut self) -> Unknown {
         self.builder.kind_unknown()
-    }
-
-    /// The kind an unknown stands for, found.
-    pub fn find_kind(&mut self, unknown: Unknown, kind: Option<luminus_terms::Kind>) {
-        self.builder.find_kind(unknown, kind);
     }
 
     /// Sets the binders open aside, and stands under `depth` binders no

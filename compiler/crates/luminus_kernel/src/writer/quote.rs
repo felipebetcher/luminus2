@@ -1217,7 +1217,13 @@ impl Quote {
         let detached = builder.detach(depth);
         let solution = builder.unknown_mention(restricted);
         builder.attach(detached);
-        check.solve_unknown(unknown, solution)?;
+        // An entry made at the unknown's own type, read in a scope inside
+        // its own, shows the solution's type.
+        check.give_entry(
+            unknown,
+            solution,
+            crate::rules::entries::Showing::of_type(type_),
+        )?;
         Ok(Self::builder(check).unknown_mention(restricted))
     }
 

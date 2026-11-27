@@ -316,8 +316,11 @@ fn count_finished(check: &mut Ck<'_>) {
     if sequences != 1 {
         return;
     }
-    let run = check.run_mut();
-    let solved = run.unknowns.solved_so_far(&run.writer);
+    let run = check.run();
+    let seen = run
+        .unknowns
+        .solved_so_far(&run.writer, |unknown| check.entry_given_up(unknown));
+    let solved = seen.is_some_and(|seen| check.run_mut().unknowns.seen_solved_to(seen));
     check.count_finished(solved);
 }
 

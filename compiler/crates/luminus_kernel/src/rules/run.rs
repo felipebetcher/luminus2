@@ -69,36 +69,12 @@ pub trait Run<'s>: Sized {
     /// under fewer binders, given it already (`Writing::raise`).
     fn made(&mut self, _unknown: Self::Unknown) {}
 
-    /// Whether a statement reserved in front makes a call that leaned on
-    /// it a new value; none where it is not decided yet. It is one once
-    /// its part was walked and found to give a new value, or to lean on
-    /// what is decided so. The kernel's run reserves none.
-    fn reserved_decided(&self, _reserved: Self::Unknown) -> Option<bool> {
-        None
-    }
-
     /// A new unknown to stand for the kind of a function type that is
     /// not found yet; none for who has no unknown, to whom every class
     /// is known where a function type is written.
     fn kind_unknown(&mut self) -> Option<Self::Unknown> {
         None
     }
-
-    /// The kind an unknown stands for, with whether it is final: one
-    /// that is not is the least kind so far of a function type that
-    /// reads a `type` of the block that lacks constructors. None while
-    /// the classes it rests on wait on an unknown.
-    fn kind_found(&self, _unknown: Self::Unknown) -> Option<(luminus_terms::Kind, bool)> {
-        None
-    }
-
-    /// Told the kind an unknown stands for, and whether it is final.
-    fn kind_stands(&mut self, _unknown: Self::Unknown, _kind: luminus_terms::Kind, _last: bool) {}
-
-    /// Told that the kind an unknown stands for waits on `on`: the
-    /// question is asked again (`Check::kind_asked`) once that one is
-    /// solved.
-    fn kind_waits(&mut self, _question: KindQuestion<Self::Unknown>, _on: Self::Unknown) {}
 }
 
 /// What a rule reads of a member of another block.

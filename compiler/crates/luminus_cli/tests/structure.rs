@@ -1821,7 +1821,7 @@ const TABLES: &[(&str, &str)] = &[
     ),
     (
         "luminus_elaborator/src/elaboration.rs Elaboration premises",
-        "no answer: the chain of goals the table of instances gave, by the unknown of each premise, which a goal that repeats an ancestor reads (`operators.rs`, `from_table`); an unknown is made once in a block, and one an attempt gave up is dead and never asked again",
+        "no answer: the chain of goals the table of instances gave, by the unknown of each premise, which a goal that repeats an ancestor reads (`operators.rs`, `from_table`); an unknown is made once in a block, and one an attempt gave up is given up in the kernel's table and never asked again",
     ),
     (
         "luminus_elaborator/src/elaboration.rs OfStatement ends_at",
@@ -1838,10 +1838,6 @@ const TABLES: &[(&str, &str)] = &[
     (
         "luminus_elaborator/src/logs.rs Logs hole_fails",
         "no answer: what a hole a part left to the stages says where it fails",
-    ),
-    (
-        "luminus_elaborator/src/logs.rs Logs reserved",
-        "no answer: what the part of a statement reserved in front gave once walked",
     ),
     (
         "luminus_elaborator/src/logs.rs Logs cells",

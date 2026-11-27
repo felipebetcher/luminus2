@@ -833,7 +833,7 @@ pub(crate) fn checked(
     typed: Typed<Unknown>,
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
-    let woken = check.run().unknowns.woken_so_far();
+    let woken = crate::unknowns::woken_so_far(check);
     let met = met(check, node, typed, expected)?;
     crate::unify::part_ends(check, woken)?;
     Ok(met)
