@@ -236,6 +236,9 @@ pub(crate) struct Attempt<'s> {
     kernel: Checkpoint<'s, Unknown, Option<Place>>,
     unknowns: crate::unknowns::Mark,
     logs: crate::logs::Mark,
+    /// Where the writer stood: the binders open and the environment of
+    /// the next node.
+    writer: (u32, Environment),
 }
 
 /// A name of the block in work.
@@ -1384,17 +1387,19 @@ pub(crate) fn attempt<'s, T, L: Leaves>(
     }
 }
 
-/// Marks the state of the check, of the unknowns and of the logs, to
-/// come back to.
+/// Marks the state of the check, of the unknowns, of the logs and of
+/// where the writer stands, to come back to.
 pub(crate) fn begin_attempt<'s>(check: &mut Ck<'s>) -> Attempt<'s> {
     let kernel = check.checkpoint();
     let run = check.run_mut();
     let unknowns = run.unknowns.mark();
     let logs = run.logs.mark();
+    let writer = (run.writer.depth(), run.writer.environment_now());
     Attempt {
         kernel,
         unknowns,
         logs,
+        writer,
     }
 }
 
@@ -1407,9 +1412,16 @@ pub(crate) fn keep<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
 }
 
 /// Gives up what was done since an attempt started: the values made, the
-/// unknowns solved, the comparisons woken, and what was logged.
+/// unknowns solved, the comparisons woken, what was logged, and the
+/// binders the writer opened since. So a rule that is a value, which a
+/// driver that stopped dropped between two steps, leaves nothing open
+/// past the attempt, as a statement that failed leaves nothing past
+/// itself (`Elaboration::start`).
 pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
     let run = check.run_mut();
+    let (depth, environment) = attempt.writer;
+    run.writer.abandon(depth);
+    run.writer.stand_in(luminus_kernel::Fresh::NEW, environment);
     // Its values may be among those the attempt made.
     run.differ = None;
     run.unknowns.give_up(&mut run.writer, attempt.unknowns);
