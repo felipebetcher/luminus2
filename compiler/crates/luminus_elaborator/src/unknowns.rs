@@ -3,8 +3,9 @@
 //!
 //! **Entries.** An entry for each unknown the writer made, at the index
 //! of the unknown: the writer numbers them and no rollback takes a
-//! number back, so an unknown an attempt made and gave up stays, marked
-//! dead.
+//! number back, so an unknown an attempt made and gave up stays. Whether
+//! it was given up, so, or as no term holds it, is the kernel's table
+//! (`Check::entry_given_up`).
 //!
 //! **Scope and refinement.** An unknown belongs to the scope it was made
 //! in and is applied to nothing. It keeps the refinement it was made
@@ -36,7 +37,7 @@
 //! the trail newest first: O(1) for each change. What the attempt
 //! appended, the steps, the unknowns and walks no end of a statement
 //! looked at, and `ready`, is then truncated to the lengths the attempt
-//! began at, and a dead unknown holds no list, so no step the attempt
+//! began at, and an unknown given up holds no list, so no step the attempt
 //! made can be reached again. Nothing is put on the trail outside an
 //! attempt.
 
@@ -95,8 +96,6 @@ pub(crate) struct UnknownEntry {
     pub(crate) standing: Standing,
     pub(crate) made: u64,
     pub(crate) place: Place,
-    /// It was made by a comparison that was given up.
-    pub(crate) dead: bool,
     /// It stands in what the checker computes: where it fails, the part
     /// is stuck there, which is the one error (`decided.rs`, `fails`).
     pub(crate) computed: bool,
@@ -214,7 +213,7 @@ pub(crate) struct Unknowns<'s> {
     /// A statement ends, so what is woken is taken up even where the run
     /// holds it to the end (`Woken::AtStatementEnd`).
     ending: bool,
-    /// How many unknowns were found solved, or dead, outside every
+    /// How many unknowns were found solved, or given up, outside every
     /// attempt: none of them is open again (`solved_so_far`).
     seen_solved: usize,
 }
@@ -234,29 +233,42 @@ impl<'s> Unknowns<'s> {
     }
 
     /// Whether every unknown the statement in work made so far is solved,
-    /// a kind found, or dead, where no attempt is open: the count of a
-    /// statement is replayed as it is finished only then (`statements.rs`,
-    /// `count_finished`), so no class it reads waits. An unknown found
-    /// so stays so, since only an attempt given up takes a solution back:
-    /// each is looked at until it is, O(1) for each beside the first
-    /// still open.
-    pub(crate) fn solved_so_far(&mut self, writer: &Writer<'_>) -> bool {
+    /// a kind found, or given up (`given_up`, the kernel's table), where
+    /// no attempt is open: the count of a statement is replayed as it is
+    /// finished only then (`statements.rs`, `count_finished`), so no
+    /// class it reads waits. An unknown found so stays so, since only an
+    /// attempt given up takes a solution back: each is looked at until it
+    /// is, O(1) for each beside the first still open. The answer is how
+    /// far they are, which `seen_solved_to` keeps.
+    pub(crate) fn solved_so_far(
+        &self,
+        writer: &Writer<'_>,
+        given_up: impl Fn(Unknown) -> bool,
+    ) -> Option<usize> {
         if self.attempts > 0 {
-            return false;
+            return None;
         }
-        while let Some(entry) = self.entries.get(self.seen_solved) {
+        let mut seen = self.seen_solved;
+        while let Some(entry) = self.entries.get(seen) {
             let entry = &entry.entry;
-            let solved = entry.dead
+            let solved = given_up(entry.unknown)
                 || match entry.role {
                     Purpose::Kind => writer.kind_found(entry.unknown).is_some(),
                     _ => writer.solution(entry.unknown).is_some(),
                 };
             if !solved {
-                return false;
+                break;
             }
-            self.seen_solved += 1;
+            seen += 1;
         }
-        true
+        Some(seen)
+    }
+
+    /// Keeps how far the unknowns are found solved (`solved_so_far`),
+    /// and says whether that is all of them.
+    pub(crate) fn seen_solved_to(&mut self, seen: usize) -> bool {
+        self.seen_solved = seen;
+        seen == self.entries.len()
     }
 
     /// Whether what is woken waits for the end of the statement around
@@ -520,7 +532,8 @@ impl<'s> Unknowns<'s> {
 
     /// Takes back what was done since a mark: the unknowns solved, the
     /// kinds found, the lists woken and linked, and the steps answered;
-    /// the unknowns made are dead, and what was appended is dropped.
+    /// the unknowns made wait on nothing, the kernel's checkpoint having
+    /// given them up, and what was appended is dropped.
     pub(crate) fn give_up(&mut self, writer: &mut Writer<'_>, mark: Mark) {
         for undo in self.trail.drain(mark.trail..).rev() {
             match undo {
@@ -541,11 +554,7 @@ impl<'s> Unknowns<'s> {
                     self.entries[unknown.index()].waiting = first;
                     self.steps[step as usize].next = next;
                 }
-                Undo::Made(unknown) => {
-                    let entry = &mut self.entries[unknown.index()];
-                    entry.entry.dead = true;
-                    entry.waiting = None;
-                }
+                Undo::Made(unknown) => self.entries[unknown.index()].waiting = None,
                 Undo::Settled(kept, what) => self.steps[kept as usize].what = what,
             }
         }

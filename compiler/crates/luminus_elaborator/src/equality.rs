@@ -518,7 +518,6 @@ fn solved_hole(
     match check.solve_proof(hole, &[], &writing.steps, &Part::Step(place)) {
         Ok(Ok(())) => Ok(Some((check.value(&typed)?, type_))),
         Ok(Err(_)) | Err(_) => {
-            check.run_mut().unknowns.entry_mut(hole).dead = true;
             check.give_up_entry(hole)?;
             Ok(None)
         }

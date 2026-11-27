@@ -1052,7 +1052,7 @@ impl Open {
     /// answers.
     fn at(check: &Ck<'_>, index: usize) -> Elab<Option<Self>> {
         let entry = &check.run().unknowns.at(index);
-        if entry.dead
+        if check.entry_given_up(entry.unknown)
             || matches!(entry.role, Purpose::Kind)
             || check.run().writer.solution(entry.unknown).is_some()
         {
@@ -1219,7 +1219,7 @@ fn held_hole(check: &mut Ck<'_>, index: usize) -> Elab<()> {
         Purpose::Hole {
             owed: Some((mark, type_)),
         },
-    ) = (entry.dead, &entry.role)
+    ) = (check.entry_given_up(entry.unknown), &entry.role)
     {
         let (unknown, at, mark, type_) = (entry.unknown, entry.place.at, *mark, *type_);
         if let Ok(Held::Free | Held::Linear) = check.held(mark, type_, Held::Linear) {
@@ -2431,7 +2431,7 @@ fn propositions_with_unknowns(check: &mut Ck<'_>, since: usize) -> Elab<()> {
     while let Some(index) = check.run().unknowns.unsettled_at(next) {
         next += 1;
         let entry = &check.run().unknowns.at(index);
-        if entry.dead
+        if check.entry_given_up(entry.unknown)
             || !matches!(
                 entry.role,
                 Purpose::Binder { default: None, .. } | Purpose::Hole { .. }
@@ -2789,7 +2789,7 @@ fn finished(check: &mut Ck<'_>, first: usize) -> Elab<()> {
     ask_at_last(check, every, true)?;
     // A type that an unknown fixed since may have one value.
     stages(check, Over::Made(first), Ending::Definition)?;
-    let run = check.run_mut();
+    let run = check.run();
     let unsolved = (first..run.unknowns.len()).find(|index| {
         let entry = &run.unknowns.at(*index);
         let found = match entry.role {
@@ -2802,11 +2802,12 @@ fn finished(check: &mut Ck<'_>, first: usize) -> Elab<()> {
             .late
             .iter()
             .any(|late| late.unknown() == entry.unknown);
-        !entry.dead && !found && !late
+        !check.entry_given_up(entry.unknown) && !found && !late
     });
     let Some(index) = unsolved else {
         return Ok(());
     };
+    let run = check.run_mut();
     let at = run.unknowns.at(index).place.at;
     let unknown = run.unknowns.at(index).unknown;
     if let (Purpose::Part, At::Node(node)) = (&run.unknowns.at(index).role, at) {

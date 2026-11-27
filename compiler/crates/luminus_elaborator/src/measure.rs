@@ -1087,7 +1087,6 @@ fn below(check: &mut Ck<'_>, binder: Local<Unknown>, call: &Call) -> Elab<Result
             return Ok(Err(NotBelow::Fails(refutation.values(check))));
         }
         Quietly::Blocked(on) => {
-            check.run_mut().unknowns.entry_mut(hole).dead = true;
             check.give_up_entry(hole)?;
             return Ok(Err(NotBelow::Waits(on)));
         }
@@ -1314,7 +1313,6 @@ fn step_at(
         (Quietly::Proved(()), _, _) => Step::Down,
         // Not decided where what it read is open: another order may.
         (Quietly::Blocked(_), hole, _) => {
-            check.run_mut().unknowns.entry_mut(hole).dead = true;
             check.give_up_entry(hole)?;
             Step::Other
         }
@@ -1427,7 +1425,6 @@ fn nested_fuel(
         match answer {
             Quietly::Proved(()) => {}
             Quietly::Blocked(_) | Quietly::Refuted(_) | Quietly::Stopped(_) | Quietly::NoAnswer => {
-                check.run_mut().unknowns.entry_mut(hole).dead = true;
                 check.give_up_entry(hole)?;
                 return Ok(None);
             }

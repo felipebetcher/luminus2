@@ -798,7 +798,6 @@ impl<'s> Elaboration<'s> {
             standing: self.standing(),
             made: self.tick(),
             place,
-            dead: false,
             computed: false,
             refined: self.refined,
         }
@@ -1047,7 +1046,6 @@ impl<'s> Writes<'s> for Elaboration<'s> {
             standing: entry.standing,
             made: entry.made,
             place: entry.place,
-            dead: false,
             computed: entry.computed,
             refined: self.refined,
         };
@@ -1098,7 +1096,7 @@ pub(crate) enum Tried<T, L> {
 /// region, whose values, parts and terms the attempt made are released
 /// when it is given up (unit 28: three deciders answered a failure that
 /// held values of an attempt given up, and the checker crashed). An
-/// `Unknown` may leave: one the attempt made is dead, never released, so
+/// `Unknown` may leave: one the attempt made is given up, never released, so
 /// what reads it reads that it is gone. Implemented here alone, each for
 /// a type that holds no value (`structure.rs`, `DECIDERS`), or one that
 /// drops what holds a value as it leaves (`left`): a refusal leaves bare.

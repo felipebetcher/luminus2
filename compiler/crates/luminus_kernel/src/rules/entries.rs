@@ -273,6 +273,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(())
     }
 
+    /// Whether an entry was given up: made in an attempt given up, or
+    /// given up as no term holds it (`give_up_entry`). Nothing may give
+    /// it a value, and no stage answers for it. O(1).
+    pub fn entry_given_up(&self, unknown: R::Unknown) -> bool {
+        matches!(self.entries.row(unknown), Entry::GivenUp)
+    }
+
     /// The type of an open entry; none for one of a kind, or given up.
     /// O(1).
     pub fn entry_type(&self, unknown: R::Unknown) -> Option<Value<R::Unknown>> {

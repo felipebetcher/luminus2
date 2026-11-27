@@ -948,7 +948,6 @@ pub(crate) fn hole_quietly(
         Outcome::Open(None) => Quietly::NoAnswer,
     };
     if matches!(answer, Quietly::Refuted(_) | Quietly::NoAnswer) {
-        check.run_mut().unknowns.entry_mut(hole).dead = true;
         check.give_up_entry(hole)?;
     }
     Ok((answer, hole, typed))

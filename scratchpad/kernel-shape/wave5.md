@@ -171,6 +171,8 @@ context holds.
 | step 4 | 21.60 to 21.65 G | 42.5 to 46.1 MB |
 | step 5, the table and `give` | 22.10 to 22.20 G | 44.7 to 45.6 MB |
 | step 5, a value given once its type is shown | 22.12 to 22.14 G | 44.7 to 45.9 MB |
+| the records of a block merged (`23ae4c15`) | 22.95 to 23.09 G | 45.7 to 51.2 MB |
+| step 5, the given up read off the table | 22.96 to 23.00 G | 45.0 to 45.3 MB |
 
 The footprint moves by about a megabyte between two runs of the same
 binary, so step 1 holds nothing new: a `Standing` is twelve bytes in
@@ -583,9 +585,12 @@ run of one binary does not move.
   kernel gives one up (`Check::give_up_entry`): it refuses one with a
   value, and nothing may give it one after, whatever comes of the
   attempt around, as the mark was never taken back. The elaborator's
-  `dead` is now a second copy of what the table says (`Entry::GivenUp`):
-  five reads (`unify.rs` four times, `solved_so_far`), to read off the
-  table next.
+  `dead` was a second copy of what the table says (`Entry::GivenUp`);
+  it is gone, read off the table (`Check::entry_given_up`, O(1)): five
+  reads, the five marks at each give-up, and the mark at an attempt
+  given up, whose checkpoint gives the rows up. `solved_so_far` answers
+  how far it found the unknowns solved, read beside the check, and the
+  elaborator keeps it (`seen_solved_to`).
 - *Freezing's refusal is the elaborator's call on the kernel's count,
   for now.* A check is finished before the writer freezes the block,
   so the guard stands before `finish`. At step 7 the block in work is
@@ -627,8 +632,8 @@ run of one binary does not move.
   `now_solved` is.
 - `reserved_decided`, which reads the elaborator's log of statements
   reserved in front.
-- The elaborator's `UnknownEntry::dead`, above, and its `standing`,
-  whose environment is the table's.
+- The elaborator's `UnknownEntry::standing`, whose environment is the
+  table's.
 
 **Costs.** One check of the base of the library: 22.10 to 22.20 G
 instructions (from 21.60 to 21.65), 44.7 to 45.6 MB. The rise is the
