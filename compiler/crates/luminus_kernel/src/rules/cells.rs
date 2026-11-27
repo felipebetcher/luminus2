@@ -33,6 +33,10 @@
 //! (`list`), of an array where code runs (`array`) and of a list of cells
 //! seen as an array (`sized`, `language/memory.md`, Arrays).
 //!
+//! Each rule here is a rule of parts (`parts.rs`): the address of a field
+//! asks the type it states, the cut its pieces and the access, the mend
+//! its type, the shell and each piece, a list and an array each item.
+//!
 //! Time: O(the binders of the frame up to the field, each walked for the
 //! binders before it its type names), per address; O(the values) for a
 //! list or an array, in a loop.

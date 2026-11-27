@@ -3,7 +3,8 @@
 //! type that reads nothing of the scope, typed where no local is visible,
 //! whose first binders are the locals the proof reads and whose others are
 //! its hypotheses, each at the type the reading read it at; its result is
-//! what is proved. The rule opens the goal's binders, each a new variable,
+//! what is proved. The goal is the rule's one part (`parts.rs`). The rule
+//! opens the goal's binders, each a new variable,
 //! reads the type of each hypothesis as a fact, and the certificate
 //! refutes what those types and the result read (`reading.rs`,
 //! `certificate.rs`). Every hypothesis must be read: those whose

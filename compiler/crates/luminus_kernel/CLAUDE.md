@@ -77,8 +77,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `fits` or `has_type`, which hand a blocked answer to the run from one
   place (`handed_on`, `Run::undecided`); conversion alone
   (`Check::conversion`) is for a
-  question that solves nothing, as the unification of indices and a walk
-  that asks whether it met a type again. A question that answers yes,
+  question that solves nothing, as the unification of indices, a walk
+  that asks whether it met a type again, and what a rule that is a value
+  checks of a type it read off a part against what it derives of its own
+  values (`fits_alone`, `call.rs`). A question that answers yes,
   no or waits inside a comparison, as the marks of two binders, comes
   back as the pair of the turn blocked on what it waits on
   (`answer_of`).
@@ -91,7 +93,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   and `check`, walks a finished term. An elaborator's walks the source.
   A rule whose premises depend on the premises before it is a value its
   driver advances, as `call` and `tuple` are (`call.rs`, whose top says
-  the pattern): the rule's method gives its first step, an enum of what
+  the pattern), the rules whose every premise is a part (`parts.rs`:
+  `cast`, `ap`, `decided`, and of `cells.rs` the address of a field, the
+  cut, the mend, a list, an array and `sized`), and `eliminate` and
+  `take_statement` (`matching.rs`): the rule's method gives its first step, an enum of what
   it asks next, each a value whose method takes it and gives the next
   step, and the last step is the part typed. A step enters the position
   of the part it asks for the count before it is answered, takes the
@@ -129,9 +134,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   can wait has a rule that refuses there; `part_at`, a part a rule that
   takes a closure asks at a type, keeps it the same way
   (`has_type_kept`), and so does `fits_kept`, for a rule that states a
-  type and asks the type expected to fit it (`take_statement`,
-  `label_begins`). A rule that is a value hands the same comparison to
-  its driver instead (`Waiting`).
+  type and asks the type expected to fit it (`label_begins`). A rule
+  that is a value hands the same comparison to its driver instead
+  (`Waiting`).
   A part of another type is given back (`Mismatched`) for whoever casts.
   `Check::fits` tells its run the two types it refuses (`Run::fitted`,
   `Differ`), since `Wrong::Mismatch` carries none: a run that writes
@@ -645,8 +650,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - A `match` on a class of a quotient whose type is no proposition holds
   the proof that its branch gives one value for related values, under
   two values and the proof that they are related: the rule asks its
-  driver the branch at each value and the type of the proof
-  (`matching.rs`, `respects`), and no value reads it.
+  driver the proof, and the branch at each value where it wrote none
+  (`matching.rs`, `Respecting`), and no value reads it.
 - A variable a branch learns the value of is a binding for the extent of
   the branch (`value.rs`, Refinements): nothing is substituted in the
   context. The refinements are a tree, of which those in force are one

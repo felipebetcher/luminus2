@@ -51,6 +51,40 @@
 //! `infer_application` and `check_tuple` (`typing.rs`), the
 //! elaborator's `call::driven` (`luminus_elaborator`).
 //!
+//! **The pattern, for every rule that is a value.** What the call shows
+//! holds of each such rule, and so does this:
+//!
+//! - A rule whose every premise is a part has one step, `PartStep`
+//!   (`parts.rs`): its state is an enum of where it stands, each variant
+//!   holding the parts given before it, which says which part it asks
+//!   and takes it.
+//! - A rule that always begins by one question answers it as a struct,
+//!   not a variant (`AskingMotive`). Two rules whose steps are the same
+//!   share them through a type parameter that names the rule, which says
+//!   what differs and what the rule ends with (`SplitKind`: a `match` and
+//!   a statement that takes a value apart, `matching.rs`).
+//! - What a rule puts in force for a part, as the refinement of a
+//!   branch, the step that asks the part holds while the driver walks
+//!   it, and the answer ends: a part is given only under what its own
+//!   step put in force, and nothing outlives its step.
+//! - A structure of the driver that a rule writes into, as a sequence,
+//!   is an argument of each step that writes it; the rule holds none.
+//! - A refusal carries what the driver says of it, as the constructor
+//!   that has no branch (`Wrong::MissingBranch`).
+//! - A step waits where it compares the type of a part with what it
+//!   asks of it (`has_type_or_waits`, or a type that is to fit the
+//!   part's). What a rule checks of a type it read off a part against
+//!   what it derives of its own values (a hypothesis a branch states, the
+//!   equality a proof is of, the cell of a field) is conversion alone
+//!   (`Check::fits_alone`): such a type is written from what the rule
+//!   gives, so the check solves nothing, and where it is blocked the rule
+//!   cannot go on (`Refusal::Stuck`).
+//! - A part that stands where nothing is counted and is asked more than
+//!   once, as the family of a cast, the driver holds and gives again
+//!   (`Check::again`).
+//! - A step dropped after a refusal leaves what it entered: whoever goes
+//!   on after a refusal gives the attempt up to its checkpoint.
+//!
 //! **The rule of a call.** The type of the function is a function type
 //! of `count` binders, each argument has the type of its binder under the
 //! arguments before it, and the call has the result type under them all.

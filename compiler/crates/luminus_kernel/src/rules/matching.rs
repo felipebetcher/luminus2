@@ -61,6 +61,18 @@
 //! expected of it: a sequence that takes a value apart is checked against
 //! a type and never has its type found.
 //!
+//! **As a value.** Each rule is a value its driver advances (`call.rs`,
+//! the top). A `match` asks its motive (`AskingMotive`), a statement the
+//! type of its sequence (`AskingStated`); then both are one `Split`: each
+//! constructor in turn, each hypothesis of its branch where nothing is
+//! counted (`AskingHypothesis`), then the branch (`AskingBranch`), whose
+//! step holds the refinement of the constructor in force while the
+//! driver walks it and whose answer ends it, then the default branch.
+//! What follows is the rule's (`SplitKind`): a `match` asks what a class
+//! of a quotient owes and answers itself typed (`MatchEnds`); a statement
+//! binds the rest of its sequence (`Rest`), its steps given the
+//! sequence they write.
+//!
 //! Time: one unification for each constructor that has a branch, and for
 //! each constructor where there is no default; beside it O(the fields)
 //! for a branch. Space: the fields of each branch.

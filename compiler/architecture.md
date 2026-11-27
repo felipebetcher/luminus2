@@ -87,8 +87,11 @@ Typing is shared in full. A rule of typing owns its steps and its checks
 and is given each part by its driver. The kernel's driver walks a
 finished term; the elaborator's walks the source. A rule whose premises
 depend on the premises before it is a value its driver advances, as a
-rule is in Andromeda's nucleus (`luminus_kernel`, `call.rs`: the rule of
-a call and of a tuple). Its first step says what it asks next; the
+rule is in Andromeda's nucleus (`luminus_kernel`, `call.rs`, whose top
+says the pattern: the rule of a call and of a tuple; `parts.rs`: a rule
+whose every premise is a part, as `cast`, `ap`, `decided` and the rules
+of a cell; `matching.rs`: a `match` and a statement that takes a value
+apart). Its first step says what it asks next; the
 driver walks that part its own way and answers the step with it; the
 rule checks the part and answers its next step, and the last answers
 the whole typed. Each value is taken by the method that advances it,
@@ -98,8 +101,11 @@ leaves blocked answers that it waits, with the pairs and the two types,
 having done nothing it must undo: the driver solves from the pairs or
 keeps them to ask again, answers what came of it, and the rule goes on
 from that step, with nothing walked again. The rule calls nothing of
-its driver, which holds it between two steps. The other rules take
-their driver as a closure, which they call for each part. A rule writes its own
+its driver, which holds it between two steps. What the rule puts in
+force for a part, as the refinement of a branch, the step that asks the
+part holds while the driver walks it, and the answer ends. The other
+rules take their driver as a closure, which they call for each part. A
+rule writes its own
 node, through the `Writing` of its run: the elaborator's `Writer`, which
 holds the builder of the block and gives no one else a term of it, or
 the kernel's `Reads`, which reads the node that is there. So the
@@ -268,7 +274,14 @@ equivalence. A constructor that does not fit needs no branch. The branch
 of one that fits is checked with each variable the unification defined
 as a binding, in place, for the extent of the branch: nothing is
 substituted in the context, and what the check found under a definition
-is forgotten when it ends. Both runs of the rules take the same
+is forgotten when it ends. The rule is a value (`luminus_kernel`,
+`matching.rs`): the step that asks a branch holds its refinement in
+force while the driver walks the branch, and the answer ends it, so a
+branch is given only under its own refinement and no refinement outlives
+its step; a driver that leaves work under a branch keeps the refinement
+and stands under it again to take the work up (`Check::refinement`,
+`refine_to`). A constructor that fits and has no branch is the step's
+refusal, which names it. Both runs of the rules take the same
 unification, so the elaborator writes no proof of it and the kernel
 trusts none. What the unification could not decide is a hypothesis: a
 branch binds, after its fields, an erased variable for each equation
