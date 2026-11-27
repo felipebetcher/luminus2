@@ -107,33 +107,6 @@ Stage 1, the defects and the structures their fixes need, is done.
 
 ### Stage 2: the checker whole
 
-#### 26b. One value, stated by instance
-
-- **Subject.** `language/theory.md`, What a type is made of: whether a
-  type has one value is `OneValue` of the prelude, which a declared former
-  has where it states an instance; the mend reads it for a token that
-  holds no more than its type (`language/tokens.md`, The moves).
-- **The cause, as unit 26 found it.** The kernel reads one value in two
-  places: the class, where every `tracked` external whose binders hold no
-  `tracked Type` is a token of one value (`class.rs`, `is_token_former`,
-  read as `TypeClass::single`), and the walk `OneValue` (`convert.rs`),
-  whose leaf is that class. Stating it by instance needs `OneValue` as a
-  judgment whose instance the table holds at a former
-  (`Stating::Instance(Judgment::OneValue)`), and the walk of `convert.rs`
-  and the judgments of `judgment.rs` are two walks a judgment `OneValue`
-  would have to be one of: that is the design, not a line.
-- **The accepted set moves.** A `tracked` external with no instance stops
-  being one value: two tokens of its type no longer convert, and the mend
-  no longer takes one it does not name. `language/` already says so; the
-  compiler trails it. The library needs an instance at every former that
-  relies on it: `Access`, `Allocation`, `Shell`, `Stake`, `Opened`, and
-  those the tests show.
-- **Rows.**
-  - a5.14: a program over a former with one value.
-  - a4.28: a mend over `Shell`, `Open` and `Stake`.
-- **Needs.** Unit 26 (landed).
-- **Size.** M.
-
 #### 26c. A request the deciders cannot answer yet waits
 
 - **Subject.** From unit 62, which unit 26 carried and did not build:
@@ -559,67 +532,6 @@ Stage 1, the defects and the structures their fixes need, is done.
 - **Needs.** Units 20, 32 and 47.
 - **Size.** M, about 2,500 lines.
 
-#### 65. A `match` on a name whose value is known
-
-- **Subject.** A `match` on a name or a path whose value the checker
-  knows, a top-level definition such as `target`, refines it as it
-  stands in each branch (`syntax.md`, Refinement: "a name or a path is
-  refined as it stands"; "a `match` reads alike where its scrutinee is a
-  variable and where its value is known"). Today the branch of a
-  constructor the value omits is checked at the type expected with the
-  name read as its value: in `match flag { .A { 1 } .B { .A } }` at
-  `F(flag)`, the branch `.B` is checked at `F(.A)`, so `.A` is LUS2024.
-  Over a local the same rows stand.
-- **Compiler.** `luminus_elaborator`: `rows.rs`, `meetings.rs`,
-  `loops.rs`; `luminus_kernel`: `rules/convert.rs` (`occurs_as`),
-  `writer/quote.rs` (`quote_abstracting`).
-- **The causes, as unit 50 found them.**
-  - Where nothing runs, `rows.rs` reads the type expected over the
-    scrutinee (`quote_abstracting`, then `family_motive`) only where the
-    scrutinee waits (`waits`: its weak head is a neutral), and the
-    kernel's `occurs_as` finds only a value that waits, so a mention of
-    a member with a body never occurs.
-  - Where code runs, the ends of every `match` meet
-    (`loops.rs`, `writing_part`; `meetings.rs`, `begin`): the `match` is
-    given an unknown result, so no motive is read off the type expected,
-    and each end is checked against that type as it stands
-    (`meetings.rs`, `end`, `value_asked`). A variable is refined in the
-    branch by the kernel's refinement; a global name has no variable for
-    a refinement to define, so nothing reads it as the constructor.
-- **What unit 50 tried, and took back.** It read the motive off the type
-  expected for every scrutinee (`abstracted` in place of `waits` in
-  `rows.rs`) and let `occurs_as` take a mention of a member alone as an
-  occurrence of a mention of the same member, compared by block and
-  member after forcing both (the scrutinee's value is a suspension, not
-  a rigid). The occurrence is then found (`F(flag)` abstracts to a
-  family), but where code runs the meeting gives the `match` an unknown
-  result first, so no motive is read; and where nothing runs the branch
-  `.B` is still checked at `F(flag)`. So the change of `occurs_as` alone
-  is no fix: a branch is checked at the type expected, not at the
-  motive's instance, wherever the scrutinee is no variable. The cut is a
-  rule of the elaborator's `match` over a scrutinee that is no variable,
-  read in both places: the type each branch and each end is checked at
-  is the type expected with the scrutinee, as it stands, read as the
-  branch's constructor.
-- **Rows.**
-  - a5.37, its sentence "each branch is checked at the type of its own
-    machine" (`library.md`, The target): `a5/m2/refine_name.lus`, and
-    the same over `target` in `tests/modules/std_target`.
-- **Beside it.** An open point (`scratchpad/foundation/README.md`,
-  Open), whether a name the
-  elaborator adds for a value given straight back is a binder that runs,
-  is in the same code, the ends of a `match` that meet and the name an
-  end is bound as (`meetings.rs`, `EndValue::Named`), but it is another
-  question: the class of a binder the elaborator adds, where this one is
-  the type an end is checked at. A session that changes how ends are
-  checked meets both.
-- **Who reads it.** A program that branches on `target` with a type that
-  differs between targets: the library's (unit 51; `system.lus` today
-  branches only at one type) and code generation, where only the
-  branch of the target is code (unit 57).
-- **Needs.** Nothing structural.
-- **Size.** M, about 1,000 lines.
-
 #### 51. The library and the examples check whole
 
 - **Subject.** `library/` and `examples/` check with no error. What the
@@ -935,7 +847,8 @@ the kernel calls is whoever finds the ranks of levels
 | What a lambda captures: the count's stack of open lambdas (`Count::lambdas`, pushed by `function_begins` for a function that is no join point), the type positions (`Check::enter_type`), `Check::captured` at the rule of a variable, judged in `settle` (`replay/captured.rs`, LUS4028); the same rule asked by the search (`Check::made_outside_lambda`); a tracked function's body counted wherever it stands | kernel `count.rs`, `replay/captured.rs` | 19, 40 (done) | 44 |
 | The environment of a lambda (1.15): a binder of the type expected of an unknown `tracked` sort left open where the statement ends; the tokens of the scope around read through it (`Step::Kept`), its type solved to their tuple where the body ends; a lambda that waits for its statement (`Check::open_binder`), and what a part that waits chooses at an end, a value walked by the rule of its form, which cannot wait again (`walk::chooses`, `Chosen`); a token request of an open type waits, and the stages run again after a walk that chose | elab `environment.rs`, `functions.rs`, `walk.rs`, `unify.rs` | 40 (done) | 41 (a loop's parts as unknowns its body fixes), 44 (`spawn` takes the shape) |
 | A function beside a constant standing, not its whole value, runs in the checker: what its body owes as code is owed where the standing ends, only where its type holds a code address (`language/values.md`, What runs) | kernel `replay.rs` (`Frame::beside`), `replay/compiled.rs` | 40 (done) | 46 |
-| Moves of a token as calls through the instance of a trait of `memory.lus` at its former (`Fractional`, `Forgettable`, `Freezable`): `split`, `joined`, `forgotten`, `thawed`, each through `moved_through(check, node, &Instance, field, operands, count)`, the instance found by `instance_of` (the table, or a field of the key a spine projects from); `Splits` is the instance of `Fractional` (`Known::Fractional`, `is_instance`); the roles `tokens/` names are listed (`TOKEN_ROLES`) | elab `tokens/moves.rs`, `tokens/frozen.rs`; kernel `known.rs`, `cells.rs` (`part_position`), `convert.rs` (`family_head`) | 26 (done) | 26b, 26c, 33, 34, 35, 47 |
+| Moves of a token as calls through the instance of a trait of `memory.lus` at its former (`Fractional`, `Forgettable`, `Freezable`): `split`, `joined`, `forgotten`, `thawed`, each through `moved_through(check, node, &Instance, field, operands, count)`, the instance found by `instance_of` (the table, or a field of the key a spine projects from); `Splits` is the instance of `Fractional` (`Known::Fractional`, `is_instance`); the roles `tokens/` names are listed (`TOKEN_ROLES`) | elab `tokens/moves.rs`, `tokens/frozen.rs`; kernel `known.rs`, `cells.rs` (`part_position`), `convert.rs` (`family_head`) | 26 (done) | 26c, 33, 34, 35, 47 |
+| Whether a type has one value: the judgment `OneValue` of the prelude (`Judgment::OneValue`), one more judgment of `Judging`, a declared former by its instance; `Check::one_value_type`, the walk with no fact and kept by the type, which conversion (`unless_one_value`, and `single_type` at a type's head), the cut and the mend (`Piece::Token`) and the elaborator ask; no fact in scope makes two values one | kernel `judgment.rs`, `convert.rs`, `cells.rs` | 26b (done) | 26c, 34, 47 (a token the mend takes) |
 | The one meeting of a part with its type expected, which casts where the two are one function at arguments proved equal: `expression::checked` (`fit_or_cast` is gone); a value read as a function at its arguments, `Check::application`, and a path through applications, `Step` (`Unfold`, `Function`, `Argument`) for `Check::at_path` and `Check::replaced` | elab `expression.rs`, `casts.rs`; kernel `shape.rs` | 27 (done) | every unit that adds a form (`checked`), 16 (`cast_where_equal`, `replaced`) |
 | The two procedures as one reasoner: the closure and the arithmetic exchange equalities until nothing is new (`equality.rs`, `exchanged`), a call of an operation of a number kept as one number (`Check::is_number_operation`), a call meeting a constructor computed (`reduced`); the splits a decider names for cases, an inverted variable first and two undecided numbers last (`deciders::Split`, `cases::inverse`, `split_decision`); a failure out of an attempt given up drops what it read (`deciders::given_up`) | elab `equality.rs`, `deciders.rs`, `cases.rs`; kernel `reading.rs` | 28 | 29 (a view's number is a node), 30, 31, 32 |
 | Unification of a `match` on an unknown met by a constructor (`unify.rs`, `inverted`), and of an unknown applied to distinct variables (`spine`, kernel `solve_to_spine`, `quote_over_spine`); an equation goal stated in one place at a place (`casts::equation_goal(check, at, ..)`); equations in scope by their sides (`unify::equations_of_sides`) | elab `unify.rs`, `casts.rs`; kernel `writer/` | 28 | 16b (open arguments), 30, 40 |
@@ -1006,7 +919,6 @@ that change the same mechanism or the same large file:
 | 23 numbers | roles (17) | 3, 33 (`form.rs`); 17 (`state_known`); `typing.rs` |
 | 24 cases | deciders (18) | 30, 31 |
 | 25 instances | the attribute table (1), roles, numbers (23) | 26 (`operators.rs`) |
-| 26b one value | the moves (26), the judgments (20) | 33 (`tokens/`, the mend) |
 | 26c a request waits | the moves (26), the index of the search (16b) | 33, 34 (`tokens/`) |
 | 27 casts | deciders (18) | 28 (`equality.rs`); `casts.rs` |
 | 28 shared equalities | deciders, numbers (23) | 27 (`equality.rs`); 18, 30 (`unify.rs`) |
@@ -1028,7 +940,6 @@ that change the same mechanism or the same large file:
 | 46 static memory | places (13), roles (17) | 14 (`places.rs`) |
 | 47 bytes | moves (26), steps (33), rules (31) | 34, 35 (`tokens/`); 48 |
 | 48 the rest of `Valid` | the layout decoder (39), `Full` (32), bytes (47) | 47 |
-| 65 a `match` on a known name | the rows (`rows.rs`), the meetings of ends (`meetings.rs`), `occurs_as` | none |
 | 51 the library as root | everything | everything |
 | 54, 55 the cache | the records and the store (`luminus_records`, `luminus_cache`), the copies (10), the table of shapes (6), `Kernel::admit_shape` | each other |
 | 56 to 61 code | copies (10), the layout decoder (39), the C prototype (7), instances (25) | each the next |
@@ -1040,18 +951,17 @@ at most one of each. Within a lane a unit starts when the one before it
 has landed and its needs, named in brackets, have landed. Done, and so
 out of the lanes: units with no section left.
 
-1. **Tokens and memory:** 26b, 26c, 26d, 34, 35 [34], 36, 38, 47 and
+1. **Tokens and memory:** 26c, 26d, 34, 35 [34], 36, 38, 47 and
    48 [47], one at a time.
 2. **Functions, loops and waits:** 41 → 42 → 44 → 45 [42, 44] →
    46 [45].
-3. **Alone:** 65.
 
 Then 51 alone, and the language is whole. Then 54 and 55, and the code
 (56 to 61) in sequence.
 
 These share a large file, so one after another saves rebases:
 - 16 and 18, both in `unify.rs`. 18 started first, so 16 waits for it.
-- 16, 16b, 26b, 26c, 34, 35 and 47, all in `tokens/`.
+- 16, 16b, 26c, 34, 35 and 47, all in `tokens/`.
 
 This is the order units are launched in, not a limit on what a session
 may touch.
@@ -1077,7 +987,6 @@ unit not yet done. These are starting points, not answers.
 | 23 | Rocq's `Register` and `Primitive`. The linear forms of `lia` (`s1 f3`). |
 | 24 | Lean's `omega`, which refutes a negated disjunction whole. The `cases` and `split` tactics. |
 | 25 | Rust's orphan rule and coherence. Lean's instance resolution by head. |
-| 26b | Iris's `Timeless` and agreement (`CombineSepGives`): one value is no part of `Fractional` there. |
 | 26c | Lean's postponed instance problems (`Elab/SyntheticMVars.lean`). |
 | 27 | Lean's `▸` and Agda's `subst`. Observational type theory (Pujet and Tabareau), which the kernel follows. |
 | 28 | Nelson–Oppen combination, as in Z3. Agda's injectivity analysis. |
@@ -1094,7 +1003,6 @@ unit not yet done. These are starting points, not answers.
 | 44, 45 | Reinhard and Jacobs, *Ghost Signals* (CAV 2021). Jacobs, ISoLA 2020. `model/theories/waits/`. |
 | 46 | The global universe-constraint graphs of Rocq and Lean, checked by lookup. |
 | 47, 48 | CompCert's memory model (Leroy and Blazy). The validity invariants of RustBelt and Miri. RefinedC. |
-| 65 | Agda's and Lean's elaboration of a `match` on a term that is no variable: the term generalized in the goal (`generalizing`), and Coq's `match ... as ... return`. |
 | 54, 55 | salsa and rustc's red-green. *Build systems à la carte* (Mokhov, Mitchell and Peyton Jones). Hashing modulo alpha (Maziarz et al., PLDI 2021); `cache.md`. |
 | 56 to 61 | Cranelift and `rustc_codegen_llvm`. The LLVM LangRef. The System V AMD64 and AAPCS64 calling conventions. The mapping of C11 atomics to hardware (Batty et al.). |
 
@@ -1266,8 +1174,8 @@ but none of these builds the compiler.
 ## 4. The total, and where the estimate is weakest
 
 The measure of what is left is the rows of the maps the units hold, not
-the units: 79 rows in 27 entries, of which the tokens lane has
-ten entries, the functions lane seven, 65 alone, 51, the cache two and
+the units: 78 rows in 26 entries, of which the tokens lane has
+ten entries, the functions lane seven, 51, the cache two and
 the code six. A unit that cannot finish in one session stays open and
 is continued (`units.md`, A unit makes no unit), so an entry is more
 than one session where it is large. A third of a session is builds and

@@ -1219,6 +1219,92 @@ external Grid: function (n: Natural, m: Natural) -> free Type;
     assert_eq!(admitted(Written::SideOfAnother), Err(Wrong::Mismatch));
 }
 
+/// The kernel checks each branch of a `match` at the motive the term
+/// states, at the constructor of the branch, whether a value reaches the
+/// branch or not (`language/syntax.md`, Rules and Refinement). Written by
+/// hand, `match flag` at `F(flag)`, with `flag` of value `.A`: over the
+/// motive `F(x)` each branch gives a value of its own type and the
+/// kernel admits it; over the motive `F(flag)` the branch `.B`, which no
+/// value reaches, gives an `Other` where a `Flag` is asked, and the
+/// kernel refuses it.
+#[test]
+fn the_kernel_checks_each_branch_at_the_motive_at_its_constructor() {
+    use luminus_kernel::{LeastRanks, Wrong};
+    use luminus_terms::{Kind, Member, Target, Term, TermBuilder};
+    use std::sync::Arc;
+
+    let (prelude, kernel) = elaborated_under(
+        "#[role(Unit)] Unit = proposition type { () };
+#[role(Empty)] Empty = proposition type { };
+#[role(Equal)] Equal = proposition type (T: Type = _, left: T, right: T) { Reflexivity: Self(left, left) };
+Flag = free type { A, B };
+Other = free type { C };
+flag: Flag = .A;
+b: Flag = .B;
+other: Other = .C;
+F = function (f: Flag) -> Type { match f { .A { Flag } .B { Other } } };
+",
+        Limits::default(),
+    );
+    // The block of `v`, its motive over its variable where `family`.
+    fn block<'p>(prelude: &'p [Elaborated], family: bool) -> luminus_terms::Block {
+        let named = |name: &str| -> (&'p Arc<luminus_terms::Block>, Member) {
+            prelude
+                .iter()
+                .find_map(|found| {
+                    let export = found.exports.iter().find(|export| export.name == name)?;
+                    Some((found.block()?, export.member()?))
+                })
+                .unwrap()
+        };
+        let mut builder = TermBuilder::new();
+        let mention = |builder: &mut TermBuilder<'p>, name: &str| -> Term {
+            let (block, member) = named(name);
+            let target: Target = builder.import(block, member);
+            let site = block.has_levels().then(|| builder.site());
+            builder.mention(target, site)
+        };
+        let (f, flag) = (mention(&mut builder, "F"), mention(&mut builder, "flag"));
+        let result = builder.application(f, &[flag]);
+        let type_ = builder.function_type(Kind::Runs, &[], result);
+        let x = builder.bind();
+        let f = mention(&mut builder, "F");
+        let argument = if family {
+            builder.variable(x)
+        } else {
+            mention(&mut builder, "flag")
+        };
+        let motive = builder.application(f, &[argument]);
+        let motive = builder.branch(&[(x, None)], motive);
+        let given_a = mention(&mut builder, "flag");
+        let branch_a = builder.branch(&[], given_a);
+        // The branch `.B` binds the equation it began with.
+        let equal = mention(&mut builder, "Equal");
+        let flag_type = mention(&mut builder, "Flag");
+        let (flag, b) = (mention(&mut builder, "flag"), mention(&mut builder, "b"));
+        let equation = builder.application(equal, &[flag_type, flag, b]);
+        let hypothesis = builder.bind();
+        let given_b = mention(&mut builder, "other");
+        let branch_b = builder.branch_with(&[(hypothesis, None)], &[equation], given_b);
+        let scrutinee = mention(&mut builder, "flag");
+        let body = builder.match_(scrutinee, motive, &[(0, branch_a), (1, branch_b)], None);
+        let function = builder.function(Kind::Runs, &[], body);
+        let member = builder.reserve();
+        builder.define(member, type_, function);
+        builder.freeze().unwrap()
+    }
+    let admitted = |family: bool| -> Result<(), Wrong> {
+        let shown = kernel.beside().admit(
+            block(&prelude, family),
+            luminus_kernel::RowsInForce::default(),
+            LeastRanks::new(Limits::default()),
+        );
+        shown.admitted.map(|_| ()).map_err(|refused| refused.reason)
+    };
+    assert_eq!(admitted(true), Ok(()));
+    assert_eq!(admitted(false), Err(Wrong::Mismatch));
+}
+
 const COMPUTING: &str = "#[role(Unit)] Unit = proposition type { () };
 #[role(Empty)] Empty = proposition type { };
 #[role(Equal)] Equal = proposition type (T: Type = _, left: T, right: T) { Reflexivity: Self(left, left) };

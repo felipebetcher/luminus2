@@ -169,10 +169,12 @@ fn shell_type(
 
 /// The tuple type of the pieces of a cut, written through the rule of a
 /// tuple type: each piece, then the shell, which names each token that
-/// is not single by the variable of its binder.
+/// is not single by the variable of its binder, at the type of its piece,
+/// which a cut below the whole scales.
 fn pieces_type(check: &mut Elaborator<'_>, access: [Value; 4], pieces: &[Piece]) -> Elab<Typed> {
     let [of, at, _, part] = access;
     let bound = std::cell::RefCell::new(Vec::with_capacity(pieces.len()));
+    let types = std::cell::RefCell::new(Vec::with_capacity(pieces.len()));
     let count = pieces.len() + 1;
     let depth = check.elaboration.scope.len();
     let typed = crate::signatures::tuple_type_driven(
@@ -180,22 +182,22 @@ fn pieces_type(check: &mut Elaborator<'_>, access: [Value; 4], pieces: &[Piece])
         count,
         |check, position, _| {
             let type_ = match pieces.get(position) {
-                Some(&piece) => piece_type(check, of, at, part, piece)?,
+                Some(&piece) => {
+                    let type_ = piece_type(check, of, at, part, piece)?;
+                    types.borrow_mut().push(type_);
+                    type_
+                }
                 None => {
-                    let variables = bound.borrow();
+                    let (variables, written) = (bound.borrow(), types.borrow());
                     let named: Vec<(Value, Value)> = pieces
                         .iter()
-                        .zip(variables.iter())
-                        .filter_map(|(piece, &variable)| match *piece {
-                            Piece::Token {
-                                type_,
-                                single: false,
-                                ..
-                            } => Some((type_, variable)),
+                        .zip(variables.iter().zip(written.iter()))
+                        .filter_map(|(piece, (&variable, &type_))| match *piece {
+                            Piece::Token { single: false, .. } => Some((type_, variable)),
                             _ => None,
                         })
                         .collect();
-                    drop(variables);
+                    drop((variables, written));
                     shell_type(check, access, &named)?
                 }
             };

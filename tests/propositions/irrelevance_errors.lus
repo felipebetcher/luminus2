@@ -22,7 +22,10 @@ two_types = function (n: Natural, m: Natural, p: Holds(n), q: Holds(m), any: Any
 // A type variable of any sort is not known to be a proposition.
 any_sort = function (T: Type, p: T, q: T, any: Any(T, p)) -> Any(T, q) { any }; //~ ERROR LUS2001
 
-// A former that takes a token type is no token of one value.
+// A token whose former states no instance of `OneValue` is compared.
+tokens = function (n: Natural, a: ghost Access(n), b: ghost Access(n), any: Any(Access(n), a)) -> Any(Access(n), b) { any }; //~ ERROR LUS2001
+
+// Nor is a former of a token type that states none.
 owned = function (
     n: Natural,
     a: ghost Owned(Access(n)),

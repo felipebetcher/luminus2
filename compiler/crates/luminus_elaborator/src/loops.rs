@@ -560,13 +560,21 @@ impl Rebinding {
 /// The value a name has where the walk stands, typed apart, for a rule
 /// that places it.
 pub(crate) fn current<'s>(check: &mut Elaborator<'s>, name: &'s str) -> Elab<Typed> {
+    let local = current_local(check, name)?;
+    Ok(check.walked_apart(|check| check.variable(Fresh::NEW, local))?)
+}
+
+/// The local that holds the value a name has where the walk stands.
+pub(crate) fn current_local<'s>(
+    check: &mut Elaborator<'s>,
+    name: &'s str,
+) -> Elab<luminus_kernel::Local> {
     let Some((Value::Local(local), _)) = local_of(check, name) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     // A record whose fields were written is the record of them now.
     let node = check.elaboration.statement.root();
-    let local = crate::records::whole(check, node, name, local)?.unwrap_or(local);
-    Ok(check.walked_apart(|check| check.variable(Fresh::NEW, local))?)
+    Ok(crate::records::whole(check, node, name, local)?.unwrap_or(local))
 }
 
 /// The mark of the binder a name is bound to where the walk stands: a

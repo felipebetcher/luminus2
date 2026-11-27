@@ -1,7 +1,8 @@
 //! A judgment read off a type (`language/proofs.md`, `Splits`,
 //! `Objective`, No size, `Valid`, Depth; `language/concurrency.md`,
 //! Masks): whether every part of a type has a property, `Objective`,
-//! `Splits`, `Capturable`, `NoSize`, `Plain` or `NoMask`, and the bounds
+//! `Splits`, `Capturable`, `NoSize`, `Plain`, `NoMask` or `OneValue`, and
+//! the bounds
 //! of a mask it
 //! reaches, which `depth` is the largest of (`reach`). One text, which an
 //! elaborator runs to search and the kernel runs to check a decided hole
@@ -48,6 +49,19 @@
 //!   not reduce hold only by a fact, but for `Splits` one whose sort is
 //!   `free Type` or `ghost Type`, for `NoMask` one whose sort is not
 //!   `tracked Type` or `Type`, and for `NoSize` one whose sort is erased.
+//!
+//! `OneValue` (`language/proofs.md`, `OneValue`) reads the fields of a
+//! record and the result of a function type, by eta: a sort fails, a
+//! `type` that is no record fails, and so does a record met again inside
+//! its own fields, which has no value, the one cycle that does not hold.
+//! Conversion, the cut and the mend ask it with no fact and premises that
+//! fail (`Check::one_value_type`), whose answer is kept by the type: a
+//! fact in scope never makes two values one. Lean decides a unit-like
+//! structure by its shape (`isDefEqUnitLike`), Agda a singleton record by
+//! its fields (`isSingletonRecord`), and Rocq an `Axiom` irrelevant by
+//! its sort `SProp`: by structure and declaration, never a hypothesis.
+//! Here a declared former states it by an instance, which may have
+//! premises, as an `Objective` one does.
 //!
 //! `NoSize` and `Plain` read what a value holds in memory
 //! (`language/compilation.md`, Layout). What is not in the program has no
@@ -215,6 +229,9 @@ struct Judging<'a, 'f> {
     /// Whether a value that waits holds: what a type mentions, read
     /// where it is declared, its variables given at each use.
     open: bool,
+    /// Whether the answer is kept by the type: the walk with no fact
+    /// that conversion asks (`Check::one_value_type`).
+    keeps: bool,
 }
 
 impl<'s> Check<'s> {
@@ -310,11 +327,53 @@ impl<'s> Check<'s> {
             read,
             bounds: Vec::new(),
             open: false,
+            keeps: false,
         };
         let made = self.walking.made.len();
         let found = self.walk(&mut judging, type_);
         self.walking.made.truncate(made);
         found
+    }
+
+    /// Whether every value of a type is one value (`language/theory.md`,
+    /// What a type is made of): the walk of `OneValue` with no fact and
+    /// premises that fail, which conversion, the cut and the mend ask.
+    /// No fact in scope makes two values one: conversion that read
+    /// hypotheses would be equality reflection, and under a false one two
+    /// numbers would be one. A type that waits on an unknown is not known
+    /// to be. The answer is kept by the type.
+    ///
+    /// # Errors
+    ///
+    /// What the walk refuses but an unknown and what is no type.
+    pub fn one_value_type(&mut self, type_: Value) -> Result<bool, Wrong> {
+        match self.one_value_walk(type_) {
+            Ok(one) => Ok(one),
+            Err(Refusal::Stuck(_) | Refusal::Wrong(Wrong::NotAType)) => Ok(false),
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
+        }
+    }
+
+    /// `one_value_type`, with the unknown the walk waits on.
+    ///
+    /// # Errors
+    ///
+    /// What the walk refuses.
+    pub(crate) fn one_value_walk(&mut self, type_: Value) -> Rule<bool> {
+        let mut read = Vec::new();
+        let mut judging = Judging {
+            judgment: Judgment::OneValue,
+            facts: &mut JudgedFacts::Given(&[]),
+            premises: Premises::Fail,
+            read: &mut read,
+            bounds: Vec::new(),
+            open: false,
+            keeps: true,
+        };
+        let made = self.walking.made.len();
+        let found = self.walk(&mut judging, type_);
+        self.walking.made.truncate(made);
+        Ok(found?.is_none())
     }
 
     /// The bounds of a mask a type reaches, in the order of the type
@@ -334,6 +393,7 @@ impl<'s> Check<'s> {
             read: &mut read,
             bounds: Vec::new(),
             open: false,
+            keeps: false,
         };
         let made = self.walking.made.len();
         let found = self.walk(&mut judging, type_);
@@ -639,6 +699,7 @@ impl<'s> Check<'s> {
             read: &mut read,
             bounds: Vec::new(),
             open: true,
+            keeps: false,
         };
         let made = self.walking.made.len();
         let found = self.walk(&mut judging, type_);
@@ -766,6 +827,10 @@ impl<'s> Property<'s> for Judging<'_, '_> {
                     fails
                 }
             }
+            // A sort has many values; a function type has one where its
+            // result has, by eta.
+            Shape::Sort if judgment == Judgment::OneValue => fails,
+            Shape::Function(_) if judgment == Judgment::OneValue => Ok(None),
             Shape::Sort | Shape::Function(_) | Shape::Row => holds,
             Shape::Tuple(_) => Ok(None),
             Shape::Former(node) => self.former(check, type_, node),
@@ -798,6 +863,11 @@ impl<'s> Property<'s> for Judging<'_, '_> {
                 | Judgment::NoSize
                 | Judgment::Plain
                 | Judgment::NoMask => part.polarity == Polarity::Contained,
+                // The fields of a record, and the result of a function
+                // type, one by eta.
+                Judgment::OneValue => {
+                    matches!(part.polarity, Polarity::Contained | Polarity::Positive)
+                }
             }
     }
 
@@ -854,13 +924,23 @@ impl<'s> Property<'s> for Judging<'_, '_> {
         answer.is_some()
     }
 
-    // The facts differ from one walk to the next.
-    fn kept(&self, _: Judged) -> Option<Kept> {
-        None
+    // The facts differ from one walk to the next: only the walk with
+    // none that conversion asks is kept, by whether it holds.
+    fn kept(&self, answer: Judged) -> Option<Kept> {
+        self.keeps.then_some(Kept::Holds(answer.is_none()))
     }
 
-    fn unkept(&self, _: Kept) -> Option<Judged> {
-        None
+    fn unkept(&self, kept: Kept, type_: Value) -> Option<Judged> {
+        match kept {
+            Kept::Holds(holds) if self.keeps => Some((!holds).then_some(type_)),
+            _ => None,
+        }
+    }
+
+    // A record met again inside its own fields has no value, and so not
+    // one; every other judgment holds there, coinductively.
+    fn cycle(&self, check: &mut Check<'s>, node: RigidNode) -> Judged {
+        (self.judgment == Judgment::OneValue).then(|| check.state.region.rigid(node))
     }
 
     // A reach is read again at other parameters: what it found is its
@@ -892,7 +972,9 @@ impl<'s> Judging<'_, '_> {
             None => return Err(check.refuse(type_, Wrong::NotAType)),
         };
         let by_sort = match self.judgment {
-            Judgment::Objective | Judgment::Capturable => class == Some(Class::Proposition),
+            Judgment::Objective | Judgment::Capturable | Judgment::OneValue => {
+                class == Some(Class::Proposition)
+            }
             Judgment::Splits => {
                 matches!(class, Some(Class::Free | Class::Ghost | Class::Proposition))
             }
@@ -1016,6 +1098,8 @@ impl<'s> Judging<'_, '_> {
             }
             Judgment::Splits => Ok(None),
             _ if check.stated_class(node)? == Some(Class::Proposition) => holds,
+            // Of one value by eta where it is a record, by its fields.
+            Judgment::OneValue if check.record(type_)?.is_none() => fails,
             _ => Ok(None),
         }
     }

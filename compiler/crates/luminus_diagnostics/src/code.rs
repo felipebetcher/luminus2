@@ -123,6 +123,7 @@ codes! {
     ArithmeticHoleFails = 3001, Error, "an arithmetic hole fails", ["proofs.md#decided-arithmetic", "concurrency.md#atomics", "memory.md#the-length-of-a-content", "proofs.md#valid"];
     EqualityHoleFails = 3002, Error, "an equality hole fails", ["proofs.md#decided-equality", "memory.md#a-variant-in-a-cell", "proofs.md#valid", "tokens.md#the-search-for-tokens"];
     NoSizeFails = 3003, Error, "`NoSize` fails", ["proofs.md#no-size"];
+    OneValueFails = 3004, Error, "`OneValue` fails", ["proofs.md#onevalue"];
     ValidFails = 3005, Error, "`Valid` or `Kept` fails", ["proofs.md#valid", "tokens.md#the-search-for-tokens"];
     DepthNotBelowLevel = 3006, Error, "the depth of a type is not below a level", ["proofs.md#depth"];
     ObjectiveFails = 3007, Error, "`Objective` fails", ["proofs.md#objective"];

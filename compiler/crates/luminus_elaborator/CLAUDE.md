@@ -118,7 +118,7 @@ it is for, the rule it runs, its cost and what it does not read yet.
   deepest refinement its reading read (`Stamp`), and where it still
   holds; nothing kept is read again where the run takes no shortcut.
 - `judgment`: the decider of the judgments read off a type, `Objective`,
-  `Splits`, `Capturable`, `NoSize`, `Plain` and `NoMask`: the kernel's
+  `Splits`, `Capturable`, `NoSize`, `Plain`, `NoMask` and `OneValue`: the kernel's
   walk with the facts of the scope as data, and each premise of an
   instance that is no judgment it hands back searched, in its order, as a
   part of the goal (`Goal::named_part`).
@@ -316,7 +316,8 @@ thousands of actions with the rank of each, which ends by a list the
 block states, the lists found for a cycle, a `match` of a few rows over a
 type of thousands of constructors, thousands of bindings with `else` in
 one sequence, a pattern nested sixty deep, a `cast` and an `ap` written
-by hand that the kernel admits or refuses, programs shaped like
+by hand that the kernel admits or refuses, a `match` written by hand
+whose branches the kernel checks at the motive at their constructors, programs shaped like
 mathematics at a size and at twice it, with what their blocks state of
 levels, and what a number costs: a sum and a product of numbers of
 thousands of digits within one bound of steps, a computation in steps
