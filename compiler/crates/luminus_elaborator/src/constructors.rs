@@ -136,7 +136,7 @@ pub(crate) fn construct_numbered(
     node: Node,
     expected: Expected<Unknown>,
     number: u32,
-    field: impl FnOnce(&mut Ck<'_>, Expected<Unknown>) -> Elab<Typed<Unknown>> + Send,
+    field: impl FnOnce(&mut Ck<'_>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
     let Constructing {
         head,
@@ -221,7 +221,7 @@ pub(crate) fn record_of(
                 return Err(Stop::from(luminus_kernel::Wrong::Malformed));
             };
             stand_at(check, at_node(at));
-            checked(check, at, part.part(), parameter.expected)
+            checked(check, at, part, parameter.expected)
         });
     }
     let Constructing {
@@ -235,7 +235,7 @@ pub(crate) fn record_of(
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
         let value = check.argument_at(parameters, position)?;
-        let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
+        let part = check.walked(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
         operands.push(Operand::Walked { node, part });
     }
     operands.extend(parts);

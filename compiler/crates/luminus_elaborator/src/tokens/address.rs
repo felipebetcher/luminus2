@@ -308,7 +308,7 @@ pub(super) fn cast_in_front(
         let began = check.began();
         // Walked apart, as the value of the name, which stands where the
         // statement in front takes it.
-        let cast = check.walked_apart(|check| {
+        let cast = check.walked(|check| {
             check
                 .given_to_name(expected, |check| {
                     let part = walk(check)?;
@@ -320,7 +320,7 @@ pub(super) fn cast_in_front(
                 .map_err(Stop::from)
                 .and_then(|cast| cast)
         })?;
-        crate::front::opened(check, node, &began, cast.part(), 1)
+        crate::front::opened(check, node, &began, cast, 1)
     })?;
     match made.as_deref() {
         Some(&[local]) => Ok(local),

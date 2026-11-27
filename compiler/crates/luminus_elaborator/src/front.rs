@@ -211,8 +211,8 @@ pub(crate) fn named_in_front(
     check.bound_since(mark);
     stand_at(check, at_node(node));
     // The name stands as the part did: apart, where a rule takes it.
-    let name = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
-    Ok((name.part(), true))
+    let name = check.walked(|check| check.variable(Fresh::NEW, local))?;
+    Ok((name, true))
 }
 
 /// Binds a part in front of the statement in work whatever its verdict,

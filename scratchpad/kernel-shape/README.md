@@ -60,11 +60,22 @@ rule of typing with parts is a value: the telescopes and the function
 (`binders.rs`), the statements of a sequence, the join point and the
 label, the rules of a declaration and `checked`, the `match` and the
 statement that takes a value apart, the rules whose premises are parts
-(`parts.rs`). No rule calls the elaborator. `wave3.md` lists what is
-left for the wave after: the brackets of the count. No function of the
+(`parts.rs`). No rule calls the elaborator. No function of the
 kernel hands what conversion left blocked to whoever runs it: a
 question answers it beside its answer (`Fitted`), and the elaborator
-solves from the pairs in one place.
+solves from the pairs in one place. The value moves between the steps
+of a rule by value, so a part from one rule cannot be given to another,
+and the elaborator answers a blocked step at once and never keeps a
+rule waiting.
+
+Wave 4 is begun on `refactor/count-over-finished-statements`, and
+`wave4.md` says where it stands: the log is records, a part walked
+through `Check::walked` carries its record and the rule that takes it
+places it, and the markers and brackets that kept a part where it was
+walked are gone. The table is keyed by the part, not the node, since
+terms are interned. Every part carrying its record waits on an audit
+of the parts read and never taken; the engine per finished statement,
+the search that reads it and the token given last wait on that.
 
 ## Open
 
@@ -73,11 +84,9 @@ solves from the pairs in one place.
 - The places a cast goes along come from the cast's own walk of the two
   types (`casts.rs`, `differing`), not from the pairs conversion found
   apart, which carry no place in the type as written.
-- Wave 4: the count over a finished statement needs the end of the
-  definition as one more point, for a statement left unfinished where
-  uses are counted (the body of a loop and the types of its variables,
-  `tests/memory`). The answers of the region keep what they read; what
-  that left open is in `answers.md`.
+- Wave 4: what is left of the count over a finished statement is in
+  `wave4.md`. The answers of the region keep what they read; what that
+  left open is in `answers.md`.
 - The deciders: a quiet question of the closure is a whole decision
   over every hypothesis in scope. A branch of cases refuted at closed
   values, and a failure that crosses an attempt inside a decision,

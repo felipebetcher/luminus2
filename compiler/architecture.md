@@ -127,17 +127,14 @@ elaborator writes no term and types none, and a rule has one text.
 
 What crosses between a rule and a driver is made by a rule
 (`luminus_kernel`, `typed.rs`). A part is a `Typed`: its term, its type,
-and where it was walked, which no driver can write. A rule takes a part
-only where it was walked, or where a walk apart says its uses stand, and
-a part stands twice only where nothing is counted (`Check::again`). A
-part walked apart is taken once or given up, which the replay of the
-count checks (`Unplaced`). A rule enters the position of a part before
-the step that asks it, and takes the part where it is given, so a part
-walked anywhere else is refused there (`Misplaced`). A bracket of the
-count that lets its driver walk inside a position, as `in_front` and
-`resume`, still takes a closure: a part is not `Send` and that closure
-is, so a part walked before the bracket cannot be handed in by it; the
-few that cross one are a `Walked`, named where they do. The
+and what the count holds of its walk, which no driver can write. A
+part walked through `Check::walked` carries the record of the events of
+its walk, and the rule that takes it places the record where it stands,
+once, wherever the part was walked; a part no rule takes is given up,
+and its record is read nowhere. A rule enters the position of a part
+before the step that asks it, and a part a rule made with no walk of
+its own is taken only in the position it was made in (`Misplaced`); a
+part stands twice only where nothing is counted (`Check::again`). The
 type a rule asks a part at is an `Expected`, which only a rule makes. A
 value written back as a term is quote, which is in the kernel behind
 what the elaborator answers for its unknowns (`Writes`); its answer is

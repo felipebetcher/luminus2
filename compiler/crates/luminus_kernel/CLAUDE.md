@@ -113,25 +113,22 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   rules with no part are a method that answers at once.
 - `typed.rs` is what crosses between a rule and its driver. A part is a
   `Typed`, which only a rule makes: its term, its type, the environment
-  and the binders it was made under, and where it was walked; a rule
-  takes it only there (`Check::take`, `Misplaced`), or where a walk
-  apart says its events stand (`walked_apart`), and a part stands twice
-  only where nothing is counted (`again`). A part walked apart is taken
-  by a rule once or given up (`given_up`), and a question a search asks
-  for its answer alone is walked `aside`: the replay refuses a walk apart
-  that no `Splice` or `Nowhere` places, or that two do
-  (`replay.rs`, `walks_placed`, `Unplaced`), at the statement whose
-  walk dropped it. A part and a `Subject` are
-  not `Send`, and the closure of a bracket of the count (`in_front`,
-  `resume`, `apart`, `aside`, `computed`, `definition_walked`,
-  `walked_apart`, `found_at`) is: so no such closure holds a part made
-  before the bracket entered its position, or a subject asked outside
-  the region it writes in. A part that must cross one is a `Walked`,
-  which is `Send`: walked apart, walked where nothing is counted, or
-  kept (`Typed::kept`, `again_kept`), still taken where it was made, by
-  those `structure.rs` lists. A statement in front takes its
-  part through `in_front`, and a walk taken up later through `resume`,
-  each as an argument. The type a rule asks a part at is an `Expected`.
+  and the binders it was made under, and what the count holds of its
+  walk. A part a driver walks through `Check::walked` carries the record
+  of the events of its walk, which the rule that takes it places where
+  it stands (`Check::stands`), once, wherever and whenever the part was
+  walked, so a part may be held across any closure. A part a rule made
+  with no walk of its own is taken only in the position it was made in
+  (`Check::take`, `Misplaced`), and a part stands twice only where
+  nothing is counted (`again`). A part no rule takes is given up
+  (`given_up`), and a question a search asks for its answer alone is
+  walked `aside`: a record no rule placed is read nowhere. A part read
+  and never taken would leave its events counted nowhere while its term
+  stands, a fault of the driver that the types do not rule out, so a
+  build with assertions stops at the replay where a record that holds
+  events was neither placed nor given up (`each_record_placed`). A statement
+  in front takes its part through `in_front`, and a walk taken up later
+  through `resume`. The type a rule asks a part at is an `Expected`.
   A rule writes its node through the `Writing` of its run: `Writer`, the
   builder of a block being written, or `Reads`, the node of a finished
   term. `Check::checked` is the rule of a part found where a type is

@@ -720,7 +720,7 @@ pub(crate) fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                     let began = check.began();
                     // A tuple pattern on an operator names its result
                     // and its equation.
-                    let walked = check.walked_apart(|check| {
+                    let walked = check.walked(|check| {
                         match (source.pattern(pattern), source.expression(value)) {
                             (Pattern::Tuple { .. }, Expression::Operation { operands, .. }) => {
                                 stand_at(check, at_node(value));
@@ -743,7 +743,7 @@ pub(crate) fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                         }
                     })?;
                     // A value a pattern opens has a name.
-                    let typed = named(check, value, &began, walked.part())?;
+                    let typed = named(check, value, &began, walked)?;
                     let typed = with_its_type(check, typed, &began)?;
                     let type_ = typed.type_();
                     let mut writing = writing(check)?;

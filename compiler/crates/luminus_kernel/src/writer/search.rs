@@ -29,7 +29,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         later: &Later<R::Unknown, R::Place>,
         read: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        let Some(splice) = later.splice else {
+        let Some((splice, _)) = later.splice else {
             return read(self);
         };
         let outer = self.count.reading_at.replace((splice, later.path));
@@ -60,23 +60,25 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     pub fn found_at<T>(
         &mut self,
         later: &Later<R::Unknown, R::Place>,
-        walk: impl FnOnce(&mut Self) -> T + Send,
+        walk: impl FnOnce(&mut Self) -> T,
     ) -> T {
         self.resume(later, (), |check, ()| walk(check)).0
     }
 
     /// The event an event stands right after where the replay reads it:
-    /// the one before it, or, for the first event of a part walked apart
-    /// or later, the one before the splice that places the part. So the
-    /// subjects around a use are read where the use is counted. None at
-    /// the start of the log, and for a part not placed yet or placed
-    /// nowhere. O(the walks apart the event begins).
+    /// the one before it in its record, or, for the first event of a
+    /// part walked apart or later, the one before the `Part` event that
+    /// places the part. So the subjects around a use are read where the
+    /// use is counted. None at the start of the log, and for a part not
+    /// placed yet or placed nowhere. O(the walks apart the event begins).
     fn stands_after(&self, mut at: usize) -> Option<usize> {
         loop {
-            let before = at.checked_sub(1)?;
-            match self.count.events[before] {
-                Event::Spliced { .. } => at = *self.count.splices.get(&(at as u32))? as usize,
-                _ => return Some(before),
+            match self.count.before[at] {
+                u32::MAX => {
+                    let record = self.count.owner[at];
+                    at = *self.count.placed.get(&record)? as usize;
+                }
+                before => return Some(before as usize),
             }
         }
     }

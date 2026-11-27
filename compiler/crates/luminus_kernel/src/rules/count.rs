@@ -29,11 +29,14 @@
 //! the subject is once it knows.
 //!
 //! **A part walked later.** An elaborator may walk a part after what
-//! follows it, where the part waited on an unknown. The log then holds an
-//! event where the part stands, and the events of its walk further on
-//! under a head that says how many they are: the replay goes to them
-//! from the first and passes over them at the second, so the log is still
-//! replayed once, in the order of the source.
+//! follows it, where the part waited on an unknown, or before the rule
+//! that says where it stands. The log is records: the member's, and one
+//! for the events of each such walk. A `Part` event stands where the
+//! part does, and the replay reads its record there and nowhere else,
+//! so the log is replayed once, in the order of the source. A part no
+//! rule takes is given up, and its record read nowhere; one neither
+//! taken nor given up is a fault of the driver, which a build with
+//! assertions stops at the replay (`each_record_placed`).
 //!
 //! **What a path used.** Beside the log, each use is kept by its local,
 //! with the event it stands at, and the `match`es whose branches are being
@@ -244,12 +247,10 @@ pub enum StuckAt<U> {
 }
 
 /// A part a rule is given after its driver walked it. The driver asks for
-/// one before it walks the part. It is neither `Copy` nor `Send`, as a
-/// part is not: a closure a rule calls cannot hold one asked outside the
-/// region the closure writes in, as the statements bound in front are.
+/// one before it walks the part. It is not `Copy`: a rule takes it once.
 #[derive(Debug)]
 #[must_use]
-pub struct Subject(Option<u32>, Raised, std::marker::PhantomData<*const ()>);
+pub struct Subject(Option<u32>, Raised);
 
 /// Where a statement of the sequence in work began: the event that marks
 /// it in the log, where something is counted (`Check::statement_depth`),
@@ -257,26 +258,7 @@ pub struct Subject(Option<u32>, Raised, std::marker::PhantomData<*const ()>);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StatementDepth(Option<u32>, u32);
 
-/// A subject kept across the closures of a rule that takes it later,
-/// with the part it stands for (`Typed::kept`): whoever keeps one is
-/// listed (`luminus_cli/tests/structure.rs`, `DECIDERS`).
-#[derive(Debug)]
-#[must_use]
-pub struct KeptSubject(Option<u32>, Raised);
-
-impl KeptSubject {
-    /// The subject, for the rule that takes it.
-    pub fn subject(self) -> Subject {
-        Subject(self.0, self.1, std::marker::PhantomData)
-    }
-}
-
 impl Subject {
-    /// The subject kept across the closures of a rule that takes it later.
-    pub fn kept(self) -> KeptSubject {
-        KeptSubject(self.0, self.1)
-    }
-
     /// Where the walk of the part began: the subject was asked before it.
     pub fn began(&self) -> Began {
         Began(Entry(self.0), self.1)
@@ -356,8 +338,9 @@ pub(crate) enum Position {
 #[derive(Clone, Copy, Debug)]
 #[must_use]
 pub struct Later<U, P> {
-    /// The event that stands for the part; none where it is erased.
-    pub(crate) splice: Option<u32>,
+    /// The `Part` event that stands for the part, and the record of its
+    /// walk; none where it is erased.
+    pub(crate) splice: Option<(u32, u32)>,
     erased: u32,
     /// The serial of the position it stood in, so that a part kept with
     /// it is taken where it was walked.
@@ -377,7 +360,7 @@ impl<U, P> Later<U, P> {
     #[must_use]
     pub fn stands_from(&self, event: Option<u32>) -> bool {
         match (self.splice, event) {
-            (Some(splice), Some(event)) => splice >= event,
+            (Some((splice, _)), Some(event)) => splice >= event,
             (Some(_), None) => true,
             (None, _) => false,
         }
@@ -715,24 +698,29 @@ pub(crate) enum Event<U, P> {
     },
     EndBranches,
     Oblige(Obligation<U>, P),
-    /// A part walked later: its events are those from `start` to `end`,
-    /// replayed here. Both are zero until it is walked.
-    Splice {
-        start: u32,
-        end: u32,
+    /// A part walked apart or later stands here: the replay reads the
+    /// events of its record here, and nowhere else.
+    Part {
+        record: u32,
     },
-    /// The head of the events of a part walked later, `count` of them:
-    /// they are replayed where their part stands, and passed over here.
-    Spliced {
-        count: u32,
-    },
-    /// The events of a part walked apart from `start` stand nowhere: it
-    /// was taken where nothing is counted, or given up
-    /// (`Check::given_up`). Each part walked apart is placed once, by a
-    /// `Splice` or by this.
-    Nowhere {
-        start: u32,
-    },
+}
+
+/// No event: the end of a record, or the start of one.
+const NONE: u32 = u32::MAX;
+
+/// A run of events the replay reads in order (`Count::records`): its
+/// first event and its last, `NONE` where it has none.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Record {
+    pub(crate) first: u32,
+    last: u32,
+}
+
+impl Record {
+    const EMPTY: Self = Self {
+        first: NONE,
+        last: NONE,
+    };
 }
 
 /// The first event of the walk of the value of a statement, where one is
@@ -743,15 +731,27 @@ pub(crate) enum Event<U, P> {
 #[must_use]
 pub struct Entry(Option<u32>);
 
-/// The events of a part that was walked before its place was known
-/// (`Check::apart`, `Check::stands`).
+/// The events of the walk of a part (`Check::walked`): a record of their
+/// own, which the rule that takes the part places (`Check::stands`).
 #[derive(Clone, Copy, Debug)]
-pub struct Apart {
+pub struct Logged {
+    /// The record of its events.
+    record: u32,
+    /// The events logged while it was walked, its own and those of the
+    /// parts walked inside it.
     start: u32,
     end: u32,
 }
 
-impl Apart {
+impl Logged {
+    /// The events of a part that logged none: placed anywhere, they are
+    /// nothing.
+    pub(crate) const NOTHING: Self = Self {
+        record: 0,
+        start: 0,
+        end: 0,
+    };
+
     /// Whether the walk logged nothing: one walked where nothing is
     /// counted.
     pub(crate) fn is_empty(self) -> bool {
@@ -836,10 +836,27 @@ pub(crate) struct Count<U, P> {
     /// the event of the binding, for whoever asks whether a use of the
     /// local through the field since used it (`Check::spent`).
     pub(crate) fields_out_of: Map<Local<U>, (Local<U>, u32, u32)>,
-    /// The `Splice` of each part walked apart or later, by the first event
-    /// of its walk: a use there stands where the part does, inside the
-    /// subjects around the splice (`spent`).
-    pub(crate) splices: Map<u32, u32>,
+    /// For each event, the next of its record, the one before it there
+    /// (`NONE` for the first), and its record. The events are numbered
+    /// in the order they were logged; a record is in the order the
+    /// replay reads it.
+    pub(crate) next: Vec<u32>,
+    pub(crate) before: Vec<u32>,
+    pub(crate) owner: Vec<u32>,
+    /// The records of the log: the first is that of the member, and each
+    /// other that of a part walked apart or later, which a `Part` event
+    /// places.
+    pub(crate) records: Vec<Record>,
+    /// The records being written, innermost last: an event goes to the
+    /// last, or to the member's where none is.
+    writing: Vec<u32>,
+    /// The `Part` event that places each record placed: a use in it
+    /// stands where the part does, inside the subjects around that event
+    /// (`spent`).
+    pub(crate) placed: Map<u32, u32>,
+    /// Each record placed nowhere (`placed_nowhere`), with how many events
+    /// were logged then, and the events logged while its part was walked.
+    nowhere: Map<u32, (u32, u32, u32)>,
     /// Where a part walked later stands while it is walked: the uses
     /// logged then stand there.
     standing_at: Option<u32>,
@@ -904,6 +921,8 @@ pub(crate) struct Capture<U, P> {
 /// What `Count::mark` keeps of the count, to come back to.
 pub(crate) struct CountMark<U, P> {
     events: usize,
+    records: usize,
+    writing: Vec<u32>,
     erased: u32,
     place: P,
     faults: usize,
@@ -973,7 +992,13 @@ impl<U, P: Default> Count<U, P> {
             owed: Vec::new(),
             uses: Map::default(),
             fields_out_of: Map::default(),
-            splices: Map::default(),
+            next: Vec::new(),
+            before: Vec::new(),
+            owner: Vec::new(),
+            records: vec![Record::EMPTY],
+            writing: Vec::new(),
+            placed: Map::default(),
+            nowhere: Map::default(),
             standing_at: None,
             open_branches: Vec::new(),
             paths: Vec::new(),
@@ -986,6 +1011,60 @@ impl<U, P: Default> Count<U, P> {
         }
     }
 
+    /// Whether each record that holds events is read somewhere or placed
+    /// nowhere, or was walked inside a part placed nowhere: a part a
+    /// driver walked and then dropped, as a part read and never taken,
+    /// would leave its events counted nowhere while its term stands in
+    /// the block, a fault of whoever drives the rules. O(the records
+    /// times those placed nowhere), in a build with assertions alone.
+    pub(crate) fn each_record_placed(&self) -> bool {
+        (1..self.records.len() as u32).all(|record| {
+            let first = self.records[record as usize].first;
+            first == NONE
+                || self.placed.contains_key(&record)
+                || self
+                    .nowhere
+                    .values()
+                    .any(|&(_, start, end)| start <= first && first < end)
+        })
+    }
+
+    /// Logs an event at the end of the record being written: O(1).
+    pub(crate) fn push(&mut self, event: Event<U, P>) -> u32 {
+        let index = self.events.len() as u32;
+        self.events.push(event);
+        let record = self.writing.last().copied().unwrap_or(0);
+        let last = self.records[record as usize].last;
+        self.next.push(NONE);
+        self.before.push(last);
+        self.owner.push(record);
+        match last {
+            NONE => self.records[record as usize].first = index,
+            last => self.next[last as usize] = index,
+        }
+        self.records[record as usize].last = index;
+        index
+    }
+
+    /// A record of no event, which a `Part` places. O(1).
+    fn new_record(&mut self) -> u32 {
+        self.records.push(Record::EMPTY);
+        self.records.len() as u32 - 1
+    }
+
+    /// Forgets the log: its events and its records. O(1).
+    pub(crate) fn clear_log(&mut self) {
+        self.events.clear();
+        self.next.clear();
+        self.before.clear();
+        self.owner.clear();
+        self.records.clear();
+        self.records.push(Record::EMPTY);
+        self.writing.clear();
+        self.placed.clear();
+        self.nowhere.clear();
+    }
+
     /// Forgets what the walk kept beside the log, for the replay: the
     /// log is read once, and the positions, the uses and the calls not
     /// bound are the walk's.
@@ -993,7 +1072,6 @@ impl<U, P: Default> Count<U, P> {
         self.flows.clear();
         self.uses.clear();
         self.fields_out_of.clear();
-        self.splices.clear();
         self.open_branches.clear();
         self.erased = 0;
         self.new_values = 0;
@@ -1036,7 +1114,13 @@ impl<U, P: Default> Count<U, P> {
             owed,
             uses: _,
             fields_out_of: _,
-            splices: _,
+            next: _,
+            before: _,
+            owner: _,
+            records,
+            writing,
+            placed: _,
+            nowhere: _,
             standing_at,
             open_branches,
             paths,
@@ -1049,6 +1133,8 @@ impl<U, P: Default> Count<U, P> {
         } = self;
         CountMark {
             events: events.len(),
+            records: records.len(),
+            writing: writing.clone(),
             erased: *erased,
             place: *place,
             faults: faults.len(),
@@ -1104,11 +1190,38 @@ impl<U, P: Default> Count<U, P> {
         }
         self.fields_out_of
             .retain(|_, &mut (_, _, bound)| bound < written);
-        self.splices
-            .retain(|&start, &mut splice| start < written && splice < written);
+        self.placed
+            .retain(|&record, &mut part| (record as usize) < mark.records && part < written);
+        self.nowhere
+            .retain(|&record, &mut (at, _, _)| (record as usize) < mark.records && at <= written);
         self.captures.retain(|capture| capture.written < written);
+        self.records.truncate(mark.records);
+        // A record older than the mark ends at its last event before it:
+        // O(the events logged since), each record walked back once.
+        for index in (mark.events..self.events.len()).rev() {
+            let record = self.owner[index] as usize;
+            if record < mark.records && self.records[record].last as usize == index {
+                let mut last = self.before[index];
+                while last != NONE && last >= written {
+                    last = self.before[last as usize];
+                }
+                match last {
+                    NONE => self.records[record] = Record::EMPTY,
+                    last => {
+                        self.next[last as usize] = NONE;
+                        self.records[record].last = last;
+                    }
+                }
+            }
+        }
+        self.next.truncate(mark.events);
+        self.before.truncate(mark.events);
+        self.owner.truncate(mark.events);
+        self.writing = mark.writing;
         let CountMark {
             events,
+            records: _,
+            writing: _,
             erased,
             place,
             faults,
@@ -1214,14 +1327,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn subject(&mut self) -> Subject {
         let raised = self.raised();
         if self.count.erased > 0 {
-            return Subject(None, raised, std::marker::PhantomData);
+            return Subject(None, raised);
         }
-        self.count.events.push(Event::Nothing);
-        Subject(
-            Some(self.count.events.len() as u32 - 1),
-            raised,
-            std::marker::PhantomData,
-        )
+        self.count.push(Event::Nothing);
+        Subject(Some(self.count.events.len() as u32 - 1), raised)
     }
 
     /// How many calls that are no term are typed and not bound: a mark
@@ -1274,7 +1383,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     fn log(&mut self, event: Event<R::Unknown, R::Place>) {
         if self.count.erased == 0 {
-            self.count.events.push(event);
+            self.count.push(event);
         }
     }
 
@@ -1323,7 +1432,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             opened: None,
             place: self.count.place,
         };
-        self.count.events.push(Event::Leave);
+        self.count.push(Event::Leave);
         Some(event)
     }
 
@@ -1383,7 +1492,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Walks the value of a definition at the top level, where a
     /// function may have keys (`language/values.md`, What is chosen at
     /// compile time).
-    pub fn definition_walked<T>(&mut self, walk: impl FnOnce(&mut Self) -> T + Send) -> T {
+    pub fn definition_walked<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
         let around = self
             .count
             .definition
@@ -1691,7 +1800,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             match self.held(mark, type_, inside) {
                 Ok(Held::Ghost) if erases => {}
                 Ok(_) | Err(Refusal::Stuck(_)) => {
-                    self.count.events.push(Event::EnterHeld { type_, mark, to });
+                    self.count.push(Event::EnterHeld { type_, mark, to });
                     self.flow(Standing::Held {
                         type_,
                         mark,
@@ -1745,7 +1854,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Enters the position of the body of a function.
     pub(crate) fn enter_result(&mut self, type_: Value<R::Unknown>) {
         if self.count.erased == 0 {
-            self.count.events.push(Event::EnterResult { type_ });
+            self.count.push(Event::EnterResult { type_ });
             self.flow(Standing::Result { type_ });
         } else {
             self.count.erased += 1;
@@ -1834,8 +1943,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Marks where a part stands that is walked later. O(1).
     pub fn later(&mut self) -> Later<R::Unknown, R::Place> {
         let splice = (self.count.erased == 0).then(|| {
-            self.count.events.push(Event::Splice { start: 0, end: 0 });
-            self.count.events.len() as u32 - 1
+            let record = self.count.new_record();
+            let part = self.count.push(Event::Part { record });
+            self.count.placed.insert(record, part);
+            (part, record)
         });
         self.count.paths.push(self.count.open_branches.clone());
         Later {
@@ -1859,30 +1970,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         later: &Later<R::Unknown, R::Place>,
         kept: K,
-        walk: impl FnOnce(&mut Self, K) -> T + Send,
+        walk: impl FnOnce(&mut Self, K) -> T,
     ) -> (T, Verdict) {
         let erased = std::mem::replace(&mut self.count.erased, later.erased);
         let flows = std::mem::replace(&mut self.count.flows, vec![(later.standing, later.serial)]);
         let place = std::mem::replace(&mut self.count.place, later.place);
         let around = self.raised();
-        let head = self.count.events.len();
-        if later.splice.is_some() {
-            self.count.events.push(Event::Spliced { count: 0 });
+        if let Some((_, record)) = later.splice {
+            self.count.writing.push(record);
         }
-        let stands = later.splice.or(self.count.standing_at);
+        let stands = later
+            .splice
+            .map(|(part, _)| part)
+            .or(self.count.standing_at);
         let standing = std::mem::replace(&mut self.count.standing_at, stands);
         let answer = walk(self, kept);
         self.count.standing_at = standing;
-        if let Some(splice) = later.splice {
-            let end = self.count.events.len();
-            self.count.events[head] = Event::Spliced {
-                count: (end - head - 1) as u32,
-            };
-            self.count.events[splice as usize] = Event::Splice {
-                start: head as u32 + 1,
-                end: end as u32,
-            };
-            self.count.splices.insert(head as u32 + 1, splice);
+        if later.splice.is_some() {
+            self.count.writing.pop();
         }
         self.count.erased = erased;
         self.count.flows = flows;
@@ -1892,78 +1997,71 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         (answer, raised)
     }
 
-    /// Walks a part before the rule that says where it stands: the
-    /// events of the walk are passed over where they are, and replayed
-    /// where `stands` is told the answer. A tuple that makes its own type
-    /// walks its fields to find their types, and each stands in its
-    /// field once the type is made. O(1) beside the walk.
-    pub(crate) fn apart<T>(&mut self, walk: impl FnOnce(&mut Self) -> T + Send) -> (T, Apart) {
-        let head = self.count.events.len();
-        self.count.events.push(Event::Spliced { count: 0 });
+    /// Walks a part in a record of its own (`Check::walked`), which is
+    /// read only where `stands` places it. O(1) beside the walk.
+    pub(crate) fn apart<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> (T, Logged) {
+        let start = self.count.events.len() as u32;
+        let record = self.count.new_record();
+        self.count.writing.push(record);
         let answer = walk(self);
-        let end = self.count.events.len();
-        self.count.events[head] = Event::Spliced {
-            count: (end - head - 1) as u32,
+        self.count.writing.pop();
+        let logged = Logged {
+            record,
+            start,
+            end: self.count.events.len() as u32,
         };
-        let apart = Apart {
-            start: head as u32 + 1,
-            end: end as u32,
-        };
-        (answer, apart)
-    }
-
-    /// The events of a part that logged none: placed anywhere, they are
-    /// nothing. O(1).
-    pub(crate) fn apart_of_nothing(&self) -> Apart {
-        let at = self.count.events.len() as u32;
-        Apart { start: at, end: at }
+        (answer, logged)
     }
 
     /// Walks what stands nowhere: a question a search asks, as whether
     /// a proof is found, whose events are none of the term written. They
     /// are placed nowhere at once, and its uses are spent on no path.
     /// O(1) beside the walk, and the locals it used.
-    pub fn aside<T>(&mut self, walk: impl FnOnce(&mut Self) -> T + Send) -> T {
-        let (answer, apart) = self.apart(walk);
-        self.placed_nowhere(apart);
+    pub fn aside<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
+        let (answer, logged) = self.apart(walk);
+        self.placed_nowhere(logged);
         answer
     }
 
-    /// Says that a part walked apart stands here: its events are
-    /// replayed here, or nowhere where nothing is counted.
-    pub(crate) fn stands(&mut self, apart: Apart) {
-        if apart.is_empty() {
+    /// Says that a part walked stands here: its record is read here, or
+    /// nowhere where nothing is counted. A record is placed once: a part
+    /// a rule takes twice, as a subject and as a value, stands where it
+    /// was first taken. O(1).
+    pub(crate) fn stands(&mut self, logged: Logged) {
+        if logged.is_empty()
+            || self.count.placed.contains_key(&logged.record)
+            || self.count.nowhere.contains_key(&logged.record)
+        {
             return;
         }
         if self.count.erased > 0 {
-            self.placed_nowhere(apart);
+            self.placed_nowhere(logged);
             return;
         }
-        let splice = self.count.events.len() as u32;
-        self.count.events.push(Event::Splice {
-            start: apart.start,
-            end: apart.end,
-        });
-        self.count.splices.insert(apart.start, splice);
+        let record = logged.record;
+        let part = self.count.push(Event::Part { record });
+        self.count.placed.insert(record, part);
     }
 
-    /// Says that the events of a part walked apart stand nowhere, and
-    /// that the uses it logged are none on any path (`spent`). O(the
-    /// locals it used and their uses).
-    pub(crate) fn placed_nowhere(&mut self, apart: Apart) {
-        if apart.is_empty() {
+    /// Says that the events of a part walked stand nowhere, and that the
+    /// uses it logged are none on any path (`spent`). O(the locals it
+    /// used and their uses).
+    pub(crate) fn placed_nowhere(&mut self, logged: Logged) {
+        if logged.is_empty()
+            || self.count.placed.contains_key(&logged.record)
+            || self.count.nowhere.contains_key(&logged.record)
+        {
             return;
         }
-        // The event is no part of the walk in work: it marks the walk
-        // apart as placed, wherever the walk stands now.
+        let at = self.count.events.len() as u32;
         self.count
-            .events
-            .push(Event::Nowhere { start: apart.start });
-        for event in &self.count.events[apart.start as usize..apart.end as usize] {
+            .nowhere
+            .insert(logged.record, (at, logged.start, logged.end));
+        for event in &self.count.events[logged.start as usize..logged.end as usize] {
             if let Event::Use { local, .. } = event
                 && let Some(uses) = self.count.uses.get_mut(local)
             {
-                uses.retain(|&(event, _)| event < apart.start || event >= apart.end);
+                uses.retain(|&(event, _)| event < logged.start || event >= logged.end);
             }
         }
     }
@@ -1995,7 +2093,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             self.count.erased -= 1;
         } else {
-            self.count.events.push(Event::Leave);
+            self.count.push(Event::Leave);
             self.count.flows.pop();
         }
     }
@@ -2070,7 +2168,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let entry = Entry(Some(self.count.events.len() as u32));
         let place = self.count.place;
-        self.count.events.push(Event::EnterConstant {
+        self.count.push(Event::EnterConstant {
             type_,
             value: None,
             computes,
@@ -2089,17 +2187,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// What `walk` refuses.
     pub fn computed<E>(
         &mut self,
-        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
-    ) -> Result<crate::rules::typed::Walked<R::Unknown>, E> {
-        // Walked apart: its events, the standing among them, stand where
-        // the statement that binds it takes it.
-        self.walked_apart(|check| {
+        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
+    ) -> Result<Typed<R::Unknown>, E> {
+        // A part of its own: its events, the standing among them, stand
+        // where the statement that binds it takes it.
+        self.walked(|check| {
             let entry = check.enter_constant(Value::sort(None), Computes::Always);
             let walked = walk(check);
-            if let Ok(typed) = &walked
-                && let Ok(value) = check.value(typed)
-            {
-                check.constant_ends(entry, value, typed.type_());
+            if let Ok(typed) = &walked {
+                check.stands_inside(typed);
+                if let Ok(value) = check.value(typed) {
+                    check.constant_ends(entry, value, typed.type_());
+                }
             }
             check.leave();
             walked
@@ -2224,7 +2323,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if self.count.erased > 0 {
             return StatementDepth(None, self.count.erased);
         }
-        self.count.events.push(Event::Begins);
+        self.count.push(Event::Begins);
         StatementDepth(Some(self.count.events.len() as u32 - 1), 0)
     }
 
@@ -2247,17 +2346,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         depth: StatementDepth,
         part: P,
-        write: impl FnOnce(&mut Self, P) -> T + Send,
+        write: impl FnOnce(&mut Self, P) -> T,
     ) -> T {
         let began = depth.0.filter(|_| self.count.erased == 0);
         if let Some(began) = began {
-            self.count.events.push(Event::Front { began });
+            self.count.push(Event::Front { began });
             let front = self.count.events.len() as u32 - 1;
             self.count.fronts.push((began, front));
         }
         let written = write(self, part);
         if began.is_some() {
-            self.count.events.push(Event::EndFront);
+            self.count.push(Event::EndFront);
             self.count.fronts.pop();
         }
         written
@@ -2367,7 +2466,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (Reason::Member(member), None) => self.count.leans.push(Leaned::Member(member)),
             (Reason::Own, None) => self.count.acted += 1,
         }
-        self.count.events.push(Event::Reason(reason));
+        self.count.push(Event::Reason(reason));
     }
 
     /// Says that the part walked next is given whole to a binder of a
@@ -2593,7 +2692,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn oblige(&mut self, obligation: Obligation<R::Unknown>) -> Result<(), Wrong> {
         let place = self.count.place;
         if self.count.declaring {
-            self.count.events.push(Event::Oblige(obligation, place));
+            self.count.push(Event::Oblige(obligation, place));
             return Ok(());
         }
         match self.judge_whole(obligation) {
@@ -2607,7 +2706,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Ok(())
             }
             Err(Refusal::Stuck(_)) => {
-                self.count.events.push(Event::Oblige(obligation, place));
+                self.count.push(Event::Oblige(obligation, place));
                 Ok(())
             }
             Err(Refusal::Wrong(wrong)) => Err(wrong),
@@ -2932,9 +3031,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Forgets the log of a member that is given up.
     pub fn discard_count(&mut self) {
         self.count.declaring = false;
-        self.count.events.clear();
+        self.count.clear_log();
         self.count.uses.clear();
-        self.count.splices.clear();
         self.count.open_branches.clear();
         self.count.standing_at = None;
         self.count.faults.clear();

@@ -527,7 +527,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `Misplaced` where the part was not written in the unknown's scope,
-    /// and `Unplaced` where it holds events of a walk apart not placed.
+    /// or where it holds events of a walk apart not placed.
     pub fn fill_unknown(
         &mut self,
         unknown: Unknown,
@@ -538,8 +538,8 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         }
         // The walk that gives it placed its events where it stood
         // (`Check::taken_up`): none are left to stand here.
-        if part.made.apart.is_some_and(|apart| !apart.is_empty()) {
-            return Err(Wrong::Unplaced.into());
+        if part.made.logged.is_some_and(|logged| !logged.is_empty()) {
+            return Err(Wrong::Misplaced.into());
         }
         let term = self.with_its_type(unknown, part.term());
         self.solve_unknown(unknown, term);
@@ -802,7 +802,6 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 part: part.term(),
                 value,
                 local,
-                stays: std::marker::PhantomData,
             },
         ))
     }
@@ -938,15 +937,13 @@ impl Late {
 
 /// A statement reserved in front of the statement in work
 /// (`Check::reserve`): its name, the unknown that stands for its part,
-/// and the one that stands for the value of its name. It is not `Send`,
-/// so a rule's closure does not carry it out of the walk it was made in.
+/// and the one that stands for the value of its name.
 #[derive(Debug)]
 #[must_use]
 pub struct Reserved {
     part: Term,
     value: Unknown,
     local: crate::rules::value::Local<Unknown>,
-    stays: std::marker::PhantomData<*const ()>,
 }
 
 impl Reserved {

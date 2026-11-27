@@ -548,7 +548,7 @@ fn element_address(
     }
     pointer(check, node, &array)?;
     let type_ = index_type(check, node, &array)?;
-    let walked = check.walked_apart(|check| {
+    let walked = check.walked(|check| {
         let type_ = check.written_typed(type_)?;
         let expected = check.as_expected(&type_)?;
         crate::expression::check_against(check, index, expected)
@@ -573,9 +573,7 @@ fn element_address(
         return at_cell(check, node, array, index);
     }
     let began = check.began();
-    let typed = check
-        .computed(|check| at_cell(check, node, array, index))?
-        .part();
+    let typed = check.computed(|check| at_cell(check, node, array, index))?;
     Ok(match crate::front::constant(check, node, &began, typed)? {
         Ok(name) | Err(name) => name,
     })
@@ -586,7 +584,7 @@ fn closed(check: &mut Ck<'_>, index: &Operand) -> Elab<bool> {
     let Operand::Walked { part, .. } = index else {
         return Ok(false);
     };
-    let value = check.walked_value(part)?;
+    let value = check.value(part)?;
     let value = check.weak_head(value)?;
     Ok(matches!(
         check.shape(value)?.0,
@@ -599,7 +597,7 @@ fn at_cell(check: &mut Ck<'_>, node: Node, array: Operand, index: Operand) -> El
     let at_cell = crate::cells::role(check, node, Role::AtCell)?;
     let natural = crate::cells::role(check, node, Role::NaturalOf)?;
     let at_cell = at_cell.clone_walked(check)?;
-    let number = check.walked_apart(|check| {
+    let number = check.walked(|check| {
         let natural = natural.clone_walked(check)?;
         crate::expression::call_written(check, node, natural, vec![(Some("x"), index)])
     })?;
@@ -684,7 +682,7 @@ fn write_cell(
         let value = match packed {
             false => held_at(check, value, held)?,
             true => {
-                let part = check.walked_apart(|check| {
+                let part = check.walked(|check| {
                     let pack = crate::cells::role(check, value, Role::Pack)?.clone_walked(check)?;
                     let typed = crate::expression::call_written(
                         check,
@@ -710,7 +708,7 @@ fn write_cell(
 
 /// The value written to a cell, walked at the type the cell holds.
 fn held_at(check: &mut Ck<'_>, value: Node, held: Value<Unknown>) -> Elab<Operand> {
-    let part = check.walked_apart(|check| {
+    let part = check.walked(|check| {
         let type_ = check.written_typed(held)?;
         let expected = check.as_expected(&type_)?;
         crate::expression::check_against(check, value, expected)

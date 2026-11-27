@@ -152,9 +152,8 @@ fn converted(
     let word = reading.answer(check, word)?;
     let word = check.written_typed(word)?;
     let at_word = check.as_expected(&word)?;
-    let number = check.walked_apart(|check| {
-        Ok::<_, Stop>(check.number(Fresh::NEW, at_word, negative, words)?)
-    })?;
+    let number = check
+        .walked(|check| Ok::<_, Stop>(check.number(Fresh::NEW, at_word, negative, words)?))?;
     let function = library(check, node, Role::Convert, form)?;
     let first = check.run().unknowns.len();
     let built = call_written(
@@ -488,8 +487,8 @@ fn fraction_of(check: &mut Ck<'_>, node: Node, fraction: Role) -> Elab<Typed<Unk
     let function = crate::literals::library(check, node, fraction, form)?;
     let natural = library(check, node, Role::Natural, form)?;
     let natural = check.as_expected(&natural)?;
-    let one = check
-        .walked_apart(|check| Ok::<_, Stop>(check.number(Fresh::NEW, natural, false, &[1])?))?;
+    let one =
+        check.walked(|check| Ok::<_, Stop>(check.number(Fresh::NEW, natural, false, &[1])?))?;
     call_written(
         check,
         node,
@@ -556,7 +555,7 @@ pub(crate) fn string<'s>(
     let function = crate::cells::role(check, node, name)?.clone_walked(check)?;
     let telescope = check.telescope(function.type_())?;
     let list = check.parameter(&telescope)?;
-    let part = check.walked_apart(|check| {
+    let part = check.walked(|check| {
         let written = check.written_typed(list)?;
         let expected = check.as_expected(&written)?;
         let count = bytes.len();

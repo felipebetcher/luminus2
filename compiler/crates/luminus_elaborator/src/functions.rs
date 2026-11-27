@@ -419,9 +419,7 @@ pub(crate) fn lambda<'s>(
                         let Value::Local(binder) = local else {
                             return Err(luminus_kernel::Wrong::Malformed.into());
                         };
-                        let typed = check
-                            .walked_apart(|check| check.variable(Fresh::NEW, binder))?
-                            .part();
+                        let typed = check.walked(|check| check.variable(Fresh::NEW, binder))?;
                         let mut writing = writing(check)?;
                         writing.new_statement();
                         let bound = crate::rows::bind_rows(

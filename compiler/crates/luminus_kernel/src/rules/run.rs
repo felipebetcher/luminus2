@@ -420,11 +420,6 @@ pub enum Wrong {
     /// where it was counted (`typed.rs`). A fault of whoever drives the
     /// rule: no term is wrong.
     Misplaced,
-    /// A part walked apart that no rule took and that was not given up,
-    /// or one taken twice: its events would be counted nowhere, or twice
-    /// (`replay.rs`, `walks_placed`). A fault of whoever drives the rule:
-    /// no term is wrong.
-    Unplaced,
     /// A block mentions a block the kernel did not admit.
     NotAdmitted,
     /// A call inside a cycle of calls is not smaller by the lists the

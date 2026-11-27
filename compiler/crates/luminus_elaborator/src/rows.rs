@@ -75,7 +75,7 @@
 //! name stands, as the kernel walks the term there.
 //!
 //! **Where the scrutinee is counted.** The scrutinee, and the value a
-//! pattern opens, is walked apart (`Check::walked_apart`), and the rows
+//! pattern opens, is walked as a part of its own (`Check::walked`), and the rows
 //! keep it so (`scrutinee_apart`): its uses count where it stands in the
 //! term written, in the subject of the split that looks at it or as the
 //! value of the binding of the name a row gives it, by the rule of a
@@ -171,7 +171,7 @@ pub(crate) struct Rows {
     /// The scrutinee, walked apart, until a split or a name takes it:
     /// its uses count where it stands then. One that stood where nothing
     /// is counted stands again.
-    root: Option<luminus_kernel::Walked<Unknown>>,
+    root: Option<Typed<Unknown>>,
     /// The names an or-pattern of a binding binds, in the order of the
     /// fields of the tuple its sides give: that of the first side taken.
     order: Option<Vec<Token>>,
@@ -379,8 +379,9 @@ pub(crate) fn bind_rows<'s>(
 /// walked apart, so that its uses count where it stands then, or where
 /// nothing is counted. A part walked in a counted position of its own
 /// would leave its uses there, whatever the rows make of it.
-fn scrutinee_apart(root: Typed<Unknown>) -> Elab<luminus_kernel::Walked<Unknown>> {
-    root.walked().map_err(|_| Wrong::Misplaced.into())
+fn scrutinee_apart(root: Typed<Unknown>) -> Elab<Typed<Unknown>> {
+    root.standing_anywhere()
+        .map_err(|_| Wrong::Misplaced.into())
 }
 
 impl Rows {
@@ -497,8 +498,8 @@ impl Rows {
             return Ok(check.variable(Fresh::NEW, local)?);
         }
         let root = self.root.take().ok_or(Wrong::Misplaced)?;
-        self.root = check.again_kept(&root).ok().map(Typed::kept);
-        Ok(root.part())
+        self.root = check.again(&root).ok();
+        Ok(root)
     }
 
     /// Where a split of a place is blamed: the scrutinee as written, or
@@ -1152,7 +1153,7 @@ impl Rows {
                     at: Stands::Root, ..
                 },
                 Some(given_back),
-            ) => Some(self.root.replace(given_back.kept())),
+            ) => Some(self.root.replace(given_back)),
             _ => None,
         };
         let expected = offer.expected;
@@ -1255,7 +1256,7 @@ impl Rows {
             else {
                 return Err(Wrong::Malformed.into());
             };
-            let part = check.walked_apart(|check| self.placed(check, place))?;
+            let part = check.walked(|check| self.placed(check, place))?;
             operands.push(Operand::Walked { node: body, part });
         }
         for &origin in carried {

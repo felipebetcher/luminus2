@@ -638,11 +638,11 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
     let counted = check.sort(Fresh::NEW, None, false).unwrap();
     assert!(matches!(check.again(&counted), Err(Wrong::Misplaced)));
 
-    // Walked apart, its events stand where it is taken, once.
+    // Walked as a part, its events stand where it is taken, once.
     let apart = check
-        .walked_apart(|check| check.sort(Fresh::NEW, None, false))
+        .walked(|check| check.sort(Fresh::NEW, None, false))
         .unwrap();
-    assert!(matches!(check.again(&apart.part()), Err(Wrong::Misplaced)));
+    assert!(matches!(check.again(&apart), Err(Wrong::Misplaced)));
 
     // Walked where nothing is counted, it has no events, and stands again.
     let declaring = check.declared_type();
@@ -651,34 +651,47 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
     assert!(check.again(&erased).is_ok());
 }
 
+/// Dropped with neither, a walked part would leave its events counted
+/// nowhere while its term may stand in the block: a fault of the driver,
+/// which a build with assertions stops at the replay.
 #[test]
-fn a_part_walked_apart_is_taken_or_given_up() {
+#[cfg(debug_assertions)]
+#[should_panic(expected = "a part walked is taken by a rule or given up")]
+fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
     let trial = Trial {
         writer: Writer::default(),
         blocks: &[],
         terms: Map::default(),
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
-    // Dropped, its events would be counted nowhere: a fault of the driver.
     let dropped = check
-        .walked_apart(|check| {
+        .walked(|check| {
             // An event logged: a subject no rule takes stands as nothing.
             let _subject = check.subject();
             check.sort(Fresh::NEW, None, false)
         })
         .unwrap();
     drop(dropped);
-    assert!(matches!(check.settle(), Err(Wrong::Unplaced)));
+    let _ = check.settle();
+}
 
+#[test]
+fn a_part_walked_is_taken_or_given_up() {
+    let trial = Trial {
+        writer: Writer::default(),
+        blocks: &[],
+        terms: Map::default(),
+    };
+    let mut check = Check::new(trial, Region::new(), Limits::default());
     // Given up, they stand nowhere, said so.
     let given_up = check
-        .walked_apart(|check| {
+        .walked(|check| {
             // An event logged: a subject no rule takes stands as nothing.
             let _subject = check.subject();
             check.sort(Fresh::NEW, None, false)
         })
         .unwrap();
-    check.given_up(given_up.part());
+    check.given_up(given_up);
     assert!(check.settle().is_ok());
 
     // Walked aside, they stand nowhere at once, and the answer is the

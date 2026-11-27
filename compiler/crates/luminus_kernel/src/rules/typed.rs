@@ -17,11 +17,13 @@
 //! wrong scope. The binders open in the writer: a name bound in front of
 //! a statement since opens one more, and the rule that writes the node
 //! raises the part over it (`Check::here`), so nobody has to remember to.
-//! And the position of the count of uses it was walked in: a rule takes a
-//! part only in the position it entered for it, so a part walked where
-//! nothing is counted cannot stand where its uses count, nor the other
-//! way round. A part walked apart (`Check::apart`) carries its events,
-//! and the rule that takes it places them where it stands.
+//! And what the count of uses holds of its walk: a part a driver walks
+//! through `Check::walked`, as each driver walks every part, carries the
+//! record of the events of its walk, and the rule that takes it places
+//! the record where it stands, wherever and whenever the part was walked.
+//! A part a rule made with no walk of its own is taken only in the
+//! position it was made in, so a part made where nothing is counted
+//! cannot stand where its uses count, nor the other way round.
 //!
 //! **Who writes.** A run of the rules is either a run that writes the
 //! block in work, the elaborator's, or one that reads a finished block,
@@ -53,7 +55,7 @@
 use luminus_terms::{Form, Name, Never, Read, Site, Term, TermBuilder, Unknown, Variable};
 
 use crate::rules::check::Check;
-use crate::rules::count::{Apart, Position};
+use crate::rules::count::{Logged, Position};
 use crate::rules::holds::Holding;
 use crate::rules::run::Refusal;
 use crate::rules::run::{Run, Wrong};
@@ -242,22 +244,7 @@ pub type Over<'s, R> = <<R as Run<'s>>::Writing as Writing>::Node;
 pub struct HoldsWhat(Option<Box<Holding>>);
 
 /// A term of the block in work that a rule typed, its type, and where it
-/// was made. Only a rule makes one (the top of this module). It is not
-/// `Send`, so no closure a rule calls holds one:
-///
-/// ```compile_fail
-/// fn rule_closure<T: Send>(_: T) {}
-/// let part: Option<luminus_kernel::Typed<luminus_terms::Unknown>> = None;
-/// rule_closure(move || part);
-/// ```
-///
-/// and nor does it hold a subject:
-///
-/// ```compile_fail
-/// fn rule_closure<T: Send>(_: T) {}
-/// let subject: Option<luminus_kernel::Subject> = None;
-/// rule_closure(move || subject);
-/// ```
+/// was made. Only a rule makes one (the top of this module).
 #[must_use]
 pub struct Typed<U> {
     pub(crate) term: Term,
@@ -273,10 +260,6 @@ pub struct Typed<U> {
     /// (`Check::typed`), and a part made of another moves it whole, so no
     /// rule sets it after and none can forget to.
     holding: Option<Box<Holding>>,
-    /// A part stays where it was made: it is not `Send`, and a closure a
-    /// rule calls to get a part is, so no such closure can hold a part
-    /// walked before the rule entered the position the closure walks in.
-    pub(crate) stays: std::marker::PhantomData<*const ()>,
 }
 
 impl<U: std::fmt::Debug> std::fmt::Debug for Typed<U> {
@@ -297,10 +280,11 @@ pub(crate) struct Made {
     pub(crate) environment: Environment,
     /// How many binders were open in the writer.
     pub(crate) depth: u32,
-    /// The position of the count of uses it was walked in.
+    /// The position of the count of uses it was made in.
     pub(crate) position: Position,
-    /// Its events in the log of the count, where it was walked apart.
-    pub(crate) apart: Option<Apart>,
+    /// The events of its walk, where a driver walked it as a part
+    /// (`Check::walked`): the rule that takes it places them.
+    pub(crate) logged: Option<Logged>,
     /// Whether it is a local that holds the mark of a cell in the frame,
     /// which only `end_cell` and the statement that opens what `cell`
     /// gave take (`Check::take`, LUS4031).
@@ -308,10 +292,9 @@ pub(crate) struct Made {
 }
 
 /// Whether a part was walked where nothing is counted, so that it has
-/// no events and may stand twice: walked apart there, its walk logged
-/// none.
+/// no events and may stand twice: its walk logged none.
 fn stood_where_nothing_counts(made: &Made) -> bool {
-    made.position == Position::Erased && made.apart.is_none_or(Apart::is_empty)
+    made.position == Position::Erased && made.logged.is_none_or(Logged::is_empty)
 }
 
 impl<U: Copy> Typed<U> {
@@ -352,91 +335,25 @@ impl<U: Copy> Typed<U> {
         self
     }
 
+    /// The part, where a rule may take it anywhere: its walk has a
+    /// record of its own (`Check::walked`), or logged nothing. A part a
+    /// rule made in a counted position with no walk of its own is given
+    /// back: its events stand where it was made.
+    ///
+    /// # Errors
+    ///
+    /// The part, where it may stand only where it was made.
+    pub fn standing_anywhere(self) -> Result<Self, Self> {
+        if self.made.logged.is_none() && self.made.position != Position::Erased {
+            return Err(self);
+        }
+        Ok(self)
+    }
+
     /// What it holds, taken to be given to the part a rule makes of it,
     /// or to the name it is bound to.
     pub(crate) fn holding_taken(&mut self) -> Option<Box<Holding>> {
         self.holding.take()
-    }
-
-    /// The part as one that may be handed to a rule from outside the
-    /// closure the rule calls: one walked apart, whose events stand where
-    /// it is taken, or one walked where nothing is counted, which has
-    /// none and is taken only where nothing is counted.
-    ///
-    /// # Errors
-    ///
-    /// The part, where it was walked in a counted position of its own.
-    pub fn walked(self) -> Result<Walked<U>, Self> {
-        if self.made.apart.is_none() && self.made.position != Position::Erased {
-            return Err(self);
-        }
-        Ok(self.kept())
-    }
-
-    /// The part kept across the closures of a rule that takes it later,
-    /// still taken only in the position it was made in (`Check::take`
-    /// refuses it elsewhere): the list a `Sized` sees as an array, which
-    /// stands where the `Sized` does. Whoever keeps a part so is listed
-    /// (`luminus_cli/tests/structure.rs`, `DECIDERS`). A part whose place
-    /// a later rule decides is walked apart instead.
-    pub fn kept(self) -> Walked<U> {
-        Walked {
-            term: self.term,
-            type_: self.type_,
-            made: self.made,
-            value: self.value.get(),
-            holding: self.holding,
-        }
-    }
-}
-
-/// A part walked apart (`Check::walked_apart`), whose events stand where
-/// a rule takes it, or walked where nothing is counted (`Typed::walked`):
-/// the one part that may reach a rule from outside the closure the rule
-/// calls, and `Send` where a `Typed` is not. The rule takes the `Typed`
-/// that `part` gives.
-#[must_use]
-pub struct Walked<U> {
-    term: Term,
-    type_: Value<U>,
-    made: Made,
-    value: Option<(Value<U>, u64)>,
-    holding: Option<Box<Holding>>,
-}
-
-impl<U: Copy> Walked<U> {
-    /// Its type.
-    #[must_use]
-    pub fn type_(&self) -> Value<U> {
-        self.type_
-    }
-
-    /// Its term, to read.
-    #[must_use]
-    pub fn term(&self) -> Term {
-        self.term
-    }
-
-    /// The part, for the rule that takes it.
-    pub fn part(self) -> Typed<U> {
-        Typed {
-            term: self.term,
-            type_: self.type_,
-            made: self.made,
-            value: std::cell::Cell::new(self.value),
-            holding: self.holding,
-            stays: std::marker::PhantomData,
-        }
-    }
-}
-
-impl<U: std::fmt::Debug> std::fmt::Debug for Walked<U> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("Walked")
-            .field("term", &self.term)
-            .field("type_", &self.type_)
-            .finish_non_exhaustive()
     }
 }
 
@@ -476,7 +393,6 @@ impl<U> CheckedWaits<U> {
             made: found.made,
             value: found.value,
             holding: found.holding,
-            stays: std::marker::PhantomData,
         }
     }
 }
@@ -588,12 +504,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 environment,
                 depth,
                 position: self.position(),
-                apart: None,
+                logged: None,
                 frame: false,
             },
             value: std::cell::Cell::new(None),
             holding,
-            stays: std::marker::PhantomData,
         }
     }
 
@@ -628,13 +543,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 crate::rules::count::FaultKind::FrameMarkOutOfPlace,
             ));
         }
-        // A run that reads walks each part where its term stands.
-        if !<R::Writing as Writing>::WRITES {
-            return Ok(());
-        }
-        match part.made.apart {
-            Some(apart) => self.stands(apart),
-            None if part.made.position != self.position() => return Err(Wrong::Misplaced),
+        match part.made.logged {
+            Some(logged) => self.stands(logged),
+            // A run that reads walks each part where its term stands.
+            None if <R::Writing as Writing>::WRITES && part.made.position != self.position() => {
+                return Err(Wrong::Misplaced);
+            }
             None => {}
         }
         Ok(())
@@ -672,26 +586,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(value)
     }
 
-    /// The value of a part walked apart, in the environment it was made
-    /// in. A suspension: O(1).
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check.
-    pub fn walked_value(
-        &mut self,
-        walked: &Walked<R::Unknown>,
-    ) -> Result<Value<R::Unknown>, Wrong> {
-        if let Some((value, found)) = walked.value
-            && found == self.state.region.dropped
-        {
-            return Ok(value);
-        }
-        let root = self.state.root;
-        self.state
-            .argument(&self.run, root, walked.term, walked.made.environment)
-    }
-
     /// The term of a part as it stands under the binders open now, for
     /// the node of the rule that takes it. O(1).
     pub(crate) fn here(&mut self, typed: &Typed<R::Unknown>) -> Term {
@@ -702,33 +596,39 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term
     }
 
-    /// Walks a part before the rule that takes it says where it stands:
-    /// its events are placed where it is taken (`Check::apart`).
-    pub fn walked_apart<E>(
+    /// Walks a part: the events of its walk are a record of their own,
+    /// which the rule that takes it places where it stands, wherever the
+    /// part was walked (`Check::stands`). Each driver walks every part
+    /// through it. A part the walk gives that carries a record of its own
+    /// stands as the whole of this walk: its record is placed at the end
+    /// of this one. O(1) beside the walk.
+    ///
+    /// # Errors
+    ///
+    /// What `walk` refuses.
+    pub fn walked<E>(
         &mut self,
-        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
-    ) -> Result<Walked<R::Unknown>, E> {
-        let (walked, apart) = self.apart(|check| {
-            let typed = walk(check)?;
-            // A part the walk gives that was walked apart itself stands
-            // as the whole of this walk: its events are placed at its
-            // end, inside it.
-            if let Some(inner) = typed.made.apart {
+        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
+    ) -> Result<Typed<R::Unknown>, E> {
+        let (walked, logged) = self.apart(|check| {
+            let mut typed = walk(check)?;
+            if let Some(inner) = typed.made.logged.take() {
                 check.stands(inner);
             }
             Ok(typed)
         });
-        let typed = walked?;
-        Ok(Walked {
-            term: typed.term,
-            type_: typed.type_,
-            made: Made {
-                apart: Some(apart),
-                ..typed.made
-            },
-            value: typed.value.get(),
-            holding: typed.holding,
-        })
+        let mut typed = walked?;
+        typed.made.logged = Some(logged);
+        Ok(typed)
+    }
+
+    /// Places the record of a part here, inside the position a rule
+    /// entered for it, where the rule leaves the position before it
+    /// gives the part on: whoever takes it later places nothing. O(1).
+    pub(crate) fn stands_inside(&mut self, part: &Typed<R::Unknown>) {
+        if let Some(logged) = part.made.logged {
+            self.stands(logged);
+        }
     }
 
     /// A part a walk taken up gives, inside `resume`: it stands where the
@@ -737,8 +637,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// and is written as the solution of its unknown (`fill_unknown`).
     /// O(1).
     pub fn taken_up(&mut self, mut part: Typed<R::Unknown>) -> Typed<R::Unknown> {
-        if let Some(apart) = part.made.apart.take() {
-            self.stands(apart);
+        if let Some(logged) = part.made.logged.take() {
+            self.stands(logged);
         }
         part
     }
@@ -747,13 +647,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// stand nowhere, and its uses are spent on no path (`spent`). What
     /// else the walk did stays: an unknown it made is one of its
     /// statement, solved by a stage or said open where the statement
-    /// ends, as any other. A part walked apart is taken by a rule or
-    /// given up here, once: the replay refuses one that is neither
-    /// (`Wrong::Unplaced`). A part walked in place has no events to give
+    /// ends, as any other. A part walked in place has no events to give
     /// up. O(the locals the walk used and their uses).
     pub fn given_up(&mut self, part: Typed<R::Unknown>) {
-        if let Some(apart) = part.made.apart {
-            self.placed_nowhere(apart);
+        if let Some(logged) = part.made.logged {
+            self.placed_nowhere(logged);
         }
     }
 
@@ -821,27 +719,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             made: typed.made,
             value: std::cell::Cell::new(typed.value.get()),
             holding: typed.holding.clone(),
-            stays: std::marker::PhantomData,
-        })
-    }
-
-    /// A second typed term of a part kept that stood where nothing is
-    /// counted, as `again`.
-    ///
-    /// # Errors
-    ///
-    /// `Misplaced` where the part was walked where its uses count.
-    pub fn again_kept(&self, kept: &Walked<R::Unknown>) -> Result<Typed<R::Unknown>, Wrong> {
-        if !stood_where_nothing_counts(&kept.made) {
-            return Err(Wrong::Misplaced);
-        }
-        Ok(Typed {
-            term: kept.term,
-            type_: kept.type_,
-            made: kept.made,
-            value: std::cell::Cell::new(kept.value),
-            holding: kept.holding.clone(),
-            stays: std::marker::PhantomData,
         })
     }
 
@@ -859,7 +736,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         environment: Environment,
     ) -> Typed<R::Unknown> {
         let mut part = self.part_now(term, type_, environment);
-        part.made.apart = Some(self.apart_of_nothing());
+        part.made.logged = Some(Logged::NOTHING);
         part
     }
 
@@ -880,12 +757,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 environment,
                 depth,
                 position: self.position(),
-                apart: None,
+                logged: None,
                 frame: false,
             },
             value: std::cell::Cell::new(None),
             holding: None,
-            stays: std::marker::PhantomData,
         }
     }
 }

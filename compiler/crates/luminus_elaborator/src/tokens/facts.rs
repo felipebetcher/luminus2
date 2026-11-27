@@ -123,8 +123,8 @@ pub(super) fn fact_found(
         // A fact is written back where nothing is counted, apart, and
         // stands where the cast takes it.
         &move |check| {
-            let fact = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
-            Ok(fact.part())
+            let fact = check.walked(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
+            Ok(fact)
         },
         target,
     )?;

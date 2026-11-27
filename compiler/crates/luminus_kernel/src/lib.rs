@@ -30,8 +30,8 @@ pub use rules::copies::{
     Copied, Copies, CopiesWalked, Copy, CopyFails, Crossed, Cycles, Demanded, Stopped,
 };
 pub use rules::count::{
-    Apart, Began, Fault, FaultKind, Faults, Holds, KeptSubject, Later, Raised, Standing,
-    StatementDepth, StuckAt, Subject,
+    Began, Fault, FaultKind, Faults, Holds, Later, Logged, Raised, Standing, StatementDepth,
+    StuckAt, Subject,
 };
 pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::decided::{Decided, Goal};
@@ -65,7 +65,7 @@ pub use rules::shape::{
 };
 pub use rules::termination::{CycleMention, Handed, Passed, goes_down};
 pub use rules::typed::{
-    Checked, CheckedWaits, Expected, HoldsWhat, Mismatched, Over, Reads, Typed, Walked, Writing,
+    Checked, CheckedWaits, Expected, HoldsWhat, Mismatched, Over, Reads, Typed, Writing,
 };
 pub use rules::typing::Statements;
 pub use rules::typing::{
