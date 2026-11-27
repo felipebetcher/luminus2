@@ -1683,8 +1683,7 @@ fn state_role(
         | Role::ContentAt
         | Role::FrameCell
         | Role::Forgettable
-        | Role::Thaw
-        | Role::Freeze
+        | Role::Freezable
         | Role::Kept
         | Role::BytesOfValidValue
         | Role::Text

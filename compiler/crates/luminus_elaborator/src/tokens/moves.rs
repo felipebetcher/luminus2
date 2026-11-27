@@ -22,6 +22,19 @@ pub(super) struct Instance<'s> {
     arguments: Vec<Value>,
 }
 
+impl<'s> Instance<'s> {
+    /// The type of the instance where it is a member of the table: the
+    /// trait at its arguments past its binders. None of a field of a
+    /// record.
+    pub(super) fn trait_at(&self, check: &mut Elaborator<'s>) -> Elab<Option<Value>> {
+        let InstanceOf::Member(block, member) = self.of else {
+            return Ok(None);
+        };
+        let target = check.writer_mut().import(block, member);
+        Ok(Some(check.declared_type_of(target)?))
+    }
+}
+
 /// Where an instance is: a member the table holds, or a field of the
 /// record a spine head projects from.
 enum InstanceOf<'s> {
@@ -47,7 +60,10 @@ pub(super) fn fractional<'s>(
     check: &mut Elaborator<'s>,
     held: &Held,
 ) -> Elab<Option<Instance<'s>>> {
-    instance_of(check, Role::Fractional, held, Applied::ButPart)
+    let Some(asked) = read(check, held.type_)? else {
+        return Ok(None);
+    };
+    instance_of(check, Role::Fractional, &asked, Applied::ButPart)
 }
 
 /// The instance of a trait of the moves at the head of a token: at a
@@ -59,24 +75,16 @@ pub(super) fn fractional<'s>(
 pub(super) fn instance_of<'s>(
     check: &mut Elaborator<'s>,
     trait_: Role,
-    held: &Held,
+    asked: &Asked,
     applied: Applied,
 ) -> Elab<Option<Instance<'s>>> {
-    let Some(asked) = read(check, held.type_)? else {
-        return Ok(None);
-    };
     let Some((trait_block, trait_member)) = check.elaboration.role(trait_) else {
         return Ok(None);
     };
     let of = match (&asked.head, asked.function) {
-        (Head::Former(..), _) => {
-            let weak = check.weak_head(held.type_)?;
-            let (Shape::Rigid(former, _), _) = check.shape(weak)? else {
-                return Ok(None);
-            };
-            let former = crate::operators::key_of(&former);
+        (Head::Former(former), _) => {
             let trait_ = (std::sync::Arc::as_ptr(trait_block) as usize, trait_member);
-            match check.elaboration.instance((trait_, former)) {
+            match check.elaboration.instance((trait_, *former)) {
                 crate::operators::InTable::Declared(Some(block), member) => {
                     InstanceOf::Member(block, member)
                 }
@@ -509,7 +517,11 @@ pub(super) fn forgotten(
     if !moves {
         return Err(no_room(check, node));
     }
-    let Some(instance) = instance_of(check, Role::Forgettable, &held, Applied::Nothing)? else {
+    let instance = match read(check, held.type_)? {
+        Some(asked) => instance_of(check, Role::Forgettable, &asked, Applied::Nothing)?,
+        None => None,
+    };
+    let Some(instance) = instance else {
         return Err(cannot_die(check, node));
     };
     let of = value_operand(check, node, of)?;
@@ -639,8 +651,7 @@ pub(crate) fn held_local(check: &mut Elaborator<'_>, local: Local) -> Elab<Held>
 /// A move through an instance: the instance applied to the arguments it
 /// is given, its premises left out, projected to the field of its trait
 /// named `field` and called on `operands`, bound in front of the
-/// statement and opened into `count` names with none written, as `moved`
-/// binds the call of a role.
+/// statement and opened into `count` names with none written.
 pub(super) fn moved_through<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
@@ -700,44 +711,15 @@ pub(super) fn moved_through<'s>(
 
 /// The instance as a part: the member's mention, or the field of the
 /// record it is.
-fn instance_mentioned<'s>(check: &mut Elaborator<'s>, instance: &Instance<'s>) -> Elab<Typed> {
+pub(super) fn instance_mentioned<'s>(
+    check: &mut Elaborator<'s>,
+    instance: &Instance<'s>,
+) -> Elab<Typed> {
     match instance.of {
         InstanceOf::Member(block, member) => crate::resolve::member(check, block, member),
         InstanceOf::Field(record, field) => {
             let record = check.written_typed(record)?;
             crate::expression::field_written(check, record, field)
         }
-    }
-}
-
-/// A move: the call of a `tracked function` of the module of memory,
-/// bound in front of the statement and opened into `count` names with
-/// none written, or the one name where it gives no tuple.
-pub(super) fn moved(
-    check: &mut Elaborator<'_>,
-    node: Node,
-    name: Role,
-    operands: Vec<(&'static str, Operand)>,
-    count: usize,
-) -> Elab<Vec<Local>> {
-    let function = crate::cells::role(check, node, name)?;
-    let Some(statement) = crate::front::statement_began(check) else {
-        return Err(no_room(check, node));
-    };
-    let operands: Vec<(Option<&'static str>, Operand)> = operands
-        .into_iter()
-        .map(|(name, operand)| (Some(name), operand))
-        .collect();
-    // The move is a statement in front of the one in work: it is walked
-    // where that one began, in no position entered since.
-    let made = crate::front::write_in_front(check, statement, operands, |check, operands| {
-        let function = function.clone_walked(check)?;
-        let began = check.began();
-        let call = crate::expression::call_written(check, node, function, operands)?;
-        crate::front::opened(check, node, &began, call, count)
-    })?;
-    match made {
-        Some(made) => Ok(made),
-        None => Err(no_room(check, node)),
     }
 }

@@ -41,10 +41,10 @@ pub(super) fn facts_answering(
     }
     let mut answering: Vec<FactFit> = Vec::new();
     // A fact is a declared former (`Check::is_fact`).
-    let Head::Former(block, member) = asked.head else {
+    let Head::Former((block, member)) = asked.head else {
         return Ok(Vec::new());
     };
-    'facts: for (value, held) in crate::unify::facts_here(check, (block, member))? {
+    'facts: for (value, held) in crate::unify::facts_here(check, (block, member.index() as u32))? {
         let mut target = held;
         let mut bound = Bound::new();
         for (position, &argument) in asked.arguments.iter().enumerate() {

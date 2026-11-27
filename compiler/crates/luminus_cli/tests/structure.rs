@@ -623,11 +623,6 @@ const DECIDERS: &[Decider] = &[
                  and a move of the search for tokens",
             ),
             (
-                "luminus_elaborator/src/tokens/moves.rs free moved",
-                "a move of the search, a statement in front walked where the statement in work \
-                 began",
-            ),
-            (
                 "luminus_elaborator/src/tokens/moves.rs free moved_through",
                 "a move of the search through an instance: the instance, then the call of its \
                  field, each a statement in front walked where the statement in work began",

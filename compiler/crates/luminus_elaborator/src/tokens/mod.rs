@@ -168,27 +168,29 @@ pub(crate) use request::{Proved, address_of, prove, token_head};
 /// a call inside a spine, `F(x).Owned`, is no part of its key.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Head {
-    Former(usize, u32),
-    Spine { root: Rooted, fields: Vec<u32> },
+    /// The former's key: the address of its block, zero for the block in
+    /// work, and its member, as the table of instances keys it.
+    Former(crate::names::Key),
+    Spine {
+        root: Rooted,
+        fields: Vec<u32>,
+    },
 }
 
 /// What a spine that does not reduce starts from.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Rooted {
     Local(Local),
-    Member(usize, u32),
+    Member(crate::names::Key),
 }
 
-/// The key of a member of a block: the address of the block and the
-/// member's index.
+/// The key of a member of a block: the address of the block, zero for the
+/// block in work, and the member.
 fn member_key(
     block: Option<&std::sync::Arc<luminus_terms::Block>>,
     member: luminus_terms::Member,
-) -> (usize, u32) {
-    (
-        crate::constructors::address(block).unwrap_or(0),
-        member.index() as u32,
-    )
+) -> crate::names::Key {
+    (crate::constructors::address(block).unwrap_or(0), member)
 }
 
 impl Head {
@@ -197,8 +199,7 @@ impl Head {
         block: Option<&std::sync::Arc<luminus_terms::Block>>,
         member: luminus_terms::Member,
     ) -> Self {
-        let (block, member) = member_key(block, member);
-        Self::Former(block, member)
+        Self::Former(member_key(block, member))
     }
 }
 
@@ -208,8 +209,7 @@ impl Rooted {
         block: Option<&std::sync::Arc<luminus_terms::Block>>,
         member: luminus_terms::Member,
     ) -> Self {
-        let (block, member) = member_key(block, member);
-        Self::Member(block, member)
+        Self::Member(member_key(block, member))
     }
 }
 

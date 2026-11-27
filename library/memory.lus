@@ -1836,23 +1836,57 @@ public forget_at = tracked function (
 // freeze by name, `pinned = memory.freeze(at = table);`, and what it binds is
 // the fact; the checker calls both around a request that only reads and that a
 // Frozen answers (lang.md 4.6).
-#[role(freeze)]
 public external freeze: tracked function (
     T: Type = _,
     at: Pointer(T),
     content: Content(T) = _,
     part: Part = _,
-    access: Access(at, content, part = part) = _,
+    token: Access(at, content, part = part) = _,
 ) -> Frozen(at, content);
 
-#[role(thaw)]
 public external thaw: tracked function (
     T: Type,
     at: Pointer(T),
     content: Content(T),
-    splits: Splits(T),
-    frozen: Frozen(at, content),
-) -> (part: Part, access: Access(at, content, part = part));
+    splits: Splits(T) = _,
+    fact: Frozen(at, content),
+) -> (part: Part, token: Access(at, content, part = part));
+
+// A token frozen into a fact, and read through it, through its former's
+// instance of `Freezable` (lang.md 4.6, `Frozen`): the token as a function
+// of its cell's type, address, content and part, and the fact as one of
+// the first three. The checker finds the fact of a token's former by the
+// instance, and writes `instance.thaw(T, at, content, fact)` where a
+// request that only reads finds no token, and `instance.freeze(at)` after
+// the statement.
+#[role(Freezable)]
+public Freezable = free type (
+    Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type,
+    Fact: function (T: Type, at: Pointer(T), content: Content(T)) -> ghost Type,
+) {
+    public (
+        freeze: tracked function (
+            T: Type = _,
+            at: Pointer(T),
+            content: Content(T) = _,
+            part: Part = _,
+            token: Token(T, at, content, part) = _,
+        ) -> Fact(T, at, content),
+        thaw: tracked function (
+            T: Type,
+            at: Pointer(T),
+            content: Content(T),
+            splits: Splits(T) = _,
+            fact: Fact(T, at, content),
+        ) -> (part: Part, token: Token(T, at, content, part)),
+    ),
+};
+
+#[instance]
+public freezable_of_access: Freezable(
+    function (T, at, content, part) { Access(at, content, part = part) },
+    function (T, at, content) { Frozen(at, content) },
+) = .(freeze = freeze, thaw = thaw);
 
 // ---- Read-only static data -------------------------------------------------
 // A string: bytes, and at its address a zero after them. It has no size of

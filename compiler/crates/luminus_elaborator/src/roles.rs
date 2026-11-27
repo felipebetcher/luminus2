@@ -167,6 +167,7 @@ roles! {
     // The traits of the moves of a token (`language/tokens.md`, The
     // moves), whose instances the search writes its moves through.
     Fractional = "Fractional": "ghost function (Token: function (part: Part) -> tracked Type) -> free Type" { 0: "function (Token: function (part: Part) -> tracked Type, split: tracked function (p: Part, q: Part, whole: Token(part_sum(p, q))) -> (left: Token(p), right: Token(q)), join: tracked function (p: Part, q: Part, left: Token(p), right: Token(q)) -> (whole: Token(part_sum(p, q)))) -> Fractional(Token)" },
+    Freezable = "Freezable": "ghost function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type, Fact: function (T: Type, at: Pointer(T), content: Content(T)) -> ghost Type) -> free Type" { 0: "function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type, Fact: function (T: Type, at: Pointer(T), content: Content(T)) -> ghost Type, freeze: tracked function (T: Type = _, at: Pointer(T), content: Content(T) = _, part: Part = _, token: Token(T, at, content, part) = _) -> Fact(T, at, content), thaw: tracked function (T: Type, at: Pointer(T), content: Content(T), splits: Splits(T) = _, fact: Fact(T, at, content)) -> (part: Part, token: Token(T, at, content, part))) -> Freezable(Token, Fact)" },
     Forgettable = "Forgettable": "ghost function (Token: function (T: free Type, at: Pointer(T), content: Content(T)) -> tracked Type) -> free Type" { 0: "function (Token: function (T: free Type, at: Pointer(T), content: Content(T)) -> tracked Type, forget: tracked function (T: free Type, at: Pointer(T), content: Content(T), token: Token(T, at, content)) -> (token: Token(T, at, .Uninitialized))) -> Forgettable(Token)" },
     // The token of an invariant that is open, and the instructions of the
     // target an atomic region admits (`luminus_kernel`, `replay/region.rs`).
@@ -226,8 +227,6 @@ roles! {
     FrameCell = "cell": "function (T: linear Type) -> (at: Pointer(T), access: Access(at, .Uninitialized), mark: Frame(at))",
     Held = "held",
     EndCell = "end_cell",
-    Thaw = "thaw": "tracked function (T: Type, at: Pointer(T), content: Content(T), splits: Splits(T), frozen: Frozen(at, content)) -> (part: Part, access: Access(at, content, part = part))",
-    Freeze = "freeze": "tracked function (T: Type = _, at: Pointer(T), content: Content(T) = _, part: Part = _, access: Access(at, content, part = part) = _) -> Frozen(at, content)",
     Text = "Text": "free Type",
     TextOf = "text_of": "ghost function (bytes: List(FixedInteger(.Unsigned, .Bits8))) -> Text",
     TextAddress = "text_address",

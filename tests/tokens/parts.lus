@@ -42,6 +42,17 @@ frozen_field = function (at: Pointer(Pair), value: ghost Pair, pinned: Frozen(at
     at.left
 };
 
+// A record that holds a token with no part that splits is not thawed: each
+// thaw gives the content again, so it asks `Splits` of the cell's type, and
+// the cut below part 1 is refused.
+external Key: tracked Type;
+#[instance]
+external no_mask_of_key: NoMask(Key);
+Locked = type { (n: u64, key: Key) };
+locked = function (at: Pointer(Locked), value: ghost Locked, pinned: Frozen(at, .Initialized(value))) -> u64 {
+    at.n //~ ERROR LUS4019
+};
+
 // A value used once is not forgotten where an empty cell is asked.
 Coin = linear type { Heads, Tails };
 overwritten = function (at: Pointer(Coin), held: Access(at, Coin.Heads)) -> (held: Access(at, Coin.Tails)) {
