@@ -537,8 +537,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   unfolds only where its cycle is whole, and a call of one whose list
   names a parameter does not unfold where the argument there is a
   projection or an application of a variable (`evaluate.rs`). The
-  answers kept are forgotten where the position moves
-  (`position_moved`).
+  answers that read the position are forgotten where it moves
+  (`position_moved`), and no cell keeps what read it.
   A rule that makes a call go down in a new way is a new `Measure`
   (`luminus_terms`), compared in `goes_down`, and a new answer of
   `Check::passed` for what an argument is.
@@ -1206,12 +1206,17 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - The cell of a neutral holds one step, or, once an opening ended at a
   value that is no neutral with nothing read that rests on a refinement,
   that value (`NeutralNode::whole`). A step whose evaluation read what a
-  refinement gave is no cell at all, since a cell outlives the
-  refinement. An opening takes a `Since` where it begins, and evaluation
+  refinement gave, or a member of the block in work, is no cell at all,
+  since a cell outlives the refinement and a move of the position: a
+  definition opened where its cycle is whole would otherwise unfold
+  through its cell at a position where it is not, and the kernel's walk
+  goes back from the position where every cycle is whole to that of each
+  body. An opening takes a `Since` where it begins, and evaluation
   writes a cell only through `Region::keep_step` and `keep_weak_head`,
   which take it and ask what was read since: a new step of the machine
   cannot keep a cell without that question. A cell a rule that compares
-  filled (`unfold_compared`) is never opened through for that. Conversion asks
+  fills (`unfold_compared`) asks it of the position from where the walk
+  of its spine began, and is never opened through for that. Conversion asks
   `State::stepped` for the step, which makes it again where the cell
   holds the weak head.
 - What an answer read that may change is noted by the region in one

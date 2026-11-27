@@ -23,30 +23,24 @@ shortens a life and never lengthens one.
 ## What the counts showed
 
 On one check of the base of the library (`luminus check --root
-std=library library/prelude.lus`), dev profile, before and after:
+std=library library/prelude.lus`), dev profile:
 
 - 96 to 98% of the answers of each memo read nothing that may change and
-  last the check. The pairs: 184,874 of 193,488 kept (the count of kept
-  doubled, since a fit is kept now, under its own key).
-- Answers that hang on an unknown: 47 of the waiting ones on the base
-  (stuck), 301 of the walks. Two of each were dropped by a solution.
-- The class memo answers 43% of its questions (314,126 of 726,020), was
-  42.6%. Of the 412k misses, only 255 are of a key kept before and
-  dropped; 20,712 are hidden by the floor (a refinement came in after
-  the answer). The rest are new keys: a type is evaluated again to
-  another value, which no memo by value can answer.
-- `stuck` answers 47% (451,680 of 955,819), was 42%.
-- Steps of evaluation 8,697,067 before, 8,760,416 after (+0.7%); turns of
-  conversion 662,044 to 660,130; the nodes of spines walked by the
-  steps that compare 421,626 to 358,199. Instructions +1.2%.
-
-The steps rose, and the cause is not found. Ruled out: the directed key
-(an undirected one gives the same steps), the order of answers kept
-over one another, the position (forgetting all at a move gives the
-same). With every answer living in the refinement in force, as before,
-the new code takes 9.16M steps, so what answers outlive pays for most of
-the cost; the rest seems to be the reads an answer read again now tells
-the reading in work.
+  last the check.
+- Steps of evaluation: 8,696,561 before answers kept their reads,
+  8,069,339 now (-7.2%); instructions 22.73G to 21.88G; peak memory
+  54 MB to 45 MB. What is left above the old count, in 18 blocks of
+  1,150, is the directed key of a pair: 823 pairs asked are kept the
+  other way round.
+- Kept and read again, by memo: pairs 96,700 kept, 4.6% read again (a
+  pair decided in its own turn is not kept); types 99,916, 22.6%;
+  neutral types 36,626, 23.9%; through 32,903, 66.7%; stuck 70,708,
+  60.8%; walks 239,922, 16.0%. A walk answered at its leaf is kept: not
+  keeping the 45,573 of them takes 0.45% more instructions. At their
+  most in one check the memos hold about 1.5 MB together.
+- Of the class memo's misses, 20,712 are hidden by the floor (a
+  refinement came in after the answer). Most are new keys: a type is
+  evaluated again to another value, which no memo by value can answer.
 
 ## Depth of a spine that waits
 
@@ -81,8 +75,3 @@ fields to the telescope without forcing the subject.
   unknown before it asks), and a value of the block in work is evaluated
   again after a move. The drop stays for the principle; a program that
   shows it is owed.
-- A cell outlives a move of the position: a definition of the block
-  opened where its cycle was whole keeps its body in the cell of its
-  mention, and a position where the cycle is not whole reads it there
-  (`State::unfold` reads the cell before it asks `Run::whole`). Not
-  shown by a program; to be checked.
