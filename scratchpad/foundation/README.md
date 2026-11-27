@@ -360,6 +360,13 @@ built yet, and what is open.
 - The join of a `match` (`syntax.md`, `match`) still names an access and the
   `Effects`. Where its scrutinee is not a variable it could open the parts that
   differ as a loop does, for every token.
+- A part asked as a closed fraction against a part held that is no number,
+  `keep(p = 2/3)` with `h: Access(at, v, part = p)`, passes the budget of
+  the arithmetic (LUS9002) where it is short (LUS4019): reading `2/3` as a
+  quotient of parts costs the refutation of `2/3 < p` more than the budget.
+- A request where paths meet whose part the deciders cannot compare yet
+  stops with what it waited on (LUS9004): no statement stands there to
+  reserve its moves in (`tokens/mod.rs`, `answer`).
 - The search chooses a candidate by its address for a list of formers of the
   library (`tokens.md`). A loop's choice of the token that comes back is
   general; the search's could be the same.

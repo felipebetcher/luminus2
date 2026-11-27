@@ -44,11 +44,11 @@ never = function (at: Pointer(u64), v: ghost u64, p: Part, h: Access(at, v, part
     (left = _, x = 0)
 };
 
-// Once `?n` is `k`, `small` says `p <= 1/2`, and `2/3` is more than `h`
-// holds: the request is short where it was asked.
+// Once `?n` is `k`, `small` says `p <= 1/2`, and the whole is more than
+// `h` holds: the request is short where it was asked.
 short = function (at: Pointer(u64), v: ghost u64, k: Natural, sized: Sized(before(k)), p: Part, h: Access(at, v, part = p))
     -> (left: Access(at, v, part = _), x: u64) {
     small = at_least(n = _, sized = sized, p = p);
-    keep(at = at, p = 2/3); //~ ERROR LUS4019
+    keep(at = at, p = 1); //~ ERROR LUS4019
     (left = _, x = 0)
 };

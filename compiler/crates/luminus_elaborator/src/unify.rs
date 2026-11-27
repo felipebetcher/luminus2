@@ -948,9 +948,10 @@ impl Since {
 /// out, Defaults):
 ///
 /// 1. the search, for a token that waited where its call ended, which
-///    only a token as it stands answers here (`tokens/`); it comes before
-///    the stages that read what a token fixes, as the content a read asks
-///    `Full` of;
+///    only a token as it stands answers here (`tokens/`), or that waits
+///    on what a request before it claimed, taken up where that is
+///    written (`tokens/waiting.rs`); it comes before the stages that read
+///    what a token fixes, as the content a read asks `Full` of;
 /// 2. the value of its type, where the type has one;
 /// 3. the table of instances, for a binder at a slot the table fills;
 /// 4. a hypothesis in scope;

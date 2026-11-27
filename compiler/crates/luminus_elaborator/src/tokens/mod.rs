@@ -11,8 +11,10 @@
 //! binder stood, and the binders its request leaves open are made after
 //! the moves, so a move that gives a new value, as `thaw` its part, is in
 //! their scope. A request whose address is not known there waits as an
-//! unknown for the end of its statement (`unify.rs`, `settle_token`),
-//! where only a token as it stands answers it.
+//! unknown for the end of its statement (`unify.rs`, `token`), where only
+//! a token as it stands answers it. A request whose part the deciders
+//! cannot compare yet waits with its token, its moves reserved in front
+//! and written once what it waited on is solved (`waiting.rs`).
 //!
 //! **A request** is the type of the binder: a head and its arguments
 //! (`Head`, `request.rs`, `headed`). The head is what the type reduces to:

@@ -195,7 +195,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   an index of the kernel's log of its own (`index.rs`), the answer by an address
   (`address.rs`), the mend (`mend.rs`), the cut and the mend of a token
   of another former than `Access` through its instance of `Divisible`
-  (`divided.rs`), a fact thawed (`frozen.rs`),
+  (`divided.rs`), a fact thawed (`frozen.rs`), a request whose part the
+  deciders cannot compare yet, its moves reserved in front and its token
+  claimed until they are written (`waiting.rs`),
   the moves written, each a call through the instance of a trait of
   `memory.lus` at the token's former (`moves.rs`: `split`, `joined`,
   `forgotten`, `moved_through`), and the errors (`report.rs`).
@@ -207,8 +209,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   they left blocked (`fit`, `converted`, `applied`, `give_fitted`,
   `tuple_at`, `constructor_fields`, `written_back`), the end of a
   statement and the end of a definition.
-- `unknowns`: the unknowns of the block in work, what waits on each, and
-  the trail an attempt is given up by.
+- `unknowns`: the unknowns of the block in work, what waits on each, the
+  tokens requests that wait claimed (`Claim`), and the trail an attempt is
+  given up by.
 - `usage`: what the classes and the count of uses refuse of a statement,
   as diagnostics.
 - `valid`: the deciders of `Valid(T, bytes)` and `Kept`.
@@ -219,7 +222,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `walk`: a step of the walk that reads a type not known yet, kept on the
   unknown it waits on, and what one chooses for itself where its
   statement or its definition ends (`Chosen`), walked by the rule of its
-  form, which cannot wait again.
+  form, which cannot wait again; and the moves of a request that waits,
+  in the statement reserved for them (`Step::Moves`, `keep_moves`).
 
 ## Across modules
 

@@ -127,6 +127,23 @@ candidate answers; the rest are then answered as above. Among the requests
 taken, a request of a fixed part takes its part before a request of the call
 at a field or a cell of the same token cuts it.
 
+**A request that waits.** A request whose token is found, but whose part the
+deciders cannot compare yet with the part asked, the same or less, because a
+hypothesis they read holds an unknown not fixed yet, waits for that unknown,
+and is answered once it is fixed, as where it stands: its moves stand in front
+of its statement, whatever was written after it. A later request that the
+token it waits for would answer, at an address not proved apart, waits for it,
+so the requests at one token are answered in the order they are written.
+Where the unknown is never fixed, the error is LUS2002 for that unknown, where
+it was left out; where it is fixed and the part asked is more than is held,
+LUS4019 at the request.
+
+```
+big = at_most(n = _, sized = sized, p = p);   // `half_of(?n) <= p`: `?n` is fixed where the definition ends
+keep(at = at, p = 1/3);                       // needs `1/3 < p`, which `big` gives then: waits, and splits `h` then
+(left = _, x = 0)                             // waits for `keep`, and takes the rest
+```
+
 **What a request takes.** A token whose type has a part is taken by part; one
 with no part is taken whole.
 

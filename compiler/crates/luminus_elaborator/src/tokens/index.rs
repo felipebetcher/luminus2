@@ -17,6 +17,12 @@
 //!   event of each branch, and as they were where each part walked later
 //!   was marked (`later`), for a search answered there (`standing_at`).
 //!
+//! A use stands where the count reads it: one of a part walked later, as
+//! the moves of a request that waited (`waiting.rs`), stands where that
+//! part was marked, before where a later search stands though it was
+//! logged after; and so does a claim on a token, at the mark of the moves
+//! it waits for (`on_the_path`).
+//!
 //! **It is valid for a part of the log, and knows which.** It keeps how
 //! many events it read and the stamp of the last (`read`, `stamp`). The
 //! only way to a question is `asked`, which reads the log first: the
