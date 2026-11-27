@@ -47,7 +47,9 @@
 //! because a local is never used for two variables and a solved unknown
 //! stays solved, with what its comparison read (`answers.rs`); a
 //! comparison that is given up takes its pairs with it
-//! (`Check::rollback`). The key is the pair in its direction, and a fit is
+//! (`Check::rollback`). A pair decided in its own turn is not kept: it
+//! costs what a lookup does, and on the base of the library half the
+//! pairs equal are so and few are asked again. The key is the pair in its direction, and a fit is
 //! another key than a conversion, so no answer follows which side was
 //! written first (Lean's issue 15706 is an unordered key over a comparison
 //! that is not symmetric). Another way of comparing than conversion would
@@ -597,6 +599,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // its answer began: every turn after reads from there on.
         let mut first = None;
         let start = self.state.region.reading_starts();
+        let steps = self.state.steps;
         // A pair compared with its levels aside says nothing of levels.
         let keeps_pairs = self.state.levels_aside == 0;
         // The arithmetic is asked of the first pair with a head it
@@ -685,7 +688,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
             }
         }
-        if let (Conversion::Equal, Some(pair)) = (&answer, first) {
+        // A pair decided in its own turn, with nothing nested and nothing
+        // opened, is decided again for what a lookup costs: it is not
+        // kept. Each turn is a step.
+        let went_past_its_turn = steps.saturating_sub(self.state.steps) > 1;
+        if let (Conversion::Equal, Some(pair)) = (&answer, first)
+            && went_past_its_turn
+        {
             let reads = self.reads_since(start);
             self.state.region.pairs.keep(pair, (), reads);
         }
