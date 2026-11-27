@@ -35,12 +35,15 @@ could stand here.
 The crate is three modules, and what each reaches is held by its type.
 `rules/` is the rules every run runs, with the facts about levels the
 check keeps and the tries of its driver; `oracle/` is `Kernel::admit`;
-`writer/` is what only a run that writes a block with
-unknowns reaches: the `Writer`, the rules that need a `Writes` run, quote,
+`writer/` is what only a check that writes a block with
+unknowns reaches: the `Writer`, the rules of a check whose unknowns are
+the writer's, quote,
 and what a proposer searches for, the ranks of levels (`ranks.rs`),
 whether a lemma states a rule (`rule_stands.rs`), and what a search asks
-of the count's log and of a `match` before it is written (`search.rs`). The run of
-`Kernel::admit` is no `Writes`, and its `Writing` is `Reads`, so it cannot
+of the count's log and of a `match` before it is written (`search.rs`). The block in
+work is the check's (`Check::work`), and the kind of unknown names it
+(`Unknowns::Work`): the unknowns of `Kernel::admit` are `Never` and its
+work is `Frozen`, so it cannot
 reach the writer, and no file of `rules/` or `oracle/` names it
 (`luminus_cli/tests/structure.rs`).
 
@@ -48,9 +51,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   them: evaluation (`evaluate.rs`), conversion (`convert.rs`), typing and
   the telescope (`typing.rs`), the rule of a call and of a tuple
   (`call.rs`), the rules that bind binders (`binders.rs`), and the rules
-  of a declaration (`admit.rs`). Each is written once. `Run` gives the
-  terms of the block in work, which hold the value of each unknown
-  given one (`Read::solution`); it is
+  of a declaration (`admit.rs`). Each is written once. `Run` says only
+  what an unknown is. The check holds the block in work (`Work`), whose
+  terms hold the value of each unknown given one (`Read::solution`); who
+  runs the rules is
   handed no comparison to solve, and what a rule tells is kept on the
   check, where the driver reads it: the reads of other blocks
   (`take_reads`), the leans (`take_leans`), and a fact about levels,
@@ -143,8 +147,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`solve_proof`), each where it stands. A statement
   in front takes its part through `in_front`, and a walk taken up later
   through `resume`. The type a rule asks a part at is an `Expected`.
-  A rule writes its node through the `Writing` of its run: `Writer`, the
-  builder of a block being written, or `Reads`, the node of a finished
+  A rule writes its node through the work of its check: `Writer`, the
+  builder of a block being written, or `Frozen`, the node of a finished
   term. `Check::checked` is the rule of a part found where a type is
   asked, and the only one, of one step: where its comparison is
   blocked, it answers that it waits (`Next`), and the driver keeps the
@@ -177,15 +181,17 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   raise makes its entry given at once (`give_part`), of the type of what
   typed its term. The checkpoint takes back the
   values given since and gives up the entries made since. A block that
-  stands has no open entry left (`Check::entries_open`). The scope of an
+  stands has no open entry left: the writer leaves a check only through
+  `Check::freeze`, which refuses an entry still open, and a block that
+  failed gives up what it left open first (`give_up_open`). The scope of an
   entry is its environment: a local the writer binds keeps the level of
   its binder (`Check::bind_local`), and a local is in a scope where the
   value there at its level is the local (`Check::local_level`,
   `scope_within`). Each entry made is told to the driver with the spot
   and the refinement (`Check::take_made`), not taken back by a
   checkpoint.
-- `writer/writes.rs` and `writer/quote.rs` are the rules that only a run
-  that writes a block with unknowns reaches (`Writes`): an unknown, a
+- `writer/writes.rs` and `writer/quote.rs` are the rules that only a
+  check that writes a block with unknowns reaches: an unknown, a
   value written back as a term, the statements a sequence binds in front
   of the one in work, and the solution of an unknown. A type written back
   from values (`written_typed`) is read by the kernel's driver, and a

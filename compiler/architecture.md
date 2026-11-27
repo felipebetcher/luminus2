@@ -123,9 +123,9 @@ before. A driver that stops between two steps drops the rule: an
 attempt given up takes back the check, the unknowns, the logs and where
 the writer stood, and a statement that failed leaves nothing past
 itself. A rule writes its own
-node, through the `Writing` of its run: the elaborator's `Writer`, which
+node, through the work of its check: the elaborator's `Writer`, which
 holds the builder of the block and gives no one else a term of it, or
-the kernel's `Reads`, which reads the node that is there. So the
+the kernel's `Frozen`, which reads the node that is there. So the
 elaborator writes no term and types none, and a rule has one text.
 
 What crosses between a rule and a driver is made by a rule
@@ -142,8 +142,8 @@ before the step that asks it, and a part a rule made with no walk of
 its own is taken only in the position it was made in (`Misplaced`); a
 part stands twice only where nothing is counted (`Check::again`). The
 type a rule asks a part at is an `Expected`, which only a rule makes. A
-value written back as a term is quote, which is in the kernel behind
-what the elaborator answers for its unknowns (`Writes`); its answer is
+value written back as a term is quote, which is in the kernel and is
+reached only by a check that writes; its answer is
 typed by the kernel's driver before a rule takes it, and a comparison
 that driver leaves blocked is handed back to the elaborator, which asks
 it again (`Check::take_handed_back`). What the elaborator

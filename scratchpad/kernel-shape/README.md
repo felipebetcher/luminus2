@@ -83,13 +83,14 @@ Wave 5 is in work on `refactor/no-run`: an unknown as an entry of the
 context, and the kernel no longer generic. Steps 1 to 6 are landed: an
 open entry is a row of the kernel's table, its scope is the environment
 it holds, and the entries a check made are a list the elaborator reads
-through one door. Step 7 is in work, and the trial of the writer is the
-kernel's checkpoint. `wave5.md` has the design, the order of the steps
+through one door. Step 7 is landed: the block in work is the check's,
+the writer leaves it only frozen, and of `Run` only the type of
+unknowns is left. `wave5.md` has the design, the order of the steps
 and where each stands.
 
 What is left runs in this order, one session at a time, since each
-changes what the next one reads: the rest of step 7 (the writer is the
-check's work), then the piece wave 4 left, then steps 8 and 9. The
+changes what the next one reads: the piece wave 4 left, then steps 8
+and 9. The
 piece wave 4 left comes before step 8 because it removes the brackets
 of the count, which are five of the dozen functions of the kernel that
 still run a closure of the driver, and step 8 turns what is left of
