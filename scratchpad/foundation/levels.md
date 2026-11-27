@@ -63,9 +63,12 @@ the scheme of levels the compiler holds, and why.
 ## Why lazy
 
 A full instance written at every use grows with the depth of definitions
-that use one another. Fixing the inner levels at their least (Lean's way;
-Sozeau and Tabareau 2014 minimize too, and say it "may compromise
+that use one another. Fixing the inner levels at their least (Agda's
+way under `--cumulativity`, which sets a level bounded only above to
+zero; Sozeau and Tabareau 2014 minimize too, and say it "may compromise
 generality") refuses valid programs where nobody can write a level.
+Lean 4 does not: it fixes an inner level by the equations it is in, and
+refuses one they leave open.
 Sozeau and Bezem (2025) name the same blow-up under implicit
 cumulativity and answer with variance on every definition and the
 algorithm of Bezem and Coquand (TCS 2022), which takes `+ k` and `max`
