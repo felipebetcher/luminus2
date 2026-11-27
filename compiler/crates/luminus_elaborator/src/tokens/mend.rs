@@ -14,7 +14,7 @@ use super::*;
 /// the record of what the pieces hold (`language/memory.md`, The mend).
 /// None where no shell is at the address.
 pub(super) fn mended_at(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     asked: Option<Value>,
     target: &crate::addresses::Address,
@@ -156,44 +156,22 @@ pub(super) fn mended_at(
     )?))
 }
 
-/// An access emptied where it holds a value: forgotten where the value is
-/// of class `free`, and LUS4006 where it is used once.
-pub(super) fn emptied(check: &mut Ck<'_, '_>, node: Node, held: Held) -> Elab<Held> {
-    let Some([of, at, content, _]) = check.access_parts(held.type_)? else {
+/// An access emptied where it holds a value: forgotten (`moves.rs`,
+/// `forgotten`).
+pub(super) fn emptied(check: &mut Elaborator<'_>, node: Node, held: Held) -> Elab<Held> {
+    let Some([_, _, content, _]) = check.access_parts(held.type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     if matches!(check.content_value(content)?, Some(None)) {
         return Ok(held);
     }
-    let class = check.class_of(of)?;
-    if class.in_program != luminus_kernel::Answer::Yes
-        || class.used_once != luminus_kernel::Answer::No
-    {
-        return Err(check.elaboration.error_found_by(
-            Code::CellCannotDie,
-            "memory.md",
-            at_node(node),
-            Message::new(
-                "an empty cell is asked, and the cell holds a value used once: move it out first",
-            ),
-        ));
-    }
-    let at = value_operand(check, node, at)?;
-    let access = token_operand(check, node, &held)?;
-    let made = moved(
-        check,
-        node,
-        Role::Forget,
-        vec![("at", at), ("access", access)],
-        1,
-    )?;
-    held_local(check, made[0])
+    forgotten(check, node, held, true)
 }
 
 /// The token at an address, as it stands: an access there, or one mended
 /// from its pieces where its shell is there.
 pub(super) fn piece_at(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     target: &crate::addresses::Address,
 ) -> Elab<Option<Held>> {
@@ -213,7 +191,7 @@ pub(super) fn piece_at(
 }
 
 /// The content a request fixes, where it fixes one.
-pub(super) fn asked_content(check: &mut Ck<'_, '_>, asked: &Asked) -> Elab<Option<Value>> {
+pub(super) fn asked_content(check: &mut Elaborator<'_>, asked: &Asked) -> Elab<Option<Value>> {
     match asked.roles.content {
         Some(position) if !is_open(check, asked.arguments[position])? => {
             Ok(Some(asked.arguments[position]))
@@ -224,7 +202,7 @@ pub(super) fn asked_content(check: &mut Ck<'_, '_>, asked: &Asked) -> Elab<Optio
 
 /// The tokens a shell names in `taken`, in order, each a local no use on
 /// the path to here spent, where it is one.
-pub(super) fn named_tokens(check: &mut Ck<'_, '_>, taken: Value) -> Elab<Vec<Option<Held>>> {
+pub(super) fn named_tokens(check: &mut Elaborator<'_>, taken: Value) -> Elab<Vec<Option<Held>>> {
     let Some(named) = check.named_pieces(taken)? else {
         return Ok(Vec::new());
     };
@@ -241,7 +219,7 @@ pub(super) fn named_tokens(check: &mut Ck<'_, '_>, taken: Value) -> Elab<Vec<Opt
 }
 
 /// A token in scope of a type all of whose values are one.
-pub(super) fn token_of_type(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<Held>> {
+pub(super) fn token_of_type(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Held>> {
     let Some(asked) = read(check, type_)? else {
         return Ok(None);
     };

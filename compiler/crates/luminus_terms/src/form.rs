@@ -473,6 +473,12 @@ pub enum Known {
     /// one type that the judgment proves. A hole of it is decided by
     /// reading its type.
     Judged(Judgment),
+    /// `Fractional(Token)` of `memory.lus`, the trait of what splits by
+    /// part (`language/tokens.md`, The moves): a `type` of one parameter,
+    /// a family of tokens over one binder of the known `Part`. Its instance
+    /// at a declared former is the instance of `Splits` there
+    /// (`Instance`).
+    Fractional,
     /// The instance of a judgment at a former, the slot of the table of
     /// instances it is declared at (`language/tokens.md`, The table of
     /// instances): its type, past the binders of a function type, is the
@@ -818,6 +824,7 @@ impl Known {
             | Self::Empty
             | Self::Equivalent
             | Self::Judged(_)
+            | Self::Fractional
             | Self::Gives
             | Self::Layout
             | Self::Lane
@@ -888,6 +895,17 @@ impl Judgment {
             Known::Judged(Self::Depth) => None,
             Known::Judged(judgment) => Some(judgment),
             _ => None,
+        }
+    }
+
+    /// The judgment whose instance at a former an instance of the trait a
+    /// known name is: the judgment of its former, and `Splits` of
+    /// `Fractional` (`language/proofs.md`, `Splits`).
+    #[must_use]
+    pub fn instanced_by(known: Known) -> Option<Self> {
+        match known {
+            Known::Fractional => Some(Self::Splits),
+            known => Self::of(known),
         }
     }
 

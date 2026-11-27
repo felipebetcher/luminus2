@@ -20,7 +20,7 @@ use super::*;
 /// Whether a type is a fact the search answers: a fact of the kernel
 /// (`Check::is_fact`) whose head no decider answers, as the judgments
 /// `Objective` and `Splits` are answered (`deciders.rs`).
-pub(crate) fn is_fact(check: &mut Ck<'_, '_>, type_: Value) -> Elab<bool> {
+pub(crate) fn is_fact(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
     Ok(check.is_fact(type_)? && !crate::deciders::answers(check, type_, false)?)
 }
 
@@ -31,7 +31,7 @@ pub(super) type FactFit = (Value, Value, Value);
 /// The facts in scope that answer a request, innermost first, those that
 /// convert with another counted once.
 pub(super) fn facts_answering(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     asked: &Asked,
 ) -> Elab<Vec<FactFit>> {
@@ -41,10 +41,10 @@ pub(super) fn facts_answering(
     }
     let mut answering: Vec<FactFit> = Vec::new();
     // A fact is a declared former (`Check::is_fact`).
-    let Head::Former(block, member) = asked.head else {
+    let Head::Former((block, member)) = asked.head else {
         return Ok(Vec::new());
     };
-    'facts: for (value, held) in crate::unify::facts_here(check, (block, member))? {
+    'facts: for (value, held) in crate::unify::facts_here(check, (block, member.index() as u32))? {
         let mut target = held;
         let mut bound = Bound::new();
         for (position, &argument) in asked.arguments.iter().enumerate() {
@@ -95,7 +95,7 @@ pub(super) fn facts_answering(
 
 /// The fact that answers a request; none where none does, and LUS4020
 /// where several that say different things do.
-fn answering_fact(check: &mut Ck<'_, '_>, node: Node, asked: &Asked) -> Elab<Option<FactFit>> {
+fn answering_fact(check: &mut Elaborator<'_>, node: Node, asked: &Asked) -> Elab<Option<FactFit>> {
     let answering = facts_answering(check, node, asked)?;
     match answering.as_slice() {
         [] => Ok(None),
@@ -107,7 +107,7 @@ fn answering_fact(check: &mut Ck<'_, '_>, node: Node, asked: &Asked) -> Elab<Opt
 /// The search for a fact given last: the fact, or the fact cast in front
 /// to the arguments asked where `moves` allows it.
 pub(super) fn fact_found(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     asked: &Asked,
     moves: bool,
@@ -139,7 +139,7 @@ pub(super) fn fact_found(
 /// `own`, of the type `type_` asked at `at`, at the end of its
 /// statement: whether it is solved.
 pub(crate) fn fact(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     own: &crate::unify::Own,
     type_: Value,
     at: crate::names::At,

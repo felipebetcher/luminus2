@@ -60,7 +60,7 @@ use luminus_kernel::{Comparison, Conversion, Expected, Later, Subject, Typed, Va
 use luminus_syntax::{Children, Expression, Node, Token};
 use luminus_terms::{Read as _, Unknown};
 
-use crate::elaboration::{Ck, Elab, Stop, blame};
+use crate::elaboration::{Elab, Elaborator, Stop, blame};
 use crate::expression::{call, check_against, checked, match_on, project};
 use crate::names::At;
 use crate::tuples::tuple_of_its_fields;
@@ -100,6 +100,15 @@ pub(crate) enum Step<'s> {
         given: crate::meetings::Given,
         expected: Expected,
     },
+    /// A token of the scope around a lambda, read through its
+    /// environment once the type of the environment is solved: the field
+    /// of the environment binder, and how a message names the token
+    /// (`environment.rs`).
+    Kept {
+        binder: luminus_kernel::Local,
+        field: u32,
+        text: String,
+    },
     /// A comparison of two operands walked, one of a type that waits
     /// (`operators.rs`, `compared`).
     Compare {
@@ -130,7 +139,7 @@ pub(crate) struct Walk<'s> {
 /// for the step and its type: `type_`, or an unknown where the step finds
 /// its type. O(1).
 pub(crate) fn postpone<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'s>,
     step: Step<'s>,
     type_: Option<Expected>,
     on: Unknown,
@@ -138,7 +147,7 @@ pub(crate) fn postpone<'s>(
 ) -> Elab<Typed> {
     let began = check.began();
     let later = crate::tokens::index::later(check);
-    let run = &mut *check.elaboration;
+    let run = &mut check.elaboration;
     let place = run.place(at);
     let asked = match type_ {
         Some(type_) => type_,
@@ -155,7 +164,14 @@ pub(crate) fn postpone<'s>(
     // is its name.
     let (typed, reservation) = match &step {
         Step::Call { node, .. } | Step::Match { node, .. } => {
-            match crate::front::reserved(check, *node, &began, &typed)? {
+            let text = crate::front::as_written(check.elaboration.statement, *node);
+            match crate::front::reserved(check, (text, Some(*node)), &began, &typed)? {
+                Some((name, reservation)) => (name, Some(reservation)),
+                None => (typed, None),
+            }
+        }
+        Step::Kept { text, .. } => {
+            match crate::front::reserved(check, (text.clone(), None), &began, &typed)? {
                 Some((name, reservation)) => (name, Some(reservation)),
                 None => (typed, None),
             }
@@ -164,7 +180,7 @@ pub(crate) fn postpone<'s>(
             (typed, None)
         }
     };
-    let run = &mut *check.elaboration;
+    let run = &mut check.elaboration;
     let walk = Walk {
         step,
         placeholder,
@@ -187,16 +203,16 @@ pub(crate) fn postpone<'s>(
 /// its term solves the unknown that stood for it, and then what that
 /// wakes (`unify::drain`). `forced` says the end of its statement came,
 /// and a step that can choose for itself does.
-pub(crate) fn take_up(check: &mut Ck<'_, '_>, kept: u32, forced: bool) -> Elab<()> {
+pub(crate) fn take_up(check: &mut Elaborator<'_>, kept: u32, forced: bool) -> Elab<()> {
     take_up_alone(check, kept, forced)?;
     crate::unify::drain(check)
 }
 
 /// Takes up a walk that was woken, as `take_up`, and leaves what it woke
 /// to whoever drains: the loop of `unify::drain_since` goes on from it.
-pub(crate) fn take_up_alone(check: &mut Ck<'_, '_>, kept: u32, forced: bool) -> Elab<()> {
+pub(crate) fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, forced: bool) -> Elab<()> {
     let standing_of =
-        |check: &mut Ck<'_, '_>, unknown| crate::elaboration::standing_of(check, unknown);
+        |check: &mut Elaborator<'_>, unknown| crate::elaboration::standing_of(check, unknown);
     let waiting = crate::elaboration::unknowns(check).step_mut(kept);
     if !matches!(waiting.what, Waits::Walk(_)) {
         return Ok(());
@@ -286,7 +302,7 @@ pub(crate) fn take_up_alone(check: &mut Ck<'_, '_>, kept: u32, forced: bool) -> 
 /// (`Check::taken_up`), and its term is the unknown's value, so the part
 /// itself is given up. O(the two comparisons).
 fn solved_meanwhile(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     placeholder: Unknown,
     typed: Typed,
     at: At,
@@ -323,7 +339,7 @@ fn solved_meanwhile(
 impl<'s> Step<'s> {
     /// Goes on with the step: its part, of the type it finds where it
     /// was given none.
-    fn go_on(self, check: &mut Ck<'_, 's>, forced: bool) -> Elab<Typed> {
+    fn go_on(self, check: &mut Elaborator<'s>, forced: bool) -> Elab<Typed> {
         match self {
             Self::Check { node, expected } => {
                 let statement = check.elaboration.statement;
@@ -333,6 +349,16 @@ impl<'s> Step<'s> {
                     // A tuple with no type to take makes its own.
                     let typed = tuple_of_its_fields(check, node, entries)?;
                     return checked(check, node, typed, expected);
+                }
+                // A lambda that waited for its statement is walked at its
+                // end with what is left open (`functions.rs`).
+                if let (true, Expression::Lambda { parameters, body }) =
+                    (forced, statement.expression(node))
+                    && check.waits_on(expected.type_())?.is_none()
+                {
+                    return crate::expression::walked_lambda(
+                        check, node, parameters, body, expected,
+                    );
                 }
                 if let (true, Expression::Number(token)) = (forced, statement.expression(node)) {
                     // A number whose type nothing gave is decided.
@@ -345,6 +371,13 @@ impl<'s> Step<'s> {
                 subject,
                 name,
             } => project(check, value, subject, name),
+            // The subject of the field is told before the binder is
+            // walked, so the use is of that field alone.
+            Self::Kept { binder, field, .. } => {
+                let subject = check.subject();
+                let whole = check.variable(luminus_kernel::Fresh::NEW, binder)?;
+                Ok(check.projection(luminus_kernel::Fresh::NEW, whole, &subject, field)?)
+            }
             Self::Call {
                 node,
                 function,
@@ -385,15 +418,12 @@ impl<'s> Step<'s> {
         }
     }
 
-    /// Whether the step is one that chooses for itself where the end of
-    /// its statement comes: a tuple, which makes its own type.
-    pub(crate) fn chooses(&self, check: &Ck<'_, 's>) -> bool {
+    /// The part a step walks against the type expected of it, where it is
+    /// one.
+    pub(crate) fn checked_part(&self) -> Option<(Node, Expected)> {
         match self {
-            Self::Check { node, .. } => matches!(
-                check.elaboration.statement.expression(*node),
-                Expression::Tuple { .. }
-            ),
-            _ => false,
+            Self::Check { node, expected } => Some((*node, *expected)),
+            _ => None,
         }
     }
 }
@@ -402,7 +432,7 @@ impl<'s> Step<'s> {
     /// Whether the step is a number that waits on the type expected of
     /// it: it is decided when its definition ends
     /// (`language/values.md`, Literals).
-    pub(crate) fn is_number(&self, check: &Ck<'_, 's>) -> bool {
+    pub(crate) fn is_number(&self, check: &Elaborator<'s>) -> bool {
         match self {
             Self::Check { node, .. } => matches!(
                 check.elaboration.statement.expression(*node),
@@ -420,4 +450,19 @@ impl<'s> Walk<'s> {
     pub(crate) fn step(&self) -> &Step<'s> {
         &self.step
     }
+}
+
+/// Whether a part that waits chooses for itself where the end of its
+/// statement comes: a tuple, which makes its own type, and a lambda whose
+/// type is a function type by then, whose binders are of what is left
+/// open (`functions.rs`).
+pub(crate) fn chooses(
+    check: &mut Elaborator<'_>,
+    (node, expected): (Node, Expected),
+) -> Elab<bool> {
+    Ok(match check.elaboration.statement.expression(node) {
+        Expression::Tuple { .. } => true,
+        Expression::Lambda { .. } => check.waits_on(expected.type_())?.is_none(),
+        _ => false,
+    })
 }

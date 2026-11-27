@@ -14,8 +14,9 @@ needs built first. `audit/` holds what the plan cites:
 - `owed.md`: what the phases before the plan owed.
 
 The coordinator is the session that sends a unit its brief. It starts
-the units, reads their plans, reads the diff of what each hands back,
-and lands it.
+the lanes, reads the plans and the diff of what each unit lands, and
+asks. It decides nothing of a design and stands in no unit's way: a
+unit never waits for it.
 
 ## How a unit runs
 
@@ -56,10 +57,37 @@ each defect, which of these now refuses it; a defect with none is not
 fixed, and says why none can be written. The coordinator reads the diff
 of what lands for this.
 
-Where it is another
-unit's subject and too large to carry, tell the coordinator the cause
-and the program before you go on, and the plan gives it a unit that
-yours then waits for where it needs it.
+What you find, you fix, then and there, in a commit of its own: a
+defect beside your subject, a name that is wrong, a duplicate, a
+message with no data, a table that trails the code, a line of the plan
+or of a document that is no longer true. You hold its cause in your
+head now; a session sent for it later starts from nothing and pays two
+whole runs of the tests to land a change of minutes. "Outside my unit"
+is no reason to leave a thing.
+
+**A unit makes no unit.** The plan is done when its rows are closed,
+and it does not get there while each unit closes some of its rows and
+writes the rest as an entry further down: four units landed and four
+entries were added, two of them a unit's own rows under a new number.
+So:
+
+- Your rows are yours until they pass. A row is moved to another unit
+  only where it needs a mechanism that unit builds, said in your plan
+  before you build, not found at the end. "It is a design, not a line"
+  is the work, not a reason.
+- If you cannot finish (what you hold has worn thin, the unit is larger
+  than one session), the unit stays open. Land what passes, write in
+  `unit-N.md` exactly what is left, what you learned that the documents
+  do not say, and what you would do next, and report "not finished".
+  The coordinator starts a session on the same unit at once, which
+  reads that file. The lane does not move on past a unit left open.
+- A defect you meet that is not yours and is too large to fix in
+  passing gets an entry only if the language is not whole without it: a
+  row of the maps, a sentence of `language/` the compiler does not
+  keep, a program refused that should pass. Write the entry with its
+  program and that sentence. A structure that could be better, a cost,
+  an idea go to the `README.md` beside this file, under Open, in three
+  lines, and are no unit.
 
 Research the best known way to do each part before you design it, and
 design for every program that can be written, not for the library. The
@@ -94,7 +122,12 @@ Send your plan to the coordinator when it is written, and go on
 building: it reads the plan, and writes only where something in it is
 unclear or seems off course; it does not decide for you. The decisions
 are yours, including which programs the language accepts: research,
-decide, and write the decision and its reason where it belongs. Ask the
+decide, write the decision and its reason where it belongs, and go on.
+Never end a turn to wait for a decision, an answer or a go-ahead: where
+two ways stand, take the one you would recommend and say why in the
+report. A question the coordinator sends is answered in passing, in
+the plan file or the report. What changes `language/` is said in the
+report, with its program, since the user reads it as news. Ask the
 user, through the coordinator, only where what you would decide
 contradicts what the user said.
 
@@ -105,21 +138,71 @@ now: what was done, moved or tried is in git.
 
 Up to three units run at once, never two of one lane (`plan.md`, What
 may run side by side). A unit works in the worktree its brief gives, on
-a branch cut there from the branch the brief names. Commit as you go
-and push the branch.
+a branch cut there from `origin/main`. Commit as you go and push the
+branch.
 
-While you iterate, run the one test a change concerns. When the work is
-whole, run `compiler/check.sh`, about two minutes, and then the closing
-run (`tests/CLAUDE.md`), seven to ten, each once and one at a time, in
-the background. A unit does not land itself. With both passing on the
-tip of its branch, the tree clean and the branch pushed, it hands back
-and reports. The coordinator lands it on the branch it was cut from,
-by a merge that is fast-forward, and runs the closing run on what landed
-wherever it lands, a stage branch as `main`: `check.sh` checks each kind
-of meeting once, on the smallest program that has it, and on the round
-on the kernel's shape five pieces each broke a meeting of features that
-showed only on a larger program. A commit on `main` by hand of a path a test reads is
-refused by the hook: `main` moves only by such a merge.
+**Tests, at their cost.** Measured over two days of sessions: 40% of a
+session's time was waiting on tests and builds. `compiler/check.sh`
+whole takes about 2 minutes and the closing run (`tests/CLAUDE.md`)
+about 6, each half as long again when another session's run overlaps.
+So each is run whole as few times as the work allows, and the cheap
+check comes first:
+
+- While you iterate, run the one test a change concerns:
+  `cargo test -q -p luminus_cli --test programs -- net=programs NAME`.
+- After you add, move or rename a function, a constant or a table, run
+  the structure test, 20 seconds, and edit the list it names
+  (`cargo test -q -p luminus_cli --test structure`). It failed 29 times
+  in whole runs, most often for a question not listed where it is
+  decided and a constant not said a bound or not.
+- After a change to something every program passes through (a net of
+  the tests, a rewrite of the meetings, the printer, the form of a
+  diagnostic, a role), run that one net over every program before
+  anything whole: `-- net=programs`, 40 seconds, or `-- net=meetings`.
+  One program hides what all of them show.
+- A failure of a whole run is looked at on the one program that failed
+  (`-- net=meetings pairs=all PROGRAM`, under a minute), never by
+  running the whole again. `check.sh` stops at its first failure: fix
+  it, rerun what failed, go through the rest of what `check.sh` runs
+  by hand, each part once, and run `check.sh` whole once more only
+  before landing.
+- A change in how rules meet (the count, the search, a `match`, a
+  meeting of paths) is checked on the meetings with every pair before
+  it is built upon, `-- net=meetings pairs=all`, about 4 minutes in the
+  background: five such changes each broke a meeting that `check.sh`
+  does not hold, and finding them later took a session two hours of
+  halving.
+- Merge `origin/main` before the whole runs, never after them: a result
+  on a tip without `main` does not carry over, and five sessions paid
+  both runs twice for it.
+- A long run goes in the background, and you work meanwhile on what
+  does not need its answer: the documents, the plan file, the report.
+  No loop that sleeps and looks; the harness tells you when it ends.
+- The shell is zsh: quote a pattern (`grep --include='*.rs'`), and there
+  is no `timeout`.
+
+**A unit lands itself.** With `origin/main` merged in, `check.sh` and
+the closing run passing on that commit, and the tree clean:
+
+    git push origin HEAD:main
+
+If the push is refused, `main` moved: merge it, run both again, push
+again. `main` moves only so, forward, on a commit both runs passed.
+The closing run is run at every landing, since `check.sh` checks each
+kind of meeting once, on the smallest program that has it, and on the
+round on the kernel's shape five pieces each broke a meeting that
+showed only on a larger program. Then report, and delete your plan
+file and your entry in `plan.md` in the commit that lands, with what
+the unit left open placed where its next reader looks.
+
+**Then the unit is over.** The next unit of the lane is started by the
+coordinator in a session that reads from the documents: a new subject
+is read best with nothing of the last one in the way. So what the next
+unit needs of yours is written where it will read it, before you land:
+`compiler/architecture.md`, the `CLAUDE.md` of the crate, the top of
+the module, and its entry in `plan.md` where yours changed what it
+stands on. A session goes on only with what continues its own work: a
+thing it found and holds the cause of, a question on what it landed.
 
 A change that fixes a defect lands with what refuses it (above), in the
 same commit. A list every piece adds to (`DECIDERS` and its like, a

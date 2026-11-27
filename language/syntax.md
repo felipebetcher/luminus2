@@ -775,6 +775,10 @@ nothing is expected, `function (r: Resource)` and
 erased.
 
 **Lambdas.** A lambda takes its type, and whether it has a value, from context.
+Where a binder of that type is of a type of class `tracked` that is not known
+yet, the lambda is read once the rest of its statement is, the search for
+tokens among it, since a token of the statement may fix it; one still not
+known then is its environment (below).
 Its parameter list is positional: each entry is a name or a pattern, and the
 lambda names its binders as it likes, in the order of its type, whatever
 kind of function it is: its list declares new names and gives none. An

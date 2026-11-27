@@ -71,3 +71,12 @@ nested = function (resource: Resource) -> Unit {
     give_back(resource);
     { .() }
 };
+
+// `function () { }` where nothing is expected is a function with no
+// binder and no value (`language/syntax.md`, Functions).
+nothing = function () { };
+
+// Where a function type is expected, a function with no `->` has its kind.
+lemma: ghost function (n: u64) -> Unit = function (n: u64) { };
+apply = function (f: ghost function (n: u64) -> Unit, m: u64) -> u64 { m };
+used = function (m: u64) -> u64 { apply(f = function (n: u64) { }, m) };

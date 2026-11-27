@@ -16,7 +16,7 @@ use luminus_kernel::{Shape, Value};
 use luminus_syntax::{StatementForm, Token};
 use luminus_terms::{Kind, Member, Read};
 
-use crate::elaboration::{Ck, Elab};
+use crate::elaboration::{Elab, Elaborator};
 use crate::names::At;
 use crate::roles::Role;
 
@@ -25,8 +25,8 @@ pub const MAIN: &str = "main";
 
 /// Where the statement just elaborated in a root module defines `main`,
 /// asks its type.
-pub(crate) fn defined(check: &mut Ck<'_, '_>) {
-    let run = &*check.elaboration;
+pub(crate) fn defined(check: &mut Elaborator<'_>) {
+    let run = &check.elaboration;
     let statement = run.statement;
     let name = match statement.statement(statement.root()) {
         StatementForm::Definition { name, .. } | StatementForm::External { name, .. } => name,
@@ -46,7 +46,7 @@ pub(crate) fn defined(check: &mut Ck<'_, '_>) {
 
 /// Says LUS6005 at `main` where its type is none of the three. The
 /// definition stands: what mentions it is checked as written.
-fn typed(check: &mut Ck<'_, '_>, member: Member, at: At) -> Elab<()> {
+fn typed(check: &mut Elaborator<'_>, member: Member, at: At) -> Elab<()> {
     let type_ = match check.writer().declaration(member) {
         Some(
             luminus_terms::Declaration::Definition { type_, .. }
@@ -71,8 +71,8 @@ fn typed(check: &mut Ck<'_, '_>, member: Member, at: At) -> Elab<()> {
 }
 
 /// Whether a type is one of the three of `main`.
-fn fits(check: &mut Ck<'_, '_>, type_: Value) -> Elab<bool> {
-    let run = &mut *check.elaboration;
+fn fits(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
+    let run = &mut check.elaboration;
     let (Some(effects), Some(event), Some(exited), Some(list)) = (
         run.role(Role::Effects),
         run.role(Role::Event),
@@ -130,7 +130,7 @@ fn fits(check: &mut Ck<'_, '_>, type_: Value) -> Elab<bool> {
 
 /// A member of the library at values.
 fn applied<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'s>,
     (block, member): (&'s std::sync::Arc<luminus_terms::Block>, Member),
     values: &[Value],
 ) -> Elab<Value> {
@@ -138,7 +138,7 @@ fn applied<'s>(
     Ok(crate::unify::applied(check, luminus_kernel::Callee::Member(target), values)?.0)
 }
 
-fn converts(check: &mut Ck<'_, '_>, left: Value, right: Value) -> Elab<bool> {
+fn converts(check: &mut Elaborator<'_>, left: Value, right: Value) -> Elab<bool> {
     Ok(matches!(
         crate::unify::converted(check, left, right)?,
         luminus_kernel::Conversion::Equal
@@ -149,7 +149,7 @@ fn converts(check: &mut Ck<'_, '_>, left: Value, right: Value) -> Elab<bool> {
 /// is `Effects` at a log, each field before it a log, `List(Event)`, as
 /// the `_` of a result is an erased field before the one that reads it.
 fn effects_back<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'s>,
     type_: Value,
     (effects, log): ((&'s std::sync::Arc<luminus_terms::Block>, Member), Value),
 ) -> Elab<bool> {
@@ -175,7 +175,7 @@ fn effects_back<'s>(
 /// The arguments of a type whose head is a member of the library, where
 /// it is that member.
 fn head_arguments<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'s>,
     type_: Value,
     (block, member): (&'s std::sync::Arc<luminus_terms::Block>, Member),
 ) -> Elab<Option<Vec<Value>>> {
@@ -204,8 +204,8 @@ fn head_arguments<'s>(
 
 /// Says LUS2041 where a name is the `main` of a root module, a
 /// definition of the file, mentioned in code that runs.
-pub(crate) fn mentioned(check: &mut Ck<'_, '_>, name: Token) {
-    let run = &*check.elaboration;
+pub(crate) fn mentioned(check: &mut Elaborator<'_>, name: Token) {
+    let run = &check.elaboration;
     let written = run.statement.token_text(name);
     if !run.names.header.root_module
         || written != MAIN
@@ -232,8 +232,8 @@ pub(crate) fn mentioned(check: &mut Ck<'_, '_>, name: Token) {
 
 /// Says LUS2041 where `self`, or the label of its function, names the
 /// `main` of a root module in code that runs.
-pub(crate) fn named_inside(check: &mut Ck<'_, '_>, member: Member, at: At) {
-    let run = &*check.elaboration;
+pub(crate) fn named_inside(check: &mut Elaborator<'_>, member: Member, at: At) {
+    let run = &check.elaboration;
     let statement = run.statement;
     let defines_main = match statement.statement(statement.root()) {
         StatementForm::Definition { name, .. } => statement.token_text(name) == MAIN,

@@ -96,13 +96,13 @@ trusted for nothing. It and the proposer's own search whether a lemma
 states a rule, which the kernel never runs, are listed with their reason
 (`luminus_cli/tests/structure.rs`, `HANDED_CODE`).
 
-The elaborator holds the check and its own state side by side (`Ck`,
-`luminus_elaborator`, `elaboration.rs`): two borrows of what
-`elaborate` owns, the check, which it freezes once the walk is done, and
-the elaboration. A function of the elaborator is given both; a function
+The elaborator holds the check and its own state side by side
+(`Elaborator`, `luminus_elaborator`, `elaboration.rs`), which
+`elaborate` makes, walks the block with, and takes apart once the walk
+is done to freeze the check. A function of the elaborator is given both; a function
 of the kernel is given the check alone, and reaches nothing of the
 elaborator by its type. Each bracket the elaborator runs its code inside
-is a method of `Ck`, which opens it, runs the code and closes it on
+is a method of `Elaborator`, which opens it, runs the code and closes it on
 every path; so does a level of its walk that nests, run on the stack
 the check grows (`Check::stack`), so one bound holds over the kernel's
 walks and the elaborator's.
@@ -211,7 +211,19 @@ elaborator searches for the token at that step, among the tokens no use on the
 path spent (`luminus_elaborator`, `tokens/`), so what a later argument
 bound in front gave back is in scope, and so is each move it writes. A
 token no candidate answers is built where the module may write its
-constructor. An unknown made for a binder left out
+constructor. Each thing the search does to a token is a move, a call
+through an instance of a trait of `memory.lus` at the token's former,
+bound in front of the statement (`luminus_elaborator`, `tokens/moves.rs`):
+`split` and `joined` through `Fractional`, `forgotten` through
+`Forgettable`, `thawed` and the freeze after it through `Freezable`. The
+instance is the one the table holds at the former, or, at a spine head
+`r.f`, the field of `r` whose type is the trait at a family headed by
+`r.f` (`instance_of`); its binders are the token's arguments but those
+its family abstracts, and its premises are decided where the move's
+statement ends. A unit that adds a move adds a trait and its instances,
+and calls `moved_through` with a `Held`; the search names no token former
+but the kernel's cut of an access (`luminus_cli/tests/structure.rs`,
+`TOKEN_ROLES`). An unknown made for a binder left out
 carries what fills it. When its
 statement ends, each unknown the statement made that unification left
 open is given to the first stage that answers for it, from one list run
@@ -292,7 +304,7 @@ typing rules under both drivers, quote, and a question conversion asks
 of another rule that compares again (the class of a type, the type of a
 value that waits, a cast opened by its rules, the row of an equality).
 Each level of those goes through `Check::nested`,
-or the elaborator's `Ck::nested` on the same stack (`Check::stack`),
+or the elaborator's `Elaborator::nested` on the same stack (`Check::stack`),
 which goes on to a new stack where the one in use is near its end
 (`luminus_structures`, `GrowingStack`), up to the bytes `Limits::stack`
 allows. So a check starts on any thread, and reserves nothing it does
@@ -672,7 +684,8 @@ Two instances at one type are two values, and a call that names one runs
 that one. A binder of a trait left out takes the instance of the table
 (`language/tokens.md`, The table of instances): the declaration written
 `#[instance]` at the slot of the trait and the former at the head of the
-type. The table is the elaborator's (`luminus_elaborator`,
+type, or of the body of a family of types, as `Fractional` of a token as a
+function of its part (`Check::family_head`). The table is the elaborator's (`luminus_elaborator`,
 `operators.rs`). Each module holds the instances it declares by slot, and
 only the module of the trait or of the former may declare one, so a slot
 is read in at most two modules and coherence needs no check across the
@@ -1012,6 +1025,22 @@ the count holds an event where such a part stands and replays the events
 of its walk there, so the uses are counted in the order of the source.
 A comparison that is tried and given up is rolled back, the region of
 values and the solutions together, and no walk is taken up inside one.
+
+A lambda whose binder is of a type of class `tracked` not known yet
+waits for the rest of its statement, the search among it, and is walked
+where the statement ends; the stages are then asked again. A binder still
+of such a type there is the lambda's **environment** (`luminus_elaborator`,
+`environment.rs`; `language/syntax.md`, A lambda's environment): the body
+reads each token of the scope around through it, a name reserved in front
+of the statement where the token is first used whose part is the field
+of the binder, a step that waits on the type. Where the body ends the type
+is solved to the tuple of those tokens, and the callee's `kept` is built
+field by field where it stood. No name is read: a callee declares
+`Kept: tracked Type = _`, `kept: Kept = _` and a function binder that
+takes a `Kept`, as `make`, `create` and `spawn` do. Inside a lambda no
+token of the scope around is a candidate of the search but through its
+environment: the search asks the count which locals the innermost lambda
+would capture (`Check::made_outside_lambda`), the rule the count holds.
 There is no scheduler: the elaborator walks the source in order, keeps a
 step that waits where it stopped, and runs its stages where a statement
 ends. No rule is a task, and no hole is a cell of a store others share.

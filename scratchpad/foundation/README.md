@@ -363,22 +363,20 @@ built yet, and what is open.
 - The search chooses a candidate by its address for a list of formers of the
   library (`tokens.md`). A loop's choice of the token that comes back is
   general; the search's could be the same.
-- Whether a name the elaborator adds for a value given straight back is
-  a binder that runs. The search for tokens asks what a path used inside
-  a statement not finished, where some parts are walked before the rule
-  that places them takes them: the value of an inner block, which the
-  meeting at the block's end reads first, a part bound in front, a
-  scrutinee the rows take. Placing each where it is walked means binding
-  it in front whatever its rule decides, a binder the program did not
-  write, and such a binder runs and needs a layout: under the meetings
-  net, `inductive/unbound.lus` with `under-match+called-function` then
-  says LUS6002. GHC meets the same where binder swap adds a binder
-  (Core Lint, Note [Linting linearity]). So today the search keeps its
-  own account (`tokens/index.rs`). `wip/writing-part-opened-first` and
-  `wip/search-reads-the-count-ahead` hold what was built toward the
-  other answer: the writing part opened before its walk, and a reading
-  of the count ahead of the engine, which agreed on every program as
-  written and parted on ten checks of the meetings.
+- Whether the search for tokens can read what a path used from the count
+  rather than an account of its own (`tokens/index.rs`). It asks what a
+  path used inside a statement not finished, where some parts are walked
+  before the rule that places them takes them: the value of an inner
+  block, a part bound in front, a scrutinee the rows take. Placing each
+  where it is walked binds it in front whatever its rule decides, a
+  binder the program did not write. Such a binder runs only where what it
+  binds is in the program (`language/values.md`, What runs), so the
+  LUS6002 that `inductive/unbound.lus` gave under
+  `under-match+called-function` no longer stands in the way.
+  `wip/writing-part-opened-first` and `wip/search-reads-the-count-ahead`
+  hold what was built toward it: the writing part opened before its
+  walk, and a reading of the count ahead of the engine, which agreed on
+  every program as written and parted on ten checks of the meetings.
 - What the round on the kernel's shape left of the structure:
   - A comparison kept to wait (`Waits::Comparison`) holds the two types
     whole and is asked whole when woken; its pairs would be enough.
@@ -394,13 +392,15 @@ built yet, and what is open.
     each rule branches on it. A wait made where the value is read and
     carried by its type to the step that waits would make the branch one
     that cannot be forgotten.
-  - The elaborator borrows the check and the elaboration side by side
-    (`Ck`, two references) because a callback of the kernel once had to
-    make one again from the two; none does now, so it could own both
-    and drop a lifetime.
   - A branch of cases refuted at closed values, and a failure that
     crosses an attempt inside a decision, still make their message
     under a quiet question.
+- The test of meetings reads the library's names by their spelling
+  (`luminus_cli/tests/meetings/features.rs`: `Quotient`, `Computes`,
+  `Pointer`, `Access`, `layout`, `size`, `align`, `NoSize`, the traits);
+  only the propositions moved to roles. Asking the run which declaration
+  plays each role would let `tests/modules/roles/` play them under other
+  names.
   - The oracle never tries an `OwnSort` mutant in place, so each is
     checked whole.
   - The tables of the region past 2^32 entries: a magnitude refuses

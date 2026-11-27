@@ -149,7 +149,9 @@ and its mark give. A function:
   its body are held as the fields of a value held `tracked`
   ([Inductive types](syntax.md#inductive-types)): a `free` one at `ghost`, a
   `linear` or `tracked` one `tracked`. So a `free` field of its result is
-  erased, and a value given there is not counted. Nothing in its body runs
+  erased, and a value given there is not counted. Its type is `ghost`, yet a
+  value of it is called where code runs, so its body counts its tokens
+  wherever it stands, a binder held `ghost` included. Nothing in its body runs
   (rule 6 of [Rules](#rules)), it admits any `match` (rule 5), and it ends
   ([Termination](syntax.md#termination)). It is called from a function that
   runs or from another tracked function.

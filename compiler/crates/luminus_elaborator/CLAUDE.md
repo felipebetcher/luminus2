@@ -10,7 +10,7 @@ builds of values, a goal or a part of a proof, is made by the rule of a
 call over values (`Check::applied`, `tuple_at`, `give_fitted`), and a
 goal is an `Expected` (`Check::as_type`). Where a rule does
 not serve it, the rule changes in `luminus_kernel`. Every part is
-walked as a part of its own (`Ck::walked`, in `infer` and
+walked as a part of its own (`Elaborator::walked`, in `infer` and
 `check_against`), whose record the rule that takes it places, so a part
 whose place a later rule decides, as the scrutinee of a `match` that
 the rows take, a field of a tuple that makes its own type, an operand
@@ -89,9 +89,17 @@ it is for, the rule it runs, its cost and what it does not read yet.
   `body_driven`).
 - `disjunction`: the decider of a goal whose constructors hold only
   goals, as `Or` and `Lexicographic`.
-- `elaboration`: the check and the elaboration side by side (`Ck`),
+- `elaboration`: the check and the elaboration side by side (`Elaborator`),
   with the brackets of the kernel the elaborator runs its code inside,
   the scope as a tree, and the walk from one scope to another.
+- `environment`: the environment of a lambda (1.15): a binder of the
+  type expected whose type is an unknown of a `tracked` sort left open
+  when its statement ends, through which the body reads each token of
+  the scope around, a name reserved in front at its first use on a path
+  whose part is the field (`walk.rs`, `Step::Kept`); the type solved to
+  the tuple of those tokens where the body ends. A callee declares the
+  shape (`Kept: tracked Type = _`, `kept: Kept = _`, a function binder
+  that takes a `Kept`); no name is read.
 - `equality`: decided equality, and its explanation written as a proof;
   the equalities it and the arithmetic share until nothing is new.
 - `expression`: the walk over an expression, each form asking the
@@ -181,8 +189,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the order they are answered in (`mod.rs`), what a request is and which
   candidates answer it (`request.rs`), what the path used, read from
   an index of the kernel's log of its own (`index.rs`), the answer by an address
-  (`address.rs`), the mend (`mend.rs`), a `Frozen` thawed (`frozen.rs`),
-  the moves written (`moves.rs`) and the errors (`report.rs`).
+  (`address.rs`), the mend (`mend.rs`), a fact thawed (`frozen.rs`),
+  the moves written, each a call through the instance of a trait of
+  `memory.lus` at the token's former (`moves.rs`: `split`, `joined`,
+  `forgotten`, `moved_through`), and the errors (`report.rs`).
 - `tuples`: a tuple type and a tuple value.
 - `unify`: going on from what conversion left blocked (an unknown
   alone, applied to variables, or inverted, and the pairs asked again),

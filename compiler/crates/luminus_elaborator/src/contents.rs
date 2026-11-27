@@ -44,13 +44,13 @@ use luminus_kernel::{ProofPart, ProofStep, Reading, Shape, StandsFor, Value};
 use luminus_diagnostics::{Code, Message};
 
 use crate::deciders::{Answer, Failure, Goal, Proof};
-use crate::elaboration::{Ck, Elab};
+use crate::elaboration::{Elab, Elaborator};
 use crate::roles::Role;
 
 /// The decider of `Full(content)` (`deciders.rs`): a content
 /// `.Initialized(v)` is the constructor of `Full` at `v` with `Filled(v)`
 /// a part. Any other content is the rules' (`Gives`).
-pub(crate) fn full(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn full(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     let Some((full_block, full)) = check.elaboration.role(Role::Full) else {
         return Ok(Answer::NotMine);
     };
@@ -104,7 +104,7 @@ pub(crate) fn full(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
 /// The decider of `Filled(value)` (`deciders.rs`): a fact, `Solid` of the
 /// type, a type that holds no array, the cells of an array, a value in
 /// hand.
-pub(crate) fn filled_goal(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn filled_goal(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     let Some(read) = library_call(check, goal.type_(), &[Role::Filled])? else {
         return Ok(Answer::NotMine);
     };
@@ -161,7 +161,7 @@ pub(crate) fn filled_goal(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answe
 
 /// The decider of `FilledCells(cells)` (`deciders.rs`): a fact, the cells
 /// of an array in hand, a list written out.
-pub(crate) fn filled_cells(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn filled_cells(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     let Some(read) = library_call(check, goal.type_(), &[Role::FilledCells])? else {
         return Ok(Answer::NotMine);
     };
@@ -289,7 +289,7 @@ fn not_full() -> Answer {
 /// each binder after them a part of the goal: the lemma applied, or what
 /// the first part not proved answered.
 fn by_lemma(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     goal: &Goal<'_>,
     name: Role,
     given: &[Value],
@@ -328,7 +328,7 @@ fn by_lemma(
 /// `type_` is `asked`: compared here, so that the block states the words
 /// of `rep` the kernel reads to see the two as one.
 fn held_value(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     type_: Value,
     value: Value,
     asked: Value,
@@ -343,7 +343,7 @@ fn held_value(
 }
 
 /// The value of a content written `.Initialized(v)`; none for any other.
-pub(crate) fn initialized_value(check: &mut Ck<'_, '_>, content: Value) -> Elab<Option<Value>> {
+pub(crate) fn initialized_value(check: &mut Elaborator<'_>, content: Value) -> Elab<Option<Value>> {
     let Some((content_block, content_member)) = check.elaboration.role(Role::Content) else {
         return Ok(None);
     };
@@ -368,7 +368,7 @@ pub(crate) fn initialized_value(check: &mut Ck<'_, '_>, content: Value) -> Elab<
 }
 
 /// The type of the cells of an `Array(T, n)`; none for any other type.
-fn array_element(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<Value>> {
+fn array_element(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Value>> {
     let Some((block, array)) = check.elaboration.role(Role::Array) else {
         return Ok(None);
     };
@@ -388,14 +388,18 @@ fn array_element(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<Value>> {
 }
 
 /// `FilledCells(cells)` of a `held`.
-fn goal_at(check: &mut Ck<'_, '_>, held: Value, cells: Value) -> Elab<Value> {
+fn goal_at(check: &mut Elaborator<'_>, held: Value, cells: Value) -> Elab<Value> {
     library_value(check, Role::FilledCells, &[held, cells])?
         .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
 
 /// A hypothesis of the goal whose type is `asked` as it stands, the
 /// innermost first.
-pub(crate) fn fact(check: &mut Ck<'_, '_>, goal: &Goal<'_>, asked: Value) -> Elab<Option<Value>> {
+pub(crate) fn fact(
+    check: &mut Elaborator<'_>,
+    goal: &Goal<'_>,
+    asked: Value,
+) -> Elab<Option<Value>> {
     for (value, type_) in goal.hypotheses(check)?.into_iter().rev() {
         if check.converts_as_it_stands(type_, asked)? {
             return Ok(Some(value));
@@ -407,7 +411,7 @@ pub(crate) fn fact(check: &mut Ck<'_, '_>, goal: &Goal<'_>, asked: Value) -> Ela
 /// A member of the library applied, as a value; none where the run has
 /// no such member before the statement in work.
 pub(crate) fn library_value(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     name: Role,
     arguments: &[Value],
 ) -> Elab<Option<Value>> {
@@ -423,7 +427,7 @@ pub(crate) fn library_value(
 /// The equations that step each `length` read as an atom, one step each,
 /// skipping the atoms of `done`, which it adds them to.
 pub(crate) fn length_steps(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     reading: &Reading,
     done: &mut Vec<Value>,
 ) -> Elab<Vec<(Value, Value)>> {
@@ -452,7 +456,7 @@ pub(crate) fn length_steps(
 
 /// The equation that steps `length(list)` of a list that is an array,
 /// `array_length`.
-fn length_step(check: &mut Ck<'_, '_>, atom: Value) -> Elab<Option<(Value, Value)>> {
+fn length_step(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<(Value, Value)>> {
     let Some(length) = library_call(check, atom, &[Role::Length])? else {
         return Ok(None);
     };
@@ -477,7 +481,7 @@ pub(crate) struct LibraryCall {
 /// The member of the library among `names` a value is a call of, with
 /// its arguments; none for any other value.
 pub(crate) fn library_call(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     value: Value,
     names: &[Role],
 ) -> Elab<Option<LibraryCall>> {
@@ -511,7 +515,7 @@ pub(crate) fn library_call(
 /// and its type. Only a lemma declared before the statement in work: a
 /// lemma's own proof never steps by itself.
 pub(crate) fn lemma(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     name: Role,
     arguments: &[Value],
 ) -> Elab<Option<(Value, Value)>> {
@@ -525,7 +529,7 @@ pub(crate) fn lemma(
 /// `.Reflexivity` as a proof of `Equal(of, one, other)`, two values that
 /// convert, as a hypothesis.
 pub(crate) fn reflexive(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     of: Value,
     one: Value,
     other: Value,

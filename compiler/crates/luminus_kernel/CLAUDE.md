@@ -792,7 +792,14 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   instance of a judgment at a former (`Instance`), whose type is the
   binders of the former in order, each of the former's type and given to
   it as itself, then premises, each a judgment at a type or a
-  proposition, a fact the proof holds (`is_instance`, `Premise`), a
+  proposition, a fact the proof holds (`is_instance`, `Premise`); the
+  instance of `Splits` is the former's instance of `Fractional`
+  (`Fractional`, a `type` of one family of tokens over a part), whose
+  binders are the former's but its part, the first of the known `Part`
+  (`part_binder`), and which gives `Fractional` of the former abstracted
+  at its part, so `instance_premises` gives it the arguments but the
+  part and the cut below part 1 scales a token whose former has one
+  (`cells.rs`, `part_position`); a
   declared former the backend's
   table lays out or the rules of a cell read (`Former`),
   `layout` (`Layout`), `rep` (`Rep`) and the words of the library it

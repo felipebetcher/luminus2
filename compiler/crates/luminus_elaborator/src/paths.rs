@@ -23,7 +23,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Expected, Fresh, Typed, Value};
 use luminus_syntax::{Expression, Node};
 
-use crate::elaboration::{Ck, Elab};
+use crate::elaboration::{Elab, Elaborator};
 
 /// What a path leaves where it gives its value.
 #[derive(Clone, Copy)]
@@ -52,8 +52,8 @@ enum Way<'s> {
 impl Way<'_> {
     /// How deep the scope was where what the path leaves began: a cell
     /// bound since ends on the path.
-    fn depth(&self, check: &Ck<'_, '_>) -> usize {
-        let run = &*check.elaboration;
+    fn depth(&self, check: &Elaborator<'_>) -> usize {
+        let run = &check.elaboration;
         match self {
             Way::Jump(jump) if jump.breaks => run
                 .context
@@ -71,7 +71,7 @@ impl Way<'_> {
 /// its own value, and `expected` the type asked of that value, by which
 /// an end of a part in work is told.
 pub(crate) fn leave<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     value: Option<Node>,
     leaves: Leaves,
@@ -97,7 +97,7 @@ pub(crate) fn leave<'s>(
             let named = match jump.breaks {
                 true => {
                     let value = crate::loops::break_value(check, node, jump)?;
-                    let run = &*check.elaboration;
+                    let run = &check.elaboration;
                     let asked = run
                         .context
                         .get::<crate::loops::Ends>(
@@ -169,7 +169,7 @@ pub(crate) fn leave<'s>(
 /// loop around it, whose exits stand where its jumps do. Any other loop
 /// is a value there, so that what it leaves of the block around it ends
 /// after it.
-fn hands_on(check: &Ck<'_, '_>, value: Node) -> bool {
+fn hands_on(check: &Elaborator<'_>, value: Node) -> bool {
     match check.elaboration.statement.expression(value) {
         Expression::Block { .. } | Expression::Match { .. } => true,
         Expression::Loop { body, .. } => crate::loops::calls_a_loop(check, body),
@@ -184,7 +184,7 @@ fn hands_on(check: &Ck<'_, '_>, value: Node) -> bool {
 /// that is no `Unit` is LUS2027, as a block's is (`statements.rs`,
 /// `takes_its_type`).
 fn broken(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     value: Option<Node>,
     asked: Value,
 ) -> Elab<Option<luminus_kernel::Local>> {
@@ -212,7 +212,7 @@ fn broken(
 }
 
 fn name(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     value: Option<Node>,
     type_: Option<Value>,
 ) -> Elab<Option<luminus_kernel::Local>> {

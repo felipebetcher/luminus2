@@ -259,14 +259,18 @@ logs! {
     formers_owed: Appended<(Member, u32, At)>,
     /// The addresses an access was thawed at for a call that gives it
     /// back, to be frozen again after the read or the statement, with
-    /// where (`tokens/`, `refrozen`).
-    thawed: Appended<(Value, luminus_syntax::Node)>,
+    /// where and the former of the token, whose instance of `Freezable`
+    /// freezes it (`tokens/`, `refrozen`).
+    thawed: Appended<(Value, luminus_syntax::Node, crate::names::Key)>,
     /// What the entry of a join point with a fuel passes, at the measure
     /// of the values it calls with (`measure.rs`).
     fuel_makers: Appended<(Local, Value)>,
     /// Each join point of the definition that has a fuel, with the
     /// position of its fuel binder.
     fueled: Appended<(Local, usize)>,
+    /// Each use of a token of the scope around a lambda read through its
+    /// environment (`environment.rs`).
+    environments: Appended<crate::environment::Reached>,
     /// What a statement reserved in front of a statement of a sequence
     /// gave once its part was walked, for the sequence to hold when it
     /// ends (`front::settle`).

@@ -1,0 +1,41 @@
+// A program's own former states its instance of `Fractional` by a
+// definition: a record of two tracked lambdas over the moves it pairs. A
+// tracked lambda's body is counted wherever it stands, so the record stands
+// where a move does (`language/theory.md`, Three kinds of function).
+(Pointer, Part, Fractional) = std.memory;
+external Coin: function (T: Type, at: Pointer(T), part: Part) -> tracked Type;
+external split_coin: tracked function (T: Type, at: Pointer(T), p: Part, q: Part, coin: Coin(T, at, part = p + q))
+    -> (left: Coin(T, at, part = p), right: Coin(T, at, part = q));
+external join_coin: tracked function (T: Type, at: Pointer(T), p: Part, q: Part, left: Coin(T, at, part = p), right: Coin(T, at, part = q))
+    -> (whole: Coin(T, at, part = p + q));
+#[instance]
+fractional_of_coin = tracked function (T: Type, at: Pointer(T)) -> Fractional(function (part) { Coin(T, at, part = part) }) {
+    .(
+        split = function (p, q, whole) { split_coin(T, at, p, q, coin = whole) },
+        join = function (p, q, left, right) { join_coin(T, at, p, q, left, right) },
+    )
+};
+
+// A lambda that mentions a content of a type variable captures what
+// `Capturable` decides only where the instance takes it as a premise
+// (`language/syntax.md`, What no lambda captures).
+external Held: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type;
+external split_held: tracked function (T: Type, at: Pointer(T), content: ghost Content(T), p: Part, q: Part, held: Held(T, at, content, part = p + q))
+    -> (left: Held(T, at, content, part = p), right: Held(T, at, content, part = q));
+external join_held: tracked function (T: Type, at: Pointer(T), content: ghost Content(T), p: Part, q: Part, left: Held(T, at, content, part = p), right: Held(T, at, content, part = q))
+    -> (whole: Held(T, at, content, part = p + q));
+#[instance]
+fractional_of_held = tracked function (T: Type, at: Pointer(T), content: ghost Content(T), capturable: Capturable(T))
+    -> Fractional(function (part) { Held(T, at, content, part = part) }) {
+    .(
+        split = function (p, q, whole) { split_held(T, at, content, p, q, held = whole) },
+        join = function (p, q, left, right) { join_held(T, at, content, p, q, left, right) },
+    )
+};
+uncapturable = tracked function (T: Type, at: Pointer(T), content: ghost Content(T))
+    -> Fractional(function (part) { Held(T, at, content, part = part) }) {
+    .(
+        split = function (p, q, whole) { split_held(T, at, content, p, q, held = whole) }, //~ ERROR LUS4028
+        join = function (p, q, left, right) { join_held(T, at, content, p, q, left, right) }, //~ ERROR LUS4028
+    )
+};

@@ -178,6 +178,11 @@ struct Frame {
     /// call is compiled again.
     never_returns: bool,
     constant: Option<Computing>,
+    /// The outermost constant standing it stands in where it is not the
+    /// whole value of that standing, or a function around it does: its
+    /// body is run by the checker, and is code only where the value
+    /// computed holds a function (`replay/compiled.rs`).
+    beside: Option<Computing>,
 }
 
 /// A `match` whose branches the replay walks.
@@ -194,7 +199,7 @@ struct Match {
 /// The outermost constant standing in work: the event that entered it,
 /// and the first binder bound inside it.
 #[derive(Clone, Copy)]
-struct Computing {
+pub(super) struct Computing {
     event: u32,
     first: u32,
 }
@@ -280,6 +285,20 @@ impl Paths {
 
     fn tracked(&self) -> bool {
         self.functions.last().is_some_and(|frame| frame.tracked)
+    }
+
+    /// The constant standing the function in work stands beside, where it
+    /// is not its whole value: what its body owes as code is owed only
+    /// where the value computed holds a function.
+    fn beside(&self) -> Option<Computing> {
+        self.functions.last().and_then(|frame| frame.beside)
+    }
+
+    /// The outermost constant standing in work, where `entered` is its
+    /// position.
+    fn standing_of(&self, entered: Entered) -> Option<Computing> {
+        self.constant
+            .filter(|computing| computing.event == entered.event)
     }
 
     fn checked(&self) -> bool {
@@ -435,6 +454,11 @@ pub(crate) struct Engine {
     /// `Part` that placed the inner one, and whether it read for what is
     /// owed alone.
     returns: Vec<(u32, u32, bool)>,
+    /// The tracked functions read in full inside what is read for what
+    /// it owes alone, by how many functions stood around each: a tracked
+    /// function counts its tokens wherever it stands
+    /// (`Check::function_begins`).
+    counted: Vec<u32>,
     /// The refinement it stood under where it stopped.
     refined: Option<Refinement>,
     /// Whether it stopped for good: at a refusal, which `outcome` holds,
@@ -458,6 +482,7 @@ impl Engine {
             last: u32::MAX,
             owed_only: false,
             returns: Vec::new(),
+            counted: Vec::new(),
             refined: None,
             ended: false,
             outcome: Ok(()),
@@ -622,11 +647,30 @@ impl<'s> Check<'s> {
                 engine.owed_only |= erased;
                 continue;
             }
+            if engine.owed_only
+                && let Event::Function {
+                    kind, erased: true, ..
+                } = events[index]
+                && matches!(self.kind_value(kind), Ok(Kind::Tracked))
+            {
+                engine
+                    .counted
+                    .push(engine.replay.paths.functions.len() as u32);
+                engine.owed_only = false;
+            }
             if engine.owed_only && !matches!(events[index], Event::Oblige(..)) {
                 continue;
             }
             match self.replay(&mut engine.replay, &events, index) {
-                Ok(()) => {}
+                Ok(()) => {
+                    if matches!(events[index], Event::EndFunction { .. })
+                        && engine.counted.last().copied()
+                            == Some(engine.replay.paths.functions.len() as u32)
+                    {
+                        engine.counted.pop();
+                        engine.owed_only = true;
+                    }
+                }
                 Err(Refusal::Stuck(_)) => {
                     self.fault(FaultKind::Waits, None, None);
                     engine.ended = true;
@@ -839,15 +883,31 @@ impl<'s> Check<'s> {
                 let inside = paths.fronts.pop().ok_or(Wrong::Malformed)?;
                 paths.positions.extend(inside);
             }
-            Event::Function { kind, framed } => {
+            Event::Function {
+                kind,
+                framed,
+                erased,
+            } => {
                 let kind = self.kind_value(kind)?;
                 let paths = &mut replay.paths;
-                let erased = kind == Kind::Erased || paths.erased();
+                // A tracked function counts its tokens wherever it stands.
+                let erased =
+                    kind == Kind::Erased || ((erased || paths.erased()) && kind != Kind::Tracked);
                 if framed == Framed::Function {
                     paths.closures.push(paths.functions.len() as u32);
                 }
                 let in_checker = kind == Kind::Checked
                     || paths.functions.last().is_some_and(|frame| frame.in_checker);
+                // A function written inside a constant standing that is not
+                // its whole value is run by the checker; it is code only
+                // where what the checker computes holds it.
+                let whole = paths.constant.is_some_and(|computing| {
+                    paths
+                        .positions
+                        .last()
+                        .is_some_and(|entered| entered.event == computing.event)
+                });
+                let beside = paths.beside().or_else(|| paths.constant.filter(|_| !whole));
                 paths.functions.push(Frame {
                     tracked: kind == Kind::Tracked,
                     checked: kind == Kind::Checked,
@@ -855,6 +915,7 @@ impl<'s> Check<'s> {
                     framed,
                     never_returns: paths.never_returns,
                     constant: paths.constant.take(),
+                    beside,
                 });
                 paths.never_returns = false;
                 paths.enter(if erased { At::Erased } else { At::Result }, index);

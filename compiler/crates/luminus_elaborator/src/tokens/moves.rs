@@ -1,30 +1,286 @@
-//! The moves the search writes: each a call of a `tracked function` of
-//! `memory.lus`, bound in front of the statement, and what a request
-//! takes of a token by part and by content.
+//! The moves the search writes, and what a request takes of a token by
+//! part and by content (`language/tokens.md`, The moves).
 //!
-//! Time: a move is one call of a member of `memory.lus`, bound in front
-//! of the statement; a part taken asks two decided goals at most, a
-//! content one; the arithmetic of two closed parts is O(the words of
-//! their numbers). Space: the arguments of the call.
+//! A move is a call through the instance of a trait of `memory.lus` at
+//! the token's former, bound in front of the statement: `split` and
+//! `joined` through `Fractional`, `forgotten` through `Forgettable`, and
+//! `thaw` and `freeze` through `Freezable` (`frozen.rs`). The instance is
+//! the one the table holds at the former's slot, or at a spine head `r.f`
+//! the field of `r` whose type is the trait at a family headed by `r.f`
+//! (`instance_of`); it is applied to the token's arguments but those its
+//! family abstracts, which are the former's binders but its part for
+//! `Fractional`, as the kernel checks (`known.rs`, `is_instance`), and its
+//! premises are decided where the move's statement ends. So no move names
+//! a former: Iris's proof mode splits any predicate with a `Fractional`
+//! instance by one rule (`bi/lib/fractional.v`), and Lean writes an
+//! operation as the projection of the instance it found,
+//! `@HAdd.hAdd α β γ inst a b` (`Elab/App.lean`). The search knows the
+//! part of a token by the type of its binder, so it abstracts the family
+//! itself where Iris asks `AsFractional`.
+//!
+//! Time: a move is the instance, a lookup of the table or a read of the
+//! fields of the record a spine projects from, and one call through it,
+//! each bound in front of the statement; a part taken asks two decided
+//! goals at most, a content one; the arithmetic of two closed parts is
+//! O(the words of their numbers). Space: the arguments of the call.
 
 use super::*;
 
-/// Two pieces at one address joined into one by `join_part`.
-pub(super) fn joined(
-    check: &mut Ck<'_, '_>,
+/// The instance of a trait of the moves at the former of a token
+/// (`language/tokens.md`, The moves): the member the table holds at the
+/// slot of the trait and the former, and the arguments of the token's
+/// type it is applied to, all but its part, in order, as its type states
+/// them (`luminus_kernel`, `known.rs`, `is_instance`). Its premises are
+/// left out, for the end of the move's statement to decide. None where
+/// the table holds none, or the former is of the block in work, which no
+/// block before it can give an instance.
+pub(super) struct Instance<'s> {
+    of: InstanceOf<'s>,
+    arguments: Vec<Value>,
+}
+
+impl<'s> Instance<'s> {
+    /// The type of the instance where it is a member of the table: the
+    /// trait at its arguments past its binders. None of a field of a
+    /// record.
+    pub(super) fn trait_at(&self, check: &mut Elaborator<'s>) -> Elab<Option<Value>> {
+        let InstanceOf::Member(block, member) = self.of else {
+            return Ok(None);
+        };
+        let target = check.writer_mut().import(block, member);
+        Ok(Some(check.declared_type_of(target)?))
+    }
+}
+
+/// Where an instance is: a member the table holds, or a field of the
+/// record a spine head projects from.
+enum InstanceOf<'s> {
+    Member(
+        &'s std::sync::Arc<luminus_terms::Block>,
+        luminus_terms::Member,
+    ),
+    Field(Value, u32),
+}
+
+/// What an instance of a trait of the moves is applied to, of the
+/// arguments of the token's type: all but its part, for `Fractional`,
+/// whose family abstracts the part; none, for one whose family abstracts
+/// every argument it does not fix, as `Forgettable`'s.
+#[derive(Clone, Copy)]
+pub(super) enum Applied {
+    ButPart,
+    Nothing,
+}
+
+/// The instance of `Fractional` at the head of a token.
+pub(super) fn fractional<'s>(
+    check: &mut Elaborator<'s>,
+    held: &Held,
+) -> Elab<Option<Instance<'s>>> {
+    let Some(asked) = read(check, held.type_)? else {
+        return Ok(None);
+    };
+    instance_of(check, Role::Fractional, &asked, Applied::ButPart)
+}
+
+/// The instance of a trait of the moves at the head of a token: at a
+/// declared former, the one the table holds at its slot; at a spine `r.f`, as
+/// `A.Owned` of an allocator, the field of the record `r` whose type,
+/// past its binders, is `Fractional` of a family headed by `r.f`, as a
+/// field of a class of Lean that is an instance of another is one at its
+/// own projection (`instance` on a structure's parent projection).
+pub(super) fn instance_of<'s>(
+    check: &mut Elaborator<'s>,
+    trait_: Role,
+    asked: &Asked,
+    applied: Applied,
+) -> Elab<Option<Instance<'s>>> {
+    let Some((trait_block, trait_member)) = check.elaboration.role(trait_) else {
+        return Ok(None);
+    };
+    let of = match (&asked.head, asked.function) {
+        (Head::Former(former), _) => {
+            let trait_ = (std::sync::Arc::as_ptr(trait_block) as usize, trait_member);
+            match check.elaboration.instance((trait_, *former)) {
+                crate::operators::InTable::Declared(Some(block), member) => {
+                    InstanceOf::Member(block, member)
+                }
+                _ => return Ok(None),
+            }
+        }
+        (Head::Spine { .. }, Some(function)) => {
+            match field_instance(check, function, &asked.head, (trait_block, trait_member))? {
+                Some((record, field)) => InstanceOf::Field(record, field),
+                None => return Ok(None),
+            }
+        }
+        (Head::Spine { .. }, None) => return Ok(None),
+    };
+    let arguments = match applied {
+        Applied::ButPart => asked
+            .arguments
+            .iter()
+            .enumerate()
+            .filter(|&(position, _)| Some(position) != asked.roles.part)
+            .map(|(_, &argument)| argument)
+            .collect(),
+        Applied::Nothing => Vec::new(),
+    };
+    Ok(Some(Instance { of, arguments }))
+}
+
+/// The field of the record a spine `r.f` projects from whose type, past
+/// its binders, is the trait at a family headed by the spine: the record
+/// and the number of the field. None where the spine is no projection
+/// or no field is. O(the fields of the record), each read past its
+/// binders.
+fn field_instance(
+    check: &mut Elaborator<'_>,
+    function: Value,
+    head: &Head,
+    (trait_block, trait_member): (&std::sync::Arc<luminus_terms::Block>, luminus_terms::Member),
+) -> Elab<Option<(Value, u32)>> {
+    use luminus_kernel::{EliminationShape, HeadShape};
+    let (Shape::Neutral(neutral), _) = check.shape(function)? else {
+        return Ok(None);
+    };
+    let shape = check.neutral(neutral);
+    let Some(EliminationShape::Project(projected)) = shape.elimination else {
+        return Ok(None);
+    };
+    let record = match (shape.of, shape.head) {
+        (Some(of), _) => Value::Neutral(of),
+        (None, HeadShape::Local(local)) => Value::Local(local),
+        (None, HeadShape::Member(member)) => member,
+        _ => return Ok(None),
+    };
+    let Some(record_type) = check.type_of_value(record)? else {
+        return Ok(None);
+    };
+    let Some((_, signs)) = crate::expression::field_signs(check, record_type)? else {
+        return Ok(None);
+    };
+    for field in 0..signs.len() as u32 {
+        if field == projected {
+            continue;
+        }
+        // The field is read past its binders, and what reading did is
+        // taken back.
+        let tried = crate::elaboration::attempt(check, |check| {
+            let read = (|| {
+                let value = check.field_of(record, field)?;
+                let Some(mut type_) = check.type_of_value(value)? else {
+                    return Ok::<_, Stop>(false);
+                };
+                while let Value::FunctionType(_) = check.weak_head(type_)? {
+                    let mut telescope = check.telescope(type_)?;
+                    while telescope.given() < telescope.count() {
+                        check.bind(&mut telescope)?;
+                    }
+                    type_ = check.result(&telescope)?;
+                }
+                let weak = check.weak_head(type_)?;
+                let (Shape::Rigid(trait_, Some(arguments)), _) = check.shape(weak)? else {
+                    return Ok(false);
+                };
+                let is_trait = trait_.member == trait_member
+                    && trait_
+                        .block
+                        .is_some_and(|block| std::sync::Arc::ptr_eq(block, trait_block));
+                if !is_trait || arguments.count() != 1 {
+                    return Ok(false);
+                }
+                let family = check.argument_at(arguments, 0)?;
+                let body = check.family_head(family)?;
+                Ok(token_head(check, body)?.as_ref() == Some(head))
+            })();
+            Ok(crate::elaboration::Tried::<(), _>::GivenUp(read))
+        })?;
+        if let crate::elaboration::Tried::GivenUp(read) = tried
+            && read?
+        {
+            return Ok(Some((record, field)));
+        }
+    }
+    Ok(None)
+}
+
+/// The instance of `Fractional` at the former of a token, or LUS4019
+/// where it has none: a token whose former has no instance has no part
+/// that splits (`language/proofs.md`, `Splits`).
+fn fractional_or_refused<'s>(
+    check: &mut Elaborator<'s>,
     node: Node,
-    address: Value,
+    held: &Held,
+) -> Elab<Instance<'s>> {
+    match fractional(check, held)? {
+        Some(instance) => Ok(instance),
+        None => {
+            let token = crate::printer::printed(check, held.type_);
+            Err(check.elaboration.error_found_by(
+                Code::AccessNotWhole,
+                "proofs.md#splits",
+                at_node(node),
+                Message::new(
+                    "the token `{token}` is split by part, and its former has no instance of `Fractional`",
+                )
+                .with("token", Named::Text(token)),
+            ))
+        }
+    }
+}
+
+/// A token split into two at parts `p` and `q`, whose sum is its part as
+/// conversion reads it: `instance.split(p, q, whole)` of its former's
+/// instance of `Fractional`, bound in front of the statement.
+pub(super) fn split(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    held: &Held,
+    (p, q): (Value, Value),
+) -> Elab<(Held, Held)> {
+    let instance = fractional_or_refused(check, node, held)?;
+    let p = value_operand(check, node, p)?;
+    let q = value_operand(check, node, q)?;
+    let whole = token_operand(check, node, held)?;
+    let made = moved_through(
+        check,
+        node,
+        &instance,
+        "split",
+        vec![("p", p), ("q", q), ("whole", whole)],
+        2,
+    )?;
+    Ok((held_local(check, made[0])?, held_local(check, made[1])?))
+}
+
+/// Two pieces at one address joined into one:
+/// `instance.join(p, q, left, right)` of their former's instance of
+/// `Fractional`, `p` and `q` the parts of the two.
+pub(super) fn joined(
+    check: &mut Elaborator<'_>,
+    node: Node,
     left: Held,
     right: Held,
 ) -> Elab<Held> {
-    let at = value_operand(check, node, address)?;
+    let instance = fractional_or_refused(check, node, &left)?;
+    let part_of = |check: &mut Elaborator<'_>, held: &Held| -> Elab<Value> {
+        let asked = read(check, held.type_)?.ok_or(luminus_kernel::Wrong::Malformed)?;
+        let position = asked.roles.part.ok_or(luminus_kernel::Wrong::Malformed)?;
+        Ok(asked.arguments[position])
+    };
+    let p = part_of(check, &left)?;
+    let q = part_of(check, &right)?;
+    let p = value_operand(check, node, p)?;
+    let q = value_operand(check, node, q)?;
     let left = token_operand(check, node, &left)?;
     let right = token_operand(check, node, &right)?;
-    let made = moved(
+    let made = moved_through(
         check,
         node,
-        Role::JoinPart,
-        vec![("at", at), ("left", left), ("right", right)],
+        &instance,
+        "join",
+        vec![("p", p), ("q", q), ("left", left), ("right", right)],
         1,
     )?;
     held_local(check, made[0])
@@ -41,10 +297,10 @@ pub(super) fn joined(
 /// way, guarded by `0 < t < g` (`assertions.ml`, `match_coef`). Two
 /// decided goals at most.
 pub(super) fn part_taken(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     asked: &Asked,
-    address: Value,
+    address: Option<Value>,
     held: Held,
     position: usize,
     moves: bool,
@@ -94,23 +350,13 @@ pub(super) fn part_taken(
         Some(closed) => closed,
         None => rest,
     };
-    let at = value_operand(check, node, address)?;
-    let p = value_operand(check, node, wanted)?;
-    let q = value_operand(check, node, rest)?;
-    let access = token_operand(check, node, &held)?;
-    let made = moved(
-        check,
-        node,
-        Role::SplitPart,
-        vec![("at", at), ("p", p), ("q", q), ("access", access)],
-        2,
-    )?;
-    held_local(check, made[0])
+    let (taken, _) = split(check, node, &held, (wanted, rest))?;
+    Ok(taken)
 }
 
 /// `a / b` less `c / d`, where both are closed: `(a d - c b) / (b d)`.
 fn closed_rest(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     has: Value,
     wanted: Value,
@@ -136,7 +382,7 @@ fn closed_rest(
 
 /// The top and the bottom of a closed part, in lowest terms.
 pub(super) fn closed_part(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     part: Value,
 ) -> Elab<Option<(Vec<u32>, Vec<u32>)>> {
     let (Some(top), Some(bottom)) = (
@@ -154,7 +400,11 @@ pub(super) fn closed_part(
 }
 
 /// A closed `Natural` as a value.
-pub(super) fn natural(check: &mut Ck<'_, '_>, node: Node, words: &[u32]) -> Elab<Option<Value>> {
+pub(super) fn natural(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    words: &[u32],
+) -> Elab<Option<Value>> {
     let Some(of) = crate::contents::library_value(check, Role::Natural, &[])? else {
         return Ok(None);
     };
@@ -167,7 +417,7 @@ pub(super) fn natural(check: &mut Ck<'_, '_>, node: Node, words: &[u32]) -> Elab
 
 /// A member of the module of memory at its arguments, as a value.
 pub(crate) fn memory_value(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     name: Role,
     arguments: &[Value],
 ) -> Elab<Option<Value>> {
@@ -183,7 +433,7 @@ pub(crate) fn memory_value(
 /// The arguments of a value that is a call of a member of the module of
 /// memory, read as written; none for any other value.
 pub(super) fn memory_call(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     value: Value,
     name: Role,
 ) -> Elab<Option<Vec<Value>>> {
@@ -228,10 +478,9 @@ pub(super) fn memory_call(
 /// LUS3002 where decided equality does not prove it
 /// (`language/tokens.md`, The address).
 pub(super) fn content_taken(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     asked: &Asked,
-    address: Value,
     held: Held,
     position: usize,
     (moves, meeting): (bool, bool),
@@ -256,43 +505,79 @@ pub(super) fn content_taken(
         }
         return content_proved(check, node, asked, held, position, has, moves);
     }
-    let Some(of) = pointed(check, asked)? else {
-        return Ok(held);
+    forgotten(check, node, held, moves)
+}
+
+/// A token whose cell holds a value, forgotten to `.Uninitialized`
+/// through its former's instance of `Forgettable`
+/// (`language/memory.md`, Forgetting): `instance.forget(T, at, content,
+/// token)`, where the value is of class `free`, and LUS4006 where it is
+/// used once, which is moved out first. The one rule of forgetting, which
+/// a request that asks a cell empty and the mend of a record asked empty
+/// both ask. A token whose former has no instance is not forgotten:
+/// LUS4006 too.
+pub(super) fn forgotten(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    held: Held,
+    moves: bool,
+) -> Elab<Held> {
+    let Some([of, at, content, _]) = check.access_parts(held.type_)? else {
+        return Err(cannot_die(check, node));
     };
-    // A content used once is not forgotten: it is moved out first.
     let class = check.class_of(of)?;
     if class.in_program != luminus_kernel::Answer::Yes
         || class.used_once != luminus_kernel::Answer::No
     {
-        return Err(check.elaboration.error_found_by(
-            Code::CellCannotDie,
-            "memory.md",
-            at_node(node),
-            Message::new(
-                "an empty cell is asked, and the cell holds a value used once: move it out first",
-            ),
-        ));
+        return Err(cannot_die(check, node));
     }
     if !moves {
         return Err(no_room(check, node));
     }
-    let at = value_operand(check, node, address)?;
-    let access = token_operand(check, node, &held)?;
-    let made = moved(
+    let instance = match read(check, held.type_)? {
+        Some(asked) => instance_of(check, Role::Forgettable, &asked, Applied::Nothing)?,
+        None => None,
+    };
+    let Some(instance) = instance else {
+        return Err(cannot_die(check, node));
+    };
+    let of = value_operand(check, node, of)?;
+    let at = value_operand(check, node, at)?;
+    let content = value_operand(check, node, content)?;
+    let token = token_operand(check, node, &held)?;
+    let made = moved_through(
         check,
         node,
-        Role::Forget,
-        vec![("at", at), ("access", access)],
+        &instance,
+        "forget",
+        vec![
+            ("T", of),
+            ("at", at),
+            ("content", content),
+            ("token", token),
+        ],
         1,
     )?;
     held_local(check, made[0])
+}
+
+/// LUS4006: an empty cell is asked of one whose value is used once.
+fn cannot_die(check: &mut Elaborator<'_>, node: Node) -> Stop {
+    check.elaboration.error_found_by(
+        Code::CellCannotDie,
+        "memory.md",
+        at_node(node),
+        Message::new(
+            "an empty cell is asked, and the cell holds a value used once: move it out first",
+        ),
+    )
 }
 
 /// A full content asked of a token that holds another: the token cast to
 /// it where decided equality proves the two the same, and LUS3002 where
 /// it does not.
 fn content_proved(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     asked: &Asked,
     held: Held,
@@ -310,25 +595,14 @@ fn content_proved(
     }
 }
 
-/// Whether a content is `.Uninitialized`.
-pub(super) fn is_empty(check: &mut Ck<'_, '_>, content: Value) -> Elab<bool> {
-    let weak = check.weak_head(content)?;
-    let (Shape::Rigid(written, _), _) = check.shape(weak)? else {
-        return Ok(false);
-    };
-    let Some((block, member)) = check.elaboration.role(Role::Content) else {
-        return Ok(false);
-    };
-    let empty = check
-        .elaboration
-        .constructors(Some(block), member)
-        .and_then(|constructors| constructors.first())
-        .map(|constructor| constructor.member);
-    Ok(Some(written.member) == empty)
+/// Whether a content is `.Uninitialized`, as the kernel reads a content
+/// (`Check::content_value`).
+pub(super) fn is_empty(check: &mut Elaborator<'_>, content: Value) -> Elab<bool> {
+    Ok(matches!(check.content_value(content)?, Some(None)))
 }
 
 /// What the address of a request points to: `T` of its `Pointer(T)`.
-pub(super) fn pointed(check: &mut Ck<'_, '_>, asked: &Asked) -> Elab<Option<Value>> {
+pub(super) fn pointed(check: &mut Elaborator<'_>, asked: &Asked) -> Elab<Option<Value>> {
     let Some(at) = asked.roles.address else {
         return Ok(None);
     };
@@ -341,7 +615,10 @@ pub(super) fn pointed(check: &mut Ck<'_, '_>, asked: &Asked) -> Elab<Option<Valu
 
 /// A token as a part, walked where it is asked: the local and the fields
 /// read of it.
-pub(crate) fn written(check: &mut Ck<'_, '_>, held: &Held) -> Elab<Typed> {
+pub(crate) fn written(check: &mut Elaborator<'_>, held: &Held) -> Elab<Typed> {
+    if let Some(part) = crate::environment::through(check, held.local, &held.path, held.type_)? {
+        return Ok(part);
+    }
     let subjects: Vec<luminus_kernel::Subject> =
         held.path.iter().map(|_| check.subject()).collect();
     let mut part = check.variable(Fresh::NEW, held.local)?;
@@ -352,26 +629,26 @@ pub(crate) fn written(check: &mut Ck<'_, '_>, held: &Held) -> Elab<Typed> {
 }
 
 /// A token as the operand of a move.
-pub(super) fn token_operand(check: &mut Ck<'_, '_>, node: Node, held: &Held) -> Elab<Operand> {
+pub(super) fn token_operand(check: &mut Elaborator<'_>, node: Node, held: &Held) -> Elab<Operand> {
     let part = token_walked(check, held)?;
     Ok(Operand::Walked { node, part })
 }
 
 /// A token walked apart, so that its use stands where the statement in
 /// front that takes it does, as a move takes its tokens.
-pub(crate) fn token_walked(check: &mut Ck<'_, '_>, held: &Held) -> Elab<Typed> {
+pub(crate) fn token_walked(check: &mut Elaborator<'_>, held: &Held) -> Elab<Typed> {
     let held = held.clone();
     check.walked_apart(|check| written(check, &held))
 }
 
 /// A value as the operand of a move.
-pub(crate) fn value_operand(check: &mut Ck<'_, '_>, node: Node, value: Value) -> Elab<Operand> {
+pub(crate) fn value_operand(check: &mut Elaborator<'_>, node: Node, value: Value) -> Elab<Operand> {
     let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
     Ok(Operand::Walked { node, part })
 }
 
 /// A local a move gave, as a token in hand.
-pub(crate) fn held_local(check: &mut Ck<'_, '_>, local: Local) -> Elab<Held> {
+pub(crate) fn held_local(check: &mut Elaborator<'_>, local: Local) -> Elab<Held> {
     let type_ = check.local_type(local);
     Ok(Held {
         local,
@@ -380,34 +657,78 @@ pub(crate) fn held_local(check: &mut Ck<'_, '_>, local: Local) -> Elab<Held> {
     })
 }
 
-/// A move: the call of a `tracked function` of the module of memory,
-/// bound in front of the statement and opened into `count` names with
-/// none written, or the one name where it gives no tuple.
-pub(super) fn moved(
-    check: &mut Ck<'_, '_>,
+/// A move through an instance: the instance applied to the arguments it
+/// is given, its premises left out, projected to the field of its trait
+/// named `field` and called on `operands`, bound in front of the
+/// statement and opened into `count` names with none written.
+pub(super) fn moved_through<'s>(
+    check: &mut Elaborator<'s>,
     node: Node,
-    name: Role,
+    instance: &Instance<'s>,
+    field: &str,
     operands: Vec<(&'static str, Operand)>,
     count: usize,
 ) -> Elab<Vec<Local>> {
-    let function = crate::cells::role(check, node, name)?;
     let Some(statement) = crate::front::statement_began(check) else {
         return Err(no_room(check, node));
+    };
+    // An instance that is a function is applied in a statement of its
+    // own in front, a tracked call that gives a new value; one that is a
+    // value, as a record of the table, is read where the move stands.
+    // The move is then a call through its field.
+    let bound = match (&instance.of, instance.arguments.is_empty()) {
+        (InstanceOf::Member(..), true) => None,
+        _ => {
+            let mut given = Vec::with_capacity(instance.arguments.len());
+            for &argument in &instance.arguments {
+                given.push((None, value_operand(check, node, argument)?));
+            }
+            let bound = crate::front::write_in_front(check, statement, given, |check, given| {
+                let began = check.began();
+                let at = instance_mentioned(check, instance)?;
+                let applied = crate::expression::call_written(check, node, at, given)?;
+                crate::front::opened(check, node, &began, applied, 1)
+            })?;
+            match bound.as_deref() {
+                Some(&[bound]) => Some(bound),
+                _ => return Err(no_room(check, node)),
+            }
+        }
     };
     let operands: Vec<(Option<&'static str>, Operand)> = operands
         .into_iter()
         .map(|(name, operand)| (Some(name), operand))
         .collect();
-    // The move is a statement in front of the one in work: it is walked
-    // where that one began, in no position entered since.
     let made = crate::front::write_in_front(check, statement, operands, |check, operands| {
-        let function = function.clone_walked(check)?;
         let began = check.began();
+        let applied = match bound {
+            Some(bound) => check.variable(Fresh::NEW, bound)?,
+            None => instance_mentioned(check, instance)?,
+        };
+        let Some(index) = crate::operators::field_index(check, applied.type_(), field)? else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        };
+        let function = crate::expression::field_written(check, applied, index as u32)?;
         let call = crate::expression::call_written(check, node, function, operands)?;
         crate::front::opened(check, node, &began, call, count)
     })?;
     match made {
         Some(made) => Ok(made),
         None => Err(no_room(check, node)),
+    }
+}
+
+/// The instance as a part: the member's mention, or the field of the
+/// record it is.
+pub(super) fn instance_mentioned<'s>(
+    check: &mut Elaborator<'s>,
+    instance: &Instance<'s>,
+) -> Elab<Typed> {
+    match instance.of {
+        InstanceOf::Member(block, member) => crate::resolve::member(check, block, member),
+        InstanceOf::Field(record, field) => {
+            let record = check.written_typed(record)?;
+            crate::expression::field_written(check, record, field)
+        }
     }
 }

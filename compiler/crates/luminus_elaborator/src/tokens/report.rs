@@ -11,10 +11,10 @@ use super::*;
 /// token at the same address that a use spent went
 /// (`language/tokens.md`, What a request takes).
 pub(super) fn part_short(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     asked: &Asked,
-    address: Value,
+    address: Option<Value>,
     held: &Held,
     position: usize,
 ) -> Stop {
@@ -40,8 +40,11 @@ pub(super) fn part_short(
         message,
     )
     .found_by("tokens.md#the-search-for-tokens");
-    let spent =
-        at_class(check, asked.key(), address).map_or_else(|_| Vec::new(), |(_, spent)| spent);
+    let spent = match address {
+        Some(address) => at_class(check, asked.key(), address),
+        None => candidates(check, asked.key()),
+    }
+    .map_or_else(|_| Vec::new(), |(_, spent)| spent);
     for (went, place) in spent {
         let Some(place) = place else {
             continue;
@@ -63,7 +66,7 @@ pub(super) fn part_short(
 /// and the tokens of its former in scope, the candidates the search read,
 /// with where the token at that address went, where a use spent one.
 pub(super) fn missing(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     request: Option<(String, Vec<Named>, Head)>,
     went: Option<crate::names::Place>,
@@ -105,7 +108,7 @@ pub(super) fn missing(
 /// The error of several tokens that answer one request: LUS4020, naming
 /// them.
 pub(super) fn several<'h>(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     held: impl Iterator<Item = &'h Held>,
 ) -> Stop {
@@ -119,7 +122,7 @@ pub(super) fn several<'h>(
 }
 
 /// A token as the program names it: its local and its fields.
-pub(super) fn named(check: &Ck<'_, '_>, held: &Held) -> String {
+pub(super) fn named(check: &Elaborator<'_>, held: &Held) -> String {
     let mut text = check.elaboration.named_local(held.local).to_owned();
     for field in &held.path {
         text.push_str(&format!(".{field}"));
@@ -128,7 +131,7 @@ pub(super) fn named(check: &Ck<'_, '_>, held: &Held) -> String {
 }
 
 /// The error of a budget passed while a request was decided.
-pub(super) fn budget(check: &mut Ck<'_, '_>, node: Node, budget: Budget) -> Stop {
+pub(super) fn budget(check: &mut Elaborator<'_>, node: Node, budget: Budget) -> Stop {
     check.elaboration.error_found_by(
         Code::BudgetPassed,
         "errors.md#limits",
@@ -139,7 +142,7 @@ pub(super) fn budget(check: &mut Ck<'_, '_>, node: Node, budget: Budget) -> Stop
 
 /// The error of a request whose answer needs a move where none can be
 /// written: it waited past its call.
-pub(crate) fn no_room(check: &mut Ck<'_, '_>, node: Node) -> Stop {
+pub(crate) fn no_room(check: &mut Elaborator<'_>, node: Node) -> Stop {
     check.elaboration.error_found_by(
         Code::CannotInfer,
         "tokens.md#the-search-for-tokens",
@@ -153,7 +156,7 @@ pub(crate) fn no_room(check: &mut Ck<'_, '_>, node: Node) -> Stop {
 /// LUS3002 where the content a request fixes is not proved the same as
 /// the one the token its address chose holds.
 pub(super) fn content_differs(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     wanted: Value,
     has: Value,
@@ -178,7 +181,7 @@ pub(super) fn content_differs(
 /// LUS4020 where several facts answer a fact left out and do not convert
 /// with each other: each named by its value.
 pub(super) fn several_facts(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     answering: &[(Value, Value, Value)],
 ) -> Stop {
@@ -200,7 +203,7 @@ pub(super) fn several_facts(
 /// as in an erased function, where a reader may take it for a token
 /// (`language/tokens.md`, Candidates): its name. O(the scope), on the
 /// way to an error.
-fn ghost_held(check: &mut Ck<'_, '_>, head: Head) -> Option<String> {
+fn ghost_held(check: &mut Elaborator<'_>, head: Head) -> Option<String> {
     for position in (0..check.elaboration.scope.len()).rev() {
         let Value::Local(local) = check.elaboration.scope[position].local else {
             continue;

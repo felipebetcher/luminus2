@@ -15,6 +15,7 @@
 //! are O(1), and the frames of a kind, innermost first, cost one step
 //! each, whatever the frames of other kinds between them.
 
+use crate::environment::EnvironmentInWork;
 use crate::front::Front;
 use crate::local::TypeLabel;
 use crate::loops::{Ends, FunctionBody, InWork, Recursive};
@@ -44,9 +45,11 @@ pub(crate) enum Frame<'s> {
     /// The body of a function or a lambda written in a body: no jump
     /// crosses it (`loops.rs`).
     Body(FunctionBody),
+    /// A lambda whose environment is in work (`environment.rs`).
+    Environment(EnvironmentInWork),
 }
 
-const KINDS: usize = 9;
+const KINDS: usize = 10;
 
 /// A kind of frame.
 pub(crate) trait Framed<'s>: Sized + 's {
@@ -108,6 +111,7 @@ framed! {
     6 Call(CallInWork),
     7 Type(TypeLabel<'s>),
     8 Body(FunctionBody),
+    9 Environment(EnvironmentInWork),
 }
 
 struct Entry<'s> {

@@ -102,6 +102,9 @@ pub(crate) struct FunctionMark {
     pub(crate) raised: Raised,
     /// Whether the function is a lambda, which captures.
     pub(crate) lambda: bool,
+    /// The erased positions around a function whose body is counted
+    /// wherever it stands, given back where it ends.
+    pub(crate) erased: u32,
 }
 
 /// What the body of a function ran, where it runs.

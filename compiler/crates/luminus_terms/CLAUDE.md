@@ -63,7 +63,9 @@ only way to make one, and the block a finished one is frozen into.
 - A member may be stated to be a name the rules know (`Known`): `Unit`,
   `Empty`, `Equal` with its `Unit` and its `Empty`, `Equivalent`,
   `Quotient` with its `Equivalent`, `Objective`, `Splits`, `Capturable`,
-  the instance of a judgment at a former (`Instance`), a declared former
+  `Fractional`, whose instance at a former is the instance of `Splits`
+  there (`Judgment::instanced_by`), the instance of a judgment at a former
+  (`Instance`), a declared former
   the backend's table lays out or the rules of a cell read (`Former`),
   `Computes` with its
   `Equal`, the types of numbers (`Natural`, `Integer`, `List`, `Sign`,

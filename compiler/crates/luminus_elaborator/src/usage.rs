@@ -14,7 +14,7 @@
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_kernel::{Fault, FaultKind};
 
-use crate::elaboration::{Ck, node as at_node};
+use crate::elaboration::{Elaborator, node as at_node};
 use crate::names::{At, Place};
 
 /// The code of a fault.
@@ -228,7 +228,7 @@ pub(crate) enum Stopped<'a> {
 /// the call as `call`. Every writer of LUS2029 goes through it, so each
 /// carries the same data.
 pub(crate) fn stuck(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     place: Place,
     message: &'static str,
     stopped: Stopped<'_>,
@@ -270,7 +270,7 @@ fn note(kind: FaultKind) -> &'static str {
 
 /// The local of a fault as the source names it, with the fields of the
 /// path.
-fn named(check: &mut Ck<'_, '_>, fault: &Fault) -> String {
+fn named(check: &mut Elaborator<'_>, fault: &Fault) -> String {
     let Some(local) = fault.local else {
         return String::new();
     };
@@ -301,10 +301,10 @@ fn named(check: &mut Ck<'_, '_>, fault: &Fault) -> String {
 }
 
 /// What stopped a part the checker computes, in words.
-fn stuck_at(check: &mut Ck<'_, '_>, stuck: Option<luminus_kernel::StuckAt>) -> String {
+fn stuck_at(check: &mut Elaborator<'_>, stuck: Option<luminus_kernel::StuckAt>) -> String {
     match stuck {
         Some(luminus_kernel::StuckAt::Local(local)) => {
-            let run = &*check.elaboration;
+            let run = &check.elaboration;
             let name = run
                 .locals
                 .get(&local)
@@ -323,7 +323,7 @@ fn stuck_at(check: &mut Ck<'_, '_>, stuck: Option<luminus_kernel::StuckAt>) -> S
 
 /// Replays the log of the statement in work and writes what it refuses.
 /// The answer is whether the statement stands.
-pub(crate) fn settle(check: &mut Ck<'_, '_>) -> bool {
+pub(crate) fn settle(check: &mut Elaborator<'_>) -> bool {
     let root = check.elaboration.statement.root();
     let whole = check.elaboration.place(at_node(root));
     let faults = match check.settle() {
@@ -342,7 +342,7 @@ pub(crate) fn settle(check: &mut Ck<'_, '_>) -> bool {
 /// Writes what the classes and the count of uses refused, and answers
 /// whether nothing but a warning was said. A fault with no place of its
 /// own is said at `whole`.
-fn report(check: &mut Ck<'_, '_>, faults: Vec<Fault>, whole: Place) -> bool {
+fn report(check: &mut Elaborator<'_>, faults: Vec<Fault>, whole: Place) -> bool {
     let mut stands = true;
     for fault in faults {
         stands &= fault.kind.is_warning();
@@ -446,7 +446,7 @@ fn class_word(class: luminus_kernel::TypeClass) -> Option<&'static str> {
 /// Asks, when the block ends, what the rules owed of a class that read a
 /// `type` whose constructors were not all written, and writes what is
 /// refused. The answer is whether the block stands.
-pub(crate) fn settle_owed(check: &mut Ck<'_, '_>) -> bool {
+pub(crate) fn settle_owed(check: &mut Elaborator<'_>) -> bool {
     let root = check.elaboration.statement.root();
     let whole = check.elaboration.place(at_node(root));
     match check.settle_owed() {

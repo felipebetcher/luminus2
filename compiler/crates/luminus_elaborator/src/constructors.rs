@@ -14,7 +14,7 @@ use luminus_syntax::{Children, Node, Token};
 use luminus_terms::{Class, Target};
 
 use crate::call::{Answer, Entries, One, argument, read_entries};
-use crate::elaboration::{Ck, Elab, Stop, node as at_node};
+use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::{Operand, builds, call_with, checked, left_out_of, stand_at, text};
 use crate::marks::marking;
 use crate::names::Constructor;
@@ -24,7 +24,7 @@ use crate::statements::{alone, no_value};
 /// dot: the former as applied, or with every parameter left out, each
 /// found as a binder a call leaves out is.
 pub(crate) fn former_applied<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'s>,
     former: Node,
     typed: Typed,
 ) -> Elab<Expected> {
@@ -53,7 +53,7 @@ pub(crate) fn former_applied<'s>(
 /// the type are those the type expected gives, and the entries are the
 /// fields.
 pub(crate) fn construct<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     expected: Expected,
     name: Which,
@@ -132,11 +132,11 @@ pub(crate) fn construct<'s>(
 /// literal of a `type` whose values are written with a number stands
 /// for, as a negative number at the `Integer`.
 pub(crate) fn construct_numbered(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     expected: Expected,
     number: u32,
-    field: impl FnOnce(&mut Ck<'_, '_>, Expected) -> Elab<Typed>,
+    field: impl FnOnce(&mut Elaborator<'_>, Expected) -> Elab<Typed>,
 ) -> Elab<Typed> {
     let Constructing {
         head,
@@ -206,7 +206,7 @@ struct Constructing {
 /// tuple, or the one constructor of the `type` at the parameters the type
 /// gives, checked in one go (`records.rs`).
 pub(crate) fn record_of(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     type_: Value,
     parts: Vec<Operand>,
@@ -250,7 +250,7 @@ pub(crate) fn record_of(
 /// none of this.
 #[inline(never)]
 fn constructing(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     expected: Value,
     which: Which,
@@ -327,7 +327,7 @@ fn constructing(
 }
 
 pub(crate) fn unknown_constructor(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     written: Option<&str>,
     constructors: &[Constructor],
@@ -339,7 +339,7 @@ pub(crate) fn unknown_constructor(
 
 /// LUS2024 with the type expected already written.
 pub(crate) fn unknown_constructor_of(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     written: Option<&str>,
     constructors: &[Constructor],
@@ -377,6 +377,9 @@ pub(crate) fn unknown_constructor_of(
 
 /// The mark, whether it is `constant`, and the type of a type written
 /// at the head of a binder or of a statement (`marks.rs`).
-pub(crate) fn marked_type(check: &Ck<'_, '_>, declared_type: Node) -> (Option<Class>, bool, Node) {
+pub(crate) fn marked_type(
+    check: &Elaborator<'_>,
+    declared_type: Node,
+) -> (Option<Class>, bool, Node) {
     marking(check.elaboration.statement, declared_type).of_binder(declared_type)
 }

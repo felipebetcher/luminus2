@@ -1,0 +1,19 @@
+// A function written inside a constant that is not its whole value is run
+// by the checker as the constant is computed: it is code only where the
+// value computed holds it, and only then does a binder of its body owe a
+// layout (`language/values.md`, What runs). `Tree` has none: its inline
+// `Forest` holds itself.
+Tree = type { Leaf, Node(children: type Forest { Nil, Cons(head: u64, rest: Forest) }) };
+called: u64 = {
+    g = function (n: u64) -> u64 { t: Tree = .Leaf; n };
+    g(n = 1)
+};
+two: Tree = {
+    meeting = function () -> { Tree } { { meeting: Tree = .Node(children = .Nil); meeting } };
+    meeting()
+};
+// A value of a type that holds a function may hold this one.
+held: (f: function (n: u64) -> u64, m: u64) = {
+    g = function (n: u64) -> u64 { t: Tree = .Leaf; n }; //~ ERROR LUS6002
+    (f = g, m = 1)
+};

@@ -3,9 +3,24 @@
 //! A function's signature is walked into its type first (`signatures.rs`),
 //! then its body under its binders as a front (`front.rs`, `body`). A
 //! function written in a body that calls itself is a join point
-//! (`loops.rs`, `local_recursion`). A lambda takes its type, and the kind
-//! of its function, from the type expected; each pattern of a parameter is
-//! a binding in front of its body.
+//! (`loops.rs`, `local_recursion`). A function with no `->` takes the kind
+//! of the function type expected, and `function () { body }` where nothing
+//! is expected is a function with no binder and no value (`Form`).
+//!
+//! A lambda takes its type, and the kind of its function, from the type
+//! expected; each pattern of a parameter is a binding in front of its
+//! body. A lambda whose binder is of a type not known yet, an unknown at
+//! its head, waits for what its statement fixes (the search, a later
+//! entry), and is walked where its statement ends with what is left open
+//! (`walk.rs`, a step that chooses). A binder left open there of a
+//! `tracked` sort is the lambda's environment (`environment.rs`): this is
+//! the shape a callee that takes a lambda with its tokens declares, as
+//! `make` of `trade.lus`, `create` of `invariant.lus` and `spawn`.
+//!
+//! A tracked function's body counts its tokens wherever the function
+//! stands (`luminus_kernel`, `Check::function_begins`), and no lambda is
+//! offered a token of the scope around it but through its environment
+//! (`Check::made_outside_lambda`, `tokens/request.rs`).
 //!
 //! Time: O(the binders) beside the walks of the signature and the body.
 
@@ -13,10 +28,10 @@ use luminus_diagnostics::{Code, Message};
 
 use luminus_kernel::{Asked, Environment, Expected, Fresh, FunctionStep, Refusal, Typed, Value};
 use luminus_syntax::{BinderForm, Children, Expression, Node, Pattern};
-use luminus_terms::Kind;
+use luminus_terms::{Kind, Unknown};
 
 use crate::call::{Callee, Entries, One, read_entries};
-use crate::elaboration::{Ck, Elab, Stop, node as at_node};
+use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::{stand_at, text, written_type};
 use crate::front::{self};
 use crate::marks::{Marking, marking};
@@ -25,7 +40,7 @@ use crate::statements::{unit_typed, writing};
 use crate::unify::{Since, settle_statement};
 
 /// What is told the type of a function before its body is read.
-pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Ck<'_, 's>, &Typed) -> Elab<()>;
+pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Elaborator<'s>, &Typed) -> Elab<()>;
 
 /// What a function written with its signature meets before its body is
 /// read. The signature is the declared type of the function: compared
@@ -59,7 +74,7 @@ pub(crate) struct Written {
 /// where it has no body, and otherwise a function, whose type is the one
 /// its binders and its result write, read before the body (`Before`).
 pub(crate) fn function<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     kind: Option<Kind>,
     before: Before<'_, 's>,
@@ -70,7 +85,7 @@ pub(crate) fn function<'s>(
 /// A function written in a body that is a member of its own, whose
 /// first binders stand for the locals it closes over (`local.rs`).
 pub(crate) fn function_over<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     closed: Vec<Item>,
     declare: Declare<'_, 's>,
@@ -78,18 +93,51 @@ pub(crate) fn function_over<'s>(
     function_with(check, node, None, Before::Settled(declare), closed)
 }
 
+/// A `function` as its rule reads it. A lambda of no parameter where
+/// nothing is expected is a function with no binder and no `->`
+/// (`language/syntax.md`, Functions), and reads so too.
+struct Form {
+    label: Option<luminus_syntax::Token>,
+    binders: Vec<Node>,
+    result: Option<Node>,
+    body: Option<Node>,
+}
+
+fn form(statement: luminus_syntax::Statement<'_>, node: Node) -> Option<Form> {
+    match statement.expression(node) {
+        Expression::Function {
+            name,
+            binders,
+            result,
+            body,
+        } => Some(Form {
+            label: name,
+            binders: binders.collect(),
+            result,
+            body,
+        }),
+        Expression::Lambda { parameters, body } if parameters.is_empty() => Some(Form {
+            label: None,
+            binders: Vec::new(),
+            result: None,
+            body: Some(body),
+        }),
+        _ => None,
+    }
+}
+
 /// The type the binders and the result of a function write, with its
 /// binders as its rule sees them, those it closes over first.
 fn signature(
-    check: &mut Ck<'_, '_>,
+    check: &mut Elaborator<'_>,
     node: Node,
     kind: Option<Kind>,
     closed: Vec<Item>,
 ) -> Elab<(Typed, Vec<Item>)> {
     let statement = check.elaboration.statement;
-    let Expression::Function {
+    let Some(Form {
         binders, result, ..
-    } = statement.expression(node)
+    }) = form(statement, node)
     else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -117,7 +165,6 @@ fn signature(
         true => Some(Kind::Checked),
         false => kind.or(result.is_none().then_some(Kind::Runs)),
     };
-    let binders: Vec<Node> = binders.collect();
     let mut binders_of = closed;
     binders_of.extend(of_signature(check, &binders));
     let binders = binders_of;
@@ -147,17 +194,14 @@ fn signature(
 }
 
 fn function_with<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     kind: Option<Kind>,
     before: Before<'_, 's>,
     closed: Vec<Item>,
 ) -> Elab<Written> {
     let statement = check.elaboration.statement;
-    let Expression::Function {
-        name: label, body, ..
-    } = statement.expression(node)
-    else {
+    let Some(Form { label, body, .. }) = form(statement, node) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let since = Since::begin(check);
@@ -261,11 +305,11 @@ fn function_with<'s>(
 /// is walked, and `body` walks the body under every binder at the result
 /// type.
 pub(crate) fn driven<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'s>,
     mut step: FunctionStep,
-    mut name: impl FnMut(&mut Ck<'_, 's>, usize) -> Option<luminus_terms::Name>,
-    mut entered: impl FnMut(&mut Ck<'_, 's>, usize, Value, Option<luminus_terms::Class>),
-    body: impl FnOnce(&mut Ck<'_, 's>, Environment, Expected) -> Elab<Typed>,
+    mut name: impl FnMut(&mut Elaborator<'s>, usize) -> Option<luminus_terms::Name>,
+    mut entered: impl FnMut(&mut Elaborator<'s>, usize, Value, Option<luminus_terms::Class>),
+    body: impl FnOnce(&mut Elaborator<'s>, Environment, Expected) -> Elab<Typed>,
 ) -> Elab<Typed> {
     let mut body = Some(body);
     loop {
@@ -295,13 +339,13 @@ pub(crate) fn driven<'s>(
 /// `stated` where it states one and of `count` binders, driven
 /// (`driven`).
 pub(crate) fn function_driven<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'s>,
     expected: Expected,
     stated: Option<Kind>,
     count: usize,
-    name: impl FnMut(&mut Ck<'_, 's>, usize) -> Option<luminus_terms::Name>,
-    entered: impl FnMut(&mut Ck<'_, 's>, usize, Value, Option<luminus_terms::Class>),
-    body: impl FnOnce(&mut Ck<'_, 's>, Environment, Expected) -> Elab<Typed>,
+    name: impl FnMut(&mut Elaborator<'s>, usize) -> Option<luminus_terms::Name>,
+    entered: impl FnMut(&mut Elaborator<'s>, usize, Value, Option<luminus_terms::Class>),
+    body: impl FnOnce(&mut Elaborator<'s>, Environment, Expected) -> Elab<Typed>,
 ) -> Elab<Typed> {
     let step = check.function(Fresh::NEW, expected, stated, count)?;
     driven(check, step, name, entered, body)
@@ -312,7 +356,7 @@ pub(crate) fn function_driven<'s>(
 /// expected type fixes is filled by it and not by a later stage. Where
 /// the two differ nothing is kept: the rule of the function, once its
 /// body is read, says so.
-fn compared_ahead(check: &mut Ck<'_, '_>, written: Value, expected: Value) -> Elab<()> {
+fn compared_ahead(check: &mut Elaborator<'_>, written: Value, expected: Value) -> Elab<()> {
     use crate::elaboration::Tried;
     let tried = crate::elaboration::attempt(check, |check| {
         Ok(
@@ -334,7 +378,7 @@ fn compared_ahead(check: &mut Ck<'_, '_>, written: Value, expected: Value) -> El
 /// does not list is in scope with no name
 /// (`language/syntax.md`, Lambdas).
 pub(crate) fn lambda<'s>(
-    check: &mut Ck<'_, 's>,
+    check: &mut Elaborator<'s>,
     node: Node,
     parameters: Children<'s>,
     body: Node,
@@ -351,6 +395,9 @@ pub(crate) fn lambda<'s>(
         })?;
     let mut signs = check.signature(&telescope)?;
     signs.drain(..telescope.given() as usize);
+    // The binder its body reads the tokens of the scope around through,
+    // where the type expected leaves one open (`environment.rs`).
+    let environment = crate::environment::binder(check, &telescope)?;
     let patterns = read_entries(
         check,
         node,
@@ -409,7 +456,13 @@ pub(crate) fn lambda<'s>(
                         .map(|pattern| (pattern, check.elaboration.scope[depth + position].local))
                 })
                 .collect();
-            crate::loops::function_body(check, |check| {
+            if let Some((position, kept)) = environment {
+                let Value::Local(binder) = check.elaboration.scope[depth + position].local else {
+                    return Err(luminus_kernel::Wrong::Malformed.into());
+                };
+                crate::environment::begins(check, node, binder, kept);
+            }
+            let walked = crate::loops::function_body(check, |check| {
                 front::body(check, (result, None), |check| {
                     // Each pattern is a binding of its binder, in order, in
                     // front of the body.
@@ -436,17 +489,38 @@ pub(crate) fn lambda<'s>(
                     }
                     crate::loops::body(check, body, result)
                 })
-            })
+            });
+            let ended = match environment {
+                Some(_) => crate::environment::ends(check),
+                None => Ok(()),
+            };
+            let walked = walked?;
+            ended?;
+            Ok(walked)
         },
     );
     check.elaboration.leave(depth);
     function
 }
 
+/// The first binder of the function type expected whose type is an
+/// unknown of a `tracked` sort not solved, where the type expected is a
+/// function type: what a token of its statement fixes, or else its
+/// environment (`environment.rs`). A lambda waits on it until the end of
+/// its statement; a binder of any other type not known yet is left to the
+/// lambda's body and the entries after it.
+pub(crate) fn open_binder(check: &mut Elaborator<'_>, expected: Expected) -> Elab<Option<Unknown>> {
+    if !matches!(check.weak_head(expected.type_())?, Value::FunctionType(_)) {
+        return Ok(None);
+    }
+    let telescope = check.telescope(expected.type_())?;
+    Ok(crate::environment::binder(check, &telescope)?.map(|(_, unknown)| unknown))
+}
+
 /// Warns of each binder of a function type that writes `= _` and that
 /// no call can find (LUS2053), with the fix that takes `= _` off: of a
 /// function, and of a constructor, whose fields are its binders.
-pub(crate) fn warn_defaults(check: &mut Ck<'_, '_>, binders: &[Item], type_: Value) {
+pub(crate) fn warn_defaults(check: &mut Elaborator<'_>, binders: &[Item], type_: Value) {
     let Ok(found_by_no_rule) = check.defaults_no_call_finds(type_) else {
         return;
     };
@@ -477,7 +551,7 @@ pub(crate) fn warn_defaults(check: &mut Ck<'_, '_>, binders: &[Item], type_: Val
         let Some(equals) = hole.index().checked_sub(1) else {
             continue;
         };
-        let run = &mut *check.elaboration;
+        let run = &mut check.elaboration;
         let place = run.place(at_node(default));
         let equals = run.place(crate::At::Token(luminus_syntax::Token::from_index(equals)));
         let diagnostic = luminus_diagnostics::Diagnostic::new(

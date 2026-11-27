@@ -14,11 +14,11 @@
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{CopyFails, CopyStopped, CrossingRefused};
 
-use crate::elaboration::Ck;
+use crate::elaboration::Elaborator;
 
 /// Walks the copies the block demanded and says what stops each. Whether
 /// none stopped.
-pub(crate) fn settle(check: &mut Ck<'_, '_>) -> bool {
+pub(crate) fn settle(check: &mut Elaborator<'_>) -> bool {
     if check.elaboration.cycles.copies_without_end {
         check.take_demanded();
         return true;
@@ -32,7 +32,7 @@ pub(crate) fn settle(check: &mut Ck<'_, '_>) -> bool {
     // the run compares with its other ones (LUS6006). A declared function
     // of the library is an instruction, which the table holds none of.
     for (crossed, place) in crossed {
-        let run = &mut *check.elaboration;
+        let run = &mut check.elaboration;
         let member = Some(crossed.member);
         let symbol = match &crossed.block {
             None if !run.names.header.library => run
@@ -99,7 +99,7 @@ pub(crate) fn settle(check: &mut Ck<'_, '_>) -> bool {
     // `judged`).
     check.elaboration.refused_for_a_rule |= !stopped.is_empty();
     for (fails, member, place) in stopped {
-        let run = &mut *check.elaboration;
+        let run = &mut check.elaboration;
         let Some(place) = crate::names::Place::of_spot(place)
             .or_else(|| member.map(|member| run.places[member.index()]))
         else {

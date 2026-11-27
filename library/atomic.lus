@@ -30,7 +30,7 @@
 // is not turned here.
 
 (Name) = std.logical;
-(Pointer, Part, Access) = std.memory;
+(Pointer, Part, Access, Fractional) = std.memory;
 (ThreadId, Bound, Mask) = std.invariant;
 
 // ---- Orders ----------------------------------------------------------------
@@ -592,8 +592,11 @@ public external Seen: function (at: Pointer(u64), id: Name, part: Part) -> track
 public external no_mask_of_seen: function (at: Pointer(u64), id: Name, part: Part)
     -> NoMask(Seen(at, id, part));
 
+// By part: a Seen splits into two of the parts that sum to it, each of which
+// has seen what the whole had, and two join into one.
 #[instance]
-public external splits_of_seen: function (at: Pointer(u64), id: Name, part: Part) -> Splits(Seen(at, id, part));
+public external fractional_of_seen: tracked function (at: Pointer(u64), id: Name)
+    -> Fractional(function (part) { Seen(at, id, part) });
 
 // Turn(at, id, w) is a token: `w` is the last write, its thread has seen it,
 // and nobody else writes next. It is held once, and it is not objective.

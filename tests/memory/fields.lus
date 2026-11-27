@@ -1,7 +1,7 @@
 // A record in a cell (`language/memory.md`): each field in the program
 // has a cell, at the address of the record plus the offset of the field.
 
-(Pointer, Access) = std.memory;
+(Pointer, Access, Allocation, Part) = std.memory;
 
 Pair = type { (left: u64, right: u64) };
 Nested = type { (head: u64, pair: Pair) };
@@ -129,6 +129,22 @@ peeked = function (h: Pointer(Holder), v: ghost Holder, held: Access(h, v, part 
 };
 Sealed = type { (count: u64, key: Key) };
 sealed = function (at: Pointer(Sealed), value: ghost Sealed, held: Access(at, value, part = _))
+    -> (got: u64, held = _) {
+    (got = at.count) //~ ERROR LUS4019
+};
+// A token comes out scaled where its former has an instance of
+// `Fractional`, as an `Allocation` does; one that has a part and no
+// instance keeps the record to part 1 as one with no part does.
+Owner = type { (count: u64, at: Pointer(u64), allocation: Allocation(at)) };
+owned = function (at: Pointer(Owner), value: ghost Owner, held: Access(at, value, part = _))
+    -> (got: u64, held = _) {
+    (got = at.count)
+};
+external Ticket: function (at: Pointer(u64), part: Part) -> tracked Type;
+#[instance]
+external no_mask_of_ticket: function (at: Pointer(u64), part: Part) -> NoMask(Ticket(at, part));
+Ticketed = type { (count: u64, at: Pointer(u64), ticket: Ticket(at, 1)) };
+ticketed = function (at: Pointer(Ticketed), value: ghost Ticketed, held: Access(at, value, part = _))
     -> (got: u64, held = _) {
     (got = at.count) //~ ERROR LUS4019
 };
