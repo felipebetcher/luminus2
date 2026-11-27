@@ -22,7 +22,7 @@ use super::{Analysis, Paths, Rule};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::{Event, FaultKind};
-use crate::rules::run::{Run, Wrong};
+use crate::rules::run::Wrong;
 use crate::rules::value::{Origin, RigidNode, Value};
 
 pub(super) struct Compiled {
@@ -36,10 +36,7 @@ impl Compiled {
         Self { layout: None }
     }
 
-    fn layout<'s, R: Run<'s>>(
-        &mut self,
-        check: &mut Check<'s, R>,
-    ) -> Result<Option<RigidNode>, Wrong> {
+    fn layout<'s>(&mut self, check: &mut Check<'s>) -> Result<Option<RigidNode>, Wrong> {
         if let Some(layout) = self.layout {
             return Ok(layout);
         }
@@ -49,14 +46,14 @@ impl Compiled {
     }
 }
 
-impl<'s, R: Run<'s>> Analysis<'s, R> for Compiled {
+impl<'s> Analysis<'s> for Compiled {
     fn bound(
         &mut self,
-        check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown>,
-        _events: &[Event<R::Unknown>],
+        check: &mut Check<'s>,
+        paths: &Paths,
+        _events: &[Event],
         _index: usize,
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<()> {
         let Some(binder) = paths.binders.last() else {
             return Ok(());
         };
@@ -84,11 +81,11 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Compiled {
 
     fn event(
         &mut self,
-        check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown>,
-        events: &[Event<R::Unknown>],
+        check: &mut Check<'s>,
+        paths: &Paths,
+        events: &[Event],
         index: usize,
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<()> {
         let Event::Copy {
             function,
             arguments,
@@ -101,7 +98,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Compiled {
         if !paths.runs() || paths.tracked() || paths.checked() {
             return Ok(());
         }
-        let mut values: Vec<Value<R::Unknown>> = Vec::with_capacity(arguments.count as usize);
+        let mut values: Vec<Value> = Vec::with_capacity(arguments.count as usize);
         for position in 0..arguments.count {
             let value = check
                 .state

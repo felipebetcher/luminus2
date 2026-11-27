@@ -62,11 +62,11 @@ use luminus_terms::{Declaration, Known, NumberOf, Operation};
 
 use crate::rules::check::Check;
 use crate::rules::numbers::Numeric;
-use crate::rules::run::{Part, Run, Wrong};
+use crate::rules::run::{Part, Wrong};
 use crate::rules::spine::{Spine, Stepped};
 use crate::rules::value::{Elimination, Head, LiteralNode, Value};
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// A spine whose lowest node is a call of a declared function whose
     /// result names its value (`spine.rs`): the call computed. A call at
     /// its keys and then at the rest is one call: the runs of arguments
@@ -75,10 +75,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub(crate) fn equation_step(
-        &mut self,
-        spine: &Spine<R::Unknown>,
-    ) -> Result<Option<Stepped<R::Unknown>>, Wrong> {
+    pub(crate) fn equation_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
         let lowest = self.state.region.neutrals[spine.lowest().0];
         let (Head::Member(rigid), Some(elimination)) = (lowest.head, lowest.elimination) else {
             return Ok(None);
@@ -122,7 +119,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn declared_value(
         &mut self,
         rigid: crate::rules::value::Rigid,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    ) -> Result<Option<Value>, Wrong> {
         let member = self.state.region.rigids[rigid.0];
         let Some(arguments) = member.arguments else {
             return Ok(None);
@@ -136,7 +133,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         member: crate::rules::value::RigidNode,
         runs: &[crate::rules::value::Arguments],
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    ) -> Result<Option<Value>, Wrong> {
         if !matches!(
             self.state
                 .declaration(&self.work, member.global(), Part::Kind),
@@ -244,7 +241,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         lane: crate::rules::value::RigidNode,
         runs: &[crate::rules::value::Arguments],
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    ) -> Result<Option<Value>, Wrong> {
         let mut asked = Vec::new();
         for run in runs {
             for position in 0..run.count {
@@ -292,7 +289,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let mut fields = self.telescope_of(closure)?;
-        let mut found: Option<Value<R::Unknown>> = None;
+        let mut found: Option<Value> = None;
         let mut position = 0;
         while fields.given() < fields.count() {
             if position > field {
@@ -326,10 +323,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn lane_stated(
         &mut self,
         lane: crate::rules::value::RigidNode,
-        asked: &[Value<R::Unknown>],
-        index: Value<R::Unknown>,
-        statement: Value<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        asked: &[Value],
+        index: Value,
+        statement: Value,
+    ) -> Result<Option<Value>, Wrong> {
         let equation = match self.weak_head(statement)? {
             Value::FunctionType(closure) => {
                 let mut binders = self.telescope_of(closure)?;
@@ -370,8 +367,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn is_lane_at(
         &mut self,
         lane: crate::rules::value::RigidNode,
-        asked: &[Value<R::Unknown>],
-        side: Value<R::Unknown>,
+        asked: &[Value],
+        side: Value,
     ) -> Result<bool, Wrong> {
         let side = self.state.force(&self.work, side)?;
         let (rigid, arguments) = match side {
@@ -412,10 +409,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The value of a result type `(r: FixedInteger(s, w), same: P(r))`
     /// whose equation names `r`, as the top of the module says.
-    fn named_by_equation(
-        &mut self,
-        result: Value<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    fn named_by_equation(&mut self, result: Value) -> Result<Option<Value>, Wrong> {
         let Value::TupleType(closure) = self.weak_head(result)? else {
             return Ok(None);
         };
@@ -515,7 +509,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         member: crate::rules::value::RigidNode,
         runs: &[crate::rules::value::Arguments],
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    ) -> Result<Option<Value>, Wrong> {
         let type_ = self.state.declared_type(&self.work, member.mention)?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
@@ -595,7 +589,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn named_by_constructor(
         &mut self,
         closure: crate::rules::value::Closure,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    ) -> Result<Option<Value>, Wrong> {
         let mut telescope = self.telescope_of(closure)?;
         if telescope.count() < 2 {
             return Ok(None);
@@ -605,7 +599,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(equal) = self.equality(equation)? else {
             return Ok(None);
         };
-        let side = |check: &mut Self, value| -> Result<Option<Written<R::Unknown>>, Wrong> {
+        let side = |check: &mut Self, value| -> Result<Option<Written>, Wrong> {
             let head = check.weak_head(value)?;
             let Some((rigid, _)) = check.state.constructor_of(&check.work, head)? else {
                 return Ok(None);
@@ -661,8 +655,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn float_by_equation(
         &mut self,
         closure: crate::rules::value::Closure,
-        float_type: Value<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        float_type: Value,
+    ) -> Result<Option<Value>, Wrong> {
         let mut telescope = self.telescope_of(closure)?;
         let variable = self.bind(&mut telescope)?;
         let equation = self.parameter(&telescope)?;
@@ -709,7 +703,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// variable of the proposition, a proof nothing reads. `Not(P)` is
     /// proved where `P` is refuted, so a decision on literals is one side
     /// or the other. O(the fields, each a reading with no hypothesis).
-    fn one_side(&mut self, result: Value<R::Unknown>) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    fn one_side(&mut self, result: Value) -> Result<Option<Value>, Wrong> {
         let Value::Rigid(of) = self.weak_head(result)? else {
             return Ok(None);
         };
@@ -764,14 +758,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// reading of it with no hypothesis has no unknown and what it says,
     /// negated, cannot hold. A proposition that reads a number not closed
     /// is not proved here. O(the fields, each a row or a reading).
-    fn proved_closed(&mut self, proposition: Value<R::Unknown>) -> Result<bool, Wrong> {
+    fn proved_closed(&mut self, proposition: Value) -> Result<bool, Wrong> {
         self.nested(|check| check.proved_closed_here(proposition))
     }
 
-    fn proved_closed_here(&mut self, proposition: Value<R::Unknown>) -> Result<bool, Wrong> {
-        let known = |check: &mut Self,
-                     row: Option<crate::rules::equality::Row<R::Unknown>>,
-                     wanted| {
+    fn proved_closed_here(&mut self, proposition: Value) -> Result<bool, Wrong> {
+        let known = |check: &mut Self, row: Option<crate::rules::equality::Row>, wanted| {
             Ok::<_, Wrong>(match row {
                 Some(crate::rules::equality::Row::Type(type_)) => match check.weak_head(type_)? {
                     Value::Rigid(rigid) => {
@@ -839,11 +831,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `proved_closed` proves, a tuple with such a field, or the reading
     /// of it with no hypothesis has no unknown and what it says, negated,
     /// holds. O(the fields, each a row or a reading).
-    fn refuted_closed(&mut self, proposition: Value<R::Unknown>) -> Result<bool, Wrong> {
+    fn refuted_closed(&mut self, proposition: Value) -> Result<bool, Wrong> {
         self.nested(|check| check.refuted_closed_here(proposition))
     }
 
-    fn refuted_closed_here(&mut self, proposition: Value<R::Unknown>) -> Result<bool, Wrong> {
+    fn refuted_closed_here(&mut self, proposition: Value) -> Result<bool, Wrong> {
         match self.weak_head(proposition)? {
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
@@ -901,8 +893,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// for a side that reads it neither way. O(the steps opened).
     fn number_side(
         &mut self,
-        side: Value<R::Unknown>,
-        variable: Value<R::Unknown>,
+        side: Value,
+        variable: Value,
         bits: u32,
     ) -> Result<Option<Side>, Wrong> {
         let mut at = side;
@@ -927,8 +919,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// member stated to be `Modulo`.
     fn modulo_of_number(
         &mut self,
-        value: Value<R::Unknown>,
-        variable: Value<R::Unknown>,
+        value: Value,
+        variable: Value,
         bits: u32,
     ) -> Result<bool, Wrong> {
         let Value::Neutral(neutral) = self.state.force(&self.work, value)? else {
@@ -971,11 +963,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a value is the number of a variable of a fixed integer
     /// type: `natural` or `integer` of it.
-    pub(crate) fn reads_number_of(
-        &mut self,
-        value: Value<R::Unknown>,
-        variable: Value<R::Unknown>,
-    ) -> Result<bool, Wrong> {
+    pub(crate) fn reads_number_of(&mut self, value: Value, variable: Value) -> Result<bool, Wrong> {
         let Value::Neutral(neutral) = self.state.force(&self.work, value)? else {
             return Ok(false);
         };
@@ -1020,7 +1008,7 @@ fn fits(signed: bool, bits: u32, negative: bool, magnitude: &[u32]) -> bool {
 }
 
 /// A value written with a constructor, and its arguments.
-type Written<U> = (crate::rules::value::RigidNode, Vec<Value<U>>);
+type Written = (crate::rules::value::RigidNode, Vec<Value>);
 
 /// How an equation reads the number of the value it names.
 #[derive(Clone, Copy, PartialEq, Eq)]

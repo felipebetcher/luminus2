@@ -79,6 +79,7 @@
 //! Space: one entry for each answer, a word for each in a list of what
 //! it lives in, and the unknowns waiting answers hang on.
 
+use luminus_terms::Unknown;
 use std::hash::Hash;
 use std::marker::PhantomData;
 
@@ -109,20 +110,20 @@ impl Lasting for Waiting {
 
 /// What a reading read that may change, from where it began to where the
 /// answer is kept. Only the region makes one (`Region::reads_since`).
-pub(crate) struct Reads<U> {
+pub(crate) struct Reads {
     /// The innermost refinement in force it read, with its depth among
     /// those in force.
-    pub(super) under: Option<(usize, Refinement<U>)>,
+    pub(super) under: Option<(usize, Refinement)>,
     /// It read a member of the block in work.
     pub(super) positional: bool,
     /// The unknowns it met that are not solved.
-    pub(super) unknowns: Vec<U>,
+    pub(super) unknowns: Vec<Unknown>,
 }
 
-impl<U: PartialEq> Reads<U> {
+impl Reads {
     /// Adds an unknown the answer waits on beside those it met: the head
     /// of a value found to wait, which no read noted (`Region::met`).
-    pub(crate) fn wait_on(&mut self, unknown: U) {
+    pub(crate) fn wait_on(&mut self, unknown: Unknown) {
         if !self.unknowns.contains(&unknown) {
             self.unknowns.push(unknown);
         }
@@ -132,11 +133,11 @@ impl<U: PartialEq> Reads<U> {
 /// An answer found kept, and what it rested on, which the reading in
 /// work is told before it has the answer (`Region::answer`).
 #[must_use]
-pub(crate) struct Kept<V, U> {
+pub(crate) struct Kept<V> {
     pub(super) answer: V,
-    pub(super) under: Option<Refinement<U>>,
+    pub(super) under: Option<Refinement>,
     pub(super) positional: bool,
-    pub(super) unknowns: Vec<U>,
+    pub(super) unknowns: Vec<Unknown>,
 }
 
 /// Where a memo stood, to come back to (`Region::checkpoint`).
@@ -146,20 +147,20 @@ pub(crate) struct AnswersMark {
     unknowns: u32,
 }
 
-struct Entry<V, U> {
+struct Entry<V> {
     answer: V,
     /// Its place in `order`.
     at: u32,
     /// The refinement it lives in, and its depth among those in force.
-    under: Option<(u32, Refinement<U>)>,
+    under: Option<(u32, Refinement)>,
     positional: bool,
     /// The range of `unknowns` it hangs on.
     unknowns: (u32, u32),
 }
 
 /// The answers of one kind of question (the top of the module).
-pub(crate) struct Answers<K, V, U, L> {
-    entries: Map<K, Entry<V, U>>,
+pub(crate) struct Answers<K, V, L> {
+    entries: Map<K, Entry<V>>,
     /// Each key in the order kept; a key kept again stands at its later
     /// place, and its earlier place is left.
     order: Vec<K>,
@@ -173,11 +174,11 @@ pub(crate) struct Answers<K, V, U, L> {
     /// The places of the answers that read the position.
     positional: Vec<u32>,
     /// The unknowns waiting answers hang on.
-    unknowns: Vec<U>,
+    unknowns: Vec<Unknown>,
     lasting: PhantomData<L>,
 }
 
-impl<K: Copy + Eq + Hash, V: Copy, U: Copy, L: Lasting> Answers<K, V, U, L> {
+impl<K: Copy + Eq + Hash, V: Copy, L: Lasting> Answers<K, V, L> {
     pub(crate) fn new() -> Self {
         Self {
             entries: Map::default(),
@@ -194,7 +195,7 @@ impl<K: Copy + Eq + Hash, V: Copy, U: Copy, L: Lasting> Answers<K, V, U, L> {
     /// `unsolved` says whether an unknown is still not solved. An answer
     /// that hangs on one solved since is dropped. O(1), besides the
     /// unknowns it hangs on.
-    pub(crate) fn get(&mut self, key: K, unsolved: impl Fn(U) -> bool) -> Option<Kept<V, U>> {
+    pub(crate) fn get(&mut self, key: K, unsolved: impl Fn(Unknown) -> bool) -> Option<Kept<V>> {
         let entry = self.entries.get(&key)?;
         if L::WAITING && self.floors.last().is_some_and(|&floor| entry.at < floor) {
             return None;
@@ -222,7 +223,7 @@ impl<K: Copy + Eq + Hash, V: Copy, U: Copy, L: Lasting> Answers<K, V, U, L> {
     /// Keeps an answer with what it read, over any kept for its key: the
     /// one way an answer is kept. One that read a refinement no longer in
     /// force is not, since it holds nowhere from here on.
-    pub(crate) fn keep(&mut self, key: K, answer: V, reads: Option<Reads<U>>) {
+    pub(crate) fn keep(&mut self, key: K, answer: V, reads: Option<Reads>) {
         let Some(reads) = reads else {
             return;
         };
@@ -241,7 +242,7 @@ impl<K: Copy + Eq + Hash, V: Copy, U: Copy, L: Lasting> Answers<K, V, U, L> {
         &mut self,
         key: K,
         answer: V,
-        under: Option<(u32, Refinement<U>)>,
+        under: Option<(u32, Refinement)>,
         positional: bool,
         unknowns: (u32, u32),
     ) {

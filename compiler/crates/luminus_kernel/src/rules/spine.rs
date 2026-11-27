@@ -69,7 +69,7 @@
 //! Space: the nodes, and an answer for each level marked.
 
 use crate::rules::check::Check;
-use crate::rules::run::{Run, Wrong};
+use crate::rules::run::Wrong;
 use crate::rules::value::{
     Arguments, Elimination, Head, Mention, Neutral, ReadingStart, Since, Value,
 };
@@ -78,24 +78,24 @@ use crate::rules::value::{
 /// head, to the neutral itself, and where the steps over it began to
 /// read, for the cell a step keeps (`Region::unfold_compared`). Only
 /// `Check::spine` makes one.
-pub(crate) struct Spine<U> {
-    nodes: Vec<Neutral<U>>,
+pub(crate) struct Spine {
+    nodes: Vec<Neutral>,
     since: Since,
 }
 
-impl<U: Copy> Spine<U> {
+impl Spine {
     /// The nodes, from the lowest.
-    pub(crate) fn nodes(&self) -> &[Neutral<U>] {
+    pub(crate) fn nodes(&self) -> &[Neutral] {
         &self.nodes
     }
 
     /// The lowest node, which holds the head.
-    pub(crate) fn lowest(&self) -> Neutral<U> {
+    pub(crate) fn lowest(&self) -> Neutral {
         self.nodes[0]
     }
 
     /// The neutral the spine was asked of.
-    pub(crate) fn top(&self) -> Neutral<U> {
+    pub(crate) fn top(&self) -> Neutral {
         self.nodes[self.nodes.len() - 1]
     }
 }
@@ -103,15 +103,15 @@ impl<U: Copy> Spine<U> {
 /// What a step gives: the value of the spine below the eliminations of
 /// the nodes from `below` on, and the node whose value it is where that
 /// node keeps it in its cell.
-pub(crate) struct Stepped<U> {
+pub(crate) struct Stepped {
     below: usize,
-    value: Value<U>,
-    kept: Option<Neutral<U>>,
+    value: Value,
+    kept: Option<Neutral>,
 }
 
-impl<U: Copy> Stepped<U> {
+impl Stepped {
     /// The value of the node at `at`, kept in its cell.
-    pub(crate) fn kept(spine: &Spine<U>, at: usize, value: Value<U>) -> Self {
+    pub(crate) fn kept(spine: &Spine, at: usize, value: Value) -> Self {
         Self {
             below: at + 1,
             value,
@@ -121,7 +121,7 @@ impl<U: Copy> Stepped<U> {
 
     /// The value of the spine below the eliminations of the nodes from
     /// `below` on, kept nowhere.
-    pub(crate) fn given(below: usize, value: Value<U>) -> Self {
+    pub(crate) fn given(below: usize, value: Value) -> Self {
         Self {
             below,
             value,
@@ -132,20 +132,17 @@ impl<U: Copy> Stepped<U> {
 
 /// A call of a definition at the bottom of a spine: the node that applies
 /// the node of its head alone (`head`), at `at` among the nodes.
-pub(crate) struct DefinitionCalled<U> {
+pub(crate) struct DefinitionCalled {
     pub(crate) at: usize,
-    pub(crate) head: Neutral<U>,
+    pub(crate) head: Neutral,
     pub(crate) mention: Mention,
     pub(crate) arguments: Arguments,
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// The call of a definition at the bottom of a spine, where there is
     /// one. O(1): it is the node above the lowest.
-    pub(crate) fn definition_called(
-        &self,
-        spine: &Spine<R::Unknown>,
-    ) -> Option<DefinitionCalled<R::Unknown>> {
+    pub(crate) fn definition_called(&self, spine: &Spine) -> Option<DefinitionCalled> {
         let (&head, &call) = (spine.nodes.first()?, spine.nodes.get(1)?);
         let node = self.state.region.neutrals[call.0];
         let lowest = self.state.region.neutrals[head.0];
@@ -164,7 +161,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The spine of a neutral: the one loop over the nodes of a spine
     /// for a step. O(the levels).
-    pub(crate) fn spine(&self, neutral: Neutral<R::Unknown>) -> Spine<R::Unknown> {
+    pub(crate) fn spine(&self, neutral: Neutral) -> Spine {
         let mut nodes = vec![neutral];
         let mut at = neutral;
         while let Some(of) = self.state.region.neutrals[at.0].of {
@@ -181,9 +178,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// What a step gave, eliminated again by the nodes above it.
     pub(crate) fn stepped_value(
         &mut self,
-        spine: &Spine<R::Unknown>,
-        stepped: Stepped<R::Unknown>,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+        spine: &Spine,
+        stepped: Stepped,
+    ) -> Result<Value, Wrong> {
         let Stepped {
             below,
             mut value,
@@ -203,12 +200,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The steps that open a neutral by comparing, in their one order
     /// (the top of the module). `Check::weak_head` and conversion both ask
     /// here, so the two open the same.
-    pub(crate) fn compared_step(
-        &mut self,
-        neutral: Neutral<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    pub(crate) fn compared_step(&mut self, neutral: Neutral) -> Result<Option<Value>, Wrong> {
         let spine = self.spine(neutral);
-        let steps: [Step<'s, R>; 7] = [
+        let steps: [Step<'s>; 7] = [
             |check, spine| check.cast_step(spine),
             |check, spine| check.held_call(spine, false),
             |check, spine| check.match_step(spine),
@@ -226,13 +220,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Keeps that a neutral is whole, with what was read since `start`
     /// (the top of the module): its caller found no step that opens it
     /// and asked the rules of it. Every level under it is whole with it
     /// but under a cast at the head, and is marked down to a level marked
     /// already. O(the levels marked).
-    pub(crate) fn waits_whole(&mut self, neutral: Neutral<R::Unknown>, start: ReadingStart) {
+    pub(crate) fn waits_whole(&mut self, neutral: Neutral, start: ReadingStart) {
         let whole = !matches!(self.state.region.neutrals[neutral.0].head, Head::Cast(_));
         let mut at = Some(neutral);
         while let Some(here) = at {
@@ -246,7 +240,4 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 }
 
 /// A step of a rule that compares, over a spine.
-type Step<'s, R> = fn(
-    &mut Check<'s, R>,
-    &Spine<<R as Run<'s>>::Unknown>,
-) -> Result<Option<Stepped<<R as Run<'s>>::Unknown>>, Wrong>;
+type Step<'s> = fn(&mut Check<'s>, &Spine) -> Result<Option<Stepped>, Wrong>;

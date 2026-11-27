@@ -49,12 +49,13 @@
 //! the call stands where nothing runs. A frozen block decides every
 //! member, so none of this is reached in the kernel's run.
 
+use luminus_terms::Unknown;
 use luminus_terms::{Acts, Declaration, Form, Kind, Member, Read, Term};
 
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::Raised;
-use crate::rules::run::{Part, Refusal, Run, Wrong};
+use crate::rules::run::{Part, Refusal, Wrong};
 use crate::rules::value::{
     Closure, Elimination, Global, Head, Holding, LiteralNode, Local, Neutral, Origin, Value,
 };
@@ -76,9 +77,9 @@ pub enum Verdict {
 /// whose part is not walked yet (`Check::reserve`), which gives a new
 /// value or a term once it is. The kernel's own run has neither.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Leaned<U> {
+pub enum Leaned {
     Member(Member),
-    Reserved(U),
+    Reserved(Unknown),
 }
 
 /// A reason for the member in work to be an action.
@@ -116,13 +117,13 @@ pub enum Ran {
     },
 }
 
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Whether a member is an action; none where it is not decided yet.
     /// A declared function is one by its type alone. O(1), and O(the
     /// binders) the first time for a declared function.
-    pub(crate) fn acts_of(&mut self, global: Global) -> Rule<'s, Option<bool>, R> {
+    pub(crate) fn acts_of(&mut self, global: Global) -> Rule<Option<bool>> {
         match self.state.declaration(&self.work, global, Part::Kind) {
             Some(Declaration::Definition { .. } | Declaration::Declared { .. }) => {
                 Ok(match self.state.block_of(global) {
@@ -155,7 +156,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The reason a mention of a member gives the member in work, where
     /// the mention may run: a member of the block in work by its name, and
     /// any other where it is an action.
-    pub(crate) fn mention_runs(&mut self, global: Global) -> Rule<'s, (), R> {
+    pub(crate) fn mention_runs(&mut self, global: Global) -> Rule<()> {
         if self.count.erased > 0 || self.count.tracked > 0 || self.given_whole() {
             return Ok(());
         }
@@ -187,11 +188,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// members it leans on are added to `members`.
     pub(crate) fn callee_verdict(
         &mut self,
-        function: Value<R::Unknown>,
-        function_type: Value<R::Unknown>,
+        function: Value,
+        function_type: Value,
         kind: Kind,
-        members: &mut Vec<Leaned<R::Unknown>>,
-    ) -> Rule<'s, (Verdict, bool), R> {
+        members: &mut Vec<Leaned>,
+    ) -> Rule<(Verdict, bool)> {
         match kind {
             // An erased function runs nothing: its call is what it
             // computes.
@@ -226,11 +227,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// is no action, or a declared function. A variable of the program is
     /// not known, and neither is what waits on one. O(the parts of the
     /// value down to its functions).
-    pub(crate) fn known(
-        &mut self,
-        value: Value<R::Unknown>,
-        members: &mut Vec<Leaned<R::Unknown>>,
-    ) -> Rule<'s, Verdict, R> {
+    pub(crate) fn known(&mut self, value: Value, members: &mut Vec<Leaned>) -> Rule<Verdict> {
         let mut value = self.state.force(&self.work, value)?;
         loop {
             match value {
@@ -293,12 +290,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    fn all_known(
-        &mut self,
-        start: u32,
-        count: u32,
-        members: &mut Vec<Leaned<R::Unknown>>,
-    ) -> Rule<'s, Verdict, R> {
+    fn all_known(&mut self, start: u32, count: u32, members: &mut Vec<Leaned>) -> Rule<Verdict> {
         let mut verdict = Verdict::Term;
         for position in 0..count {
             let part = self.state.region.value(start + position);
@@ -314,13 +306,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether what a verdict leaned on makes the call a new value; none
     /// where it is not decided yet: a member as the block in work states
     /// it, a statement reserved in front as what its part gave.
-    fn leaned_now(&self, leaned: Leaned<R::Unknown>) -> Option<bool> {
+    fn leaned_now(&self, leaned: Leaned) -> Option<bool> {
         let root = &self.work;
         self.leaned_decided(leaned, |member| root.acts(member).map(Acts::is_action))
     }
 
     /// What a call through a function written in place runs.
-    fn ran_by(&mut self, closure: Closure, members: &mut Vec<Leaned<R::Unknown>>) -> Verdict {
+    fn ran_by(&mut self, closure: Closure, members: &mut Vec<Leaned>) -> Verdict {
         let node = self.state.region.closures[closure.0];
         // A function of another block is reached only through a
         // definition that is no action, whose body runs none.
@@ -331,7 +323,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// What a call through a function of the block in work runs.
-    fn ran_of(&mut self, term: Term, members: &mut Vec<Leaned<R::Unknown>>) -> Verdict {
+    fn ran_of(&mut self, term: Term, members: &mut Vec<Leaned>) -> Verdict {
         match self.state.region.ran.get(&term) {
             None | Some(Ran::Nothing) => Verdict::Term,
             Some(Ran::Action) => Verdict::NoTerm,
@@ -358,7 +350,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the type of its function calls through. A field bound out of a
     /// value is held `ghost` where the value is, at any depth of
     /// patterns: O(that depth).
-    fn variable_known(&mut self, local: Local<R::Unknown>) -> Rule<'s, Verdict, R> {
+    fn variable_known(&mut self, local: Local) -> Rule<Verdict> {
         let node = self.state.region.locals[local.0];
         if node.called_through {
             return Ok(Verdict::Term);
@@ -407,7 +399,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a value that waits on a variable is a field held `ghost`,
     /// or a field of a variable held so: a call through it is a term.
     /// O(the fields of the records from the variable to it).
-    fn field_held_ghost(&mut self, neutral: Neutral<R::Unknown>) -> Rule<'s, bool, R> {
+    fn field_held_ghost(&mut self, neutral: Neutral) -> Rule<bool> {
         let mut fields = Vec::new();
         let mut at = neutral;
         let local = loop {
@@ -454,7 +446,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a value of a type may hold a code address: the property of
     /// the walk of a type (`walk.rs`, `HoldsCode`).
-    pub(crate) fn holds_code(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+    pub(crate) fn holds_code(&mut self, type_: Value) -> Rule<bool> {
         self.walk(&mut crate::rules::walk::HoldsCode, type_)
     }
 

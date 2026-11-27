@@ -10,7 +10,7 @@ builds of values, a goal or a part of a proof, is made by the rule of a
 call over values (`Check::applied`, `tuple_at`, `give_fitted`), and a
 goal is an `Expected` (`Check::as_type`). Where a rule does
 not serve it, the rule changes in `luminus_kernel`. Every part is
-walked as a part of its own (`Check::walked`, in `infer` and
+walked as a part of its own (`Ck::walked`, in `infer` and
 `check_against`), whose record the rule that takes it places, so a part
 whose place a later rule decides, as the scrutinee of a `match` that
 the rows take, a field of a tuple that makes its own type, an operand
@@ -89,8 +89,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   `body_driven`).
 - `disjunction`: the decider of a goal whose constructors hold only
   goals, as `Or` and `Lexicographic`.
-- `elaboration`: who runs the rules: the builder, the scope as a tree,
-  and the walk from one scope to another.
+- `elaboration`: the check and the elaboration side by side (`Ck`),
+  with the brackets of the kernel the elaborator runs its code inside,
+  the scope as a tree, and the walk from one scope to another.
 - `equality`: decided equality, and its explanation written as a proof;
   the equalities it and the arithmetic share until nothing is new.
 - `expression`: the walk over an expression, each form asking the

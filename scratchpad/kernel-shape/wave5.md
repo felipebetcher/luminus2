@@ -145,12 +145,12 @@ commit or a few.
 7. **The block in work held by the check.** Done; see "Step 7". One
    `Work`: a frozen block, or the writer. Removes `root`, `writing`,
    `imported`, `written_back`, `stands_for`, `Writing`, `Writes`.
-8. **The parameter goes.** `Value`, `Typed`, `Refusal`, `Blocked` and
-   the rest lose the type of unknowns; `Check<R>` is `Check`; `Run` is
-   gone. A read that needs the value of an open entry answers that it
-   waits on the entry, made where the value is read and carried by its
-   type to the step that waits, in place of each branch on
-   `Stuck(unknown)`.
+8. **The parameter goes.** Done; see "Step 8". `Value`, `Typed`,
+   `Refusal`, `Blocked` and the rest lose the type of unknowns; `Check<R>`
+   is `Check`; `Run` is gone. A read that needs the value of an open
+   entry answers that it waits on the entry, made where the value is read
+   and carried by its type to the step that waits, in place of each
+   branch on `Stuck(unknown)`: not done, see "What is left".
 9. **The text.** `compiler/CLAUDE.md`, `architecture.md`, the guides of
    the kernel and of the elaborator, the headers, `structure.rs`.
 
@@ -177,6 +177,8 @@ context holds.
 | step 5, the verdicts of reserved statements the check's | 22.99 to 23.02 G | 47.1 to 49.0 MB |
 | step 5 done, the trial the kernel's, `bfe490a6` merged | 22.14 to 22.18 G | 44.9 to 48.8 MB |
 | step 7 done, `e54ddbb1` merged | 21.45 G | 45.1 to 45.9 MB |
+| the tip of `refactor/kernel-shape` at `0bf6b489` | about 21.2 G | about 44 MB |
+| step 8 | 21.07 G | 42.3 to 43.6 MB |
 
 The footprint moves by about a megabyte between two runs of the same
 binary, so step 1 holds nothing new: a `Standing` is twelve bytes in
@@ -839,60 +841,174 @@ and `Writes` is gone.
   freeze, so that the freeze knows whether to give up what is open; the
   test was over the same diagnostics after it.
 
-**What is left of `Run`.** `trait Run<'s> { type Unknown: Unknowns; }`,
-implemented by `Elaboration`, `Admission`, the proposer of a rule
-(`rule_stands.rs`, `Proposal`) and the kernel's test run (`Trial`); the
-`Unknowns` trait, which names the work and writes a value back; and the
-check's field `run: R` with `run`, `run_mut` and `run_and_writer`. Step 8
-removes all of it.
+**What step 7 left of `Run`**, the type of unknowns, step 8 removed.
 
-## Step 8: who holds whom
+## Step 8
 
-No `R` means the check cannot hold `Elaboration`, which today is its
-`run` (`Ck = Check<Elaboration>`; 1,230 mentions of `run()` and
-`run_mut()` in the elaborator). The note does not settle who holds the
-other once the parameter goes. Read so far:
+**Done**, on `refactor/kernel-not-generic`. The kernel is not generic
+over who runs it: `Run`, `Unknowns`, the parameter of `Check`, its field
+`run` with `run`, `run_mut` and `run_and_writer`, the trait `Work`, and
+the parameter of unknowns of every type of the kernel are gone. A value,
+a part, a refusal and a step each have one type, whose unknown is
+`luminus_terms::Unknown`.
 
-- The elaborator holds both, side by side: a `Ck` of its own that is
-  the check and the elaboration (deref to the check, `run()` and
-  `run_mut()` its own fields), so most mentions do not change.
-- What does not fit: a dozen functions of the kernel run a closure of
-  the driver over `&mut Check` (`walked`, `walked_apart`, `aside`,
-  `as_at`, `at_last`, `nested`, `answered`, `computed`, `found_at`,
-  `given_to_name`, `definition_walked`, `as_asked`). The closure needs
-  the elaborator's state too. Either each takes a host generic over
-  "holds a check" (a parameter again, on a dozen functions), or each
-  becomes a bracket: a mark the kernel gives and takes back
-  (`#[must_use]`), with the driver's code between, which is what "the
-  kernel never calls whoever runs it" asks.
+**Who holds whom: side by side, as recommended.** `elaborate` owns the
+check and the elaboration and lends both to the walk (`Ck`, two
+borrows); a function of the elaborator is given both, a function of the
+kernel the check alone, through `Deref`. The elaborator reaches its own
+state one way, the field `elaboration` (about a thousand places that
+said `run()` or `run_mut()`), and both at once by the two fields.
 
-**Open, for the session of step 8 to decide.** What follows is what a
-session that did not do this step recommended and the coordinator
-wrote down without reading the code; weigh it, do not take it as given.
+- *What the precedents hold, read in their sources.* Lean 4:
+  `MetaM := ReaderT Context $ StateRefT State CoreM` and
+  `CoreM := ReaderT Context <| StateRefT State (EIO Exception)`, whose
+  `State` holds the `Environment`; the kernel works on an environment
+  and a declaration and calls nothing of `MetaM`; a bracket is the
+  elaborator's (`withNewMCtxDepthImp`: `try x finally modify ...`), and
+  a checkpoint a plain pair (`saveState`, `SavedState.restore`)
+  (`src/Lean/Meta/Basic.lean`, `src/Lean/CoreM.lean`). Idris 2:
+  `Core t` is `IO (Either Error t)`, and each state is a labelled `Ref`
+  a function takes as an argument; `wrapRef` saves a `Ref` and puts it
+  back on both paths (`src/Core/Core.idr`). Agda: one `TCState`, whose
+  stores of metas are part of it (`stOpenMetaStore` in
+  `PostScopeState`), under one monad (`Agda/TypeChecking/Monad/Base.hs`).
+- *What was taken.* The two states side by side, as Idris's `Ref`s and
+  Lean's layers; the kernel given its own state alone, as Lean's kernel
+  is given an environment; and a bracket closed by whoever runs code
+  inside it, as Lean's `finally` and Idris's `wrapRef`.
+- *What differs.* Lean's elaborator has rules of its own (`Meta`) and
+  needs no bracket of the kernel's; ours runs the kernel's rules, so the
+  kernel opens a bracket and the elaborator runs its code between the
+  two ends. A Rust error is an answer, so the end takes it.
+- *Why two borrows and not an owned pair.* One place still hands the
+  kernel code of the elaborator: the facts of a judgment, asked as its
+  walk reaches each part (below). The kernel hands that code the check
+  alone, and the elaborator lends it the elaboration beside; an owned
+  pair could not be made again from the two. Once that goes, an owned
+  pair would do, and changes no call site but the lifetimes.
+- *What would have shown it wrong*, a place where the kernel needs the
+  driver's state inside one borrow of the check: that place is the
+  facts of a judgment, and it holds no borrow of the check across the
+  elaborator's state, so side by side holds.
 
-- *Who holds whom.* The recommendation: the elaborator holds the check
-  and its own state side by side. What would show it wrong: a place
-  where the kernel needs the driver's state inside one borrow of the
-  check.
-- *The functions that take a closure of the driver.* The piece wave 4
-  left removed `as_at` and `found_at` and made `in_front` a mark the
-  kernel gives and only its close takes (`front_opens`,
-  `front_closes`, `Wrong::FrontOpen` for one left open). Still closures:
-  `walked`, `walked_apart`, `aside`, `at_last`, `nested`, `answered`,
-  `computed`, `given_to_name`, `definition_walked`, `as_asked`,
-  `resume`. For each the questions are: is it needed at all; is it a
-  step of a rule, a value its driver advances (`call.rs`); or a mark as
-  `in_front` now is. A closure the kernel is handed and calls at once
-  may also be no call up at all, if it reads nothing of the driver the
-  kernel names: say for each which it is and why.
-- *What a mark costs that a closure did not.* A `?` between the two
-  ends of a mark skips the close, where a closure's function closed on
-  every path. `in_front` answers this in one way (refused where the
-  member is settled); whether that way fits each of the others is to be
-  read at each.
+**What each closure became.** The kernel runs no code of its driver.
+Each function that ran a closure of the driver is a bracket: a begin
+that gives a mark, and an end that takes the mark and what the code
+between answered.
+
+| Closure | Became |
+|---|---|
+| `walked`, `walked_apart` | `part_begins`, `part_apart_begins`, `part_ends` |
+| `aside` | `aside_begins`, `aside_ends` |
+| `computed` | `computed_begins`, `computed_ends` |
+| `definition_walked` | `definition_walk_begins`, `definition_walk_ends` |
+| `given_to_name` | `given_to_name_begins`, `given_to_name_ends` |
+| `resume` | `resume_begins`, `resume_ends` |
+| `at_last` | `at_last_begins`, `at_last_ends` |
+| `as_asked` | `as_asked_begins`, `as_asked_ends` |
+| `answered` | `answered_begins`, `answered_ends` |
+| `nested` | no function of the kernel: it lends the stack its walks grow (`Check::stack`), and the elaborator runs `deeper` on it, so one bound holds over both |
+| `goal_head` | a step its driver advances (`goal_reading`, `goal_read`) |
+| `defaults_no_call_finds` | data: the binders no rule finds, with their types, which the elaborator asks its stages of after |
+| `leaned_decided`, `settle_late` | data: the members as the end of the block found them (`leaned_decided_as`) |
+| `keep_met` | data: the first unknown made (`keep_met_made_before`) |
+| `freeze` | data: each group to set apart with its block, and which were set apart answered |
+
+None was needed as a closure: each ran the driver's code at one place,
+and none read it in the middle of a rule. The kernel's own driver keeps
+a closure of its own for `walked` and `answered`, which runs kernel
+code. The elaborator runs its code inside each bracket by a method of
+`Ck` of the old name, the one place it opens and closes it.
+
+**What a mark does on the path that fails.** The end takes what the
+code answered, `Err` included, so a failure is closed as a success is,
+in the kernel. A `?` between the two ends skips the end: the brackets
+are one stack on the count (`Bracket`), the statement in front among
+them, and one left open where the member is settled is refused in every
+build (`Wrong::LeftOpen`, which was `FrontOpen`). The checkpoint takes
+back the brackets opened since, so an attempt given up after a `?`
+inside it leaves none. A mark is not `Copy` and only its own end takes
+it, so a bracket is closed once and by its own kind; one closed out of
+turn closes nothing and leaves the stack open, so the member is
+refused. So `in_front` was not a case apart: it is one of ten, and what
+it did is what each does (`tests/kernel.rs`,
+`a_bracket_left_open_is_a_fault_of_the_driver`).
+
+**What the types and the structure now refuse.**
+
+- *A rule that asks whoever runs it.* `Check` names no type of its
+  driver, so no rule can; before, `R` was a parameter a method could be
+  added to.
+- *A function of the kernel that runs code of its driver.* No public
+  function of the kernel takes code but those listed with their reason
+  (`luminus_cli/tests/structure.rs`, `HANDED_CODE`); a new one fails.
+- *A bracket closed twice, closed by another's end, or left open
+  unseen.* By the marks' types, and by `LeftOpen` in every build.
+- *The kernel reading the elaborator's state in a rule.* The check holds
+  none: `run()` is gone.
+- *A rule reaching the writer but through the work.* The rules name the
+  writer only as the arm of `Work` (`structure.rs`), whose methods are
+  the one door.
+
+**The guard of the kernel that admits.** It meets no open entry because
+its work is a frozen block, whose forms read `Never` where an unknown
+would stand (`luminus_terms`, `Read for Block`), widened to `Unknown` at
+the one place the work is read, and because only the writer makes an
+entry, reached through the work, whose frozen arm makes none. A refusal
+that waits in its walk leaves the block not shown typed
+(`check_members`, `Malformed`). A type can carry it only with a
+parameter on what holds the context, the check: that is the generic
+check again, so none does. What is lost by type is a value of the
+admission and a value of the elaborator being two types; nothing of the
+kernel converted one to the other.
+
+**What step 8 settled that the note had not.**
+
+- *The node of a rule is one type.* `Fresh` was already a node to write
+  or the term read; the frozen block's node was the second of the two.
+- *The steps of the rules lost their lifetime* where they held it only
+  for the run, and the traits of a rule as a value (`Parts`, `GoesOn`,
+  `Closing`, `SplitKind`) take it on the methods that read the check.
+- *A walk woken is taken up in a loop.* See "Beside the task".
+
+**What is left.**
+
+- *The facts of a judgment* (`judge_type`, `JudgedFacts`): asked as the
+  walk of the type reaches each part, and a premise that is no judgment
+  is a search of the elaborator's (a decider). For the kernel to ask
+  nothing, the walk of a judgment becomes a value its driver advances, a
+  fact asked as a step; the facts at a part could be data the kernel
+  compares, but a premise cannot. The walk is `walk.rs`'s one driver of
+  every property, so this is a piece of its own.
+- *The proposer's question whether a lemma states a rule*
+  (`rule_stands`): two orders the elaborator states, `&dyn Fn` read by a
+  shared reference; `Kernel::admit` never asks it.
+- *The visitors of the facts and the levels* (`Facts::kept`, `linked`,
+  `twin`, `read`, `level.rs`, `read_whole`, `leaving`): handed each edge,
+  for whoever finds the ranks; no check is open.
+- *A read that waits as a type*, the second half of step 8 as the note
+  wrote it: a read of the value of an open entry answers
+  `Refusal::Stuck` as before.
+- *`Ck`* is no whole word; 1,183 places name it.
+
+**Costs.** 21.07 G instructions and 42.3 to 43.6 MB on the base, from
+about 21.2 G and 44 MB: nothing a run of one binary does not move.
 
 ## Beside the task
 
+- *A walk woken was taken up a level of the stack deeper for each.*
+  `walk::take_up` ended by draining what it woke, which took up the next
+  walk inside it, so a `match` of five hundred branches each woken by
+  the one before held five hundred levels. On a stack that may not grow
+  (`tests/elaborator.rs`, `a_long_body_and_a_wide_match_are_counted_in_what_is_written`)
+  the walk of step 7 took about 0.95 MB of the megabyte it has, a level
+  1,536 bytes; with step 8 a level is 1,632 and the test passed its
+  bound. The drain is now one loop (`unify::drain_since`, which goes on
+  from the first woken once a walk is taken up, as the drain inside it
+  did), so the depth no longer follows the steps: the same steps in the
+  same order, and no program says anything else.
+- *Freezing took a closure* that looked a group up among the shapes the
+  elaborator had admitted; it takes the shapes as data.
 - *A doc comment of no field.* `Elaboration` had two lines of a doc
   comment whose field was gone, which read as the start of the next
   field's; removed.
@@ -917,8 +1033,9 @@ wrote down without reading the code; weigh it, do not take it as given.
 
 ## What the next step needs
 
-Steps 1 to 7 are done. The piece wave 4 left runs next (`README.md`),
-then step 8, whose question is settled under "Step 8: who holds whom",
-then step 9. The guides name the work and the freeze already
-(`compiler/CLAUDE.md` of the kernel, `architecture.md`); the rest of the
-text is step 9's.
+Steps 1 to 8 are done. Step 9, the text, is done for what step 8
+changed: `compiler/CLAUDE.md`, `architecture.md` (Who runs the rules),
+the guides of the kernel and of the elaborator, and the headers that
+named `Run`. What a next session takes up is under "Step 8", What is
+left: the walk of a judgment as a value its driver advances is the one
+piece that leaves the kernel asking its driver nothing but the ranks.

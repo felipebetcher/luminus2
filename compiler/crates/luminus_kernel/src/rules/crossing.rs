@@ -38,7 +38,7 @@ use luminus_terms::{Class, Kind};
 
 use crate::rules::check::Check;
 use crate::rules::class::Answer;
-use crate::rules::run::{Run, Wrong};
+use crate::rules::run::Wrong;
 use crate::rules::value::{RigidNode, Value};
 
 /// How a value crosses to C.
@@ -203,7 +203,7 @@ pub struct Crossing {
     pub binders: Vec<u32>,
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// How a declared function of type `type_` crosses to C, with `...`
     /// after `variadic` of its binders where it writes one; `layout` is
     /// the member `layout`. With `given`, its binders take those values,
@@ -216,10 +216,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// At the bound of the check, and for a value no typed term has.
     pub fn crossing(
         &mut self,
-        layout: Value<R::Unknown>,
-        type_: Value<R::Unknown>,
+        layout: Value,
+        type_: Value,
         variadic: Option<u32>,
-        given: Option<&[Option<Value<R::Unknown>>]>,
+        given: Option<&[Option<Value>]>,
     ) -> Result<Option<Crossing>, Wrong> {
         let Value::Rigid(layout) = self.weak_head(layout)? else {
             return Ok(None);

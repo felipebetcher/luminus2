@@ -68,18 +68,20 @@
 
 use crate::rules::check::Check;
 use crate::rules::convert::No;
-use crate::rules::run::{Conversion, Refusal, Run, Wrong};
+use crate::rules::count::{Bracket, Opened};
+use crate::rules::run::{Conversion, Refusal, Wrong};
 use crate::rules::value::Value;
 use luminus_terms::Read as _;
+use luminus_terms::Unknown;
 
 /// A pair conversion could not decide: it waits on `on`, an unknown not
 /// solved where the pair was made, since conversion reads an unknown
 /// through a forced value. Only conversion makes one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Undecided<U> {
-    left: Value<U>,
-    right: Value<U>,
-    on: U,
+pub struct Undecided {
+    left: Value,
+    right: Value,
+    on: Unknown,
     /// Which side is headed by `on`, where one is.
     headed: Option<Side>,
     fit: bool,
@@ -93,11 +95,11 @@ pub(crate) enum Side {
     Right,
 }
 
-impl<U: Copy> Undecided<U> {
+impl Undecided {
     pub(crate) fn new(
-        left: Value<U>,
-        right: Value<U>,
-        on: U,
+        left: Value,
+        right: Value,
+        on: Unknown,
         headed: Option<Side>,
         fit: bool,
         levels_aside: bool,
@@ -113,19 +115,19 @@ impl<U: Copy> Undecided<U> {
     }
 
     /// The unknown the pair waits on.
-    pub fn on(&self) -> U {
+    pub fn on(&self) -> Unknown {
         self.on
     }
 
     /// The two values, as the comparison met them.
-    pub fn sides(&self) -> (Value<U>, Value<U>) {
+    pub fn sides(&self) -> (Value, Value) {
         (self.left, self.right)
     }
 
     /// The unknown at the head of a side, that side, and the other:
     /// where it fits the other, it is solved by it. None where the pair
     /// read the unknown inside a value and no side is headed by it.
-    pub fn headed(&self) -> Option<(U, Value<U>, Value<U>)> {
+    pub fn headed(&self) -> Option<(Unknown, Value, Value)> {
         match self.headed? {
             Side::Left => Some((self.on, self.left, self.right)),
             Side::Right => Some((self.on, self.right, self.left)),
@@ -137,10 +139,10 @@ impl<U: Copy> Undecided<U> {
 /// node in the region of the check (`Check::blocked_pairs`). Only
 /// conversion makes one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Blocked<U> {
+pub struct Blocked {
     /// The index of the node, which names any node the list can hold.
     node: usize,
-    of: std::marker::PhantomData<U>,
+    of: std::marker::PhantomData<Unknown>,
 }
 
 /// What an answer that two values differ holds, which says how a
@@ -148,7 +150,7 @@ pub struct Blocked<U> {
 /// conversion's holds nothing and ends at the first pair apart (`No`);
 /// the question of where two values differ holds the pairs blocked
 /// beside and goes on past every pair apart (`Beside`).
-pub trait Difference<U>: Copy {
+pub trait Difference: Copy {
     /// Whether a comparison goes on past a pair apart.
     const GOES_ON: bool;
 
@@ -156,25 +158,25 @@ pub trait Difference<U>: Copy {
     fn made(no: No) -> Self;
 
     /// The pairs it holds blocked beside the difference.
-    fn beside(self) -> Option<Blocked<U>>;
+    fn beside(self) -> Option<Blocked>;
 
     /// The same difference, holding these pairs beside it.
     #[must_use]
-    fn holding(self, beside: Option<Blocked<U>>) -> Self;
+    fn holding(self, beside: Option<Blocked>) -> Self;
 }
 
-impl<U> Difference<U> for No {
+impl Difference for No {
     const GOES_ON: bool = false;
 
     fn made(no: No) -> Self {
         no
     }
 
-    fn beside(self) -> Option<Blocked<U>> {
+    fn beside(self) -> Option<Blocked> {
         None
     }
 
-    fn holding(self, _: Option<Blocked<U>>) -> Self {
+    fn holding(self, _: Option<Blocked>) -> Self {
         self
     }
 }
@@ -183,22 +185,22 @@ impl<U> Difference<U> for No {
 /// beside where they differ, past every pair apart: what the question
 /// of where two values differ answers (`Check::blocked_beside`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Beside<U> {
-    blocked: Option<Blocked<U>>,
+pub(crate) struct Beside {
+    blocked: Option<Blocked>,
 }
 
-impl<U: Copy> Difference<U> for Beside<U> {
+impl Difference for Beside {
     const GOES_ON: bool = true;
 
     fn made(_: No) -> Self {
         Self { blocked: None }
     }
 
-    fn beside(self) -> Option<Blocked<U>> {
+    fn beside(self) -> Option<Blocked> {
         self.blocked
     }
 
-    fn holding(self, beside: Option<Blocked<U>>) -> Self {
+    fn holding(self, beside: Option<Blocked>) -> Self {
         Self { blocked: beside }
     }
 }
@@ -206,8 +208,8 @@ impl<U: Copy> Difference<U> for Beside<U> {
 /// A node of what conversion left blocked: a pair, or the pairs of two
 /// nodes, the first's first.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum BlockedNode<U> {
-    Pair(Undecided<U>),
+pub(crate) enum BlockedNode {
+    Pair(Undecided),
     Both(usize, usize),
 }
 
@@ -216,17 +218,17 @@ pub(crate) enum BlockedNode<U> {
 /// what conversion left blocked (`Waiting`, `Fitted`), so that whoever
 /// can wait keeps it.
 #[derive(Clone, Copy, Debug)]
-pub struct Comparison<U> {
-    pub found: Value<U>,
-    pub expected: Value<U>,
+pub struct Comparison {
+    pub found: Value,
+    pub expected: Value,
 }
 
 /// What a part asked at a type comes to, for a rule that is a value
 /// (`Check::has_type_or_waits`): it has the type, or the comparison is
 /// blocked and the rule hands it to its driver.
-pub(crate) enum Compared<U> {
+pub(crate) enum Compared {
     Holds,
-    Waits(Blocked<U>, Comparison<U>),
+    Waits(Blocked, Comparison),
 }
 
 /// A rule that is a value, stopped at a comparison of a type found with
@@ -238,14 +240,14 @@ pub(crate) enum Compared<U> {
 /// then goes on from that step. `S` is where the rule stopped, which
 /// only the rule reads.
 #[must_use]
-pub struct Waiting<U, S> {
+pub struct Waiting<S> {
     rule: S,
-    blocked: Blocked<U>,
-    comparison: Comparison<U>,
+    blocked: Blocked,
+    comparison: Comparison,
 }
 
-impl<U: Copy, S> Waiting<U, S> {
-    pub(crate) fn new(rule: S, blocked: Blocked<U>, comparison: Comparison<U>) -> Self {
+impl<S> Waiting<S> {
+    pub(crate) fn new(rule: S, blocked: Blocked, comparison: Comparison) -> Self {
         Self {
             rule,
             blocked,
@@ -254,12 +256,12 @@ impl<U: Copy, S> Waiting<U, S> {
     }
 
     /// What conversion could not decide.
-    pub fn blocked(&self) -> Blocked<U> {
+    pub fn blocked(&self) -> Blocked {
         self.blocked
     }
 
     /// The two types compared.
-    pub fn comparison(&self) -> Comparison<U> {
+    pub fn comparison(&self) -> Comparison {
         self.comparison
     }
 
@@ -273,13 +275,9 @@ impl<U: Copy, S> Waiting<U, S> {
     ///
     /// `Mismatch` or `Level` where the two are apart, the unknown a
     /// blocked answer waits on, and what the next step refuses.
-    pub fn answered<'s, R: Run<'s, Unknown = U>>(
-        self,
-        check: &mut Check<'s, R>,
-        answer: Conversion<U>,
-    ) -> Result<S::Step, Refusal<U>>
+    pub fn answered<'s>(self, check: &mut Check<'s>, answer: Conversion) -> Result<S::Step, Refusal>
     where
-        S: GoesOn<'s, R>,
+        S: GoesOn,
     {
         match check.fitted_after(self.comparison, answer) {
             Ok(()) => self.rule.go_on(check),
@@ -295,20 +293,16 @@ impl<U: Copy, S> Waiting<U, S> {
 /// comes only from `Fitted::answered`, told what came of each, so no
 /// asker takes a blocked comparison for one that holds.
 #[must_use]
-pub struct Fitted<U, T> {
+pub struct Fitted<T> {
     answer: T,
-    waiting: Vec<(Blocked<U>, Comparison<U>)>,
+    waiting: Vec<(Blocked, Comparison)>,
     /// Whether the values compared are values given to binders: a
     /// mismatch is then `Unfitted`.
     of_values: bool,
 }
 
-impl<U: Copy, T> Fitted<U, T> {
-    pub(crate) fn new(
-        answer: T,
-        waiting: Vec<(Blocked<U>, Comparison<U>)>,
-        of_values: bool,
-    ) -> Self {
+impl<T> Fitted<T> {
+    pub(crate) fn new(answer: T, waiting: Vec<(Blocked, Comparison)>, of_values: bool) -> Self {
         Self {
             answer,
             waiting,
@@ -318,7 +312,7 @@ impl<U: Copy, T> Fitted<U, T> {
 
     /// Each comparison conversion left blocked, in the order it was asked.
     #[must_use]
-    pub fn waiting(&self) -> &[(Blocked<U>, Comparison<U>)] {
+    pub fn waiting(&self) -> &[(Blocked, Comparison)] {
         &self.waiting
     }
 
@@ -331,11 +325,11 @@ impl<U: Copy, T> Fitted<U, T> {
     /// `Mismatch`, or `Unfitted` for values given to binders, `Level`, the
     /// unknown an answer still blocked waits on, and `Malformed` where the
     /// answers are not one for each comparison.
-    pub fn answered<'s, R: Run<'s, Unknown = U>>(
+    pub fn answered<'s>(
         self,
-        check: &mut Check<'s, R>,
-        answers: Vec<Conversion<U>>,
-    ) -> Result<T, Refusal<U>> {
+        check: &mut Check<'s>,
+        answers: Vec<Conversion>,
+    ) -> Result<T, Refusal> {
         if answers.len() != self.waiting.len() {
             return Err(Wrong::Malformed.into());
         }
@@ -356,10 +350,10 @@ impl<U: Copy, T> Fitted<U, T> {
 /// type: the step after it, or that the comparison waits, with the rule
 /// stopped at `S`.
 #[must_use]
-pub enum Next<'s, R: Run<'s>, S: GoesOn<'s, R>> {
+pub enum Next<S: GoesOn> {
     Step(S::Step),
     /// Boxed, since it is rare and the step after is moved at each step.
-    Waits(Box<Waiting<R::Unknown, S>>),
+    Waits(Box<Waiting<S>>),
 }
 
 pub(crate) mod sealed {
@@ -369,7 +363,7 @@ pub(crate) mod sealed {
 /// Where a rule that is a value stopped at a comparison, and how it goes
 /// on once its driver answered. Sealed: each rule that is a value has
 /// one, in its module.
-pub trait GoesOn<'s, R: Run<'s>>: sealed::Sealed {
+pub trait GoesOn: sealed::Sealed {
     /// What the rule answers to its next step.
     type Step;
 
@@ -379,7 +373,7 @@ pub trait GoesOn<'s, R: Run<'s>>: sealed::Sealed {
     /// # Errors
     ///
     /// What the next step refuses.
-    fn go_on(self, check: &mut Check<'s, R>) -> Result<Self::Step, Refusal<R::Unknown>>;
+    fn go_on<'s>(self, check: &mut Check<'s>) -> Result<Self::Step, Refusal>;
 
     /// What the rule answers where the comparison is refused once the
     /// driver answered: the refusal, as where conversion refuses at
@@ -389,11 +383,7 @@ pub trait GoesOn<'s, R: Run<'s>>: sealed::Sealed {
     /// # Errors
     ///
     /// The refusal, or what the rule makes of it.
-    fn refused(
-        self,
-        check: &mut Check<'s, R>,
-        refusal: Refusal<R::Unknown>,
-    ) -> Result<Self::Step, Refusal<R::Unknown>>
+    fn refused<'s>(self, check: &mut Check<'s>, refusal: Refusal) -> Result<Self::Step, Refusal>
     where
         Self: Sized,
     {
@@ -402,15 +392,35 @@ pub trait GoesOn<'s, R: Run<'s>>: sealed::Sealed {
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
-    /// Runs `inside` with two calls of one definition that wait compared
-    /// by their arguments: a question asked at last, as the end of a
-    /// definition asks the comparisons still waiting, and the pairs it
-    /// leaves blocked gone on from at last too.
-    pub fn at_last<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> T {
+/// A question asked at last (`Check::at_last_begins`): whether the one
+/// around was. Only `Check::at_last_ends` takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct AtLast(bool, Opened);
+
+/// What is asked of a pair as it was asked (`Check::as_asked_begins`):
+/// whether levels were set aside for it. Only `Check::as_asked_ends`
+/// takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct AsAsked(bool, Opened);
+
+impl<'s> Check<'s> {
+    /// Opens a question asked at last, as the end of a definition asks
+    /// the comparisons still waiting, and the pairs it leaves blocked
+    /// gone on from at last too: two calls of one definition that wait
+    /// are compared by their arguments until `at_last_ends`. O(1).
+    pub fn at_last_begins(&mut self) -> AtLast {
         let around = std::mem::replace(&mut self.state.at_last, true);
-        let answer = inside(self);
-        self.state.at_last = around;
+        AtLast(around, self.bracket_opens(Bracket::AtLast))
+    }
+
+    /// Closes the question `at_last_begins` opened, with what it
+    /// answered. O(1).
+    pub fn at_last_ends<T>(&mut self, at_last: AtLast, answer: T) -> T {
+        if self.bracket_closes(Bracket::AtLast, at_last.1) {
+            self.state.at_last = at_last.0;
+        }
         answer
     }
 
@@ -420,31 +430,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn asked_again(
-        &mut self,
-        pair: &Undecided<R::Unknown>,
-    ) -> Result<Conversion<R::Unknown>, Wrong> {
-        self.as_asked(pair, |check| {
-            if pair.fit {
-                check.conversion_fit(pair.left, pair.right)
-            } else {
-                check.conversion(pair.left, pair.right)
-            }
-        })
+    pub fn asked_again(&mut self, pair: &Undecided) -> Result<Conversion, Wrong> {
+        let asked = self.as_asked_begins(pair);
+        let answer = if pair.fit {
+            self.conversion_fit(pair.left, pair.right)
+        } else {
+            self.conversion(pair.left, pair.right)
+        };
+        self.as_asked_ends(asked, answer)
     }
 
-    /// Runs `inside` as the pair was asked: with levels set aside where
-    /// they were.
-    pub fn as_asked<T>(
-        &mut self,
-        pair: &Undecided<R::Unknown>,
-        inside: impl FnOnce(&mut Self) -> T,
-    ) -> T {
+    /// Opens what is asked of a pair as it was asked: with levels set
+    /// aside where they were, until `as_asked_ends`. O(1).
+    pub fn as_asked_begins(&mut self, pair: &Undecided) -> AsAsked {
         if pair.levels_aside {
-            self.levels_aside(inside)
-        } else {
-            inside(self)
+            self.state.levels_aside += 1;
         }
+        AsAsked(pair.levels_aside, self.bracket_opens(Bracket::AsAsked))
+    }
+
+    /// Closes what `as_asked_begins` opened, with what it answered. O(1).
+    pub fn as_asked_ends<T>(&mut self, asked: AsAsked, answer: T) -> T {
+        if self.bracket_closes(Bracket::AsAsked, asked.1) && asked.0 {
+            self.state.levels_aside -= 1;
+        }
+        answer
     }
 
     /// The pair, waiting on another unknown, which whoever tried to solve
@@ -454,7 +464,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// that other unknown, so the pair is no longer one to solve by its
     /// head: it is asked again.
     #[must_use]
-    pub fn waiting_on(&self, pair: Undecided<R::Unknown>, on: R::Unknown) -> Undecided<R::Unknown> {
+    pub fn waiting_on(&self, pair: Undecided, on: Unknown) -> Undecided {
         if self.work.solution(on).is_some() || on == pair.on {
             return pair;
         }
@@ -466,11 +476,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A pair as a blocked answer.
-    pub(crate) fn blocked<A>(&mut self, pair: Undecided<R::Unknown>) -> Conversion<R::Unknown, A> {
+    pub(crate) fn blocked<A>(&mut self, pair: Undecided) -> Conversion<A> {
         Conversion::Blocked(self.node(BlockedNode::Pair(pair)))
     }
 
-    fn node(&mut self, node: BlockedNode<R::Unknown>) -> Blocked<R::Unknown> {
+    fn node(&mut self, node: BlockedNode) -> Blocked {
         let blocked = &mut self.state.region.blocked;
         blocked.push(node);
         Blocked {
@@ -480,17 +490,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The pairs of both, the first's first.
-    fn both(
-        &mut self,
-        first: Blocked<R::Unknown>,
-        second: Blocked<R::Unknown>,
-    ) -> Blocked<R::Unknown> {
+    fn both(&mut self, first: Blocked, second: Blocked) -> Blocked {
         self.node(BlockedNode::Both(first.node, second.node))
     }
 
     /// The unknown the first pair of a blocked answer waits on. O(the
     /// nodes above that pair).
-    pub fn first_waits_on(&self, blocked: Blocked<R::Unknown>) -> Option<R::Unknown> {
+    pub fn first_waits_on(&self, blocked: Blocked) -> Option<Unknown> {
         let mut at = blocked.node;
         loop {
             match self.state.region.blocked.get(at)? {
@@ -505,11 +511,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// beside the difference where the comparison goes on past it
     /// (`Difference`). O(1).
     #[inline]
-    pub fn and<A: Difference<R::Unknown>>(
+    pub fn and<A: Difference>(
         &mut self,
-        one: Conversion<R::Unknown, A>,
-        other: Conversion<R::Unknown, A>,
-    ) -> Conversion<R::Unknown, A> {
+        one: Conversion<A>,
+        other: Conversion<A>,
+    ) -> Conversion<A> {
         match (one, other) {
             (Conversion::Equal, other) => other,
             (one, Conversion::Equal) => one,
@@ -533,11 +539,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The pairs of both that a difference holds beside it, the first's
     /// first.
-    fn beside_both(
-        &mut self,
-        first: Option<Blocked<R::Unknown>>,
-        second: Option<Blocked<R::Unknown>>,
-    ) -> Option<Blocked<R::Unknown>> {
+    fn beside_both(&mut self, first: Option<Blocked>, second: Option<Blocked>) -> Option<Blocked> {
         match (first, second) {
             (Some(first), Some(second)) => Some(self.both(first, second)),
             (first, second) => first.or(second),
@@ -546,7 +548,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The pairs of a blocked answer, in the order conversion met them.
     /// O(its nodes).
-    pub fn blocked_pairs(&self, blocked: Blocked<R::Unknown>) -> Vec<Undecided<R::Unknown>> {
+    pub fn blocked_pairs(&self, blocked: Blocked) -> Vec<Undecided> {
         let nodes = &self.state.region.blocked;
         if let Some(BlockedNode::Pair(pair)) = nodes.get(blocked.node) {
             return vec![*pair];
@@ -565,7 +567,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The pairs that are left of those conversion gave, as a blocked
     /// answer; equal where every one was decided.
-    pub fn of_pairs(&mut self, pairs: Vec<Undecided<R::Unknown>>) -> Conversion<R::Unknown> {
+    pub fn of_pairs(&mut self, pairs: Vec<Undecided>) -> Conversion {
         pairs.into_iter().fold(Conversion::Equal, |answer, pair| {
             let pair = self.blocked(pair);
             self.and(answer, pair)
@@ -574,10 +576,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// A blocked answer as the refusal of a rule that cannot go on: it
     /// waits on the unknown of its first pair.
-    pub(crate) fn refusal_of(
-        &self,
-        blocked: Blocked<R::Unknown>,
-    ) -> crate::rules::run::Refusal<R::Unknown> {
+    pub(crate) fn refusal_of(&self, blocked: Blocked) -> crate::rules::run::Refusal {
         match self.first_waits_on(blocked) {
             Some(unknown) => crate::rules::run::Refusal::Stuck(unknown),
             None => Wrong::Malformed.into(),

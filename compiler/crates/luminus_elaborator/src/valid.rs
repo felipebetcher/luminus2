@@ -59,7 +59,7 @@
 use std::cell::RefCell;
 
 use luminus_kernel::{LayoutNode, LiteralShape, ProofPart, ProofStep, ScalarKind, Shape, Value};
-use luminus_terms::{Declaration, Read, Target, Unknown};
+use luminus_terms::{Declaration, Read, Target};
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 
@@ -70,7 +70,7 @@ use crate::names::At;
 use crate::roles::Role;
 
 /// The decider of `Valid(T, bytes)` (`deciders.rs`).
-pub(crate) fn valid(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn valid(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
     let parts = Parts::of(goal);
     let (own, at) = (&parts, goal.at());
     let Some((constructor, held, bytes)) = asked(check, goal.type_())? else {
@@ -101,11 +101,11 @@ fn fails(asked: &str, reason: &str) -> Answer {
 
 /// A proof of `Valid(T, bytes)`, or why there is none.
 fn valid_proof(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     own: &Parts<'_, '_>,
     at: At,
     constructor: Target,
-    (held, bytes): (Value<Unknown>, Value<Unknown>),
+    (held, bytes): (Value, Value),
 ) -> Elab<Found> {
     match to_bytes_item(check, held, bytes)? {
         Some(item) => of_value(check, own, at, constructor, (held, bytes), item),
@@ -118,12 +118,12 @@ fn valid_proof(
 /// `.Exact` at the value the bytes are read as, `Valid` of them giving
 /// the value and that it is filled, and `bytes_of_valid_value` that its
 /// bytes are those. LUS3005 where none holds.
-pub(crate) fn kept(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn kept(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
     let parts = Parts::of(goal);
     let (own, type_, at) = (&parts, goal.type_(), goal.at());
     let (Some((block, kept)), Some((valid_block, valid))) = (
-        check.run_mut().role(Role::Kept),
-        check.run_mut().role(Role::Valid),
+        check.elaboration.role(Role::Kept),
+        check.elaboration.role(Role::Valid),
     ) else {
         return Ok(Answer::NotMine);
     };
@@ -149,15 +149,16 @@ pub(crate) fn kept(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
             return Ok(Answer::Waits(on));
         }
     }
-    let Some(constructors) = check
-        .run()
-        .constructors(Some(block), kept)
-        .map(|constructors| {
-            constructors
-                .iter()
-                .map(|constructor| constructor.member)
-                .collect::<Vec<_>>()
-        })
+    let Some(constructors) =
+        check
+            .elaboration
+            .constructors(Some(block), kept)
+            .map(|constructors| {
+                constructors
+                    .iter()
+                    .map(|constructor| constructor.member)
+                    .collect::<Vec<_>>()
+            })
     else {
         return Ok(Answer::NotMine);
     };
@@ -171,7 +172,7 @@ pub(crate) fn kept(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
     }
     // `.Exact`, at the value `Valid` of the bytes reads.
     let Some(valid_constructor) = check
-        .run()
+        .elaboration
         .constructors(Some(valid_block), valid)
         .and_then(|constructors| constructors.first())
         .map(|constructor| constructor.member)
@@ -236,7 +237,7 @@ impl<'g, 'a> Parts<'g, 'a> {
     }
 
     /// The proof: the steps asked, then the value.
-    fn proof(&self, value: Value<Unknown>) -> Answer {
+    fn proof(&self, value: Value) -> Answer {
         Answer::Proved(Proof {
             steps: self.steps.take(),
             result: ProofPart::Value(value),
@@ -244,12 +245,7 @@ impl<'g, 'a> Parts<'g, 'a> {
     }
 
     /// A part of the goal under the hints, named by a local.
-    fn named(
-        &self,
-        check: &mut Ck<'_>,
-        type_: Value<Unknown>,
-        hints: &[Hint],
-    ) -> Elab<Option<Value<Unknown>>> {
+    fn named(&self, check: &mut Ck<'_, '_>, type_: Value, hints: &[Hint]) -> Elab<Option<Value>> {
         let mut steps = self.steps.take();
         let named = self.goal.named_part(check, type_, hints, &mut steps);
         self.steps.replace(steps);
@@ -262,12 +258,12 @@ const KEPT_PADS: &str = "below part 1 the bytes are to be those of the value exa
 /// `.Alone` at the values given first: `whole` proved, and `alone` where
 /// its sides convert; none otherwise.
 fn alone_proved(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     own: &Parts<'_, '_>,
     at: At,
     constructor: Target,
-    first: &[Value<Unknown>],
-) -> Elab<Option<Value<Unknown>>> {
+    first: &[Value],
+) -> Elab<Option<Value>> {
     let (member, declared) =
         crate::unify::applied(check, luminus_kernel::Callee::Member(constructor), &[])?;
     let mut telescope = check
@@ -299,15 +295,15 @@ fn alone_proved(
 }
 
 /// The constructor of `Valid`, `T` and the bytes a hole asks.
-type Asked = (Target, Value<Unknown>, Value<Unknown>);
+type Asked = (Target, Value, Value);
 
 /// A proof, or why there is none.
-type Found = Result<Value<Unknown>, &'static str>;
+type Found = Result<Value, &'static str>;
 
 /// A proof found while the value was read, with its type: the reading of
 /// a scalar that is no closed form, by its lemma, which `proved` takes
 /// where a goal is its type.
-type Hint = (Value<Unknown>, Value<Unknown>);
+type Hint = (Value, Value);
 
 /// What reading a value keeps: where the hole stands, and the proofs of
 /// the scalars read.
@@ -325,10 +321,10 @@ fn reading<'h, 'o>(own: &'o Parts<'o, 'o>, at: At, hints: &'h mut Vec<Hint>) -> 
 /// binder after them, with its type, kept as a hint; nothing where a
 /// binder is not proved.
 fn hint(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     reading: &mut Reading<'_, '_>,
     name: Role,
-    first: &[Value<Unknown>],
+    first: &[Value],
 ) -> Elab<bool> {
     let Some(lemma) = bytes_member(check, name) else {
         return Ok(false);
@@ -358,8 +354,8 @@ fn hint(
 
 /// The constructor of `Valid`, `T` and the bytes, where the type is
 /// `Valid(T, bytes)`.
-fn asked(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Asked>> {
-    let Some((block, valid)) = check.run_mut().role(Role::Valid) else {
+fn asked(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<Asked>> {
+    let Some((block, valid)) = check.elaboration.role(Role::Valid) else {
         return Ok(None);
     };
     let weak = check.weak_head(type_)?;
@@ -375,7 +371,7 @@ fn asked(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Asked>> {
         return Ok(None);
     }
     let Some(constructor) = check
-        .run()
+        .elaboration
         .constructors(Some(block), valid)
         .and_then(|constructors| constructors.first())
         .map(|constructor| constructor.member)
@@ -389,20 +385,16 @@ fn asked(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Asked>> {
 }
 
 /// A member of `bytes.lus`, of the file itself or of that module.
-fn bytes_member(check: &mut Ck<'_>, name: Role) -> Option<Target> {
-    let (run, writer) = check.run_and_writer();
+fn bytes_member(check: &mut Ck<'_, '_>, name: Role) -> Option<Target> {
+    let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
     let (block, member) = run.role(name)?;
     Some(writer.import(block, member))
 }
 
 /// The item where the bytes are `to_bytes(item)` at a type that converts
 /// with `T`.
-fn to_bytes_item(
-    check: &mut Ck<'_>,
-    held: Value<Unknown>,
-    bytes: Value<Unknown>,
-) -> Elab<Option<Value<Unknown>>> {
-    let Some((block, to_bytes)) = check.run_mut().role(Role::ToBytes) else {
+fn to_bytes_item(check: &mut Ck<'_, '_>, held: Value, bytes: Value) -> Elab<Option<Value>> {
+    let Some((block, to_bytes)) = check.elaboration.role(Role::ToBytes) else {
         return Ok(None);
     };
     let Value::Neutral(neutral) = check.read_through(bytes)? else {
@@ -423,12 +415,12 @@ fn to_bytes_item(
 
 /// The proof where the bytes are `to_bytes(item)`.
 fn of_value(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     own: &Parts<'_, '_>,
     at: At,
     constructor: Target,
-    (held, bytes): (Value<Unknown>, Value<Unknown>),
-    item: Value<Unknown>,
+    (held, bytes): (Value, Value),
+    item: Value,
 ) -> Elab<Found> {
     let (member, declared) =
         crate::unify::applied(check, luminus_kernel::Callee::Member(constructor), &[])?;
@@ -493,11 +485,11 @@ const NOT_LONG: &str = "the length of the bytes is not shown to be the size of t
 
 /// The proof where the bytes are read as they are written.
 fn read(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     own: &Parts<'_, '_>,
     at: At,
     constructor: Target,
-    (held, bytes): (Value<Unknown>, Value<Unknown>),
+    (held, bytes): (Value, Value),
 ) -> Elab<Found> {
     let Some(size) = closed_size(check, held)? else {
         return Ok(Err(NOT_WHOLE));
@@ -565,12 +557,12 @@ fn read(
 /// A member called at the values given first and at a proof of each
 /// binder after them, each found by `proved`.
 fn proved_call(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     own: &Parts<'_, '_>,
     at: At,
     hints: &[Hint],
     target: Target,
-    first: &[Value<Unknown>],
+    first: &[Value],
 ) -> Elab<Found> {
     let (member, declared) =
         crate::unify::applied(check, luminus_kernel::Callee::Member(target), &[])?;
@@ -614,22 +606,22 @@ fn reason(field: usize) -> &'static str {
 /// equality. None where none is found. Nests once for each tuple inside
 /// a tuple, which the layout of a type bounds.
 fn proved(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     own: &Parts<'_, '_>,
     hints: &[Hint],
-    goal: Value<Unknown>,
+    goal: Value,
     at: At,
-) -> Elab<Option<Value<Unknown>>> {
+) -> Elab<Option<Value>> {
     check.nested(|check| proved_here(check, own, hints, goal, at))
 }
 
 fn proved_here(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     own: &Parts<'_, '_>,
     hints: &[Hint],
-    goal: Value<Unknown>,
+    goal: Value,
     at: At,
-) -> Elab<Option<Value<Unknown>>> {
+) -> Elab<Option<Value>> {
     for &(proof, type_) in hints {
         if check.converts_as_it_stands(type_, goal)? {
             return Ok(Some(proof));
@@ -682,7 +674,7 @@ fn proved_here(
 }
 
 /// `layout(T)`, as the kernel computes it; none where it is stuck.
-fn layout_of(check: &mut Ck<'_>, held: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
+fn layout_of(check: &mut Ck<'_, '_>, held: Value) -> Elab<Option<Value>> {
     let Some(layout) = contents::library_value(check, Role::LayoutOf, &[held])? else {
         return Ok(None);
     };
@@ -692,7 +684,7 @@ fn layout_of(check: &mut Ck<'_>, held: Value<Unknown>) -> Elab<Option<Value<Unkn
 
 /// The number of the constructor a value is; none where it is no
 /// constructor.
-fn constructor_number(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Option<u32>> {
+fn constructor_number(check: &mut Ck<'_, '_>, value: Value) -> Elab<Option<u32>> {
     let weak = check.weak_head(value)?;
     let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? else {
         return Ok(None);
@@ -700,7 +692,7 @@ fn constructor_number(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Option<
     let declaration = match mentioned.block {
         Some(block) => {
             check
-                .run()
+                .elaboration
                 .parts_read
                 .borrow_mut()
                 .push(crate::names::ReadOf {
@@ -721,7 +713,7 @@ fn constructor_number(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Option<
 /// The number a value is, where it is a closed `Natural`, `.Successor`
 /// of one, or an integer of a fixed type, and fits a word. A
 /// `.Successor` is read in a loop.
-fn closed_number(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Option<u64>> {
+fn closed_number(check: &mut Ck<'_, '_>, value: Value) -> Elab<Option<u64>> {
     let mut above = 0u64;
     let mut value = value;
     loop {
@@ -761,7 +753,7 @@ fn closed_number(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Option<u64>>
 
 /// Whether `whole(layout(T))` computes to `.Yes`, the first constructor
 /// of `Bool`.
-fn is_whole(check: &mut Ck<'_>, held: Value<Unknown>) -> Elab<bool> {
+fn is_whole(check: &mut Ck<'_, '_>, held: Value) -> Elab<bool> {
     let Some(layout) = layout_of(check, held)? else {
         return Ok(false);
     };
@@ -773,7 +765,7 @@ fn is_whole(check: &mut Ck<'_>, held: Value<Unknown>) -> Elab<bool> {
 }
 
 /// `size(T)` as a closed number.
-fn closed_size(check: &mut Ck<'_>, held: Value<Unknown>) -> Elab<Option<u64>> {
+fn closed_size(check: &mut Ck<'_, '_>, held: Value) -> Elab<Option<u64>> {
     let Some(layout) = layout_of(check, held)? else {
         return Ok(None);
     };
@@ -782,7 +774,7 @@ fn closed_size(check: &mut Ck<'_>, held: Value<Unknown>) -> Elab<Option<u64>> {
 }
 
 /// `size_of(layout)`.
-fn size_of(check: &mut Ck<'_>, layout: Value<Unknown>) -> Elab<Value<Unknown>> {
+fn size_of(check: &mut Ck<'_, '_>, layout: Value) -> Elab<Value> {
     contents::library_value(check, Role::SizeOf, &[layout])?
         .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
@@ -791,12 +783,12 @@ fn size_of(check: &mut Ck<'_>, layout: Value<Unknown>) -> Elab<Value<Unknown>> {
 /// `contents(numbers(values))`, read at an index (`language/proofs.md`,
 /// The length).
 enum Cells {
-    Written(Vec<Value<Unknown>>),
-    Numbers(Value<Unknown>),
+    Written(Vec<Value>),
+    Numbers(Value),
 }
 
 /// `values` where the bytes are `contents(numbers(values))`.
-fn numbers_of(check: &mut Ck<'_>, bytes: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
+fn numbers_of(check: &mut Ck<'_, '_>, bytes: Value) -> Elab<Option<Value>> {
     let Some(call) = contents::library_call(check, bytes, &[Role::Contents])? else {
         return Ok(None);
     };
@@ -811,11 +803,7 @@ fn numbers_of(check: &mut Ck<'_>, bytes: Value<Unknown>) -> Elab<Option<Value<Un
 
 /// The first `count` contents of a list, each at its weak head; none
 /// where the list does not show that many, or shows more.
-fn written_cells(
-    check: &mut Ck<'_>,
-    bytes: Value<Unknown>,
-    count: u64,
-) -> Elab<Option<Vec<Value<Unknown>>>> {
+fn written_cells(check: &mut Ck<'_, '_>, bytes: Value, count: u64) -> Elab<Option<Vec<Value>>> {
     let mut cells = Vec::with_capacity(count as usize);
     let mut rest = bytes;
     loop {
@@ -842,24 +830,24 @@ fn written_cells(
 /// The value a layout reads from the cells at `start`, of the type
 /// `held`; none where a byte does not give it.
 fn value_at(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     reading: &mut Reading<'_, '_>,
-    layout: Value<Unknown>,
-    held: Value<Unknown>,
+    layout: Value,
+    held: Value,
     cells: &Cells,
     start: usize,
-) -> Elab<Option<Value<Unknown>>> {
+) -> Elab<Option<Value>> {
     check.nested(|check| value_here(check, reading, layout, held, cells, start))
 }
 
 fn value_here(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     reading: &mut Reading<'_, '_>,
-    layout: Value<Unknown>,
-    held: Value<Unknown>,
+    layout: Value,
+    held: Value,
     cells: &Cells,
     start: usize,
-) -> Elab<Option<Value<Unknown>>> {
+) -> Elab<Option<Value>> {
     let Some(node) = check.layout_node(layout)? else {
         return Ok(None);
     };
@@ -1006,11 +994,7 @@ fn value_here(
 
 /// The chain of fields of the record of the constructor `chosen` in a
 /// chain of choices.
-fn chosen_record(
-    check: &mut Ck<'_>,
-    chain: Value<Unknown>,
-    chosen: u64,
-) -> Elab<Option<Value<Unknown>>> {
+fn chosen_record(check: &mut Ck<'_, '_>, chain: Value, chosen: u64) -> Elab<Option<Value>> {
     let mut chain = chain;
     let mut at = 0u64;
     let record = loop {
@@ -1031,7 +1015,7 @@ fn chosen_record(
 }
 
 /// The closed numbers of full bytes `number(n)`.
-fn closed_bytes(check: &mut Ck<'_>, contents: &[Value<Unknown>]) -> Elab<Option<Vec<u8>>> {
+fn closed_bytes(check: &mut Ck<'_, '_>, contents: &[Value]) -> Elab<Option<Vec<u8>>> {
     let mut digits = Vec::with_capacity(contents.len());
     for content in contents {
         let Some(byte) = contents::initialized_value(check, *content)? else {
@@ -1046,7 +1030,7 @@ fn closed_bytes(check: &mut Ck<'_>, contents: &[Value<Unknown>]) -> Elab<Option<
 }
 
 /// The closed `n` of a byte `number(n)`.
-fn number_of_byte(check: &mut Ck<'_>, byte: Value<Unknown>) -> Elab<Option<u8>> {
+fn number_of_byte(check: &mut Ck<'_, '_>, byte: Value) -> Elab<Option<u8>> {
     let Some(call) = bytes_call(check, byte, Role::Number)? else {
         return Ok(None);
     };
@@ -1057,12 +1041,8 @@ fn number_of_byte(check: &mut Ck<'_>, byte: Value<Unknown>) -> Elab<Option<u8>> 
 }
 
 /// The arguments of a call of a member of `bytes.lus`, as it stands.
-fn bytes_call(
-    check: &mut Ck<'_>,
-    value: Value<Unknown>,
-    name: Role,
-) -> Elab<Option<Vec<Value<Unknown>>>> {
-    let Some((block, member)) = check.run_mut().role(name) else {
+fn bytes_call(check: &mut Ck<'_, '_>, value: Value, name: Role) -> Elab<Option<Vec<Value>>> {
+    let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(None);
     };
     // A declared member called is rigid, a definition waits.
@@ -1090,11 +1070,11 @@ fn bytes_call(
 /// An integer of the type `held` from bytes `number(n)`, the lowest
 /// first: `from_numbers` of the `n`, read by `numbers_read_as_integer`.
 fn integer(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     reading: &mut Reading<'_, '_>,
-    held: Value<Unknown>,
-    contents: &[Value<Unknown>],
-) -> Elab<Option<Value<Unknown>>> {
+    held: Value,
+    contents: &[Value],
+) -> Elab<Option<Value>> {
     let mut numbers = Vec::with_capacity(contents.len());
     for content in contents {
         let Some(byte) = contents::initialized_value(check, *content)? else {
@@ -1167,13 +1147,13 @@ fn words(number: u64) -> Vec<u32> {
 /// `from_numbers` of the `size` of them there, read by
 /// `numbers_at_read_as_integer`.
 fn numbered_integer(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     reading: &mut Reading<'_, '_>,
-    held: Value<Unknown>,
-    values: Value<Unknown>,
-    at: Value<Unknown>,
-    size: Value<Unknown>,
-) -> Elab<Option<Value<Unknown>>> {
+    held: Value,
+    values: Value,
+    at: Value,
+    size: Value,
+) -> Elab<Option<Value>> {
     let weak = check.weak_head(held)?;
     let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
         return Ok(None);
@@ -1225,11 +1205,11 @@ fn numbered_integer(
 /// A byte from the numbers `values` at `at`: `number_at`, read by
 /// `number_at_reads_as_byte`.
 fn numbered_byte(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     reading: &mut Reading<'_, '_>,
-    values: Value<Unknown>,
-    at: Value<Unknown>,
-) -> Elab<Option<Value<Unknown>>> {
+    values: Value,
+    at: Value,
+) -> Elab<Option<Value>> {
     let Some(number_at) = bytes_member(check, Role::NumberAt) else {
         return Ok(None);
     };
@@ -1248,11 +1228,11 @@ fn numbered_byte(
 /// An address of the type `held`, `Pointer(T)`, from the eight pieces of
 /// one address `of`, in order: `address_as(of, T = T)`.
 fn address(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     reading: &mut Reading<'_, '_>,
-    held: Value<Unknown>,
-    contents: &[Value<Unknown>],
-) -> Elab<Option<Value<Unknown>>> {
+    held: Value,
+    contents: &[Value],
+) -> Elab<Option<Value>> {
     let mut of = None;
     for (place, content) in contents.iter().enumerate() {
         let Some(byte) = contents::initialized_value(check, *content)? else {
@@ -1323,7 +1303,7 @@ fn address(
 }
 
 /// `T` of a former of one argument at it, as `Pointer(T)` or `List(T)`.
-fn pointed_type(check: &mut Ck<'_>, held: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
+fn pointed_type(check: &mut Ck<'_, '_>, held: Value) -> Elab<Option<Value>> {
     let weak = check.weak_head(held)?;
     let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
         return Ok(None);
@@ -1335,24 +1315,17 @@ fn pointed_type(check: &mut Ck<'_>, held: Value<Unknown>) -> Elab<Option<Value<U
 }
 
 /// `T` and `n` of an `Array(T, n)`.
-fn array_parts(
-    check: &mut Ck<'_>,
-    held: Value<Unknown>,
-) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+fn array_parts(check: &mut Ck<'_, '_>, held: Value) -> Elab<Option<(Value, Value)>> {
     Ok(crate::arrays::array_type(check, held)?.map(|array| (array.held, array.length)))
 }
 
 /// A list of these values, of the type `held`.
-fn list_value(
-    check: &mut Ck<'_>,
-    held: Value<Unknown>,
-    items: &[Value<Unknown>],
-) -> Elab<Option<Value<Unknown>>> {
-    let Some((list_block, list)) = check.run_mut().role(Role::List) else {
+fn list_value(check: &mut Ck<'_, '_>, held: Value, items: &[Value]) -> Elab<Option<Value>> {
+    let Some((list_block, list)) = check.elaboration.role(Role::List) else {
         return Ok(None);
     };
     let constructors = check
-        .run()
+        .elaboration
         .constructors(Some(list_block), list)
         .map(|constructors| {
             constructors
@@ -1384,20 +1357,16 @@ fn list_value(
 }
 
 /// The cells `.Initialized` of each value, a list of `Content(T)`.
-fn initialized_cells(
-    check: &mut Ck<'_>,
-    held: Value<Unknown>,
-    items: &[Value<Unknown>],
-) -> Elab<Option<Value<Unknown>>> {
+fn initialized_cells(check: &mut Ck<'_, '_>, held: Value, items: &[Value]) -> Elab<Option<Value>> {
     let (Some((content_block, content)), Some((list_block, list))) = (
-        check.run_mut().role(Role::Content),
-        check.run_mut().role(Role::List),
+        check.elaboration.role(Role::Content),
+        check.elaboration.role(Role::List),
     ) else {
         return Ok(None);
     };
-    let constructor = |check: &mut Ck<'_>, block, former, number: usize| {
+    let constructor = |check: &mut Ck<'_, '_>, block, former, number: usize| {
         check
-            .run()
+            .elaboration
             .constructors(Some(block), former)
             .and_then(|constructors| constructors.get(number))
             .map(|constructor| constructor.member)
@@ -1441,14 +1410,14 @@ fn initialized_cells(
 /// A record read from the cells, along the links of its layout: the
 /// constructor `chosen` of the type, or its one constructor or tuple.
 fn record(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     reading: &mut Reading<'_, '_>,
-    held: Value<Unknown>,
-    chain: Value<Unknown>,
+    held: Value,
+    chain: Value,
     cells: &Cells,
     start: usize,
     chosen: Option<usize>,
-) -> Elab<Option<Value<Unknown>>> {
+) -> Elab<Option<Value>> {
     // The types of the fields, from the constructor or the tuple type.
     let weak = check.weak_head(held)?;
     let (target, mut telescope, parameters) = match check.shape(weak)? {
@@ -1458,7 +1427,8 @@ fn record(
             Vec::new(),
         ),
         (Shape::Rigid(former, arguments), _) => {
-            let Some(constructors) = check.run().constructors(former.block, former.member) else {
+            let Some(constructors) = check.elaboration.constructors(former.block, former.member)
+            else {
                 return Ok(None);
             };
             let Some(constructor) = constructors.get(chosen.unwrap_or(0)).map(|c| c.member) else {

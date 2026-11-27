@@ -59,14 +59,15 @@
 //! it. Space: one name, and one entry for each such call until the
 //! statement ends.
 
+use luminus_terms::Unknown;
 use luminus_terms::{JoinEnds, Kind, Kinded, Measure, Name};
 
 use crate::rules::action::FunctionMark;
 use crate::rules::check::Check;
 use crate::rules::count::Given;
-use crate::rules::run::{Refusal, Run, Wrong};
+use crate::rules::run::{Refusal, Wrong};
 use crate::rules::termination::goes_down;
-use crate::rules::typed::{Over, Typed, Work};
+use crate::rules::typed::{Fresh, Typed};
 use crate::rules::typing::{Opened, Sequence, StatementAt};
 use crate::rules::undecided::{Compared, GoesOn, Next, Waiting};
 use crate::rules::value::{Environment, Local, Origin, Value};
@@ -75,28 +76,28 @@ use crate::rules::value::{Environment, Local, Origin, Value};
 /// its type as written and as a value.
 #[derive(Debug)]
 #[must_use]
-pub struct JoinBinding<U> {
-    local: Local<U>,
-    type_: Value<U>,
+pub struct JoinBinding {
+    local: Local,
+    type_: Value,
     /// Where the statement stands, before its own name.
     at: StatementAt,
     /// The term of its type, where the statement stands.
     written: Option<luminus_terms::Term>,
 }
 
-impl<U: Copy> JoinBinding<U> {
+impl JoinBinding {
     /// The type its function is checked against.
-    pub fn type_(&self) -> Value<U> {
+    pub fn type_(&self) -> Value {
         self.type_
     }
 
     /// The type its function is asked at, which the rule found a type.
-    pub fn expected(&self) -> crate::rules::typed::Expected<U> {
+    pub fn expected(&self) -> crate::rules::typed::Expected {
         crate::rules::typed::Expected(self.type_)
     }
 
     /// Its name, in scope in its function and after the statement.
-    pub fn name(&self) -> Value<U> {
+    pub fn name(&self) -> Value {
         Value::Local(self.local)
     }
 }
@@ -106,28 +107,28 @@ impl<U: Copy> JoinBinding<U> {
 /// its body give.
 #[derive(Debug)]
 #[must_use]
-pub struct LabelBinding<U> {
-    local: Local<U>,
-    type_: Value<U>,
+pub struct LabelBinding {
+    local: Local,
+    type_: Value,
     parameters: u32,
     at: StatementAt,
     written: Option<luminus_terms::Term>,
-    result: Value<U>,
+    result: Value,
 }
 
-impl<U: Copy> LabelBinding<U> {
+impl LabelBinding {
     /// The type its entry is walked against: that of its sequence.
-    pub fn expected(&self) -> crate::rules::typed::Expected<U> {
+    pub fn expected(&self) -> crate::rules::typed::Expected {
         crate::rules::typed::Expected(self.result)
     }
 
     /// Its name, in scope in its entry and after the statement.
-    pub fn name(&self) -> Value<U> {
+    pub fn name(&self) -> Value {
         Value::Local(self.local)
     }
 
     /// Its type: a function type of its parameters.
-    pub fn type_(&self) -> Value<U> {
+    pub fn type_(&self) -> Value {
         self.type_
     }
 }
@@ -143,28 +144,25 @@ pub(crate) struct LabelFrame {
 /// The first step of a statement that binds a join point: the position
 /// of its type is entered, and the driver walks the type there.
 #[must_use]
-pub struct DeclaringJoin<U> {
+pub struct DeclaringJoin {
     inside: Environment,
     name: Option<Name>,
-    of: std::marker::PhantomData<U>,
+    of: std::marker::PhantomData<Unknown>,
 }
 
 /// The first step of a statement that binds a label: the position of its
 /// type is entered, and the driver walks the type there.
 #[must_use]
-pub struct DeclaringLabel<U> {
+pub struct DeclaringLabel {
     inside: Environment,
     name: Option<Name>,
     /// The type of its sequence.
-    result: Value<U>,
+    result: Value,
 }
 
 /// The type of a join point or of a label, walked in the position its
 /// first step entered: taken there, and its value, which is a type.
-fn declared_taken<'s, R: Run<'s>>(
-    check: &mut Check<'s, R>,
-    written: &Typed<R::Unknown>,
-) -> Result<Value<R::Unknown>, Refusal<R::Unknown>> {
+fn declared_taken<'s>(check: &mut Check<'s>, written: &Typed) -> Result<Value, Refusal> {
     let taken = check.take(written);
     check.leave();
     taken?;
@@ -172,7 +170,7 @@ fn declared_taken<'s, R: Run<'s>>(
     Ok(check.value(written)?)
 }
 
-impl<U: Copy + Eq + std::hash::Hash> DeclaringJoin<U> {
+impl DeclaringJoin {
     /// The environment the type is walked in.
     #[must_use]
     pub fn inside(&self) -> Environment {
@@ -187,12 +185,12 @@ impl<U: Copy + Eq + std::hash::Hash> DeclaringJoin<U> {
     /// # Errors
     ///
     /// `Misplaced`, `NotAType`.
-    pub fn answer<'s, R: Run<'s, Unknown = U>>(
+    pub fn answer<'s>(
         self,
-        check: &mut Check<'s, R>,
-        sequence: &mut Sequence<U>,
-        written: Typed<U>,
-    ) -> Result<JoinBinding<U>, Refusal<U>> {
+        check: &mut Check<'s>,
+        sequence: &mut Sequence,
+        written: Typed,
+    ) -> Result<JoinBinding, Refusal> {
         let type_ = declared_taken(check, &written)?;
         let entry = check.entry();
         check.room(sequence, 1);
@@ -205,7 +203,7 @@ impl<U: Copy + Eq + std::hash::Hash> DeclaringJoin<U> {
         check.state.region.locals[local.0].origin = Origin::Join { function: None };
         // The statement stands before its own name.
         let at = sequence.next_at();
-        let written = match Check::<'s, R>::WRITES && sequence.writes {
+        let written = match check.writes() && sequence.writes {
             true => Some(check.statement_part(at, 0, &written)?),
             false => None,
         };
@@ -221,7 +219,7 @@ impl<U: Copy + Eq + std::hash::Hash> DeclaringJoin<U> {
     }
 }
 
-impl<U: Copy + Eq + std::hash::Hash> DeclaringLabel<U> {
+impl DeclaringLabel {
     /// The environment the type is walked in.
     #[must_use]
     pub fn inside(&self) -> Environment {
@@ -236,11 +234,11 @@ impl<U: Copy + Eq + std::hash::Hash> DeclaringLabel<U> {
     ///
     /// `Misplaced`, `NotAType`, `Mismatch` where the type gives another,
     /// and the unknown the comparison waits on.
-    pub fn answer<'s, R: Run<'s, Unknown = U>>(
+    pub fn answer<'s>(
         self,
-        check: &mut Check<'s, R>,
-        written: Typed<U>,
-    ) -> Result<Next<'s, R, LabelTyped<U>>, Refusal<U>> {
+        check: &mut Check<'s>,
+        written: Typed,
+    ) -> Result<Next<LabelTyped>, Refusal> {
         let result = self.result;
         let type_ = declared_taken(check, &written)?;
         // Each call of it gives the value of the sequence.
@@ -271,23 +269,23 @@ impl<U: Copy + Eq + std::hash::Hash> DeclaringLabel<U> {
 /// A join point whose function was compared with its type, and not taken
 /// yet.
 #[must_use]
-pub struct JoinFunction<U> {
-    binding: JoinBinding<U>,
-    function: Typed<U>,
+pub struct JoinFunction {
+    binding: JoinBinding,
+    function: Typed,
 }
 
-impl<U: Copy + Eq + std::hash::Hash> JoinBinding<U> {
+impl JoinBinding {
     /// The function, walked against the type: compared with it before
     /// anything of it is taken.
     ///
     /// # Errors
     ///
     /// `Mismatch`, and the unknown the comparison waits on.
-    pub fn function<'s, R: Run<'s, Unknown = U>>(
+    pub fn function<'s>(
         self,
-        check: &mut Check<'s, R>,
-        function: Typed<U>,
-    ) -> Result<Next<'s, R, JoinFunction<U>>, Refusal<U>> {
+        check: &mut Check<'s>,
+        function: Typed,
+    ) -> Result<Next<JoinFunction>, Refusal> {
         let type_ = self.type_;
         let walked = JoinFunction {
             binding: self,
@@ -309,7 +307,7 @@ impl<U: Copy + Eq + std::hash::Hash> JoinBinding<U> {
     }
 }
 
-impl<U: Copy + Eq + std::hash::Hash> JoinFunction<U> {
+impl JoinFunction {
     /// The function, taken, and the statement ends: each call of the join
     /// point inside it goes down by `order`, the positions of its
     /// binders, or it is `unbounded` where `order` is none. The answer
@@ -318,12 +316,12 @@ impl<U: Copy + Eq + std::hash::Hash> JoinFunction<U> {
     /// # Errors
     ///
     /// `Misplaced`, `Recursion`.
-    pub fn ends<'s, R: Run<'s, Unknown = U>>(
+    pub fn ends<'s>(
         self,
-        check: &mut Check<'s, R>,
-        sequence: &mut Sequence<U>,
+        check: &mut Check<'s>,
+        sequence: &mut Sequence,
         order: Option<&[u32]>,
-    ) -> Result<Value<U>, Refusal<U>> {
+    ) -> Result<Value, Refusal> {
         let Self { binding, function } = self;
         let taken = check.take(&function);
         check.join_function_ends(binding.local);
@@ -360,11 +358,7 @@ impl<U: Copy + Eq + std::hash::Hash> JoinFunction<U> {
 
     /// A refused comparison: the body of the join point ends, and the
     /// refusal is the answer.
-    fn refusing<'s, R: Run<'s, Unknown = U>>(
-        self,
-        check: &mut Check<'s, R>,
-        refusal: Refusal<U>,
-    ) -> Refusal<U> {
+    fn refusing<'s>(self, check: &mut Check<'s>, refusal: Refusal) -> Refusal {
         check.join_function_ends(self.binding.local);
         check.leave();
         match check.join_body_calls(true) {
@@ -374,36 +368,32 @@ impl<U: Copy + Eq + std::hash::Hash> JoinFunction<U> {
     }
 }
 
-impl<'s, R: Run<'s>> GoesOn<'s, R> for JoinFunction<R::Unknown> {
+impl GoesOn for JoinFunction {
     type Step = Self;
 
-    fn go_on(self, _: &mut Check<'s, R>) -> Result<Self, Refusal<R::Unknown>> {
+    fn go_on<'s>(self, _: &mut Check<'s>) -> Result<Self, Refusal> {
         Ok(self)
     }
 
-    fn refused(
-        self,
-        check: &mut Check<'s, R>,
-        refusal: Refusal<R::Unknown>,
-    ) -> Result<Self, Refusal<R::Unknown>> {
+    fn refused<'s>(self, check: &mut Check<'s>, refusal: Refusal) -> Result<Self, Refusal> {
         Err(self.refusing(check, refusal))
     }
 }
 
-impl<U> crate::rules::undecided::sealed::Sealed for JoinFunction<U> {}
+impl crate::rules::undecided::sealed::Sealed for JoinFunction {}
 
 /// A label whose type was found to give the type of its sequence: what
 /// is left is to bind its name in the sequence.
 #[must_use]
-pub struct LabelTyped<U> {
+pub struct LabelTyped {
     name: Option<Name>,
-    type_: Value<U>,
+    type_: Value,
     parameters: u32,
-    written: Typed<U>,
-    result: Value<U>,
+    written: Typed,
+    result: Value,
 }
 
-impl<U: Copy + Eq + std::hash::Hash> LabelTyped<U> {
+impl LabelTyped {
     /// The name of the label, bound from here on, the entry included,
     /// which the driver walks next against the type of the sequence
     /// (`LabelBinding::entry`). The writer stands inside the name.
@@ -411,11 +401,11 @@ impl<U: Copy + Eq + std::hash::Hash> LabelTyped<U> {
     /// # Errors
     ///
     /// `Misplaced`.
-    pub fn bound<'s, R: Run<'s, Unknown = U>>(
+    pub fn bound<'s>(
         self,
-        check: &mut Check<'s, R>,
-        sequence: &mut Sequence<U>,
-    ) -> Result<LabelBinding<U>, Refusal<U>> {
+        check: &mut Check<'s>,
+        sequence: &mut Sequence,
+    ) -> Result<LabelBinding, Refusal> {
         let Self {
             name,
             type_,
@@ -434,7 +424,7 @@ impl<U: Copy + Eq + std::hash::Hash> LabelTyped<U> {
         check.state.region.locals[local.0].origin = Origin::Join { function: None };
         check.label_entry_begins(local);
         let at = sequence.next_at();
-        let written = match Check::<'s, R>::WRITES && sequence.writes {
+        let written = match check.writes() && sequence.writes {
             true => Some(check.statement_part(at, 0, &written)?),
             false => None,
         };
@@ -450,36 +440,36 @@ impl<U: Copy + Eq + std::hash::Hash> LabelTyped<U> {
     }
 }
 
-impl<'s, R: Run<'s>> GoesOn<'s, R> for LabelTyped<R::Unknown> {
+impl GoesOn for LabelTyped {
     type Step = Self;
 
-    fn go_on(self, _: &mut Check<'s, R>) -> Result<Self, Refusal<R::Unknown>> {
+    fn go_on<'s>(self, _: &mut Check<'s>) -> Result<Self, Refusal> {
         Ok(self)
     }
 }
 
-impl<U> crate::rules::undecided::sealed::Sealed for LabelTyped<U> {}
+impl crate::rules::undecided::sealed::Sealed for LabelTyped {}
 
 /// A label whose entry was compared with the type of its sequence, and
 /// not taken yet.
 #[must_use]
-pub struct LabelEntry<U> {
-    binding: LabelBinding<U>,
-    entry: Typed<U>,
+pub struct LabelEntry {
+    binding: LabelBinding,
+    entry: Typed,
 }
 
-impl<U: Copy + Eq + std::hash::Hash> LabelBinding<U> {
+impl LabelBinding {
     /// The entry, walked against the type of the sequence: compared with
     /// it before anything of it is taken.
     ///
     /// # Errors
     ///
     /// `Mismatch`, and the unknown the comparison waits on.
-    pub fn entry<'s, R: Run<'s, Unknown = U>>(
+    pub fn entry<'s>(
         self,
-        check: &mut Check<'s, R>,
-        entry: Typed<U>,
-    ) -> Result<Next<'s, R, LabelEntry<U>>, Refusal<U>> {
+        check: &mut Check<'s>,
+        entry: Typed,
+    ) -> Result<Next<LabelEntry>, Refusal> {
         let result = self.result;
         let walked = LabelEntry {
             binding: self,
@@ -500,7 +490,7 @@ impl<U: Copy + Eq + std::hash::Hash> LabelBinding<U> {
     }
 }
 
-impl<U: Copy + Eq + std::hash::Hash> LabelEntry<U> {
+impl LabelEntry {
     /// How many parameters the label has.
     #[must_use]
     pub fn parameters(&self) -> usize {
@@ -518,12 +508,12 @@ impl<U: Copy + Eq + std::hash::Hash> LabelEntry<U> {
     ///
     /// `Misplaced`, and `Malformed` where `names` is not one name for
     /// each parameter.
-    pub fn ends<'s, R: Run<'s, Unknown = U>>(
+    pub fn ends<'s>(
         self,
-        check: &mut Check<'s, R>,
-        sequence: &mut Sequence<U>,
+        check: &mut Check<'s>,
+        sequence: &mut Sequence,
         names: &[Option<Name>],
-    ) -> Result<Vec<Value<U>>, Refusal<U>> {
+    ) -> Result<Vec<Value>, Refusal> {
         let Self { binding, entry } = self;
         if names.len() != binding.parameters as usize {
             return Err(Wrong::Malformed.into());
@@ -569,28 +559,24 @@ impl<U: Copy + Eq + std::hash::Hash> LabelEntry<U> {
     }
 }
 
-impl<'s, R: Run<'s>> GoesOn<'s, R> for LabelEntry<R::Unknown> {
+impl GoesOn for LabelEntry {
     type Step = Self;
 
-    fn go_on(self, _: &mut Check<'s, R>) -> Result<Self, Refusal<R::Unknown>> {
+    fn go_on<'s>(self, _: &mut Check<'s>) -> Result<Self, Refusal> {
         Ok(self)
     }
 }
 
-impl<U> crate::rules::undecided::sealed::Sealed for LabelEntry<U> {}
+impl crate::rules::undecided::sealed::Sealed for LabelEntry {}
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// The rule of a statement that binds a join point: its type is a
     /// type, its name is bound from here on, its own function included,
     /// and the function is then walked against the type. Its steps: the
     /// type, walked in the position this enters (`DeclaringJoin::answer`);
     /// the function, compared with the type (`JoinBinding::function`);
     /// then the statement ends (`JoinFunction::ends`).
-    pub fn join_begins(
-        &mut self,
-        node: Over<'s, R>,
-        name: Option<Name>,
-    ) -> DeclaringJoin<R::Unknown> {
+    pub fn join_begins(&mut self, node: Fresh, name: Option<Name>) -> DeclaringJoin {
         let inside = self.work.environment(node);
         self.enter_type();
         DeclaringJoin {
@@ -630,10 +616,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `SequenceUnexpected` where the sequence has no type yet.
     pub fn label_begins(
         &mut self,
-        node: Over<'s, R>,
-        sequence: &Sequence<R::Unknown>,
+        node: Fresh,
+        sequence: &Sequence,
         name: Option<Name>,
-    ) -> Result<DeclaringLabel<R::Unknown>, Refusal<R::Unknown>> {
+    ) -> Result<DeclaringLabel, Refusal> {
         let result = sequence
             .expected()
             .ok_or(Wrong::SequenceUnexpected)?

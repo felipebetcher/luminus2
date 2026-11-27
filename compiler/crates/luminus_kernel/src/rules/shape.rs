@@ -11,6 +11,7 @@
 //! whoever writes it back writes a sequence and not its result with every
 //! name replaced: O(1) for each statement.
 
+use luminus_terms::Unknown;
 use std::sync::Arc;
 
 use luminus_terms::{
@@ -19,7 +20,7 @@ use luminus_terms::{
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
-use crate::rules::run::{Refusal, Run, Wrong};
+use crate::rules::run::{Refusal, Wrong};
 use crate::rules::typing::{Names, Telescope};
 use crate::rules::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, Head, Instance, Literal,
@@ -37,11 +38,11 @@ pub struct Mentioned<'s> {
 }
 
 /// The body of a branch, and the variables of its hypotheses.
-pub type BranchBody<U> = (Body, Vec<Value<U>>);
+pub type BranchBody = (Body, Vec<Value>);
 
 /// A value, one level deep.
 #[derive(Clone, Copy, Debug)]
-pub enum Shape<'s, U> {
+pub enum Shape<'s> {
     Sort(Option<Class>, crate::rules::level::Found),
     /// Read through `Check::open`.
     FunctionType,
@@ -54,69 +55,112 @@ pub enum Shape<'s, U> {
     /// A former, a constructor or a declared member, with its arguments
     /// once it is called.
     Rigid(Mentioned<'s>, Option<Arguments>),
-    Local(Local<U>),
+    Local(Local),
     /// An unknown with no solution, in the environment it is read in.
     Unknown {
-        unknown: U,
+        unknown: Unknown,
         environment: Environment,
     },
-    Neutral(Neutral<U>),
+    Neutral(Neutral),
     /// A number or a list, read through `Check::literal`.
-    Literal(Literal<U>),
+    Literal(Literal),
 }
 
 /// A number or a list, with its type.
 #[derive(Clone, Debug)]
-pub enum LiteralShape<U> {
+pub enum LiteralShape {
     /// A closed number of the `Natural`, `of`.
-    Natural { of: Value<U>, words: Vec<u32> },
+    Natural { of: Value, words: Vec<u32> },
     /// `by` more than `rest`.
     Offset {
-        of: Value<U>,
+        of: Value,
         by: Vec<u32>,
-        rest: Value<U>,
+        rest: Value,
     },
     /// An integer of the fixed type `of`.
     Word {
-        of: Value<U>,
+        of: Value,
         negative: bool,
         words: Vec<u32>,
     },
     /// The values of a list of the type `of`; where `repeated` is a
     /// number, its one item that many times.
     List {
-        of: Value<U>,
+        of: Value,
         items: Arguments,
         repeated: Option<Vec<u32>>,
     },
 }
 
 /// A shape and the value it is of, forced.
-pub type Shaped<'s, U> = (Shape<'s, U>, Value<U>);
+pub type Shaped<'s> = (Shape<'s>, Value);
 
 /// What opens a function type on the way to a goal's head: its result,
 /// or none to leave it as the result (`Check::goal_head`).
-pub type Opens<'f, C, U, E> = dyn FnMut(&mut C, Value<U>) -> Result<Option<Value<U>>, E> + 'f;
+pub type Opens<'f, C, E> = dyn FnMut(&mut C, Value) -> Result<Option<Value>, E> + 'f;
 
 /// What a reader of a goal says of a head it stops at, or none to open it
 /// a step (`Check::goal_head`).
-pub type Stops<'f, C, U, T, E> = dyn FnMut(&mut C, Value<U>) -> Result<Option<T>, E> + 'f;
+pub type Stops<'f, C, T, E> = dyn FnMut(&mut C, Value) -> Result<Option<T>, E> + 'f;
+
+/// The reading of a goal's head in work (`Check::goal_reading`): the
+/// value to read next, the result so far, and the value met that its
+/// reader has not said it stops at.
+#[derive(Clone, Copy, Debug)]
+pub struct GoalReading {
+    value: Value,
+    result: Value,
+    met: Option<Value>,
+}
+
+impl GoalReading {
+    /// Goes on from the result of the function type met, which its
+    /// reader opened.
+    pub fn goes_on(&mut self, opened: Value) {
+        self.value = opened;
+        self.result = opened;
+    }
+
+    /// The result of the last function type opened, or the goal itself
+    /// where none was.
+    #[must_use]
+    pub fn result(&self) -> Value {
+        self.result
+    }
+}
+
+/// A step of the reading of a goal's head (`Check::goal_read`).
+#[derive(Clone, Copy, Debug)]
+pub enum GoalRead {
+    /// A value met on the way, forced: its reader stops at it, or reads
+    /// on.
+    Meets(Value),
+    /// A function type its reader did not stop at: it opens it and goes
+    /// on from its result (`GoalReading::goes_on`), or leaves it as the
+    /// result.
+    FunctionType(Value),
+    /// The unknown of whoever runs the rules that the head waits on.
+    Waits(Unknown),
+    /// No head its reader stopped at: the result of the last function
+    /// type opened, or the goal itself where none was.
+    Result(Value),
+}
 
 /// What the reading of a goal's head met (`Check::goal_head`).
 #[derive(Clone, Copy, Debug)]
-pub enum GoalHead<T, U> {
+pub enum GoalHead<T> {
     /// A head the reader stopped at, with what it said of it, and the goal
     /// there.
-    Stopped(T, Value<U>),
+    Stopped(T, Value),
     /// An unknown of whoever runs the rules that the head waits on.
-    Waits(U),
+    Waits(Unknown),
     /// No head it stopped at: the result of the last function type
     /// opened, or the goal itself where none was.
-    Result(Value<U>),
+    Result(Value),
 }
 
 /// A function and the arguments it is applied to (`Check::application`).
-pub type Application<U> = (Value<U>, Vec<Value<U>>);
+pub type Application = (Value, Vec<Value>);
 
 /// A step of a path through applications (`Check::application`): the
 /// value opened to its weak head, its function, or its argument at a
@@ -130,10 +174,10 @@ pub enum Step {
 
 /// What stands at the head of a neutral.
 #[derive(Clone, Copy, Debug)]
-pub enum HeadShape<'s, U> {
-    Local(Local<U>),
+pub enum HeadShape<'s> {
+    Local(Local),
     Unknown {
-        unknown: U,
+        unknown: Unknown,
         environment: Environment,
     },
     Definition(Mentioned<'s>),
@@ -141,24 +185,24 @@ pub enum HeadShape<'s, U> {
     /// one. A cast a rule made on the way has none, and cannot be
     /// written back.
     Cast {
-        from: Value<U>,
-        to: Value<U>,
-        value: Value<U>,
-        proof: Option<Value<U>>,
+        from: Value,
+        to: Value,
+        value: Value,
+        proof: Option<Value>,
         /// Where the cast is a list of cells seen as an array: how it
         /// was written.
-        seen: Option<crate::rules::value::Seen<U>>,
+        seen: Option<crate::rules::value::Seen>,
     },
     /// What a member with no body gives at its arguments.
-    Member(Value<U>),
+    Member(Value),
     /// A term nothing opens, in its environment (`Head::Unopened`).
     Unopened(Closure),
     /// An `ap`: the family, the two values and the proof.
     Ap {
-        family: Value<U>,
-        left: Value<U>,
-        right: Value<U>,
-        proof: Value<U>,
+        family: Value,
+        left: Value,
+        right: Value,
+        proof: Value,
     },
     /// A join point: the sequence that binds it read from its statement
     /// (`Check::stopped_sequence`), which is written back as that
@@ -174,11 +218,11 @@ pub enum HeadShape<'s, U> {
 
 /// A neutral, one elimination deep.
 #[derive(Clone, Copy, Debug)]
-pub struct NeutralShape<'s, U> {
-    pub head: HeadShape<'s, U>,
+pub struct NeutralShape<'s> {
+    pub head: HeadShape<'s>,
     /// The neutral this one eliminates; none where it eliminates its head
     /// itself, or is its head alone.
-    pub of: Option<Neutral<U>>,
+    pub of: Option<Neutral>,
     pub elimination: Option<EliminationShape>,
 }
 
@@ -205,8 +249,8 @@ pub struct Body(ClosureNode);
 
 /// A body, one level deep.
 #[derive(Clone, Copy, Debug)]
-pub enum BodyShape<U> {
-    Value(Value<U>),
+pub enum BodyShape {
+    Value(Value),
     /// A sequence, read through `Check::next_statement` and then
     /// `Check::sequence_result`.
     Sequence(SequenceReader),
@@ -222,30 +266,30 @@ pub struct SequenceReader {
 
 /// A statement of a sequence read, with the bindings made for its names.
 #[derive(Clone, Debug)]
-pub enum StatementShape<U> {
+pub enum StatementShape {
     Bind {
         name: Option<String>,
         mark: Option<Class>,
         constant: bool,
-        type_: Value<U>,
-        value: Value<U>,
-        binding: Value<U>,
+        type_: Value,
+        value: Value,
+        binding: Value,
     },
     Open {
-        value: Value<U>,
+        value: Value,
         names: Vec<Option<String>>,
-        bindings: Vec<Value<U>>,
+        bindings: Vec<Value>,
     },
     /// A statement that takes apart a value which waits: its names are
     /// variables, and its other branches are read through
     /// `Check::other_branch`.
     Take {
-        value: Value<U>,
+        value: Value,
         /// The type of the sequence, as the statement states it.
-        type_: Value<U>,
+        type_: Value,
         constructor: u32,
         names: Vec<Option<String>>,
-        bindings: Vec<Value<U>>,
+        bindings: Vec<Value>,
         /// How many of the last names are hypotheses.
         hypotheses: usize,
         /// The other constructors that have a branch, each with how many
@@ -259,11 +303,11 @@ pub enum StatementShape<U> {
     /// is its entry, and its parameters are variables after its name.
     Join {
         name: Option<String>,
-        type_: Value<U>,
-        value: Value<U>,
+        type_: Value,
+        value: Value,
         ends: luminus_terms::JoinEnds,
-        binding: Value<U>,
-        parameters: Vec<(Option<String>, Value<U>)>,
+        binding: Value,
+        parameters: Vec<(Option<String>, Value)>,
     },
     /// A statement that opens a tuple written out, or takes apart a
     /// value written with its constructor: each name is that field
@@ -284,20 +328,20 @@ pub struct Arms {
 
 /// A binder at which two environments of one scope differ.
 #[derive(Clone, Copy, Debug)]
-pub struct Differs<U> {
+pub struct Differs {
     /// How many binders stand outside it.
     pub level: u32,
-    pub home: Value<U>,
-    pub read: Value<U>,
+    pub home: Value,
+    pub read: Value,
 }
 
 /// What a binder says beside its type.
 #[derive(Clone, Debug)]
-pub struct BinderShape<U> {
+pub struct BinderShape {
     pub name: Option<String>,
     pub mark: Option<Class>,
     pub constant: bool,
-    pub default: DefaultShape<U>,
+    pub default: DefaultShape,
 }
 
 /// What a binder writes beside its type.
@@ -322,13 +366,13 @@ pub enum Asked {
 /// What a call that leaves a binder out gets for it, a given default as
 /// its value under the binders before it.
 #[derive(Clone, Copy, Debug)]
-pub enum DefaultShape<U> {
+pub enum DefaultShape {
     Written,
     Found,
-    Given(Value<U>),
+    Given(Value),
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     fn mentioned(&self, mention: crate::rules::value::Mention) -> Mentioned<'s> {
         Mentioned {
             block: self.state.block_of(mention.global()),
@@ -344,10 +388,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn member_alone(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Result<Option<Mentioned<'s>>, Wrong> {
+    pub fn member_alone(&mut self, value: Value) -> Result<Option<Mentioned<'s>>, Wrong> {
         Ok(match self.state.force(&self.work, value)? {
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
@@ -368,7 +409,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
-    fn flexible_shape(&self, flexible: Flexible<R::Unknown>) -> (R::Unknown, Environment) {
+    fn flexible_shape(&self, flexible: Flexible) -> (Unknown, Environment) {
         let node = self.state.region.flexibles[flexible.0];
         (node.unknown, node.environment)
     }
@@ -379,60 +420,85 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn force(&mut self, value: Value<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
+    pub fn force(&mut self, value: Value) -> Result<Value, Wrong> {
         self.state.force(&self.work, value)
     }
 
-    /// The head of a goal, read a step at a time: each value met on the
-    /// way is shown first to `stop`, which says what it is where the
-    /// reading stops there; a function type it does not stop at is given
-    /// to `open`, which opens it and gives its result or leaves it as the
-    /// result; a member at its arguments or a value that waits is opened
-    /// one step as a rule that compares opens it (`opened_value`). So a definition
-    /// that plays a role is met before it unfolds to what it stands for:
-    /// the one reader of a goal's head, for the rule of a judgment, the
-    /// driver of the deciders, the table of instances and what decided
-    /// arithmetic reads of a proposition. This is how Lean
-    /// reads the head constant of a goal under reducible unfolding. O(the
-    /// steps to the head and the binders opened).
+    /// The reading of the head of a goal, a step at a time
+    /// (`goal_read`): each value met on the way is shown first to whoever
+    /// reads, which says what it is where the reading stops there; a
+    /// function type it does not stop at is opened by the reader, which
+    /// gives its result or leaves it as the result; a member at its
+    /// arguments or a value that waits is opened one step as a rule that
+    /// compares opens it (`opened_value`). So a definition that plays a
+    /// role is met before it unfolds to what it stands for: the one
+    /// reader of a goal's head, for the rule of a judgment, the driver of
+    /// the deciders, the table of instances and what decided arithmetic
+    /// reads of a proposition. This is how Lean reads the head constant
+    /// of a goal under reducible unfolding. O(1).
+    #[must_use]
+    pub fn goal_reading(&self, goal: Value) -> GoalReading {
+        GoalReading {
+            value: goal,
+            result: goal,
+            met: None,
+        }
+    }
+
+    /// The next step of the reading of a goal's head. O(the steps to the
+    /// next value met).
     ///
     /// # Errors
     ///
-    /// What `open` and `stop` refuse, and the bound of the check.
-    pub fn goal_head<T, E: From<Wrong>>(
-        &mut self,
-        goal: Value<R::Unknown>,
-        open: &mut Opens<'_, Self, R::Unknown, E>,
-        stop: &mut Stops<'_, Self, R::Unknown, T, E>,
-    ) -> Result<GoalHead<T, R::Unknown>, E> {
-        let mut value = goal;
-        let mut result = goal;
+    /// The bound of the check.
+    pub fn goal_read(&mut self, reading: &mut GoalReading) -> Result<GoalRead, Wrong> {
         loop {
-            let forced = self.force(value)?;
-            if let Some(unknown) = self.state.flexible(forced) {
-                return Ok(GoalHead::Waits(unknown));
-            }
-            if let Some(said) = stop(self, forced)? {
-                return Ok(GoalHead::Stopped(said, forced));
-            }
+            let Some(forced) = reading.met.take() else {
+                let forced = self.force(reading.value)?;
+                if let Some(unknown) = self.state.flexible(forced) {
+                    return Ok(GoalRead::Waits(unknown));
+                }
+                reading.met = Some(forced);
+                return Ok(GoalRead::Meets(forced));
+            };
             match forced {
-                Value::FunctionType(_) => match open(self, forced)? {
-                    Some(opened) => {
-                        value = opened;
-                        result = opened;
-                    }
-                    None => return Ok(GoalHead::Result(result)),
-                },
+                Value::FunctionType(_) => return Ok(GoalRead::FunctionType(forced)),
+                // One step, as a rule that compares takes it: a
+                // definition, a rule of computation, a cast, a local a
+                // refinement defined.
                 Value::Rigid(_) | Value::Neutral(_) | Value::Local(_) => {
-                    // One step, as a rule that compares takes it: a
-                    // definition, a rule of computation, a cast, a local
-                    // a refinement defined.
                     match self.opened_value(forced)? {
-                        Some(next) => value = next,
-                        None => return Ok(GoalHead::Result(result)),
+                        Some(next) => reading.value = next,
+                        None => return Ok(GoalRead::Result(reading.result)),
                     }
                 }
-                _ => return Ok(GoalHead::Result(result)),
+                _ => return Ok(GoalRead::Result(reading.result)),
+            }
+        }
+    }
+
+    /// The head of a goal read to its end by the kernel's own readers,
+    /// with `stop` and `open` as `goal_reading` says.
+    pub(crate) fn goal_head<T, E: From<Wrong>>(
+        &mut self,
+        goal: Value,
+        open: &mut Opens<'_, Self, E>,
+        stop: &mut Stops<'_, Self, T, E>,
+    ) -> Result<GoalHead<T>, E> {
+        let mut reading = self.goal_reading(goal);
+        loop {
+            match self.goal_read(&mut reading)? {
+                GoalRead::Waits(unknown) => return Ok(GoalHead::Waits(unknown)),
+                GoalRead::Result(result) => return Ok(GoalHead::Result(result)),
+                GoalRead::Meets(forced) => {
+                    if let Some(said) = stop(self, forced)? {
+                        return Ok(GoalHead::Stopped(said, forced));
+                    }
+                }
+                GoalRead::FunctionType(function) => match open(self, function)? {
+                    Some(opened) => reading.goes_on(opened),
+                    None => return Ok(GoalHead::Result(reading.result())),
+                },
             }
         }
     }
@@ -443,7 +509,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn shape(&mut self, value: Value<R::Unknown>) -> Result<Shaped<'s, R::Unknown>, Wrong> {
+    pub fn shape(&mut self, value: Value) -> Result<Shaped<'s>, Wrong> {
         let value = self.force(value)?;
         let shape = match value {
             Value::Sort(class, level) => Shape::Sort(class, level),
@@ -481,10 +547,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn read_through(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Result<Value<R::Unknown>, crate::rules::run::Wrong> {
+    pub fn read_through(&mut self, value: Value) -> Result<Value, crate::rules::run::Wrong> {
         let mut value = self.force(value)?;
         loop {
             if let Some(cells) = self.state.sized_cells(value) {
@@ -509,10 +572,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn constructor_written(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Result<Value<R::Unknown>, crate::rules::run::Wrong> {
+    pub fn constructor_written(&mut self, value: Value) -> Result<Value, crate::rules::run::Wrong> {
         let mut weak = self.weak_head(value)?;
         while let Value::Neutral(neutral) = weak
             && let Some(step) = self.held_step(neutral, true)?
@@ -529,11 +589,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `Bound` where the number cannot be held.
-    pub fn natural_like(
-        &mut self,
-        like: Value<R::Unknown>,
-        words: &[u32],
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    pub fn natural_like(&mut self, like: Value, words: &[u32]) -> Result<Option<Value>, Wrong> {
         let Ok(Value::Literal(literal)) = self.state.force(&self.work, like) else {
             return Ok(None);
         };
@@ -545,7 +601,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// A number or a list, one level deep. O(the words of a number).
     #[must_use]
-    pub fn literal(&self, literal: Literal<R::Unknown>) -> LiteralShape<R::Unknown> {
+    pub fn literal(&self, literal: Literal) -> LiteralShape {
         let region = &self.state.region;
         match region.literals[literal.0] {
             LiteralNode::Natural { of, magnitude } => LiteralShape::Natural {
@@ -579,7 +635,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     #[must_use]
-    pub fn neutral(&self, neutral: Neutral<R::Unknown>) -> NeutralShape<'s, R::Unknown> {
+    pub fn neutral(&self, neutral: Neutral) -> NeutralShape<'s> {
         let node = self.state.region.neutrals[neutral.0];
         NeutralShape {
             head: match node.head {
@@ -633,10 +689,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn unfold(
-        &mut self,
-        neutral: Neutral<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    pub fn unfold(&mut self, neutral: Neutral) -> Result<Option<Value>, Wrong> {
         self.state.unfolded(&self.work, neutral)
     }
 
@@ -650,9 +703,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// At the bound of the check.
     pub fn with_arguments(
         &mut self,
-        value: Value<R::Unknown>,
-        arguments: &[Value<R::Unknown>],
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        value: Value,
+        arguments: &[Value],
+    ) -> Result<Option<Value>, Wrong> {
         let Value::Rigid(rigid) = self.force(value)? else {
             return Ok(None);
         };
@@ -675,11 +728,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `Malformed` where the run has no such value.
-    pub fn argument_at(
-        &self,
-        arguments: Arguments,
-        position: usize,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+    pub fn argument_at(&self, arguments: Arguments, position: usize) -> Result<Value, Wrong> {
         if position >= arguments.count() {
             return Err(Wrong::Malformed);
         }
@@ -702,7 +751,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mut home: Environment,
         mut read: Environment,
         depth: u32,
-    ) -> Option<Vec<Differs<R::Unknown>>> {
+    ) -> Option<Vec<Differs>> {
         let mut differ = Vec::new();
         let mut level = depth;
         while home != read {
@@ -721,7 +770,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The innermost value of an environment, which is left as the
     /// environment outside that value.
-    fn innermost(&self, environment: &mut Environment) -> Option<Value<R::Unknown>> {
+    fn innermost(&self, environment: &mut Environment) -> Option<Value> {
         let frame = environment.frame?;
         let node = self.state.region.frames[frame.0];
         let value = self
@@ -749,7 +798,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The type of a variable of the check.
     #[must_use]
-    pub fn local_type(&self, local: Local<R::Unknown>) -> Value<R::Unknown> {
+    pub fn local_type(&self, local: Local) -> Value {
         self.state.region.locals[local.0].type_
     }
 
@@ -757,7 +806,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// never a value: it stands only as a callee, and inside its own
     /// function a call of it is the recursion of the body in work.
     #[must_use]
-    pub fn is_join_point(&self, local: Local<R::Unknown>) -> bool {
+    pub fn is_join_point(&self, local: Local) -> bool {
         matches!(
             self.state.region.locals[local.0].origin,
             crate::rules::value::Origin::Join { .. }
@@ -766,12 +815,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// What a binding is bound to; none for a variable.
     #[must_use]
-    pub fn local_value(&mut self, local: Local<R::Unknown>) -> Option<Value<R::Unknown>> {
+    pub fn local_value(&mut self, local: Local) -> Option<Value> {
         self.state.opened_local(local)
     }
 
     /// A new variable of a type.
-    pub(crate) fn new_variable(&mut self, type_: Value<R::Unknown>) -> Value<R::Unknown> {
+    pub(crate) fn new_variable(&mut self, type_: Value) -> Value {
         self.state.region.local(type_)
     }
 
@@ -785,7 +834,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: luminus_terms::Term,
         environment: Environment,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+    ) -> Result<Value, Wrong> {
         let root = self.state.root;
         self.state.argument(&self.work, root, term, environment)
     }
@@ -798,7 +847,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `NotAFunction` where the value is neither, and the unknown it waits
     /// on.
-    pub fn open(&mut self, value: Value<R::Unknown>) -> Result<Telescope, Refusal<R::Unknown>> {
+    pub fn open(&mut self, value: Value) -> Result<Telescope, Refusal> {
         match self.force(value)? {
             Value::FunctionType(closure) | Value::Function(closure) | Value::TupleType(closure) => {
                 Ok(self.telescope_of(closure)?)
@@ -814,10 +863,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `ArgumentCount` where every binder has a value.
-    pub fn binder_shape(
-        &mut self,
-        telescope: &Telescope,
-    ) -> Result<BinderShape<R::Unknown>, Wrong> {
+    pub fn binder_shape(&mut self, telescope: &Telescope) -> Result<BinderShape, Wrong> {
         let binder = self.next_binder(telescope)?;
         let closure = self.closure_of(telescope);
         let name = binder
@@ -834,10 +880,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// What a call that leaves the next binder of a telescope out gets
     /// for it: a given default is its value under the values given so
     /// far, computed when first asked. O(1).
-    pub(crate) fn default_of(
-        &mut self,
-        telescope: &Telescope,
-    ) -> Result<DefaultShape<R::Unknown>, Wrong> {
+    pub(crate) fn default_of(&mut self, telescope: &Telescope) -> Result<DefaultShape, Wrong> {
         let closure = self.closure_of(telescope);
         Ok(match self.next_binder(telescope)?.default {
             Default::Written => DefaultShape::Written,
@@ -858,7 +901,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `Undeclared` where the member has no type yet.
-    pub fn declared_type_of(&mut self, target: Target) -> Result<Value<R::Unknown>, Wrong> {
+    pub fn declared_type_of(&mut self, target: Target) -> Result<Value, Wrong> {
         let root = self.state.root;
         let global = self.state.resolve(&self.work, root, target);
         self.state.type_by_rule(&self.work, global)
@@ -969,10 +1012,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn application(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Result<Option<Application<R::Unknown>>, Wrong> {
+    pub fn application(&mut self, value: Value) -> Result<Option<Application>, Wrong> {
         let (function, arguments) = match self.force(value)? {
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
@@ -1015,11 +1055,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `Malformed` where the path leaves the applications.
-    pub fn at_path(
-        &mut self,
-        mut value: Value<R::Unknown>,
-        path: &[Step],
-    ) -> Result<Value<R::Unknown>, Wrong> {
+    pub fn at_path(&mut self, mut value: Value, path: &[Step]) -> Result<Value, Wrong> {
         for step in path {
             value = match step {
                 Step::Unfold => self.weak_head(value)?,
@@ -1049,12 +1085,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `Malformed` where the path leaves the applications.
-    pub fn replaced(
-        &mut self,
-        value: Value<R::Unknown>,
-        path: &[Step],
-        new: Value<R::Unknown>,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+    pub fn replaced(&mut self, value: Value, path: &[Step], new: Value) -> Result<Value, Wrong> {
         let Some((step, rest)) = path.split_first() else {
             return Ok(new);
         };
@@ -1086,8 +1117,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         branch: luminus_terms::Branch,
         environment: Environment,
-        fields: &[Value<R::Unknown>],
-    ) -> Result<Value<R::Unknown>, Wrong> {
+        fields: &[Value],
+    ) -> Result<Value, Wrong> {
         self.state
             .branch_at(&self.work, branch, environment, fields)
     }
@@ -1138,11 +1169,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `Malformed` where the environment has no such variable.
-    pub fn read_variable(
-        &mut self,
-        reader: &SequenceReader,
-        index: u32,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+    pub fn read_variable(&mut self, reader: &SequenceReader, index: u32) -> Result<Value, Wrong> {
         self.state.lookup(reader.sequence.inside(), index)
     }
 
@@ -1158,7 +1185,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         reader: &SequenceReader,
         index: u32,
-        value: Value<R::Unknown>,
+        value: Value,
     ) -> Result<SequenceReader, Wrong> {
         let names = &reader.sequence;
         let (given, start, slots) = (names.given, names.start, names.slots);
@@ -1194,7 +1221,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `Malformed` where the statement takes nothing apart.
-    pub fn stated_type_at(&mut self, reader: &SequenceReader) -> Result<Value<R::Unknown>, Wrong> {
+    pub fn stated_type_at(&mut self, reader: &SequenceReader) -> Result<Value, Wrong> {
         let closure = reader.closure;
         let Form::Sequence { statements, .. } =
             self.state.form(&self.work, closure.instance, closure.term)
@@ -1259,7 +1286,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         closure: Closure,
         index: u32,
-        value: Value<R::Unknown>,
+        value: Value,
     ) -> Result<Closure, Wrong> {
         let node = self.match_of(closure);
         let environment = self.state.replaced(node.environment, index, value)?;
@@ -1281,8 +1308,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         closure: Closure,
         arm: Arm,
-        values: &[Value<R::Unknown>],
-    ) -> Result<BranchBody<R::Unknown>, Wrong> {
+        values: &[Value],
+    ) -> Result<BranchBody, Wrong> {
         let node = self.match_of(closure);
         let stated = self.state.branch(&self.work, node, arm)?.hypotheses.len();
         let body = self.state.branch_body(&self.work, node, arm, values)?;
@@ -1299,7 +1326,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         environment: Environment,
         fields: usize,
         hypotheses: usize,
-    ) -> Result<Vec<Value<R::Unknown>>, Wrong> {
+    ) -> Result<Vec<Value>, Wrong> {
         if hypotheses == 0 {
             return Ok(Vec::new());
         }
@@ -1326,8 +1353,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         arms: &Arms,
         arm: Arm,
-        values: &[Value<R::Unknown>],
-    ) -> Result<BranchBody<R::Unknown>, Wrong> {
+        values: &[Value],
+    ) -> Result<BranchBody, Wrong> {
         let sequence = arms.sequence;
         let Form::Sequence { statements, .. } =
             self.state
@@ -1419,7 +1446,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check, and for a term no typed term reduces to.
-    pub fn read_body(&mut self, body: Body) -> Result<BodyShape<R::Unknown>, Wrong> {
+    pub fn read_body(&mut self, body: Body) -> Result<BodyShape, Wrong> {
         let closure = body.0;
         match self.state.form(&self.work, closure.instance, closure.term) {
             Form::Sequence { statements, .. } => {
@@ -1452,7 +1479,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn next_statement(
         &mut self,
         reader: &mut SequenceReader,
-    ) -> Result<Option<StatementShape<R::Unknown>>, Wrong> {
+    ) -> Result<Option<StatementShape>, Wrong> {
         let closure = reader.closure;
         let Form::Sequence { statements, .. } =
             self.state.form(&self.work, closure.instance, closure.term)
@@ -1722,7 +1749,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         instance: Instance,
         types: &[luminus_terms::Term],
         sequence: &mut crate::rules::typing::Names,
-    ) -> Result<Vec<Value<R::Unknown>>, Wrong> {
+    ) -> Result<Vec<Value>, Wrong> {
         let mut variables = Vec::with_capacity(types.len());
         for &type_ in types {
             let inside = sequence.inside();
@@ -1758,7 +1785,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     pub(crate) fn closure_of(&self, telescope: &Telescope) -> ClosureNode {
         self.state.region.closures[telescope.closure().0]
     }

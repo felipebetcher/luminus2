@@ -85,8 +85,8 @@ use luminus_terms::{
 
 use crate::rules::check::Check;
 use crate::rules::parts::{PartAt, PartStep, Parts};
-use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
-use crate::rules::typed::{Over, Typed};
+use crate::rules::run::{Conversion, Part, Refusal, Wrong};
+use crate::rules::typed::{Fresh, Typed};
 use crate::rules::typing::Telescope;
 use crate::rules::undecided::Difference;
 use crate::rules::value::{
@@ -94,16 +94,16 @@ use crate::rules::value::{
 };
 
 type Answer<T> = Result<T, Wrong>;
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
 /// A side of an equality at a record, read by its fields.
 #[derive(Clone, Copy, Debug)]
-enum Side<U> {
+enum Side {
     /// Written with the constructor: its arguments, the first so many
     /// being the parameters of the type.
     Written(Arguments, u32),
     /// Read by its fields, from that one on.
-    Fields(Value<U>, u32),
+    Fields(Value, u32),
 }
 
 /// The head of a type that is no proposition.
@@ -119,31 +119,26 @@ enum TypeHead {
 /// An `Equal` taken apart: the former alone, as it was mentioned, the
 /// type of the two sides, and the two sides.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Equality<U> {
+pub(crate) struct Equality {
     pub(crate) former: RigidNode,
-    pub(crate) of: Value<U>,
-    pub(crate) left: Value<U>,
-    pub(crate) right: Value<U>,
+    pub(crate) of: Value,
+    pub(crate) left: Value,
+    pub(crate) right: Value,
 }
 
 /// The value of a name the rules know, mentioned where an equality is.
-type KnownValue<'a, 's, R> =
-    dyn Fn(&mut Check<'s, R>, luminus_terms::Target) -> Answer<Value<<R as Run<'s>>::Unknown>> + 'a;
+type KnownValue<'a, 's> = dyn Fn(&mut Check<'s>, luminus_terms::Target) -> Answer<Value> + 'a;
 
 /// How two values are compared, for whoever compares two telescopes,
 /// with what an answer that they differ holds (`undecided.rs`).
-pub(crate) type Compare<'a, 's, R, A> = dyn FnMut(
-        &mut Check<'s, R>,
-        Value<<R as Run<'s>>::Unknown>,
-        Value<<R as Run<'s>>::Unknown>,
-    ) -> Answer<Conversion<<R as Run<'s>>::Unknown, A>>
-    + 'a;
+pub(crate) type Compare<'a, 's, A> =
+    dyn FnMut(&mut Check<'s>, Value, Value) -> Answer<Conversion<A>> + 'a;
 
 /// What an `Equal` stands for.
 #[derive(Debug)]
-pub(crate) enum Row<U> {
+pub(crate) enum Row {
     /// A type of its own.
-    Type(Value<U>),
+    Type(Value),
     /// Under the binders of a function type, an equality.
     Pointwise(Telescope),
     /// A tuple of equalities: its fields, after so many binders that are
@@ -249,13 +244,10 @@ fn both_ways() -> &'static (Arc<Block>, Term) {
     })
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// What a type that is an `Equal` stands for; none for any other
     /// type, and for an equality that stays as written.
-    pub(crate) fn row_of_type(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> Answer<Option<Row<R::Unknown>>> {
+    pub(crate) fn row_of_type(&mut self, type_: Value) -> Answer<Option<Row>> {
         match self.equality(type_)? {
             Some(equality) => self.row(equality),
             None => Ok(None),
@@ -263,18 +255,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// What an `Equal` stands for, by the head of the type of its sides.
-    pub(crate) fn row(
-        &mut self,
-        equality: Equality<R::Unknown>,
-    ) -> Answer<Option<Row<R::Unknown>>> {
+    pub(crate) fn row(&mut self, equality: Equality) -> Answer<Option<Row>> {
         self.nested(|check| check.row_by_head(equality))
     }
 
-    fn row_by_head(&mut self, equality: Equality<R::Unknown>) -> Answer<Option<Row<R::Unknown>>> {
+    fn row_by_head(&mut self, equality: Equality) -> Answer<Option<Row>> {
         let Some(Known::Equal { unit, empty }) = self.known_name(equality.former.global()) else {
             return Err(Wrong::Malformed);
         };
-        let known = |check: &mut Self, target| -> Answer<Value<R::Unknown>> {
+        let known = |check: &mut Self, target| -> Answer<Value> {
             let global = check.companion(equality.former.global(), target)?;
             check.known_value(global, equality.former.mention.reading())
         };
@@ -386,11 +375,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether two function types or two tuple types of one head are
     /// apart by the marks of their binders (`Check::marks_apart`); none
     /// where a class is not known, and no for any other two types.
-    fn binders_apart(
-        &mut self,
-        left: Value<R::Unknown>,
-        right: Value<R::Unknown>,
-    ) -> Answer<Option<bool>> {
+    fn binders_apart(&mut self, left: Value, right: Value) -> Answer<Option<bool>> {
         let (mut left, mut right) = match (self.weak_head(left)?, self.weak_head(right)?) {
             (Value::FunctionType(left), Value::FunctionType(right))
             | (Value::TupleType(left), Value::TupleType(right)) => {
@@ -423,10 +408,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// two runs of arguments, the equality of the two types. None for
     /// two applications of a declared former, and where a class of two
     /// function types is not known yet.
-    fn row_of_one_shape(
-        &mut self,
-        equality: Equality<R::Unknown>,
-    ) -> Answer<Option<Row<R::Unknown>>> {
+    fn row_of_one_shape(&mut self, equality: Equality) -> Answer<Option<Row>> {
         let (left, right) = (
             self.weak_head(equality.left)?,
             self.weak_head(equality.right)?,
@@ -506,11 +488,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// written.
     fn row_at_type(
         &mut self,
-        equality: Equality<R::Unknown>,
+        equality: Equality,
         type_: RigidNode,
-        known: &KnownValue<'_, 's, R>,
+        known: &KnownValue<'_, 's>,
         empty: luminus_terms::Target,
-    ) -> Answer<Option<Row<R::Unknown>>> {
+    ) -> Answer<Option<Row>> {
         let Some(Declaration::Former { parameters, .. }) =
             self.state
                 .declaration(&self.work, type_.global(), Part::Kind)
@@ -613,8 +595,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         telescopes: impl Fn(&mut Self) -> Answer<Telescope>,
         parameters: u32,
         count: u32,
-        sides: [Side<R::Unknown>; 2],
-    ) -> Answer<Row<R::Unknown>> {
+        sides: [Side; 2],
+    ) -> Answer<Row> {
         let (mut left, mut right) = (telescopes(self)?, telescopes(self)?);
         let fields = count - parameters;
         let types = self.state.region.reserve(fields as usize);
@@ -644,7 +626,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ))
     }
 
-    fn field_of_side(&mut self, side: Side<R::Unknown>, field: u32) -> Answer<Value<R::Unknown>> {
+    fn field_of_side(&mut self, side: Side, field: u32) -> Answer<Value> {
         match side {
             Side::Written(arguments, skipped) => self
                 .state
@@ -657,7 +639,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a type is known to be a proposition; a value that is no
     /// type is none.
-    pub fn is_proposition(&mut self, type_: Value<R::Unknown>) -> Answer<bool> {
+    pub fn is_proposition(&mut self, type_: Value) -> Answer<bool> {
         match self.class_of(type_) {
             Ok(class) => Ok(class.proposition),
             Err(Refusal::Stuck(_) | Refusal::Wrong(Wrong::NotAType)) => Ok(false),
@@ -667,7 +649,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The head of a type, for two types of two heads: none for a type
     /// that waits, a sort, and a proposition.
-    fn type_head(&mut self, type_: Value<R::Unknown>) -> Answer<Option<TypeHead>> {
+    fn type_head(&mut self, type_: Value) -> Answer<Option<TypeHead>> {
         let type_ = self.weak_head(type_)?;
         if self.is_proposition(type_)? {
             return Ok(None);
@@ -708,11 +690,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// (`Check::stated_mention`), stated so of this former, where its
     /// block was admitted with that shape (`known.rs`). None where the
     /// block states none.
-    fn row_of_numbers(
-        &mut self,
-        equality: Equality<R::Unknown>,
-        of: Value<R::Unknown>,
-    ) -> Answer<Option<Row<R::Unknown>>> {
+    fn row_of_numbers(&mut self, equality: Equality, of: Value) -> Answer<Option<Row>> {
         let Value::Rigid(rigid) = of else {
             return Ok(None);
         };
@@ -778,11 +756,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// instance stands. None for a `type`, where the block states no
     /// instance, and where the number system waits, as on a sign not
     /// known.
-    fn row_of_view(
-        &mut self,
-        equality: Equality<R::Unknown>,
-        of: Value<R::Unknown>,
-    ) -> Answer<Option<Row<R::Unknown>>> {
+    fn row_of_view(&mut self, equality: Equality, of: Value) -> Answer<Option<Row>> {
         let Value::Rigid(rigid) = of else {
             return Ok(None);
         };
@@ -866,11 +840,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// `(to: function (p: left) -> right, back: function (q: right) ->
     /// left)`.
-    fn both_ways(
-        &mut self,
-        left: Value<R::Unknown>,
-        right: Value<R::Unknown>,
-    ) -> Answer<Value<R::Unknown>> {
+    fn both_ways(&mut self, left: Value, right: Value) -> Answer<Value> {
         let (block, function) = both_ways();
         let instance = self.state.reading_of(block)?;
         let function = self
@@ -945,13 +915,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Two telescopes that have as many binders left: the types of the
     /// binders are one, each under the same new variable, and so are the
     /// results where `results` says they have one.
-    pub(crate) fn telescopes_one<A: Difference<R::Unknown>>(
+    pub(crate) fn telescopes_one<A: Difference>(
         &mut self,
         mut left: Telescope,
         mut right: Telescope,
         results: bool,
-        compare: &mut Compare<'_, 's, R, A>,
-    ) -> Answer<Conversion<R::Unknown, A>> {
+        compare: &mut Compare<'_, 's, A>,
+    ) -> Answer<Conversion<A>> {
         if left.count() - left.given() != right.count() - right.given() {
             return Ok(self.different());
         }
@@ -993,10 +963,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A function type or a tuple type as the row it would be.
-    pub(crate) fn row_of_binders(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> Answer<Option<Row<R::Unknown>>> {
+    pub(crate) fn row_of_binders(&mut self, type_: Value) -> Answer<Option<Row>> {
         Ok(match self.weak_head(type_)? {
             Value::FunctionType(closure) => Some(Row::Pointwise(self.telescope_of(closure)?)),
             Value::TupleType(closure) => Some(Row::Fields(self.telescope_of(closure)?, 0)),
@@ -1015,7 +982,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// The unknown the type waits on, and the bound of the check.
-    pub fn is_fact(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+    pub fn is_fact(&mut self, type_: Value) -> Rule<bool> {
         let type_ = self.weak_head(type_)?;
         let Value::Rigid(rigid) = type_ else {
             return Ok(false);
@@ -1059,7 +1026,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// The unknown the type waits on, and the bound of the check.
-    pub fn found_in_scope(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+    pub fn found_in_scope(&mut self, type_: Value) -> Rule<bool> {
         let type_ = self.weak_head(type_)?;
         let class = self.class_of(type_)?;
         if class.proposition {
@@ -1115,10 +1082,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn equal_sides(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> Rule<'s, Option<[Value<R::Unknown>; 3]>, R> {
+    pub fn equal_sides(&mut self, type_: Value) -> Rule<Option<[Value; 3]>> {
         Ok(self
             .equality(type_)?
             .map(|equality| [equality.of, equality.left, equality.right]))
@@ -1132,7 +1096,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn proof_fields(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Option<Telescope>, R> {
+    pub fn proof_fields(&mut self, type_: Value) -> Rule<Option<Telescope>> {
         if self.equality(type_)?.is_none() {
             return Ok(None);
         }
@@ -1141,10 +1105,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// A type as an `Equal` at all its arguments; none for any other.
     /// O(1) beside bringing the type to its head.
-    pub(crate) fn equality(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> Answer<Option<Equality<R::Unknown>>> {
+    pub(crate) fn equality(&mut self, type_: Value) -> Answer<Option<Equality>> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -1152,7 +1113,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A former at its arguments as an `Equal`.
-    pub(crate) fn equality_of(&self, node: RigidNode) -> Option<Equality<R::Unknown>> {
+    pub(crate) fn equality_of(&self, node: RigidNode) -> Option<Equality> {
         let arguments = node.arguments.filter(|given| given.count == 3)?;
         if !self.is_known(node.global(), |known| matches!(known, Known::Equal { .. })) {
             return None;
@@ -1173,10 +1134,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn equal_at(
         &mut self,
         former: RigidNode,
-        of: Value<R::Unknown>,
-        left: Value<R::Unknown>,
-        right: Value<R::Unknown>,
-    ) -> Value<R::Unknown> {
+        of: Value,
+        left: Value,
+        right: Value,
+    ) -> Value {
         let arguments = self.values(&[of, left, right]);
         self.state.region.rigid(RigidNode {
             arguments: Some(arguments),
@@ -1185,7 +1146,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A run of values of the region.
-    pub(crate) fn values(&mut self, values: &[Value<R::Unknown>]) -> Arguments {
+    pub(crate) fn values(&mut self, values: &[Value]) -> Arguments {
         let run = self.state.region.reserve(values.len());
         for (position, value) in values.iter().enumerate() {
             self.state.region.give(run.start + position as u32, *value);
@@ -1201,19 +1162,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// The levels of the equality add no fact: the proof is read for its
     /// two sides, in either order, at whatever sort it states them.
-    pub fn cast(&mut self, node: Over<'s, R>) -> PartStep<'s, R, Cast<'s, R>> {
+    pub fn cast(&mut self, node: Fresh) -> PartStep<Cast> {
         self.enter_type();
         PartStep::asks(Box::new(Cast::From { node }), PartAt::Any)
     }
 
     /// Refuses unless a type is an `Equal` of two given sides, in either
     /// order, levels aside.
-    fn proves_equal(
-        &mut self,
-        proved: Value<R::Unknown>,
-        left: Value<R::Unknown>,
-        right: Value<R::Unknown>,
-    ) -> Rule<'s, (), R> {
+    fn proves_equal(&mut self, proved: Value, left: Value, right: Value) -> Rule<()> {
         if let Some(unknown) = self.waits_on(proved)? {
             return Err(Refusal::Stuck(unknown));
         }
@@ -1245,11 +1201,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// rule of a `cast` reads: a proof of an equality has one
     /// constructor, so it is taken apart with nothing to look at, and is
     /// no use of an erased value (rule 5 of Rules).
-    pub fn subject_is_proof(
-        &mut self,
-        subject: &crate::rules::count::Subject,
-        type_: Value<R::Unknown>,
-    ) {
+    pub fn subject_is_proof(&mut self, subject: &crate::rules::count::Subject, type_: Value) {
         self.take_subject(
             subject,
             crate::rules::count::SubjectKind::Taken {
@@ -1267,7 +1219,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// part stands where nothing is counted. It states no level of its
     /// own: its type is made here and not typed. Its first step asks the
     /// family (`Ap`, `parts.rs`).
-    pub fn ap(&mut self, node: Over<'s, R>) -> PartStep<'s, R, Ap<'s, R>> {
+    pub fn ap(&mut self, node: Fresh) -> PartStep<Ap> {
         self.enter_erased();
         PartStep::asks(Box::new(Ap::Family { node }), PartAt::Any)
     }
@@ -1288,29 +1240,29 @@ pub enum CastPart {
 
 /// The rule of a `cast` in work, each step with the parts given before
 /// it.
-pub enum Cast<'s, R: Run<'s>> {
+pub enum Cast {
     From {
-        node: Over<'s, R>,
+        node: Fresh,
     },
     To {
-        node: Over<'s, R>,
-        from: Typed<R::Unknown>,
+        node: Fresh,
+        from: Typed,
     },
     Proof {
-        node: Over<'s, R>,
-        from: Typed<R::Unknown>,
-        to: Typed<R::Unknown>,
+        node: Fresh,
+        from: Typed,
+        to: Typed,
     },
     Value {
-        node: Over<'s, R>,
-        parts: [Typed<R::Unknown>; 3],
-        to_type: Value<R::Unknown>,
+        node: Fresh,
+        parts: [Typed; 3],
+        to_type: Value,
     },
 }
 
-impl<'s, R: Run<'s>> crate::rules::undecided::sealed::Sealed for Cast<'s, R> {}
+impl crate::rules::undecided::sealed::Sealed for Cast {}
 
-impl<'s, R: Run<'s>> Parts<'s, R> for Cast<'s, R> {
+impl Parts for Cast {
     type Part = CastPart;
 
     fn asked(&self) -> CastPart {
@@ -1326,11 +1278,7 @@ impl<'s, R: Run<'s>> Parts<'s, R> for Cast<'s, R> {
     ///
     /// `NotAType`, `Misplaced`, `Mismatch` where the proof is of another
     /// equality, and the unknown a type waits on.
-    fn taken(
-        self: Box<Self>,
-        check: &mut Check<'s, R>,
-        part: Typed<R::Unknown>,
-    ) -> Rule<'s, PartStep<'s, R, Self>, R> {
+    fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
         match *self {
             Self::From { node } => {
                 check.take(&part)?;
@@ -1396,32 +1344,32 @@ pub enum ApPart {
 
 /// The rule of an `ap` in work, each step with the parts given before
 /// it and what the rule read of them.
-pub enum Ap<'s, R: Run<'s>> {
+pub enum Ap {
     Family {
-        node: Over<'s, R>,
+        node: Fresh,
     },
     Left {
-        node: Over<'s, R>,
-        family: Typed<R::Unknown>,
+        node: Fresh,
+        family: Typed,
         telescope: Telescope,
     },
     Right {
-        node: Over<'s, R>,
-        family: Typed<R::Unknown>,
+        node: Fresh,
+        family: Typed,
         telescope: Telescope,
-        left: Typed<R::Unknown>,
+        left: Typed,
     },
     Proof {
-        node: Over<'s, R>,
-        parts: [Typed<R::Unknown>; 3],
-        sides: [Value<R::Unknown>; 2],
-        sort: Value<R::Unknown>,
+        node: Fresh,
+        parts: [Typed; 3],
+        sides: [Value; 2],
+        sort: Value,
     },
 }
 
-impl<'s, R: Run<'s>> crate::rules::undecided::sealed::Sealed for Ap<'s, R> {}
+impl crate::rules::undecided::sealed::Sealed for Ap {}
 
-impl<'s, R: Run<'s>> Parts<'s, R> for Ap<'s, R> {
+impl Parts for Ap {
     type Part = ApPart;
 
     fn asked(&self) -> ApPart {
@@ -1437,11 +1385,7 @@ impl<'s, R: Run<'s>> Parts<'s, R> for Ap<'s, R> {
     ///
     /// `NotAFunction`, `ArgumentCount`, `NotAType`, `Misplaced`,
     /// `Mismatch`, and the unknown a type waits on.
-    fn taken(
-        self: Box<Self>,
-        check: &mut Check<'s, R>,
-        part: Typed<R::Unknown>,
-    ) -> Rule<'s, PartStep<'s, R, Self>, R> {
+    fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
         match *self {
             Self::Family { node } => {
                 check.take(&part)?;

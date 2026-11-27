@@ -12,7 +12,6 @@
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{CrossingRefused, Place as CrossingPlace, Value};
 use luminus_syntax::{Expression, Node, Token};
-use luminus_terms::Unknown;
 
 use crate::contents::library_value;
 use crate::elaboration::{Ck, Elab, node as at_node, token as at_token};
@@ -23,17 +22,17 @@ use crate::roles::Role;
 /// crosses to C, says what does not cross, and keeps its symbol: the
 /// string after `=` where one is written, else the name.
 pub(crate) fn declared(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     (member, name, symbol): (luminus_terms::Member, Token, Option<Token>),
     node: Node,
-    type_: Value<Unknown>,
+    type_: Value,
     variadic: Option<u32>,
 ) -> Elab<()> {
     let Some(layout) = library_value(check, Role::LayoutOf, &[])? else {
         return Ok(());
     };
     let crossing = check.crossing(layout, type_, variadic, None)?;
-    let statement = check.run().statement;
+    let statement = check.elaboration.statement;
     let refusals = crossing
         .as_ref()
         .map(|crossing| crossing.prototype.refusals())
@@ -62,14 +61,14 @@ pub(crate) fn declared(
             }
         };
         let _ = check
-            .run_mut()
+            .elaboration
             .error(refused_code(refused), at, Message::new(message));
     }
     let written = match symbol {
         Some(symbol) => luminus_syntax::string_bytes(statement.token_text(symbol)),
         None => statement.token_text(name).as_bytes().to_vec(),
     };
-    let run = check.run_mut();
+    let run = &mut *check.elaboration;
     let place = run.place(at_token(symbol.unwrap_or(name)));
     run.logs.symbols.push(ExternalSymbol {
         symbol: written,

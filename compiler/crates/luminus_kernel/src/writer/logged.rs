@@ -22,9 +22,7 @@
 
 use crate::rules::check::Check;
 use crate::rules::count::{Event, NONE, SubjectKind};
-use crate::rules::run::Run;
 use crate::rules::value::{Local, Origin, Value};
-use luminus_terms::Unknown;
 
 use crate::rules::count::Spot;
 
@@ -33,15 +31,15 @@ use crate::rules::count::Spot;
 pub enum LoggedEvent {
     /// A use of a local.
     Use {
-        local: Local<Unknown>,
+        local: Local,
         place: Spot,
     },
     /// A local bound, as the field `field` of the subject it is bound
     /// inside, and the local it is a field of where it is one.
     Bound {
-        local: Local<Unknown>,
+        local: Local,
         field: u32,
-        of: Option<Local<Unknown>>,
+        of: Option<Local>,
     },
     /// The branches of a `match` begin, one begins, and they end.
     Branches,
@@ -63,7 +61,7 @@ pub enum LoggedEvent {
     Other,
 }
 
-impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// How many events the log holds.
     #[must_use]
     pub fn log_length(&self) -> u32 {

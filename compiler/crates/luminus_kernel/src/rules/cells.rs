@@ -47,38 +47,38 @@ use crate::rules::check::Check;
 use crate::rules::count::Spot;
 use crate::rules::count::{Given, Obligation};
 use crate::rules::parts::{PartAt, PartStep, Parts};
-use crate::rules::run::{Refusal, Run, Wrong};
-use crate::rules::typed::{Expected, Over, Typed};
+use crate::rules::run::{Refusal, Wrong};
+use crate::rules::typed::{Expected, Fresh, Typed};
 use crate::rules::value::{RigidNode, Value};
 
 /// A binder of the frame of a cell type, given a new variable: its type
 /// under the binders before it, its mark, and the variable.
 #[derive(Clone, Copy)]
-pub(crate) struct FrameBinder<U> {
-    pub(crate) type_: Value<U>,
+pub(crate) struct FrameBinder {
+    pub(crate) type_: Value,
     pub(crate) mark: Option<Class>,
-    pub(crate) local: Value<U>,
+    pub(crate) local: Value,
 }
 
 /// The frame of a cell type: the parameters a some-type leaves out, then
 /// the fields of its record.
-pub(crate) struct Frame<U> {
+pub(crate) struct Frame {
     pub(crate) parameters: usize,
-    pub(crate) binders: Vec<FrameBinder<U>>,
+    pub(crate) binders: Vec<FrameBinder>,
 }
 
 /// The cell of a field, as a driver that writes its address reads it.
 #[derive(Clone, Copy, Debug)]
-pub enum FieldCell<U> {
+pub enum FieldCell {
     /// An erased or `tracked` field: no cell.
     None,
     /// A field that mentions nothing: its cell is its type.
-    Type(Value<U>),
+    Type(Value),
     /// A field that mentions others: its cell is a some-type of them.
     Mentions,
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// The record of the frame of a cell type: the type itself, or the
     /// value of a some-type of one at new variables of its parameters;
     /// none for any other type.
@@ -86,7 +86,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check, and the unknown the type waits on.
-    pub fn cell_record(&mut self, of: Value<R::Unknown>) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+    pub fn cell_record(&mut self, of: Value) -> Rule<Option<Value>> {
         // A packed record's are the record's.
         let of = match self.packed(of)? {
             Some((_, inner)) => inner,
@@ -125,10 +125,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `NotARecord`, `FieldCount`, and the unknown a type waits on.
     pub fn cell_binder_types(
         &mut self,
-        of: Value<R::Unknown>,
+        of: Value,
         field: u32,
-        given: &[Value<R::Unknown>],
-    ) -> Rule<'s, Vec<Value<R::Unknown>>, R> {
+        given: &[Value],
+    ) -> Rule<Vec<Value>> {
         let Some(fresh) = self.frame(of)? else {
             return Err(Wrong::NotARecord.into());
         };
@@ -139,8 +139,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mentioned = self.mentioned_before(&fresh, position)?;
         // A value of the frame: the values given at the binders the field
         // mentions, new variables elsewhere.
-        let mut values: Vec<Value<R::Unknown>> =
-            fresh.binders.iter().map(|binder| binder.local).collect();
+        let mut values: Vec<Value> = fresh.binders.iter().map(|binder| binder.local).collect();
         for (&before, &value) in mentioned.iter().zip(given) {
             values[before] = value;
         }
@@ -160,11 +159,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `NotARecord`, `FieldCount`, and the unknown the type waits on.
-    pub fn field_cell(
-        &mut self,
-        of: Value<R::Unknown>,
-        field: u32,
-    ) -> Rule<'s, FieldCell<R::Unknown>, R> {
+    pub fn field_cell(&mut self, of: Value, field: u32) -> Rule<FieldCell> {
         let Some(frame) = self.frame(of)? else {
             return Err(Wrong::NotARecord.into());
         };
@@ -184,10 +179,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The type an address is of: `T` of a `Pointer(T)`; none for any
     /// other type.
-    pub fn pointed(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    pub fn pointed(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
         Ok(match self.known_applied(type_)? {
             Some((
                 Known::Former {
@@ -202,20 +194,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The frame of a cell type, each binder given a new variable; none
     /// where the type is no record and no some-type of one.
-    pub(crate) fn frame(
-        &mut self,
-        of: Value<R::Unknown>,
-    ) -> Rule<'s, Option<Frame<R::Unknown>>, R> {
+    pub(crate) fn frame(&mut self, of: Value) -> Rule<Option<Frame>> {
         self.frame_at(of, None)
     }
 
     /// The frame of a cell type, each binder given the field of `value`,
     /// a value of the type, or where there is none a new variable.
-    pub(crate) fn frame_at(
-        &mut self,
-        of: Value<R::Unknown>,
-        value: Option<Value<R::Unknown>>,
-    ) -> Rule<'s, Option<Frame<R::Unknown>>, R> {
+    pub(crate) fn frame_at(&mut self, of: Value, value: Option<Value>) -> Rule<Option<Frame>> {
         self.frame_from(of, value, &[])
     }
 
@@ -223,10 +208,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// or else the value at its place in `each`, or else a new variable.
     fn frame_from(
         &mut self,
-        of: Value<R::Unknown>,
-        value: Option<Value<R::Unknown>>,
-        each: &[Value<R::Unknown>],
-    ) -> Rule<'s, Option<Frame<R::Unknown>>, R> {
+        of: Value,
+        value: Option<Value>,
+        each: &[Value],
+    ) -> Rule<Option<Frame>> {
         // A cell of `Unaligned(R)` is the frame of `R` read through
         // `unpack`, each field in the program at alignment 1 (`packed_frame`).
         let packed = self.packed(of)?;
@@ -257,10 +242,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// a new variable.
     fn frame_of_record(
         &mut self,
-        of: Value<R::Unknown>,
-        value: Option<Value<R::Unknown>>,
-        each: &[Value<R::Unknown>],
-    ) -> Rule<'s, Option<Frame<R::Unknown>>, R> {
+        of: Value,
+        value: Option<Value>,
+        each: &[Value],
+    ) -> Rule<Option<Frame>> {
         let mut binders = Vec::new();
         let mut record_type = of;
         let mut record_value = value;
@@ -340,16 +325,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn unaligned_of(
-        &mut self,
-        of: Value<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    pub fn unaligned_of(&mut self, of: Value) -> Result<Option<Value>, Wrong> {
         Ok(self.packed(of)?.map(|(_, inner)| inner))
     }
 
     /// The former `Unaligned` and the type of a cell type that is
     /// `Unaligned(R)`, a packed cell; none for any other type.
-    fn packed(&mut self, of: Value<R::Unknown>) -> Result<Option<Packed<R::Unknown>>, Wrong> {
+    fn packed(&mut self, of: Value) -> Result<Option<Packed>, Wrong> {
         let Value::Rigid(rigid) = self.weak_head(of)? else {
             return Ok(None);
         };
@@ -382,11 +364,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// no such member.
     pub fn packed_value(
         &mut self,
-        of: Value<R::Unknown>,
+        of: Value,
         packs: bool,
-        type_: Value<R::Unknown>,
-        item: Value<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        type_: Value,
+        item: Value,
+    ) -> Result<Option<Value>, Wrong> {
         match self.packed(of)? {
             Some((former, _)) => self.packing(former, packs, type_, item),
             None => Ok(None),
@@ -401,9 +383,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         former: RigidNode,
         packs: bool,
-        type_: Value<R::Unknown>,
-        item: Value<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        type_: Value,
+        item: Value,
+    ) -> Result<Option<Value>, Wrong> {
         let global = former.global();
         let Some(of) = self.state.block_of(global) else {
             return Ok(None);
@@ -430,9 +412,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn packed_frame(
         &mut self,
         former: RigidNode,
-        frame: Frame<R::Unknown>,
+        frame: Frame,
         valued: bool,
-    ) -> Rule<'s, Option<Frame<R::Unknown>>, R> {
+    ) -> Rule<Option<Frame>> {
         if frame.parameters != 0 {
             return Ok(None);
         }
@@ -478,8 +460,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn give_field(
         &mut self,
         telescope: &mut crate::rules::typing::Telescope,
-        value: Option<Value<R::Unknown>>,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+        value: Option<Value>,
+    ) -> Result<Value, Wrong> {
         match value {
             Some(value) => {
                 let projected = self.state.project(&self.work, value, telescope.given())?;
@@ -494,7 +476,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// or through one it mentions, in the order of the frame.
     pub(crate) fn mentioned_before(
         &mut self,
-        frame: &Frame<R::Unknown>,
+        frame: &Frame,
         position: usize,
     ) -> Result<Vec<usize>, Wrong> {
         let mut whole: Vec<Vec<usize>> = Vec::with_capacity(position + 1);
@@ -521,7 +503,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Whether a binder of a frame has a cell: it is in the program.
-    fn has_cell(&mut self, binder: FrameBinder<R::Unknown>) -> Rule<'s, bool, R> {
+    fn has_cell(&mut self, binder: FrameBinder) -> Rule<bool> {
         if matches!(binder.mark, Some(Class::Ghost | Class::Tracked)) {
             return Ok(false);
         }
@@ -536,12 +518,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `NotARecord`, `FieldCount`, `NoCell` where the field is erased or
     /// `tracked`, and `CellType` where `cell` is another type.
-    pub(crate) fn cell_stands(
-        &mut self,
-        of: Value<R::Unknown>,
-        field: u32,
-        cell: Value<R::Unknown>,
-    ) -> Rule<'s, (), R> {
+    pub(crate) fn cell_stands(&mut self, of: Value, field: u32, cell: Value) -> Rule<()> {
         let Some(frame) = self.frame(of)? else {
             let weak = self.weak_head(of)?;
             return Err(self.refuse(weak, Wrong::NotARecord));
@@ -593,10 +570,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// waits on.
     pub fn field_address(
         &mut self,
-        node: Over<'s, R>,
-        at: Typed<R::Unknown>,
+        node: Fresh,
+        at: Typed,
         field: u32,
-    ) -> Rule<'s, PartStep<'s, R, FieldAddress<'s, R>>, R> {
+    ) -> Rule<PartStep<FieldAddress>> {
         self.take(&at)?;
         let Some(of) = self.pointed(at.type_())? else {
             return Err(Wrong::Mismatch.into());
@@ -614,10 +591,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
 /// The rule of the address of a field in work: it asks the type the
 /// address states.
-pub struct FieldAddress<'s, R: Run<'s>> {
-    node: Over<'s, R>,
-    at: Typed<R::Unknown>,
-    of: Value<R::Unknown>,
+pub struct FieldAddress {
+    node: Fresh,
+    at: Typed,
+    of: Value,
     field: u32,
 }
 
@@ -626,9 +603,9 @@ pub struct FieldAddress<'s, R: Run<'s>> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StatedType;
 
-impl<'s, R: Run<'s>> crate::rules::undecided::sealed::Sealed for FieldAddress<'s, R> {}
+impl crate::rules::undecided::sealed::Sealed for FieldAddress {}
 
-impl<'s, R: Run<'s>> Parts<'s, R> for FieldAddress<'s, R> {
+impl Parts for FieldAddress {
     type Part = StatedType;
 
     fn asked(&self) -> StatedType {
@@ -639,11 +616,7 @@ impl<'s, R: Run<'s>> Parts<'s, R> for FieldAddress<'s, R> {
     ///
     /// `NotAType`, `Mismatch` where the type stated is no `Pointer`, and
     /// what `cell_stands` refuses.
-    fn taken(
-        self: Box<Self>,
-        check: &mut Check<'s, R>,
-        type_: Typed<R::Unknown>,
-    ) -> Rule<'s, PartStep<'s, R, Self>, R> {
+    fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, type_: Typed) -> Rule<PartStep<Self>> {
         let Self {
             node,
             at,
@@ -671,14 +644,14 @@ impl<'s, R: Run<'s>> Parts<'s, R> for FieldAddress<'s, R> {
 /// What the cut of an access to a record gives for one of its fields,
 /// in order of declaration (`language/memory.md`, The cut).
 #[derive(Clone, Copy, Debug)]
-pub enum Piece<U> {
+pub enum Piece {
     /// The access to the cell of a field: its number, its cell, and its
     /// value in the content cut, packed with what it mentions where it
     /// mentions any, none where the cell is empty.
     Cell {
         field: u32,
-        cell: FieldCell<U>,
-        value: Option<Value<U>>,
+        cell: FieldCell,
+        value: Option<Value>,
     },
     /// A `tracked` field out of the content: its number, its type at the
     /// fields of the content, its value there, whether every value of
@@ -688,20 +661,17 @@ pub enum Piece<U> {
     /// access, `part_product(outer, inner)`.
     Token {
         field: u32,
-        type_: Value<U>,
-        value: Value<U>,
+        type_: Value,
+        value: Value,
         single: bool,
         scaled: Option<u32>,
     },
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// The cell type, the address, the content and the part of an
     /// access; none for any other type.
-    pub fn access_parts(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> Result<Option<[Value<R::Unknown>; 4]>, Wrong> {
+    pub fn access_parts(&mut self, type_: Value) -> Result<Option<[Value; 4]>, Wrong> {
         Ok(match self.known_applied(type_)? {
             Some((
                 Known::Former {
@@ -716,10 +686,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The parts of a shell: its cell type, address, content, part,
     /// `taken` and `kept`; none for any other type.
-    pub fn shell_parts(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> Result<Option<[Value<R::Unknown>; 6]>, Wrong> {
+    pub fn shell_parts(&mut self, type_: Value) -> Result<Option<[Value; 6]>, Wrong> {
         Ok(match self.known_applied(type_)? {
             Some((
                 Known::Former {
@@ -736,10 +703,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// What a content is: `.Uninitialized` as none, `.Initialized(v)` as
     /// `v`; nothing where it is no constructor.
-    pub fn content_value(
-        &mut self,
-        content: Value<R::Unknown>,
-    ) -> Result<Option<Option<Value<R::Unknown>>>, Wrong> {
+    pub fn content_value(&mut self, content: Value) -> Result<Option<Option<Value>>, Wrong> {
         Ok(match self.constructor_arguments(content)? {
             Some((0, _)) => Some(None),
             Some((1, fields)) => fields.last().copied().map(Some),
@@ -749,10 +713,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The number of the constructor a value is of, and its arguments,
     /// parameters first; none where it is no constructor.
-    fn constructor_arguments(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Result<Option<Constructed<R::Unknown>>, Wrong> {
+    fn constructor_arguments(&mut self, value: Value) -> Result<Option<Constructed>, Wrong> {
         let value = self.weak_head(value)?;
         let Some((rigid, number)) = self.state.constructor_of(&self.work, value)? else {
             return Ok(None);
@@ -773,11 +734,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a part of an access is the whole: the default the former
     /// of the access gives its part.
-    pub fn is_whole(
-        &mut self,
-        access: Value<R::Unknown>,
-        part: Value<R::Unknown>,
-    ) -> Rule<'s, bool, R> {
+    pub fn is_whole(&mut self, access: Value, part: Value) -> Rule<bool> {
         let Value::Rigid(rigid) = self.weak_head(access)? else {
             return Ok(false);
         };
@@ -809,12 +766,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `Cut` where the content is no constructor of `Content`, or holds a
     /// token and the part is not the whole; `NotARecord`; `CellType`
     /// where a field mentions another, which is not cut yet.
-    pub fn cut_pieces(
-        &mut self,
-        of: Value<R::Unknown>,
-        content: Value<R::Unknown>,
-        whole: bool,
-    ) -> Rule<'s, Vec<Piece<R::Unknown>>, R> {
+    pub fn cut_pieces(&mut self, of: Value, content: Value, whole: bool) -> Rule<Vec<Piece>> {
         let Some(value) = self.content_value(content)? else {
             return Err(Wrong::Cut.into());
         };
@@ -882,10 +834,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// of the part; of a token, its type.
     fn piece_stands(
         &mut self,
-        stated: Value<R::Unknown>,
-        piece: Piece<R::Unknown>,
-        [of, at, part]: [Value<R::Unknown>; 3],
-    ) -> Rule<'s, (), R> {
+        stated: Value,
+        piece: Piece,
+        [of, at, part]: [Value; 3],
+    ) -> Rule<()> {
         match piece {
             Piece::Cell { field, cell, value } => {
                 let Some([cell_type, address, content, held]) = self.access_parts(stated)? else {
@@ -965,7 +917,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The place of the part among the arguments of a token type: the
     /// first binder of its former of type `Part`; none where it has
     /// none.
-    pub fn part_position(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Option<u32>, R> {
+    pub fn part_position(&mut self, type_: Value) -> Rule<Option<u32>> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -996,12 +948,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a value is the product of two parts as written, a call of
     /// the member stated to be the product of `Part`, at `outer` and
     /// `inner`.
-    fn is_part_product(
-        &mut self,
-        value: Value<R::Unknown>,
-        outer: Value<R::Unknown>,
-        inner: Value<R::Unknown>,
-    ) -> Rule<'s, bool, R> {
+    fn is_part_product(&mut self, value: Value, outer: Value, inner: Value) -> Rule<bool> {
         let Value::Neutral(neutral) = self.force(value)? else {
             return Ok(false);
         };
@@ -1036,10 +983,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The address a field address is of, and the number of its field;
     /// none for any other value.
-    pub fn address_of_field(
-        &mut self,
-        address: Value<R::Unknown>,
-    ) -> Result<Option<FieldOf<R::Unknown>>, Wrong> {
+    pub fn address_of_field(&mut self, address: Value) -> Result<Option<FieldOf>, Wrong> {
         let Value::Neutral(neutral) = self.read_through(address)? else {
             return Ok(None);
         };
@@ -1054,12 +998,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the access: at its cell type, address, content and part, naming in
     /// `taken`, in order, each token out that is not single, and keeping
     /// no constructor.
-    fn shell_stands(
-        &mut self,
-        stated: Value<R::Unknown>,
-        access: [Value<R::Unknown>; 4],
-        named: &[Named<R::Unknown>],
-    ) -> Rule<'s, (), R> {
+    fn shell_stands(&mut self, stated: Value, access: [Value; 4], named: &[Named]) -> Rule<()> {
         let Some([cell, at, content, part, taken, kept]) = self.shell_parts(stated)? else {
             return Err(Wrong::Cut.into());
         };
@@ -1084,10 +1023,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The tokens a list of `Piece` names, each its type and the token;
     /// none where the list is not written out.
-    pub fn named_pieces(
-        &mut self,
-        list: Value<R::Unknown>,
-    ) -> Result<Option<Vec<Named<R::Unknown>>>, Wrong> {
+    pub fn named_pieces(&mut self, list: Value) -> Result<Option<Vec<Named>>, Wrong> {
         let mut items = Vec::new();
         let mut at = list;
         loop {
@@ -1115,7 +1051,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// content, and the shell, which names each such token that is not
     /// single (`cut_pieces`). It takes the access and gives new values.
     /// Its first step asks the type stated (`Cut`). O(the fields).
-    pub fn cut(&mut self, node: Over<'s, R>) -> PartStep<'s, R, Cut<'s, R>> {
+    pub fn cut(&mut self, node: Fresh) -> PartStep<Cut> {
         // What it moves stands where it begins, not where its parts end.
         let place = self.count.place;
         self.enter_type();
@@ -1125,11 +1061,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The tokens the cut of an access gives, against the type of the
     /// pieces stated: each piece of `derived` at its binder, and the
     /// shell, naming each token that is not single.
-    fn cut_stands(
-        &mut self,
-        stated: Value<R::Unknown>,
-        access: Value<R::Unknown>,
-    ) -> Rule<'s, (), R> {
+    fn cut_stands(&mut self, stated: Value, access: Value) -> Rule<()> {
         let Some(parts) = self.access_parts(access)? else {
             return Err(Wrong::Mismatch.into());
         };
@@ -1165,7 +1097,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// holds it, as an argument of a `tracked function` is: `holder` is a
     /// type of the class it is held at. The position is left where the
     /// token is taken.
-    fn token_begins(&mut self, holder: Value<R::Unknown>) -> Rule<'s, (), R> {
+    fn token_begins(&mut self, holder: Value) -> Rule<()> {
         Ok(self.enter_held(holder, None, crate::rules::count::Given::Binder)?)
     }
 
@@ -1192,7 +1124,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// names where that field is the shell's. It takes the shell and the
     /// `count` pieces and gives a new value. Its first step asks the type
     /// stated (`Mend`). O(the fields).
-    pub fn mend(&mut self, node: Over<'s, R>, count: usize) -> PartStep<'s, R, Mend<'s, R>> {
+    pub fn mend(&mut self, node: Fresh, count: usize) -> PartStep<Mend> {
         // What it moves stands where it begins, not where its parts end.
         let place = self.count.place;
         self.enter_type();
@@ -1202,12 +1134,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// What a mend reads off its shell, against the access it states:
     /// the pieces the cut gives, and the tokens the shell names of the
     /// content it was cut from, by field.
-    fn mend_stands(
-        &mut self,
-        access: Value<R::Unknown>,
-        shell: Value<R::Unknown>,
-        count: usize,
-    ) -> Rule<'s, Mending<R::Unknown>, R> {
+    fn mend_stands(&mut self, access: Value, shell: Value, count: usize) -> Rule<Mending> {
         let Some([of, at, content, part]) = self.access_parts(access)? else {
             return Err(Wrong::Mismatch.into());
         };
@@ -1245,7 +1172,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => None,
         });
         let mut names = named.iter().map(|&(_, token)| token);
-        let mut known: Vec<(u32, Named<R::Unknown>)> = Vec::new();
+        let mut known: Vec<(u32, Named)> = Vec::new();
         for (field, value) in old_tokens.by_ref() {
             let Some(name) = names.next() else {
                 return Err(Wrong::Mend.into());
@@ -1262,12 +1189,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Refuses unless a piece a mend takes is the one the cut gives: its
     /// type, and a token not single the one the cut of the content gave,
     /// or the one the shell names for that field.
-    fn piece_mends(
-        &mut self,
-        given: &Typed<R::Unknown>,
-        mending: &Mending<R::Unknown>,
-        position: usize,
-    ) -> Rule<'s, (), R> {
+    fn piece_mends(&mut self, given: &Typed, mending: &Mending, position: usize) -> Rule<()> {
         let expected = *mending.derived.get(position).ok_or(Wrong::Mend)?;
         self.piece_stands(given.type_(), expected, mending.parts)?;
         if let Piece::Token {
@@ -1303,22 +1225,22 @@ pub enum CutPart {
 }
 
 /// The rule of a cut in work.
-pub enum Cut<'s, R: Run<'s>> {
+pub enum Cut {
     Pieces {
-        node: Over<'s, R>,
+        node: Fresh,
         place: Spot,
     },
     Access {
-        node: Over<'s, R>,
+        node: Fresh,
         place: Spot,
-        pieces: Typed<R::Unknown>,
-        stated: Value<R::Unknown>,
+        pieces: Typed,
+        stated: Value,
     },
 }
 
-impl<'s, R: Run<'s>> crate::rules::undecided::sealed::Sealed for Cut<'s, R> {}
+impl crate::rules::undecided::sealed::Sealed for Cut {}
 
-impl<'s, R: Run<'s>> Parts<'s, R> for Cut<'s, R> {
+impl Parts for Cut {
     type Part = CutPart;
 
     fn asked(&self) -> CutPart {
@@ -1332,11 +1254,7 @@ impl<'s, R: Run<'s>> Parts<'s, R> for Cut<'s, R> {
     ///
     /// `NotAType`, `Mismatch` where the part is no access; `Cut` where
     /// the pieces stated are not those; and what `cut_pieces` refuses.
-    fn taken(
-        self: Box<Self>,
-        check: &mut Check<'s, R>,
-        part: Typed<R::Unknown>,
-    ) -> Rule<'s, PartStep<'s, R, Self>, R> {
+    fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
         match *self {
             Self::Pieces { node, place } => {
                 check.take(&part)?;
@@ -1378,10 +1296,10 @@ impl<'s, R: Run<'s>> Parts<'s, R> for Cut<'s, R> {
 /// What a mend reads off its shell: the access's cell type, address and
 /// part, the pieces the cut gives, and the tokens the shell names of the
 /// content it was cut from, by field.
-pub struct Mending<U> {
-    parts: [Value<U>; 3],
-    derived: Vec<Piece<U>>,
-    known: Vec<(u32, Named<U>)>,
+pub struct Mending {
+    parts: [Value; 3],
+    derived: Vec<Piece>,
+    known: Vec<(u32, Named)>,
 }
 
 /// Which part the rule of a mend asks.
@@ -1396,33 +1314,33 @@ pub enum MendPart {
 }
 
 /// The rule of a mend in work.
-pub enum Mend<'s, R: Run<'s>> {
+pub enum Mend {
     Type {
-        node: Over<'s, R>,
+        node: Fresh,
         place: Spot,
         count: usize,
     },
     Shell {
-        node: Over<'s, R>,
+        node: Fresh,
         place: Spot,
         count: usize,
-        type_: Typed<R::Unknown>,
-        access: Value<R::Unknown>,
+        type_: Typed,
+        access: Value,
     },
     Pieces {
-        node: Over<'s, R>,
+        node: Fresh,
         place: Spot,
-        type_: Typed<R::Unknown>,
-        access: Value<R::Unknown>,
-        shell: Typed<R::Unknown>,
-        mending: Mending<R::Unknown>,
-        pieces: Vec<Typed<R::Unknown>>,
+        type_: Typed,
+        access: Value,
+        shell: Typed,
+        mending: Mending,
+        pieces: Vec<Typed>,
     },
 }
 
-impl<'s, R: Run<'s>> crate::rules::undecided::sealed::Sealed for Mend<'s, R> {}
+impl crate::rules::undecided::sealed::Sealed for Mend {}
 
-impl<'s, R: Run<'s>> Parts<'s, R> for Mend<'s, R> {
+impl Parts for Mend {
     type Part = MendPart;
 
     fn asked(&self) -> MendPart {
@@ -1438,11 +1356,7 @@ impl<'s, R: Run<'s>> Parts<'s, R> for Mend<'s, R> {
     /// `NotAType`, `Mismatch` where the type stated is no access or the
     /// shell no shell; `Mend` where the pieces are not those, or the
     /// content changes below the whole.
-    fn taken(
-        self: Box<Self>,
-        check: &mut Check<'s, R>,
-        part: Typed<R::Unknown>,
-    ) -> Rule<'s, PartStep<'s, R, Self>, R> {
+    fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
         match *self {
             Self::Type { node, place, count } => {
                 check.take(&part)?;
@@ -1508,9 +1422,9 @@ impl<'s, R: Run<'s>> Parts<'s, R> for Mend<'s, R> {
     }
 }
 
-impl<'s, R: Run<'s>> Mend<'s, R> {
+impl<'s> Mend {
     /// Asks the next piece, or ends the mend once each is taken.
-    fn next_piece(self, check: &mut Check<'s, R>) -> Rule<'s, PartStep<'s, R, Self>, R> {
+    fn next_piece(self, check: &mut Check<'s>) -> Rule<PartStep<Self>> {
         let Self::Pieces {
             node,
             place,
@@ -1550,21 +1464,21 @@ impl<'s, R: Run<'s>> Mend<'s, R> {
     }
 }
 
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
 /// The number of the constructor a value is of, and its arguments.
-type Constructed<U> = (u32, Vec<Value<U>>);
+type Constructed = (u32, Vec<Value>);
 
 /// The address a field address is of, and the number of its field.
-type FieldOf<U> = (Value<U>, u32);
+type FieldOf = (Value, u32);
 
 /// The former `Unaligned` of a packed cell type, and the type it packs.
-type Packed<U> = (RigidNode, Value<U>);
+type Packed = (RigidNode, Value);
 
 /// A token a shell names: its type, and the token.
-pub type Named<U> = (Value<U>, Value<U>);
+pub type Named = (Value, Value);
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// The rule of a list: its type is the `List` at a type, and each of
     /// its `count` values has that type, standing where the first field
     /// of the constructor that prepends holds it, each a part asked in
@@ -1574,12 +1488,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `ListUnexpected` where the type is no `List`, and the unknown it
     /// waits on.
-    pub fn list(
-        &mut self,
-        node: Over<'s, R>,
-        expected: Expected<R::Unknown>,
-        count: usize,
-    ) -> Rule<'s, PartStep<'s, R, Items<'s, R>>, R> {
+    pub fn list(&mut self, node: Fresh, expected: Expected, count: usize) -> Rule<PartStep<Items>> {
         let type_ = expected.type_();
         let head = self.weak_head(type_)?;
         if let Some(unknown) = self.state.flexible(head) {
@@ -1634,12 +1543,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// count or the cells differ, and the unknown it waits on.
     pub fn array(
         &mut self,
-        node: Over<'s, R>,
-        expected: Expected<R::Unknown>,
-        cells: Value<R::Unknown>,
+        node: Fresh,
+        expected: Expected,
+        cells: Value,
         count: usize,
         repeated: bool,
-    ) -> Rule<'s, PartStep<'s, R, Items<'s, R>>, R> {
+    ) -> Rule<PartStep<Items>> {
         let type_ = expected.type_();
         let head = self.weak_head(type_)?;
         if let Some(unknown) = self.state.flexible(head) {
@@ -1690,41 +1599,41 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// length, at the type the statement gives at `T`, `n` and the list,
     /// where nothing is counted (`Sized`). The value is the list's. O(1)
     /// beside the parts.
-    pub fn sized(&mut self, node: Over<'s, R>) -> PartStep<'s, R, Sized<'s, R>> {
+    pub fn sized(&mut self, node: Fresh) -> PartStep<Sized> {
         self.enter_type();
         PartStep::asks(Box::new(Sized::Type { node }), PartAt::Any)
     }
 }
 
 /// What the rule of a list or of an array ends with, beside its items.
-enum ItemsEnd<U> {
+enum ItemsEnd {
     /// A list: its type, and its weak head.
-    List { type_: Value<U>, head: Value<U> },
+    List { type_: Value, head: Value },
     /// An array: its type at its weak head, the type of its cells, and
     /// whether its one item is repeated.
     Array {
-        head: Value<U>,
-        cells: Value<U>,
+        head: Value,
+        cells: Value,
         repeated: bool,
     },
 }
 
 /// The rule of a list or of an array in work: it asks each item in
 /// turn, at the type of an item, held as a field of the value built.
-pub struct Items<'s, R: Run<'s>> {
-    node: Over<'s, R>,
-    ends: ItemsEnd<R::Unknown>,
-    item: Value<R::Unknown>,
+pub struct Items {
+    node: Fresh,
+    ends: ItemsEnd,
+    item: Value,
     mark: Option<Class>,
     count: usize,
-    items: Vec<Typed<R::Unknown>>,
+    items: Vec<Typed>,
     /// Where the count stood before the item asked.
     raised: Option<crate::rules::count::Raised>,
 }
 
-impl<'s, R: Run<'s>> crate::rules::undecided::sealed::Sealed for Items<'s, R> {}
+impl crate::rules::undecided::sealed::Sealed for Items {}
 
-impl<'s, R: Run<'s>> Parts<'s, R> for Items<'s, R> {
+impl Parts for Items {
     /// The position of the item asked.
     type Part = usize;
 
@@ -1735,11 +1644,7 @@ impl<'s, R: Run<'s>> Parts<'s, R> for Items<'s, R> {
     /// # Errors
     ///
     /// `Misplaced`, and what the class of the item refuses.
-    fn taken(
-        mut self: Box<Self>,
-        check: &mut Check<'s, R>,
-        part: Typed<R::Unknown>,
-    ) -> Rule<'s, PartStep<'s, R, Self>, R> {
+    fn taken<'s>(mut self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
         check.take(&part)?;
         let raised = self.raised.take().ok_or(Wrong::Malformed)?;
         check.argument_ends(raised)?;
@@ -1751,13 +1656,10 @@ impl<'s, R: Run<'s>> Parts<'s, R> for Items<'s, R> {
     }
 }
 
-impl<'s, R: Run<'s>> Items<'s, R> {
+impl<'s> Items {
     /// Asks the next item where it stands, or ends the list or the array
     /// once each is taken.
-    fn next_item(
-        mut self: Box<Self>,
-        check: &mut Check<'s, R>,
-    ) -> Rule<'s, PartStep<'s, R, Self>, R> {
+    fn next_item(mut self: Box<Self>, check: &mut Check<'s>) -> Rule<PartStep<Self>> {
         if self.items.len() < self.count {
             check.enter_held(self.item, self.mark, Given::Built)?;
             check.given_starts(true);
@@ -1827,31 +1729,31 @@ pub enum SizedPart {
 }
 
 /// The rule of a list of cells seen as an array in work.
-pub enum Sized<'s, R: Run<'s>> {
+pub enum Sized {
     Type {
-        node: Over<'s, R>,
+        node: Fresh,
     },
     Statement {
-        node: Over<'s, R>,
-        type_: Typed<R::Unknown>,
+        node: Fresh,
+        type_: Typed,
     },
     Cells {
-        node: Over<'s, R>,
-        type_: Typed<R::Unknown>,
-        statement: Typed<R::Unknown>,
-        array: Value<R::Unknown>,
-        arguments: [Value<R::Unknown>; 2],
+        node: Fresh,
+        type_: Typed,
+        statement: Typed,
+        array: Value,
+        arguments: [Value; 2],
     },
     Length {
-        node: Over<'s, R>,
-        parts: [Typed<R::Unknown>; 3],
-        array: Value<R::Unknown>,
+        node: Fresh,
+        parts: [Typed; 3],
+        array: Value,
     },
 }
 
-impl<'s, R: Run<'s>> crate::rules::undecided::sealed::Sealed for Sized<'s, R> {}
+impl crate::rules::undecided::sealed::Sealed for Sized {}
 
-impl<'s, R: Run<'s>> Parts<'s, R> for Sized<'s, R> {
+impl Parts for Sized {
     type Part = SizedPart;
 
     fn asked(&self) -> SizedPart {
@@ -1868,11 +1770,7 @@ impl<'s, R: Run<'s>> Parts<'s, R> for Sized<'s, R> {
     /// `NotAType`, `KnownShape` where the statement is no `array_length`,
     /// `Mismatch` where the type stated is no array, and the unknown a
     /// type waits on.
-    fn taken(
-        self: Box<Self>,
-        check: &mut Check<'s, R>,
-        part: Typed<R::Unknown>,
-    ) -> Rule<'s, PartStep<'s, R, Self>, R> {
+    fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>> {
         match *self {
             Self::Type { node } => {
                 check.take(&part)?;

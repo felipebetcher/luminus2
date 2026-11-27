@@ -28,19 +28,15 @@ use luminus_terms::{Declaration, Known, NumberOf, Stating};
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::State;
-use crate::rules::run::{Part, Run, Wrong};
+use crate::rules::run::{Part, Wrong};
 use crate::rules::typed::Work;
 use crate::rules::value::{Elimination, Global, Head, LiteralNode, RigidNode, Value};
 
-impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
+impl<'s> State<'s> {
     /// The bits of a float literal, a value opened as far as evaluation
     /// opens it: `from_bits` at a precision and a closed word, projected
     /// to its float. None for any other value. O(1).
-    pub(crate) fn float_bits<W: Work<'s, Unknown = U>>(
-        &mut self,
-        work: &W,
-        value: Value<U>,
-    ) -> Option<Vec<u32>> {
+    pub(crate) fn float_bits(&mut self, work: &Work<'s>, value: Value) -> Option<Vec<u32>> {
         let (rigid, arguments) = self.first_of_call(value)?;
         let global = self.region.rigids[rigid.0].global();
         if !matches!(self.known(work, global), Some(Known::FromBits { .. })) || arguments.count != 2
@@ -64,7 +60,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// other value. O(1).
     pub(crate) fn first_of_call(
         &self,
-        value: Value<U>,
+        value: Value,
     ) -> Option<(crate::rules::value::Rigid, crate::rules::value::Arguments)> {
         let (call, field) = self.field_of_call(value)?;
         (field == 0).then_some((call.member, call.arguments))
@@ -73,7 +69,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// A call of a member at its arguments, projected to a field: the
     /// call, and the field. The arguments are those the member holds or
     /// is applied to; a call at runs of arguments is none. O(1).
-    pub(crate) fn field_of_call(&self, value: Value<U>) -> Option<(Call<U>, u32)> {
+    pub(crate) fn field_of_call(&self, value: Value) -> Option<(Call, u32)> {
         let Value::Neutral(neutral) = value else {
             return None;
         };
@@ -110,22 +106,19 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
 
 /// A call of a member at its arguments, as a value is projected from.
 #[derive(Clone, Copy)]
-pub(crate) struct Call<U> {
+pub(crate) struct Call {
     /// The member, as its rigid.
     pub(crate) member: crate::rules::value::Rigid,
     pub(crate) arguments: crate::rules::value::Arguments,
     /// The call itself.
-    pub(crate) value: Value<U>,
+    pub(crate) value: Value,
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// The float literal a value is, read at its weak head: `from_bits`
     /// at a precision and a closed word, projected to its float. None for
     /// any other value.
-    pub(crate) fn float_literal(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Result<Option<Vec<u32>>, Wrong> {
+    pub(crate) fn float_literal(&mut self, value: Value) -> Result<Option<Vec<u32>>, Wrong> {
         let value = self.weak_head(value)?;
         Ok(self.state.float_bits(&self.work, value))
     }
@@ -135,8 +128,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// which the block in work states it read (`Check::stated_mention`).
     pub(crate) fn reads_bits_of(
         &mut self,
-        value: Value<R::Unknown>,
-        variable: Value<R::Unknown>,
+        value: Value,
+        variable: Value,
     ) -> Result<Option<Global>, Wrong> {
         let Value::Neutral(neutral) = self.state.force(&self.work, value)? else {
             return Ok(None);
@@ -181,9 +174,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn float_of_bits(
         &mut self,
         from_bits: Global,
-        precision: Value<R::Unknown>,
+        precision: Value,
         bits: &[u32],
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    ) -> Result<Option<Value>, Wrong> {
         if !matches!(
             self.state.declaration(&self.work, from_bits, Part::Kind),
             Some(Declaration::External { .. })
@@ -236,11 +229,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether two float literals are one value: their bits are. None
     /// where either is no literal.
-    pub(crate) fn same_float(
-        &mut self,
-        left: Value<R::Unknown>,
-        right: Value<R::Unknown>,
-    ) -> Result<Option<bool>, Wrong> {
+    pub(crate) fn same_float(&mut self, left: Value, right: Value) -> Result<Option<bool>, Wrong> {
         let (Some(left), Some(right)) = (self.float_literal(left)?, self.float_literal(right)?)
         else {
             return Ok(None);

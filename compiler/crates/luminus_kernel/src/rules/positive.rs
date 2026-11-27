@@ -77,7 +77,7 @@ use luminus_terms::{Declaration, Member, Polarity, Target};
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
 use crate::rules::mentions::{Mentions, Met, Walk};
-use crate::rules::run::{Part, Refusal, Run, Wrong};
+use crate::rules::run::{Part, Refusal, Wrong};
 use crate::rules::value::{
     Arguments, ClosureNode, Elimination, Environment, Global, Head, Local, Mention, Neutral,
     RigidNode, Value,
@@ -86,18 +86,18 @@ use luminus_structures::Map;
 
 /// What is looked for.
 #[derive(Clone, Copy)]
-enum Sought<U> {
+enum Sought {
     /// A type of the block in work.
     Block,
     /// A parameter of a `type` or of a definition, as a variable.
-    Parameter(Local<U>),
+    Parameter(Local),
 }
 
 /// The state of one check of positivity.
-struct Reading<U> {
+struct Reading {
     /// The formers of the block.
     block: Vec<Member>,
-    sought: Sought<U>,
+    sought: Sought,
     /// The definitions opened on the way to what is read now.
     opened: Vec<Global>,
     /// The `match`es that wait whose branches are being read.
@@ -115,9 +115,9 @@ struct Reading<U> {
     bodies: Map<(u32, Member), bool>,
 }
 
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Checks the formers of the block in work, which are all declared
     /// with their constructors. The answer is the first constructor that
     /// breaks the rule, with the number of the field among its binders,
@@ -126,7 +126,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// The unknown a field waits on, and the bound of the check.
-    pub fn positive(&mut self, formers: &[Member]) -> Rule<'s, Option<(Member, Option<u32>)>, R> {
+    pub fn positive(&mut self, formers: &[Member]) -> Rule<Option<(Member, Option<u32>)>> {
         let mut reading = Reading {
             block: formers.to_vec(),
             sought: Sought::Block,
@@ -178,11 +178,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A former at new variables for its parameters, and the variables.
-    #[expect(clippy::type_complexity, reason = "a former applied and its variables")]
-    pub(crate) fn at_variables(
-        &mut self,
-        former: Mention,
-    ) -> Rule<'s, (RigidNode, Vec<Local<R::Unknown>>), R> {
+    pub(crate) fn at_variables(&mut self, former: Mention) -> Rule<(RigidNode, Vec<Local>)> {
         let parameters = self.state.parameters(&self.work, former.global())?;
         let declared = self.state.declared_type(&self.work, former)?;
         let mut variables = Vec::with_capacity(parameters as usize);
@@ -208,15 +204,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a value holds what is looked for. `choosing` asks it of
     /// what chooses a branch: a constructor of the block counts, and so
     /// does the type of each variable.
-    fn occurs(
-        &mut self,
-        reading: &Reading<R::Unknown>,
-        value: Value<R::Unknown>,
-        choosing: bool,
-    ) -> Rule<'s, bool, R> {
+    fn occurs(&mut self, reading: &Reading, value: Value, choosing: bool) -> Rule<bool> {
         let mut globals = Vec::new();
         let sought = reading.sought;
-        let mut met = |met: Met<R::Unknown>| match (met, sought) {
+        let mut met = |met: Met| match (met, sought) {
             (Met::Local(local), Sought::Parameter(parameter)) => local == parameter,
             (Met::Global(global), Sought::Block) => {
                 if global.source.0 == 0 {
@@ -253,11 +244,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Whether a type holds what is looked for only strictly positively.
-    fn strictly(
-        &mut self,
-        reading: &mut Reading<R::Unknown>,
-        type_: Value<R::Unknown>,
-    ) -> Rule<'s, bool, R> {
+    fn strictly(&mut self, reading: &mut Reading, type_: Value) -> Rule<bool> {
         self.state.step()?;
         let type_ = self.state.force(&self.work, type_)?;
         self.nested(|check| match type_ {
@@ -308,10 +295,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A member that never unfolds, applied.
     fn strictly_applied(
         &mut self,
-        reading: &mut Reading<R::Unknown>,
-        whole: Value<R::Unknown>,
+        reading: &mut Reading,
+        whole: Value,
         node: RigidNode,
-    ) -> Rule<'s, bool, R> {
+    ) -> Rule<bool> {
         let given = node.arguments.unwrap_or(Arguments::NONE);
         let argument = |check: &Self, position: u32| {
             check
@@ -372,11 +359,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// A value that waits: a call of a definition, a `match`, or a
     /// variable under what eliminates it.
-    fn strictly_waiting(
-        &mut self,
-        reading: &mut Reading<R::Unknown>,
-        neutral: Neutral<R::Unknown>,
-    ) -> Rule<'s, bool, R> {
+    fn strictly_waiting(&mut self, reading: &mut Reading, neutral: Neutral) -> Rule<bool> {
         let whole = Value::Neutral(neutral);
         // The eliminations, from the head outward, each with the neutral
         // it ends.
@@ -477,12 +460,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// stand over it: each branch is read on, under them.
     fn strictly_branches(
         &mut self,
-        reading: &mut Reading<R::Unknown>,
-        whole: Value<R::Unknown>,
-        scrutinee: Value<R::Unknown>,
+        reading: &mut Reading,
+        whole: Value,
+        scrutinee: Value,
         closure: crate::rules::value::Closure,
         after: &[Elimination],
-    ) -> Rule<'s, bool, R> {
+    ) -> Rule<bool> {
         let node = self.state.region.closures[closure.0];
         let former = match self.matched_type(scrutinee)? {
             Some(type_) => match self.weak_head(type_)? {
@@ -497,7 +480,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let chooses = self.occurs(reading, scrutinee, true)? || {
             let sought = reading.sought;
             let mut globals = Vec::new();
-            let mut met = |met: Met<R::Unknown>| match (met, sought) {
+            let mut met = |met: Met| match (met, sought) {
                 (Met::Local(local), Sought::Parameter(parameter)) => local == parameter,
                 (Met::Global(global), Sought::Block) => {
                     globals.push(global);
@@ -521,7 +504,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let constructors = self.state.constructor_mentions(&self.work, former.mention);
         let (written, default) = self.state.match_branches(&self.work, node)?;
-        let mut arms: Vec<(Arm, Vec<Value<R::Unknown>>)> = Vec::new();
+        let mut arms: Vec<(Arm, Vec<Value>)> = Vec::new();
         for (number, _) in written {
             let constructor = *constructors.get(number as usize).ok_or(Wrong::Malformed)?;
             let constructed = self.constructed(former, constructor, node.environment)?;
@@ -555,11 +538,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The parameters a `type`, or a definition that is a function, uses
     /// only positively.
-    fn positive_parameters(
-        &mut self,
-        reading: &mut Reading<R::Unknown>,
-        mention: Mention,
-    ) -> Rule<'s, Vec<bool>, R> {
+    fn positive_parameters(&mut self, reading: &mut Reading, mention: Mention) -> Rule<Vec<bool>> {
         let global = mention.global();
         let key = (global.source.0, global.member);
         if let Some(known) = reading.positive.get(&key) {
@@ -571,9 +550,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         // The fields of the `type`, or the body of the definition, at
         // new variables for the parameters.
-        enum Read<U> {
+        enum Read {
             Fields(RigidNode),
-            Body(Value<U>),
+            Body(Value),
         }
         let (read, variables) = match self.state.declaration(&self.work, global, Part::Kind) {
             Some(Declaration::Former { .. }) => {
@@ -635,11 +614,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether every field of every constructor of a `type` applied
     /// holds what is looked for only strictly positively.
-    fn fields_stand(
-        &mut self,
-        reading: &mut Reading<R::Unknown>,
-        node: RigidNode,
-    ) -> Rule<'s, bool, R> {
+    fn fields_stand(&mut self, reading: &mut Reading, node: RigidNode) -> Rule<bool> {
         for constructor in self.state.constructor_mentions(&self.work, node.mention) {
             let (Some(mut telescope), _) = self.fields_of(node, constructor)? else {
                 continue;
@@ -657,11 +632,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The body of a definition that is a function, at new variables for
     /// its parameters. None where it has no body or is no function.
-    #[expect(clippy::type_complexity, reason = "a body and its variables")]
-    fn body_at_variables(
-        &mut self,
-        mention: Mention,
-    ) -> Rule<'s, Option<(Value<R::Unknown>, Vec<Local<R::Unknown>>)>, R> {
+    fn body_at_variables(&mut self, mention: Mention) -> Rule<Option<(Value, Vec<Local>)>> {
         let Some(Declaration::Definition { body, .. }) =
             self.state
                 .declaration(&self.work, mention.global(), Part::Body)
@@ -686,11 +657,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether the body of a definition, with each parameter a variable,
     /// holds a type of the block only strictly positively.
-    fn body_stands(
-        &mut self,
-        reading: &mut Reading<R::Unknown>,
-        mention: Mention,
-    ) -> Rule<'s, bool, R> {
+    fn body_stands(&mut self, reading: &mut Reading, mention: Mention) -> Rule<bool> {
         let global = mention.global();
         let key = (global.source.0, global.member);
         if let Some(known) = reading.bodies.get(&key) {

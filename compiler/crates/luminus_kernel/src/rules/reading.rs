@@ -117,26 +117,26 @@ use crate::rules::certificate::Read;
 use crate::rules::check::Check;
 use crate::rules::judgment::Bound;
 use crate::rules::numbers::Computed;
-use crate::rules::run::{Conversion, Run, Wrong};
+use crate::rules::run::{Conversion, Wrong};
 use crate::rules::shape::GoalHead;
 use crate::rules::value::{Elimination, Global, Head, Value};
 use luminus_structures::Map;
 
 /// What each unknown of the problem stands for.
 #[derive(Clone, Debug)]
-pub enum StandsFor<U> {
+pub enum StandsFor {
     /// An atom of the `Natural`.
-    Natural(Value<U>),
+    Natural(Value),
     /// The part above zero of an atom of the `Integer`, `u` of `u - v`.
-    Above(Value<U>),
+    Above(Value),
     /// The part below zero, `v` of `u - v`.
-    Below(Value<U>),
+    Below(Value),
     /// What a call of `truncated_difference` or of `half` stands for, and
     /// the half and the closed value of a fraction.
     Made,
     /// An atom of a fraction type, of the rational sort: its value
     /// `top(x) / bottom(x)`.
-    Fraction(Value<U>),
+    Fraction(Value),
     /// A product of other unknowns, each once for each time it is a
     /// factor.
     Product(Vec<u32>),
@@ -156,21 +156,21 @@ pub enum Source {
 /// A hole read: the problem, where each of its statements comes from,
 /// and what each unknown stands for.
 #[derive(Debug)]
-pub struct Reading<U> {
+pub struct Reading {
     pub problem: Problem,
     pub facts: Vec<Source>,
     pub differences: Vec<Source>,
     pub guarded: Vec<Source>,
-    pub unknowns: Vec<StandsFor<U>>,
+    pub unknowns: Vec<StandsFor>,
     /// The calls read as a product, a quotient or a remainder, each as it
     /// was met: what a literal in the place of an operand reads linearly
     /// (`language/proofs.md`, Hypotheses the checker makes, group 2).
-    pub calls: Vec<Value<U>>,
+    pub calls: Vec<Value>,
     /// Whether the goal reads the `depth` of a type.
     pub depth: bool,
 }
 
-impl<U> Reading<U> {
+impl Reading {
     /// The places of the hypotheses whose statements a certificate read,
     /// in order (`certificate.rs`, `Read`): a hypothesis read into the
     /// problem that no step reads is not read by the proof (`decided.rs`).
@@ -210,11 +210,11 @@ pub enum Relation {
 /// A hypothesis of two values of one type: how it relates them, their
 /// type and the two values.
 #[derive(Clone, Copy, Debug)]
-pub struct Related<U> {
+pub struct Related {
     pub relation: Relation,
-    pub of: Value<U>,
-    pub left: Value<U>,
-    pub right: Value<U>,
+    pub of: Value,
+    pub left: Value,
+    pub right: Value,
 }
 
 /// What the reading of a value met: an unknown of whoever runs the
@@ -308,34 +308,34 @@ enum Said {
 
 /// A call of an operation of the `Natural` or the `Integer` read by its
 /// rule: the operation, the system, and its operands.
-type OperationCall<U> = (Operation, Sort, Vec<Value<U>>);
+type OperationCall = (Operation, Sort, Vec<Value>);
 
 /// A function type opened: the type of each binder, under a new
 /// variable for those before it, and the result.
-struct Opened<U> {
-    binders: Vec<Value<U>>,
-    result: Value<U>,
+struct Opened {
+    binders: Vec<Value>,
+    result: Value,
 }
 
 /// The state of one reading.
-struct Reader<U> {
+struct Reader {
     problem: Problem,
     facts: Vec<Source>,
     differences: Vec<Source>,
     guarded: Vec<Source>,
-    unknowns: Vec<StandsFor<U>>,
+    unknowns: Vec<StandsFor>,
     /// How much of a number it reads.
     extent: Extent,
     /// The atoms met, each with its sort and its first unknown.
-    atoms: Vec<(Value<U>, Sort, u32)>,
+    atoms: Vec<(Value, Sort, u32)>,
     /// What each value met was read as, at a sort: a value met again,
     /// as a term shared by two places of a sum, is read once.
-    read: Map<(Value<U>, Sort), Result<Polynomial, Unread>>,
+    read: Map<(Value, Sort), Result<Polynomial, Unread>>,
     products: Map<Vec<u32>, u32>,
     /// The calls read as unknowns: which call, and its operands.
     made: Map<(u8, Vec<Form>), u32>,
     /// The calls read as a product, a quotient or a remainder.
-    calls: Vec<Value<U>>,
+    calls: Vec<Value>,
     /// Where what is read now comes from.
     source: Source,
     /// A member that is not read by its rule: the one whose statement
@@ -353,7 +353,7 @@ struct Reader<U> {
     depth: bool,
 }
 
-impl<U: Copy> Reader<U> {
+impl Reader {
     fn new(excluded: Option<Global>) -> Self {
         Self {
             problem: Problem::default(),
@@ -377,9 +377,9 @@ impl<U: Copy> Reader<U> {
     }
 }
 
-impl<U: Copy> Reader<U> {
+impl Reader {
     /// What it read.
-    fn reading(self) -> Reading<U> {
+    fn reading(self) -> Reading {
         Reading {
             problem: self.problem,
             facts: self.facts,
@@ -391,7 +391,7 @@ impl<U: Copy> Reader<U> {
         }
     }
 
-    fn new_unknown(&mut self, stands_for: StandsFor<U>) -> u32 {
+    fn new_unknown(&mut self, stands_for: StandsFor) -> u32 {
         let unknown = self.problem.unknowns;
         self.problem.unknowns += 1;
         self.unknowns.push(stands_for);
@@ -400,7 +400,7 @@ impl<U: Copy> Reader<U> {
     }
 
     /// A new unknown of the rational sort.
-    fn new_rational(&mut self, stands_for: StandsFor<U>) -> u32 {
+    fn new_rational(&mut self, stands_for: StandsFor) -> u32 {
         let unknown = self.new_unknown(stands_for);
         self.problem.rational[unknown as usize] = true;
         unknown
@@ -637,7 +637,7 @@ const EXACT_QUOTIENT: u8 = 4;
 /// (`cases_tag`).
 const CASES: u8 = 5;
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Whether two values are one linear form (`language/theory.md`,
     /// Arithmetic): each read by the one reader at `Extent::Linear`, at
     /// the sort a head of either gives, into one problem, and the two
@@ -654,8 +654,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// At the bound of the check.
     pub(crate) fn linear_one(
         &mut self,
-        left: Value<R::Unknown>,
-        right: Value<R::Unknown>,
+        left: Value,
+        right: Value,
         opens: bool,
     ) -> Result<Option<bool>, Wrong> {
         let mut reader = Reader::new(None);
@@ -672,16 +672,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         {
             return Ok(None);
         }
-        let lone = |check: &mut Self,
-                    reader: &Reader<R::Unknown>,
-                    value,
-                    read: &Polynomial|
-         -> Result<bool, Wrong> {
-            let met = check.state.force(&check.work, value)?;
-            Ok(reader.atoms.iter().any(|&(atom, of, unknown)| {
-                atom == met && of == sort && *read == atom_polynomial(unknown, of)
-            }))
-        };
+        let lone =
+            |check: &mut Self, reader: &Reader, value, read: &Polynomial| -> Result<bool, Wrong> {
+                let met = check.state.force(&check.work, value)?;
+                Ok(reader.atoms.iter().any(|&(atom, of, unknown)| {
+                    atom == met && of == sort && *read == atom_polynomial(unknown, of)
+                }))
+            };
         let Ok(one) = self.read_number(&mut reader, left, sort)? else {
             return Ok(None);
         };
@@ -707,7 +704,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a value, as it stands, has a head the reading reads
     /// linearly: a number, a constructor of a number, or a call of an
     /// operation conversion reads (`linear_one`). O(1).
-    pub(crate) fn is_arithmetic(&mut self, value: Value<R::Unknown>) -> bool {
+    pub(crate) fn is_arithmetic(&mut self, value: Value) -> bool {
         match value {
             Value::Literal(_) => self.is_natural_literal(value),
             Value::Rigid(_) => {
@@ -721,11 +718,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The sort a value is read at by conversion, by its head; none where
     /// its head is none the reading reads linearly.
-    fn linear_sort(
-        &mut self,
-        reader: &mut Reader<R::Unknown>,
-        value: Value<R::Unknown>,
-    ) -> Result<Option<Sort>, Wrong> {
+    fn linear_sort(&mut self, reader: &mut Reader, value: Value) -> Result<Option<Sort>, Wrong> {
         let value = self.state.force(&self.work, value)?;
         Ok(match value {
             Value::Literal(_) if self.is_natural_literal(value) => Some(Sort::Natural),
@@ -759,7 +752,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn is_number_operation(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
+    pub fn is_number_operation(&mut self, value: Value) -> Result<bool, Wrong> {
         let Value::Neutral(neutral) = self.force(value)? else {
             return Ok(false);
         };
@@ -790,7 +783,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// which a check of its own equations does not. O(1).
     fn linear_operation(
         &mut self,
-        neutral: crate::rules::value::Neutral<R::Unknown>,
+        neutral: crate::rules::value::Neutral,
     ) -> Result<Option<(Operation, Global)>, Wrong> {
         if let Some(call) = self.state.computed_call(&self.work, neutral) {
             return Ok(match call.computed {
@@ -846,7 +839,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// At the bound of the check.
     pub(crate) fn closed_integer(
         &mut self,
-        value: Value<R::Unknown>,
+        value: Value,
     ) -> Result<Option<(bool, Vec<u32>)>, Wrong> {
         let mut reader = Reader::new(None);
         reader.extent = Extent::Linear { opens: true };
@@ -866,8 +859,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// own factors, which it would be compared with.
     fn closed_factor(
         &mut self,
-        reader: &Reader<R::Unknown>,
-        factors: &[Value<R::Unknown>],
+        reader: &Reader,
+        factors: &[Value],
         sort: Sort,
     ) -> Result<bool, Wrong> {
         for &factor in factors {
@@ -887,12 +880,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// for decided arithmetic, where one that waits is not read; for
     /// conversion, as they stand where it opens and as written where it
     /// does not, one that waits being another atom.
-    fn atoms_one(
-        &mut self,
-        extent: Extent,
-        left: Value<R::Unknown>,
-        right: Value<R::Unknown>,
-    ) -> Result<Atoms, Wrong> {
+    fn atoms_one(&mut self, extent: Extent, left: Value, right: Value) -> Result<Atoms, Wrong> {
         let compared = match extent {
             Extent::Whole | Extent::Linear { opens: true } => self.atoms_compared(left, right)?,
             Extent::Linear { opens: false } => self.as_written(left, right)?,
@@ -912,9 +900,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// At the bound of the check.
     pub fn read_hole(
         &mut self,
-        hypotheses: &[Value<R::Unknown>],
-        goal: Value<R::Unknown>,
-    ) -> Result<Option<Reading<R::Unknown>>, Wrong> {
+        hypotheses: &[Value],
+        goal: Value,
+    ) -> Result<Option<Reading>, Wrong> {
         let mut reader = Reader::new(None);
         for (place, hypothesis) in hypotheses.iter().enumerate() {
             reader.source = Source::Hypothesis(place);
@@ -998,10 +986,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub(crate) fn read_fact(
-        &mut self,
-        proposition: Value<R::Unknown>,
-    ) -> Result<Option<Reading<R::Unknown>>, Wrong> {
+    pub(crate) fn read_fact(&mut self, proposition: Value) -> Result<Option<Reading>, Wrong> {
         let mut reader = Reader::new(None);
         reader.source = Source::Hypothesis(0);
         match self.proposition(&mut reader, proposition)? {
@@ -1020,10 +1005,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn relation(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> Result<Option<Related<R::Unknown>>, Wrong> {
+    pub fn relation(&mut self, type_: Value) -> Result<Option<Related>, Wrong> {
         let mut negations = 0;
         let mut at = type_;
         loop {
@@ -1056,10 +1038,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn negated(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    pub fn negated(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -1082,17 +1061,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn is_decided_goal(&mut self, goal: Value<R::Unknown>) -> Result<bool, Wrong> {
+    pub fn is_decided_goal(&mut self, goal: Value) -> Result<bool, Wrong> {
         Ok(self.read_hole(&[], goal)?.is_some())
     }
 
     /// The binders and the result of a goal that is a function type to a
     /// goal, each binder a new variable. None for any other type.
-    fn goal_function(
-        &mut self,
-        goal: Value<R::Unknown>,
-    ) -> Result<Option<Opened<R::Unknown>>, Wrong> {
-        let mut opened: Option<Opened<R::Unknown>> = None;
+    fn goal_function(&mut self, goal: Value) -> Result<Option<Opened>, Wrong> {
+        let mut opened: Option<Opened> = None;
         self.goal_head(
             goal,
             &mut |check, function| {
@@ -1120,7 +1096,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Whether a value, as it stands, has the head of a goal form.
-    fn is_goal_form(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
+    fn is_goal_form(&mut self, value: Value) -> Result<bool, Wrong> {
         if let Value::Neutral(neutral) = value
             && let Some(call) = self.state.computed_call(&self.work, neutral)
         {
@@ -1142,8 +1118,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// What a proposition says, read by its head.
     fn proposition(
         &mut self,
-        reader: &mut Reader<R::Unknown>,
-        type_: Value<R::Unknown>,
+        reader: &mut Reader,
+        type_: Value,
     ) -> Result<Result<Said, Unread>, Wrong> {
         let read = self.goal_head(type_, &mut |_, _| Ok(None), &mut |check, value| {
             check.state.step()?;
@@ -1161,8 +1137,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// propositions. None at any other head, which is opened a step.
     fn said_at(
         &mut self,
-        reader: &mut Reader<R::Unknown>,
-        value: Value<R::Unknown>,
+        reader: &mut Reader,
+        value: Value,
     ) -> Result<Option<Result<Said, Unread>>, Wrong> {
         match value {
             Value::Neutral(neutral) => {
@@ -1228,7 +1204,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// variable for those before it: all of it.
     fn read_fields(
         &mut self,
-        reader: &mut Reader<R::Unknown>,
+        reader: &mut Reader,
         telescope: &mut crate::rules::typing::Telescope,
     ) -> Result<Result<Said, Unread>, Wrong> {
         let mut each = Vec::new();
@@ -1247,8 +1223,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `Integer`, and nothing at any other type.
     fn equation(
         &mut self,
-        reader: &mut Reader<R::Unknown>,
-        type_: Value<R::Unknown>,
+        reader: &mut Reader,
+        type_: Value,
     ) -> Result<Result<Said, Unread>, Wrong> {
         let Some(equality) = self.equality(type_)? else {
             return Ok(Ok(Said::Nothing));
@@ -1287,7 +1263,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// fact, that fact's negation, and from one `Equal`, a difference.
     fn guarded_fact(
         &mut self,
-        reader: &mut Reader<R::Unknown>,
+        reader: &mut Reader,
         closure: crate::rules::value::Closure,
     ) -> Result<Result<Said, Unread>, Wrong> {
         let mut telescope = self.telescope_of(closure)?;
@@ -1378,9 +1354,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// is checked. O(1).
     fn operation_call(
         &mut self,
-        reader: &Reader<R::Unknown>,
-        neutral: crate::rules::value::Neutral<R::Unknown>,
-    ) -> Result<Option<OperationCall<R::Unknown>>, Wrong> {
+        reader: &Reader,
+        neutral: crate::rules::value::Neutral,
+    ) -> Result<Option<OperationCall>, Wrong> {
         let Some((global, operands)) = self.defined_call(reader, neutral)? else {
             return Ok(None);
         };
@@ -1401,12 +1377,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// A call of a definition at its operands, but of the member whose
     /// statement is checked. O(the operands).
-    #[expect(clippy::type_complexity, reason = "a member and its operands")]
     fn defined_call(
         &mut self,
-        reader: &Reader<R::Unknown>,
-        neutral: crate::rules::value::Neutral<R::Unknown>,
-    ) -> Result<Option<(Global, Vec<Value<R::Unknown>>)>, Wrong> {
+        reader: &Reader,
+        neutral: crate::rules::value::Neutral,
+    ) -> Result<Option<(Global, Vec<Value>)>, Wrong> {
         let node = self.state.region.neutrals[neutral.0];
         let Some(Elimination::Apply(arguments)) = node.elimination else {
             return Ok(None);
@@ -1441,11 +1416,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The fraction type a type is, as a sort of the reading: met once,
     /// with the laws the block in work states its holes read of it
     /// (`Check::stated_mention`). None for another type. O(the fractions met).
-    fn fraction_sort(
-        &mut self,
-        reader: &mut Reader<R::Unknown>,
-        type_: Value<R::Unknown>,
-    ) -> Result<Option<u32>, Wrong> {
+    fn fraction_sort(&mut self, reader: &mut Reader, type_: Value) -> Result<Option<u32>, Wrong> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -1456,7 +1427,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The fraction type of a former a reading met, as `fraction_sort`.
     fn fraction_sort_of(
         &mut self,
-        reader: &mut Reader<R::Unknown>,
+        reader: &mut Reader,
         former: Global,
     ) -> Result<Option<u32>, Wrong> {
         for (place, met) in reader.fractions.iter().enumerate() {
@@ -1518,8 +1489,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// above zero: the difference of the two, at least or above zero.
     fn fraction_order(
         &mut self,
-        reader: &mut Reader<R::Unknown>,
-        neutral: crate::rules::value::Neutral<R::Unknown>,
+        reader: &mut Reader,
+        neutral: crate::rules::value::Neutral,
     ) -> Result<Option<Result<Said, Unread>>, Wrong> {
         let Some((global, operands)) = self.defined_call(reader, neutral)? else {
             return Ok(None);
@@ -1593,8 +1564,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// where every top is.
     fn read_fraction(
         &mut self,
-        reader: &mut Reader<R::Unknown>,
-        value: Value<R::Unknown>,
+        reader: &mut Reader,
+        value: Value,
         sort: u32,
     ) -> Result<Result<Polynomial, Unread>, Wrong> {
         self.state.step()?;
@@ -1726,8 +1697,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// above zero where every top is.
     fn fraction_atom(
         &mut self,
-        reader: &mut Reader<R::Unknown>,
-        met: Value<R::Unknown>,
+        reader: &mut Reader,
+        met: Value,
         sort: u32,
     ) -> Result<Result<Polynomial, Unread>, Wrong> {
         let fraction = reader.fractions[sort as usize];
@@ -1759,8 +1730,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// None where no field is so. O(the fields, each read once).
     fn fraction_field(
         &mut self,
-        reader: &mut Reader<R::Unknown>,
-        value: Value<R::Unknown>,
+        reader: &mut Reader,
+        value: Value,
         fraction: FractionSort,
         top: &Polynomial,
         bottom: &Polynomial,
@@ -1835,11 +1806,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A member called at values.
-    fn member_called(
-        &mut self,
-        member: Global,
-        values: &[Value<R::Unknown>],
-    ) -> Result<Value<R::Unknown>, Wrong> {
+    fn member_called(&mut self, member: Global, values: &[Value]) -> Result<Value, Wrong> {
         let function = self.state.defined(member)?;
         let arguments = self.state.run_of(values);
         self.state.applied(&self.work, function, arguments)
@@ -1996,7 +1963,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut reader = Reader::new(Some(global));
         let reader = &mut reader;
         // What a binder or the result says, as facts.
-        let says = |check: &mut Self, reader: &mut Reader<R::Unknown>, value| {
+        let says = |check: &mut Self, reader: &mut Reader, value| {
             Ok::<_, Wrong>(match check.proposition(reader, value)? {
                 Ok(said) => match facts_of(said) {
                     Said::Facts(forms) => Some(forms),
@@ -2006,22 +1973,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             })
         };
         // The polynomial of a member at values, at a sort.
-        let read = |check: &mut Self,
-                    reader: &mut Reader<R::Unknown>,
-                    member,
-                    at: &[Value<R::Unknown>],
-                    sort| {
+        let read = |check: &mut Self, reader: &mut Reader, member, at: &[Value], sort| {
             let value = check.member_called(member, at)?;
             Ok::<_, Wrong>(check.read_number(reader, value, sort)?.ok())
         };
         // `p - 1 >= 0`.
-        let positive = |reader: &mut Reader<R::Unknown>, polynomial: &Polynomial| {
+        let positive = |reader: &mut Reader, polynomial: &Polynomial| {
             let mut fact = polynomial.clone();
             add(&mut fact, constant(Integer::ONE), &Integer::from(-1));
             reader.form(fact)
         };
         // `left - right` and its negation, as an `Equal` says.
-        let equal = |reader: &mut Reader<R::Unknown>, mut left: Polynomial, right: Polynomial| {
+        let equal = |reader: &mut Reader, mut left: Polynomial, right: Polynomial| {
             add(&mut left, right, &Integer::from(-1));
             let form = reader.form(left);
             vec![form.negated(), form]
@@ -2124,18 +2087,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     #[expect(clippy::type_complexity, reason = "the parts of each variable")]
     fn fraction_variables(
         &mut self,
-        reader: &mut Reader<R::Unknown>,
+        reader: &mut Reader,
         global: Global,
         of: Global,
         count: u32,
-    ) -> Result<
-        Option<(
-            Vec<Value<R::Unknown>>,
-            Vec<(Polynomial, Polynomial)>,
-            Value<R::Unknown>,
-        )>,
-        Wrong,
-    > {
+    ) -> Result<Option<(Vec<Value>, Vec<(Polynomial, Polynomial)>, Value)>, Wrong> {
         let Some((former, top, bottom, signed)) = self.fraction_parts(of)? else {
             return Ok(None);
         };
@@ -2287,9 +2243,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// as a fact the reading made: whether it says something.
     fn guard_said(
         &mut self,
-        reader: &mut Reader<R::Unknown>,
+        reader: &mut Reader,
         global: Global,
-        values: &[Value<R::Unknown>],
+        values: &[Value],
     ) -> Result<bool, Wrong> {
         let type_ = self.state.type_by_rule(&self.work, global)?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
@@ -2405,11 +2361,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// function of the fraction type of the member `of`. O(1).
     fn stated_call(
         &mut self,
-        reader: &Reader<R::Unknown>,
-        value: Value<R::Unknown>,
+        reader: &Reader,
+        value: Value,
         is: fn(Operation) -> bool,
         of: Global,
-    ) -> Result<Option<Vec<Value<R::Unknown>>>, Wrong> {
+    ) -> Result<Option<Vec<Value>>, Wrong> {
         let Value::Neutral(neutral) = self.state.force(&self.work, value)? else {
             return Ok(None);
         };
@@ -2626,7 +2582,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn counts_nodes(&mut self, type_: Value<R::Unknown>) -> Result<bool, Wrong> {
+    pub fn counts_nodes(&mut self, type_: Value) -> Result<bool, Wrong> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(false);
         };
@@ -2654,8 +2610,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the reading is sound.
     fn read_nodes(
         &mut self,
-        reader: &mut Reader<R::Unknown>,
-        value: Value<R::Unknown>,
+        reader: &mut Reader,
+        value: Value,
     ) -> Result<Option<Result<Polynomial, Unread>>, Wrong> {
         let Value::Rigid(rigid) = value else {
             return Ok(None);
@@ -2745,8 +2701,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// bound that names a binder inside `P`.
     fn read_depth(
         &mut self,
-        reader: &mut Reader<R::Unknown>,
-        value: Value<R::Unknown>,
+        reader: &mut Reader,
+        value: Value,
     ) -> Result<Option<Result<Polynomial, Unread>>, Wrong> {
         let Value::Rigid(rigid) = value else {
             return Ok(None);
@@ -2818,8 +2774,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// before (`Reader::read`).
     fn read_number(
         &mut self,
-        reader: &mut Reader<R::Unknown>,
-        value: Value<R::Unknown>,
+        reader: &mut Reader,
+        value: Value,
         sort: Sort,
     ) -> Result<Result<Polynomial, Unread>, Wrong> {
         if let Some(read) = reader.read.get(&(value, sort)) {
@@ -2832,8 +2788,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     fn read_number_once(
         &mut self,
-        reader: &mut Reader<R::Unknown>,
-        value: Value<R::Unknown>,
+        reader: &mut Reader,
+        value: Value,
         sort: Sort,
     ) -> Result<Result<Polynomial, Unread>, Wrong> {
         if let Sort::Fraction(fraction) = sort {
@@ -2891,7 +2847,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if let Value::Neutral(neutral) = value
                 && let Some(call) = self.state.computed_call(&self.work, neutral)
             {
-                let operands: Vec<Value<R::Unknown>> = (0..call.operands)
+                let operands: Vec<Value> = (0..call.operands)
                     .map(|position| self.state.operand(&call, position))
                     .collect::<Result<_, _>>()?;
                 let mut read = Vec::with_capacity(operands.len());
@@ -3133,11 +3089,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
 /// Whether a part `P` reaches is `P` itself, so that `depth(P)` is an
 /// atom.
-fn bounds_itself<'s, R: Run<'s>>(
-    check: &mut Check<'s, R>,
-    of: Option<Value<R::Unknown>>,
-    part: Value<R::Unknown>,
-) -> Result<bool, Wrong> {
+fn bounds_itself<'s>(check: &mut Check<'s>, of: Option<Value>, part: Value) -> Result<bool, Wrong> {
     let of = of.ok_or(Wrong::Malformed)?;
     let of = check.weak_head(of)?;
     check.converts_as_it_stands(of, part)
@@ -3148,8 +3100,8 @@ fn bounds_itself<'s, R: Run<'s>>(
 /// `positive`. Two quotients of the same polynomials are one unknown:
 /// each is keyed by the forms of its operands and what each was
 /// multiplied by to be whole, so the key is exact.
-fn inverse_of<U: Copy>(
-    reader: &mut Reader<U>,
+fn inverse_of(
+    reader: &mut Reader,
     dividend: &Polynomial,
     divisor: &Polynomial,
     positive: bool,
@@ -3205,10 +3157,7 @@ fn constant_of(polynomial: &Polynomial) -> Option<Rational> {
 
 /// How many binders the declared type of a member has; zero for one that
 /// is no function type.
-fn telescope_count<'s, R: Run<'s>>(
-    check: &mut Check<'s, R>,
-    global: Global,
-) -> Result<usize, Wrong> {
+fn telescope_count<'s>(check: &mut Check<'s>, global: Global) -> Result<usize, Wrong> {
     let type_ = check.state.type_by_rule(&check.work, global)?;
     Ok(match check.weak_head(type_)? {
         Value::FunctionType(closure) => check.telescope_of(closure)?.count() as usize,
@@ -3270,8 +3219,8 @@ fn facts_of(said: Said) -> Said {
 
 /// What an operation of the `Natural` or the `Integer` read by its rule
 /// gives of the polynomials of its operands.
-fn interpret<U: Copy>(
-    reader: &mut Reader<U>,
+fn interpret(
+    reader: &mut Reader,
     operation: Operation,
     system: Sort,
     operands: Vec<Polynomial>,
@@ -3378,7 +3327,7 @@ fn always_negative(form: &Form) -> bool {
 
 /// The polynomial of a form, each unknown that stands for a product
 /// written as its factors, so a product is never the factor of another.
-fn polynomial_of<U: Copy>(reader: &Reader<U>, form: &Form) -> Polynomial {
+fn polynomial_of(reader: &Reader, form: &Form) -> Polynomial {
     let mut polynomial = constant(form.constant.clone());
     for (unknown, coefficient) in &form.terms {
         let monomial = match &reader.unknowns[*unknown as usize] {
@@ -3406,14 +3355,14 @@ fn guard(form: Form) -> Vec<Form> {
 /// and `n·q + n - 1 - a >= 0`, guarded by `a >= 0` and `n >= 1` where they
 /// are not known, and `q = 0` where `n` is not above zero. A quotient and
 /// a remainder of the same forms share `q`.
-fn quotient<U: Copy>(reader: &mut Reader<U>, a: Form, n: Form) -> Polynomial {
+fn quotient(reader: &mut Reader, a: Form, n: Form) -> Polynomial {
     if n.is_constant() && n.constant.is_zero() {
         return Polynomial::default();
     }
     single(quotient_unknown(reader, a, n))
 }
 
-fn quotient_unknown<U: Copy>(reader: &mut Reader<U>, a: Form, n: Form) -> u32 {
+fn quotient_unknown(reader: &mut Reader, a: Form, n: Form) -> u32 {
     let key = (QUOTIENT, vec![a.clone(), n.clone()]);
     if let Some(unknown) = reader.made.get(&key) {
         return *unknown;
@@ -3447,7 +3396,7 @@ fn quotient_unknown<U: Copy>(reader: &mut Reader<U>, a: Form, n: Form) -> u32 {
 /// What `a / n` rounded down leaves: `a - n·q`, or `a` by zero. By a
 /// form that may be zero, an unknown `r`, `a - n·q` where `n >= 1` and
 /// `a` where `n <= 0`.
-fn remainder<U: Copy>(reader: &mut Reader<U>, a: Form, n: Form) -> Polynomial {
+fn remainder(reader: &mut Reader, a: Form, n: Form) -> Polynomial {
     if n.is_constant() && n.constant.is_zero() {
         return polynomial_of(reader, &a);
     }
@@ -3485,7 +3434,7 @@ fn remainder<U: Copy>(reader: &mut Reader<U>, a: Form, n: Form) -> Polynomial {
 
 /// A truncated difference of two forms: the number where both are
 /// closed, and the unknown of `truncated` otherwise.
-fn truncated_of<U: Copy>(reader: &mut Reader<U>, a: Form, b: Form) -> Form {
+fn truncated_of(reader: &mut Reader, a: Form, b: Form) -> Form {
     if a.is_constant() && b.is_constant() {
         let difference = a.constant.minus(&b.constant);
         return Form::constant(if difference.is_negative() {
@@ -3501,7 +3450,7 @@ fn truncated_of<U: Copy>(reader: &mut Reader<U>, a: Form, b: Form) -> Form {
 /// `remainder_count(a, d, u)`: where `u <= d` is known, `q + (a + d - u) /
 /// (d + 1)` and `d - (a + d - u) % (d + 1)`; on closed numbers what they
 /// compute. None for any other.
-fn counted<U: Copy>(reader: &mut Reader<U>, forms: &[Form], count: bool) -> Option<Polynomial> {
+fn counted(reader: &mut Reader, forms: &[Form], count: bool) -> Option<Polynomial> {
     let [a, d, q, u] = forms else { return None };
     if forms.iter().all(Form::is_constant) {
         let (a, d, q, u) = (&a.constant, &d.constant, &q.constant, &u.constant);
@@ -3542,7 +3491,7 @@ fn counted<U: Copy>(reader: &mut Reader<U>, forms: &[Form], count: bool) -> Opti
 /// remainders and truncated differences of those. One case is that
 /// polynomial; several are a new integer, `u - v`, with a guarded fact
 /// for each.
-fn by_signs<U: Copy>(reader: &mut Reader<U>, function: Operation, x: Form, y: Form) -> Polynomial {
+fn by_signs(reader: &mut Reader, function: Operation, x: Form, y: Form) -> Polynomial {
     let signed = |form: &Form| -> Vec<(bool, Option<Form>)> {
         if never_negative(form) {
             vec![(true, None)]
@@ -3660,7 +3609,7 @@ fn by_signs<U: Copy>(reader: &mut Reader<U>, function: Operation, x: Form, y: Fo
 
 /// `natural_minimum(a, b)`, `a - (a - b)`, or `natural_maximum(a, b)`,
 /// `b + (a - b)`, as their definitions read.
-fn natural_extreme<U: Copy>(reader: &mut Reader<U>, least: bool, a: Form, b: Form) -> Form {
+fn natural_extreme(reader: &mut Reader, least: bool, a: Form, b: Form) -> Form {
     let over = truncated_of(reader, a.clone(), b.clone());
     if least {
         truncated_of(reader, a, over)
@@ -3679,7 +3628,7 @@ fn negation(form: &Form) -> Form {
 /// remainder; and otherwise an unknown `d` with its two guarded facts
 /// where it is new. Only what the reading made is looked at, so the
 /// hypotheses read change nothing here.
-fn truncated<U: Copy>(reader: &mut Reader<U>, a: Form, b: Form) -> Form {
+fn truncated(reader: &mut Reader, a: Form, b: Form) -> Form {
     let difference = a.plus(&b.negated());
     let stated = reader
         .problem
@@ -3715,7 +3664,7 @@ fn truncated<U: Copy>(reader: &mut Reader<U>, a: Form, b: Form) -> Form {
 }
 
 /// The unknown of `half(n)`, with its two facts where it is new.
-fn half<U: Copy>(reader: &mut Reader<U>, whole: Form) -> u32 {
+fn half(reader: &mut Reader, whole: Form) -> u32 {
     let key = (HALF, vec![whole.clone()]);
     if let Some(unknown) = reader.made.get(&key) {
         return *unknown;

@@ -25,22 +25,22 @@ use luminus_terms::Kind;
 use crate::rules::check::Check;
 use crate::rules::count::{Capture, FaultKind};
 use crate::rules::judgment::{FactAsked, Judgment};
-use crate::rules::run::{Refusal, Run};
+use crate::rules::run::Refusal;
 use crate::rules::value::{Environment, Value};
 
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Judges what the lambdas of the member captured, each a fault where
     /// its type is not capturable.
-    pub(super) fn judge_captures(&mut self, captures: Vec<Capture<R::Unknown>>) -> Rule<'s, (), R> {
+    pub(super) fn judge_captures(&mut self, captures: Vec<Capture>) -> Rule<()> {
         let around = self.refinement();
         let judged = self.judge_each(captures);
         self.refine_to(around);
         judged
     }
 
-    fn judge_each(&mut self, captures: Vec<Capture<R::Unknown>>) -> Rule<'s, (), R> {
+    fn judge_each(&mut self, captures: Vec<Capture>) -> Rule<()> {
         for capture in captures {
             // Under the refinement it was met under: a branch's variables
             // read as their constructors there.
@@ -48,7 +48,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // A capture is judged by the facts among the locals of its
             // environment, read the first time one is asked.
             let mut facts = None;
-            let mut answer = |check: &mut Self, asked: FactAsked<R::Unknown>| {
+            let mut answer = |check: &mut Self, asked: FactAsked| {
                 if facts.is_none() {
                     facts = Some(check.facts_of(capture.environment)?);
                 }
@@ -82,7 +82,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The types of the locals of an environment that are facts, of a
     /// type of class `proposition`, as a judgment of a type is. O(the
     /// locals of the environment).
-    fn facts_of(&mut self, mut environment: Environment) -> Rule<'s, Vec<Value<R::Unknown>>, R> {
+    fn facts_of(&mut self, mut environment: Environment) -> Rule<Vec<Value>> {
         let mut facts = Vec::new();
         while let Some(frame) = environment.frame {
             let node = self.state.region.frames[frame.0];

@@ -44,7 +44,7 @@
 use luminus_terms::Declaration;
 
 use crate::rules::check::Check;
-use crate::rules::run::{Part, Run, Wrong};
+use crate::rules::run::{Part, Wrong};
 use crate::rules::spine::{Spine, Stepped};
 use crate::rules::value::{
     Arguments, Cast, CastNode, Closure, Elimination, Head, Neutral, RigidNode, Value,
@@ -53,17 +53,12 @@ use crate::rules::value::{
 type Answer<T> = Result<T, Wrong>;
 
 /// Two values to compare.
-type Pair<U> = (Value<U>, Value<U>);
+type Pair = (Value, Value);
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// A value of the type `from` seen at the type `to`, where no proof
     /// is kept.
-    pub(crate) fn cast_value(
-        &mut self,
-        from: Value<R::Unknown>,
-        to: Value<R::Unknown>,
-        value: Value<R::Unknown>,
-    ) -> Value<R::Unknown> {
+    pub(crate) fn cast_value(&mut self, from: Value, to: Value, value: Value) -> Value {
         self.state.region.cast(CastNode {
             from,
             to,
@@ -81,12 +76,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn cast_opened(
-        &mut self,
-        from: Value<R::Unknown>,
-        to: Value<R::Unknown>,
-        value: Value<R::Unknown>,
-    ) -> Answer<Option<Value<R::Unknown>>> {
+    pub fn cast_opened(&mut self, from: Value, to: Value, value: Value) -> Answer<Option<Value>> {
         let cast = self.cast_value(from, to, value);
         let opened = self.weak_head(cast)?;
         if let Value::Neutral(neutral) = opened
@@ -101,10 +91,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// cast alone, or the cast called by the node above it; none where
     /// its head is no cast or the cast waits. O(1) where the head is no
     /// cast.
-    pub(crate) fn cast_step(
-        &mut self,
-        spine: &Spine<R::Unknown>,
-    ) -> Answer<Option<Stepped<R::Unknown>>> {
+    pub(crate) fn cast_step(&mut self, spine: &Spine) -> Answer<Option<Stepped>> {
         let Head::Cast(cast) = self.state.region.neutrals[spine.lowest().0].head else {
             return Ok(None);
         };
@@ -120,7 +107,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// What a cast is by its two types and its value.
-    fn cast_alone(&mut self, cast: Cast<R::Unknown>) -> Answer<Option<Value<R::Unknown>>> {
+    fn cast_alone(&mut self, cast: Cast) -> Answer<Option<Value>> {
         let node = self.state.region.casts[cast.0];
         let (from, to) = (self.weak_head(node.from)?, self.weak_head(node.to)?);
         if from == to {
@@ -150,12 +137,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A cast between two tuple types: field by field.
-    fn cast_fields(
-        &mut self,
-        from: Closure,
-        to: Closure,
-        value: Value<R::Unknown>,
-    ) -> Answer<Option<Value<R::Unknown>>> {
+    fn cast_fields(&mut self, from: Closure, to: Closure, value: Value) -> Answer<Option<Value>> {
         let (mut from, mut to) = (self.telescope_of(from)?, self.telescope_of(to)?);
         if from.count() != to.count() {
             return Ok(None);
@@ -178,9 +160,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         from: RigidNode,
         to: RigidNode,
-        (from_type, to_type): Pair<R::Unknown>,
-        value: Value<R::Unknown>,
-    ) -> Answer<Option<Value<R::Unknown>>> {
+        (from_type, to_type): Pair,
+        value: Value,
+    ) -> Answer<Option<Value>> {
         if !self.state.same_global(from.global(), to.global()) {
             return Ok(None);
         }
@@ -285,11 +267,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// A cast between two function types, called: `called` is the
     /// neutral that calls it.
-    fn cast_called(
-        &mut self,
-        cast: Cast<R::Unknown>,
-        called: Neutral<R::Unknown>,
-    ) -> Answer<Option<Value<R::Unknown>>> {
+    fn cast_called(&mut self, cast: Cast, called: Neutral) -> Answer<Option<Value>> {
         let Some(Elimination::Apply(given)) = self.state.region.neutrals[called.0].elimination
         else {
             return Ok(None);
@@ -326,11 +304,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The parts of two casts that a comparison of the two compares.
-    pub(crate) fn cast_parts(
-        &self,
-        left: Cast<R::Unknown>,
-        right: Cast<R::Unknown>,
-    ) -> [Pair<R::Unknown>; 3] {
+    pub(crate) fn cast_parts(&self, left: Cast, right: Cast) -> [Pair; 3] {
         let (left, right) = (
             self.state.region.casts[left.0],
             self.state.region.casts[right.0],
