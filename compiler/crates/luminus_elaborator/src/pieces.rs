@@ -104,7 +104,7 @@ pub(crate) fn field_address(
         let step = check.field_address(Fresh::NEW, at, field)?;
         crate::parts::driven(check, step, |check, _, _| Ok(check.written_typed(pointer)?))
     })?;
-    Ok(check.value(&typed.part())?)
+    Ok(check.value(&typed)?)
 }
 
 /// The type of a piece of a cut of the access at `at` of the part
@@ -282,7 +282,7 @@ pub(crate) fn cut(
         let step = check.cut(Fresh::NEW);
         let cut = crate::parts::driven(check, step, |check, part, _| match part {
             CutPart::Pieces => pieces_type(check, access, &pieces),
-            CutPart::Access => Ok(token.take().ok_or(Wrong::Malformed)?.part()),
+            CutPart::Access => Ok(token.take().ok_or(Wrong::Malformed)?),
         })?;
         crate::front::opened(check, node, &began, cut, count)
     })?;
@@ -329,7 +329,7 @@ pub(crate) fn mend(
                 MendPart::Shell => shell.take(),
                 MendPart::Piece(position) => walked.get_mut(position).and_then(Option::take),
             };
-            Ok(walked.ok_or(Wrong::Malformed)?.part())
+            Ok(walked.ok_or(Wrong::Malformed)?)
         })?;
         crate::front::opened(check, node, &began, mend, 1)
     })?;

@@ -360,9 +360,9 @@ fn standing_for(
 pub(crate) fn current_standing<'s>(
     check: &mut Ck<'s>,
     origin: luminus_kernel::Local<Unknown>,
-) -> Elab<luminus_kernel::Walked<Unknown>> {
+) -> Elab<Typed<Unknown>> {
     let local = standing_for(check, origin)?;
-    Ok(check.walked_apart(|check| check.variable(Fresh::NEW, local))?)
+    Ok(check.walked(|check| check.variable(Fresh::NEW, local))?)
 }
 
 /// The node a node of the statement in work stands in; none for its
@@ -559,17 +559,14 @@ impl Rebinding {
 
 /// The value a name has where the walk stands, typed apart, for a rule
 /// that places it.
-pub(crate) fn current<'s>(
-    check: &mut Ck<'s>,
-    name: &'s str,
-) -> Elab<luminus_kernel::Walked<Unknown>> {
+pub(crate) fn current<'s>(check: &mut Ck<'s>, name: &'s str) -> Elab<Typed<Unknown>> {
     let Some((Value::Local(local), _)) = local_of(check, name) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     // A record whose fields were written is the record of them now.
     let node = check.run().statement.root();
     let local = crate::records::whole(check, node, name, local)?.unwrap_or(local);
-    Ok(check.walked_apart(|check| check.variable(Fresh::NEW, local))?)
+    Ok(check.walked(|check| check.variable(Fresh::NEW, local))?)
 }
 
 /// The mark of the binder a name is bound to where the walk stands: a
@@ -742,14 +739,12 @@ pub(crate) fn exit<'s>(
             });
         }
         let part = match value {
-            Some(Value::Local(local)) => {
-                check.walked_apart(|check| check.variable(Fresh::NEW, local))?
-            }
+            Some(Value::Local(local)) => check.walked(|check| check.variable(Fresh::NEW, local))?,
             _ => {
                 let asked = check.run().context.get::<Ends>(ends).value;
                 let asked = check.written_typed(asked)?;
                 let asked = check.as_expected(&asked)?;
-                check.walked_apart(|check| {
+                check.walked(|check| {
                     crate::statements::block_value(check, node, None, Some(asked))
                 })?
             }
@@ -781,7 +776,7 @@ pub(crate) fn exit<'s>(
             return crate::call::argument(check, node, None, parameter, &signs[position]);
         }
         let part = if position < written.len() {
-            current(check, written[position])?.part()
+            current(check, written[position])?
         } else if position == written.len() {
             let Some(Value::Local(local)) = value else {
                 let asked = parameter.expected;
@@ -790,7 +785,7 @@ pub(crate) fn exit<'s>(
             };
             check.variable(Fresh::NEW, local)?
         } else {
-            current_standing(check, carried[position - written.len() - 1].origin)?.part()
+            current_standing(check, carried[position - written.len() - 1].origin)?
         };
         crate::expression::checked(check, node, part, parameter.expected)
             .map(crate::call::Answer::from)
@@ -2284,7 +2279,7 @@ pub(crate) fn writing_part<'s>(
     check: &mut Ck<'s>,
     node: Node,
     (expected, meets): (Option<Expected<Unknown>>, bool),
-    walk: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>> + Send,
+    walk: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
 ) -> Elab<Option<Typed<Unknown>>> {
     if ends_at(check, node).is_some() || check.run().of_statement.body == Some(node) {
         return Ok(None);
@@ -2349,7 +2344,7 @@ pub(crate) fn writing_part<'s>(
     // The part is bound in front of the statement, as the value of a
     // name of its tuple: it is walked apart, as that value, and stands
     // where the statement in front takes it.
-    let walked = check.walked_apart(|check| {
+    let walked = check.walked(|check| {
         check
             .given_to_name(asked.type_(), |check| walk(check, asked))
             .map_err(Stop::from)
@@ -2360,21 +2355,19 @@ pub(crate) fn writing_part<'s>(
     let after = match meeting {
         Some(meeting) => {
             if !crate::meetings::decide(check, node, meeting)? {
-                return crate::expression::checked(check, node, walked.part(), value).map(Some);
+                return crate::expression::checked(check, node, walked, value).map(Some);
             }
             crate::meetings::opened_fields(check, meeting)
         }
         None => Vec::new(),
     };
-    let opened = opened(check, node, &subject, walked.part(), &written, &after)?;
+    let opened = opened(check, node, &subject, walked, &written, &after)?;
     for name in constants {
         let Some((Value::Local(local), _)) = local_of(check, name) else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
         let began = check.began();
-        let part = check
-            .computed(|check| check.variable(Fresh::NEW, local))?
-            .part();
+        let part = check.computed(|check| check.variable(Fresh::NEW, local))?;
         front::bound_constant(check, (node, name), &began, part)?;
     }
     crate::expression::checked(check, node, opened, value).map(Some)
@@ -2549,7 +2542,7 @@ pub(crate) fn local_recursion<'s>(
         let Value::Local(local) = *parameter else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
-        let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
+        let part = check.walked(|check| check.variable(Fresh::NEW, local))?;
         operands.push(Operand::Walked { node, part });
     }
     let called = call_with(check, node, function, subject, operands, None)?;

@@ -245,12 +245,10 @@ pub enum StuckAt<U> {
 }
 
 /// A part a rule is given after its driver walked it. The driver asks for
-/// one before it walks the part. It is neither `Copy` nor `Send`, as a
-/// part is not: a closure a rule calls cannot hold one asked outside the
-/// region the closure writes in, as the statements bound in front are.
+/// one before it walks the part. It is not `Copy`: a rule takes it once.
 #[derive(Debug)]
 #[must_use]
-pub struct Subject(Option<u32>, Raised, std::marker::PhantomData<*const ()>);
+pub struct Subject(Option<u32>, Raised);
 
 /// Where a statement of the sequence in work began: the event that marks
 /// it in the log, where something is counted (`Check::statement_depth`),
@@ -258,26 +256,7 @@ pub struct Subject(Option<u32>, Raised, std::marker::PhantomData<*const ()>);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StatementDepth(Option<u32>, u32);
 
-/// A subject kept across the closures of a rule that takes it later,
-/// with the part it stands for (`Typed::kept`): whoever keeps one is
-/// listed (`luminus_cli/tests/structure.rs`, `DECIDERS`).
-#[derive(Debug)]
-#[must_use]
-pub struct KeptSubject(Option<u32>, Raised);
-
-impl KeptSubject {
-    /// The subject, for the rule that takes it.
-    pub fn subject(self) -> Subject {
-        Subject(self.0, self.1, std::marker::PhantomData)
-    }
-}
-
 impl Subject {
-    /// The subject kept across the closures of a rule that takes it later.
-    pub fn kept(self) -> KeptSubject {
-        KeptSubject(self.0, self.1)
-    }
-
     /// Where the walk of the part began: the subject was asked before it.
     pub fn began(&self) -> Began {
         Began(Entry(self.0), self.1)
@@ -750,19 +729,27 @@ impl Record {
 #[must_use]
 pub struct Entry(Option<u32>);
 
-/// The events of a part that was walked before its place was known
-/// (`Check::apart`, `Check::stands`).
+/// The events of the walk of a part (`Check::walked`): a record of their
+/// own, which the rule that takes the part places (`Check::stands`).
 #[derive(Clone, Copy, Debug)]
-pub struct Apart {
+pub struct Logged {
     /// The record of its events.
     record: u32,
-    /// The events logged while it was walked, its own and those of what
-    /// was walked apart or later inside it.
+    /// The events logged while it was walked, its own and those of the
+    /// parts walked inside it.
     start: u32,
     end: u32,
 }
 
-impl Apart {
+impl Logged {
+    /// The events of a part that logged none: placed anywhere, they are
+    /// nothing.
+    pub(crate) const NOTHING: Self = Self {
+        record: 0,
+        start: 0,
+        end: 0,
+    };
+
     /// Whether the walk logged nothing: one walked where nothing is
     /// counted.
     pub(crate) fn is_empty(self) -> bool {
@@ -865,6 +852,9 @@ pub(crate) struct Count<U, P> {
     /// stands where the part does, inside the subjects around that event
     /// (`spent`).
     pub(crate) placed: Map<u32, u32>,
+    /// Each record placed nowhere (`placed_nowhere`), with how many events
+    /// were logged then.
+    nowhere: Map<u32, u32>,
     /// Where a part walked later stands while it is walked: the uses
     /// logged then stand there.
     standing_at: Option<u32>,
@@ -1006,6 +996,7 @@ impl<U, P: Default> Count<U, P> {
             records: vec![Record::EMPTY],
             writing: Vec::new(),
             placed: Map::default(),
+            nowhere: Map::default(),
             standing_at: None,
             open_branches: Vec::new(),
             paths: Vec::new(),
@@ -1051,6 +1042,7 @@ impl<U, P: Default> Count<U, P> {
         self.records.push(Record::EMPTY);
         self.writing.clear();
         self.placed.clear();
+        self.nowhere.clear();
     }
 
     /// Forgets what the walk kept beside the log, for the replay: the
@@ -1108,6 +1100,7 @@ impl<U, P: Default> Count<U, P> {
             records,
             writing,
             placed: _,
+            nowhere: _,
             standing_at,
             open_branches,
             paths,
@@ -1179,6 +1172,8 @@ impl<U, P: Default> Count<U, P> {
             .retain(|_, &mut (_, _, bound)| bound < written);
         self.placed
             .retain(|&record, &mut part| (record as usize) < mark.records && part < written);
+        self.nowhere
+            .retain(|&record, &mut at| (record as usize) < mark.records && at <= written);
         self.captures.retain(|capture| capture.written < written);
         self.records.truncate(mark.records);
         // A record older than the mark ends at its last event before it:
@@ -1312,14 +1307,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn subject(&mut self) -> Subject {
         let raised = self.raised();
         if self.count.erased > 0 {
-            return Subject(None, raised, std::marker::PhantomData);
+            return Subject(None, raised);
         }
         self.count.push(Event::Nothing);
-        Subject(
-            Some(self.count.events.len() as u32 - 1),
-            raised,
-            std::marker::PhantomData,
-        )
+        Subject(Some(self.count.events.len() as u32 - 1), raised)
     }
 
     /// How many calls that are no term are typed and not bound: a mark
@@ -1481,7 +1472,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Walks the value of a definition at the top level, where a
     /// function may have keys (`language/values.md`, What is chosen at
     /// compile time).
-    pub fn definition_walked<T>(&mut self, walk: impl FnOnce(&mut Self) -> T + Send) -> T {
+    pub fn definition_walked<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
         let around = self
             .count
             .definition
@@ -1959,7 +1950,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         later: &Later<R::Unknown, R::Place>,
         kept: K,
-        walk: impl FnOnce(&mut Self, K) -> T + Send,
+        walk: impl FnOnce(&mut Self, K) -> T,
     ) -> (T, Verdict) {
         let erased = std::mem::replace(&mut self.count.erased, later.erased);
         let flows = std::mem::replace(&mut self.count.flows, vec![(later.standing, later.serial)]);
@@ -1986,75 +1977,69 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         (answer, raised)
     }
 
-    /// Walks a part before the rule that says where it stands: the
-    /// events of the walk go to a record of their own, which `stands`
-    /// places where the rule takes the part, and which is read nowhere
-    /// else. A tuple that makes its own type walks its fields to find
-    /// their types, and each stands in its field once the type is made.
-    /// O(1) beside the walk.
-    pub(crate) fn apart<T>(&mut self, walk: impl FnOnce(&mut Self) -> T + Send) -> (T, Apart) {
+    /// Walks a part in a record of its own (`Check::walked`), which is
+    /// read only where `stands` places it. O(1) beside the walk.
+    pub(crate) fn apart<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> (T, Logged) {
         let start = self.count.events.len() as u32;
         let record = self.count.new_record();
         self.count.writing.push(record);
         let answer = walk(self);
         self.count.writing.pop();
-        let apart = Apart {
+        let logged = Logged {
             record,
             start,
             end: self.count.events.len() as u32,
         };
-        (answer, apart)
-    }
-
-    /// The events of a part that logged none: placed anywhere, they are
-    /// nothing. O(1).
-    pub(crate) fn apart_of_nothing(&self) -> Apart {
-        let at = self.count.events.len() as u32;
-        Apart {
-            record: 0,
-            start: at,
-            end: at,
-        }
+        (answer, logged)
     }
 
     /// Walks what stands nowhere: a question a search asks, as whether
     /// a proof is found, whose events are none of the term written. They
     /// are placed nowhere at once, and its uses are spent on no path.
     /// O(1) beside the walk, and the locals it used.
-    pub fn aside<T>(&mut self, walk: impl FnOnce(&mut Self) -> T + Send) -> T {
-        let (answer, apart) = self.apart(walk);
-        self.placed_nowhere(apart);
+    pub fn aside<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
+        let (answer, logged) = self.apart(walk);
+        self.placed_nowhere(logged);
         answer
     }
 
-    /// Says that a part walked apart stands here: its events are
-    /// replayed here, or nowhere where nothing is counted.
-    pub(crate) fn stands(&mut self, apart: Apart) {
-        if apart.is_empty() {
+    /// Says that a part walked stands here: its record is read here, or
+    /// nowhere where nothing is counted. A record is placed once: a part
+    /// a rule takes twice, as a subject and as a value, stands where it
+    /// was first taken. O(1).
+    pub(crate) fn stands(&mut self, logged: Logged) {
+        if logged.is_empty()
+            || self.count.placed.contains_key(&logged.record)
+            || self.count.nowhere.contains_key(&logged.record)
+        {
             return;
         }
         if self.count.erased > 0 {
-            self.placed_nowhere(apart);
+            self.placed_nowhere(logged);
             return;
         }
-        let record = apart.record;
+        let record = logged.record;
         let part = self.count.push(Event::Part { record });
-        let again = self.count.placed.insert(record, part);
-        debug_assert!(again.is_none(), "a part walked apart is placed once");
+        self.count.placed.insert(record, part);
     }
 
-    /// Says that the events of a part walked apart stand nowhere, and
-    /// that the uses it logged are none on any path (`spent`). O(the
-    /// locals it used and their uses).
-    pub(crate) fn placed_nowhere(&mut self, apart: Apart) {
-        if apart.is_empty() {
+    /// Says that the events of a part walked stand nowhere, and that the
+    /// uses it logged are none on any path (`spent`). O(the locals it
+    /// used and their uses).
+    pub(crate) fn placed_nowhere(&mut self, logged: Logged) {
+        if logged.is_empty()
+            || self.count.placed.contains_key(&logged.record)
+            || self.count.nowhere.contains_key(&logged.record)
+        {
             return;
         }
-        for event in &self.count.events[apart.start as usize..apart.end as usize] {
+        let at = self.count.events.len() as u32;
+        self.count.nowhere.insert(logged.record, at);
+        for event in &self.count.events[logged.start as usize..logged.end as usize] {
             if let Event::Use { local, .. } = event
                 && let Some(uses) = self.count.uses.get_mut(local)
             {
-                uses.retain(|&(event, _)| event < apart.start || event >= apart.end);
+                uses.retain(|&(event, _)| event < logged.start || event >= logged.end);
             }
         }
     }
@@ -2180,17 +2165,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// What `walk` refuses.
     pub fn computed<E>(
         &mut self,
-        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
-    ) -> Result<crate::rules::typed::Walked<R::Unknown>, E> {
-        // Walked apart: its events, the standing among them, stand where
-        // the statement that binds it takes it.
-        self.walked_apart(|check| {
+        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
+    ) -> Result<Typed<R::Unknown>, E> {
+        // A part of its own: its events, the standing among them, stand
+        // where the statement that binds it takes it.
+        self.walked(|check| {
             let entry = check.enter_constant(Value::sort(None), Computes::Always);
             let walked = walk(check);
-            if let Ok(typed) = &walked
-                && let Ok(value) = check.value(typed)
-            {
-                check.constant_ends(entry, value, typed.type_());
+            if let Ok(typed) = &walked {
+                check.stands_inside(typed);
+                if let Ok(value) = check.value(typed) {
+                    check.constant_ends(entry, value, typed.type_());
+                }
             }
             check.leave();
             walked
@@ -2338,7 +2324,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         depth: StatementDepth,
         part: P,
-        write: impl FnOnce(&mut Self, P) -> T + Send,
+        write: impl FnOnce(&mut Self, P) -> T,
     ) -> T {
         let began = depth.0.filter(|_| self.count.erased == 0);
         if let Some(began) = began {

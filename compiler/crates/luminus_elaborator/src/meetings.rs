@@ -1173,11 +1173,11 @@ pub(crate) fn give<'s>(
         let position = parameter.position;
         let after = position.saturating_sub(written.len() + 1);
         let part = if position < written.len() {
-            crate::loops::current(check, written[position])?.part()
+            crate::loops::current(check, written[position])?
         } else if position == written.len() {
             check.variable(Fresh::NEW, value)?
         } else if let Some(&one) = handed.get(after) {
-            crate::loops::current_standing(check, one.origin)?.part()
+            crate::loops::current_standing(check, one.origin)?
         } else if let Some(&part) = opened.get(after - handed.len()) {
             crate::unify::written_back(check, part, parameter.expected)?
         } else {

@@ -566,29 +566,6 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
-    // A part is not `Send` and a closure a rule calls is, so a part walked
-    // before the rule entered its position cannot be moved in
-    // (`luminus_kernel`, `typed.rs`). Beside a part walked apart, whose
-    // events stand where it is taken, these are the doors a part made
-    // earlier passes through, each still taken where it was made.
-    (
-        ".kept()",
-        "luminus_elaborator/",
-        &[
-            (
-                "luminus_elaborator/src/rows.rs method branch",
-                "the scrutinee the default branch is given back, for the rows there",
-            ),
-            (
-                "luminus_elaborator/src/arrays.rs free contents_of",
-                "the list `contents` is applied to, which stands as its argument where the call does",
-            ),
-            (
-                "luminus_elaborator/src/some.rs free formed",
-                "the former of a some-type, applied by its last field where nothing is counted",
-            ),
-        ],
-    ),
     (
         ".in_front(",
         "luminus_elaborator/",
@@ -1064,6 +1041,11 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "luminus_elaborator/src/context.rs",
         &["KIND", "KINDS"],
         "a mark: the kind of a frame, and how many kinds there are",
+    ),
+    (
+        "luminus_kernel/src/rules/count.rs",
+        &["NONE"],
+        "a mark: no event, at the end or the start of a record of the log",
     ),
     (
         "luminus_kernel/src/rules/layout.rs",

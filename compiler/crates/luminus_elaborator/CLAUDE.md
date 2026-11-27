@@ -12,7 +12,8 @@ goal is an `Expected` (`Check::as_type`). Where a rule does
 not serve it, the rule changes in `luminus_kernel`. A part whose place a
 later rule decides, as the scrutinee of a `match` that the rows take, a
 field of a tuple that makes its own type, an operand that is a part of
-the next, is walked apart (`Check::walked_apart`).
+the next, is walked as a part of its own (`Check::walked`), whose
+record the rule that takes it places.
 
 What is written about a module is in the `//!` header of its file: what
 it is for, the rule it runs, its cost and what it does not read yet.

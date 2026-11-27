@@ -638,11 +638,11 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
     let counted = check.sort(Fresh::NEW, None, false).unwrap();
     assert!(matches!(check.again(&counted), Err(Wrong::Misplaced)));
 
-    // Walked apart, its events stand where it is taken, once.
+    // Walked as a part, its events stand where it is taken, once.
     let apart = check
-        .walked_apart(|check| check.sort(Fresh::NEW, None, false))
+        .walked(|check| check.sort(Fresh::NEW, None, false))
         .unwrap();
-    assert!(matches!(check.again(&apart.part()), Err(Wrong::Misplaced)));
+    assert!(matches!(check.again(&apart), Err(Wrong::Misplaced)));
 
     // Walked where nothing is counted, it has no events, and stands again.
     let declaring = check.declared_type();
@@ -652,7 +652,7 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
 }
 
 #[test]
-fn a_part_walked_apart_stands_only_where_it_is_taken() {
+fn a_part_walked_stands_only_where_it_is_taken() {
     let trial = Trial {
         writer: Writer::default(),
         blocks: &[],
@@ -661,7 +661,7 @@ fn a_part_walked_apart_stands_only_where_it_is_taken() {
     let mut check = Check::new(trial, Region::new(), Limits::default());
     // Dropped, its record is read nowhere: its term is in no node.
     let dropped = check
-        .walked_apart(|check| {
+        .walked(|check| {
             // An event logged: a subject no rule takes stands as nothing.
             let _subject = check.subject();
             check.sort(Fresh::NEW, None, false)
@@ -672,13 +672,13 @@ fn a_part_walked_apart_stands_only_where_it_is_taken() {
 
     // Given up, they stand nowhere, said so.
     let given_up = check
-        .walked_apart(|check| {
+        .walked(|check| {
             // An event logged: a subject no rule takes stands as nothing.
             let _subject = check.subject();
             check.sort(Fresh::NEW, None, false)
         })
         .unwrap();
-    check.given_up(given_up.part());
+    check.given_up(given_up);
     assert!(check.settle().is_ok());
 
     // Walked aside, they stand nowhere at once, and the answer is the

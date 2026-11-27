@@ -432,7 +432,7 @@ pub(crate) fn binders_to<'s>(
     stated: Option<Kind>,
     builds: Option<usize>,
     binders: &[Item],
-    result: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>> + Send,
+    result: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>>,
 ) -> Elab<(Typed<Unknown>, Kinded<Unknown>)> {
     let run = check.run_mut();
     let depth = run.scope.len();

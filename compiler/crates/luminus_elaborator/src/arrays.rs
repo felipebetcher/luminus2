@@ -147,10 +147,9 @@ fn natural_expected(check: &mut Ck<'_>, node: Node) -> Elab<Expected<Unknown>> {
 fn natural_value(check: &mut Ck<'_>, node: Node, words: &[u32]) -> Elab<Value<Unknown>> {
     let expected = natural_expected(check, node)?;
     let words = words.to_vec();
-    let number = check.walked_apart(move |check| {
-        Ok::<_, Stop>(check.number(Fresh::NEW, expected, false, &words)?)
-    })?;
-    Ok(check.value(&number.part())?)
+    let number = check
+        .walked(move |check| Ok::<_, Stop>(check.number(Fresh::NEW, expected, false, &words)?))?;
+    Ok(check.value(&number)?)
 }
 
 /// A list written where an array is expected; none where none is.
@@ -189,11 +188,11 @@ pub(crate) fn repeated(
     if erased_here(check) {
         let cells = cells_type(check, node, array.held)?;
         let asked = expected_of(check, cells)?;
-        let walked = check.walked_apart(|check| {
+        let walked = check.walked(|check| {
             let typed = crate::literals::repeated(check, node, item, count)?;
             crate::expression::checked(check, node, typed, asked)
         })?;
-        return sized(check, node, walked.part(), array).map(Some);
+        return sized(check, node, walked, array).map(Some);
     }
     let natural = natural_expected(check, node)?;
     // The count is read for its value, which the type of the array
@@ -248,7 +247,7 @@ fn literal<'s>(
     expected: Expected<Unknown>,
     count: &[u32],
     repeated: bool,
-    mut walk: impl FnMut(&mut Ck<'s>, usize, Expected<Unknown>) -> Elab<Typed<Unknown>> + Send,
+    mut walk: impl FnMut(&mut Ck<'s>, usize, Expected<Unknown>) -> Elab<Typed<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
     let at_count = match check.closed_natural(array.length)? {
         Some(length) if length == count => None,
@@ -266,14 +265,14 @@ fn literal<'s>(
     let cells = cells_type(check, node, array.held)?;
     let typed = if erased_here(check) && !repeated {
         let list = expected_of(check, cells)?;
-        let walked = check.walked_apart(|check| {
+        let walked = check.walked(|check| {
             let step = check.list(Fresh::NEW, list, items)?;
             crate::parts::driven(check, step, |check, position, expected| {
                 walk(check, position, crate::parts::asked(expected)?)
             })
         })?;
         let array = array_type(check, asked.type_())?.ok_or(luminus_kernel::Wrong::Malformed)?;
-        sized(check, node, walked.part(), array)?
+        sized(check, node, walked, array)?
     } else {
         let step = check.array(Fresh::NEW, asked, cells, items, repeated)?;
         crate::parts::driven(check, step, |check, position, expected| {
@@ -378,10 +377,10 @@ fn contents_of(check: &mut Ck<'_>, node: Node, items: Typed<Unknown>) -> Elab<Ty
     let head = crate::resolve::member(check, block, member)?;
     let subject = check.subject();
     let at = at_node(node);
-    let mut items = Some(items.kept());
+    let mut items = Some(items);
     crate::call::called(check, head, &subject, 2, |check, parameter| {
         match (parameter.position, items.take()) {
-            (1, Some(items)) => Ok::<_, Stop>(items.part()),
+            (1, Some(items)) => Ok::<_, Stop>(items),
             (_, kept) => {
                 items = kept;
                 let asked = parameter.expected;

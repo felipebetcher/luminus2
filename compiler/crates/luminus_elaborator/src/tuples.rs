@@ -137,8 +137,8 @@ pub(crate) fn tuple_of_its_fields<'s>(
         let began = check.began();
         // The field stands in the tuple once its type is made: what its
         // walk uses is counted there.
-        let walked = check.walked_apart(|check| infer(check, form.value))?;
-        let typed = named(check, form.value, &began, walked.part())?;
+        let walked = check.walked(|check| infer(check, form.value))?;
+        let typed = named(check, form.value, &began, walked)?;
         let value = check.value(&typed)?;
         let held = match (bare, check.force(value)?) {
             (Some(_), Value::Local(local)) => Some(local),
@@ -149,7 +149,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
             type_: typed.type_(),
             part: Some(FieldPart::Walked(
                 typed
-                    .walked()
+                    .standing_anywhere()
                     .map_err(|_| luminus_kernel::Wrong::Malformed)?,
             )),
             held,
@@ -171,7 +171,7 @@ pub(crate) struct TupleField<'s> {
 /// apart. A field with none is the place a pattern bound, used where the
 /// field stands.
 pub(crate) enum FieldPart {
-    Walked(luminus_kernel::Walked<Unknown>),
+    Walked(Typed<Unknown>),
 }
 
 /// The tuple of these fields, with the type it makes of them. `uses`
@@ -245,7 +245,7 @@ pub(crate) fn tuple_of<'s>(
         let (part, held) = (field.part.take(), field.held);
         // A field a pattern bound is its place, used where it stands.
         let typed = match (part, uses, held) {
-            (Some(FieldPart::Walked(walked)), _, _) => walked.part(),
+            (Some(FieldPart::Walked(walked)), _, _) => walked,
             (None, true, Some(local)) => check.variable(Fresh::NEW, local)?,
             _ => return Err(luminus_kernel::Wrong::Malformed.into()),
         };

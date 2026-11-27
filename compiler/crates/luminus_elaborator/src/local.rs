@@ -649,7 +649,7 @@ fn callee_at_locals<'s>(
 ) -> Elab<Typed<Unknown>> {
     let mut operands: Vec<Operand> = Vec::new();
     for &local in closed {
-        let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
+        let part = check.walked(|check| check.variable(Fresh::NEW, local))?;
         operands.push(Operand::Walked { node, part });
     }
     let entries = entries.filter(|entries| entries.into_iter().next().is_some());
@@ -745,7 +745,7 @@ pub(crate) fn member_at<'s>(
         let Value::Local(local) = check.run().scope[level as usize].local else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
-        let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
+        let part = check.walked(|check| check.variable(Fresh::NEW, local))?;
         operands.push(Operand::Walked { node, part });
     }
     let function = own(check, former)?;

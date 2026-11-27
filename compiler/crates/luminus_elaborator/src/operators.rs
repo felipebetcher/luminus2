@@ -1665,7 +1665,7 @@ pub(crate) fn operation<'s>(
         }
         left = Operand::Walked {
             node,
-            part: check.walked_apart(walk)?,
+            part: check.walked(walk)?,
         };
     }
     Err(not_built(
@@ -1887,7 +1887,7 @@ fn folded(check: &mut Ck<'_>, sum: Sum, meet: Domain, of: Expected<Unknown>) -> 
                 let operation = Operation::of_arithmetic(operator)
                     .ok_or_else(|| Stop::from(luminus_kernel::Wrong::Malformed))?;
                 let spelling = Spelling::Operator(operator);
-                let part = check.walked_apart(|check| {
+                let part = check.walked(|check| {
                     arithmetic(
                         check,
                         node,
@@ -1934,22 +1934,22 @@ pub(crate) fn met(
                     Message::new("a signed integer is no `Natural`: its number is an `Integer`"),
                 ));
             }
-            let part = check.walked_apart(|check| {
+            let part = check.walked(|check| {
                 let function = library(check, node, reading, form)?;
                 call_written(check, node, function, vec![(Some("x"), operand)])
             })?;
             Operand::Walked { node, part }
         }
         (Operand::Walked { part, .. }, Some(Numeric::Natural)) if meet == Domain::Integer => {
-            let part = check.walked_apart(|check| {
+            let part = check.walked(|check| {
                 construct_numbered(check, node, of, 0, |check, asked| {
-                    checked(check, node, part.part(), asked)
+                    checked(check, node, part, asked)
                 })
             })?;
             Operand::Walked { node, part }
         }
         (Operand::Node(part), _) => {
-            let walked = check.walked_apart(|check| check_against(check, part, of))?;
+            let walked = check.walked(|check| check_against(check, part, of))?;
             Operand::Walked {
                 node: part,
                 part: walked,
@@ -2247,7 +2247,7 @@ pub(crate) fn compared<'s>(
     if negated {
         // `a != b` deciding two numbers is `decide_not` of the decision
         // of `a == b`, its `Objective` a hole the checker decides.
-        let part = check.walked_apart(called)?;
+        let part = check.walked(called)?;
         let function = library(check, node, Role::DecideNot, spelling.form())?;
         let decided = Operand::Walked { node, part };
         return call_written(check, node, function, vec![(Some("decided"), decided)]);
@@ -2256,7 +2256,7 @@ pub(crate) fn compared<'s>(
         return called(check);
     }
     // The `Equal` is a part of the `Not`: its events stand there.
-    let part = check.walked_apart(called)?;
+    let part = check.walked(called)?;
     // `a != b` is `Not(Equal(a, b))`, and of two floats `Not(Same(a, b))`.
     let function = library(check, node, Role::Not, spelling.form())?;
     let equal = Operand::Walked { node, part };
@@ -2339,7 +2339,7 @@ fn addresses(
     let mut numbers = Vec::with_capacity(2);
     for operand in [left, right] {
         let at = operand.node();
-        let part = check.walked_apart(|check| {
+        let part = check.walked(|check| {
             let function = named(check, Role::AddressOf)?;
             call_written(check, at, function, vec![(Some("at"), operand)])
         })?;
@@ -2360,7 +2360,7 @@ fn addresses(
     if relation == Relation::Equal {
         return equal(check);
     }
-    let part = check.walked_apart(equal)?;
+    let part = check.walked(equal)?;
     let function = library(check, node, Role::Not, form)?;
     call_written(
         check,
@@ -2383,9 +2383,9 @@ fn taken(place: &mut Operand) -> Operand {
 pub(crate) fn read_as_number(
     check: &mut Ck<'_>,
     node: Node,
-    typed: luminus_kernel::Walked<Unknown>,
+    typed: Typed<Unknown>,
     expected: Expected<Unknown>,
-) -> Elab<Result<Typed<Unknown>, luminus_kernel::Walked<Unknown>>> {
+) -> Elab<Result<Typed<Unknown>, Typed<Unknown>>> {
     let found = typed.type_();
     if check.waits_on(expected.type_())?.is_some() || check.waits_on(found)?.is_some() {
         return Ok(Err(typed));

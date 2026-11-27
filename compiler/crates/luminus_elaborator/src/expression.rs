@@ -715,7 +715,7 @@ pub(crate) fn unapplied<'s>(
                     let Value::Local(local) = local else {
                         return Err(luminus_kernel::Wrong::Malformed.into());
                     };
-                    let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
+                    let part = check.walked(|check| check.variable(Fresh::NEW, local))?;
                     operands.push((None, Operand::Walked { node, part }));
                 }
                 let called = call_written(check, node, function, operands)?;
@@ -749,7 +749,7 @@ fn computed(
         Standing::Erased | Standing::Constant { .. }
     ) && check.run().context.any::<crate::front::Front>();
     let typed = if runs {
-        check.computed(walk)?.part()
+        check.computed(walk)?
     } else {
         walk(check)?
     };
@@ -794,7 +794,7 @@ fn check_inferred(
             Ok(luminus_kernel::Numeric::Natural | luminus_kernel::Numeric::Integer)
         );
     let typed = if read {
-        let walked = check.walked_apart(|check| infer(check, node))?;
+        let walked = check.walked(|check| infer(check, node))?;
         if crate::some::packs(check, walked.type_(), wanted)? {
             // A value of the full type where some value of the type
             // is expected.
@@ -803,7 +803,7 @@ fn check_inferred(
         match crate::operators::read_as_number(check, node, walked, expected)? {
             // An integer of a fixed type where a number is expected.
             Ok(read) => return Ok(read),
-            Err(walked) => walked.part(),
+            Err(walked) => walked,
         }
     } else {
         infer(check, node)?
@@ -1012,15 +1012,15 @@ fn initialized(
     ) {
         return Ok(None);
     }
-    let part = check.walked_apart(|check| infer(check, node))?;
+    let part = check.walked(|check| infer(check, node))?;
     let found = check.weak_head(part.type_())?;
     if let (Shape::Rigid(of, _), _) = check.shape(found)?
         && is_content(of)
     {
-        return checked(check, node, part.part(), expected).map(Some);
+        return checked(check, node, part, expected).map(Some);
     }
     construct_numbered(check, node, expected, 1, move |check, asked| {
-        checked(check, node, part.part(), asked)
+        checked(check, node, part, asked)
     })
     .map(Some)
 }
@@ -1680,12 +1680,11 @@ pub(crate) fn with_its_type(
     }
     // A part walked apart stays apart: the block of its name stands
     // where a rule takes it, as the part would have.
-    match typed.walked() {
+    match typed.standing_anywhere() {
         Ok(walked) => {
             let began = *began;
-            let block =
-                check.walked_apart(move |check| bound_with_type(check, walked.part(), &began))?;
-            Ok(block.part())
+            let block = check.walked(move |check| bound_with_type(check, walked, &began))?;
+            Ok(block)
         }
         Err(typed) => bound_with_type(check, typed, began),
     }
@@ -1947,7 +1946,7 @@ pub(crate) fn call<'s>(
                 return Ok(Answer::Given(type_));
             }
             Some(Met::Entry(entry, part)) => {
-                let part = checked(check, entry, part.part(), parameter.expected)?;
+                let part = checked(check, entry, part, parameter.expected)?;
                 return Ok(Answer::Given(part));
             }
             None => {}
@@ -1970,7 +1969,7 @@ enum Met {
     Binder(Value<Unknown>),
     /// An entry walked apart, checked at the type of its binder: read in
     /// the system met, or as it was walked.
-    Entry(Node, luminus_kernel::Walked<Unknown>),
+    Entry(Node, Typed<Unknown>),
 }
 
 /// Where nothing runs, the entries of the binders whose type is one
@@ -2029,7 +2028,7 @@ fn met_in_one_binder(
                 below_zero |= crate::operators::below_zero(check, entry);
                 continue;
             }
-            let part = check.walked_apart(|check| infer(check, entry))?;
+            let part = check.walked(|check| infer(check, entry))?;
             let type_ = part.type_();
             walked.push((position, entry, part));
             if check.waits_on(type_)?.is_some() {
@@ -2110,10 +2109,7 @@ pub(crate) enum Operand {
     /// A part walked apart, to find its type or as a term the checker
     /// wrote for it, with the node it is blamed at: its events stand
     /// where the call takes it.
-    Walked {
-        node: Node,
-        part: luminus_kernel::Walked<Unknown>,
-    },
+    Walked { node: Node, part: Typed<Unknown> },
     /// No part: the binder is left out, as a call that does not give it
     /// leaves it, at the node it is blamed at.
     LeftOut(Node),
@@ -2131,7 +2127,7 @@ impl Operand {
 /// Walks a part apart, to find its type before the call it is an
 /// operand of is known.
 pub(crate) fn walked(check: &mut Ck<'_>, node: Node) -> Elab<Operand> {
-    let part = check.walked_apart(|check| infer(check, node))?;
+    let part = check.walked(|check| infer(check, node))?;
     Ok(Operand::Walked { node, part })
 }
 
@@ -2287,7 +2283,7 @@ fn fill_and_call(
             }
             Some(Operand::Walked { node: at, part }) => {
                 stand_at(check, at_node(at));
-                checked(check, at, part.part(), parameter.expected).map(Answer::from)
+                checked(check, at, part, parameter.expected).map(Answer::from)
             }
             None | Some(Operand::LeftOut(_)) => {
                 argument(check, node, None, parameter, &signs[position])
@@ -2349,12 +2345,12 @@ fn match_<'s>(
     // name binds it, and the default branch is given it back. So it is
     // walked apart, and its uses count where the rows take it.
     let began = check.began();
-    let walked = check.walked_apart(|check| match path {
+    let walked = check.walked(|check| match path {
         Some(field) => Ok::<_, Stop>(check.variable(Fresh::NEW, field)?),
         None => infer(check, scrutinee),
     })?;
     // A scrutinee that gives a new value is bound first.
-    let typed = named(check, scrutinee, &began, walked.part())?;
+    let typed = named(check, scrutinee, &began, walked)?;
     let typed = with_its_type(check, typed, &began)?;
     let value = check.value(&typed)?;
     match_on(check, node, scrutinee, branches, (typed, value), expected)

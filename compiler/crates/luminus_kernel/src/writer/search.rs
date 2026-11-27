@@ -60,7 +60,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     pub fn found_at<T>(
         &mut self,
         later: &Later<R::Unknown, R::Place>,
-        walk: impl FnOnce(&mut Self) -> T + Send,
+        walk: impl FnOnce(&mut Self) -> T,
     ) -> T {
         self.resume(later, (), |check, ()| walk(check)).0
     }
