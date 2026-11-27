@@ -41,6 +41,38 @@ git ignores, so it is on one machine only.
 
 Stage 2 is the records of a block kept across runs.
 
+## Where the waves stand
+
+Wave 1 is landed. A forged rank is refused, with its operator in the
+oracle. Conversion answers equal, apart or blocked and calls no one
+(`luminus_kernel`, `undecided.rs`); apart holds nothing, and where two
+types differ is a question of its own, which the cast asks. A failure
+of a decider keeps what its message is made from. The counts are in
+`reference/notes/09-counts.md`: the waves are done for the structure,
+since moving the analyses out of the typing walk saves almost no time.
+
 ## Open
 
-- Wave 1 runs. Its counts may change the order of the waves.
+- `Run::undecided` is the one call up left from a comparison: a rule
+  hands it what conversion left blocked. It goes when a rule is a value
+  its driver advances (waves 2 and 3), which gives the blocked answer
+  to its driver.
+- A comparison kept to wait (`Waits::Comparison`) holds the two types
+  whole and is asked whole when woken. Its pairs would be enough.
+- The places a cast goes along come from the cast's own walk of the two
+  types (`casts.rs`, `differing`), not from the pairs conversion found
+  apart, which carry no place in the type as written.
+- Wave 4: the count over a finished statement needs the end of the
+  definition as one more point, for a statement left unfinished where
+  uses are counted (the body of a loop and the types of its variables,
+  `tests/memory`). The memo of the class of a type is forgotten at the
+  end of a refinement; it belongs with the memos that keep what they
+  read.
+- The deciders: a quiet question of the closure is a whole decision
+  over every hypothesis in scope. A branch of cases refuted at closed
+  values, and a failure that crosses an attempt inside a decision,
+  still make their message under a quiet question.
+- The oracle never tries an `OwnSort` mutant in place, so each is
+  checked whole.
+- A message's term gives each value it settles a whole budget of steps
+  (`Check::steps_aside`), so its bound is the values times the budget.
