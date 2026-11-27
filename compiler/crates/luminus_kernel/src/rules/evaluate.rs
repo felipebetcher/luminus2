@@ -332,6 +332,32 @@ enum Pending<U> {
 
 const _: () = assert!(size_of::<Pending<luminus_terms::Unknown>>() <= 40);
 
+/// How many copies of its item an array that repeats one holds, as
+/// whoever asks for its value knows it (`State::array_at`).
+pub(crate) enum Copies<U> {
+    /// The count as it stands, which the machine does not force.
+    AsItStands,
+    /// A closed number a rule that compares computed.
+    Closed(Vec<u32>),
+    /// A count that stays open, with the `replicate` the block states
+    /// it read.
+    Open {
+        count: Value<U>,
+        replicate: Value<U>,
+    },
+}
+
+/// What an array holds of its items: each written, or one repeated a
+/// closed number of times or a count that stays open.
+enum Repeated<U> {
+    Each,
+    Closed(Vec<u32>),
+    Open {
+        count: Value<U>,
+        replicate: Value<U>,
+    },
+}
+
 /// Whether evaluating a term makes a node: anything but a variable, a
 /// mention and a sort, whose value is one wherever it is read.
 fn makes_a_node<U>(form: Form<'_, U>) -> bool {
@@ -1662,7 +1688,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     repeated: None,
                 })
             }
-            Form::Array { .. } => self.array_at(run, closure, None)?,
+            Form::Array { .. } => self.array_at(run, closure, Copies::AsItStands)?,
             // A list of cells seen as an array is that list, where a rule
             // that compares opens it: a cast from the array type to
             // itself, which keeps how it was written.
@@ -2351,17 +2377,20 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// of its term): the list of `.Initialized` of each item, seen as the
     /// array as `Form::Sized` is, so that it is written back at its type.
     /// One item repeated is one literal of the list, taken as many times
-    /// as the count of its type says: `count` where it is given, the
-    /// number a rule that compares computed (`spine.rs`), and the count as it
-    /// stands otherwise, which the machine does not force (in a copy a key
-    /// is its value). One that is no closed number gives a value nothing
-    /// opens, the term kept, which a rule that compares takes up again
-    /// (`convert.rs`, `repeated_step`).
+    /// as the count of its type says: the number a rule that compares
+    /// computed (`Copies::Closed`, `spine.rs`), and the count as it stands
+    /// otherwise, which the machine does not force (in a copy a key is its
+    /// value). One that is no closed number gives a value nothing opens,
+    /// the term kept, which a rule that compares takes up again
+    /// (`convert.rs`, `repeated_step`): to the literal where the count
+    /// computes to a number, and to the call of `replicate` the block
+    /// states it read where it stays open (`Copies::Open`), which is the
+    /// list an array that repeats its item where nothing runs is.
     pub(crate) fn array_at<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
         closure: ClosureNode,
-        count: Option<Vec<u32>>,
+        copies: Copies<U>,
     ) -> Result<Value<U>, Wrong> {
         let ClosureNode {
             instance,
@@ -2395,21 +2424,21 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             if items.len() != 1 {
                 return Err(Wrong::Malformed);
             }
-            let count = match count {
-                Some(count) => Some(count),
-                None => {
+            match copies {
+                Copies::Closed(count) => Repeated::Closed(count),
+                Copies::Open { count, replicate } => Repeated::Open { count, replicate },
+                Copies::AsItStands => {
                     let count = self.repeated_count(run, closure)?.ok_or(Wrong::Malformed)?;
                     let layer = self.layer(run, count);
-                    (layer.of.is_some() && layer.rest.is_none()).then_some(layer.closed)
+                    if layer.of.is_none() || layer.rest.is_some() {
+                        let closure = self.region.closure(closure);
+                        return Ok(self.region.neutral(Head::Unopened(closure), None, None));
+                    }
+                    Repeated::Closed(layer.closed)
                 }
-            };
-            let Some(count) = count else {
-                let closure = self.region.closure(closure);
-                return Ok(self.region.neutral(Head::Unopened(closure), None, None));
-            };
-            Some(count)
+            }
         } else {
-            None
+            Repeated::Each
         };
         let given = self.region.reserve(items.len());
         for (position, item) in items.iter().enumerate() {
@@ -2424,12 +2453,21 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             self.region.give(given.start + position as u32, cell);
         }
         let list = match repeated {
-            Some(magnitude) if magnitude.is_empty() => self.region.literal(LiteralNode::List {
-                of,
-                items: Arguments::NONE,
-                repeated: None,
-            }),
-            Some(magnitude) => {
+            Repeated::Open { count, replicate } => {
+                // The call of a definition, which no step of the machine
+                // opens here: a neutral, as evaluation makes one.
+                let cell = self.region.value(given.start).ok_or(Wrong::Malformed)?;
+                let arguments = self.run_of(&[Value::Rigid(content), count, cell]);
+                self.eliminated(replicate, Elimination::Apply(arguments))?
+            }
+            Repeated::Closed(magnitude) if magnitude.is_empty() => {
+                self.region.literal(LiteralNode::List {
+                    of,
+                    items: Arguments::NONE,
+                    repeated: None,
+                })
+            }
+            Repeated::Closed(magnitude) => {
                 let repeated = Some(self.region.magnitude(&magnitude));
                 self.region.literal(LiteralNode::List {
                     of,
@@ -2437,7 +2475,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     repeated,
                 })
             }
-            None => self.region.literal(LiteralNode::List {
+            Repeated::Each => self.region.literal(LiteralNode::List {
                 of,
                 items: given,
                 repeated: None,

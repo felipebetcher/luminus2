@@ -1568,8 +1568,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// closed number as it stood (`evaluate.rs`, `array`): its count
     /// computed, and the array again at it, the list where it is a closed
     /// number. In a copy the keys are closed, so `[e; n + 1]` is a list
-    /// there. None where the count stays open. Time: the count's weak
-    /// head, and the array.
+    /// there. Where the count stays open it is the list of that many
+    /// copies, the call of `replicate` the block states it read
+    /// (`Known::Replicate`), which is what `[e; n]` is where nothing runs
+    /// (`language/values.md`, Lists and arrays): the two are one array.
+    /// None where the block states none. Time: the count's weak head, and
+    /// the array.
     pub(crate) fn repeated_step(
         &mut self,
         spine: &Spine<R::Unknown>,
@@ -1581,10 +1585,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(count) = self.state.repeated_count(&self.run, closure)? else {
             return Ok(None);
         };
-        let Some(count) = self.closed_natural(count)? else {
-            return Ok(None);
+        let copies = match self.closed_natural(count)? {
+            Some(count) => crate::rules::evaluate::Copies::Closed(count),
+            None => {
+                let Some((_, replicate)) =
+                    self.stated_mention(luminus_terms::Stating::Replicate, None)?
+                else {
+                    return Ok(None);
+                };
+                crate::rules::evaluate::Copies::Open { count, replicate }
+            }
         };
-        match self.state.array_at(&self.run, closure, Some(count))? {
+        match self.state.array_at(&self.run, closure, copies)? {
             Value::Neutral(neutral)
                 if matches!(
                     self.state.region.neutrals[neutral.0].head,
@@ -2356,12 +2368,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         )?;
                         (type_, Value::Neutral(neutral))
                     }
-                    // A move is of the type its term states.
+                    // A move, and an array that repeats an item a count
+                    // that is no closed number, is of the type its term
+                    // states.
                     Head::Unopened(closure) => {
                         let node = self.state.region.closures[closure.0];
                         let stated = match self.state.form(&self.run, node.instance, node.term) {
                             luminus_terms::Form::Cut { pieces, .. } => pieces,
-                            luminus_terms::Form::Mend { type_, .. } => type_,
+                            luminus_terms::Form::Mend { type_, .. }
+                            | luminus_terms::Form::Array { type_, .. } => type_,
                             _ => return Err(Wrong::Malformed),
                         };
                         let type_ = self.state.evaluate(

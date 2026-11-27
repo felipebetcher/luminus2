@@ -576,6 +576,11 @@ pub enum Known {
     /// An `Array(T, n)` fits a `List` of it (`language/memory.md`,
     /// Arrays).
     Content,
+    /// `replicate(T, count, item)`, a definition of a type, a `Natural`
+    /// and a `T` to a `List(T)`: the list of `count` copies of `item`,
+    /// which an array that repeats an item a count that is no closed
+    /// number is (`language/values.md`, Lists and arrays).
+    Replicate,
     /// `array_length(T, n, a)`, a declared function of three binders,
     /// the last an erased `Array(T, n)`, to an `Equal` at its second:
     /// the length of the cells of an array, which a list seen as an
@@ -795,6 +800,7 @@ impl Known {
             | Self::List
             | Self::Content
             | Self::ArrayLength
+            | Self::Replicate
             | Self::Frame
             | Self::EndCell
             | Self::Held
@@ -942,6 +948,9 @@ pub enum Stating {
     /// `layout`, which names no member: what lays a type out, asked of
     /// each binder that runs and at each copy (`copies.rs`).
     Layout,
+    /// `replicate`, which names no member: the list an array that
+    /// repeats an item is (`Known::Replicate`).
+    Replicate,
 }
 
 /// What kind of law of a fraction type a law is: `KeepsRatio` says
@@ -988,6 +997,7 @@ impl Known {
             Self::FractionLaw { law, of } => (Stating::Law(law.kind()), Some(of)),
             Self::Packing { packs, unaligned } => (Stating::Packing { packs }, Some(unaligned)),
             Self::Layout => (Stating::Layout, None),
+            Self::Replicate => (Stating::Replicate, None),
             Self::Instance { judgment, former } => (Stating::Instance(judgment), Some(former)),
             Self::ViewOf { former, .. } => (Stating::View, Some(former)),
             _ => return None,
