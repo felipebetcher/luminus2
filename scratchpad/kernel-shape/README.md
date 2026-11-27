@@ -123,9 +123,5 @@ what an unknown is.
   still make their message under a quiet question.
 - The oracle never tries an `OwnSort` mutant in place, so each is
   checked whole.
-- `[0; n]` at a key `n`: the elaborator accepts `Equal(a, [0; n])` where
-  `a` is `same(n = n, x = [0; n])`, and the kernel refuses the block
-  (LUS9003), at `dad05eac` too: the two statements in a function of a
-  key `n` are enough.
 - A message's term gives each value it settles a whole budget of steps
   (`Check::steps_aside`), so its bound is the values times the budget.
