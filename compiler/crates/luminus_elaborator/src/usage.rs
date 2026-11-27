@@ -13,7 +13,6 @@
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_kernel::{Fault, FaultKind};
-use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, node as at_node};
 use crate::names::{At, Place};
@@ -170,7 +169,7 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
 /// What stopped a part the checker computes (LUS2029).
 pub(crate) enum Stopped<'a> {
     /// What the kernel found it stuck at.
-    At(Option<luminus_kernel::StuckAt<Unknown>>),
+    At(Option<luminus_kernel::StuckAt>),
     /// What an operation owes does not hold: the call as the source
     /// writes it, where the hole is a binder it leaves out.
     Operation(Option<&'a str>),
@@ -223,7 +222,7 @@ fn note(kind: FaultKind) -> &'static str {
 
 /// The local of a fault as the source names it, with the fields of the
 /// path.
-fn named(check: &mut Ck<'_, '_>, fault: &Fault<Unknown>) -> String {
+fn named(check: &mut Ck<'_, '_>, fault: &Fault) -> String {
     let Some(local) = fault.local else {
         return String::new();
     };
@@ -254,7 +253,7 @@ fn named(check: &mut Ck<'_, '_>, fault: &Fault<Unknown>) -> String {
 }
 
 /// What stopped a part the checker computes, in words.
-fn stuck_at(check: &mut Ck<'_, '_>, stuck: Option<luminus_kernel::StuckAt<Unknown>>) -> String {
+fn stuck_at(check: &mut Ck<'_, '_>, stuck: Option<luminus_kernel::StuckAt>) -> String {
     match stuck {
         Some(luminus_kernel::StuckAt::Local(local)) => {
             let run = &*check.elaboration;
@@ -295,7 +294,7 @@ pub(crate) fn settle(check: &mut Ck<'_, '_>) -> bool {
 /// Writes what the classes and the count of uses refused, and answers
 /// whether nothing but a warning was said. A fault with no place of its
 /// own is said at `whole`.
-fn report(check: &mut Ck<'_, '_>, faults: Vec<Fault<Unknown>>, whole: Place) -> bool {
+fn report(check: &mut Ck<'_, '_>, faults: Vec<Fault>, whole: Place) -> bool {
     let mut stands = true;
     for fault in faults {
         stands &= fault.kind.is_warning();

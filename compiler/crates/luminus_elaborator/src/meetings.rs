@@ -92,7 +92,7 @@ use crate::tokens::Held;
 pub(crate) struct Meeting<'s> {
     /// The result of the `match`, an unknown type until every end is
     /// walked.
-    result: Expected<Unknown>,
+    result: Expected,
     /// How deep the scope was where the `match` began: a local bound
     /// since is its own.
     depth: usize,
@@ -102,7 +102,7 @@ pub(crate) struct Meeting<'s> {
     /// name and are no tokens: each comes back by that name.
     handed: Vec<crate::loops::Handed<'s>>,
     /// The type of its value, as the `match` was asked it.
-    value: Expected<Unknown>,
+    value: Expected,
     /// What crosses, fixed by the first end that falls through.
     crossing: Option<Vec<Crossing>>,
     /// For each end, in the order walked, the token that answers each
@@ -119,7 +119,7 @@ pub(crate) struct Meeting<'s> {
     /// Where it is a `match` on a variable, the variable, and for each
     /// end, in the order walked, the number of the constructor the
     /// variable is there, none where the end knows of none.
-    over: Option<(luminus_kernel::Local<Unknown>, Vec<Option<u32>>)>,
+    over: Option<(luminus_kernel::Local, Vec<Option<u32>>)>,
 }
 
 /// The result of a loop's join point, read under its binders.
@@ -135,10 +135,10 @@ struct Inner {
 /// opened, each by the positions of the arguments on the way down from
 /// the top.
 struct Crossing {
-    outside: Option<(luminus_kernel::Local<Unknown>, Vec<u32>)>,
+    outside: Option<(luminus_kernel::Local, Vec<u32>)>,
     /// The outside local it is or stands for, by which it is named after.
-    origin: Option<luminus_kernel::Local<Unknown>>,
-    type_: Value<Unknown>,
+    origin: Option<luminus_kernel::Local>,
+    type_: Value,
     opened: Vec<Vec<u32>>,
 }
 
@@ -154,7 +154,7 @@ struct Decided {
     shared: Vec<Vec<(usize, Vec<u32>)>>,
     /// The opened parts that are the `match` of the variable over what
     /// each end leaves, with that value: no field of the tuple.
-    read: Vec<(Opened, Value<Unknown>)>,
+    read: Vec<(Opened, Value)>,
     /// Whether the result is the tuple, or the value alone.
     tuple: bool,
 }
@@ -170,8 +170,8 @@ pub(crate) struct Given {
 /// The value of an end: the name of the statement it was bound as, or the
 /// part as walked, which the end gives as it is.
 pub(crate) enum EndValue {
-    Named(luminus_kernel::Local<Unknown>),
-    Part(Typed<Unknown>),
+    Named(luminus_kernel::Local),
+    Part(Typed),
 }
 
 /// A `match` whose ends meet begins: its result, an unknown type, and its
@@ -180,8 +180,8 @@ pub(crate) fn begin<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
     (written, handed): (Vec<&'s str>, Vec<crate::loops::Handed<'s>>),
-    value: Expected<Unknown>,
-) -> Elab<(usize, Expected<Unknown>)> {
+    value: Expected,
+) -> Elab<(usize, Expected)> {
     let result = crate::expression::unknown_expected(check, node)?;
     let depth = check.elaboration.scope.len();
     let run = &mut *check.elaboration;
@@ -210,8 +210,8 @@ pub(crate) fn end<'s>(
     node: Node,
     (ends, value): (usize, Option<Node>),
     depth: usize,
-    expected: Expected<Unknown>,
-) -> Elab<Typed<Unknown>> {
+    expected: Expected,
+) -> Elab<Typed> {
     let meeting = check
         .elaboration
         .context
@@ -273,7 +273,7 @@ pub(crate) fn end<'s>(
 /// The type an end's value is asked at: the value of the meeting, as the
 /// part in work reads it where the end stands, under the binders of a
 /// loop's body where the loop's exits meet.
-fn value_asked(check: &mut Ck<'_, '_>, ends: usize, meeting: usize) -> Elab<Expected<Unknown>> {
+fn value_asked(check: &mut Ck<'_, '_>, ends: usize, meeting: usize) -> Elab<Expected> {
     let outside = check.elaboration.meetings[meeting].value;
     let here = check
         .elaboration
@@ -311,9 +311,9 @@ pub(crate) fn broken<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
     (ends, meeting): (usize, usize),
-    named: Option<luminus_kernel::Local<Unknown>>,
-    expected: Expected<Unknown>,
-) -> Elab<Typed<Unknown>> {
+    named: Option<luminus_kernel::Local>,
+    expected: Expected,
+) -> Elab<Typed> {
     let asked = value_asked(check, ends, meeting)?;
     if check.elaboration.meetings[meeting].decided.is_some() {
         return crate::loops::exit(check, node, ends, named, expected);
@@ -351,8 +351,8 @@ fn met<'s>(
     node: Node,
     meeting: usize,
     value: EndValue,
-    expected: Expected<Unknown>,
-) -> Elab<Typed<Unknown>> {
+    expected: Expected,
+) -> Elab<Typed> {
     // An end in a branch no value reaches fixes nothing and is asked
     // nothing: it need not leave what the others leave.
     let reached = reached(check)?;
@@ -412,8 +412,8 @@ fn named_value(
     check: &mut Ck<'_, '_>,
     node: Node,
     value: Option<Node>,
-    asked: Expected<Unknown>,
-) -> Elab<Value<Unknown>> {
+    asked: Expected,
+) -> Elab<Value> {
     let since = crate::unify::Since::begin(check);
     let named = match value {
         Some(value) => crate::statements::bind_unnamed(check, value, Some(asked.type_()))?,
@@ -432,7 +432,7 @@ fn fixed(
     check: &mut Ck<'_, '_>,
     node: Node,
     meeting: usize,
-    given: Option<luminus_kernel::Local<Unknown>>,
+    given: Option<luminus_kernel::Local>,
 ) -> Elab<Vec<Held>> {
     let depth = check.elaboration.meetings[meeting].depth;
     let live = left(check, given)?;
@@ -479,7 +479,7 @@ fn answered(
     check: &mut Ck<'_, '_>,
     node: Node,
     meeting: usize,
-    given: Option<luminus_kernel::Local<Unknown>>,
+    given: Option<luminus_kernel::Local>,
 ) -> Elab<Vec<Held>> {
     let count = check.elaboration.meetings[meeting]
         .crossing
@@ -535,10 +535,7 @@ fn answered(
 }
 
 /// The tokens an end leaves: those live there, but what its value holds.
-fn left(
-    check: &mut Ck<'_, '_>,
-    given: Option<luminus_kernel::Local<Unknown>>,
-) -> Elab<Vec<(usize, Held)>> {
+fn left(check: &mut Ck<'_, '_>, given: Option<luminus_kernel::Local>) -> Elab<Vec<(usize, Held)>> {
     let mut live = crate::unify::live_held(check)?;
     live.retain(|(_, held)| Some(held.local) != given);
     Ok(live)
@@ -547,7 +544,7 @@ fn left(
 /// A token of the scope at a local and a path, where no use spent it.
 fn live_as(
     check: &mut Ck<'_, '_>,
-    local: luminus_kernel::Local<Unknown>,
+    local: luminus_kernel::Local,
     path: &[u32],
 ) -> Elab<Option<Held>> {
     Ok(crate::unify::live_held(check)?
@@ -563,8 +560,8 @@ fn live_as(
 fn request(
     check: &mut Ck<'_, '_>,
     node: Node,
-    (type_, opened): (Value<Unknown>, &[Vec<u32>]),
-    given: Option<luminus_kernel::Local<Unknown>>,
+    (type_, opened): (Value, &[Vec<u32>]),
+    given: Option<luminus_kernel::Local>,
 ) -> Elab<Option<Held>> {
     use crate::elaboration::Tried;
     let tried = crate::elaboration::attempt(check, |check| {
@@ -585,9 +582,9 @@ fn request(
 fn open_arguments(
     check: &mut Ck<'_, '_>,
     node: Node,
-    type_: Value<Unknown>,
+    type_: Value,
     opened: &[Vec<u32>],
-) -> Elab<Value<Unknown>> {
+) -> Elab<Value> {
     let Some(mut values) = arguments(check, type_)? else {
         return Ok(type_);
     };
@@ -623,8 +620,8 @@ fn open_arguments(
 fn kept_most(
     check: &mut Ck<'_, '_>,
     node: Node,
-    (type_, opened): (Value<Unknown>, &[Vec<u32>]),
-    (answered, given): (&[Held], Option<luminus_kernel::Local<Unknown>>),
+    (type_, opened): (Value, &[Vec<u32>]),
+    (answered, given): (&[Held], Option<luminus_kernel::Local>),
 ) -> Elab<Held> {
     let Some(former) = crate::tokens::token_head(check, type_)? else {
         return Err(missing(check, node));
@@ -693,9 +690,9 @@ fn stays_in_branch(check: &mut Ck<'_, '_>, node: Node) -> Stop {
 /// arguments, and opened otherwise.
 fn differing(
     check: &mut Ck<'_, '_>,
-    type_: Value<Unknown>,
+    type_: Value,
     opened: &[Vec<u32>],
-    other: Value<Unknown>,
+    other: Value,
 ) -> Elab<Vec<Vec<u32>>> {
     let mut found = Vec::new();
     let (Some(mine), Some(theirs)) = (arguments(check, type_)?, arguments(check, other)?) else {
@@ -709,7 +706,7 @@ fn differing(
 
 fn differ(
     check: &mut Ck<'_, '_>,
-    (mine, theirs): (Value<Unknown>, Value<Unknown>),
+    (mine, theirs): (Value, Value),
     path: Vec<u32>,
     opened: &[Vec<u32>],
     found: &mut Vec<Vec<u32>>,
@@ -738,7 +735,7 @@ fn differ(
 /// as deep as the value is a head called on arguments.
 fn inside(
     check: &mut Ck<'_, '_>,
-    value: Value<Unknown>,
+    value: Value,
     depth: usize,
     path: Vec<u32>,
     found: &mut Vec<Vec<u32>>,
@@ -760,7 +757,7 @@ fn inside(
 }
 
 /// Whether a value names a local bound in the scope from `depth` on.
-fn names_inside(check: &mut Ck<'_, '_>, value: Value<Unknown>, depth: usize) -> Elab<bool> {
+fn names_inside(check: &mut Ck<'_, '_>, value: Value, depth: usize) -> Elab<bool> {
     for local in check.locals_named(value)? {
         let run = &*check.elaboration;
         let level = run
@@ -777,7 +774,7 @@ fn names_inside(check: &mut Ck<'_, '_>, value: Value<Unknown>, depth: usize) -> 
 /// The arguments of a former, a constructor or a declared member called
 /// on them, read before any definition in it is unfolded; none for any
 /// other value.
-fn arguments(check: &mut Ck<'_, '_>, value: Value<Unknown>) -> Elab<Option<Vec<Value<Unknown>>>> {
+fn arguments(check: &mut Ck<'_, '_>, value: Value) -> Elab<Option<Vec<Value>>> {
     let (Shape::Rigid(_, Some(arguments)), _) = check.shape(value)? else {
         return Ok(None);
     };
@@ -789,7 +786,7 @@ fn arguments(check: &mut Ck<'_, '_>, value: Value<Unknown>) -> Elab<Option<Vec<V
 }
 
 /// Whether two values are one former, constructor or declared member.
-fn same_head(check: &mut Ck<'_, '_>, one: Value<Unknown>, other: Value<Unknown>) -> Elab<bool> {
+fn same_head(check: &mut Ck<'_, '_>, one: Value, other: Value) -> Elab<bool> {
     let (Shape::Rigid(left, _), _) = check.shape(one)? else {
         return Ok(false);
     };
@@ -802,11 +799,7 @@ fn same_head(check: &mut Ck<'_, '_>, one: Value<Unknown>, other: Value<Unknown>)
 
 /// The types of the binders of the head of a value called on `values`,
 /// each under the values before it.
-fn argument_types(
-    check: &mut Ck<'_, '_>,
-    value: Value<Unknown>,
-    values: &[Value<Unknown>],
-) -> Elab<Vec<Value<Unknown>>> {
+fn argument_types(check: &mut Ck<'_, '_>, value: Value, values: &[Value]) -> Elab<Vec<Value>> {
     let forced = check.force(value)?;
     let Some(declared) = check.head_type(forced)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
@@ -824,11 +817,7 @@ fn argument_types(
 }
 
 /// The part of a value at a path, and the type of its binder there.
-fn part_at(
-    check: &mut Ck<'_, '_>,
-    value: Value<Unknown>,
-    path: &[u32],
-) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+fn part_at(check: &mut Ck<'_, '_>, value: Value, path: &[u32]) -> Elab<Option<(Value, Value)>> {
     let mut at = value;
     let mut type_ = None;
     for &step in path {
@@ -845,11 +834,7 @@ fn part_at(
 }
 
 /// A value with the part at each path replaced.
-fn replaced(
-    check: &mut Ck<'_, '_>,
-    value: Value<Unknown>,
-    parts: &[(&[u32], Value<Unknown>)],
-) -> Elab<Value<Unknown>> {
+fn replaced(check: &mut Ck<'_, '_>, value: Value, parts: &[(&[u32], Value)]) -> Elab<Value> {
     if let Some((_, whole)) = parts.iter().find(|(path, _)| path.is_empty()) {
         return Ok(*whole);
     }
@@ -860,7 +845,7 @@ fn replaced(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     for (at, argument) in values.iter_mut().enumerate() {
-        let below: Vec<(&[u32], Value<Unknown>)> = parts
+        let below: Vec<(&[u32], Value)> = parts
             .iter()
             .filter(|(path, _)| path.first() == Some(&(at as u32)))
             .map(|(path, part)| (&path[1..], *part))
@@ -882,7 +867,7 @@ fn opened_at(
     meeting: usize,
     end: usize,
     (crossing, path): (usize, &[u32]),
-) -> Elab<Value<Unknown>> {
+) -> Elab<Value> {
     let held = check.elaboration.meetings[meeting].ends[end]
         .as_ref()
         .ok_or(luminus_kernel::Wrong::Malformed)?[crossing]
@@ -1022,7 +1007,7 @@ pub(crate) fn decide(check: &mut Ck<'_, '_>, node: Node, meeting: usize) -> Elab
 /// The tuple type of the result: the written names at their types, the
 /// value, the opened parts, erased, then the tokens that cross at their
 /// types over those parts.
-fn result_type(check: &mut Ck<'_, '_>, meeting: usize) -> Elab<Typed<Unknown>> {
+fn result_type(check: &mut Ck<'_, '_>, meeting: usize) -> Elab<Typed> {
     let (written, handed, value, shared, crosses, read) = {
         let meeting = &check.elaboration.meetings[meeting];
         let decided = meeting.decided.as_ref().unwrap();
@@ -1035,7 +1020,7 @@ fn result_type(check: &mut Ck<'_, '_>, meeting: usize) -> Elab<Typed<Unknown>> {
             decided.read.clone(),
         )
     };
-    let mut fields: Vec<(Option<&str>, Value<Unknown>, Option<luminus_terms::Class>)> = Vec::new();
+    let mut fields: Vec<(Option<&str>, Value, Option<luminus_terms::Class>)> = Vec::new();
     for name in &written {
         fields.push((
             Some(*name),
@@ -1082,7 +1067,7 @@ fn result_type(check: &mut Ck<'_, '_>, meeting: usize) -> Elab<Typed<Unknown>> {
                         .as_ref()
                         .unwrap()[at]
                         .type_;
-                    let mut replacing: Vec<(&[u32], Value<Unknown>)> = Vec::new();
+                    let mut replacing: Vec<(&[u32], Value)> = Vec::new();
                     for (group, members) in shared.iter().enumerate() {
                         for (of, path) in members {
                             if *of == at {
@@ -1138,8 +1123,8 @@ pub(crate) fn give<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
     given: Given,
-    expected: Expected<Unknown>,
-) -> Elab<Typed<Unknown>> {
+    expected: Expected,
+) -> Elab<Typed> {
     let Given {
         meeting,
         end,
@@ -1286,7 +1271,7 @@ pub(crate) fn decided_unless_carried(
     check: &mut Ck<'_, '_>,
     node: Node,
     meeting: usize,
-    join: Value<Unknown>,
+    join: Value,
 ) -> Elab<()> {
     if matches!(check.takes_or_gives_used_once(join), Ok(true)) {
         return Ok(());
@@ -1317,11 +1302,7 @@ fn decided_first(check: &mut Ck<'_, '_>, node: Node, meeting: usize) -> Elab<()>
 /// that is no variable (`rows.rs`): the meeting of the part in work the
 /// `match` at `node` ends is decided first where its value names the
 /// scrutinee, so that the type read is the one its branches give.
-pub(crate) fn decided_if_read(
-    check: &mut Ck<'_, '_>,
-    node: Node,
-    scrutinee: Value<Unknown>,
-) -> Elab<()> {
+pub(crate) fn decided_if_read(check: &mut Ck<'_, '_>, node: Node, scrutinee: Value) -> Elab<()> {
     let Some(ends) = crate::loops::ends_at(check, node) else {
         return Ok(());
     };
@@ -1350,7 +1331,7 @@ pub(crate) fn decided_if_read(
 /// Where the `match` at `node`, whose ends meet, is on a variable: the
 /// variable, by which a part its ends leave different is read back
 /// (`read_back`). A `match` that ends another part's ends tells nothing.
-pub(crate) fn over(check: &mut Ck<'_, '_>, node: Node, variable: luminus_kernel::Local<Unknown>) {
+pub(crate) fn over(check: &mut Ck<'_, '_>, node: Node, variable: luminus_kernel::Local) {
     let Some(ends) = crate::loops::ends_at(check, node) else {
         return;
     };
@@ -1411,12 +1392,12 @@ fn read_back(
     check: &mut Ck<'_, '_>,
     (node, meeting): (Node, usize),
     (at, path): &(usize, Vec<u32>),
-) -> Elab<Option<Value<Unknown>>> {
+) -> Elab<Option<Value>> {
     let Some((variable, on)) = check.elaboration.meetings[meeting].over.clone() else {
         return Ok(None);
     };
     let depth = check.elaboration.meetings[meeting].depth;
-    let mut values: Vec<(u32, Value<Unknown>)> = Vec::new();
+    let mut values: Vec<(u32, Value)> = Vec::new();
     for (end, number) in on.iter().enumerate() {
         if check.elaboration.meetings[meeting].ends[end].is_none() {
             continue;
@@ -1463,7 +1444,7 @@ fn read_back(
         let Some(probe) = check.probe(of, Value::Local(variable), number, environment)? else {
             continue;
         };
-        let fields: Vec<luminus_kernel::Local<Unknown>> = probe
+        let fields: Vec<luminus_kernel::Local> = probe
             .fields
             .iter()
             .filter_map(|field| match field {

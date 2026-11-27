@@ -19,7 +19,7 @@ pub(super) fn thawed(
     node: Node,
     asked: &Asked,
     at: usize,
-    address: Value<Unknown>,
+    address: Value,
 ) -> Elab<Option<Held>> {
     let Some((block, member)) = check.elaboration.role(Role::Frozen) else {
         return Ok(None);
@@ -119,11 +119,7 @@ pub(crate) fn refrozen_in_front(check: &mut Ck<'_, '_>, since: usize) -> Elab<()
 }
 
 /// The call `freeze(at = address)`, its access found by the search.
-pub(super) fn frozen_again(
-    check: &mut Ck<'_, '_>,
-    node: Node,
-    address: Value<Unknown>,
-) -> Elab<Typed<Unknown>> {
+pub(super) fn frozen_again(check: &mut Ck<'_, '_>, node: Node, address: Value) -> Elab<Typed> {
     let freeze = crate::cells::role(check, node, Role::Freeze)?.clone_walked(check)?;
     let at = value_operand(check, node, address)?;
     crate::expression::call_written(check, node, freeze, vec![(Some("at"), at)])

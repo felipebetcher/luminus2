@@ -8,18 +8,17 @@
 //! Time and space: what the parts cost, and O(1) for each step.
 
 use luminus_kernel::{Expected, PartStep, Parts, Typed};
-use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab};
 
 /// The rule driven from its first step to the part typed: `part` walks
 /// each part the rule asks, given which part and the type it asks the
 /// part at, where it asks one.
-pub(crate) fn driven<'s, P: Parts<'s, crate::elaboration::Writing>>(
+pub(crate) fn driven<'s, P: Parts>(
     check: &mut Ck<'_, 's>,
-    mut step: PartStep<'s, crate::elaboration::Writing, P>,
-    mut part: impl FnMut(&mut Ck<'_, 's>, P::Part, Option<Expected<Unknown>>) -> Elab<Typed<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+    mut step: PartStep<P>,
+    mut part: impl FnMut(&mut Ck<'_, 's>, P::Part, Option<Expected>) -> Elab<Typed>,
+) -> Elab<Typed> {
     loop {
         step = match step {
             PartStep::Asks(asking) => {
@@ -33,6 +32,6 @@ pub(crate) fn driven<'s, P: Parts<'s, crate::elaboration::Writing>>(
 }
 
 /// The type a part is asked at, for a part the rule asks at one.
-pub(crate) fn asked(expected: Option<Expected<Unknown>>) -> Elab<Expected<Unknown>> {
+pub(crate) fn asked(expected: Option<Expected>) -> Elab<Expected> {
     Ok(expected.ok_or(luminus_kernel::Wrong::Malformed)?)
 }

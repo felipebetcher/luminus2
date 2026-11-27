@@ -48,7 +48,7 @@ use luminus_kernel::{
     Asked, CallStep, DefaultShape, Expected, Held, Parameter, Refusal, Sign, Standing, Typed,
 };
 use luminus_syntax::{Expression, Node, Pattern, Statement, Token};
-use luminus_terms::{Class, Unknown};
+use luminus_terms::Class;
 
 use crate::elaboration::{Ck, Elab, node as at_node, token as at_token};
 use crate::expression::check_against;
@@ -327,12 +327,12 @@ fn out_of_order(
 /// its part, or that it gives it last, with the node the search for it
 /// is blamed at.
 pub(crate) enum Answer {
-    Given(Typed<Unknown>),
+    Given(Typed),
     Last(Node),
 }
 
-impl From<Typed<Unknown>> for Answer {
-    fn from(typed: Typed<Unknown>) -> Self {
+impl From<Typed> for Answer {
+    fn from(typed: Typed) -> Self {
         Self::Given(typed)
     }
 }
@@ -350,9 +350,9 @@ impl From<Typed<Unknown>> for Answer {
 pub(crate) fn driven<'s, A: Into<Answer>>(
     check: &mut Ck<'_, 's>,
     last: Vec<bool>,
-    step: CallStep<'s, crate::elaboration::Writing>,
-    mut argument: impl FnMut(&mut Ck<'_, 's>, Parameter<Unknown>) -> Elab<A>,
-) -> Elab<Typed<Unknown>> {
+    step: CallStep,
+    mut argument: impl FnMut(&mut Ck<'_, 's>, Parameter) -> Elab<A>,
+) -> Elab<Typed> {
     check
         .elaboration
         .context
@@ -366,11 +366,11 @@ pub(crate) fn driven<'s, A: Into<Answer>>(
 /// driven over `count` arguments of which it gives none last.
 pub(crate) fn called<'s, A: Into<Answer>>(
     check: &mut Ck<'_, 's>,
-    function: Typed<Unknown>,
+    function: Typed,
     subject: &luminus_kernel::Subject,
     count: usize,
-    argument: impl FnMut(&mut Ck<'_, 's>, Parameter<Unknown>) -> Elab<A>,
-) -> Elab<Typed<Unknown>> {
+    argument: impl FnMut(&mut Ck<'_, 's>, Parameter) -> Elab<A>,
+) -> Elab<Typed> {
     let step = check.call(luminus_kernel::Fresh::NEW, function, subject, count)?;
     driven(check, Vec::new(), step, argument)
 }
@@ -379,10 +379,10 @@ pub(crate) fn called<'s, A: Into<Answer>>(
 /// giving none last.
 pub(crate) fn tupled<'s, A: Into<Answer>>(
     check: &mut Ck<'_, 's>,
-    expected: Expected<Unknown>,
+    expected: Expected,
     count: usize,
-    field: impl FnMut(&mut Ck<'_, 's>, Parameter<Unknown>) -> Elab<A>,
-) -> Elab<Typed<Unknown>> {
+    field: impl FnMut(&mut Ck<'_, 's>, Parameter) -> Elab<A>,
+) -> Elab<Typed> {
     let step = check.tuple(luminus_kernel::Fresh::NEW, expected, count)?;
     driven(check, Vec::new(), step, field)
 }
@@ -390,9 +390,9 @@ pub(crate) fn tupled<'s, A: Into<Answer>>(
 /// The steps of `driven`, each answered until the call is typed.
 fn steps<'s, A: Into<Answer>>(
     check: &mut Ck<'_, 's>,
-    mut step: CallStep<'s, crate::elaboration::Writing>,
-    argument: &mut impl FnMut(&mut Ck<'_, 's>, Parameter<Unknown>) -> Elab<A>,
-) -> Elab<Typed<Unknown>> {
+    mut step: CallStep,
+    argument: &mut impl FnMut(&mut Ck<'_, 's>, Parameter) -> Elab<A>,
+) -> Elab<Typed> {
     // Where the search for what is given last is blamed: at the first
     // binder given last.
     let mut searched_at = None;
@@ -431,7 +431,7 @@ pub(crate) fn argument(
     check: &mut Ck<'_, '_>,
     call: Node,
     entry: Option<Node>,
-    parameter: Parameter<Unknown>,
+    parameter: Parameter,
     sign: &Sign,
 ) -> Elab<Answer> {
     match entry {
@@ -461,7 +461,7 @@ pub(crate) fn argument(
 /// Whether a binder is a token of one value, which a call that leaves it
 /// out gives last, for the search to find once the call's other
 /// arguments are walked.
-fn one_token(check: &mut Ck<'_, '_>, parameter: &Parameter<Unknown>) -> Elab<bool> {
+fn one_token(check: &mut Ck<'_, '_>, parameter: &Parameter) -> Elab<bool> {
     if parameter.erased {
         return Ok(false);
     }
@@ -477,12 +477,7 @@ fn one_token(check: &mut Ck<'_, '_>, parameter: &Parameter<Unknown>) -> Elab<boo
 /// What stands for a binder a call leaves out: an unknown of its type,
 /// which carries what the end of the statement needs to fill it. A written
 /// binder that runs is refused.
-fn left_out(
-    check: &mut Ck<'_, '_>,
-    call: Node,
-    parameter: Parameter<Unknown>,
-    sign: &Sign,
-) -> Elab<Answer> {
+fn left_out(check: &mut Ck<'_, '_>, call: Node, parameter: Parameter, sign: &Sign) -> Elab<Answer> {
     let held = if parameter.erased {
         Ok(Held::Ghost)
     } else {
@@ -549,11 +544,7 @@ fn left_out(
 /// search fills, where it is given to a token; refused where a value of
 /// the program is asked (`language/syntax.md`, Holes). `expected` is its
 /// type, where one is known.
-pub(crate) fn hole(
-    check: &mut Ck<'_, '_>,
-    node: Node,
-    expected: Option<Expected<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+pub(crate) fn hole(check: &mut Ck<'_, '_>, node: Node, expected: Option<Expected>) -> Elab<Typed> {
     // A `_` of a signature is the binder made for it.
     let run = &mut *check.elaboration;
     let of_signature = run

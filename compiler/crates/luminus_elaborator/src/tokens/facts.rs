@@ -20,13 +20,13 @@ use super::*;
 /// Whether a type is a fact the search answers: a fact of the kernel
 /// (`Check::is_fact`) whose head no decider answers, as the judgments
 /// `Objective` and `Splits` are answered (`deciders.rs`).
-pub(crate) fn is_fact(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<bool> {
+pub(crate) fn is_fact(check: &mut Ck<'_, '_>, type_: Value) -> Elab<bool> {
     Ok(check.is_fact(type_)? && !crate::deciders::answers(check, type_, false)?)
 }
 
 /// A fact that answers a request: its value, its type, and the
 /// request's type with each argument proved the same written as asked.
-pub(super) type FactFit = (Value<Unknown>, Value<Unknown>, Value<Unknown>);
+pub(super) type FactFit = (Value, Value, Value);
 
 /// The facts in scope that answer a request, innermost first, those that
 /// convert with another counted once.
@@ -141,7 +141,7 @@ pub(super) fn fact_found(
 pub(crate) fn fact(
     check: &mut Ck<'_, '_>,
     own: &crate::unify::Own,
-    type_: Value<Unknown>,
+    type_: Value,
     at: crate::names::At,
 ) -> Elab<bool> {
     let crate::names::At::Node(node) = at else {

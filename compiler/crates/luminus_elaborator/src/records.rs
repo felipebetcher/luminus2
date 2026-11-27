@@ -19,7 +19,6 @@
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Fresh, Local, Typed, Value};
 use luminus_syntax::{Node, Token};
-use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, node as at_node, token as at_token};
 use crate::expression::Operand;
@@ -28,14 +27,14 @@ use crate::expression::Operand;
 /// by its number, and the local that holds what was written with its
 /// place in the scope, where it still stands.
 pub(crate) struct Written {
-    of: Local<Unknown>,
+    of: Local,
     field: u32,
-    held: Local<Unknown>,
+    held: Local,
     at: usize,
 }
 
 /// The fields written of a local that still stand in scope.
-fn written_of(check: &Ck<'_, '_>, local: Local<Unknown>) -> Vec<(u32, Local<Unknown>)> {
+fn written_of(check: &Ck<'_, '_>, local: Local) -> Vec<(u32, Local)> {
     let run = &*check.elaboration;
     run.logs
         .written_fields
@@ -53,11 +52,7 @@ fn written_of(check: &Ck<'_, '_>, local: Local<Unknown>) -> Vec<(u32, Local<Unkn
 
 /// The local that holds what was written to a field of a local; none
 /// where the field was not written.
-pub(crate) fn field_read(
-    check: &Ck<'_, '_>,
-    local: Local<Unknown>,
-    field: u32,
-) -> Option<Local<Unknown>> {
+pub(crate) fn field_read(check: &Ck<'_, '_>, local: Local, field: u32) -> Option<Local> {
     written_of(check, local)
         .into_iter()
         .rev()
@@ -67,11 +62,7 @@ pub(crate) fn field_read(
 
 /// The number of a field of a local's record by its name; none where its
 /// type has no such field.
-pub(crate) fn field_number(
-    check: &mut Ck<'_, '_>,
-    local: Local<Unknown>,
-    name: Token,
-) -> Elab<Option<u32>> {
+pub(crate) fn field_number(check: &mut Ck<'_, '_>, local: Local, name: Token) -> Elab<Option<u32>> {
     let type_ = check.local_type(local);
     let Some((_, signs)) = crate::expression::field_signs(check, type_)? else {
         return Ok(None);
@@ -84,17 +75,13 @@ pub(crate) fn field_number(
 }
 
 /// Whether fields of a local were written since it was bound.
-pub(crate) fn any_written(check: &Ck<'_, '_>, local: Local<Unknown>) -> bool {
+pub(crate) fn any_written(check: &Ck<'_, '_>, local: Local) -> bool {
     !written_of(check, local).is_empty()
 }
 
 /// The number of a field of a record by its name, and the type the field
 /// has under the fields before it as they are now.
-fn field_of(
-    check: &mut Ck<'_, '_>,
-    local: Local<Unknown>,
-    name: Token,
-) -> Elab<Option<(u32, Value<Unknown>)>> {
+fn field_of(check: &mut Ck<'_, '_>, local: Local, name: Token) -> Elab<Option<(u32, Value)>> {
     let type_ = check.local_type(local);
     let Some((fields, signs)) = crate::expression::field_signs(check, type_)? else {
         return Ok(None);
@@ -123,7 +110,7 @@ fn field_of(
 pub(crate) fn field_written(
     check: &mut Ck<'_, '_>,
     item: Node,
-    local: Local<Unknown>,
+    local: Local,
     field: Token,
     value: Node,
 ) -> Elab<()> {
@@ -163,7 +150,7 @@ pub(crate) fn field_written(
 pub(crate) fn path_written(
     check: &mut Ck<'_, '_>,
     item: Node,
-    local: Local<Unknown>,
+    local: Local,
     fields: &[Token],
     value: Node,
 ) -> Elab<()> {
@@ -208,11 +195,11 @@ pub(crate) fn path_written(
 fn rebuilt(
     check: &mut Ck<'_, '_>,
     node: Node,
-    (base, path): (Local<Unknown>, &[u32]),
-    type_: Value<Unknown>,
+    (base, path): (Local, &[u32]),
+    type_: Value,
     fields: &[Token],
     value: Node,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let [first, ref rest @ ..] = fields[..] else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -233,7 +220,7 @@ fn rebuilt(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     // The record as it is, read along the path where a field is asked.
-    let along = |check: &mut Ck<'_, '_>, field: u32| -> Elab<Typed<Unknown>> {
+    let along = |check: &mut Ck<'_, '_>, field: u32| -> Elab<Typed> {
         let mut at = check.variable(Fresh::NEW, base)?;
         for &step in path.iter().chain(std::iter::once(&field)) {
             at = crate::expression::field_written(check, at, step)?;
@@ -292,8 +279,8 @@ pub(crate) fn whole<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
     name: &'s str,
-    local: Local<Unknown>,
-) -> Elab<Option<Local<Unknown>>> {
+    local: Local,
+) -> Elab<Option<Local>> {
     let written = written_of(check, local);
     if written.is_empty() {
         return Ok(None);
@@ -380,8 +367,8 @@ pub(crate) fn used_whole<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
     name: &'s str,
-    local: Local<Unknown>,
-) -> Elab<Typed<Unknown>> {
+    local: Local,
+) -> Elab<Typed> {
     let local = whole(check, node, name, local)?.unwrap_or(local);
     Ok(check.variable(Fresh::NEW, local)?)
 }

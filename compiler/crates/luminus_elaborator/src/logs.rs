@@ -248,7 +248,7 @@ logs! {
     /// The functions the statement in work wrote as members of their
     /// own, each with its type and its term: they are given their bodies
     /// when the statement stands (`expression.rs`, `lifted`).
-    lifted: Appended<(Member, luminus_kernel::Typed<Unknown>)>,
+    lifted: Appended<(Member, luminus_kernel::Typed)>,
     /// The definitions of the statement in work that may be names the
     /// rules know: each is stated once its cycle of calls is closed
     /// (`definition.rs`, `state_role`).
@@ -260,13 +260,13 @@ logs! {
     /// The addresses an access was thawed at for a call that gives it
     /// back, to be frozen again after the read or the statement, with
     /// where (`tokens/`, `refrozen`).
-    thawed: Appended<(Value<Unknown>, luminus_syntax::Node)>,
+    thawed: Appended<(Value, luminus_syntax::Node)>,
     /// What the entry of a join point with a fuel passes, at the measure
     /// of the values it calls with (`measure.rs`).
-    fuel_makers: Appended<(Local<Unknown>, Value<Unknown>)>,
+    fuel_makers: Appended<(Local, Value)>,
     /// Each join point of the definition that has a fuel, with the
     /// position of its fuel binder.
-    fueled: Appended<(Local<Unknown>, usize)>,
+    fueled: Appended<(Local, usize)>,
     /// What a statement reserved in front of a statement of a sequence
     /// gave once its part was walked, for the sequence to hold when it
     /// ends (`front::settle`).
@@ -276,7 +276,7 @@ logs! {
     /// The part as written that each local bound in front with no name
     /// was bound for, which a message names it by (`front.rs`,
     /// `bound_local`).
-    as_written: Keyed<Local<Unknown>, String>,
+    as_written: Keyed<Local, String>,
     /// Each decided hole that waits, with the hypotheses of its scope it
     /// is decided again from (`deciders.rs`, `Kept`).
     kept_decisions: Keyed<Unknown, crate::deciders::Kept>,
@@ -285,7 +285,7 @@ logs! {
     hole_fails: Keyed<Unknown, crate::deciders::Failing>,
     /// The cells of the locals with an address in scope, by their
     /// address, which their name stands for (`cells.rs`).
-    cells: Keyed<Local<Unknown>, crate::cells::Cell>,
+    cells: Keyed<Local, crate::cells::Cell>,
     /// The hypotheses of the scope, by the head of their type
     /// (`unify.rs`, `Hypotheses`).
     hypotheses: crate::unify::Hypotheses,

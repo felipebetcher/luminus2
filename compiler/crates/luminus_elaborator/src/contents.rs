@@ -40,7 +40,6 @@
 //! a step of a length, O(1) beside the reading of `array_length`.
 
 use luminus_kernel::{ProofPart, ProofStep, Reading, Shape, StandsFor, Value};
-use luminus_terms::Unknown;
 
 use luminus_diagnostics::{Code, Message};
 
@@ -253,7 +252,7 @@ pub(crate) fn filled_cells(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answ
 }
 
 /// A proof of its steps and a value.
-fn proved(steps: Vec<ProofStep>, value: Value<Unknown>) -> Answer {
+fn proved(steps: Vec<ProofStep>, value: Value) -> Answer {
     Answer::Proved(Proof {
         steps,
         result: ProofPart::Value(value),
@@ -292,9 +291,9 @@ fn by_lemma(
     check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
     name: Role,
-    given: &[Value<Unknown>],
+    given: &[Value],
     steps: &mut Vec<ProofStep>,
-) -> Elab<Result<Value<Unknown>, Answer>> {
+) -> Elab<Result<Value, Answer>> {
     let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(Err(Answer::NotMine));
     };
@@ -329,10 +328,10 @@ fn by_lemma(
 /// of `rep` the kernel reads to see the two as one.
 fn held_value(
     check: &mut Ck<'_, '_>,
-    type_: Value<Unknown>,
-    value: Value<Unknown>,
-    asked: Value<Unknown>,
-) -> Elab<Option<Value<Unknown>>> {
+    type_: Value,
+    value: Value,
+    asked: Value,
+) -> Elab<Option<Value>> {
     if !matches!(check.in_hand_value(value, type_), Ok(true)) {
         return Ok(None);
     }
@@ -343,10 +342,7 @@ fn held_value(
 }
 
 /// The value of a content written `.Initialized(v)`; none for any other.
-pub(crate) fn initialized_value(
-    check: &mut Ck<'_, '_>,
-    content: Value<Unknown>,
-) -> Elab<Option<Value<Unknown>>> {
+pub(crate) fn initialized_value(check: &mut Ck<'_, '_>, content: Value) -> Elab<Option<Value>> {
     let Some((content_block, content_member)) = check.elaboration.role(Role::Content) else {
         return Ok(None);
     };
@@ -371,7 +367,7 @@ pub(crate) fn initialized_value(
 }
 
 /// The type of the cells of an `Array(T, n)`; none for any other type.
-fn array_element(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
+fn array_element(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<Value>> {
     let Some((block, array)) = check.elaboration.role(Role::Array) else {
         return Ok(None);
     };
@@ -391,22 +387,14 @@ fn array_element(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<V
 }
 
 /// `FilledCells(cells)` of a `held`.
-fn goal_at(
-    check: &mut Ck<'_, '_>,
-    held: Value<Unknown>,
-    cells: Value<Unknown>,
-) -> Elab<Value<Unknown>> {
+fn goal_at(check: &mut Ck<'_, '_>, held: Value, cells: Value) -> Elab<Value> {
     library_value(check, Role::FilledCells, &[held, cells])?
         .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
 
 /// A hypothesis of the goal whose type is `asked` as it stands, the
 /// innermost first.
-pub(crate) fn fact(
-    check: &mut Ck<'_, '_>,
-    goal: &Goal<'_>,
-    asked: Value<Unknown>,
-) -> Elab<Option<Value<Unknown>>> {
+pub(crate) fn fact(check: &mut Ck<'_, '_>, goal: &Goal<'_>, asked: Value) -> Elab<Option<Value>> {
     for (value, type_) in goal.hypotheses(check)?.into_iter().rev() {
         if check.converts_as_it_stands(type_, asked)? {
             return Ok(Some(value));
@@ -420,8 +408,8 @@ pub(crate) fn fact(
 pub(crate) fn library_value(
     check: &mut Ck<'_, '_>,
     name: Role,
-    arguments: &[Value<Unknown>],
-) -> Elab<Option<Value<Unknown>>> {
+    arguments: &[Value],
+) -> Elab<Option<Value>> {
     let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(None);
     };
@@ -435,9 +423,9 @@ pub(crate) fn library_value(
 /// skipping the atoms of `done`, which it adds them to.
 pub(crate) fn length_steps(
     check: &mut Ck<'_, '_>,
-    reading: &Reading<Unknown>,
-    done: &mut Vec<Value<Unknown>>,
-) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
+    reading: &Reading,
+    done: &mut Vec<Value>,
+) -> Elab<Vec<(Value, Value)>> {
     let mut made = Vec::new();
     for stands in &reading.unknowns {
         let (StandsFor::Natural(atom) | StandsFor::Above(atom)) = stands else {
@@ -463,10 +451,7 @@ pub(crate) fn length_steps(
 
 /// The equation that steps `length(list)` of a list that is an array,
 /// `array_length`.
-fn length_step(
-    check: &mut Ck<'_, '_>,
-    atom: Value<Unknown>,
-) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+fn length_step(check: &mut Ck<'_, '_>, atom: Value) -> Elab<Option<(Value, Value)>> {
     let Some(length) = library_call(check, atom, &[Role::Length])? else {
         return Ok(None);
     };
@@ -485,14 +470,14 @@ fn length_step(
 
 /// A call of one of the members of the library named, as it stands.
 pub(crate) struct LibraryCall {
-    pub(crate) arguments: Vec<Value<Unknown>>,
+    pub(crate) arguments: Vec<Value>,
 }
 
 /// The member of the library among `names` a value is a call of, with
 /// its arguments; none for any other value.
 pub(crate) fn library_call(
     check: &mut Ck<'_, '_>,
-    value: Value<Unknown>,
+    value: Value,
     names: &[Role],
 ) -> Elab<Option<LibraryCall>> {
     let value = check.read_through(value)?;
@@ -527,8 +512,8 @@ pub(crate) fn library_call(
 pub(crate) fn lemma(
     check: &mut Ck<'_, '_>,
     name: Role,
-    arguments: &[Value<Unknown>],
-) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+    arguments: &[Value],
+) -> Elab<Option<(Value, Value)>> {
     let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(None);
     };
@@ -540,10 +525,10 @@ pub(crate) fn lemma(
 /// convert, as a hypothesis.
 pub(crate) fn reflexive(
     check: &mut Ck<'_, '_>,
-    of: Value<Unknown>,
-    one: Value<Unknown>,
-    other: Value<Unknown>,
-) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+    of: Value,
+    one: Value,
+    other: Value,
+) -> Elab<Option<(Value, Value)>> {
     let Some(equal) = crate::expression::role_mention(check, Role::Equal)? else {
         return Ok(None);
     };

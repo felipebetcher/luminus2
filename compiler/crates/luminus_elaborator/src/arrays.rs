@@ -29,7 +29,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Expected, Fresh, Shape, SizedPart, Standing, Typed, Value};
 use luminus_structures::natural;
 use luminus_syntax::{Children, Node};
-use luminus_terms::{Known, Table, Unknown};
+use luminus_terms::{Known, Table};
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{check_against, unknown_at};
@@ -40,13 +40,13 @@ use crate::unknowns::Purpose;
 /// and its former applied to other arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct ArrayType {
-    pub(crate) type_: Value<Unknown>,
-    pub(crate) held: Value<Unknown>,
-    pub(crate) length: Value<Unknown>,
+    pub(crate) type_: Value,
+    pub(crate) held: Value,
+    pub(crate) length: Value,
 }
 
 /// The array a type is, or none.
-pub(crate) fn array_type(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<ArrayType>> {
+pub(crate) fn array_type(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<ArrayType>> {
     let Some((
         Known::Former {
             table: Some(Table::Array),
@@ -80,7 +80,7 @@ fn erased_here(check: &Ck<'_, '_>) -> bool {
 }
 
 /// `List(Content(held))`, the type of the cells of an array of `held`.
-fn cells_type(check: &mut Ck<'_, '_>, node: Node, held: Value<Unknown>) -> Elab<Value<Unknown>> {
+fn cells_type(check: &mut Ck<'_, '_>, node: Node, held: Value) -> Elab<Value> {
     let mut member = |name: Role| {
         let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
         let (block, member) = run.role(name)?;
@@ -100,22 +100,13 @@ fn cells_type(check: &mut Ck<'_, '_>, node: Node, held: Value<Unknown>) -> Elab<
 
 /// The array type of `held` and a closed length, at the former of
 /// `like`.
-fn array_at(
-    check: &mut Ck<'_, '_>,
-    node: Node,
-    like: ArrayType,
-    length: &[u32],
-) -> Elab<Value<Unknown>> {
+fn array_at(check: &mut Ck<'_, '_>, node: Node, like: ArrayType, length: &[u32]) -> Elab<Value> {
     let count = natural_value(check, node, length)?;
     array_of_length(check, like, count)
 }
 
 /// The array of the element of `like` at a length that is a value.
-fn array_of_length(
-    check: &mut Ck<'_, '_>,
-    like: ArrayType,
-    length: Value<Unknown>,
-) -> Elab<Value<Unknown>> {
+fn array_of_length(check: &mut Ck<'_, '_>, like: ArrayType, length: Value) -> Elab<Value> {
     let (Shape::Rigid(former, _), _) = check.shape(like.type_)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -132,19 +123,19 @@ fn array_of_length(
 }
 
 /// A type a rule may ask a part at, from its value.
-fn expected_of(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Expected<Unknown>> {
+fn expected_of(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Expected> {
     let typed = check.written_typed(type_)?;
     Ok(check.as_expected(&typed)?)
 }
 
 /// The `Natural` asked of a length.
-fn natural_expected(check: &mut Ck<'_, '_>, node: Node) -> Elab<Expected<Unknown>> {
+fn natural_expected(check: &mut Ck<'_, '_>, node: Node) -> Elab<Expected> {
     let natural = crate::literals::library(check, node, Role::Natural, "an array")?;
     Ok(check.as_expected(&natural)?)
 }
 
 /// A closed `Natural` as a value.
-fn natural_value(check: &mut Ck<'_, '_>, node: Node, words: &[u32]) -> Elab<Value<Unknown>> {
+fn natural_value(check: &mut Ck<'_, '_>, node: Node, words: &[u32]) -> Elab<Value> {
     let expected = natural_expected(check, node)?;
     let words = words.to_vec();
     let number = check.walked_apart(move |check| {
@@ -158,14 +149,14 @@ pub(crate) fn list(
     check: &mut Ck<'_, '_>,
     node: Node,
     items: Children<'_>,
-    expected: Expected<Unknown>,
-) -> Elab<Option<Typed<Unknown>>> {
+    expected: Expected,
+) -> Elab<Option<Typed>> {
     let Some(array) = array_type(check, expected.type_())? else {
         return Ok(None);
     };
     let items: Vec<Node> = items.collect();
     let count = natural::from_word(items.len() as u64);
-    let walk = move |check: &mut Ck<'_, '_>, position: usize, asked: Expected<Unknown>| {
+    let walk = move |check: &mut Ck<'_, '_>, position: usize, asked: Expected| {
         let began = check.began();
         let typed = check_against(check, items[position], asked)?;
         crate::front::named(check, items[position], &began, typed)
@@ -179,8 +170,8 @@ pub(crate) fn repeated(
     node: Node,
     item: Node,
     count: Node,
-    expected: Expected<Unknown>,
-) -> Elab<Option<Typed<Unknown>>> {
+    expected: Expected,
+) -> Elab<Option<Typed>> {
     let Some(array) = array_type(check, expected.type_())? else {
         return Ok(None);
     };
@@ -211,7 +202,7 @@ pub(crate) fn repeated(
             let at_count = array_of_length(check, array, length)?;
             let asked = expected_of(check, at_count)?;
             let cells = cells_type(check, node, array.held)?;
-            let walk = move |check: &mut Ck<'_, '_>, _: usize, asked: Expected<Unknown>| {
+            let walk = move |check: &mut Ck<'_, '_>, _: usize, asked: Expected| {
                 let began = check.began();
                 let typed = check_against(check, item, asked)?;
                 crate::front::named(check, item, &began, typed)
@@ -230,7 +221,7 @@ pub(crate) fn repeated(
             ),
         ));
     };
-    let walk = move |check: &mut Ck<'_, '_>, _: usize, asked: Expected<Unknown>| {
+    let walk = move |check: &mut Ck<'_, '_>, _: usize, asked: Expected| {
         let began = check.began();
         let typed = check_against(check, item, asked)?;
         crate::front::named(check, item, &began, typed)
@@ -245,11 +236,11 @@ fn literal<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
     array: ArrayType,
-    expected: Expected<Unknown>,
+    expected: Expected,
     count: &[u32],
     repeated: bool,
-    mut walk: impl FnMut(&mut Ck<'_, 's>, usize, Expected<Unknown>) -> Elab<Typed<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+    mut walk: impl FnMut(&mut Ck<'_, 's>, usize, Expected) -> Elab<Typed>,
+) -> Elab<Typed> {
     let at_count = match check.closed_natural(array.length)? {
         Some(length) if length == count => None,
         _ => Some(array_at(check, node, array, count)?),
@@ -291,9 +282,9 @@ fn literal<'s>(
 pub(crate) fn sized(
     check: &mut Ck<'_, '_>,
     node: Node,
-    cells: Typed<Unknown>,
+    cells: Typed,
     array: ArrayType,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let Some((block, member)) = check.elaboration.role(Role::ArrayLength) else {
         return Err(crate::literals::missing(
             check,
@@ -327,16 +318,16 @@ pub(crate) fn sized(
 pub(crate) fn cells_where_array(
     check: &mut Ck<'_, '_>,
     node: Node,
-    typed: Typed<Unknown>,
-    asked: Expected<Unknown>,
-) -> Elab<Result<Typed<Unknown>, Typed<Unknown>>> {
+    typed: Typed,
+    asked: Expected,
+) -> Elab<Result<Typed, Typed>> {
     let expected = asked.type_();
     let found = typed.type_();
     let Some((Known::List, found_arguments)) = check.known_applied(found)? else {
         return Ok(Err(typed));
     };
     let array = array_type(check, expected)?;
-    let of_cells = |check: &mut Ck<'_, '_>, list: Value<Unknown>| -> Elab<bool> {
+    let of_cells = |check: &mut Ck<'_, '_>, list: Value| -> Elab<bool> {
         let Some((Known::List, arguments)) = check.known_applied(list)? else {
             return Ok(false);
         };
@@ -366,7 +357,7 @@ pub(crate) fn cells_where_array(
 }
 
 /// `contents(items)`: a list of values as the list of their full cells.
-fn contents_of(check: &mut Ck<'_, '_>, node: Node, items: Typed<Unknown>) -> Elab<Typed<Unknown>> {
+fn contents_of(check: &mut Ck<'_, '_>, node: Node, items: Typed) -> Elab<Typed> {
     let Some((block, member)) = check.elaboration.role(Role::Contents) else {
         return Err(crate::literals::missing(
             check,

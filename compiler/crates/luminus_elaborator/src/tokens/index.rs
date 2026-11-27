@@ -68,7 +68,6 @@
 
 use luminus_kernel::{Later, Local, LoggedEvent, Spot};
 use luminus_structures::Map;
-use luminus_terms::Unknown;
 
 use crate::elaboration::Ck;
 
@@ -82,8 +81,8 @@ pub(crate) struct Index {
     /// How many events it read, and the stamp of the last.
     read: u32,
     stamp: u32,
-    uses: Map<Local<Unknown>, Vec<(u32, u32)>>,
-    fields_out_of: Map<Local<Unknown>, (Local<Unknown>, u32, u32)>,
+    uses: Map<Local, Vec<(u32, u32)>>,
+    fields_out_of: Map<Local, (Local, u32, u32)>,
     open: Vec<Open>,
     /// The `match`es open where each part walked later was marked, by
     /// the event that stands for it.
@@ -97,8 +96,8 @@ pub(crate) struct Index {
 
 /// What reading an event added to the index.
 enum Undo {
-    Use(Local<Unknown>),
-    Field(Local<Unknown>),
+    Use(Local),
+    Field(Local),
     Began,
     Branched,
     Ended(Open),
@@ -219,7 +218,7 @@ impl Index {
         })
     }
 
-    fn opened_into_names(&self, check: &Ck<'_, '_>, local: Local<Unknown>) -> bool {
+    fn opened_into_names(&self, check: &Ck<'_, '_>, local: Local) -> bool {
         let Some(uses) = self.uses.get(&local) else {
             return false;
         };
@@ -237,13 +236,7 @@ impl Index {
     /// (`luminus_kernel`, `replay.rs`, `through_refined`). `whole` says
     /// whether a use of the local itself counts, or only one that read a
     /// field of it on the way.
-    fn spent(
-        &self,
-        check: &Ck<'_, '_>,
-        local: Local<Unknown>,
-        path: &[u32],
-        whole: bool,
-    ) -> Option<Spot> {
+    fn spent(&self, check: &Ck<'_, '_>, local: Local, path: &[u32], whole: bool) -> Option<Spot> {
         let (mut local, mut path, mut after) = (local, path.to_vec(), None);
         loop {
             if let Some(place) = self.spent_after(check, local, &path, whole, after) {
@@ -260,7 +253,7 @@ impl Index {
     fn spent_after(
         &self,
         check: &Ck<'_, '_>,
-        local: Local<Unknown>,
+        local: Local,
         path: &[u32],
         whole: bool,
         after: Option<u32>,
@@ -358,7 +351,7 @@ fn asked<T>(check: &mut Ck<'_, '_>, question: impl FnOnce(&Index, &Ck<'_, '_>) -
 /// it that holds the field path `path`: a use of the local, or of a field
 /// read of it on the way to the path, that stands on the path and not in
 /// an earlier branch of a `match` whose branches are still being walked.
-pub(crate) fn spent(check: &mut Ck<'_, '_>, local: Local<Unknown>, path: &[u32]) -> Option<Spot> {
+pub(crate) fn spent(check: &mut Ck<'_, '_>, local: Local, path: &[u32]) -> Option<Spot> {
     asked(check, |index, check| index.spent(check, local, path, true))
 }
 
@@ -367,7 +360,7 @@ pub(crate) fn spent(check: &mut Ck<'_, '_>, local: Local<Unknown>, path: &[u32])
 /// field, and a use of the record whole is the opening's.
 pub(crate) fn spent_through_field(
     check: &mut Ck<'_, '_>,
-    local: Local<Unknown>,
+    local: Local,
     path: &[u32],
 ) -> Option<Spot> {
     asked(check, |index, check| index.spent(check, local, path, false))
@@ -376,13 +369,13 @@ pub(crate) fn spent_through_field(
 /// Whether a statement on the path to where the search stands opened
 /// `local` into names, one for each field: its fields are those names,
 /// and a search reads them and not the local.
-pub(crate) fn opened_into_names(check: &mut Ck<'_, '_>, local: Local<Unknown>) -> bool {
+pub(crate) fn opened_into_names(check: &mut Ck<'_, '_>, local: Local) -> bool {
     asked(check, |index, check| index.opened_into_names(check, local))
 }
 
 /// Marks where a part stands that is walked later (`Check::later`), and
 /// keeps the `match`es open there, for a search answered there.
-pub(crate) fn later(check: &mut Ck<'_, '_>) -> Later<Unknown> {
+pub(crate) fn later(check: &mut Ck<'_, '_>) -> Later {
     let later = check.later();
     let mut index = std::mem::take(&mut check.elaboration.index);
     index.read_log(check);
@@ -397,7 +390,7 @@ pub(crate) fn later(check: &mut Ck<'_, '_>) -> Later<Unknown> {
 /// Where the search in work stands from here: where `later` marked the
 /// part it fills, or, with none, where the walk stands. The answer is
 /// where it stood, to stand there again.
-pub(crate) fn stand_at(check: &mut Ck<'_, '_>, later: Option<&Later<Unknown>>) -> Option<u32> {
+pub(crate) fn stand_at(check: &mut Ck<'_, '_>, later: Option<&Later>) -> Option<u32> {
     let at = later.and_then(Later::stands_at);
     std::mem::replace(&mut check.elaboration.index.standing_at, at)
 }

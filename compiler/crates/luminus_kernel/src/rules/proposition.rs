@@ -30,7 +30,7 @@ use crate::rules::count::FaultKind;
 use crate::rules::evaluate::Arm;
 use crate::rules::mentions::{Mentions, Met, Walk};
 use crate::rules::run::Part;
-use crate::rules::run::{Refusal, Run, Wrong};
+use crate::rules::run::{Refusal, Wrong};
 use crate::rules::spine::{Spine, Stepped};
 use crate::rules::value::{Arguments, Elimination, Global, RigidNode, Value};
 
@@ -46,12 +46,12 @@ pub(crate) enum Owed {
     Proposition,
 }
 
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
 /// A binder as a variable, with its type.
-type Bound<U> = (Value<U>, Value<U>);
+type Bound = (Value, Value);
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Checks that each field of each constructor of a `proposition
     /// type` of the block in work is one a proposition may hold. A type
     /// that states no `proposition` stands. It is asked once every
@@ -60,7 +60,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `FieldNotObjective`, and what the classes refuse.
-    pub fn proposition_holds(&mut self, former: Member) -> Rule<'s, (), R> {
+    pub fn proposition_holds(&mut self, former: Member) -> Rule<()> {
         let Some(Declaration::Former { parameters, .. }) = self.work.declaration(former) else {
             return Ok(());
         };
@@ -100,7 +100,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         constructor: Global,
         parameters: u32,
         itself: Option<Global>,
-    ) -> Rule<'s, bool, R> {
+    ) -> Rule<bool> {
         let declared = self.state.type_by_rule(&self.work, constructor)?;
         if !matches!(self.weak_head(declared)?, Value::FunctionType(_)) {
             return Ok(true);
@@ -144,7 +144,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// under constructors only: the index says what the field is.
     fn fixed_by(
         &mut self,
-        field: Value<R::Unknown>,
+        field: Value,
         result: Arguments,
         parameters: u32,
     ) -> Result<bool, Wrong> {
@@ -155,8 +155,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let Some(index) = self.state.region.value(result.start + position) else {
                 continue;
             };
-            let mut sought =
-                |met: Met<R::Unknown>| matches!(met, Met::Local(local) if local == field);
+            let mut sought = |met: Met| matches!(met, Met::Local(local) if local == field);
             let mut walk = Walk::new(&mut sought);
             if self.mentions(&mut walk, index, true)? == Mentions::UnderConstructors {
                 return Ok(true);
@@ -167,11 +166,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a type is a parameter of which another parameter is the
     /// `Objective`.
-    fn has_objective(
-        &mut self,
-        type_: Value<R::Unknown>,
-        parameters: &[Bound<R::Unknown>],
-    ) -> Result<bool, Wrong> {
+    fn has_objective(&mut self, type_: Value, parameters: &[Bound]) -> Result<bool, Wrong> {
         let type_ = self.weak_head(type_)?;
         if !parameters.iter().any(|(parameter, _)| *parameter == type_) {
             return Ok(false);
@@ -214,9 +209,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn match_reads(
         &mut self,
         former: RigidNode,
-        scrutinee_type: Value<R::Unknown>,
-        motive: Value<R::Unknown>,
-    ) -> Rule<'s, bool, R> {
+        scrutinee_type: Value,
+        motive: Value,
+    ) -> Rule<bool> {
         let Some(owed) = self.motive_matters(former, scrutinee_type)? else {
             return Ok(false);
         };
@@ -239,8 +234,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn motive_matters(
         &mut self,
         former: RigidNode,
-        scrutinee_type: Value<R::Unknown>,
-    ) -> Rule<'s, Option<Owed>, R> {
+        scrutinee_type: Value,
+    ) -> Rule<Option<Owed>> {
         if self.is_known(former.global(), |known| {
             matches!(known, Known::Quotient { .. })
         }) {
@@ -276,10 +271,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// where no `match` of the neutral is such, or the indices do not
     /// convert. O(1) for a neutral that holds no `match`; else the type
     /// of the value, which is kept, and one comparison of two types.
-    pub(crate) fn match_step(
-        &mut self,
-        spine: &Spine<R::Unknown>,
-    ) -> Result<Option<Stepped<R::Unknown>>, Wrong> {
+    pub(crate) fn match_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
         if self.state.region.neutrals[spine.top().0].plain {
             return Ok(None);
         }

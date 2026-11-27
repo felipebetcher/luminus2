@@ -85,7 +85,7 @@ use luminus_terms::{Class, Declaration, Kind, Known};
 
 use crate::rules::check::Check;
 use crate::rules::count::{Bracket, Opened};
-use crate::rules::run::{Part, Refusal, Run, Wrong};
+use crate::rules::run::{Part, Refusal, Wrong};
 use crate::rules::value::{Arguments, Global, Head, Holding, Local, Origin, RigidNode, Value};
 use crate::rules::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
 
@@ -300,7 +300,7 @@ impl Held {
     }
 }
 
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
 /// Whether two marks hold a value of a type of this class alike at every
 /// instance, at each class an answer not known may come to, and the type
@@ -350,7 +350,7 @@ impl<T> Answered<T> {
 }
 
 /// A binder of a function type: its position, and its type.
-pub type BinderAt<U> = (usize, Value<U>);
+pub type BinderAt = (usize, Value);
 
 /// A question whose answer is told with whether it is final
 /// (`Check::answered_begins`). Only `Check::answered_ends` takes it.
@@ -358,7 +358,7 @@ pub type BinderAt<U> = (usize, Value<U>);
 #[must_use]
 pub struct Answering(bool, Opened);
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Opens a question whose answer is told with whether it is final
     /// (`answered_ends`). What is read around it is told nothing of it.
     /// O(1).
@@ -405,8 +405,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         left: Option<Class>,
         right: Option<Class>,
-        type_: Value<R::Unknown>,
-    ) -> Result<bool, Refusal<R::Unknown>> {
+        type_: Value,
+    ) -> Result<bool, Refusal> {
         if left == right {
             return Ok(true);
         }
@@ -422,8 +422,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// What the classes refuse but an unknown they wait on.
     pub(crate) fn marks_apart(
         &mut self,
-        left: (Option<Class>, Value<R::Unknown>),
-        right: (Option<Class>, Value<R::Unknown>),
+        left: (Option<Class>, Value),
+        right: (Option<Class>, Value),
     ) -> Result<Option<bool>, Wrong> {
         if left.0 == right.0 {
             return Ok(Some(false));
@@ -447,7 +447,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// The unknown the type waits on, `NotAType` for what is no type, and
     /// the bound of the check.
-    pub fn class_of(&mut self, type_: Value<R::Unknown>) -> Rule<'s, TypeClass, R> {
+    pub fn class_of(&mut self, type_: Value) -> Rule<TypeClass> {
         self.walk(&mut ClassOf, type_)
     }
 
@@ -455,10 +455,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// a length that is zero (`language/memory.md`, Arrays): its
     /// declaration states `linear Type`, the most a declared former can
     /// say. None for any other type.
-    fn array_class(
-        &mut self,
-        node: crate::rules::value::RigidNode,
-    ) -> Rule<'s, Option<TypeClass>, R> {
+    fn array_class(&mut self, node: crate::rules::value::RigidNode) -> Rule<Option<TypeClass>> {
         if !matches!(
             self.known_name(node.global()),
             Some(Known::Former {
@@ -494,7 +491,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// of a function type: a `type` answers by the class it states alone,
     /// so that the class of a function type never reads the fields of a
     /// `type` that may not be whole yet.
-    fn known_proposition(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+    fn known_proposition(&mut self, type_: Value) -> Rule<bool> {
         match self.weak_head(type_)? {
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
@@ -506,7 +503,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a member is an `external` none of whose binders has the
     /// sort `tracked Type`. O(the binders).
-    fn is_token_former(&mut self, global: Global) -> Rule<'s, bool, R> {
+    fn is_token_former(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
             self.state.declaration(&self.work, global, Part::Kind),
             Some(Declaration::External { .. })
@@ -533,7 +530,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// What is known of a type that waits: what the sort that is its type
     /// selects.
-    fn selected_class(&mut self, type_: Value<R::Unknown>) -> Rule<'s, TypeClass, R> {
+    fn selected_class(&mut self, type_: Value) -> Rule<TypeClass> {
         let Some(sort) = self.type_of_waiting(type_)? else {
             return Err(self.refuse(type_, Wrong::NotAType));
         };
@@ -545,7 +542,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The class the sort that ends the declared type of a member writes,
     /// where the member is applied to all it takes.
-    pub(crate) fn stated_class(&mut self, node: RigidNode) -> Rule<'s, Option<Class>, R> {
+    pub(crate) fn stated_class(&mut self, node: RigidNode) -> Rule<Option<Class>> {
         let declared = self.state.declared_type(&self.work, node.mention)?;
         let result = match node.arguments {
             None => declared,
@@ -566,7 +563,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The class the fields of a `type` give it, at its arguments,
     /// whatever class it states.
-    fn class_by_fields(&mut self, node: RigidNode) -> Rule<'s, TypeClass, R> {
+    fn class_by_fields(&mut self, node: RigidNode) -> Rule<TypeClass> {
         self.walk_former(&mut ClassOf, node)
     }
 
@@ -601,7 +598,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         former: Global,
         parameters: Option<&crate::rules::typing::Telescope>,
-    ) -> Rule<'s, bool, R> {
+    ) -> Rule<bool> {
         let mention = self.state.by_rule(former)?;
         let arguments = parameters.map(|telescope| self.given(telescope));
         let class = self.class_by_fields(RigidNode { mention, arguments })?;
@@ -610,7 +607,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The class a value held `tracked` is read at: a `ghost type` is read
     /// by its fields there, which may hold a token.
-    fn class_under_tracked(&mut self, type_: Value<R::Unknown>) -> Rule<'s, TypeClass, R> {
+    fn class_under_tracked(&mut self, type_: Value) -> Rule<TypeClass> {
         let weak = self.weak_head(type_)?;
         if let Value::Rigid(rigid) = weak {
             let node = self.state.region.rigids[rigid.0];
@@ -631,12 +628,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What `class_of` refuses.
-    pub fn held(
-        &mut self,
-        mark: Option<Class>,
-        type_: Value<R::Unknown>,
-        inside: Held,
-    ) -> Rule<'s, Held, R> {
+    pub fn held(&mut self, mark: Option<Class>, type_: Value, inside: Held) -> Rule<Held> {
         if mark == Some(Class::Ghost) || inside == Held::Ghost {
             return Ok(Held::Ghost);
         }
@@ -657,7 +649,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What `class_of` refuses.
-    pub fn held_local(&mut self, local: Local<R::Unknown>) -> Rule<'s, Held, R> {
+    pub fn held_local(&mut self, local: Local) -> Rule<Held> {
         let mut chain = vec![local];
         while let Origin::Field {
             from: Value::Local(from),
@@ -709,7 +701,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What `class_of` refuses.
-    pub fn declared_erased(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+    pub fn declared_erased(&mut self, type_: Value) -> Rule<bool> {
         let mut type_ = self.weak_head(type_)?;
         if let Value::Rigid(rigid) = type_ {
             let former = self.state.region.rigids[rigid.0];
@@ -743,7 +735,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// As `class_of`.
-    pub(crate) fn counted_class(&mut self, type_: Value<R::Unknown>) -> Rule<'s, TypeClass, R> {
+    pub(crate) fn counted_class(&mut self, type_: Value) -> Rule<TypeClass> {
         let type_ = self.weak_head(type_)?;
         let Value::FunctionType(closure) = type_ else {
             return self.class_of(type_);
@@ -758,9 +750,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// with no `->` states that it runs.
     pub(crate) fn kind_found(
         &mut self,
-        binders: &[(Option<Class>, Value<R::Unknown>)],
-        result: Value<R::Unknown>,
-    ) -> Rule<'s, Kind, R> {
+        binders: &[(Option<Class>, Value)],
+        result: Value,
+    ) -> Rule<Kind> {
         let result = self.weak_head(result)?;
         if let Value::Sort(..) = result {
             return Ok(Kind::Erased);
@@ -794,10 +786,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `NotAFunction`, and the bound of the check.
-    pub fn defaults_no_call_finds(
-        &mut self,
-        function_type: Value<R::Unknown>,
-    ) -> Rule<'s, Vec<BinderAt<R::Unknown>>, R> {
+    pub fn defaults_no_call_finds(&mut self, function_type: Value) -> Rule<Vec<BinderAt>> {
         let mut telescope = self.telescope(function_type)?;
         let signs = self.signature(&telescope)?;
         let closure = self.closure_of(&telescope);
@@ -870,10 +859,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `NotAFunction`, and what `class_of` refuses.
-    pub fn takes_or_gives_used_once(
-        &mut self,
-        function_type: Value<R::Unknown>,
-    ) -> Rule<'s, bool, R> {
+    pub fn takes_or_gives_used_once(&mut self, function_type: Value) -> Rule<bool> {
         let mut telescope = self.telescope(function_type)?;
         if self.telescope_kind(&telescope)? == Kind::Erased {
             return Ok(false);
@@ -907,7 +893,7 @@ fn kind_class(kind: Kind) -> TypeClass {
 /// least the parts allow, a field read as its mark holds it.
 pub(crate) struct ClassOf;
 
-impl<'s, R: Run<'s>> Property<'s, R> for ClassOf {
+impl<'s> Property<'s> for ClassOf {
     type Answer = TypeClass;
 
     fn asked(&self) -> Asked {
@@ -919,7 +905,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for ClassOf {
     }
 
     // A tuple type of propositions is one.
-    fn start(&self, shape: Shape<R::Unknown>) -> TypeClass {
+    fn start(&self, shape: Shape) -> TypeClass {
         match shape {
             Shape::Tuple(_) => TypeClass {
                 proposition: true,
@@ -931,10 +917,10 @@ impl<'s, R: Run<'s>> Property<'s, R> for ClassOf {
 
     fn leaf(
         &mut self,
-        check: &mut Check<'s, R>,
-        type_: Value<R::Unknown>,
-        shape: Shape<R::Unknown>,
-    ) -> Rule<'s, Option<TypeClass>, R> {
+        check: &mut Check<'s>,
+        type_: Value,
+        shape: Shape,
+    ) -> Rule<Option<TypeClass>> {
         match shape {
             Shape::Unknown(unknown) => Err(Refusal::Stuck(unknown)),
             Shape::Sort => Ok(Some(TypeClass::GHOST)),
@@ -997,17 +983,13 @@ impl<'s, R: Run<'s>> Property<'s, R> for ClassOf {
 
     // The class reads the fields of a `type` and of a tuple type; a
     // declared former has the class its declaration states.
-    fn enters(&self, part: &WalkPart<R::Unknown>) -> bool {
+    fn enters(&self, part: &WalkPart) -> bool {
         part.polarity == luminus_terms::Polarity::Contained && part.variable.is_some()
     }
 
     // A field held `tracked` reads a `ghost type` by its fields, as a
     // binder held so does (`held`).
-    fn part(
-        &mut self,
-        check: &mut Check<'s, R>,
-        part: &WalkPart<R::Unknown>,
-    ) -> Rule<'s, TypeClass, R> {
+    fn part(&mut self, check: &mut Check<'s>, part: &WalkPart) -> Rule<TypeClass> {
         let read = if part.mark == Some(Class::Tracked) {
             check.class_under_tracked(part.type_)?
         } else {
@@ -1031,10 +1013,10 @@ impl<'s, R: Run<'s>> Property<'s, R> for ClassOf {
     // A `type` that is used once and needs a tag is in the program.
     fn of_former(
         &mut self,
-        check: &mut Check<'s, R>,
+        check: &mut Check<'s>,
         node: RigidNode,
         mut class: TypeClass,
-    ) -> Rule<'s, TypeClass, R> {
+    ) -> Rule<TypeClass> {
         if check.needs_tag(node.global())? {
             class.in_program = class.in_program.max(class.used_once);
         }

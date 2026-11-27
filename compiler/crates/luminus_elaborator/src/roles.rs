@@ -41,7 +41,7 @@ use std::sync::{Arc, OnceLock};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Asked, Conversion, Environment, Typed, Value, Wrong};
 use luminus_syntax::{BinderForm, Expression, Node, Statement, StatementForm, SyntaxTree};
-use luminus_terms::{Block, Member, Read, Term, Unknown};
+use luminus_terms::{Block, Member, Read, Term};
 
 use crate::elaboration::{Ck, Elab, Elaboration, Stop, node as at_node};
 use crate::expression::{own, role_mention};
@@ -713,7 +713,7 @@ fn compared(
     })?;
     let expected = check.value(&typed)?;
     let declared = check.evaluate(declared, Environment::EMPTY)?;
-    let compare = |check: &mut Ck<'_, '_>| -> Elab<Conversion<Unknown>> {
+    let compare = |check: &mut Ck<'_, '_>| -> Elab<Conversion> {
         if constructor {
             by_binders(check, expected, declared)
         } else {
@@ -736,11 +736,7 @@ fn compared(
 /// Two function types compared binder by binder, under one variable for
 /// each, and then by their results, their kinds aside: the type of a
 /// constructor has the kind its rule gives, which no `type` writes.
-fn by_binders(
-    check: &mut Ck<'_, '_>,
-    expected: Value<Unknown>,
-    declared: Value<Unknown>,
-) -> Elab<Conversion<Unknown>> {
+fn by_binders(check: &mut Ck<'_, '_>, expected: Value, declared: Value) -> Elab<Conversion> {
     let (Value::FunctionType(_), Value::FunctionType(_)) =
         (check.weak_head(expected)?, check.weak_head(declared)?)
     else {
@@ -771,11 +767,7 @@ fn by_binders(
 
 /// Whether two function types have binders of one mark each, written or
 /// left out alike; true of two types that are no function types.
-fn signatures_agree(
-    check: &mut Ck<'_, '_>,
-    expected: Value<Unknown>,
-    declared: Value<Unknown>,
-) -> Elab<bool> {
+fn signatures_agree(check: &mut Ck<'_, '_>, expected: Value, declared: Value) -> Elab<bool> {
     let (Value::FunctionType(_), Value::FunctionType(_)) =
         (check.weak_head(expected)?, check.weak_head(declared)?)
     else {
@@ -794,7 +786,7 @@ fn signatures_agree(
 /// A name of the expected type of a role where no binder of the text
 /// binds it: the member that plays the role it names, which is the member
 /// checked for the role read.
-pub(crate) fn mention_in_text(check: &mut Ck<'_, '_>, written: &str) -> Elab<Typed<Unknown>> {
+pub(crate) fn mention_in_text(check: &mut Ck<'_, '_>, written: &str) -> Elab<Typed> {
     let reading = check
         .elaboration
         .reading_role

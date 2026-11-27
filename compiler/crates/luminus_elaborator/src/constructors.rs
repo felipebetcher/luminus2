@@ -11,7 +11,7 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 
 use luminus_kernel::{Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::{Children, Node, Token};
-use luminus_terms::{Class, Target, Unknown};
+use luminus_terms::{Class, Target};
 
 use crate::call::{Answer, Entries, One, argument, read_entries};
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
@@ -26,8 +26,8 @@ use crate::statements::{alone, no_value};
 pub(crate) fn former_applied<'s>(
     check: &mut Ck<'_, 's>,
     former: Node,
-    typed: Typed<Unknown>,
-) -> Elab<Expected<Unknown>> {
+    typed: Typed,
+) -> Elab<Expected> {
     let value = check.value(&typed)?;
     let weak = check.weak_head(value)?;
     let (Shape::Rigid(_, None), _) = check.shape(weak)? else {
@@ -55,10 +55,10 @@ pub(crate) fn former_applied<'s>(
 pub(crate) fn construct<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
-    expected: Expected<Unknown>,
+    expected: Expected,
     name: Which,
     entries: Option<Children<'s>>,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     // A some-type is the one tuple type a constructor goes through.
     if let Some(count) = crate::some::fields(check, expected.type_())? {
         return crate::some::through(check, node, expected, count, |check, asked| {
@@ -134,10 +134,10 @@ pub(crate) fn construct<'s>(
 pub(crate) fn construct_numbered(
     check: &mut Ck<'_, '_>,
     node: Node,
-    expected: Expected<Unknown>,
+    expected: Expected,
     number: u32,
-    field: impl FnOnce(&mut Ck<'_, '_>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+    field: impl FnOnce(&mut Ck<'_, '_>, Expected) -> Elab<Typed>,
+) -> Elab<Typed> {
     let Constructing {
         head,
         count,
@@ -195,7 +195,7 @@ pub(crate) enum Which {
 /// The constructor a value is written with, found in the type expected.
 struct Constructing {
     /// The mention of the constructor.
-    head: Typed<Unknown>,
+    head: Typed,
     /// How many of its binders are parameters of the type.
     count: usize,
     /// The arguments of the type expected, which give those parameters.
@@ -208,9 +208,9 @@ struct Constructing {
 pub(crate) fn record_of(
     check: &mut Ck<'_, '_>,
     node: Node,
-    type_: Value<Unknown>,
+    type_: Value,
     parts: Vec<Operand>,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let written = check.written_typed(type_)?;
     let expected = check.as_expected(&written)?;
     if matches!(check.weak_head(type_)?, Value::TupleType(_)) {
@@ -252,7 +252,7 @@ pub(crate) fn record_of(
 fn constructing(
     check: &mut Ck<'_, '_>,
     node: Node,
-    expected: Value<Unknown>,
+    expected: Value,
     which: Which,
 ) -> Elab<Constructing> {
     let statement = check.elaboration.statement;
@@ -331,7 +331,7 @@ pub(crate) fn unknown_constructor(
     node: Node,
     written: Option<&str>,
     constructors: &[Constructor],
-    type_: Value<Unknown>,
+    type_: Value,
 ) -> Stop {
     let type_text = crate::printer::printed(check, type_);
     unknown_constructor_of(check, node, written, constructors, type_text)

@@ -180,11 +180,7 @@ impl<'a> SourceBinders<'a> {
 
     /// The type of a binder: the one it writes, or, for a bare name of a
     /// result, the type and the mark of the parameter of that name.
-    pub(crate) fn binder(
-        &self,
-        check: &mut Ck<'_, '_>,
-        position: usize,
-    ) -> Elab<BinderPart<Unknown>> {
+    pub(crate) fn binder(&self, check: &mut Ck<'_, '_>, position: usize) -> Elab<BinderPart> {
         let statement = check.elaboration.statement;
         let name = self.name(check, position);
         let binder = match self.binders[position] {
@@ -208,8 +204,7 @@ impl<'a> SourceBinders<'a> {
             Item::Closed(index, _) => {
                 let run = &*check.elaboration;
                 let closed = run.closed[index as usize];
-                let naming: Vec<(luminus_kernel::Local<Unknown>, u32)> = run.closed
-                    [..index as usize]
+                let naming: Vec<(luminus_kernel::Local, u32)> = run.closed[..index as usize]
                     .iter()
                     .filter_map(|before| before.level.map(|level| (before.local, level)))
                     .collect();
@@ -286,8 +281,8 @@ impl<'a> SourceBinders<'a> {
         &self,
         check: &mut Ck<'_, '_>,
         position: usize,
-        asked: Expected<Unknown>,
-    ) -> Elab<DefaultPart<Unknown>> {
+        asked: Expected,
+    ) -> Elab<DefaultPart> {
         let statement = check.elaboration.statement;
         let binder = match self.binders[position] {
             Item::Binder(binder) => binder,
@@ -316,7 +311,7 @@ impl<'a> SourceBinders<'a> {
 
     /// Brings the variable of a binder into scope, with the mark it
     /// writes.
-    pub(crate) fn bound(&self, check: &mut Ck<'_, '_>, position: usize, local: Value<Unknown>) {
+    pub(crate) fn bound(&self, check: &mut Ck<'_, '_>, position: usize, local: Value) {
         let written = self.written_name(check, position);
         let mark = match self.binders[position] {
             Item::Binder(binder) => match check.elaboration.statement.binder(binder) {
@@ -360,16 +355,11 @@ pub(crate) fn function_type_driven<'s>(
     count: usize,
     stated: Option<Kind>,
     builds: Option<usize>,
-    mut binder: impl FnMut(&mut Ck<'_, 's>, usize, Environment) -> Elab<BinderPart<Unknown>>,
-    mut default: impl FnMut(
-        &mut Ck<'_, 's>,
-        usize,
-        Environment,
-        Expected<Unknown>,
-    ) -> Elab<DefaultPart<Unknown>>,
-    mut bound: impl FnMut(&mut Ck<'_, 's>, usize, Value<Unknown>),
-    result: impl FnOnce(&mut Ck<'_, 's>, Environment) -> Elab<Typed<Unknown>>,
-) -> Elab<(Typed<Unknown>, Kinded<Unknown>)> {
+    mut binder: impl FnMut(&mut Ck<'_, 's>, usize, Environment) -> Elab<BinderPart>,
+    mut default: impl FnMut(&mut Ck<'_, 's>, usize, Environment, Expected) -> Elab<DefaultPart>,
+    mut bound: impl FnMut(&mut Ck<'_, 's>, usize, Value),
+    result: impl FnOnce(&mut Ck<'_, 's>, Environment) -> Elab<Typed>,
+) -> Elab<(Typed, Kinded<Unknown>)> {
     let step = check.function_type(Fresh::NEW, count, stated, builds)?;
     let asking = binders_driven(check, step, &mut binder, &mut default, &mut bound)?;
     if let Some((position, local)) = asking.bound() {
@@ -385,32 +375,22 @@ pub(crate) fn function_type_driven<'s>(
 pub(crate) fn tuple_type_driven<'s>(
     check: &mut Ck<'_, 's>,
     count: usize,
-    mut binder: impl FnMut(&mut Ck<'_, 's>, usize, Environment) -> Elab<BinderPart<Unknown>>,
-    mut default: impl FnMut(
-        &mut Ck<'_, 's>,
-        usize,
-        Environment,
-        Expected<Unknown>,
-    ) -> Elab<DefaultPart<Unknown>>,
-    mut bound: impl FnMut(&mut Ck<'_, 's>, usize, Value<Unknown>),
-) -> Elab<Typed<Unknown>> {
+    mut binder: impl FnMut(&mut Ck<'_, 's>, usize, Environment) -> Elab<BinderPart>,
+    mut default: impl FnMut(&mut Ck<'_, 's>, usize, Environment, Expected) -> Elab<DefaultPart>,
+    mut bound: impl FnMut(&mut Ck<'_, 's>, usize, Value),
+) -> Elab<Typed> {
     let step = check.tuple_type(Fresh::NEW, count)?;
     binders_driven(check, step, &mut binder, &mut default, &mut bound)
 }
 
 /// The steps of a telescope of binders, each answered until every binder
 /// is bound: the step after the last.
-fn binders_driven<'s, E: Closing<'s, crate::elaboration::Writing>>(
+fn binders_driven<'s, E: Closing>(
     check: &mut Ck<'_, 's>,
-    mut step: BindersStep<'s, crate::elaboration::Writing, E>,
-    binder: &mut impl FnMut(&mut Ck<'_, 's>, usize, Environment) -> Elab<BinderPart<Unknown>>,
-    default: &mut impl FnMut(
-        &mut Ck<'_, 's>,
-        usize,
-        Environment,
-        Expected<Unknown>,
-    ) -> Elab<DefaultPart<Unknown>>,
-    bound: &mut impl FnMut(&mut Ck<'_, 's>, usize, Value<Unknown>),
+    mut step: BindersStep<E>,
+    binder: &mut impl FnMut(&mut Ck<'_, 's>, usize, Environment) -> Elab<BinderPart>,
+    default: &mut impl FnMut(&mut Ck<'_, 's>, usize, Environment, Expected) -> Elab<DefaultPart>,
+    bound: &mut impl FnMut(&mut Ck<'_, 's>, usize, Value),
 ) -> Elab<E::Closed> {
     loop {
         step = match step {
@@ -440,8 +420,8 @@ pub(crate) fn binders_to<'s>(
     stated: Option<Kind>,
     builds: Option<usize>,
     binders: &[Item],
-    result: impl FnOnce(&mut Ck<'_, 's>) -> Elab<Typed<Unknown>>,
-) -> Elab<(Typed<Unknown>, Kinded<Unknown>)> {
+    result: impl FnOnce(&mut Ck<'_, 's>) -> Elab<Typed>,
+) -> Elab<(Typed, Kinded<Unknown>)> {
     let run = &mut *check.elaboration;
     let depth = run.scope.len();
     let holes = run.of_statement.signature_holes.len();

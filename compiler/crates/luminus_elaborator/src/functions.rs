@@ -13,7 +13,7 @@ use luminus_diagnostics::{Code, Message};
 
 use luminus_kernel::{Asked, Environment, Expected, Fresh, FunctionStep, Refusal, Typed, Value};
 use luminus_syntax::{BinderForm, Children, Expression, Node, Pattern};
-use luminus_terms::{Kind, Unknown};
+use luminus_terms::Kind;
 
 use crate::call::{Callee, Entries, One, read_entries};
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
@@ -25,7 +25,7 @@ use crate::statements::{unit_typed, writing};
 use crate::unify::{Since, settle_statement};
 
 /// What is told the type of a function before its body is read.
-pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Ck<'_, 's>, &Typed<Unknown>) -> Elab<()>;
+pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Ck<'_, 's>, &Typed) -> Elab<()>;
 
 /// What a function written with its signature meets before its body is
 /// read. The signature is the declared type of the function: compared
@@ -36,7 +36,7 @@ pub(crate) enum Before<'a, 's> {
     /// Nothing is known of its type but what it writes.
     Nothing,
     /// The type expected of the function.
-    Expected(Value<Unknown>),
+    Expected(Value),
     /// The member it is the whole value of, told its type, which ends
     /// the walk of the signature itself (`definition.rs`).
     Declare(Declare<'a, 's>),
@@ -49,10 +49,10 @@ pub(crate) enum Before<'a, 's> {
 /// What a `function` of the source gives.
 pub(crate) struct Written {
     /// The function, or the function type where it has no body.
-    pub(crate) typed: Typed<Unknown>,
-    pub(crate) type_: Value<Unknown>,
+    pub(crate) typed: Typed,
+    pub(crate) type_: Value,
     /// The type its signature writes, where it has a body.
-    pub(crate) signature: Option<Typed<Unknown>>,
+    pub(crate) signature: Option<Typed>,
 }
 
 /// A `function` with its binders and its result written: a function type
@@ -85,7 +85,7 @@ fn signature(
     node: Node,
     kind: Option<Kind>,
     closed: Vec<Item>,
-) -> Elab<(Typed<Unknown>, Vec<Item>)> {
+) -> Elab<(Typed, Vec<Item>)> {
     let statement = check.elaboration.statement;
     let Expression::Function {
         binders, result, ..
@@ -222,7 +222,7 @@ fn function_with<'s>(
             },
             |check, _, result| {
                 // Its binders are the entries of the scope from `depth` on.
-                let locals: Vec<Value<Unknown>> = check.elaboration.scope[depth..]
+                let locals: Vec<Value> = check.elaboration.scope[depth..]
                     .iter()
                     .map(|entry| entry.local)
                     .collect();
@@ -260,11 +260,11 @@ fn function_with<'s>(
 /// type.
 pub(crate) fn driven<'s>(
     check: &mut Ck<'_, 's>,
-    mut step: FunctionStep<'s, crate::elaboration::Writing>,
+    mut step: FunctionStep,
     mut name: impl FnMut(&mut Ck<'_, 's>, usize) -> Option<luminus_terms::Name>,
-    mut entered: impl FnMut(&mut Ck<'_, 's>, usize, Value<Unknown>, Option<luminus_terms::Class>),
-    body: impl FnOnce(&mut Ck<'_, 's>, Environment, Expected<Unknown>) -> Elab<Typed<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+    mut entered: impl FnMut(&mut Ck<'_, 's>, usize, Value, Option<luminus_terms::Class>),
+    body: impl FnOnce(&mut Ck<'_, 's>, Environment, Expected) -> Elab<Typed>,
+) -> Elab<Typed> {
     let mut body = Some(body);
     loop {
         step = match step {
@@ -294,13 +294,13 @@ pub(crate) fn driven<'s>(
 /// (`driven`).
 pub(crate) fn function_driven<'s>(
     check: &mut Ck<'_, 's>,
-    expected: Expected<Unknown>,
+    expected: Expected,
     stated: Option<Kind>,
     count: usize,
     name: impl FnMut(&mut Ck<'_, 's>, usize) -> Option<luminus_terms::Name>,
-    entered: impl FnMut(&mut Ck<'_, 's>, usize, Value<Unknown>, Option<luminus_terms::Class>),
-    body: impl FnOnce(&mut Ck<'_, 's>, Environment, Expected<Unknown>) -> Elab<Typed<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+    entered: impl FnMut(&mut Ck<'_, 's>, usize, Value, Option<luminus_terms::Class>),
+    body: impl FnOnce(&mut Ck<'_, 's>, Environment, Expected) -> Elab<Typed>,
+) -> Elab<Typed> {
     let step = check.function(Fresh::NEW, expected, stated, count)?;
     driven(check, step, name, entered, body)
 }
@@ -310,11 +310,7 @@ pub(crate) fn function_driven<'s>(
 /// expected type fixes is filled by it and not by a later stage. Where
 /// the two differ nothing is kept: the rule of the function, once its
 /// body is read, says so.
-fn compared_ahead(
-    check: &mut Ck<'_, '_>,
-    written: Value<Unknown>,
-    expected: Value<Unknown>,
-) -> Elab<()> {
+fn compared_ahead(check: &mut Ck<'_, '_>, written: Value, expected: Value) -> Elab<()> {
     use crate::elaboration::Tried;
     let tried = crate::elaboration::attempt(check, |check| {
         Ok(
@@ -340,8 +336,8 @@ pub(crate) fn lambda<'s>(
     node: Node,
     parameters: Children<'s>,
     body: Node,
-    expected: Expected<Unknown>,
-) -> Elab<Typed<Unknown>> {
+    expected: Expected,
+) -> Elab<Typed> {
     let statement = check.elaboration.statement;
     let telescope = check
         .telescope(expected.type_())
@@ -447,7 +443,7 @@ pub(crate) fn lambda<'s>(
 /// Warns of each binder of a function type that writes `= _` and that
 /// no call can find (LUS2053), with the fix that takes `= _` off: of a
 /// function, and of a constructor, whose fields are its binders.
-pub(crate) fn warn_defaults(check: &mut Ck<'_, '_>, binders: &[Item], type_: Value<Unknown>) {
+pub(crate) fn warn_defaults(check: &mut Ck<'_, '_>, binders: &[Item], type_: Value) {
     let Ok(found_by_no_rule) = check.defaults_no_call_finds(type_) else {
         return;
     };
@@ -497,4 +493,4 @@ pub(crate) fn warn_defaults(check: &mut Ck<'_, '_>, binders: &[Item], type_: Val
 
 /// A binder of a lambda that a pattern takes apart: the pattern, and the
 /// variable of the binder.
-type OpenedBinder = (Node, Value<Unknown>);
+type OpenedBinder = (Node, Value);

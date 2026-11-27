@@ -14,7 +14,7 @@
 
 use luminus_kernel::{Asked, BinderPart, DefaultPart, Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Postfix};
-use luminus_terms::{Class, Unknown};
+use luminus_terms::Class;
 
 use crate::call::{Callee, Entries, One, read_entries};
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
@@ -23,7 +23,7 @@ use crate::unknowns::Purpose;
 
 /// How many fields a type has where it is a some-type: a tuple type
 /// whose last field is `self`.
-pub(crate) fn fields(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<usize>> {
+pub(crate) fn fields(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<usize>> {
     let weak = check.weak_head(type_)?;
     let (Shape::TupleType, weak) = check.shape(weak)? else {
         return Ok(None);
@@ -40,7 +40,7 @@ pub(crate) fn fields(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Opti
 struct Forming {
     /// The former and the subject its walk was, until the field that
     /// applies it.
-    head: Option<(Typed<Unknown>, luminus_kernel::Subject)>,
+    head: Option<(Typed, luminus_kernel::Subject)>,
     /// The binders of the former, those before `next` given.
     telescope: luminus_kernel::Telescope,
     next: usize,
@@ -55,9 +55,9 @@ struct Forming {
 enum Argument {
     /// A parameter written, a default, or a `_`, walked where nothing is
     /// counted.
-    Walked(Typed<Unknown>),
+    Walked(Typed),
     /// A parameter left out: the field that stands for it.
-    Field(luminus_kernel::Local<Unknown>),
+    Field(luminus_kernel::Local),
 }
 
 /// The some-type an expression is, where it stands as a type: the former
@@ -66,7 +66,7 @@ enum Argument {
 pub(crate) fn formed<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
-) -> Elab<Option<luminus_kernel::Typed<Unknown>>> {
+) -> Elab<Option<luminus_kernel::Typed>> {
     let statement = check.elaboration.statement;
     let (primary, entries): (Node, Option<Children<'s>>) = match statement.expression(node) {
         Expression::Name(_) => (node, None),
@@ -256,11 +256,7 @@ pub(crate) fn formed<'s>(
 /// Whether a value of a type found is packed where a type is expected:
 /// the type expected is a some-type, and the type found is a former at
 /// its arguments.
-pub(crate) fn packs(
-    check: &mut Ck<'_, '_>,
-    found: Value<Unknown>,
-    expected: Value<Unknown>,
-) -> Elab<bool> {
+pub(crate) fn packs(check: &mut Ck<'_, '_>, found: Value, expected: Value) -> Elab<bool> {
     if fields(check, expected)?.is_none() {
         return Ok(false);
     }
@@ -274,9 +270,9 @@ pub(crate) fn packs(
 pub(crate) fn packed(
     check: &mut Ck<'_, '_>,
     node: Node,
-    walked: Typed<Unknown>,
-    expected: Expected<Unknown>,
-) -> Elab<Typed<Unknown>> {
+    walked: Typed,
+    expected: Expected,
+) -> Elab<Typed> {
     let count = fields(check, expected.type_())?.ok_or(luminus_kernel::Wrong::Malformed)?;
     through(check, node, expected, count, |check, asked| {
         checked(check, node, walked, asked)
@@ -288,10 +284,10 @@ pub(crate) fn packed(
 pub(crate) fn through<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
-    expected: Expected<Unknown>,
+    expected: Expected,
     count: usize,
-    value: impl FnOnce(&mut Ck<'_, 's>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+    value: impl FnOnce(&mut Ck<'_, 's>, Expected) -> Elab<Typed>,
+) -> Elab<Typed> {
     let mut value = Some(value);
     crate::call::tupled(check, expected, count, |check, parameter| {
         if parameter.position + 1 < count {

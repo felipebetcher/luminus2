@@ -103,7 +103,6 @@ use luminus_kernel::{
     BinderPart, DefaultPart, Expected, Fresh, Held, Standing, Subject, Typed, Value,
 };
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
-use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
 use crate::expression::{Operand, call_with, check_against, stand_at, unknown_type};
@@ -114,18 +113,18 @@ use luminus_structures::Map;
 /// A part in work whose ends give what it writes.
 pub(crate) struct Ends<'s> {
     /// The tuple type of its result.
-    result: Expected<Unknown>,
+    result: Expected,
     /// The names its ends give the current values of, written then
     /// carried, before and after the value.
     written: Vec<&'s str>,
     carried: Vec<Handed<'s>>,
     /// The type of its value.
-    value: Value<Unknown>,
+    value: Value,
     /// Where it is a label's entry: the label, which each end that
     /// does not jump calls, and the part in work at whose end the
     /// label's sequence stands, so that a jump of that part's stands at
     /// an end of this one too.
-    label: Option<(luminus_kernel::Local<Unknown>, usize)>,
+    label: Option<(luminus_kernel::Local, usize)>,
     /// How deep the scope was where it began: a cell bound deeper ends
     /// at each of its ends.
     depth: usize,
@@ -144,7 +143,7 @@ impl Ends<'_> {
     }
 
     /// The type of its value.
-    pub(crate) fn value(&self) -> Value<Unknown> {
+    pub(crate) fn value(&self) -> Value {
         self.value
     }
 
@@ -160,7 +159,7 @@ pub(crate) struct InWork<'s> {
     /// The `loop` itself.
     node: Node,
     /// Its join point.
-    join: Value<Unknown>,
+    join: Value,
     /// The scope where its name came in: a local bound since hides it.
     depth: usize,
     /// The part whose result it gives, by the place of its frame (`context.rs`).
@@ -324,7 +323,7 @@ fn handed_out<'s>(
 }
 
 /// Whether a local is an access to the cell of a local with an address.
-fn of_a_cell(check: &mut Ck<'_, '_>, local: luminus_kernel::Local<Unknown>) -> Elab<bool> {
+fn of_a_cell(check: &mut Ck<'_, '_>, local: luminus_kernel::Local) -> Elab<bool> {
     let type_ = check.local_type(local);
     Ok(match crate::tokens::access_address(check, type_)? {
         Some(address) => matches!(check.force(address)?,
@@ -334,7 +333,7 @@ fn of_a_cell(check: &mut Ck<'_, '_>, local: luminus_kernel::Local<Unknown>) -> E
 }
 
 /// Whether a local of the scope holds a value used once.
-fn used_once(check: &mut Ck<'_, '_>, local: luminus_kernel::Local<Unknown>) -> bool {
+fn used_once(check: &mut Ck<'_, '_>, local: luminus_kernel::Local) -> bool {
     let mark = check.elaboration.mark_of_local(local);
     let type_ = check.local_type(local);
     matches!(
@@ -344,18 +343,12 @@ fn used_once(check: &mut Ck<'_, '_>, local: luminus_kernel::Local<Unknown>) -> b
 }
 
 /// The local that stands for one handed on where the walk is.
-pub(crate) fn standing(
-    check: &Ck<'_, '_>,
-    handed: Handed<'_>,
-) -> Elab<luminus_kernel::Local<Unknown>> {
+pub(crate) fn standing(check: &Ck<'_, '_>, handed: Handed<'_>) -> Elab<luminus_kernel::Local> {
     standing_for(check, handed.origin)
 }
 
 /// The local that stands for an origin where the walk is.
-fn standing_for(
-    check: &Ck<'_, '_>,
-    origin: luminus_kernel::Local<Unknown>,
-) -> Elab<luminus_kernel::Local<Unknown>> {
+fn standing_for(check: &Ck<'_, '_>, origin: luminus_kernel::Local) -> Elab<luminus_kernel::Local> {
     match check.elaboration.standing_for(origin) {
         Some((_, local)) => Ok(local),
         None => Err(luminus_kernel::Wrong::Malformed.into()),
@@ -366,8 +359,8 @@ fn standing_for(
 /// for a rule that places it.
 pub(crate) fn current_standing<'s>(
     check: &mut Ck<'_, 's>,
-    origin: luminus_kernel::Local<Unknown>,
-) -> Elab<Typed<Unknown>> {
+    origin: luminus_kernel::Local,
+) -> Elab<Typed> {
     let local = standing_for(check, origin)?;
     Ok(check.walked_apart(|check| check.variable(Fresh::NEW, local))?)
 }
@@ -453,7 +446,7 @@ fn written_locals<'s>(check: &mut Ck<'_, 's>, node: Node) -> Elab<Vec<&'s str>> 
 
 /// The local a name is bound to where the walk stands, and how many
 /// binders stand outside it.
-pub(crate) fn local_of(check: &Ck<'_, '_>, name: &str) -> Option<(Value<Unknown>, usize)> {
+pub(crate) fn local_of(check: &Ck<'_, '_>, name: &str) -> Option<(Value, usize)> {
     let run = &*check.elaboration;
     let depth = run.find_depth(name)?;
     let entry = run.find(name)?;
@@ -469,7 +462,7 @@ pub(crate) fn local_of(check: &Ck<'_, '_>, name: &str) -> Option<(Value<Unknown>
 /// the local outside would be another type.
 #[derive(Clone)]
 pub(crate) struct Rebinding {
-    locals: Vec<Option<luminus_kernel::Local<Unknown>>>,
+    locals: Vec<Option<luminus_kernel::Local>>,
 }
 
 /// A level of the writer: how many binders its builder had open, where a
@@ -501,7 +494,7 @@ impl WriterLevel {
 impl Rebinding {
     /// The binders stand for these locals, in order, none where a binder
     /// stands for no local.
-    pub(crate) fn standing_for(locals: Vec<Option<luminus_kernel::Local<Unknown>>>) -> Self {
+    pub(crate) fn standing_for(locals: Vec<Option<luminus_kernel::Local>>) -> Self {
         Self { locals }
     }
 
@@ -514,7 +507,7 @@ impl Rebinding {
         value: bool,
         carried: &[Handed<'_>],
     ) -> Elab<Self> {
-        let mut locals: Vec<Option<luminus_kernel::Local<Unknown>>> = written
+        let mut locals: Vec<Option<luminus_kernel::Local>> = written
             .iter()
             .map(|name| match local_of(check, name) {
                 Some((Value::Local(local), _)) => Some(local),
@@ -538,12 +531,11 @@ impl Rebinding {
     pub(crate) fn written(
         &self,
         check: &mut Ck<'_, '_>,
-        type_: Value<Unknown>,
+        type_: Value,
         level: WriterLevel,
         open: usize,
-    ) -> Elab<Typed<Unknown>> {
-        let naming: Vec<(luminus_kernel::Local<Unknown>, u32)> = self.locals
-            [..open.min(self.locals.len())]
+    ) -> Elab<Typed> {
+        let naming: Vec<(luminus_kernel::Local, u32)> = self.locals[..open.min(self.locals.len())]
             .iter()
             .enumerate()
             .filter_map(|(position, local)| local.map(|local| (local, level.after(position).get())))
@@ -553,12 +545,7 @@ impl Rebinding {
 
     /// A type of the scope outside as it reads where every binder is
     /// open, the first at `level` of the writer.
-    fn read(
-        &self,
-        check: &mut Ck<'_, '_>,
-        type_: Value<Unknown>,
-        level: WriterLevel,
-    ) -> Elab<Value<Unknown>> {
+    fn read(&self, check: &mut Ck<'_, '_>, type_: Value, level: WriterLevel) -> Elab<Value> {
         let typed = self.written(check, type_, level, self.locals.len())?;
         Ok(check.value(&typed)?)
     }
@@ -566,7 +553,7 @@ impl Rebinding {
 
 /// The value a name has where the walk stands, typed apart, for a rule
 /// that places it.
-pub(crate) fn current<'s>(check: &mut Ck<'_, 's>, name: &'s str) -> Elab<Typed<Unknown>> {
+pub(crate) fn current<'s>(check: &mut Ck<'_, 's>, name: &'s str) -> Elab<Typed> {
     let Some((Value::Local(local), _)) = local_of(check, name) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -586,7 +573,7 @@ pub(crate) fn mark_of(check: &Ck<'_, '_>, name: &str) -> Option<luminus_terms::C
 }
 
 /// The type of a local a name is bound to where the walk stands.
-pub(crate) fn type_of(check: &Ck<'_, '_>, name: &str) -> Elab<Value<Unknown>> {
+pub(crate) fn type_of(check: &Ck<'_, '_>, name: &str) -> Elab<Value> {
     let Some((Value::Local(local), _)) = local_of(check, name) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -599,8 +586,8 @@ fn result_type<'s>(
     check: &mut Ck<'_, 's>,
     written: &[&'s str],
     carried: &[Handed<'s>],
-    value: Value<Unknown>,
-) -> Elab<Typed<Unknown>> {
+    value: Value,
+) -> Elab<Typed> {
     let mut fields = Vec::with_capacity(written.len() + carried.len() + 1);
     for name in written {
         fields.push((Some(*name), type_of(check, name)?, mark_of(check, name)));
@@ -670,7 +657,7 @@ pub(crate) fn under_binders<'s, T>(
     (rebinding, inside): (&Rebinding, WriterLevel),
     walk: impl FnOnce(&mut Ck<'_, 's>) -> Elab<T>,
 ) -> Elab<T> {
-    let saved: Vec<(usize, Value<Unknown>)> = check
+    let saved: Vec<(usize, Value)> = check
         .elaboration
         .context
         .iter::<Ends>()
@@ -712,9 +699,9 @@ pub(crate) fn exit<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
     ends: usize,
-    value: Option<luminus_kernel::Local<Unknown>>,
-    expected: Expected<Unknown>,
-) -> Elab<Typed<Unknown>> {
+    value: Option<luminus_kernel::Local>,
+    expected: Expected,
+) -> Elab<Typed> {
     let (written, carried) = {
         let ends = &check.elaboration.context.get::<Ends>(ends);
         (ends.written.clone(), ends.carried.clone())
@@ -893,7 +880,7 @@ pub(crate) fn comes_back<'s>(
     node: Node,
     name: &str,
     postfixes: &[Postfix<'s>],
-) -> Elab<Option<Typed<Unknown>>> {
+) -> Elab<Option<Typed>> {
     let ([Postfix::Call(entries)], Standing::Erased) = (postfixes, check.standing()) else {
         return Ok(None);
     };
@@ -994,9 +981,9 @@ pub(crate) fn jumped<'s>(
     node: Node,
     jump: Jump<'s>,
     ends: usize,
-    value: Option<luminus_kernel::Local<Unknown>>,
-    expected: Expected<Unknown>,
-) -> Elab<Typed<Unknown>> {
+    value: Option<luminus_kernel::Local>,
+    expected: Expected,
+) -> Elab<Typed> {
     let gives = check.elaboration.context.get::<InWork>(jump.of).ends;
     // An end of a label's entry is an end of the part at whose end the
     // label's sequence stands.
@@ -1027,7 +1014,7 @@ fn call_loop<'s>(
     node: Node,
     of: usize,
     entries: Option<Children<'s>>,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let (join, written, carried) = {
         let in_work = &check.elaboration.context.get::<InWork>(of);
         (
@@ -1065,8 +1052,8 @@ pub(crate) fn loop_<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
     (name, invariants, unbounded, body): (Token, Option<Children<'s>>, bool, Node),
-    expected: Option<Expected<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+    expected: Option<Expected>,
+) -> Elab<Typed> {
     let subject = check.subject();
     let statement = check.elaboration.statement;
     let text = statement.token_text(name);
@@ -1373,11 +1360,11 @@ fn join_in<'s>(
 /// (`luminus_kernel`, `join.rs`). The answer is the name.
 pub(crate) fn join_ended(
     check: &mut Ck<'_, '_>,
-    sequence: &mut luminus_kernel::Sequence<Unknown>,
-    binding: luminus_kernel::JoinBinding<Unknown>,
-    function: Typed<Unknown>,
+    sequence: &mut luminus_kernel::Sequence,
+    binding: luminus_kernel::JoinBinding,
+    function: Typed,
     order: Option<&[u32]>,
-) -> Elab<Value<Unknown>> {
+) -> Elab<Value> {
     let walked = binding.function(check, function)?;
     let walked = crate::unify::next(check, walked)?;
     Ok(walked.ends(check, sequence, order)?)
@@ -1388,9 +1375,9 @@ pub(crate) fn join_ended(
 /// entered (`luminus_kernel`, `join.rs`).
 pub(crate) fn label_bound<'s>(
     check: &mut Ck<'_, 's>,
-    sequence: &mut luminus_kernel::Sequence<Unknown>,
-    written: impl FnOnce(&mut Ck<'_, 's>) -> Elab<Typed<Unknown>>,
-) -> Elab<luminus_kernel::LabelBinding<Unknown>> {
+    sequence: &mut luminus_kernel::Sequence,
+    written: impl FnOnce(&mut Ck<'_, 's>) -> Elab<Typed>,
+) -> Elab<luminus_kernel::LabelBinding> {
     let declaring = check.label_begins(Fresh::NEW, sequence, None)?;
     let written = written(check)?;
     let typed = declaring.answer(check, written)?;
@@ -1404,11 +1391,11 @@ pub(crate) fn label_bound<'s>(
 /// opened as its body. The answer is the parameters.
 pub(crate) fn label_ended(
     check: &mut Ck<'_, '_>,
-    sequence: &mut luminus_kernel::Sequence<Unknown>,
-    binding: luminus_kernel::LabelBinding<Unknown>,
-    entry: Typed<Unknown>,
+    sequence: &mut luminus_kernel::Sequence,
+    binding: luminus_kernel::LabelBinding,
+    entry: Typed,
     names: &[Option<&str>],
-) -> Elab<Vec<Value<Unknown>>> {
+) -> Elab<Vec<Value>> {
     let entry = binding.entry(check, entry)?;
     let entry = crate::unify::next(check, entry)?;
     let interned: Vec<Option<luminus_terms::Name>> = names
@@ -1426,14 +1413,11 @@ fn signature<'s>(
     (kind, node): (luminus_terms::Kind, Node),
     (written, carried): (&[&'s str], &[Handed<'s>]),
     invariants: &[Item],
-    (result, meeting): (Value<Unknown>, Option<usize>),
+    (result, meeting): (Value, Option<usize>),
     mut fuel: Option<&mut Option<crate::measure::Made>>,
-) -> Elab<Typed<Unknown>> {
-    let mut given: Vec<(
-        Option<&'s str>,
-        Value<Unknown>,
-        Option<luminus_terms::Class>,
-    )> = Vec::with_capacity(written.len() + carried.len());
+) -> Elab<Typed> {
+    let mut given: Vec<(Option<&'s str>, Value, Option<luminus_terms::Class>)> =
+        Vec::with_capacity(written.len() + carried.len());
     for name in written {
         given.push((Some(*name), type_of(check, name)?, mark_of(check, name)));
     }
@@ -1475,7 +1459,7 @@ fn signature<'s>(
                 })
             }
             None if position == fuel_at => {
-                let binders: Vec<(Option<&str>, Value<Unknown>)> = check.elaboration.scope[depth..]
+                let binders: Vec<(Option<&str>, Value)> = check.elaboration.scope[depth..]
                     .iter()
                     .map(|entry| (entry.name, entry.local))
                     .collect();
@@ -1548,7 +1532,7 @@ fn signature<'s>(
 
 /// An invariant runs nothing: a value that runs is a written variable
 /// (LUS2022).
-fn invariant_erased(check: &mut Ck<'_, '_>, part: &BinderPart<Unknown>, item: Item) -> Elab<()> {
+fn invariant_erased(check: &mut Ck<'_, '_>, part: &BinderPart, item: Item) -> Elab<()> {
     let type_ = check.value(&part.type_)?;
     match check.held(part.mark, type_, Held::Linear) {
         Ok(Held::Ghost | Held::Tracked) => Ok(()),
@@ -1591,7 +1575,7 @@ fn call_loop_at_entry<'s>(
     join: InWork<'s>,
     written: &[&'s str],
     carried: &[Handed<'s>],
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let Value::Local(local) = join.join else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -1656,7 +1640,7 @@ fn handed_type<'s>(
     carried: &[Handed<'s>],
     index: usize,
     (depth, position): (usize, usize),
-) -> Elab<(Value<Unknown>, Option<luminus_terms::Class>)> {
+) -> Elab<(Value, Option<luminus_terms::Class>)> {
     let handed = carried[index];
     if handed.cell {
         let held = crate::cells::cell_of(check, handed.origin)
@@ -1714,7 +1698,7 @@ pub(crate) fn carried<'s>(
 /// handed as any other.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Handed<'s> {
-    pub(crate) origin: luminus_kernel::Local<Unknown>,
+    pub(crate) origin: luminus_kernel::Local,
     pub(crate) name: Option<&'s str>,
     /// A token the search may take inside, read by a name or not, which
     /// a call and an end ask of the search.
@@ -1746,7 +1730,7 @@ fn handed_locals<'s>(
     tokens: bool,
 ) -> Elab<Vec<Handed<'s>>> {
     let mut read_locals = Vec::new();
-    let mut handed: Vec<(usize, Handed<'s>, luminus_kernel::Local<Unknown>)> = Vec::new();
+    let mut handed: Vec<(usize, Handed<'s>, luminus_kernel::Local)> = Vec::new();
     for &also in also {
         if let Some((position, local)) = check.elaboration.standing_for(also.origin) {
             read_locals.push(local);
@@ -1853,7 +1837,7 @@ fn handed_locals<'s>(
 #[derive(Default)]
 pub(crate) struct Dependents {
     indexed: Vec<u32>,
-    of: Map<luminus_kernel::Local<Unknown>, Vec<Dependent>>,
+    of: Map<luminus_kernel::Local, Vec<Dependent>>,
 }
 
 /// A local whose type names another: its binder and its place in the
@@ -1862,15 +1846,15 @@ pub(crate) struct Dependents {
 struct Dependent {
     position: u32,
     binder: u32,
-    local: luminus_kernel::Local<Unknown>,
+    local: luminus_kernel::Local,
 }
 
 /// The locals in scope whose types name `local`, each with its place in
 /// the scope (`Dependents`).
 fn dependents_of(
     check: &mut Ck<'_, '_>,
-    local: luminus_kernel::Local<Unknown>,
-) -> Elab<Vec<(usize, luminus_kernel::Local<Unknown>)>> {
+    local: luminus_kernel::Local,
+) -> Elab<Vec<(usize, luminus_kernel::Local)>> {
     let run = &mut *check.elaboration;
     let kept = run.indexed_standing(&run.dependents.indexed, |&binder| binder);
     run.dependents.indexed.truncate(kept);
@@ -1957,10 +1941,10 @@ fn opened<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
     subject: &Subject,
-    result: Typed<Unknown>,
+    result: Typed,
     written: &[&'s str],
     carried: &[Option<Handed<'s>>],
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let began = subject.began();
     // The tuple is a name in front, and the statement opens the name:
     // its fields are those of the name's slot, held as the tuple is.
@@ -2112,8 +2096,8 @@ fn handed_to_label<'s>(
 pub(crate) fn label<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
-    declared: Option<Expected<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+    declared: Option<Expected>,
+) -> Elab<Typed> {
     let (written, carried) = handed_to_label(check, node)?;
     let value = match declared {
         Some(declared) => declared,
@@ -2223,10 +2207,10 @@ fn label_signature<'s>(
     check: &mut Ck<'_, 's>,
     kind: luminus_terms::Kind,
     (written, carried): (&[&'s str], &[Handed<'s>]),
-    value: Value<Unknown>,
-    result: Value<Unknown>,
-) -> Elab<Typed<Unknown>> {
-    let mut given: Vec<(Option<&'s str>, Value<Unknown>)> = Vec::new();
+    value: Value,
+    result: Value,
+) -> Elab<Typed> {
+    let mut given: Vec<(Option<&'s str>, Value)> = Vec::new();
     for name in written {
         given.push((Some(*name), type_of(check, name)?));
     }
@@ -2283,11 +2267,7 @@ pub(crate) fn function_body<'s, T>(
 /// The body of a function against its result: nothing of the function
 /// follows it, so it gives no names it writes, which are the function's
 /// binders or its own.
-pub(crate) fn body<'s>(
-    check: &mut Ck<'_, 's>,
-    body: Node,
-    result: Expected<Unknown>,
-) -> Elab<Typed<Unknown>> {
+pub(crate) fn body<'s>(check: &mut Ck<'_, 's>, body: Node, result: Expected) -> Elab<Typed> {
     let outer = check.elaboration.of_statement.body.replace(body);
     let walked = check_against(check, body, result);
     check.elaboration.of_statement.body = outer;
@@ -2301,9 +2281,9 @@ pub(crate) fn body<'s>(
 pub(crate) fn writing_part<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
-    (expected, meets): (Option<Expected<Unknown>>, bool),
-    walk: impl FnOnce(&mut Ck<'_, 's>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
-) -> Elab<Option<Typed<Unknown>>> {
+    (expected, meets): (Option<Expected>, bool),
+    walk: impl FnOnce(&mut Ck<'_, 's>, Expected) -> Elab<Typed>,
+) -> Elab<Option<Typed>> {
     if ends_at(check, node).is_some() || check.elaboration.of_statement.body == Some(node) {
         return Ok(None);
     }
@@ -2457,7 +2437,7 @@ pub(crate) fn write<'s>(
 /// variables of a loop, and the names a part writes, are a telescope at
 /// every write, as the binders of the loop and the fields of the part's
 /// result are (`Rebinding`). O(the locals the type names).
-fn telescoped(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Value<Unknown>> {
+fn telescoped(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Value> {
     let mut naming = Vec::new();
     for local in check.locals_named(type_)? {
         let run = &*check.elaboration;
@@ -2493,7 +2473,7 @@ fn telescoped(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Value<Unkno
 /// point its body is, which `self` and its label name.
 pub(crate) struct Recursive<'s> {
     label: Option<&'s str>,
-    join: luminus_kernel::Local<Unknown>,
+    join: luminus_kernel::Local,
     /// The scope where it came in: a local bound since hides its label.
     depth: usize,
 }
@@ -2515,7 +2495,7 @@ pub(crate) fn calls_itself(check: &Ck<'_, '_>, label: Option<Token>, body: Optio
 }
 
 /// The join point `self` names, where it names one.
-pub(crate) fn self_join(check: &Ck<'_, '_>) -> Option<luminus_kernel::Local<Unknown>> {
+pub(crate) fn self_join(check: &Ck<'_, '_>) -> Option<luminus_kernel::Local> {
     check
         .elaboration
         .context
@@ -2524,7 +2504,7 @@ pub(crate) fn self_join(check: &Ck<'_, '_>) -> Option<luminus_kernel::Local<Unkn
 }
 
 /// The join point a label names, where no local bound since hides it.
-pub(crate) fn label_join(check: &Ck<'_, '_>, name: &str) -> Option<luminus_kernel::Local<Unknown>> {
+pub(crate) fn label_join(check: &Ck<'_, '_>, name: &str) -> Option<luminus_kernel::Local> {
     let run = &*check.elaboration;
     let (_, recursive) = run
         .context
@@ -2545,10 +2525,10 @@ pub(crate) fn local_recursion<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
     label: Option<&'s str>,
-    (type_, names, parameters): (Value<Unknown>, &[Option<&'s str>], &[Value<Unknown>]),
+    (type_, names, parameters): (Value, &[Option<&'s str>], &[Value]),
     body: Node,
-    result: Expected<Unknown>,
-) -> Elab<Typed<Unknown>> {
+    result: Expected,
+) -> Elab<Typed> {
     let Some(mut writing) = front::take(check) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -2577,9 +2557,9 @@ fn recursive_join<'s>(
     writing: &mut crate::statements::Writing<'s>,
     node: Node,
     label: Option<&'s str>,
-    (type_, names): (Value<Unknown>, &[Option<&'s str>]),
+    (type_, names): (Value, &[Option<&'s str>]),
     body: Node,
-) -> Elab<luminus_kernel::Local<Unknown>> {
+) -> Elab<luminus_kernel::Local> {
     writing.reserve(check, 1);
     let interned = label.map(|label| check.writer_mut().name(label));
     // The join point has a fuel after the function's binders, whose

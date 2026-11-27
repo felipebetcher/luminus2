@@ -32,7 +32,7 @@ use std::sync::Arc;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Fresh, Typed, Value};
 use luminus_syntax::{Expression, Node, Postfix, Token};
-use luminus_terms::{Block, Member, Unknown};
+use luminus_terms::{Block, Member};
 
 use crate::elaboration::{Ck, Elab, Elaboration, Stop, node as at_node, token as at_token};
 use crate::names::{Failure, Found, Module, Names, Program, Reached, Stands};
@@ -41,7 +41,7 @@ use crate::outside::{Asked, Asking};
 /// What a name stands for where it is written.
 pub(crate) enum Resolved<'s> {
     /// A binder in scope: its local.
-    Local(Value<Unknown>),
+    Local(Value),
     /// A member of the block in work; none where its definition failed.
     Own(Option<Member>),
     /// A name of the file, or one a block binds to a module or a field.
@@ -120,7 +120,7 @@ pub(crate) fn member<'s>(
     check: &mut Ck<'_, 's>,
     block: &'s Arc<Block>,
     member: Member,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let target = check.writer_mut().import(block, member);
     Ok(check.mention(Fresh::NEW, target)?)
 }

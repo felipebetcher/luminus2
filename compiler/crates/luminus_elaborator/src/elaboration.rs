@@ -58,8 +58,7 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
-    Budget, Check, Checkpoint, Environment, Local, MadeAs, Refinement, Refusal, Run, Typed, Value,
-    Work as _, Wrong,
+    Budget, Check, Checkpoint, Environment, Local, MadeAs, Refinement, Refusal, Typed, Value, Wrong,
 };
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
@@ -84,12 +83,12 @@ use luminus_structures::{Map, Set};
 /// it, runs the code and closes it with what the code answered, so it is
 /// closed on every path.
 pub(crate) struct Ck<'a, 's> {
-    pub(crate) check: &'a mut Check<'s, Writing>,
+    pub(crate) check: &'a mut Check<'s>,
     pub(crate) elaboration: &'a mut Elaboration<'s>,
 }
 
 impl<'s> std::ops::Deref for Ck<'_, 's> {
-    type Target = Check<'s, Writing>;
+    type Target = Check<'s>;
 
     fn deref(&self) -> &Self::Target {
         self.check
@@ -107,8 +106,8 @@ impl<'s> Ck<'_, 's> {
     /// (`Check::part_begins`).
     pub(crate) fn walked<E>(
         &mut self,
-        walk: impl FnOnce(&mut Self) -> Result<Typed<Unknown>, E>,
-    ) -> Result<Typed<Unknown>, E> {
+        walk: impl FnOnce(&mut Self) -> Result<Typed, E>,
+    ) -> Result<Typed, E> {
         let part = self.check.part_begins();
         let walked = walk(self);
         self.check.part_ends(part, walked)
@@ -118,8 +117,8 @@ impl<'s> Ck<'_, 's> {
     /// (`Check::part_apart_begins`).
     pub(crate) fn walked_apart<E>(
         &mut self,
-        walk: impl FnOnce(&mut Self) -> Result<Typed<Unknown>, E>,
-    ) -> Result<Typed<Unknown>, E> {
+        walk: impl FnOnce(&mut Self) -> Result<Typed, E>,
+    ) -> Result<Typed, E> {
         let part = self.check.part_apart_begins();
         let walked = walk(self);
         self.check.part_ends(part, walked)
@@ -136,8 +135,8 @@ impl<'s> Ck<'_, 's> {
     /// Walks a part the checker computes (`Check::computed_begins`).
     pub(crate) fn computed<E>(
         &mut self,
-        walk: impl FnOnce(&mut Self) -> Result<Typed<Unknown>, E>,
-    ) -> Result<Typed<Unknown>, E> {
+        walk: impl FnOnce(&mut Self) -> Result<Typed, E>,
+    ) -> Result<Typed, E> {
         let computing = self.check.computed_begins();
         let walked = walk(self);
         self.check.computed_ends(computing, walked)
@@ -159,7 +158,7 @@ impl<'s> Ck<'_, 's> {
     /// What the class of the type refuses, before anything is walked.
     pub(crate) fn given_to_name<T>(
         &mut self,
-        type_: Value<Unknown>,
+        type_: Value,
         walk: impl FnOnce(&mut Self) -> T,
     ) -> Result<T, Wrong> {
         let given = self.check.given_to_name_begins(type_)?;
@@ -172,7 +171,7 @@ impl<'s> Ck<'_, 's> {
     /// that is no term was typed in it.
     pub(crate) fn resume<K, T>(
         &mut self,
-        later: &luminus_kernel::Later<Unknown>,
+        later: &luminus_kernel::Later,
         kept: K,
         walk: impl FnOnce(&mut Self, K) -> T,
     ) -> (T, luminus_kernel::Verdict) {
@@ -191,7 +190,7 @@ impl<'s> Ck<'_, 's> {
     /// Asks of a pair as it was asked (`Check::as_asked_begins`).
     pub(crate) fn as_asked<T>(
         &mut self,
-        pair: &luminus_kernel::Undecided<Unknown>,
+        pair: &luminus_kernel::Undecided,
         inside: impl FnOnce(&mut Self) -> T,
     ) -> T {
         let asked = self.check.as_asked_begins(pair);
@@ -221,10 +220,10 @@ impl<'s> Ck<'_, 's> {
     /// What `open` and `stop` refuse, and the bound of the check.
     pub(crate) fn goal_head<T, E: From<Wrong>>(
         &mut self,
-        goal: Value<Unknown>,
-        open: &mut luminus_kernel::Opens<'_, Self, Unknown, E>,
-        stop: &mut luminus_kernel::Stops<'_, Self, Unknown, T, E>,
-    ) -> Result<luminus_kernel::GoalHead<T, Unknown>, E> {
+        goal: Value,
+        open: &mut luminus_kernel::Opens<'_, Self, E>,
+        stop: &mut luminus_kernel::Stops<'_, Self, T, E>,
+    ) -> Result<luminus_kernel::GoalHead<T>, E> {
         use luminus_kernel::{GoalHead, GoalRead};
         let mut reading = self.check.goal_reading(goal);
         loop {
@@ -450,17 +449,17 @@ pub(crate) enum Stop {
     /// checked.
     Reported,
     /// A rule refused, and no place is blamed yet.
-    Refusal(Refusal<Unknown>),
+    Refusal(Refusal),
 }
 
-impl From<Refusal<Unknown>> for Stop {
-    fn from(refusal: Refusal<Unknown>) -> Self {
+impl From<Refusal> for Stop {
+    fn from(refusal: Refusal) -> Self {
         Self::Refusal(refusal)
     }
 }
 
-impl From<luminus_kernel::Mismatched<Unknown>> for Stop {
-    fn from(mismatched: luminus_kernel::Mismatched<Unknown>) -> Self {
+impl From<luminus_kernel::Mismatched> for Stop {
+    fn from(mismatched: luminus_kernel::Mismatched) -> Self {
         Self::Refusal(mismatched.into())
     }
 }
@@ -476,7 +475,7 @@ pub(crate) type Elab<T> = Result<T, Stop>;
 /// A binder in scope.
 pub(crate) struct ScopeEntry<'s> {
     pub(crate) name: Option<&'s str>,
-    pub(crate) local: Value<Unknown>,
+    pub(crate) local: Value,
     /// The record of the binder.
     pub(crate) binder: u32,
     /// The entry of the same name this one hides.
@@ -495,22 +494,22 @@ pub(crate) struct BinderRecord<'s> {
     pub(crate) mark: Option<Class>,
     /// The binder outside it.
     pub(crate) parent: Option<u32>,
-    pub(crate) local: Value<Unknown>,
+    pub(crate) local: Value,
     /// The local it stands for (`Run::origin_of`).
-    origin: Option<Local<Unknown>>,
+    origin: Option<Local>,
 }
 
 /// A comparison kept to the end of the block: it waited on the value of
 /// a binding decided there (`Elaboration::late`).
 pub(crate) struct LateComparison {
-    pub(crate) found: Value<Unknown>,
-    pub(crate) expected: Value<Unknown>,
+    pub(crate) found: Value,
+    pub(crate) expected: Value,
     pub(crate) place: Place,
-    pub(crate) refined: Option<Refinement<Unknown>>,
+    pub(crate) refined: Option<Refinement>,
 }
 
 pub(crate) struct Attempt<'s> {
-    kernel: Checkpoint<'s, Unknown>,
+    kernel: Checkpoint<'s>,
     unknowns: crate::unknowns::Mark,
     logs: crate::logs::Mark,
     /// Where the writer stood: the binders open and the environment of
@@ -583,14 +582,8 @@ pub(crate) struct Elaboration<'s> {
     /// Each premise of an instance the table gave, an unknown, with the
     /// unknown the instance was given to and the slot and the type of
     /// that one's goal: the chain of goals (`operators.rs`, `from_table`).
-    pub(crate) premises: Map<
-        luminus_terms::Unknown,
-        (
-            luminus_terms::Unknown,
-            crate::names::Slot,
-            Value<luminus_terms::Unknown>,
-        ),
-    >,
+    pub(crate) premises:
+        Map<luminus_terms::Unknown, (luminus_terms::Unknown, crate::names::Slot, Value)>,
     /// The role whose expected type the walk reads, where it reads one
     /// (`roles.rs`, `fits_expected`): its names are roles.
     pub(crate) reading_role: Option<crate::roles::Reading>,
@@ -611,10 +604,10 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) scope: Vec<ScopeEntry<'s>>,
     innermost: Map<&'s str, usize>,
     /// The innermost entry of each origin in scope.
-    innermost_of: Map<Local<Unknown>, usize>,
+    innermost_of: Map<Local, usize>,
     pub(crate) binders: Vec<BinderRecord<'s>>,
     pub(crate) statements_made: u32,
-    pub(crate) locals: Map<Local<Unknown>, u32>,
+    pub(crate) locals: Map<Local, u32>,
 
     /// Read through `unknowns`, the one door to it.
     unknowns: Unknowns<'s>,
@@ -638,7 +631,7 @@ pub(crate) struct Elaboration<'s> {
     /// The calls whose rules' conditions are being decided
     /// (`conditional.rs`): a condition asked again under itself, through
     /// the hypotheses that read the same call, is not taken up.
-    pub(crate) conditions_asked: Vec<Value<Unknown>>,
+    pub(crate) conditions_asked: Vec<Value>,
 
     /// The cycles of calls of the block (`termination.rs`).
     pub(crate) cycles: crate::termination::Cycles,
@@ -683,7 +676,7 @@ pub(crate) struct OfStatement<'s> {
     pub(crate) result_parameters: Option<usize>,
     /// Each `_` of the signatures in work that is a binder with no name:
     /// its node, the level of its binder and its variable.
-    pub(crate) signature_holes: Vec<(Node, u32, Local<Unknown>)>,
+    pub(crate) signature_holes: Vec<(Node, u32, Local)>,
     /// The `n` of `budget(n)` on the statement, which the block states
     /// on what it defines.
     pub(crate) budget: Option<std::num::NonZeroU64>,
@@ -806,7 +799,7 @@ impl<'s> Elaboration<'s> {
     }
 
     /// Brings a binder into scope, the innermost. O(1).
-    pub(crate) fn enter(&mut self, name: Option<&'s str>, local: Value<Unknown>) {
+    pub(crate) fn enter(&mut self, name: Option<&'s str>, local: Value) {
         self.enter_marked(name, local, None);
     }
 
@@ -823,7 +816,7 @@ impl<'s> Elaboration<'s> {
     pub(crate) fn enter_marked(
         &mut self,
         name: Option<&'s str>,
-        local: Value<Unknown>,
+        local: Value,
         mark: Option<Class>,
     ) {
         self.enter_for(name, local, mark, None);
@@ -835,9 +828,9 @@ impl<'s> Elaboration<'s> {
     pub(crate) fn enter_standing_for(
         &mut self,
         name: Option<&'s str>,
-        local: Value<Unknown>,
+        local: Value,
         mark: Option<Class>,
-        origin: Local<Unknown>,
+        origin: Local,
     ) {
         self.enter_for(name, local, mark, Some(origin));
     }
@@ -845,9 +838,9 @@ impl<'s> Elaboration<'s> {
     fn enter_for(
         &mut self,
         name: Option<&'s str>,
-        local: Value<Unknown>,
+        local: Value,
         mark: Option<Class>,
-        origin: Option<Local<Unknown>>,
+        origin: Option<Local>,
     ) {
         if let Value::Local(local) = local {
             assert!(
@@ -871,7 +864,7 @@ impl<'s> Elaboration<'s> {
     }
 
     /// Pushes the entry of a binder, under its name and its origin.
-    fn push_entry(&mut self, name: Option<&'s str>, local: Value<Unknown>, binder: u32) {
+    fn push_entry(&mut self, name: Option<&'s str>, local: Value, binder: u32) {
         let at = self.scope.len();
         let hidden = name.and_then(|name| self.innermost.insert(name, at));
         let hidden_origin = match local {
@@ -891,7 +884,7 @@ impl<'s> Elaboration<'s> {
     /// binder it is handed stands for. O(1).
     /// How a message names a local: the name of its binder, or the part
     /// as written it was bound for in front, or `_`.
-    pub(crate) fn named_local(&self, local: Local<Unknown>) -> &str {
+    pub(crate) fn named_local(&self, local: Local) -> &str {
         self.locals
             .get(&local)
             .and_then(|&binder| self.binders[binder as usize].name)
@@ -901,19 +894,19 @@ impl<'s> Elaboration<'s> {
 
     /// The name a local was bound by and its place in the scope, where
     /// its binder is in scope. O(1).
-    pub(crate) fn bound_as(&self, local: Local<Unknown>) -> Option<(&'s str, usize)> {
+    pub(crate) fn bound_as(&self, local: Local) -> Option<(&'s str, usize)> {
         let level = self.bound_at(local)?;
         Some((self.binders[self.scope[level].binder as usize].name?, level))
     }
 
     /// The place in the scope of a local whose binder is in scope. O(1).
-    fn bound_at(&self, local: Local<Unknown>) -> Option<usize> {
+    fn bound_at(&self, local: Local) -> Option<usize> {
         let level = self.binders[*self.locals.get(&local)? as usize].level as usize;
         let entry = self.scope.get(level)?;
         (entry.local == Value::Local(local)).then_some(level)
     }
 
-    pub(crate) fn origin_of(&self, local: Local<Unknown>) -> Local<Unknown> {
+    pub(crate) fn origin_of(&self, local: Local) -> Local {
         self.locals
             .get(&local)
             .and_then(|&binder| self.binders[binder as usize].origin)
@@ -934,7 +927,7 @@ impl<'s> Elaboration<'s> {
 
     /// The innermost local in scope that stands for an origin, with its
     /// place in the scope. O(1).
-    pub(crate) fn standing_for(&self, origin: Local<Unknown>) -> Option<(usize, Local<Unknown>)> {
+    pub(crate) fn standing_for(&self, origin: Local) -> Option<(usize, Local)> {
         let at = *self.innermost_of.get(&origin)?;
         match self.scope[at].local {
             Value::Local(local) => Some((at, local)),
@@ -943,7 +936,7 @@ impl<'s> Elaboration<'s> {
     }
 
     /// The mark the binder of a local writes, where it is in scope.
-    pub(crate) fn mark_of_local(&self, local: Local<Unknown>) -> Option<Class> {
+    pub(crate) fn mark_of_local(&self, local: Local) -> Option<Class> {
         self.locals
             .get(&local)
             .and_then(|&binder| self.binders[binder as usize].mark)
@@ -1131,14 +1124,6 @@ impl<'s> Elaboration<'s> {
     }
 }
 
-/// Who runs the rules of the elaborator's check, which says only what an
-/// unknown is: the elaboration is held beside the check (`Ck`).
-pub(crate) struct Writing;
-
-impl Run<'_> for Writing {
-    type Unknown = Unknown;
-}
-
 /// What an attempt answers: what it keeps, or what leaves it given up.
 pub(crate) enum Tried<T, L> {
     /// What was done is kept, and this is its answer.
@@ -1212,7 +1197,7 @@ impl Leaves for Stop {
         }
     }
 }
-impl Leaves for Refusal<Unknown> {
+impl Leaves for Refusal {
     fn left(self) -> Self {
         self.bare()
     }
@@ -1327,8 +1312,8 @@ pub(crate) fn token(token: Token) -> At {
 /// the one to come back to.
 pub(crate) fn stand_under(
     check: &mut Ck<'_, '_>,
-    refined: Option<Refinement<Unknown>>,
-) -> Option<Refinement<Unknown>> {
+    refined: Option<Refinement>,
+) -> Option<Refinement> {
     let from = check.refinement();
     check.refine_to(refined);
     from

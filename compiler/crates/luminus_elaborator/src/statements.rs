@@ -27,7 +27,7 @@ use luminus_diagnostics::{Code, Message};
 
 use luminus_kernel::{Expected, Fresh, Refusal, Sequence, Shape, Standing, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Pattern, StatementForm, Token};
-use luminus_terms::{Class, Unknown};
+use luminus_terms::Class;
 
 use crate::constructors::{Which, construct, marked_type};
 use crate::elaboration::{Ck, Elab, Stop, blame, node as at_node, token as at_token};
@@ -47,13 +47,13 @@ use crate::unknowns::Purpose;
 /// The statements of a block being written as one sequence, and the frame
 /// of the kernel's sequence its names fill.
 pub(crate) struct Writing<'s> {
-    pub(crate) sequence: Sequence<Unknown>,
+    pub(crate) sequence: Sequence,
     /// The names the statement in work bound, to refuse one bound twice.
     in_statement: Vec<&'s str>,
     /// What the parts bound in front of its statements hold: where one
     /// gives a new value, or leans on a member not decided yet, the
     /// sequence does, to whatever it stands in.
-    pub(crate) holds: luminus_kernel::Holds<Unknown>,
+    pub(crate) holds: luminus_kernel::Holds,
     /// Where the statement in work began: what is bound in front of it
     /// stands there (`Check::front_opens`).
     pub(crate) statement: luminus_kernel::StatementDepth,
@@ -74,11 +74,7 @@ pub(crate) struct Writing<'s> {
 impl<'s> Writing<'s> {
     /// A sequence of `names` names or more, of the type expected of it
     /// where one is.
-    pub(crate) fn new(
-        check: &mut Ck<'_, 's>,
-        names: usize,
-        expected: Option<Expected<Unknown>>,
-    ) -> Self {
+    pub(crate) fn new(check: &mut Ck<'_, 's>, names: usize, expected: Option<Expected>) -> Self {
         let run = &mut *check.elaboration;
         let serial = run.sequences_ended.len() as u32;
         run.sequences_ended.push(false);
@@ -106,8 +102,8 @@ impl<'s> Writing<'s> {
     pub(crate) fn bind_place(
         &mut self,
         check: &mut Ck<'_, 's>,
-        value: impl FnOnce(&mut Ck<'_, 's>) -> Elab<Typed<Unknown>>,
-        type_: Value<Unknown>,
+        value: impl FnOnce(&mut Ck<'_, 's>) -> Elab<Typed>,
+        type_: Value,
         mark: Option<Class>,
         name: Option<Token>,
     ) -> Elab<u32> {
@@ -123,8 +119,8 @@ impl<'s> Writing<'s> {
     pub(crate) fn bind_in_place_of(
         &mut self,
         check: &mut Ck<'_, 's>,
-        value: Value<Unknown>,
-        type_: Value<Unknown>,
+        value: Value,
+        type_: Value,
         written: &'s str,
         mark: Option<Class>,
     ) -> Elab<()> {
@@ -149,11 +145,11 @@ impl<'s> Writing<'s> {
     fn bound(
         &mut self,
         check: &mut Ck<'_, 's>,
-        value: impl FnOnce(&mut Ck<'_, 's>) -> Elab<Typed<Unknown>>,
-        type_: Value<Unknown>,
+        value: impl FnOnce(&mut Ck<'_, 's>) -> Elab<Typed>,
+        type_: Value,
         mark: Option<Class>,
         written: Option<&'s str>,
-    ) -> Elab<Value<Unknown>> {
+    ) -> Elab<Value> {
         self.reserve(check, 1);
         let declaring = check.bind_type(Fresh::NEW, mark, false);
         let written_type = check.written_typed(type_)?;
@@ -195,7 +191,7 @@ impl<'s> Writing<'s> {
         &mut self,
         check: &mut Ck<'_, 's>,
         written: Option<&'s str>,
-        binding: Value<Unknown>,
+        binding: Value,
     ) -> u32 {
         let run = &mut *check.elaboration;
         let level = run.scope.len() as u32;
@@ -209,8 +205,8 @@ impl<'s> Writing<'s> {
         &mut self,
         check: &mut Ck<'_, 's>,
         written: Option<&'s str>,
-        binding: Value<Unknown>,
-        origin: luminus_kernel::Local<Unknown>,
+        binding: Value,
+        origin: luminus_kernel::Local,
     ) {
         check
             .elaboration
@@ -219,12 +215,7 @@ impl<'s> Writing<'s> {
 
     /// The sequence of the statements over a result, and the scope as it
     /// was at `depth`.
-    pub(crate) fn finish(
-        self,
-        check: &mut Ck<'_, 's>,
-        depth: usize,
-        result: Typed<Unknown>,
-    ) -> Elab<Typed<Unknown>> {
+    pub(crate) fn finish(self, check: &mut Ck<'_, 's>, depth: usize, result: Typed) -> Elab<Typed> {
         // A part bound in front was counted as bound for the statement
         // it stood in. The statement that names it is of this sequence,
         // which the rules read as they read any statement whose value
@@ -274,8 +265,8 @@ pub(crate) fn block<'s>(
     node: Node,
     items: Children<'s>,
     has_value: bool,
-    expected: Option<Expected<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+    expected: Option<Expected>,
+) -> Elab<Typed> {
     let mut items: Vec<Node> = items.collect();
     let mut value = if has_value { items.pop() } else { None };
     // A jump that ends a block as its last statement ends it as its
@@ -323,8 +314,8 @@ fn block_in<'s>(
     node: Node,
     items: Vec<Node>,
     value: Option<Node>,
-    expected: Option<Expected<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+    expected: Option<Expected>,
+) -> Elab<Typed> {
     // The binders of the function, lambda or branch whose body the block
     // is that have a cell get it at its head (`places.rs`).
     let owed = crate::places::body_binders(check, node);
@@ -454,8 +445,8 @@ pub(crate) fn block_value(
     check: &mut Ck<'_, '_>,
     node: Node,
     value: Option<Node>,
-    expected: Option<Expected<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+    expected: Option<Expected>,
+) -> Elab<Typed> {
     match (value, expected) {
         (Some(value), Some(expected))
             if matches!(
@@ -521,7 +512,7 @@ pub(crate) fn block_value(
 /// The constructor a value of a type is of, told by the type alone: the
 /// one it has, or the one its indices leave that can be built
 /// (`Check::alone`). None where it waits.
-pub(crate) fn alone(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<u32>> {
+pub(crate) fn alone(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<u32>> {
     match check.alone(type_) {
         Ok(alone) => Ok(alone),
         Err(Refusal::Stuck(_)) => Ok(None),
@@ -540,9 +531,9 @@ pub(crate) fn alone(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Optio
 pub(crate) fn refuted_body(
     check: &mut Ck<'_, '_>,
     node: Node,
-    expected: Expected<Unknown>,
+    expected: Expected,
     dead: bool,
-) -> Elab<Option<Typed<Unknown>>> {
+) -> Elab<Option<Typed>> {
     use crate::elaboration::Tried;
     let tried = crate::elaboration::attempt(check, |check| {
         let role = Purpose::Hole { owed: None };
@@ -586,7 +577,7 @@ pub(crate) fn no_value(check: &mut Ck<'_, '_>, node: Node) -> Stop {
 }
 
 /// The prelude's `Unit` as a type, typed by the rule of a mention.
-pub(crate) fn unit_typed(check: &mut Ck<'_, '_>, node: Node) -> Elab<Typed<Unknown>> {
+pub(crate) fn unit_typed(check: &mut Ck<'_, '_>, node: Node) -> Elab<Typed> {
     match role_mention(check, Role::Unit)? {
         Some(unit) => Ok(unit),
         None => Err(check.elaboration.error(
@@ -601,7 +592,7 @@ pub(crate) fn unit_typed(check: &mut Ck<'_, '_>, node: Node) -> Elab<Typed<Unkno
 
 /// The value of `Unit` and its type: what a block with no value is where
 /// nothing is expected of it.
-pub(crate) fn unit(check: &mut Ck<'_, '_>, node: Node) -> Elab<Typed<Unknown>> {
+pub(crate) fn unit(check: &mut Ck<'_, '_>, node: Node) -> Elab<Typed> {
     let type_ = unit_typed(check, node)?;
     let expected = check.as_expected(&type_)?;
     construct(check, node, expected, Which::Only, None)
@@ -648,7 +639,7 @@ pub(crate) fn addressed<'s>(
     check: &mut Ck<'_, 's>,
     item: Node,
     name: Token,
-    binding: Value<Unknown>,
+    binding: Value,
 ) -> Elab<()> {
     let Value::Local(local) = binding else {
         return Ok(());
@@ -881,7 +872,7 @@ pub(crate) enum Declared {
     Written(Node),
     /// The type of the local a write hides, and whether that local is a
     /// constant, which the write keeps.
-    Of(Value<Unknown>, bool),
+    Of(Value, bool),
 }
 
 /// A statement of the block in work that binds a value the source writes
@@ -893,8 +884,8 @@ pub(crate) enum Declared {
 pub(crate) fn bind_unnamed(
     check: &mut Ck<'_, '_>,
     value: Node,
-    type_: Option<Value<Unknown>>,
-) -> Elab<Value<Unknown>> {
+    type_: Option<Value>,
+) -> Elab<Value> {
     let begun = check.statement_depth();
     if let Some(Front::Writing(writing)) =
         check.elaboration.context.last_mut::<crate::front::Front>()
@@ -911,7 +902,7 @@ pub(crate) fn bind_unnamed(
 pub(crate) fn bind_written(
     check: &mut Ck<'_, '_>,
     name: Token,
-    (type_, constant): (Value<Unknown>, bool),
+    (type_, constant): (Value, bool),
     value: Node,
 ) -> Elab<()> {
     bind(
@@ -925,14 +916,14 @@ pub(crate) fn bind_written(
 
 /// What gives the value of a statement the checker writes, in place of
 /// the walk of its node.
-pub(crate) type Walk<'a, 's> = &'a mut dyn FnMut(&mut Ck<'_, 's>) -> Elab<Typed<Unknown>>;
+pub(crate) type Walk<'a, 's> = &'a mut dyn FnMut(&mut Ck<'_, 's>) -> Elab<Typed>;
 
 pub(crate) fn bind<'s>(
     check: &mut Ck<'_, 's>,
     name: Option<Token>,
     declared: Option<Declared>,
     value: Node,
-) -> Elab<(u32, Value<Unknown>)> {
+) -> Elab<(u32, Value)> {
     bind_with(check, name, declared, value, None)
 }
 
@@ -948,7 +939,7 @@ pub(crate) fn bind_walked_value<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
     walk: Walk<'_, 's>,
-) -> Elab<Value<Unknown>> {
+) -> Elab<Value> {
     bind_with(check, None, None, node, Some(walk)).map(|(_, binding)| binding)
 }
 
@@ -957,9 +948,9 @@ pub(crate) fn bind_walked_value<'s>(
 /// none written given none: the locals.
 pub(crate) fn opened_statement<'s>(
     check: &mut Ck<'_, 's>,
-    whole: luminus_kernel::Local<Unknown>,
+    whole: luminus_kernel::Local,
     names: &[Option<&'s str>],
-) -> Elab<Vec<luminus_kernel::Local<Unknown>>> {
+) -> Elab<Vec<luminus_kernel::Local>> {
     let count = names.len();
     let interned: Vec<Option<luminus_terms::Name>> = names
         .iter()
@@ -993,7 +984,7 @@ fn bind_with<'s>(
     declared: Option<Declared>,
     value: Node,
     walk: Option<Walk<'_, 's>>,
-) -> Elab<(u32, Value<Unknown>)> {
+) -> Elab<(u32, Value)> {
     let (mark, constant, declared) = match declared {
         Some(Declared::Written(declared_type)) => {
             let (mark, constant, type_node) = marked_type(check, declared_type);

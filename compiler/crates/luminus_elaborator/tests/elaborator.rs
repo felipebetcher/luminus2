@@ -11,7 +11,7 @@ use luminus_elaborator::{
 use luminus_kernel::{Collection, Kernel, Limits, Part, Region, Tuning};
 use luminus_structures::Set;
 use luminus_syntax::parse;
-use luminus_terms::{Declaration, Form, Kind, Kinded, Read, SequenceStatement, Unknown};
+use luminus_terms::{Declaration, Form, Kind, Kinded, Read, SequenceStatement};
 
 const NATURALS: &str = "
 #[role(Natural)] Natural = type { Zero, Successor(predecessor: Self) };
@@ -72,10 +72,7 @@ fn elaborated_under(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel) {
 
 /// The blocks of a text, the kernel that admitted them, and the region
 /// as the check of the last block left it.
-fn elaborated_with_region(
-    text: &str,
-    limits: Limits,
-) -> (Vec<Elaborated>, Kernel, Region<Unknown>) {
+fn elaborated_with_region(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel, Region) {
     let checked = checked(text, limits);
     for found in &checked.0 {
         assert!(
@@ -88,7 +85,7 @@ fn elaborated_with_region(
 }
 
 /// The same, whatever is reported of each block.
-fn checked(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel, Region<Unknown>) {
+fn checked(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel, Region) {
     let tree = parse(text.to_owned()).unwrap();
     assert!(tree.errors().is_empty());
     let statements: Vec<_> = tree.statements().collect();

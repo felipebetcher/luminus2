@@ -22,7 +22,6 @@
 //! a class is O(the links of its locals), each a lookup.
 
 use luminus_kernel::{Local, Shape, Value};
-use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab};
 use luminus_structures::Set;
@@ -32,7 +31,7 @@ use luminus_structures::Set;
 /// that has none, its head.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Root {
-    Local(Local<Unknown>),
+    Local(Local),
     Head(crate::tokens::Head),
 }
 
@@ -46,13 +45,13 @@ pub(crate) enum Step {
 /// first.
 #[derive(Clone)]
 pub(crate) struct Address {
-    pub(crate) root: Value<Unknown>,
+    pub(crate) root: Value,
     pub(crate) steps: Vec<Step>,
 }
 
 /// Reads an address: through what it is bound to, then each step taken
 /// off, until what is left is no step. O(the steps).
-pub(crate) fn read(check: &mut Ck<'_, '_>, address: Value<Unknown>) -> Elab<Address> {
+pub(crate) fn read(check: &mut Ck<'_, '_>, address: Value) -> Elab<Address> {
     let mut steps = Vec::new();
     let mut at = check.read_through(address)?;
     while let Some((of, field)) = check.address_of_field(at)? {
@@ -98,18 +97,14 @@ pub(crate) fn relation(check: &mut Ck<'_, '_>, asked: &Address, held: &Address) 
 }
 
 /// Whether an address is the one `target` reads as.
-pub(crate) fn is_at(
-    check: &mut Ck<'_, '_>,
-    address: Value<Unknown>,
-    target: &Address,
-) -> Elab<bool> {
+pub(crate) fn is_at(check: &mut Ck<'_, '_>, address: Value, target: &Address) -> Elab<bool> {
     let read = read(check, address)?;
     Ok(matches!(relation(check, target, &read)?, Relation::Same))
 }
 
 /// The root of an address: the value it starts from once read through
 /// what it is bound to and its steps taken off.
-pub(crate) fn root(check: &mut Ck<'_, '_>, address: Value<Unknown>) -> Elab<Value<Unknown>> {
+pub(crate) fn root(check: &mut Ck<'_, '_>, address: Value) -> Elab<Value> {
     Ok(read(check, address)?.root)
 }
 
@@ -118,7 +113,7 @@ pub(crate) fn root(check: &mut Ck<'_, '_>, address: Value<Unknown>) -> Elab<Valu
 pub(crate) fn key(
     check: &mut Ck<'_, '_>,
     head: &crate::tokens::Head,
-    address: Option<Value<Unknown>>,
+    address: Option<Value>,
 ) -> Elab<Root> {
     let Some(address) = address else {
         return Ok(Root::Head(head.clone()));
@@ -133,20 +128,15 @@ pub(crate) fn key(
 /// root is the local `root`.
 #[derive(Clone, Copy)]
 pub(crate) struct Link {
-    pub(crate) defined: Local<Unknown>,
-    pub(crate) root: Local<Unknown>,
+    pub(crate) defined: Local,
+    pub(crate) root: Local,
 }
 
 /// The link an equation of two addresses makes, where one side is a
 /// local and the other starts from a local; none otherwise.
-pub(crate) fn link(
-    check: &mut Ck<'_, '_>,
-    left: Value<Unknown>,
-    right: Value<Unknown>,
-) -> Elab<Option<Link>> {
+pub(crate) fn link(check: &mut Ck<'_, '_>, left: Value, right: Value) -> Elab<Option<Link>> {
     let (left, right) = (root(check, left)?, root(check, right)?);
-    let order =
-        |check: &Ck<'_, '_>, local: Local<Unknown>| check.elaboration.locals.get(&local).copied();
+    let order = |check: &Ck<'_, '_>, local: Local| check.elaboration.locals.get(&local).copied();
     Ok(match (left, right) {
         (Value::Local(one), Value::Local(other)) if one != other => {
             // Of two locals, the one bound later is defined.
@@ -164,8 +154,8 @@ pub(crate) fn link(
 /// The roots whose tokens a request at an address starting from `root`
 /// reads: the root its links lead up to, then every local the links
 /// define under that one, each once.
-pub(crate) fn class(check: &mut Ck<'_, '_>, root: Local<Unknown>) -> Elab<Vec<Local<Unknown>>> {
-    let mut seen: Set<Local<Unknown>> = Set::default();
+pub(crate) fn class(check: &mut Ck<'_, '_>, root: Local) -> Elab<Vec<Local>> {
+    let mut seen: Set<Local> = Set::default();
     seen.insert(root);
     let mut top = root;
     while let Some(up) = crate::unify::defined_by(check, top)?
@@ -176,7 +166,7 @@ pub(crate) fn class(check: &mut Ck<'_, '_>, root: Local<Unknown>) -> Elab<Vec<Lo
         seen.insert(top);
     }
     let mut class = vec![top];
-    let mut reached: Set<Local<Unknown>> = Set::default();
+    let mut reached: Set<Local> = Set::default();
     reached.insert(top);
     let mut at = 0;
     while at < class.len() {
@@ -192,7 +182,7 @@ pub(crate) fn class(check: &mut Ck<'_, '_>, root: Local<Unknown>) -> Elab<Vec<Lo
 }
 
 /// Whether a type is `Pointer(T)` of the module of memory.
-pub(crate) fn is_address_type(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<bool> {
+pub(crate) fn is_address_type(check: &mut Ck<'_, '_>, type_: Value) -> Elab<bool> {
     let weak = check.weak_head(type_)?;
     let (Shape::Rigid(of, _), _) = check.shape(weak)? else {
         return Ok(false);

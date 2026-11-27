@@ -32,7 +32,6 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Local, ProofCase, ProofPart, ProofStep, Shape, Value};
-use luminus_terms::Unknown;
 
 use crate::deciders::{Answer, Failure, Goal, Proof};
 use crate::elaboration::{Ck, Elab};
@@ -41,11 +40,11 @@ use crate::elaboration::{Ck, Elab};
 /// variable and its type.
 struct Case {
     number: usize,
-    fields: Vec<(Local<Unknown>, Value<Unknown>)>,
+    fields: Vec<(Local, Value)>,
 }
 
 /// The decision of a case, a value and its type.
-type Decision = (Value<Unknown>, Value<Unknown>);
+type Decision = (Value, Value);
 
 /// The decider of a disjunction.
 pub(crate) fn disjunction(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
@@ -111,7 +110,7 @@ fn neither() -> Answer {
 /// constructors or more, each with fields and each field a proposition
 /// or a disjunction. None for
 /// any other goal.
-fn cases(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<Vec<Case>>> {
+fn cases(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<Vec<Case>>> {
     // A goal is erased: a type of which a value runs is data.
     if check.class_of(type_)?.in_program != luminus_kernel::Answer::No {
         return Ok(None);
@@ -132,9 +131,9 @@ fn cases(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<Vec<Case>
     };
     let mut found = Vec::with_capacity(count);
     for number in 0..count {
-        let mut fields: Vec<(Local<Unknown>, Value<Unknown>)> = Vec::new();
+        let mut fields: Vec<(Local, Value)> = Vec::new();
         loop {
-            let given: Vec<Value<Unknown>> = fields
+            let given: Vec<Value> = fields
                 .iter()
                 .map(|&(local, _)| Value::Local(local))
                 .collect();
@@ -165,9 +164,9 @@ fn cases(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<Vec<Case>
 fn fields_proved(
     check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
-    type_: Value<Unknown>,
+    type_: Value,
     case: &Case,
-    more: &[(Value<Unknown>, Value<Unknown>)],
+    more: &[(Value, Value)],
 ) -> Elab<Result<Proof, Answer>> {
     use crate::elaboration::Tried;
     let built = crate::elaboration::attempt(check, |check| {
@@ -181,7 +180,7 @@ fn fields_proved(
                         other => return Ok(Err(other)),
                     }
                 }
-                let given: Vec<Value<Unknown>> = case
+                let given: Vec<Value> = case
                     .fields
                     .iter()
                     .map(|&(local, _)| Value::Local(local))
@@ -228,10 +227,10 @@ fn fields_proved(
 fn chain(
     check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
-    type_: Value<Unknown>,
+    type_: Value,
     decided: &[(&Case, Decision)],
     last: &Case,
-    more: Vec<(Value<Unknown>, Value<Unknown>)>,
+    more: Vec<(Value, Value)>,
 ) -> Elab<Result<Proof, Answer>> {
     let Some(((case, (decision, decision_type)), rest)) = decided.split_first() else {
         return fields_proved(check, goal, type_, last, &more);
@@ -245,7 +244,7 @@ fn chain(
         else {
             continue;
         };
-        let fields: Vec<Local<Unknown>> = probe
+        let fields: Vec<Local> = probe
             .fields
             .iter()
             .filter_map(|field| match field {

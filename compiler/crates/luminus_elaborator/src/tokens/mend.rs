@@ -16,7 +16,7 @@ use super::*;
 pub(super) fn mended_at(
     check: &mut Ck<'_, '_>,
     node: Node,
-    asked: Option<Value<Unknown>>,
+    asked: Option<Value>,
     target: &crate::addresses::Address,
 ) -> Elab<Option<Held>> {
     let Some(head) = role_head(check, Role::Shell) else {
@@ -210,7 +210,7 @@ pub(super) fn piece_at(
 }
 
 /// The content a request fixes, where it fixes one.
-pub(super) fn asked_content(check: &mut Ck<'_, '_>, asked: &Asked) -> Elab<Option<Value<Unknown>>> {
+pub(super) fn asked_content(check: &mut Ck<'_, '_>, asked: &Asked) -> Elab<Option<Value>> {
     match asked.roles.content {
         Some(position) if !is_open(check, asked.arguments[position])? => {
             Ok(Some(asked.arguments[position]))
@@ -221,10 +221,7 @@ pub(super) fn asked_content(check: &mut Ck<'_, '_>, asked: &Asked) -> Elab<Optio
 
 /// The tokens a shell names in `taken`, in order, each a local no use on
 /// the path to here spent, where it is one.
-pub(super) fn named_tokens(
-    check: &mut Ck<'_, '_>,
-    taken: Value<Unknown>,
-) -> Elab<Vec<Option<Held>>> {
+pub(super) fn named_tokens(check: &mut Ck<'_, '_>, taken: Value) -> Elab<Vec<Option<Held>>> {
     let Some(named) = check.named_pieces(taken)? else {
         return Ok(Vec::new());
     };
@@ -241,7 +238,7 @@ pub(super) fn named_tokens(
 }
 
 /// A token in scope of a type all of whose values are one.
-pub(super) fn token_of_type(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<Held>> {
+pub(super) fn token_of_type(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<Held>> {
     let Some(asked) = read(check, type_)? else {
         return Ok(None);
     };

@@ -37,20 +37,20 @@ use luminus_terms::{Known, RepWord, Stating, Table};
 
 use crate::rules::check::Check;
 use crate::rules::layout_node::{LayoutNode, ScalarKind};
-use crate::rules::run::{Run, Wrong};
+use crate::rules::run::Wrong;
 use crate::rules::value::{Arguments, Elimination, Mention, RigidNode, Value};
 
 /// A former with the values it is given.
-type Applied<U> = Option<(RigidNode, Vec<Value<U>>)>;
+type Applied = Option<(RigidNode, Vec<Value>)>;
 
 /// The fields of a constructor a value is, with its number.
-type ConstructedFields<U> = Option<(Fields<U>, u32)>;
+type ConstructedFields = Option<(Fields, u32)>;
 
 /// Where the fields of a record are read from.
 #[derive(Clone, Copy)]
-enum Fields<U> {
+enum Fields {
     /// By projection of the value.
-    Projected(Value<U>),
+    Projected(Value),
     /// The arguments of a constructor, after its parameters.
     Given {
         constructor: Mention,
@@ -59,7 +59,7 @@ enum Fields<U> {
     },
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// A call of `rep` at a type and a value, computed; none where it is
     /// stuck.
     ///
@@ -70,7 +70,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         member: RigidNode,
         runs: &[Arguments],
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    ) -> Result<Option<Value>, Wrong> {
         let mut given = Vec::with_capacity(2);
         for run in runs {
             for position in 0..run.count {
@@ -97,11 +97,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// `layout(T)` at its weak head, by the member stated beside `rep`.
-    fn layout_of(
-        &mut self,
-        rep: RigidNode,
-        type_: Value<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    fn layout_of(&mut self, rep: RigidNode, type_: Value) -> Result<Option<Value>, Wrong> {
         let Some(Known::Rep { layout }) = self.known_name(rep.global()) else {
             return Ok(None);
         };
@@ -115,12 +111,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The type `rep` states at a type and a value: `Rep(layout(T))`.
-    fn rep_type(
-        &mut self,
-        rep: RigidNode,
-        type_: Value<R::Unknown>,
-        value: Value<R::Unknown>,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+    fn rep_type(&mut self, rep: RigidNode, type_: Value, value: Value) -> Result<Value, Wrong> {
         let declared = self.state.declared_type(&self.work, rep.mention)?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Err(Wrong::Malformed);
@@ -132,7 +123,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The former and the arguments of a type at its weak head.
-    fn former_of(&mut self, type_: Value<R::Unknown>) -> Result<Applied<R::Unknown>, Wrong> {
+    fn former_of(&mut self, type_: Value) -> Result<Applied, Wrong> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -155,12 +146,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn rep_of(
         &mut self,
         member: RigidNode,
-        rep: Value<R::Unknown>,
-        type_: Value<R::Unknown>,
-        value: Value<R::Unknown>,
-        laid: Value<R::Unknown>,
-        result: Value<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        rep: Value,
+        type_: Value,
+        value: Value,
+        laid: Value,
+        result: Value,
+    ) -> Result<Option<Value>, Wrong> {
         let Some(node) = self.layout_node(laid)? else {
             return Ok(None);
         };
@@ -273,8 +264,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn constructed_fields(
         &mut self,
         former: RigidNode,
-        value: Value<R::Unknown>,
-    ) -> Result<ConstructedFields<R::Unknown>, Wrong> {
+        value: Value,
+    ) -> Result<ConstructedFields, Wrong> {
         let value = self.weak_head(value)?;
         let Some((node, number)) = self.state.constructor_of(&self.work, value)? else {
             return Ok(None);
@@ -295,13 +286,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// constructor `constructor`: down the chain of choices to its record.
     fn choice_rep(
         &mut self,
-        rep: Value<R::Unknown>,
-        type_: Value<R::Unknown>,
-        fields: Fields<R::Unknown>,
+        rep: Value,
+        type_: Value,
+        fields: Fields,
         constructor: u32,
-        chain: Value<R::Unknown>,
-        result: Value<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        chain: Value,
+        result: Value,
+    ) -> Result<Option<Value>, Wrong> {
         // The `.Error`s around the record, from the outside in.
         let mut around = Vec::new();
         let mut chain = chain;
@@ -343,9 +334,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A value put inside the `.Error`s of the choices before it.
     fn wrapped(
         &mut self,
-        around: Vec<(RigidNode, [Value<R::Unknown>; 2])>,
-        inner: Value<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        around: Vec<(RigidNode, [Value; 2])>,
+        inner: Value,
+    ) -> Result<Option<Value>, Wrong> {
         let mut value = inner;
         for (sides, types) in around.into_iter().rev() {
             value = self.side(sides, 1, types, value)?;
@@ -358,9 +349,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         sides: RigidNode,
         number: usize,
-        types: [Value<R::Unknown>; 2],
-        value: Value<R::Unknown>,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+        types: [Value; 2],
+        value: Value,
+    ) -> Result<Value, Wrong> {
         let Value::Rigid(sides) = self.state.region.rigid(sides) else {
             return Err(Wrong::Malformed);
         };
@@ -372,12 +363,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// (a `.Record`).
     fn chosen_record(
         &mut self,
-        rep: Value<R::Unknown>,
-        type_: Value<R::Unknown>,
-        fields: Fields<R::Unknown>,
-        record: Value<R::Unknown>,
-        result: Value<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        rep: Value,
+        type_: Value,
+        fields: Fields,
+        record: Value,
+        result: Value,
+    ) -> Result<Option<Value>, Wrong> {
         let Some(LayoutNode::Record { fields: chain, .. }) = self.layout_node(record)? else {
             return Ok(None);
         };
@@ -388,12 +379,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// along the links of its layout, read in a loop.
     fn record_rep(
         &mut self,
-        rep: Value<R::Unknown>,
-        type_: Value<R::Unknown>,
-        fields: Fields<R::Unknown>,
-        chain: Value<R::Unknown>,
-        result: Value<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        rep: Value,
+        type_: Value,
+        fields: Fields,
+        chain: Value,
+        result: Value,
+    ) -> Result<Option<Value>, Wrong> {
         // The types of the fields: of the record, or of the constructor.
         let mut telescope = match fields {
             Fields::Projected(_) => match self.record(type_)? {
@@ -474,11 +465,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The field at `position` of a record.
-    fn field_at(
-        &mut self,
-        fields: Fields<R::Unknown>,
-        position: u32,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    fn field_at(&mut self, fields: Fields, position: u32) -> Result<Option<Value>, Wrong> {
         match fields {
             Fields::Projected(value) => Ok(Some(self.state.eliminate_value(
                 &self.work,
@@ -502,9 +489,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         member: RigidNode,
         word: RepWord,
-        arguments: &[Value<R::Unknown>],
-        result: Value<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        arguments: &[Value],
+        result: Value,
+    ) -> Result<Option<Value>, Wrong> {
         let global = member.global();
         let Some(of) = self.state.block_of(global) else {
             return Ok(None);

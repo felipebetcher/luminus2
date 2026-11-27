@@ -31,7 +31,6 @@
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Fresh, Local, Shape, Value};
 use luminus_syntax::{Node, Token};
-use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{Operand, call_written};
@@ -41,9 +40,9 @@ use crate::roles::Role;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Cell {
     /// The frame mark of the cell, which its end takes.
-    pub(crate) mark: Local<Unknown>,
+    pub(crate) mark: Local,
     /// The type it holds.
-    pub(crate) held: Value<Unknown>,
+    pub(crate) held: Value,
     /// Whether it is the cell of a value in no place, which ends after
     /// its statement.
     pub(crate) of_statement: bool,
@@ -55,7 +54,7 @@ pub(crate) fn bind<'s>(
     check: &mut Ck<'_, 's>,
     item: Node,
     name: Token,
-    initial: Local<Unknown>,
+    initial: Local,
 ) -> Elab<()> {
     let written = check.elaboration.statement.token_text(name);
     let held = check.local_type(initial);
@@ -74,8 +73,8 @@ pub(crate) fn bind<'s>(
 pub(crate) fn bind_for_statement(
     check: &mut Ck<'_, '_>,
     node: Node,
-    value: luminus_kernel::Typed<Unknown>,
-) -> Elab<luminus_kernel::Typed<Unknown>> {
+    value: luminus_kernel::Typed,
+) -> Elab<luminus_kernel::Typed> {
     let held = value.type_();
     let value = check.value(&value)?;
     let at = made(check, node, None, (value, held), true)?;
@@ -89,9 +88,9 @@ fn made<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
     name: Option<&'s str>,
-    (initial, held): (Value<Unknown>, Value<Unknown>),
+    (initial, held): (Value, Value),
     of_statement: bool,
-) -> Elab<Local<Unknown>> {
+) -> Elab<Local> {
     let cell = role(check, node, Role::FrameCell)?;
     let write = role(check, node, Role::Write)?;
     let cell_call = move |check: &mut Ck<'_, 's>| {
@@ -104,7 +103,7 @@ fn made<'s>(
             vec![(Some("T"), Operand::Walked { node, part: typed })],
         )
     };
-    let write_call = move |check: &mut Ck<'_, 's>, at: Local<Unknown>| {
+    let write_call = move |check: &mut Ck<'_, 's>, at: Local| {
         let write = write.clone_walked(check)?;
         let address = check.walked_apart(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, at)?))?;
         let given = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(initial)?))?;
@@ -167,9 +166,9 @@ fn in_front(
     check: &mut Ck<'_, '_>,
     node: Node,
     began: &luminus_kernel::Began,
-    call: luminus_kernel::Typed<Unknown>,
+    call: luminus_kernel::Typed,
     count: usize,
-) -> Elab<Vec<Local<Unknown>>> {
+) -> Elab<Vec<Local>> {
     match crate::front::opened(check, node, began, call, count)? {
         Some(names) => Ok(names),
         None => Err(check.elaboration.error(
@@ -197,7 +196,7 @@ pub(crate) fn ending(check: &Ck<'_, '_>, depth: usize, value: Option<Node>) -> b
 }
 
 /// The cell a local is the address of; none for any other.
-pub(crate) fn cell_of(check: &Ck<'_, '_>, local: Local<Unknown>) -> Option<Cell> {
+pub(crate) fn cell_of(check: &Ck<'_, '_>, local: Local) -> Option<Cell> {
     check.elaboration.logs.cells.get(&local).copied()
 }
 
@@ -207,9 +206,9 @@ pub(crate) fn cell_of(check: &Ck<'_, '_>, local: Local<Unknown>) -> Option<Cell>
 pub(crate) fn read(
     check: &mut Ck<'_, '_>,
     node: Node,
-    at: Local<Unknown>,
+    at: Local,
     cell: Cell,
-) -> Elab<luminus_kernel::Typed<Unknown>> {
+) -> Elab<luminus_kernel::Typed> {
     if matches!(check.standing(), luminus_kernel::Standing::Erased) {
         let Some(held) = crate::tokens::held_at(check, Value::Local(at))? else {
             return Err(check.elaboration.error(
@@ -233,12 +232,7 @@ pub(crate) fn read(
 }
 
 /// `mutable x = e;` of a local with an address: the write of the value.
-pub(crate) fn written<'s>(
-    check: &mut Ck<'_, 's>,
-    item: Node,
-    at: Local<Unknown>,
-    value: Node,
-) -> Elab<()> {
+pub(crate) fn written<'s>(check: &mut Ck<'_, 's>, item: Node, at: Local, value: Node) -> Elab<()> {
     let address = check.variable(Fresh::NEW, at)?;
     let subject = check.subject();
     crate::places::write(
@@ -289,13 +283,13 @@ pub(crate) fn ended_at<'s>(
     node: Node,
     depth: usize,
     of_statement: bool,
-) -> Elab<Vec<Local<Unknown>>> {
+) -> Elab<Vec<Local>> {
     let lent = match check.elaboration.context.last::<crate::front::Front>() {
         Some(crate::front::Front::Writing(writing)) => writing.lent,
         Some(crate::front::Front::Body(_, _, _, lent)) => *lent,
         _ => false,
     };
-    let ending: Vec<(Local<Unknown>, Cell)> = check.elaboration.scope[depth..]
+    let ending: Vec<(Local, Cell)> = check.elaboration.scope[depth..]
         .iter()
         .rev()
         .filter_map(|entry| match entry.local {
@@ -346,7 +340,7 @@ pub(crate) fn ended_at<'s>(
 pub(crate) fn written_statement<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
-    mut walk: impl FnMut(&mut Ck<'_, 's>) -> Elab<luminus_kernel::Typed<Unknown>>,
+    mut walk: impl FnMut(&mut Ck<'_, 's>) -> Elab<luminus_kernel::Typed>,
 ) -> Elab<()> {
     let whole = crate::statements::bind_walked_value(check, node, &mut walk)?;
     let Value::Local(whole) = whole else {
@@ -364,10 +358,7 @@ pub(crate) struct Library<'s> {
 }
 
 impl<'s> Library<'s> {
-    pub(crate) fn clone_walked(
-        self,
-        check: &mut Ck<'_, 's>,
-    ) -> Elab<luminus_kernel::Typed<Unknown>> {
+    pub(crate) fn clone_walked(self, check: &mut Ck<'_, 's>) -> Elab<luminus_kernel::Typed> {
         crate::resolve::member(check, self.block, self.member)
     }
 }
@@ -387,7 +378,7 @@ pub(crate) fn role<'s>(check: &mut Ck<'_, 's>, node: Node, name: Role) -> Elab<L
 }
 
 /// The value of a content written `.Initialized(v)`; none for any other.
-fn initialized(check: &mut Ck<'_, '_>, content: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
+fn initialized(check: &mut Ck<'_, '_>, content: Value) -> Elab<Option<Value>> {
     let weak = check.weak_head(content)?;
     let (Shape::Rigid(written, Some(fields)), _) = check.shape(weak)? else {
         return Ok(None);
@@ -414,9 +405,9 @@ fn initialized(check: &mut Ck<'_, '_>, content: Value<Unknown>) -> Elab<Option<V
 pub(crate) fn field_address(
     check: &mut Ck<'_, '_>,
     node: Node,
-    at: luminus_kernel::Typed<Unknown>,
+    at: luminus_kernel::Typed,
     name: Token,
-) -> Elab<luminus_kernel::Typed<Unknown>> {
+) -> Elab<luminus_kernel::Typed> {
     match field(check, node, at, name)? {
         Field::Cell(address) => Ok(address),
         Field::Content(..) => Err(check.elaboration.error(
@@ -432,8 +423,8 @@ pub(crate) fn field_address(
 /// the address of the record given back (`language/memory.md`, A record
 /// in a cell).
 pub(crate) enum Field {
-    Cell(luminus_kernel::Typed<Unknown>),
-    Content(u32, luminus_kernel::Typed<Unknown>),
+    Cell(luminus_kernel::Typed),
+    Content(u32, luminus_kernel::Typed),
 }
 
 /// The field `name` of the record in the cell at `at`: the address of its
@@ -441,7 +432,7 @@ pub(crate) enum Field {
 pub(crate) fn field(
     check: &mut Ck<'_, '_>,
     node: Node,
-    at: luminus_kernel::Typed<Unknown>,
+    at: luminus_kernel::Typed,
     name: Token,
 ) -> Elab<Field> {
     let written = check.elaboration.statement.token_text(name);
@@ -489,9 +480,9 @@ pub(crate) fn field(
 pub(crate) fn content_field(
     check: &mut Ck<'_, '_>,
     node: Node,
-    address: luminus_kernel::Typed<Unknown>,
+    address: luminus_kernel::Typed,
     position: u32,
-) -> Elab<luminus_kernel::Typed<Unknown>> {
+) -> Elab<luminus_kernel::Typed> {
     let Some(of) = check.pointed(address.type_())? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -536,10 +527,10 @@ pub(crate) fn content_field(
 /// rule of a tuple type (`luminus_kernel`, `cells.rs`).
 pub(crate) fn cell_type(
     check: &mut Ck<'_, '_>,
-    of: Value<Unknown>,
+    of: Value,
     field: u32,
-    cell: luminus_kernel::FieldCell<Unknown>,
-) -> Elab<Value<Unknown>> {
+    cell: luminus_kernel::FieldCell,
+) -> Elab<Value> {
     let luminus_kernel::FieldCell::Mentions = cell else {
         return match cell {
             luminus_kernel::FieldCell::Type(type_) => Ok(type_),

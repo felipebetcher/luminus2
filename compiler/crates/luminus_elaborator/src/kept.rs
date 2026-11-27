@@ -21,14 +21,13 @@
 //! force).
 
 use luminus_kernel::{ReadUnder, ReadingStart};
-use luminus_terms::Unknown;
 
 use crate::elaboration::Ck;
 
 /// What a reading read that may change: the deepest refinement in force
 /// it read.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Stamp(ReadUnder<Unknown>);
+pub(crate) struct Stamp(ReadUnder);
 
 impl Stamp {
     /// What nothing was read for: it holds everywhere.

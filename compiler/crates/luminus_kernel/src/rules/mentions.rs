@@ -25,10 +25,11 @@
 //! each variable met, once each.
 
 use luminus_terms::Read as _;
+use luminus_terms::Unknown;
 use luminus_terms::{Declaration, Form, Term};
 
 use crate::rules::check::Check;
-use crate::rules::run::{Part, Run, Wrong};
+use crate::rules::run::{Part, Wrong};
 use crate::rules::value::{
     Arguments, ClosureNode, Elimination, Environment, Global, Head, Instance, LiteralNode, Local,
     Value,
@@ -37,28 +38,28 @@ use luminus_structures::Set;
 
 /// What a walk met that it may be looking for.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Met<U> {
-    Local(Local<U>),
+pub(crate) enum Met {
+    Local(Local),
     Global(Global),
     /// An unknown with no solution: the walk goes on past it, and the
     /// value waits on it.
-    Unknown(U),
+    Unknown(Unknown),
 }
 
 /// How a value mentions what is looked for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Mentions<U> {
+pub(crate) enum Mentions {
     No,
     /// Somewhere that computing may remove: under a call, in a type, in
     /// the type of a variable.
     Somewhere,
     /// It waits on an unknown, whose solution may mention it.
-    Waits(U),
+    Waits(Unknown),
     /// Under constructors and tuples only.
     UnderConstructors,
 }
 
-impl<U: Copy> Mentions<U> {
+impl Mentions {
     fn and(self, other: Self) -> Self {
         let rank = |mentions: Self| match mentions {
             Self::No => 0,
@@ -75,8 +76,8 @@ impl<U: Copy> Mentions<U> {
 }
 
 /// One walk: what was visited, and what is asked of it.
-pub(crate) struct Walk<'a, U> {
-    sought: &'a mut dyn FnMut(Met<U>) -> bool,
+pub(crate) struct Walk<'a> {
+    sought: &'a mut dyn FnMut(Met) -> bool,
     /// The variables with no value made after this many were are walked
     /// through their types too.
     types_after: Option<usize>,
@@ -85,13 +86,13 @@ pub(crate) struct Walk<'a, U> {
     values_only: bool,
     /// The locals with a value not walked through: each is itself, and
     /// what its value names is not named.
-    opaque: &'a [Local<U>],
-    values: Set<(Value<U>, bool)>,
+    opaque: &'a [Local],
+    values: Set<(Value, bool)>,
     terms: Set<(Instance, Term, Environment, u32, u32)>,
 }
 
-impl<'a, U: Copy + Eq + std::hash::Hash> Walk<'a, U> {
-    pub(crate) fn new(sought: &'a mut dyn FnMut(Met<U>) -> bool) -> Self {
+impl<'a> Walk<'a> {
+    pub(crate) fn new(sought: &'a mut dyn FnMut(Met) -> bool) -> Self {
         Self {
             sought,
             types_after: None,
@@ -104,13 +105,13 @@ impl<'a, U: Copy + Eq + std::hash::Hash> Walk<'a, U> {
 
     /// Walks through the type of each variable with no value that was
     /// made after `local`.
-    pub(crate) fn through_types_after(mut self, local: Local<U>) -> Self {
+    pub(crate) fn through_types_after(mut self, local: Local) -> Self {
         self.types_after = Some(local.0.index() + 1);
         self
     }
 }
 
-impl<U> Walk<'_, U> {
+impl Walk<'_> {
     /// Walks through the type of every variable with no value.
     pub(crate) fn through_every_type(mut self) -> Self {
         self.types_after = Some(0);
@@ -124,7 +125,7 @@ impl<U> Walk<'_, U> {
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Whether a value names any of `locals`, walking through the value
     /// of a local with one but those of `opaque`: what a term written
     /// with the locals of `opaque` as variables and every other local
@@ -137,15 +138,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// At the bound of the check.
     pub fn names_any_through(
         &mut self,
-        value: Value<R::Unknown>,
-        locals: &[Local<R::Unknown>],
-        opaque: &[Local<R::Unknown>],
+        value: Value,
+        locals: &[Local],
+        opaque: &[Local],
     ) -> Result<bool, Wrong> {
         if locals.is_empty() {
             return Ok(false);
         }
         let mut named = false;
-        let mut sought = |found: Met<R::Unknown>| {
+        let mut sought = |found: Met| {
             let sought = matches!(found, Met::Local(met) if locals.contains(&met));
             named |= sought;
             sought
@@ -162,11 +163,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn is_closed(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
+    pub fn is_closed(&mut self, value: Value) -> Result<bool, Wrong> {
         if self.holds_unknown(value)? {
             return Ok(false);
         }
-        let mut sought = |found: Met<R::Unknown>| matches!(found, Met::Local(_));
+        let mut sought = |found: Met| matches!(found, Met::Local(_));
         let mut walk = Walk::new(&mut sought);
         Ok(self.mentions(&mut walk, value, false)? == Mentions::No)
     }
@@ -176,12 +177,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn names_local(
-        &mut self,
-        value: Value<R::Unknown>,
-        local: Local<R::Unknown>,
-    ) -> Result<bool, Wrong> {
-        let mut sought = |found: Met<R::Unknown>| matches!(found, Met::Local(met) if met == local);
+    pub fn names_local(&mut self, value: Value, local: Local) -> Result<bool, Wrong> {
+        let mut sought = |found: Met| matches!(found, Met::Local(met) if met == local);
         let mut walk = Walk::new(&mut sought);
         Ok(self.mentions(&mut walk, value, false)? != Mentions::No)
     }
@@ -192,8 +189,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn holds_unknown(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
-        let mut sought = |_: Met<R::Unknown>| false;
+    pub fn holds_unknown(&mut self, value: Value) -> Result<bool, Wrong> {
+        let mut sought = |_: Met| false;
         let mut walk = Walk::new(&mut sought);
         Ok(matches!(
             self.mentions(&mut walk, value, false)?,
@@ -208,9 +205,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn unknowns_held(&mut self, value: Value<R::Unknown>) -> Result<Vec<R::Unknown>, Wrong> {
+    pub fn unknowns_held(&mut self, value: Value) -> Result<Vec<Unknown>, Wrong> {
         let mut held = Vec::new();
-        let mut sought = |found: Met<R::Unknown>| {
+        let mut sought = |found: Met| {
             if let Met::Unknown(met) = found
                 && !held.contains(&met)
             {
@@ -229,8 +226,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn unknown_held(&mut self, value: Value<R::Unknown>) -> Result<Option<R::Unknown>, Wrong> {
-        let mut sought = |_: Met<R::Unknown>| false;
+    pub fn unknown_held(&mut self, value: Value) -> Result<Option<Unknown>, Wrong> {
+        let mut sought = |_: Met| false;
         let mut walk = Walk::new(&mut sought);
         Ok(match self.mentions(&mut walk, value, false)? {
             Mentions::Waits(unknown) => Some(unknown),
@@ -241,10 +238,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Every member a value mentions, as written, once for each place.
     pub(crate) fn mentioned_globals(
         &mut self,
-        value: Value<R::Unknown>,
+        value: Value,
         met: &mut Vec<Global>,
     ) -> Result<(), Wrong> {
-        let mut sought = |found: Met<R::Unknown>| {
+        let mut sought = |found: Met| {
             if let Met::Global(global) = found {
                 met.push(global);
             }
@@ -259,10 +256,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// says the value stands under constructors and tuples only.
     pub(crate) fn mentions(
         &mut self,
-        walk: &mut Walk<'_, R::Unknown>,
-        value: Value<R::Unknown>,
+        walk: &mut Walk<'_>,
+        value: Value,
         under_constructors: bool,
-    ) -> Result<Mentions<R::Unknown>, Wrong> {
+    ) -> Result<Mentions, Wrong> {
         let value = self.state.force(&self.work, value)?;
         if !walk.values.insert((value, under_constructors)) {
             return Ok(Mentions::No);
@@ -438,10 +435,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// a variable bound late enough that its type is walked.
     fn mentions_local(
         &mut self,
-        walk: &mut Walk<'_, R::Unknown>,
-        local: Local<R::Unknown>,
+        walk: &mut Walk<'_>,
+        local: Local,
         under_constructors: bool,
-    ) -> Result<Mentions<R::Unknown>, Wrong> {
+    ) -> Result<Mentions, Wrong> {
         if (walk.sought)(Met::Local(local)) {
             return Ok(if under_constructors {
                 Mentions::UnderConstructors
@@ -471,12 +468,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// stand under constructors where the run does.
     fn mentions_arguments(
         &mut self,
-        walk: &mut Walk<'_, R::Unknown>,
+        walk: &mut Walk<'_>,
         arguments: Arguments,
         from: u32,
         fields_from: u32,
         under_constructors: bool,
-    ) -> Result<Mentions<R::Unknown>, Wrong> {
+    ) -> Result<Mentions, Wrong> {
         let mut mentions = Mentions::No;
         for position in from..arguments.count {
             let Some(value) = self.state.region.value(arguments.start + position) else {
@@ -492,9 +489,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// mentions, and each value of the environment it reads.
     pub(crate) fn mentions_term(
         &mut self,
-        walk: &mut Walk<'_, R::Unknown>,
+        walk: &mut Walk<'_>,
         closure: ClosureNode,
-    ) -> Result<Mentions<R::Unknown>, Wrong> {
+    ) -> Result<Mentions, Wrong> {
         let ClosureNode {
             instance,
             environment,

@@ -12,7 +12,6 @@
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{CrossingRefused, Place as CrossingPlace, Value};
 use luminus_syntax::{Expression, Node, Token};
-use luminus_terms::Unknown;
 
 use crate::contents::library_value;
 use crate::elaboration::{Ck, Elab, node as at_node, token as at_token};
@@ -26,7 +25,7 @@ pub(crate) fn declared(
     check: &mut Ck<'_, '_>,
     (member, name, symbol): (luminus_terms::Member, Token, Option<Token>),
     node: Node,
-    type_: Value<Unknown>,
+    type_: Value,
     variadic: Option<u32>,
 ) -> Elab<()> {
     let Some(layout) = library_value(check, Role::LayoutOf, &[])? else {

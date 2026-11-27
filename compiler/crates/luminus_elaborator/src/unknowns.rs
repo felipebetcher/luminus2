@@ -63,21 +63,21 @@ pub(crate) enum Purpose {
     /// it is given to, where how that binder holds a value waited on an
     /// unknown: it must not run.
     Hole {
-        owed: Option<(Option<Class>, Value<Unknown>)>,
+        owed: Option<(Option<Class>, Value)>,
     },
     /// A binder a call leaves out, with its default as a value at that
     /// call. `owed` is as for a hole.
     Binder {
         name: Option<String>,
-        default: Option<Value<Unknown>>,
-        owed: Option<(Option<Class>, Value<Unknown>)>,
+        default: Option<Value>,
+        owed: Option<(Option<Class>, Value)>,
     },
     /// A token a call leaves out, or a `_` given to one: no comparison
     /// solves it, and the search fills it. `later` is where it stands,
     /// where the token found is used.
     Token {
         name: Option<String>,
-        later: luminus_kernel::Later<Unknown>,
+        later: luminus_kernel::Later,
     },
     /// One the checker made on the way: the type of a `_`, an unknown of
     /// a shallower scope that another was solved to, a type that is
@@ -104,7 +104,7 @@ pub(crate) struct UnknownEntry {
     pub(crate) computed: bool,
     /// The refinement in force where it was made: a branch entered since
     /// does not solve it with what only that branch knows.
-    pub(crate) refined: Option<Refinement<Unknown>>,
+    pub(crate) refined: Option<Refinement>,
 }
 
 /// An entry and the list of the steps that wait on it.
@@ -120,13 +120,13 @@ pub(crate) struct Waiting<'s> {
     pub(crate) place: Place,
     /// The refinement in force where it was left: it is taken up under
     /// it.
-    pub(crate) refined: Option<Refinement<Unknown>>,
+    pub(crate) refined: Option<Refinement>,
     /// The next one waiting on the same unknown.
     next: Option<u32>,
 }
 
 impl<'s> Waiting<'s> {
-    pub(crate) fn new(what: Waits<'s>, place: Place, refined: Option<Refinement<Unknown>>) -> Self {
+    pub(crate) fn new(what: Waits<'s>, place: Place, refined: Option<Refinement>) -> Self {
         Self {
             what,
             place,
@@ -138,15 +138,12 @@ impl<'s> Waiting<'s> {
 
 pub(crate) enum Waits<'s> {
     /// A comparison of a type found with the type expected.
-    Comparison {
-        found: Value<Unknown>,
-        expected: Value<Unknown>,
-    },
+    Comparison { found: Value, expected: Value },
     /// A part of the source whose walk goes on once a type is known.
     Walk(Box<Walk<'s>>),
     /// The kind of a function type, asked again once a class it reads
     /// is known.
-    Kind(KindQuestion<Unknown>),
+    Kind(KindQuestion),
     /// An unknown a stage of the end of a statement waited for, offered
     /// the stages again once what it waits on is solved (`unify.rs`,
     /// `stages`).

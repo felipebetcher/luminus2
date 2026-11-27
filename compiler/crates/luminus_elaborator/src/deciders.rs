@@ -106,7 +106,7 @@ pub(crate) struct Proof {
 
 impl Proof {
     /// A value the rules typed, as the proof.
-    pub(crate) fn value(value: Value<Unknown>) -> Self {
+    pub(crate) fn value(value: Value) -> Self {
         Self {
             steps: Vec::new(),
             result: ProofPart::Value(value),
@@ -117,10 +117,10 @@ impl Proof {
     /// it read them at, the words of its certificate, closed over the
     /// locals it reads.
     pub(crate) fn decided(
-        goal: Value<Unknown>,
-        (hypotheses, types): (Vec<Value<Unknown>>, Vec<Value<Unknown>>),
+        goal: Value,
+        (hypotheses, types): (Vec<Value>, Vec<Value>),
         certificate: Vec<u32>,
-        closed_over: Vec<Local<Unknown>>,
+        closed_over: Vec<Local>,
     ) -> Self {
         Self {
             steps: Vec::new(),
@@ -217,7 +217,7 @@ pub(crate) struct Refutation {
     /// The values the decider read that wait on what it cannot see
     /// into, as the atoms of a reading: where a proof by cases looks
     /// first (`cases.rs`). Empty where it reports none.
-    read: Vec<Value<Unknown>>,
+    read: Vec<Value>,
     /// The splits the decider names, which cases takes before any
     /// other (`cases.rs`).
     splits: Vec<Split>,
@@ -427,12 +427,7 @@ impl Failure {
 
     /// A refutation with what its message is made from, the values it
     /// read that wait, and the splits it names.
-    pub(crate) fn refuted_by(
-        code: Code,
-        said: Said,
-        read: Vec<Value<Unknown>>,
-        splits: Vec<Split>,
-    ) -> Self {
+    pub(crate) fn refuted_by(code: Code, said: Said, read: Vec<Value>, splits: Vec<Split>) -> Self {
         Self::Refuted(Refutation {
             code,
             said,
@@ -451,26 +446,26 @@ pub(crate) enum Split {
     /// one of those heads (`language/proofs.md`, Decided equality,
     /// Inversion): every case but one is refuted by disjointness, so the
     /// split is taken whatever splits it comes from.
-    Inverted(Local<Unknown>),
+    Inverted(Local),
     /// Two numbers that would make two calls one, which the arithmetic
     /// neither proves equal nor apart (`language/proofs.md`, Two
     /// procedures): split on the decision of their equation, as theory
     /// combination splits a disjunction of equalities.
     Equality {
-        of: Value<Unknown>,
-        left: Value<Unknown>,
-        right: Value<Unknown>,
+        of: Value,
+        left: Value,
+        right: Value,
     },
     /// The condition of a rule of computation the decider neither proved
     /// nor refuted (`conditional.rs`), a goal: split on its decision, so
     /// that the rule, or the rule of the opposite condition, is read in
     /// each branch.
-    Condition(Value<Unknown>),
+    Condition(Value),
 }
 
 /// The hypotheses of a scope a hole that waited kept, each its proof and
 /// its type.
-type Given = Rc<[(Value<Unknown>, Value<Unknown>)]>;
+type Given = Rc<[(Value, Value)]>;
 
 /// A decider: a goal to its answer.
 pub(crate) type Decider = fn(&mut Ck<'_, '_>, &Goal<'_>) -> Elab<Answer>;
@@ -507,7 +502,7 @@ pub(crate) struct Goal<'g> {
     own: &'g Own,
     /// A type a rule asked of a value (`Check::as_type`): a goal no rule
     /// typed is no goal.
-    type_: Expected<Unknown>,
+    type_: Expected,
     /// The binders opened, one run for each function type in turn.
     parameters: Vec<Vec<luminus_kernel::ProofBinder>>,
     at: At,
@@ -530,15 +525,15 @@ pub(crate) type Played = (Role, Decider);
 /// variables the splits made, each with the formers of the splits it
 /// comes from, and the values taken over by a variable on the way.
 pub(crate) struct Within {
-    pub(crate) hypotheses: Vec<(Value<Unknown>, Value<Unknown>)>,
-    pub(crate) made: Vec<(Local<Unknown>, Ancestry)>,
-    pub(crate) taken: Vec<Value<Unknown>>,
+    pub(crate) hypotheses: Vec<(Value, Value)>,
+    pub(crate) made: Vec<(Local, Ancestry)>,
+    pub(crate) taken: Vec<Value>,
     /// Whether the facts of the atoms read are found by cases on this
     /// path already (`cases.rs`, `bounded`).
     pub(crate) bounded: bool,
     /// The propositions split on by their decision, on this path
     /// (`Split::Equality`, `Split::Condition`).
-    pub(crate) decided: Vec<Value<Unknown>>,
+    pub(crate) decided: Vec<Value>,
 }
 
 impl Goal<'_> {
@@ -548,8 +543,8 @@ impl Goal<'_> {
     pub(crate) fn part(
         &self,
         check: &mut Ck<'_, '_>,
-        type_: Value<Unknown>,
-        more: &[(Value<Unknown>, Value<Unknown>)],
+        type_: Value,
+        more: &[(Value, Value)],
     ) -> Elab<Answer> {
         let bounded = self.within().is_some_and(|within| within.bounded);
         self.part_bounded(check, type_, more, bounded)
@@ -561,10 +556,10 @@ impl Goal<'_> {
     pub(crate) fn named_part(
         &self,
         check: &mut Ck<'_, '_>,
-        type_: Value<Unknown>,
-        more: &[(Value<Unknown>, Value<Unknown>)],
+        type_: Value,
+        more: &[(Value, Value)],
         steps: &mut Vec<ProofStep>,
-    ) -> Elab<Result<Value<Unknown>, Answer>> {
+    ) -> Elab<Result<Value, Answer>> {
         match self.part(check, type_, more)? {
             Answer::Proved(proof) => {
                 let value = proof.placed(steps);
@@ -585,8 +580,8 @@ impl Goal<'_> {
     pub(crate) fn part_bounded(
         &self,
         check: &mut Ck<'_, '_>,
-        type_: Value<Unknown>,
-        more: &[(Value<Unknown>, Value<Unknown>)],
+        type_: Value,
+        more: &[(Value, Value)],
         bounded: bool,
     ) -> Elab<Answer> {
         let mut hypotheses = self.hypotheses(check)?;
@@ -625,7 +620,7 @@ impl Goal<'_> {
     fn under_binders(
         &self,
         check: &mut Ck<'_, '_>,
-        type_: Value<Unknown>,
+        type_: Value,
         mut within: Within,
     ) -> Elab<Answer> {
         let mut telescope = check.telescope(type_)?;
@@ -658,7 +653,7 @@ impl Goal<'_> {
     }
 
     /// What is to be proved.
-    pub(crate) fn type_(&self) -> Value<Unknown> {
+    pub(crate) fn type_(&self) -> Value {
         self.type_.type_()
     }
 
@@ -680,7 +675,7 @@ impl Goal<'_> {
 
     /// The goal of a branch of a proof by cases: `type_` under what
     /// `within` holds, a part of this goal's proof.
-    pub(crate) fn branch(&self, type_: Expected<Unknown>, within: Within) -> Goal<'_> {
+    pub(crate) fn branch(&self, type_: Expected, within: Within) -> Goal<'_> {
         Goal {
             own: self.own,
             type_,
@@ -702,7 +697,7 @@ impl Goal<'_> {
 
     /// The hypotheses of the scope, or those a hole that waited kept,
     /// with none set aside: what a hole that waits keeps.
-    fn scope(&self, check: &mut Ck<'_, '_>) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
+    fn scope(&self, check: &mut Ck<'_, '_>) -> Elab<Vec<(Value, Value)>> {
         if let Some(within) = &self.within {
             return Ok(within.hypotheses.clone());
         }
@@ -730,10 +725,7 @@ impl Goal<'_> {
 
     /// Every hypothesis of the goal, each its proof and its type: those
     /// of the scope, outermost first, then the binders opened.
-    pub(crate) fn hypotheses(
-        &self,
-        check: &mut Ck<'_, '_>,
-    ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
+    pub(crate) fn hypotheses(&self, check: &mut Ck<'_, '_>) -> Elab<Vec<(Value, Value)>> {
         let mut found = self.scope(check)?;
         found.extend(
             self.parameters()
@@ -745,10 +737,7 @@ impl Goal<'_> {
     /// The facts of function type, innermost first (`unify.rs`,
     /// `function_facts`): those the goal holds where it is a branch or a
     /// part, else the binders opened, then those of the scope.
-    pub(crate) fn function_facts(
-        &self,
-        check: &mut Ck<'_, '_>,
-    ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
+    pub(crate) fn function_facts(&self, check: &mut Ck<'_, '_>) -> Elab<Vec<(Value, Value)>> {
         let mut found = Vec::new();
         if let Some(within) = &self.within {
             for &(proof, type_) in within.hypotheses.iter().rev() {
@@ -863,9 +852,9 @@ pub(crate) fn decide(
     check: &mut Ck<'_, '_>,
     _: &crate::unify::ByStages,
     own: &Own,
-    goal: Value<Unknown>,
+    goal: Value,
     at: At,
-    refined: Option<luminus_kernel::Refinement<Unknown>>,
+    refined: Option<luminus_kernel::Refinement>,
     when: When,
 ) -> Elab<Decision> {
     let given = check
@@ -889,7 +878,7 @@ pub(crate) fn decide(
 /// What a goal asked quietly gave: its proof, `P`, or why there is none,
 /// a refutation as its asker keeps it, `R`. An asker that keeps nothing
 /// of it, `()`, has no message made (`Said`).
-pub(crate) enum Quietly<P = Value<Unknown>, R = ()> {
+pub(crate) enum Quietly<P = Value, R = ()> {
     /// Its proof.
     Proved(P),
     /// It does not hold, as far as the deciders read.
@@ -924,13 +913,9 @@ pub(crate) enum Unanswered<R> {
 /// it: inside one a question is a part of its goal (`Goal::part`).
 pub(crate) fn hole_quietly(
     check: &mut Ck<'_, '_>,
-    goal: Value<Unknown>,
+    goal: Value,
     at: At,
-) -> Elab<(
-    Quietly<(), Refutation>,
-    Unknown,
-    luminus_kernel::Typed<Unknown>,
-)> {
+) -> Elab<(Quietly<(), Refutation>, Unknown, luminus_kernel::Typed)> {
     if check.elaboration.searching.is_some() {
         return Err(luminus_kernel::Wrong::Malformed.into());
     }
@@ -965,11 +950,11 @@ pub(crate) fn hole_quietly(
 /// before (`Said`).
 pub(crate) fn quietly<R: crate::elaboration::Leaves>(
     check: &mut Ck<'_, '_>,
-    goal: Value<Unknown>,
+    goal: Value,
     at: Option<At>,
-    given: Option<&[(Value<Unknown>, Value<Unknown>)]>,
+    given: Option<&[(Value, Value)]>,
     kept: fn(&mut Ck<'_, '_>, Refutation) -> R,
-) -> Elab<Quietly<Value<Unknown>, R>> {
+) -> Elab<Quietly<Value, R>> {
     // A goal with no hypotheses given reads those where the walk stands,
     // so a decider never asks one: inside one a question is a part of its
     // goal (`Goal::part`).
@@ -1025,7 +1010,7 @@ pub(crate) fn quietly<R: crate::elaboration::Leaves>(
 pub(crate) fn contradicted(
     check: &mut Ck<'_, '_>,
     hole: Unknown,
-    goal: Value<Unknown>,
+    goal: Value,
     at: At,
 ) -> Elab<bool> {
     in_own_scope(check, hole, |check, own| {
@@ -1054,7 +1039,7 @@ pub(crate) fn contradicted(
 fn run(
     check: &mut Ck<'_, '_>,
     own: &Own,
-    whole: Value<Unknown>,
+    whole: Value,
     at: At,
     when: When,
     given: Option<Given>,
@@ -1086,7 +1071,7 @@ fn searching<T>(check: &mut Ck<'_, '_>, ask: impl FnOnce(&mut Ck<'_, '_>) -> T) 
 fn asked_and_written(
     check: &mut Ck<'_, '_>,
     own: &Own,
-    whole: Value<Unknown>,
+    whole: Value,
     at: At,
     when: When,
     given: Option<Given>,
@@ -1260,18 +1245,12 @@ fn proved_from(
 /// decider of that head: for a branch of a proof by cases, whose goal
 /// computes further under what the branch learned. A function type is
 /// no goal there. The goal is asked to be a type (`Check::as_type`).
-pub(crate) fn at_head(
-    check: &mut Ck<'_, '_>,
-    type_: Value<Unknown>,
-) -> Elab<(Expected<Unknown>, Option<Played>)> {
+pub(crate) fn at_head(check: &mut Ck<'_, '_>, type_: Value) -> Elab<(Expected, Option<Played>)> {
     let (goal, decider) = head_of_goal(check, type_)?;
     Ok((check.as_type(goal)?, decider))
 }
 
-fn head_of_goal(
-    check: &mut Ck<'_, '_>,
-    type_: Value<Unknown>,
-) -> Elab<(Value<Unknown>, Option<Played>)> {
+fn head_of_goal(check: &mut Ck<'_, '_>, type_: Value) -> Elab<(Value, Option<Played>)> {
     let read = check.goal_head(type_, &mut |_, _| Ok::<_, Stop>(None), &mut played_at)?;
     Ok(match read {
         GoalHead::Stopped(decider, forced) => (forced, Some(decider)),
@@ -1310,7 +1289,7 @@ enum Opened<'g> {
 fn opened<'g>(
     check: &mut Ck<'_, '_>,
     own: &'g Own,
-    whole: Value<Unknown>,
+    whole: Value,
     at: At,
     given: Option<Given>,
     aside: Aside,
@@ -1378,7 +1357,7 @@ fn played(
 
 /// The role and decider of a head a goal is read to: a member, or a call
 /// of a definition, that plays a role with a decider.
-fn played_at(check: &mut Ck<'_, '_>, head: Value<Unknown>) -> Elab<Option<(Role, Decider)>> {
+fn played_at(check: &mut Ck<'_, '_>, head: Value) -> Elab<Option<(Role, Decider)>> {
     Ok(match check.shape(head)?.0 {
         Shape::Rigid(mentioned, _) => played(check, mentioned),
         Shape::Neutral(neutral) => match check.neutral(neutral).head {
@@ -1396,7 +1375,7 @@ fn played_at(check: &mut Ck<'_, '_>, head: Value<Unknown>) -> Elab<Option<(Role,
 /// scope whose type is a goal form is one, and a fact of function type is
 /// kept by the head of its result (`unify.rs`, `Hypotheses`). O(the steps
 /// of the head).
-pub(crate) fn answers(check: &mut Ck<'_, '_>, type_: Value<Unknown>, opens: bool) -> Elab<bool> {
+pub(crate) fn answers(check: &mut Ck<'_, '_>, type_: Value, opens: bool) -> Elab<bool> {
     let read = check.goal_head(
         type_,
         &mut |check, function| {
@@ -1505,7 +1484,7 @@ fn one_constructor(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
 fn one_constructor_built<'s>(
     check: &mut Ck<'_, 's>,
     goal: &Goal<'_>,
-    type_: Value<Unknown>,
+    type_: Value,
     former: Option<(
         &'s std::sync::Arc<luminus_terms::Block>,
         luminus_terms::Member,
@@ -1724,7 +1703,7 @@ fn written(check: &mut Ck<'_, '_>, goal: &Goal<'_>, proof: &Proof, when: When) -
 
 /// The values a part of a proof names, as written: a hypothesis, a
 /// member, a type. O(the part).
-fn mentioned(part: &ProofPart, values: &mut Vec<Value<Unknown>>) {
+fn mentioned(part: &ProofPart, values: &mut Vec<Value>) {
     let mut work = vec![part];
     while let Some(part) = work.pop() {
         match part {
@@ -1798,7 +1777,7 @@ fn waits(
     check: &mut Ck<'_, '_>,
     own: &Own,
     when: When,
-    scope: Option<&[(Value<Unknown>, Value<Unknown>)]>,
+    scope: Option<&[(Value, Value)]>,
     on: Unknown,
 ) -> Outcome {
     if when == When::Statement
@@ -1889,10 +1868,10 @@ fn reported(
 pub(crate) enum Failing {
     /// The fit of a literal at the type expected of it, whether or not
     /// the checker computes it (`literals.rs`, `converted`): LUS2015.
-    Literal(Value<Unknown>),
+    Literal(Value),
     /// The proof of a cast between two types, found and expected
     /// (`casts.rs`, `waiting_proof`): LUS2001 of them.
-    Cast(Value<Unknown>, Value<Unknown>),
+    Cast(Value, Value),
     /// What the part says (`rows.rs`, the proof a `match` on a class of
     /// a quotient owes).
     Said(Code, Message),
@@ -1911,7 +1890,7 @@ enum Danger {
 }
 
 /// What a proof is to a hole. O(the proof).
-fn danger(check: &mut Ck<'_, '_>, proof: Value<Unknown>, hole: Unknown) -> Elab<Danger> {
+fn danger(check: &mut Ck<'_, '_>, proof: Value, hole: Unknown) -> Elab<Danger> {
     let held = check.unknowns_held(proof)?;
     if held.contains(&hole) {
         return Ok(Danger::Holds);

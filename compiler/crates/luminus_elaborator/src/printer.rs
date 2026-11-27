@@ -1082,7 +1082,7 @@ fn binders_of<R: Read>(terms: &R, declaration: Option<Declaration>) -> Vec<(bool
 
 /// A value written as a term where the walk stands, to name it in a
 /// message: `_` where it does not write back in the scope.
-pub(crate) fn printed(check: &mut Ck<'_, '_>, value: Value<Unknown>) -> String {
+pub(crate) fn printed(check: &mut Ck<'_, '_>, value: Value) -> String {
     let Ok(term) = luminus_kernel::quote_settled(check, value, luminus_kernel::QuoteTarget::Here)
     else {
         return "_".to_owned();
@@ -1104,11 +1104,7 @@ pub(crate) fn printed(check: &mut Ck<'_, '_>, value: Value<Unknown>) -> String {
 
 /// A value written as a term of the scope an unknown was made in, which
 /// may have closed since: `_` where it does not write back there.
-pub(crate) fn printed_in(
-    check: &mut Ck<'_, '_>,
-    value: Value<Unknown>,
-    unknown: Unknown,
-) -> String {
+pub(crate) fn printed_in(check: &mut Ck<'_, '_>, value: Value, unknown: Unknown) -> String {
     let target = luminus_kernel::QuoteTarget::ScopeOf(unknown);
     let Ok(term) = luminus_kernel::quote_settled(check, value, target) else {
         return "_".to_owned();
@@ -1147,8 +1143,8 @@ pub(crate) fn printed_solution(check: &mut Ck<'_, '_>, unknown: Unknown) -> Opti
 /// syntax.md`, Messages). O(the two types as terms).
 pub(crate) fn mismatch(
     check: &mut Ck<'_, '_>,
-    found: Value<Unknown>,
-    expected: Value<Unknown>,
+    found: Value,
+    expected: Value,
     at: crate::names::At,
 ) -> crate::elaboration::Stop {
     let quoted = |check: &mut Ck<'_, '_>, value| {

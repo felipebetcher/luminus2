@@ -54,7 +54,6 @@ use luminus_terms::{
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
-use crate::rules::run::Run;
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::shape::{
     Body, BodyShape, DefaultShape, EliminationShape, HeadShape, LiteralShape, Mentioned,
@@ -91,8 +90,8 @@ impl From<Wrong> for Escape {
     }
 }
 
-impl From<Refusal<Unknown>> for Escape {
-    fn from(refusal: Refusal<Unknown>) -> Self {
+impl From<Refusal> for Escape {
+    fn from(refusal: Refusal) -> Self {
         match refusal {
             Refusal::Stuck(unknown) => Self::Waits(unknown),
             Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => Self::Wrong(wrong),
@@ -115,30 +114,30 @@ enum Binders {
 pub struct Renaming {
     /// Each variable of the environment read, with the level of the
     /// binder it stands for.
-    pub naming: Vec<(Local<Unknown>, u32)>,
+    pub naming: Vec<(Local, u32)>,
     /// The variables of the scope that those binders hold at home: the
     /// solution does not mention them, since it would read them as the
     /// others.
-    pub hidden: Vec<Local<Unknown>>,
+    pub hidden: Vec<Local>,
     /// The environment read; none for that of the scope.
     pub read: Option<Environment>,
 }
 
 struct Quote {
     target: Target,
-    hidden: Vec<Local<Unknown>>,
+    hidden: Vec<Local>,
     read: Option<Environment>,
     /// The locals the quote was given names for, then the variables of the
     /// binders the quote opened, with their levels.
-    bound: Vec<(Local<Unknown>, u32)>,
+    bound: Vec<(Local, u32)>,
     /// How many of `bound` the quote was given.
     naming: usize,
     /// Those of them the term mentions.
-    named: Vec<Local<Unknown>>,
+    named: Vec<Local>,
     /// A value that waits, and the level of the binder each value that
     /// converts with it is written as: the scrutinee of a `match`, in
     /// its motive.
-    abstracted: Option<(Value<Unknown>, u32)>,
+    abstracted: Option<(Value, u32)>,
     /// Whether a local with a value that is not bound is written as its
     /// value where it is mentioned: a term closed over its locals
     /// (`quote_closed`).
@@ -149,7 +148,7 @@ struct Quote {
     in_place: bool,
     /// The neutrals found not to be written in the scope, opened as far
     /// as they open: what the quote meets again of them escapes at once.
-    escaped: Set<Value<Unknown>>,
+    escaped: Set<Value>,
     /// How many definitions stand opened one inside another.
     unfolding: u32,
     /// Whether the term is for a message, where every neutral that
@@ -159,11 +158,7 @@ struct Quote {
 }
 
 /// Writes a value as a term of a scope.
-pub fn quote<'s, R: Run<'s, Unknown = Unknown>>(
-    check: &mut Check<'s, R>,
-    value: Value<Unknown>,
-    target: Target,
-) -> Result<Term, Escape> {
+pub fn quote<'s>(check: &mut Check<'s>, value: Value, target: Target) -> Result<Term, Escape> {
     quote_naming(check, value, target, &[], &mut Vec::new())
 }
 
@@ -180,9 +175,9 @@ pub fn quote<'s, R: Run<'s, Unknown = Unknown>>(
 /// # Errors
 ///
 /// What writing the value refuses.
-pub fn quote_settled<'s, R: Run<'s, Unknown = Unknown>>(
-    check: &mut Check<'s, R>,
-    value: Value<Unknown>,
+pub fn quote_settled<'s>(
+    check: &mut Check<'s>,
+    value: Value,
     target: Target,
 ) -> Result<Term, Escape> {
     let mut state = Quote {
@@ -210,12 +205,12 @@ pub fn quote_settled<'s, R: Run<'s, Unknown = Unknown>>(
 /// `naming` is written as the binder at the level beside it: a local that
 /// a field of a tuple type being written stands for. `named` is told each
 /// such local the term mentions.
-pub fn quote_naming<'s, R: Run<'s, Unknown = Unknown>>(
-    check: &mut Check<'s, R>,
-    value: Value<Unknown>,
+pub fn quote_naming<'s>(
+    check: &mut Check<'s>,
+    value: Value,
     target: Target,
-    naming: &[(Local<Unknown>, u32)],
-    named: &mut Vec<Local<Unknown>>,
+    naming: &[(Local, u32)],
+    named: &mut Vec<Local>,
 ) -> Result<Term, Escape> {
     let mut state = Quote {
         target,
@@ -241,11 +236,11 @@ pub fn quote_naming<'s, R: Run<'s, Unknown = Unknown>>(
 /// of which is written as the binder at the level beside it: a proof
 /// written as the solution of the unknown (`proof.rs`). Every other local
 /// is checked against the unknown's scope.
-pub fn quote_within<'s, R: Run<'s, Unknown = Unknown>>(
-    check: &mut Check<'s, R>,
-    value: Value<Unknown>,
+pub fn quote_within<'s>(
+    check: &mut Check<'s>,
+    value: Value,
     unknown: Unknown,
-    naming: &[(Local<Unknown>, u32)],
+    naming: &[(Local, u32)],
 ) -> Result<Term, Escape> {
     Quote {
         target: Target::ScopeOf(unknown),
@@ -270,10 +265,10 @@ pub fn quote_within<'s, R: Run<'s, Unknown = Unknown>>(
 /// value, so that whoever reads the term reads the local as at its site
 /// (`language/proofs.md`, The `decided` term). O(the value, and the
 /// values of the locals with a value at each mention).
-pub fn quote_closed<'s, R: Run<'s, Unknown = Unknown>>(
-    check: &mut Check<'s, R>,
-    value: Value<Unknown>,
-    naming: &[(Local<Unknown>, u32)],
+pub fn quote_closed<'s>(
+    check: &mut Check<'s>,
+    value: Value,
+    naming: &[(Local, u32)],
 ) -> Result<Term, Escape> {
     Quote {
         target: Target::Here,
@@ -294,9 +289,9 @@ pub fn quote_closed<'s, R: Run<'s, Unknown = Unknown>>(
 
 /// Writes a value as the solution of an unknown that stood in another
 /// environment than that of its scope, by the renaming that inverts it.
-pub fn quote_renamed<'s, R: Run<'s, Unknown = Unknown>>(
-    check: &mut Check<'s, R>,
-    value: Value<Unknown>,
+pub fn quote_renamed<'s>(
+    check: &mut Check<'s>,
+    value: Value,
     unknown: Unknown,
     renaming: Renaming,
 ) -> Result<Term, Escape> {
@@ -330,12 +325,12 @@ pub fn quote_renamed<'s, R: Run<'s, Unknown = Unknown>>(
 ///
 /// What writing the value refuses, and `OutOfScope` where the function
 /// type has another number of binders.
-pub fn quote_over_spine<'s, R: Run<'s, Unknown = Unknown>>(
-    check: &mut Check<'s, R>,
-    value: Value<Unknown>,
+pub fn quote_over_spine<'s>(
+    check: &mut Check<'s>,
+    value: Value,
     unknown: Unknown,
-    type_: Value<Unknown>,
-    spine: &[Local<Unknown>],
+    type_: Value,
+    spine: &[Local],
 ) -> Result<Term, Escape> {
     let mut state = Quote {
         target: Target::ScopeOf(unknown),
@@ -373,10 +368,10 @@ pub fn quote_over_spine<'s, R: Run<'s, Unknown = Unknown>>(
 /// waits. The comparison is untyped, so the caller gives a scrutinee whose
 /// type has more than one value: one that is a proof would convert with
 /// whatever it met.
-pub fn quote_abstracting<'s, R: Run<'s, Unknown = Unknown>>(
-    check: &mut Check<'s, R>,
-    type_: Value<Unknown>,
-    scrutinee: Value<Unknown>,
+pub fn quote_abstracting<'s>(
+    check: &mut Check<'s>,
+    type_: Value,
+    scrutinee: Value,
     level: u32,
 ) -> Result<Term, Escape> {
     Quote {
@@ -397,19 +392,13 @@ pub fn quote_abstracting<'s, R: Run<'s, Unknown = Unknown>>(
 }
 
 impl Quote {
-    fn builder<'a, 's, R: Run<'s, Unknown = Unknown>>(
-        check: &'a mut Check<'s, R>,
-    ) -> &'a mut TermBuilder<'s> {
-        &mut check.work.builder
+    fn builder<'a, 's>(check: &'a mut Check<'s>) -> &'a mut TermBuilder<'s> {
+        &mut check.work.writer_mut().builder
     }
 
     /// Writes a value in the scope of the quote, and leaves the builder
     /// at the depth it stood at.
-    fn write<'s, R: Run<'s, Unknown = Unknown>>(
-        &mut self,
-        check: &mut Check<'s, R>,
-        value: Value<Unknown>,
-    ) -> Result<Term, Escape> {
+    fn write<'s>(&mut self, check: &mut Check<'s>, value: Value) -> Result<Term, Escape> {
         match self.target {
             Target::Here => {
                 let depth = Self::builder(check).depth();
@@ -438,11 +427,7 @@ impl Quote {
         }
     }
 
-    fn value<'s, R: Run<'s, Unknown = Unknown>>(
-        &mut self,
-        check: &mut Check<'s, R>,
-        value: Value<Unknown>,
-    ) -> Result<Term, Escape> {
+    fn value<'s>(&mut self, check: &mut Check<'s>, value: Value) -> Result<Term, Escape> {
         if let Some((scrutinee, level)) = self.abstracted
             && check.occurs_as(value, scrutinee)?
         {
@@ -452,11 +437,7 @@ impl Quote {
     }
 
     /// A value written by its shape, one level deep.
-    fn of_shape<'s, R: Run<'s, Unknown = Unknown>>(
-        &mut self,
-        check: &mut Check<'s, R>,
-        value: Value<Unknown>,
-    ) -> Result<Term, Escape> {
+    fn of_shape<'s>(&mut self, check: &mut Check<'s>, value: Value) -> Result<Term, Escape> {
         let (shape, value) = check.shape(value)?;
         match shape {
             Shape::Sort(class, level) => {
@@ -579,10 +560,10 @@ impl Quote {
         }
     }
 
-    fn binders<'s, R: Run<'s, Unknown = Unknown>>(
+    fn binders<'s>(
         &mut self,
-        check: &mut Check<'s, R>,
-        value: Value<Unknown>,
+        check: &mut Check<'s>,
+        value: Value,
         of: Binders,
     ) -> Result<Term, Escape> {
         let mut telescope = check.open(value)?;
@@ -639,12 +620,12 @@ impl Quote {
 
     /// The function of the variables of `spine` whose body is `value`, its
     /// binders those of the function type `type_` (`quote_over_spine`).
-    fn over_spine<'s, R: Run<'s, Unknown = Unknown>>(
+    fn over_spine<'s>(
         &mut self,
-        check: &mut Check<'s, R>,
-        value: Value<Unknown>,
-        type_: Value<Unknown>,
-        spine: &[Local<Unknown>],
+        check: &mut Check<'s>,
+        value: Value,
+        type_: Value,
+        spine: &[Local],
     ) -> Result<Term, Escape> {
         let mut telescope = check.telescope(type_)?;
         if telescope.count() as usize != spine.len() {
@@ -689,10 +670,10 @@ impl Quote {
     /// literal, as the machine computing in binary gives them. None where
     /// it computes to nothing of that, or at the bound: it is written as
     /// it stands. O(its layers).
-    fn settled_number<'s, R: Run<'s, Unknown = Unknown>>(
+    fn settled_number<'s>(
         &mut self,
-        check: &mut Check<'s, R>,
-        neutral: Neutral<Unknown>,
+        check: &mut Check<'s>,
+        neutral: Neutral,
     ) -> Result<Option<Term>, Escape> {
         let value = Value::Neutral(neutral);
         // Within steps of its own, so that a neutral that computes past
@@ -723,11 +704,7 @@ impl Quote {
 
     /// A body: its value, or where it is a sequence its statements in a
     /// loop, each name a binder of the sequence written, then its result.
-    fn body<'s, R: Run<'s, Unknown = Unknown>>(
-        &mut self,
-        check: &mut Check<'s, R>,
-        body: Body,
-    ) -> Result<Term, Escape> {
+    fn body<'s>(&mut self, check: &mut Check<'s>, body: Body) -> Result<Term, Escape> {
         match check.read_body(body)? {
             BodyShape::Value(value) => self.value(check, value),
             BodyShape::Sequence(reader) => self.sequence(check, reader),
@@ -737,10 +714,7 @@ impl Quote {
     /// A new variable for a name of a branch, bound in the builder. The
     /// variables of a branch are read by no rule here, so their type is
     /// not asked: a sort stands for it.
-    fn variable<'s, R: Run<'s, Unknown = Unknown>>(
-        &mut self,
-        check: &mut Check<'s, R>,
-    ) -> (Value<Unknown>, luminus_terms::Variable) {
+    fn variable<'s>(&mut self, check: &mut Check<'s>) -> (Value, luminus_terms::Variable) {
         let local = check.new_variable(Value::sort(None));
         let builder = Self::builder(check);
         let variable = builder.bind();
@@ -752,10 +726,10 @@ impl Quote {
 
     /// The hypotheses of a branch, bound in the builder after its
     /// fields: the type of each, written under the names before it.
-    fn hypotheses<'s, R: Run<'s, Unknown = Unknown>>(
+    fn hypotheses<'s>(
         &mut self,
-        check: &mut Check<'s, R>,
-        hypotheses: &[Value<Unknown>],
+        check: &mut Check<'s>,
+        hypotheses: &[Value],
         names: &mut Vec<(luminus_terms::Variable, Option<luminus_terms::Name>)>,
     ) -> Result<Vec<Term>, Escape> {
         let mut types = Vec::with_capacity(hypotheses.len());
@@ -774,9 +748,9 @@ impl Quote {
 
     /// The statements of a sequence from where its reader stands, in a
     /// loop, then its result.
-    fn sequence<'s, R: Run<'s, Unknown = Unknown>>(
+    fn sequence<'s>(
         &mut self,
-        check: &mut Check<'s, R>,
+        check: &mut Check<'s>,
         mut reader: SequenceReader,
     ) -> Result<Term, Escape> {
         let bound = self.bound.len();
@@ -940,18 +914,22 @@ impl Quote {
         if statements.is_empty() {
             return Ok(result);
         }
-        Ok(check.work.builder.sequence(&statements, &names, result))
+        Ok(check
+            .work
+            .writer_mut()
+            .builder
+            .sequence(&statements, &names, result))
     }
 
     /// A statement that binds a join point: its type, then its name,
     /// then its function under that name. The name stays bound.
-    fn join<'s, R: Run<'s, Unknown = Unknown>>(
+    fn join<'s>(
         &mut self,
-        check: &mut Check<'s, R>,
-        type_: Value<Unknown>,
-        value: Value<Unknown>,
+        check: &mut Check<'s>,
+        type_: Value,
+        value: Value,
         ends: JoinEnds,
-        binding: Value<Unknown>,
+        binding: Value,
     ) -> Result<(Bound, luminus_terms::Variable), Escape> {
         let type_ = self.value(check, type_)?;
         let builder = Self::builder(check);
@@ -963,9 +941,9 @@ impl Quote {
         Ok((Bound::Join { type_, value, ends }, variable))
     }
 
-    fn arguments<'s, R: Run<'s, Unknown = Unknown>>(
+    fn arguments<'s>(
         &mut self,
-        check: &mut Check<'s, R>,
+        check: &mut Check<'s>,
         arguments: Arguments,
     ) -> Result<Vec<Term>, Escape> {
         let mut terms = Vec::with_capacity(arguments.count());
@@ -980,11 +958,11 @@ impl Quote {
     /// they were (`Form::Array`): its type, the type of its cells, and the
     /// value each cell `.Initialized` holds, the one item where it is
     /// repeated.
-    fn array<'s, R: Run<'s, Unknown = Unknown>>(
+    fn array<'s>(
         &mut self,
-        check: &mut Check<'s, R>,
-        type_: Value<R::Unknown>,
-        list: Value<R::Unknown>,
+        check: &mut Check<'s>,
+        type_: Value,
+        list: Value,
     ) -> Result<Term, Escape> {
         let (Shape::Literal(literal), _) = check.shape(list)? else {
             return Err(Wrong::Malformed.into());
@@ -1011,9 +989,9 @@ impl Quote {
         Ok(Self::builder(check).array(type_, cells, &terms, repeated.is_some()))
     }
 
-    fn application<'s, R: Run<'s, Unknown = Unknown>>(
+    fn application<'s>(
         &mut self,
-        check: &mut Check<'s, R>,
+        check: &mut Check<'s>,
         head: Term,
         arguments: Arguments,
     ) -> Result<Term, Escape> {
@@ -1030,10 +1008,7 @@ impl Quote {
     /// with no level, which mentions nothing at a site, and the path of
     /// another mention would name another block. O(the depth of the
     /// reading).
-    fn written_site<'s, R: Run<'s, Unknown = Unknown>>(
-        check: &mut Check<'s, R>,
-        reading: Instance,
-    ) -> Option<Site> {
+    fn written_site<'s>(check: &mut Check<'s>, reading: Instance) -> Option<Site> {
         let (parent, Some(site)) = check.under_mention(reading)? else {
             return None;
         };
@@ -1046,27 +1021,19 @@ impl Quote {
         Some(Self::builder(check).path(path, site))
     }
 
-    fn mention<'s, R: Run<'s, Unknown = Unknown>>(
-        &mut self,
-        check: &mut Check<'s, R>,
-        mentioned: Mentioned<'s>,
-    ) -> Term {
+    fn mention<'s>(&mut self, check: &mut Check<'s>, mentioned: Mentioned<'s>) -> Term {
         let site = Self::written_site(check, mentioned.reading);
         let target = match mentioned.block {
             None => {
                 check.recursion.own_written += 1;
                 Mention::Own(mentioned.member)
             }
-            Some(block) => check.work.import(block, mentioned.member),
+            Some(block) => check.work.writer_mut().import(block, mentioned.member),
         };
         Self::builder(check).mention(target, site)
     }
 
-    fn local<'s, R: Run<'s, Unknown = Unknown>>(
-        &mut self,
-        check: &mut Check<'s, R>,
-        local: Local<Unknown>,
-    ) -> Result<Term, Escape> {
+    fn local<'s>(&mut self, check: &mut Check<'s>, local: Local) -> Result<Term, Escape> {
         let level = match self.bound.iter().rposition(|(bound, _)| *bound == local) {
             Some(position) => {
                 if position < self.naming {
@@ -1103,11 +1070,7 @@ impl Quote {
 
     /// A local with a value, written as that value where it is
     /// mentioned. A local with none escapes.
-    fn defined<'s, R: Run<'s, Unknown = Unknown>>(
-        &mut self,
-        check: &mut Check<'s, R>,
-        local: Local<Unknown>,
-    ) -> Result<Term, Escape> {
+    fn defined<'s>(&mut self, check: &mut Check<'s>, local: Local) -> Result<Term, Escape> {
         let Some(value) = check.local_value(local) else {
             return Err(Escape::OutOfScope);
         };
@@ -1124,11 +1087,11 @@ impl Quote {
     /// finds only against one: such a value is the name of a sequence
     /// that binds it with the type of the local, as the solution of an
     /// unknown is (`Writer::bound_with_type`).
-    fn by_value<'s, R: Run<'s, Unknown = Unknown>>(
+    fn by_value<'s>(
         &mut self,
-        check: &mut Check<'s, R>,
-        local: Local<Unknown>,
-        value: Value<Unknown>,
+        check: &mut Check<'s>,
+        local: Local,
+        value: Value,
     ) -> Result<Term, Escape> {
         let checked_only = matches!(check.force(value)?, Value::Tuple(_) | Value::Function(_));
         let term = self.value(check, value)?;
@@ -1150,9 +1113,9 @@ impl Quote {
         Ok(builder.sequence(&[statement], &[(variable, None)], name))
     }
 
-    fn unknown<'s, R: Run<'s, Unknown = Unknown>>(
+    fn unknown<'s>(
         &mut self,
-        check: &mut Check<'s, R>,
+        check: &mut Check<'s>,
         unknown: Unknown,
         environment: Environment,
     ) -> Result<Term, Escape> {
@@ -1201,9 +1164,9 @@ impl Quote {
 
     /// Solves an unknown of a deeper scope to a new one of the scope the
     /// quote writes in, where its type stands there.
-    fn restrict<'s, R: Run<'s, Unknown = Unknown>>(
+    fn restrict<'s>(
         &mut self,
-        check: &mut Check<'s, R>,
+        check: &mut Check<'s>,
         unknown: Unknown,
         solved: Unknown,
     ) -> Result<Term, Escape> {
@@ -1226,11 +1189,7 @@ impl Quote {
     }
 
     /// A neutral written as its head and what eliminates it.
-    fn of_neutral<'s, R: Run<'s, Unknown = Unknown>>(
-        &mut self,
-        check: &mut Check<'s, R>,
-        neutral: Neutral<Unknown>,
-    ) -> Result<Term, Escape> {
+    fn of_neutral<'s>(&mut self, check: &mut Check<'s>, neutral: Neutral) -> Result<Term, Escape> {
         let shape = check.neutral(neutral);
         // A `match` that waited where it was made may compute where it is
         // written, under the refinements in force: its scrutinee reads a
@@ -1245,7 +1204,7 @@ impl Quote {
         // (`settled_number`); a call still stuck is written as the call.
         if let Some(EliminationShape::Match(closure)) = shape.elimination {
             let now = check.weak_head(Value::Neutral(neutral))?;
-            let same_match = |check: &mut Check<'s, R>, now: Value<Unknown>| {
+            let same_match = |check: &mut Check<'s>, now: Value| {
                 let Value::Neutral(now) = now else {
                     return false;
                 };
@@ -1364,7 +1323,7 @@ impl Quote {
                     // A cast a rule made on the way holds no proof: no
                     // term says it.
                     let proof = proof.ok_or(Escape::OutOfScope)?;
-                    let mut part = |check: &mut Check<'s, R>, value| {
+                    let mut part = |check: &mut Check<'s>, value| {
                         check.nested(|check| self.value(check, value))
                     };
                     let (from, to) = (part(check, from)?, part(check, to)?);
@@ -1383,7 +1342,7 @@ impl Quote {
                     right,
                     proof,
                 } => {
-                    let mut part = |check: &mut Check<'s, R>, value| {
+                    let mut part = |check: &mut Check<'s>, value| {
                         check.nested(|check| self.value(check, value))
                     };
                     let (family, left) = (part(check, family)?, part(check, left)?);
@@ -1486,9 +1445,9 @@ impl Quote {
     /// the equation of the scrutinee against each constructor, which a
     /// branch stated last: it is no hypothesis of the branch there, and a
     /// branch that reads it is not written (`Escape`).
-    fn match_written<'s, R: Run<'s, Unknown = Unknown>>(
+    fn match_written<'s>(
         &mut self,
-        check: &mut Check<'s, R>,
+        check: &mut Check<'s>,
         (scrutinee, solved): (Term, bool),
         closure: Closure,
     ) -> Result<Term, Escape> {
@@ -1497,7 +1456,11 @@ impl Quote {
         let (motive, _) = check.branch_body(closure, Arm::Motive, &[local])?;
         let motive = self.body(check, motive)?;
         self.bound.truncate(bound);
-        let motive = check.work.builder.branch(&[(bound_variable, None)], motive);
+        let motive = check
+            .work
+            .writer_mut()
+            .builder
+            .branch(&[(bound_variable, None)], motive);
         let (written, default) = check.branches(closure)?;
         let mut branches = Vec::with_capacity(written.len());
         for (number, fields) in written {
@@ -1540,6 +1503,7 @@ impl Quote {
         };
         Ok(check
             .work
+            .writer_mut()
             .builder
             .match_respecting(scrutinee, motive, &branches, default, respects))
     }
@@ -1555,10 +1519,10 @@ impl Quote {
     /// pattern lambda that waits is kept in Agda, as a call of the
     /// function it is lifted to. The statement states the function's
     /// type, since a function is checked and never has its type found.
-    fn match_over_variable<'s, R: Run<'s, Unknown = Unknown>>(
+    fn match_over_variable<'s>(
         &mut self,
-        check: &mut Check<'s, R>,
-        (index, taken): (u32, Value<Unknown>),
+        check: &mut Check<'s>,
+        (index, taken): (u32, Value),
         closure: Closure,
     ) -> Result<Term, Escape> {
         let of = check.matched_type(taken)?.ok_or(Escape::OutOfScope)?;
@@ -1607,9 +1571,9 @@ impl Quote {
     /// writes a `match`: the function of a new variable for it, at the
     /// type the statement states, whose body is the rest read with the
     /// variable, called on the value.
-    fn take_over_variable<'s, R: Run<'s, Unknown = Unknown>>(
+    fn take_over_variable<'s>(
         &mut self,
-        check: &mut Check<'s, R>,
+        check: &mut Check<'s>,
         reader: &SequenceReader,
         index: u32,
     ) -> Result<Term, Escape> {
@@ -1654,11 +1618,7 @@ impl Quote {
     }
 
     /// Binds a variable of the builder that stands for a local.
-    fn bind_local<'s, R: Run<'s, Unknown = Unknown>>(
-        &mut self,
-        check: &mut Check<'s, R>,
-        local: Value<Unknown>,
-    ) -> luminus_terms::Variable {
+    fn bind_local<'s>(&mut self, check: &mut Check<'s>, local: Value) -> luminus_terms::Variable {
         let builder = Self::builder(check);
         let variable = builder.bind();
         if let Value::Local(local) = local {

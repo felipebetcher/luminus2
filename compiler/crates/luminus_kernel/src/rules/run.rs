@@ -1,58 +1,14 @@
-//! Who runs the rules, and what a rule answers.
+//! What a rule answers, and the bounds a check runs within.
 
 use luminus_structures::Stacks;
+use luminus_terms::Unknown;
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use luminus_terms::Term;
-
-use crate::rules::check::Check;
 use crate::rules::convert::No;
 use crate::rules::count::FaultKind;
-use crate::rules::typed::Work;
 use crate::rules::undecided::{Blocked, Difference};
 use crate::rules::value::Value;
-
-/// Who runs the rules: the kernel over a frozen block, or an elaborator
-/// over the block it is writing, with its unknowns. All it says is what
-/// an unknown is; the block in work is the check's (`Check::work`).
-///
-/// `'s` is how long the blocks a check reads are held.
-pub trait Run<'s>: Sized {
-    /// What an unknown is. The kernel's has no value.
-    type Unknown: Unknowns;
-}
-
-/// What an unknown is to the rules: a number in the table of open
-/// entries, and the block in work of a check whose unknowns these are
-/// (`Work`): a frozen block for the kernel's, which have no value, and
-/// the writer for those of a run that writes.
-pub trait Unknowns:
-    Copy + Eq + Ord + Hash + Debug + crate::rules::entries::Numbered + 'static
-{
-    type Work<'s>: Work<'s, Unknown = Self>;
-
-    /// A value written back as a term of the scope now, for a node a rule
-    /// writes that states it (`Check::stated`): by quote, where the work
-    /// is the writer. A frozen block, whose every node is read, writes
-    /// none.
-    ///
-    /// # Errors
-    ///
-    /// What writing the value back refuses.
-    /// `naming` holds locals the rule bound whose binders whoever runs
-    /// the rules has not brought into its scope yet, each with the level
-    /// of its binder.
-    #[doc(hidden)]
-    fn written_back<'s, R: Run<'s, Unknown = Self>>(
-        _check: &mut Check<'s, R>,
-        _value: Value<Self>,
-        _type_: Value<Self>,
-        _naming: &[(crate::rules::value::Local<Self>, u32)],
-    ) -> Result<Term, Refusal<Self>> {
-        Err(Wrong::Malformed.into())
-    }
-}
 
 /// What a rule reads of a member of another block.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -79,7 +35,7 @@ pub enum Part {
 /// nothing but that they differ (`No`); the question of where two types
 /// differ holds the pairs blocked beside (`undecided.rs`, `Beside`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Conversion<U, A = No> {
+pub enum Conversion<A = No> {
     Equal,
     /// They differ, whatever is solved later: made only by
     /// `Check::different`, which gives `Blocked` where what was read
@@ -87,10 +43,10 @@ pub enum Conversion<U, A = No> {
     Apart(A),
     /// Not known until what the pairs wait on is solved: the two convert
     /// exactly where every pair does (`undecided.rs`).
-    Blocked(Blocked<U>),
+    Blocked(Blocked),
 }
 
-impl<U, A> Conversion<U, A> {
+impl<A> Conversion<A> {
     /// Whether the two differ, whatever is solved later.
     pub fn differs(&self) -> bool {
         matches!(self, Self::Apart(_))
@@ -102,7 +58,7 @@ impl<U, A> Conversion<U, A> {
     }
 }
 
-impl<U, A: Difference<U>> Conversion<U, A> {
+impl<A: Difference> Conversion<A> {
     /// Whether a comparison of several pairs that must all hold ends at
     /// this answer: at a pair apart, but where the question goes on past
     /// every pair apart (`Difference::GOES_ON`).
@@ -116,24 +72,24 @@ impl<U, A: Difference<U>> Conversion<U, A> {
 /// unknown that stands for the kind, the mark and the type of each
 /// binder, and the result.
 #[derive(Clone, Debug)]
-pub struct KindQuestion<U> {
-    pub(crate) unknown: U,
-    pub(crate) binders: Vec<(Option<luminus_terms::Class>, Value<U>)>,
-    pub(crate) result: Value<U>,
+pub struct KindQuestion {
+    pub(crate) unknown: Unknown,
+    pub(crate) binders: Vec<(Option<luminus_terms::Class>, Value)>,
+    pub(crate) result: Value,
 }
 
-impl<U: Copy> KindQuestion<U> {
+impl KindQuestion {
     /// The unknown that stands for the kind asked.
-    pub fn unknown(&self) -> U {
+    pub fn unknown(&self) -> Unknown {
         self.unknown
     }
 }
 
 /// A type found and the type expected that do not fit (`Refusal::Differs`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Differ<U> {
-    pub found: Value<U>,
-    pub expected: Value<U>,
+pub struct Differ {
+    pub found: Value,
+    pub expected: Value,
 }
 
 /// Why a rule refuses.
@@ -324,19 +280,19 @@ pub enum Given {
 
 /// Why a rule gives no answer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Refusal<U> {
+pub enum Refusal {
     /// It waits on this unknown.
-    Stuck(U),
+    Stuck(Unknown),
     Wrong(Wrong),
     /// A type found that does not fit the type expected, with the two:
     /// `Mismatch`, or `Unfitted` where the checker built the value. The
     /// one place a fit refuses gives them (`Check::fitted_after`), and a
     /// part given back for a cast carries them (`Mismatched`), so whoever
     /// blames the refusal names them.
-    Differs(Wrong, Differ<U>),
+    Differs(Wrong, Differ),
 }
 
-impl<U> Refusal<U> {
+impl Refusal {
     /// The same refusal of a value the checker built and gave a binder:
     /// a mismatch is `Unfitted`, with the two types where it has them.
     #[must_use]
@@ -368,7 +324,7 @@ impl<U> Refusal<U> {
     }
 }
 
-impl<U> From<Wrong> for Refusal<U> {
+impl From<Wrong> for Refusal {
     fn from(wrong: Wrong) -> Self {
         Self::Wrong(wrong)
     }

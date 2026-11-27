@@ -94,14 +94,14 @@ use crate::unknowns::Purpose;
 pub(crate) struct Candidate {
     text: String,
     /// The measure, in the scope of the join point's type.
-    value: Value<Unknown>,
+    value: Value,
 }
 
 /// What a fuel is the fuel of: a join point, or a definition of a cycle
 /// walked again (`again_part`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Callee {
-    Join(Local<Unknown>),
+    Join(Local),
     Member(Member),
 }
 
@@ -111,9 +111,9 @@ struct Call {
     /// What it passes for the fuel, and that unknown as a value where the
     /// call stands.
     fuel: Unknown,
-    passed: Value<Unknown>,
+    passed: Value,
     at: At,
-    refined: Option<luminus_kernel::Refinement<Unknown>>,
+    refined: Option<luminus_kernel::Refinement>,
     /// The definition it calls, by its place in the part.
     callee: usize,
 }
@@ -126,11 +126,11 @@ struct Measured {
     /// Its type, `Accessible(T, less, m)` over three unknowns, in the
     /// scope of the definition's type, and `T`, an unknown of that
     /// scope.
-    fuel_type: Value<Unknown>,
+    fuel_type: Value,
     scope: Unknown,
     candidates: Vec<Candidate>,
     /// The fuel binder of its function, once its body is walked.
-    binder: Option<Local<Unknown>>,
+    binder: Option<Local>,
     /// The calls its body makes of the part.
     calls: Vec<Call>,
 }
@@ -151,7 +151,7 @@ pub(crate) struct Made {
     scope: Unknown,
     /// The fuel's type, `Accessible(T, less, m)` over three unknowns, in
     /// their scope.
-    fuel_type: Value<Unknown>,
+    fuel_type: Value,
     candidates: Vec<Candidate>,
 }
 
@@ -174,9 +174,9 @@ pub(crate) fn available(check: &mut Ck<'_, '_>) -> bool {
 pub(crate) fn binder<'s>(
     check: &mut Ck<'_, 's>,
     node: luminus_syntax::Node,
-    binders: &[(Option<&str>, Value<Unknown>)],
+    binders: &[(Option<&str>, Value)],
     measured: usize,
-) -> Elab<(Typed<Unknown>, Made)> {
+) -> Elab<(Typed, Made)> {
     let tests = tests_of(check, node);
     let accessible = role_member(check, Role::Accessible)?;
     let subject = check.subject();
@@ -226,9 +226,9 @@ pub(crate) fn binder<'s>(
 pub(crate) fn fueled_type<'s>(
     check: &mut Ck<'_, 's>,
     node: luminus_syntax::Node,
-    type_: Value<Unknown>,
+    type_: Value,
     names: &[Option<&'s str>],
-) -> Elab<(Typed<Unknown>, Made, usize)> {
+) -> Elab<(Typed, Made, usize)> {
     let telescope = check.telescope(type_)?;
     let count = telescope.count() as usize;
     let kind = check.telescope_kind(&telescope).ok();
@@ -242,7 +242,7 @@ pub(crate) fn fueled_type<'s>(
         None,
         |check, position, _| {
             if position == count {
-                let binders: Vec<(Option<&str>, Value<Unknown>)> = check.elaboration.scope[depth..]
+                let binders: Vec<(Option<&str>, Value)> = check.elaboration.scope[depth..]
                     .iter()
                     .map(|entry| (entry.name, entry.local))
                     .collect();
@@ -483,8 +483,8 @@ fn gap(
 fn operand(
     check: &mut Ck<'_, '_>,
     node: luminus_syntax::Node,
-    type_: Option<Value<Unknown>>,
-) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+    type_: Option<Value>,
+) -> Elab<Option<(Value, Value)>> {
     use crate::elaboration::Tried;
     let tried = crate::elaboration::attempt(check, |check| {
         // The operand is read for its value, which the measure writes:
@@ -514,11 +514,7 @@ fn operand(
 
 /// The measure a binder gives, where its type gives one: `natural(x)`
 /// at an unsigned type, `x` at the `Natural`, `length(x)` at a `List`.
-fn candidate(
-    check: &mut Ck<'_, '_>,
-    name: Option<&str>,
-    local: Value<Unknown>,
-) -> Elab<Option<Candidate>> {
+fn candidate(check: &mut Ck<'_, '_>, name: Option<&str>, local: Value) -> Elab<Option<Candidate>> {
     let Value::Local(of) = local else {
         return Ok(None);
     };
@@ -579,11 +575,7 @@ fn candidate(
 }
 
 /// An argument of a type that is a former at its arguments.
-fn type_argument(
-    check: &mut Ck<'_, '_>,
-    type_: Value<Unknown>,
-    position: usize,
-) -> Elab<Option<Value<Unknown>>> {
+fn type_argument(check: &mut Ck<'_, '_>, type_: Value, position: usize) -> Elab<Option<Value>> {
     let (Shape::Rigid(_, Some(arguments)), _) = check.shape(type_)? else {
         return Ok(None);
     };
@@ -603,19 +595,11 @@ fn role_member<'s>(
 }
 
 /// A member of the library at values.
-fn library_value(
-    check: &mut Ck<'_, '_>,
-    name: Role,
-    values: &[Value<Unknown>],
-) -> Elab<Value<Unknown>> {
+fn library_value(check: &mut Ck<'_, '_>, name: Role, values: &[Value]) -> Elab<Value> {
     Ok(library_applied(check, name, values)?.0)
 }
 
-fn library_applied(
-    check: &mut Ck<'_, '_>,
-    name: Role,
-    values: &[Value<Unknown>],
-) -> Elab<(Value<Unknown>, Value<Unknown>)> {
+fn library_applied(check: &mut Ck<'_, '_>, name: Role, values: &[Value]) -> Elab<(Value, Value)> {
     let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
     let Some((block, member)) = run.role(name) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
@@ -644,7 +628,7 @@ impl Measured {
 
 /// The body of a join point with a fuel begins: its calls are kept from
 /// here on.
-pub(crate) fn begins(check: &mut Ck<'_, '_>, join: Local<Unknown>, position: usize, made: Made) {
+pub(crate) fn begins(check: &mut Ck<'_, '_>, join: Local, position: usize, made: Made) {
     let run = &mut *check.elaboration;
     run.logs.fueled.push((join, position));
     run.context.push(Fuel {
@@ -654,7 +638,7 @@ pub(crate) fn begins(check: &mut Ck<'_, '_>, join: Local<Unknown>, position: usi
 }
 
 /// The fuel binder of the function whose body is walked next.
-pub(crate) fn binder_entered(check: &mut Ck<'_, '_>, local: Value<Unknown>) {
+pub(crate) fn binder_entered(check: &mut Ck<'_, '_>, local: Value) {
     if let (Some(fuel), Value::Local(local)) = (check.elaboration.context.last_mut::<Fuel>(), local)
     {
         fuel.members[fuel.current].binder = Some(local);
@@ -671,10 +655,10 @@ pub(crate) fn binder_entered(check: &mut Ck<'_, '_>, local: Value<Unknown>) {
 /// is in work.
 pub(crate) fn at_call(
     check: &mut Ck<'_, '_>,
-    function: Value<Unknown>,
-    parameter: &Parameter<Unknown>,
+    function: Value,
+    parameter: &Parameter,
     at: At,
-) -> Option<Elab<Typed<Unknown>>> {
+) -> Option<Elab<Typed>> {
     let position = parameter.position;
     if let Value::Local(join) = function
         && check.elaboration.logs.fueled.contains(&(join, position))
@@ -713,10 +697,7 @@ pub(crate) fn at_call(
 
 /// The definition of a cycle in work whose fuel a binder is: its type is
 /// `Accessible(T, ...)` with `T` the unknown of that fuel's type.
-fn member_callee(
-    check: &mut Ck<'_, '_>,
-    parameter: &Parameter<Unknown>,
-) -> Elab<Option<(usize, usize)>> {
+fn member_callee(check: &mut Ck<'_, '_>, parameter: &Parameter) -> Elab<Option<(usize, usize)>> {
     let weak = check.weak_head(parameter.expected.type_())?;
     let Some(of) = type_argument(check, weak, 0)? else {
         return Ok(None);
@@ -743,9 +724,9 @@ fn member_callee(
 fn inner_call(
     check: &mut Ck<'_, '_>,
     (inside, callee): (usize, usize),
-    parameter: &Parameter<Unknown>,
+    parameter: &Parameter,
     at: At,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let (fuel, typed) =
         crate::expression::unknown_at(check, parameter.expected, at, Purpose::Made)?;
     let passed = check.value(&typed)?;
@@ -767,12 +748,7 @@ fn inner_call(
 /// The fuel a call from outside the body passes: the first, at the
 /// measure of the values it calls with, of one measure or of the order
 /// its body was found to go down by (`fuel_makers`).
-fn entry(
-    check: &mut Ck<'_, '_>,
-    join: Local<Unknown>,
-    parameter: &Parameter<Unknown>,
-    at: At,
-) -> Elab<Typed<Unknown>> {
+fn entry(check: &mut Ck<'_, '_>, join: Local, parameter: &Parameter, at: At) -> Elab<Typed> {
     let measure = measure_of(check, parameter.expected.type_())?;
     let maker = check
         .elaboration
@@ -800,7 +776,7 @@ fn node_of(at: At) -> Elab<luminus_syntax::Node> {
 }
 
 /// The measure a fuel's type reads: `m` of `Accessible(less, m)`.
-fn measure_of(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Value<Unknown>> {
+fn measure_of(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Value> {
     let weak = check.weak_head(type_)?;
     type_argument(check, weak, 2)?.ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
@@ -862,7 +838,7 @@ const MOST_COLUMNS: usize = 64;
 /// counterexample of the column decided at the most calls, or the limit
 /// a search stopped at. Time: for C columns and K calls, C · K decisions
 /// for the first, and the table's for the order. Space: the table.
-fn decide(check: &mut Ck<'_, '_>, part: &Fuel, place: Place, what: &str) -> Elab<Value<Unknown>> {
+fn decide(check: &mut Ck<'_, '_>, part: &Fuel, place: Place, what: &str) -> Elab<Value> {
     let (every, every_type) = library_applied(check, Role::EveryNaturalIsAccessible, &[])?;
     let Some(columns) = columns(part) else {
         return Err(check.elaboration.error(
@@ -1001,7 +977,7 @@ fn column_text(part: &Fuel, column: &[Choice]) -> String {
 }
 
 /// The measure of each definition of a part in a column.
-fn measures(check: &mut Ck<'_, '_>, part: &Fuel, column: &[Choice]) -> Elab<Vec<Value<Unknown>>> {
+fn measures(check: &mut Ck<'_, '_>, part: &Fuel, column: &[Choice]) -> Elab<Vec<Value>> {
     (0..column.len())
         .map(|at| measures_of(check, part, column, at))
         .collect()
@@ -1039,8 +1015,8 @@ enum NotBelow {
 fn goes_down(
     check: &mut Ck<'_, '_>,
     part: &Fuel,
-    maker_type: Value<Unknown>,
-    measures: &[Value<Unknown>],
+    maker_type: Value,
+    measures: &[Value],
 ) -> Elab<Down> {
     for (measured, measure) in part.members.iter().zip(measures) {
         fitted(check, measured, maker_type, *measure)?;
@@ -1074,11 +1050,7 @@ fn goes_down(
 /// At a call, where it stood: `m' < m` decided, and the call's fuel
 /// `fuel.below(m', smaller)`; the values the goal fails under otherwise,
 /// and none where the search spent its budget.
-fn below(
-    check: &mut Ck<'_, '_>,
-    binder: Local<Unknown>,
-    call: &Call,
-) -> Elab<Result<(), NotBelow>> {
+fn below(check: &mut Ck<'_, '_>, binder: Local, call: &Call) -> Elab<Result<(), NotBelow>> {
     let Some(asked) = check.entry_type(call.fuel) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -1125,12 +1097,7 @@ fn below(
 /// may have been solved since to an unknown of that scope
 /// (`luminus_kernel`, `quote.rs`, `restrict`), which the comparison
 /// solves through.
-fn fitted(
-    check: &mut Ck<'_, '_>,
-    fuel: &Measured,
-    maker_type: Value<Unknown>,
-    measure: Value<Unknown>,
-) -> Elab<()> {
+fn fitted(check: &mut Ck<'_, '_>, fuel: &Measured, maker_type: Value, measure: Value) -> Elab<()> {
     let given = made_at(check, maker_type, measure)?;
     match crate::unify::fit(check, given, fuel.fuel_type) {
         Ok(()) => crate::unify::drain(check),
@@ -1140,11 +1107,7 @@ fn fitted(
 
 /// The type of what a maker of fuels gives at a measure:
 /// `Accessible(T, less, m)`.
-fn made_at(
-    check: &mut Ck<'_, '_>,
-    maker_type: Value<Unknown>,
-    measure: Value<Unknown>,
-) -> Elab<Value<Unknown>> {
+fn made_at(check: &mut Ck<'_, '_>, maker_type: Value, measure: Value) -> Elab<Value> {
     let mut telescope = check.telescope(maker_type)?;
     crate::unify::give_fitted(check, &mut telescope, measure)?;
     Ok(check.result(&telescope)?)
@@ -1180,9 +1143,9 @@ fn order(
     check: &mut Ck<'_, '_>,
     part: &Fuel,
     columns: &[Vec<Choice>],
-    every: (Value<Unknown>, Value<Unknown>),
+    every: (Value, Value),
     place: Place,
-) -> Elab<Option<Value<Unknown>>> {
+) -> Elab<Option<Value>> {
     let calls: Vec<(usize, &Call)> = part
         .members
         .iter()
@@ -1310,12 +1273,7 @@ fn steps_at(
 /// What the measure does at a call, where it stands: it stays where the
 /// measure there converts with the measure at the head, and goes down
 /// where `m' < m` is decided.
-fn step_at(
-    check: &mut Ck<'_, '_>,
-    binder: Local<Unknown>,
-    call: &Call,
-    measure: Value<Unknown>,
-) -> Elab<Step> {
+fn step_at(check: &mut Ck<'_, '_>, binder: Local, call: &Call, measure: Value) -> Elab<Step> {
     let Some(asked) = check.entry_type(call.fuel) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -1336,11 +1294,7 @@ fn step_at(
 }
 
 /// The goal of `fuel.below` at a smaller measure: `less(m', m)`.
-fn below_goal(
-    check: &mut Ck<'_, '_>,
-    binder: Local<Unknown>,
-    smaller_measure: Value<Unknown>,
-) -> Elab<Value<Unknown>> {
+fn below_goal(check: &mut Ck<'_, '_>, binder: Local, smaller_measure: Value) -> Elab<Value> {
     let fuel_type = check.local_type(binder);
     let Some((fields, _)) = crate::expression::field_signs(check, fuel_type)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
@@ -1364,9 +1318,9 @@ fn ordered(
     check: &mut Ck<'_, '_>,
     part: &Fuel,
     chosen: &[&Vec<Choice>],
-    (every, every_type): (Value<Unknown>, Value<Unknown>),
+    (every, every_type): (Value, Value),
     place: Place,
-) -> Elab<Option<Value<Unknown>>> {
+) -> Elab<Option<Value>> {
     let mut maker = None;
     let mut measures = Vec::with_capacity(part.members.len());
     for (at, measured) in part.members.iter().enumerate() {
@@ -1401,12 +1355,7 @@ fn ordered(
 }
 
 /// The measure of one definition of a part in a column.
-fn measures_of(
-    check: &mut Ck<'_, '_>,
-    part: &Fuel,
-    column: &[Choice],
-    at: usize,
-) -> Elab<Value<Unknown>> {
+fn measures_of(check: &mut Ck<'_, '_>, part: &Fuel, column: &[Choice], at: usize) -> Elab<Value> {
     Ok(match column[at] {
         Choice::Candidate(candidate) => part.members[at].candidates[candidate].value,
         Choice::Rank(of) => natural(check, u32::from(of == at))?,
@@ -1414,15 +1363,15 @@ fn measures_of(
 }
 
 /// The maker of the fuel of nested pairs, its type, and the measure.
-type NestedFuel = (Value<Unknown>, Value<Unknown>, Value<Unknown>);
+type NestedFuel = (Value, Value, Value);
 
 /// The maker of the fuel of nested pairs, its type, and the measure, from
 /// the last measure out.
 fn nested_fuel(
     check: &mut Ck<'_, '_>,
-    (every, every_type): (Value<Unknown>, Value<Unknown>),
-    last: Value<Unknown>,
-    before: &[Value<Unknown>],
+    (every, every_type): (Value, Value),
+    last: Value,
+    before: &[Value],
     place: Place,
 ) -> Elab<Option<NestedFuel>> {
     let (mut maker, mut maker_type, mut measure) = (every, every_type, last);
@@ -1459,7 +1408,7 @@ fn nested_fuel(
 }
 
 /// A closed `Natural`.
-fn natural(check: &mut Ck<'_, '_>, number: u32) -> Elab<Value<Unknown>> {
+fn natural(check: &mut Ck<'_, '_>, number: u32) -> Elab<Value> {
     let natural = library_value(check, Role::Natural, &[])?;
     let written = check.written_typed(natural)?;
     let expected = check.as_expected(&written)?;
@@ -1471,7 +1420,7 @@ fn natural(check: &mut Ck<'_, '_>, number: u32) -> Elab<Value<Unknown>> {
 /// What a call passes for its fuel is `value`: its unknown is solved to
 /// it, or, where a comparison solved that unknown to another call's
 /// first, the two are compared, which solves the other's.
-fn solve_call(check: &mut Ck<'_, '_>, call: &Call, value: Value<Unknown>) -> Elab<()> {
+fn solve_call(check: &mut Ck<'_, '_>, call: &Call, value: Value) -> Elab<()> {
     if check.writer().solution(call.fuel).is_none() {
         return solve(check, call.fuel, value);
     }
@@ -1479,7 +1428,7 @@ fn solve_call(check: &mut Ck<'_, '_>, call: &Call, value: Value<Unknown>) -> Ela
     crate::unify::drain(check)
 }
 
-fn solve(check: &mut Ck<'_, '_>, unknown: Unknown, value: Value<Unknown>) -> Elab<()> {
+fn solve(check: &mut Ck<'_, '_>, unknown: Unknown, value: Value) -> Elab<()> {
     match check.solve_to(unknown, value, None)? {
         Ok(()) => crate::unify::drain(check),
         Err(_) => Err(luminus_kernel::Wrong::Malformed.into()),
@@ -1603,7 +1552,7 @@ struct Again<'s> {
     names: Vec<Option<&'s str>>,
     /// The type of the definition with a fuel, and the position of its
     /// fuel.
-    typed: Typed<Unknown>,
+    typed: Typed,
     position: usize,
 }
 
@@ -1672,7 +1621,7 @@ fn walk_part<'s>(
     statements: &[luminus_syntax::Statement<'s>],
     members: &[Member],
     sources: &[Source],
-) -> Elab<(Vec<Again<'s>>, Value<Unknown>)> {
+) -> Elab<(Vec<Again<'s>>, Value)> {
     let first_unknown = crate::elaboration::unknowns(check).len();
     let mut part = Vec::with_capacity(members.len());
     let mut measured = Vec::with_capacity(members.len());
@@ -1746,7 +1695,7 @@ fn in_statement<'s>(
 }
 
 /// The declared type of a definition, as a value.
-fn declared_type(check: &mut Ck<'_, '_>, member: Member) -> Elab<Value<Unknown>> {
+fn declared_type(check: &mut Ck<'_, '_>, member: Member) -> Elab<Value> {
     use luminus_terms::Read;
     let type_ = match check.writer().declaration(member) {
         Some(
@@ -1787,7 +1736,7 @@ fn walk_fueled<'s>(
     check: &mut Ck<'_, 's>,
     statements: &[luminus_syntax::Statement<'s>],
     again: &Again<'s>,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let statement = in_statement(check, statements, again.source.statement);
     let body = function_body(statement, again.function).ok_or(luminus_kernel::Wrong::Malformed)?;
     let label = match statement.expression(again.function) {
@@ -1852,7 +1801,7 @@ fn rewritten<'s>(
     check: &mut Ck<'_, 's>,
     statements: &[luminus_syntax::Statement<'s>],
     again: &Again<'s>,
-    maker: Value<Unknown>,
+    maker: Value,
 ) -> bool {
     let index = again.source.statement;
     crate::elaboration::start(check, statements[index as usize], index);
@@ -1891,7 +1840,7 @@ fn rewritten<'s>(
             |check, _, asked| {
                 crate::loops::function_body(check, |check| {
                     crate::front::body(check, (asked, None), |check| {
-                        let locals: Vec<Value<Unknown>> = check.elaboration.scope[depth..]
+                        let locals: Vec<Value> = check.elaboration.scope[depth..]
                             .iter()
                             .map(|entry| entry.local)
                             .collect();

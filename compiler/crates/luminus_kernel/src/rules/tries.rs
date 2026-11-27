@@ -53,7 +53,7 @@ use std::cell::Cell;
 use luminus_terms::Term;
 
 use crate::rules::check::Check;
-use crate::rules::run::{Refusal, Run, Wrong};
+use crate::rules::run::{Refusal, Wrong};
 use crate::rules::value::{Environment, Value};
 use luminus_structures::Map;
 
@@ -130,7 +130,7 @@ impl Trying {
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Where the driver begins to walk a term that has tries and was not
     /// read, each alternative is walked in its place and the check comes
     /// back to where it was. One test for a check given no tries;
@@ -139,7 +139,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-        expected: Option<Value<R::Unknown>>,
+        expected: Option<Value>,
     ) {
         let Some(trying) = self.tries() else {
             return;

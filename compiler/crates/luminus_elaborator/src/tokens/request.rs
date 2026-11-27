@@ -25,9 +25,9 @@ use super::*;
 /// where it is no former, and the arguments of its last call.
 pub(crate) struct Headed {
     pub(crate) head: Head,
-    pub(crate) function: Option<Value<Unknown>>,
+    pub(crate) function: Option<Value>,
     arguments: Option<luminus_kernel::Arguments>,
-    forced: Value<Unknown>,
+    forced: Value,
 }
 
 /// Reads the head of a token type (`Head`): a former called, a variable,
@@ -37,7 +37,7 @@ pub(crate) struct Headed {
 /// waits, which the program names the token of; and a type that may
 /// convert with one of another head (`unify.rs`, `head_of`). O(the
 /// spine).
-pub(crate) fn headed(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<Headed>> {
+pub(crate) fn headed(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<Headed>> {
     use luminus_kernel::{EliminationShape, HeadShape};
     if matches!(
         check.known_head(type_)?,
@@ -128,7 +128,7 @@ pub(crate) fn headed(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Opti
 }
 
 /// The head of a token type, as the search reads it.
-pub(crate) fn token_head(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<Head>> {
+pub(crate) fn token_head(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<Head>> {
     Ok(headed(check, type_)?.map(|headed| headed.head))
 }
 
@@ -137,7 +137,7 @@ pub(crate) fn token_head(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<
 /// The roles are read off the type of the head: a former's declared type,
 /// or the type of the value of a spine, `A.Owned`, whose binders say the
 /// same as a former's.
-pub(super) fn read(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<Asked>> {
+pub(super) fn read(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<Asked>> {
     let Some(Headed {
         head,
         function,
@@ -200,7 +200,7 @@ pub(super) fn read(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option
 /// an unknown, or a binder of its call given last stands in it, as
 /// `.Initialized(v)` with `v` given last, which the token found fixes.
 /// O(the nodes of the argument down to what stands for a binder).
-pub(super) fn is_open(check: &mut Ck<'_, '_>, value: Value<Unknown>) -> Elab<bool> {
+pub(super) fn is_open(check: &mut Ck<'_, '_>, value: Value) -> Elab<bool> {
     if check.holds_unknown(value)? {
         return Ok(true);
     }
@@ -236,12 +236,12 @@ pub(super) enum Matched {
 /// given last, or an unknown.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Variable {
-    Last(Local<Unknown>),
+    Last(Local),
     Unknown(Unknown),
 }
 
 /// What each variable of the pattern met so far was matched with.
-pub(super) type Bound = Vec<(Variable, Value<Unknown>)>;
+pub(super) type Bound = Vec<(Variable, Value)>;
 
 /// Matches an argument a request leaves open, wholly or in part, with the
 /// candidate's (`language/tokens.md`, The search): the argument is a
@@ -265,8 +265,8 @@ pub(super) type Bound = Vec<(Variable, Value<Unknown>)>;
 /// the search never guesses. O(the nodes of the argument).
 pub(super) fn matching(
     check: &mut Ck<'_, '_>,
-    asked: Value<Unknown>,
-    theirs: Value<Unknown>,
+    asked: Value,
+    theirs: Value,
     bound: &mut Bound,
 ) -> Elab<Matched> {
     let asked = check.force(asked)?;
@@ -344,7 +344,7 @@ fn matched_all(
 
 /// Two values a pattern compares, by conversion: two closed values that
 /// compute to a form and differ cannot be one.
-fn compared(check: &mut Ck<'_, '_>, one: Value<Unknown>, other: Value<Unknown>) -> Elab<Matched> {
+fn compared(check: &mut Ck<'_, '_>, one: Value, other: Value) -> Elab<Matched> {
     Ok(if check.converts_as_it_stands(one, other)? {
         Matched::Yes
     } else if computed(check, one)? && computed(check, other)? {
@@ -376,7 +376,7 @@ fn data_member(
 }
 
 /// Whether a type is an application of the former of the library `name`.
-pub(super) fn former_is(check: &mut Ck<'_, '_>, type_: Value<Unknown>, name: Role) -> Elab<bool> {
+pub(super) fn former_is(check: &mut Ck<'_, '_>, type_: Value, name: Role) -> Elab<bool> {
     let weak = check.weak_head(type_)?;
     let (Shape::Rigid(of, _), _) = check.shape(weak)? else {
         return Ok(false);
@@ -388,10 +388,7 @@ pub(super) fn former_is(check: &mut Ck<'_, '_>, type_: Value<Unknown>, name: Rol
 }
 
 /// The address of a token type, where its former has one.
-pub(crate) fn address_of(
-    check: &mut Ck<'_, '_>,
-    type_: Value<Unknown>,
-) -> Elab<Option<Value<Unknown>>> {
+pub(crate) fn address_of(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<Value>> {
     let Some(asked) = read(check, type_)? else {
         return Ok(None);
     };
@@ -403,7 +400,7 @@ pub(crate) fn address_of(
 /// of a head that is no former, is what each candidate's converts with.
 pub(super) fn candidates(
     check: &mut Ck<'_, '_>,
-    (head, function): (&Head, Option<Value<Unknown>>),
+    (head, function): (&Head, Option<Value>),
 ) -> Elab<(Vec<Held>, Vec<Spent>)> {
     let tokens = crate::unify::tokens_here(check, head)?;
     let tokens = same_head(check, function, tokens)?;
@@ -415,8 +412,8 @@ pub(super) fn candidates(
 /// path to here spent, and those spent with where.
 pub(super) fn at_class(
     check: &mut Ck<'_, '_>,
-    (head, function): (&Head, Option<Value<Unknown>>),
-    address: Value<Unknown>,
+    (head, function): (&Head, Option<Value>),
+    address: Value,
 ) -> Elab<(Vec<Held>, Vec<Spent>)> {
     let roots = match crate::addresses::key(check, head, Some(address))? {
         crate::addresses::Root::Local(root) => crate::addresses::class(check, root)?
@@ -442,7 +439,7 @@ pub(super) fn at_class(
 /// conversion of two spines for each.
 fn same_head(
     check: &mut Ck<'_, '_>,
-    function: Option<Value<Unknown>>,
+    function: Option<Value>,
     tokens: Vec<crate::unify::Token>,
 ) -> Elab<Vec<crate::unify::Token>> {
     let Some(function) = function else {
@@ -592,11 +589,7 @@ pub(super) fn answering(
 }
 
 /// An argument of a token type, by its position.
-pub(super) fn argument_of(
-    check: &mut Ck<'_, '_>,
-    type_: Value<Unknown>,
-    position: usize,
-) -> Elab<Value<Unknown>> {
+pub(super) fn argument_of(check: &mut Ck<'_, '_>, type_: Value, position: usize) -> Elab<Value> {
     let Some(Headed {
         arguments: Some(arguments),
         ..
@@ -612,7 +605,7 @@ pub(super) enum Same {
     /// One converts with the other.
     Converts,
     /// Decided equality proves them the same: the proof.
-    Proved(Value<Unknown>),
+    Proved(Value),
     Apart,
     /// Neither is proved: what the arithmetic found.
     Doubt(String),
@@ -629,9 +622,9 @@ pub(super) enum Same {
 pub(super) fn same_argument(
     check: &mut Ck<'_, '_>,
     node: Node,
-    of: Value<Unknown>,
-    theirs: Value<Unknown>,
-    asked: Value<Unknown>,
+    of: Value,
+    theirs: Value,
+    asked: Value,
     apart: bool,
 ) -> Elab<Same> {
     if check.converts_as_it_stands(theirs, asked)? {
@@ -648,7 +641,7 @@ pub(super) fn same_argument(
 }
 
 /// Whether a value is closed and computes to a form at its head.
-fn computed(check: &mut Ck<'_, '_>, value: Value<Unknown>) -> Elab<bool> {
+fn computed(check: &mut Ck<'_, '_>, value: Value) -> Elab<bool> {
     Ok(check.is_closed(value)? && !matches!(check.weak_head(value)?, Value::Neutral(_)))
 }
 
@@ -656,9 +649,9 @@ fn computed(check: &mut Ck<'_, '_>, value: Value<Unknown>) -> Elab<bool> {
 fn decided(
     check: &mut Ck<'_, '_>,
     node: Node,
-    of: Value<Unknown>,
-    theirs: Value<Unknown>,
-    asked: Value<Unknown>,
+    of: Value,
+    theirs: Value,
+    asked: Value,
     apart: bool,
 ) -> Elab<Same> {
     let Some(goal) =
@@ -689,7 +682,7 @@ fn decided(
 
 /// A goal decided where the search stands.
 pub(crate) enum Proved {
-    Yes(Value<Unknown>),
+    Yes(Value),
     No(String),
     Stopped(Budget),
     /// What it read waits on that unknown, not solved yet. The search
@@ -701,7 +694,7 @@ pub(crate) enum Proved {
 
 /// Decides a goal quietly, from the hypotheses where the search stands:
 /// its proof, or what was found against it.
-pub(crate) fn prove(check: &mut Ck<'_, '_>, node: Node, goal: Value<Unknown>) -> Elab<Proved> {
+pub(crate) fn prove(check: &mut Ck<'_, '_>, node: Node, goal: Value) -> Elab<Proved> {
     use crate::deciders::Quietly;
     let values =
         |check: &mut Ck<'_, '_>, refutation: crate::deciders::Refutation| refutation.values(check);

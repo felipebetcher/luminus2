@@ -57,7 +57,7 @@ pub use rules::reading::{Reading, Related, Relation, Source, StandsFor};
 pub use rules::rules_in_force::{Assignment, InForce, Rule, Rules, RulesByBlock, Status, Symbol};
 pub use rules::run::{
     Budget, Collection, Conversion, Differ, Given, KindQuestion, Limits, Part, Refusal, Replayed,
-    Run, Shortcuts, Tuning, Unknowns, Woken, Wrong,
+    Shortcuts, Tuning, Woken, Wrong,
 };
 pub use rules::shape::{
     Application, Arms, Asked, BinderShape, Body, BodyShape, DefaultShape, Differs,
@@ -68,7 +68,7 @@ pub use rules::stated::{RowsByBlock, RowsInForce, StatedRow, StatedRows};
 pub use rules::termination::{CycleMention, Handed, Passed, goes_down};
 pub use rules::tries::Tried;
 pub use rules::typed::{
-    Checked, CheckedWaits, Expected, Frozen, HoldsWhat, Mismatched, Over, Typed, Work, WorkOf,
+    Checked, CheckedWaits, Expected, Fresh, Frozen, HoldsWhat, Mismatched, Typed, Work,
 };
 pub use rules::typing::Statements;
 pub use rules::typing::{
@@ -84,7 +84,7 @@ pub use rules::value::{
     Refinement, Region, Rigid, Suspended, Tuple, Value,
 };
 pub use writer::applied::Callee;
-pub use writer::builder::{Fresh, NotFrozen, Writer};
+pub use writer::builder::{NotFrozen, Writer};
 pub use writer::logged::LoggedEvent;
 pub use writer::proof::{DecidedPart, PartBinder, ProofBinder, ProofCase, ProofPart, ProofStep};
 pub use writer::quote::{

@@ -18,7 +18,6 @@
 //! one application and one comparison for an atom.
 
 use luminus_kernel::{Numeric, Shape, Value};
-use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab};
 use crate::operators::{InTable, is_former, key_of};
@@ -30,16 +29,16 @@ use crate::roles::Role;
 /// power_of_two(bits(.Bits8))`.
 #[derive(Clone, Copy)]
 pub(crate) struct ViewOf {
-    pub(crate) view: Value<Unknown>,
-    pub(crate) of: Value<Unknown>,
-    pub(crate) system: Value<Unknown>,
+    pub(crate) view: Value,
+    pub(crate) of: Value,
+    pub(crate) system: Value,
 }
 
 /// The view the table holds at the former of `type_`, where `type_` is a
 /// declared former applied and the instance's number system is the
 /// `Natural` or the `Integer`. None otherwise, and where the instance
 /// asks for more than the arguments of the former.
-pub(crate) fn view_of(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<ViewOf>> {
+pub(crate) fn view_of(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<ViewOf>> {
     let Some((trait_block, trait_member)) = check.elaboration.role(Role::View) else {
         return Ok(None);
     };
@@ -95,8 +94,8 @@ pub(crate) fn lemma(
     check: &mut Ck<'_, '_>,
     role: Role,
     view: ViewOf,
-    values: &[Value<Unknown>],
-) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+    values: &[Value],
+) -> Elab<Option<(Value, Value)>> {
     let Some((block, member)) = check.elaboration.role(role) else {
         return Ok(None);
     };
@@ -115,10 +114,7 @@ pub(crate) fn lemma(
 /// of the value it is called on last: `in_range(x)` at the view of the
 /// type of `x`, the atom read at its weak head, so that `pattern(x)`, met
 /// first, is `natural(x)`. None for any other atom.
-pub(crate) fn range_of(
-    check: &mut Ck<'_, '_>,
-    atom: Value<Unknown>,
-) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+pub(crate) fn range_of(check: &mut Ck<'_, '_>, atom: Value) -> Elab<Option<(Value, Value)>> {
     let weak = check.weak_head(atom)?;
     let Some((_, arguments)) = check.application(weak)? else {
         return Ok(None);

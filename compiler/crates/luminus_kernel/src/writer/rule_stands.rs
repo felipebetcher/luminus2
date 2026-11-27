@@ -80,7 +80,7 @@
 
 use std::sync::Arc;
 
-use luminus_terms::{Block, Declaration, Form, Member, Read, Term, Unknown};
+use luminus_terms::{Block, Declaration, Form, Member, Read, Term};
 
 use luminus_structures::{GrowingStack, deeper, natural};
 
@@ -89,7 +89,7 @@ use crate::rules::rules_in_force::{
     Assignment, InForce, Key, Rule, Rules, RulesByBlock, Status, Symbol, Written,
     list_constructors, named,
 };
-use crate::rules::run::{Conversion, Limits, Refusal, Run, Wrong};
+use crate::rules::run::{Conversion, Limits, Refusal, Wrong};
 use crate::rules::value::{Environment, Instance, Local, Region, Value};
 use crate::writer::builder::Writer;
 use luminus_structures::Map;
@@ -161,7 +161,11 @@ pub fn rule_stands(
         return Err(RuleRefused::OfJudgment);
     }
     let with = scope.with(Arc::clone(&rule));
-    let mut check = Check::new(Proposal, Writer::new(), Region::new(), limits);
+    // The questions asked of a rule are asked of a block of no member,
+    // which mentions the lemma of each rule it reads. It keeps no level.
+    // The rules in force are those of the file, the one asked about
+    // among them, and those of the other modules.
+    let mut check = Check::new(Writer::new().into(), Region::new(), limits);
     check.rules_in_force(InForce::new(&with, Some(beyond)));
     // A rule with a condition is read by the decided procedures alone,
     // as an equation: nothing of conversion is asked of it.
@@ -232,16 +236,6 @@ pub fn rule_stands(
         Err(Refusal::Wrong(Wrong::Bound(budget))) => Err(RuleRefused::Bound(budget)),
         Err(_) => Err(RuleRefused::DoesNotJoin),
     }
-}
-
-/// The run of the questions asked of a rule: a block of no member, which
-/// mentions the lemma of each rule it reads. It keeps no level. The
-/// rules in force are those of the file, the one asked about among
-/// them, and those of the other modules.
-struct Proposal;
-
-impl Run<'_> for Proposal {
-    type Unknown = Unknown;
 }
 
 /// A side of a rule as a first-order term, for the order. Its walks nest
@@ -745,26 +739,26 @@ fn unify(
 }
 
 /// A rule read at new variables for its parameters.
-struct Opened<U> {
+struct Opened {
     instance: Instance,
     environment: Environment,
-    variables: Vec<Value<U>>,
+    variables: Vec<Value>,
 }
 
 /// What a left side comes to with its calls opened by their definitions.
-enum Computed<U> {
+enum Computed {
     /// No call of it opens.
     Unchanged,
     /// It waits on a `match` on this parameter.
-    Splits(Local<U>),
-    Value(Value<U>),
+    Splits(Local),
+    Value(Value),
 }
 
-type Asked<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Asked<'s, T> = Result<T, Refusal>;
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// A rule at a new variable for each parameter of its lemma.
-    fn rule_opened(&mut self, rule: &'s Arc<Rule>) -> Asked<'s, Opened<R::Unknown>, R> {
+    fn rule_opened(&mut self, rule: &'s Arc<Rule>) -> Asked<'s, Opened> {
         let lemma = self.rule_lemma(rule)?.ok_or(Wrong::NoRule)?;
         let instance = lemma.reading();
         let mut variables = Vec::new();
@@ -794,10 +788,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn left_side(
         &mut self,
         rule: &'s Arc<Rule>,
-        opened: &Opened<R::Unknown>,
-        replaced: Option<(usize, Value<R::Unknown>)>,
+        opened: &Opened,
+        replaced: Option<(usize, Value)>,
         opening: Option<&[bool]>,
-    ) -> Asked<'s, Computed<R::Unknown>, R> {
+    ) -> Asked<'s, Computed> {
         let mut changed = false;
         let mut splits = None;
         let (value, _) = self.pattern_at(
@@ -824,7 +818,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         type_: Term,
         environment: Environment,
         number: usize,
-    ) -> Asked<'s, Value<R::Unknown>, R> {
+    ) -> Asked<'s, Value> {
         let former = self
             .state
             .evaluate(&self.work, instance, type_, environment)?;
@@ -847,8 +841,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn conditions_are_goals(
         &mut self,
         rule: &'s Arc<Rule>,
-        opened: &Opened<R::Unknown>,
-    ) -> Asked<'s, Option<RuleRefused>, R> {
+        opened: &Opened,
+    ) -> Asked<'s, Option<RuleRefused>> {
         for &condition in &rule.conditions {
             let Value::Local(local) = opened.variables[condition as usize] else {
                 return Err(Wrong::Malformed.into());
@@ -871,13 +865,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn pattern_at(
         &mut self,
         rule: &'s Arc<Rule>,
-        opened: &Opened<R::Unknown>,
+        opened: &Opened,
         position: usize,
-        replaced: Option<(usize, Value<R::Unknown>)>,
+        replaced: Option<(usize, Value)>,
         opening: Option<&[bool]>,
         changed: &mut bool,
-        splits: &mut Option<Local<R::Unknown>>,
-    ) -> Asked<'s, (Value<R::Unknown>, usize), R> {
+        splits: &mut Option<Local>,
+    ) -> Asked<'s, (Value, usize)> {
         if let Some((at, value)) = replaced
             && at == position
         {
@@ -965,7 +959,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         candidate: &'s Arc<Rule>,
         rules: &'s Rules,
-    ) -> Asked<'s, Option<RuleRefused>, R> {
+    ) -> Asked<'s, Option<RuleRefused>> {
         let mut pairs: Vec<(&'s Arc<Rule>, usize, &'s Arc<Rule>)> = Vec::new();
         // The rule as the term read: each rule on its head at its root,
         // and each rule on the head of a call it holds, there.
@@ -1025,7 +1019,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         host: &'s Arc<Rule>,
         position: usize,
         inner: &'s Arc<Rule>,
-    ) -> Asked<'s, bool, R> {
+    ) -> Asked<'s, bool> {
         let Some(defined) = unify([host, inner], (0, position, 0), (1, 0, 0)) else {
             return Ok(true);
         };
@@ -1079,7 +1073,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Whether a rule joins the definitions.
-    fn definitions_join(&mut self, rule: &'s Arc<Rule>) -> Asked<'s, Option<RuleRefused>, R> {
+    fn definitions_join(&mut self, rule: &'s Arc<Rule>) -> Asked<'s, Option<RuleRefused>> {
         let opened = self.rule_opened(rule)?;
         let mut split = vec![false; rule.binders as usize];
         let joins = self.joins_from(rule, &opened, &mut split)?;
@@ -1089,9 +1083,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn joins_from(
         &mut self,
         rule: &'s Arc<Rule>,
-        opened: &Opened<R::Unknown>,
+        opened: &Opened,
         split: &mut Vec<bool>,
-    ) -> Asked<'s, bool, R> {
+    ) -> Asked<'s, bool> {
         let local = match self.left_side(rule, opened, None, Some(split))? {
             Computed::Unchanged => return Ok(true),
             Computed::Value(computed) => {
@@ -1126,7 +1120,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut joins = true;
         for constructor in self.state.constructor_mentions(&self.work, former.mention) {
             let before = self.state.region.refined();
-            let fits = self.fit::<Refusal<R::Unknown>>(
+            let fits = self.fit::<Refusal>(
                 former,
                 constructor,
                 type_,

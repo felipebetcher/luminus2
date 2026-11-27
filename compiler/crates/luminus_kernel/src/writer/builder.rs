@@ -13,7 +13,7 @@ use luminus_terms::{
     Name, Read, Site, Target, Term, TermBuilder, Unknown, Variable, Written,
 };
 
-use crate::rules::typed::{Typed, Work, sealed};
+use crate::rules::typed::{Fresh, Typed, Work};
 use crate::rules::value::Environment;
 
 /// The builder of the block in work, where only the rules write a term,
@@ -28,96 +28,38 @@ pub struct Writer<'s> {
     stated: luminus_structures::Map<Target, Term>,
 }
 
-impl sealed::Sealed for Writer<'_> {}
-
-/// The node of a rule run by a writer: one to write, where it stands now
-/// (`Fresh::NEW`), or one the kernel's driver read again.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Fresh(Option<(Term, Environment)>);
-
-impl Fresh {
-    /// A node to write, in the environment the writer stands in.
-    pub const NEW: Self = Self(None);
-}
-
-impl<'s> Work<'s> for Writer<'s> {
-    fn tries(&self) -> Option<&'s crate::rules::tries::Trying> {
-        None
+/// What the block in work asks of its writer (`typed.rs`, `Work`).
+impl<'s> Writer<'s> {
+    pub(crate) fn kind_unknown(&mut self) -> Unknown {
+        self.builder.kind_unknown()
     }
 
-    fn kind_unknown(&mut self) -> Option<Unknown> {
-        Some(self.builder.kind_unknown())
-    }
-
-    type Node = Fresh;
-    const WRITES: bool = true;
-
-    fn take_back(&mut self, unknown: Unknown) {
+    pub(crate) fn take_back(&mut self, unknown: Unknown) {
         self.builder.unsolve(unknown);
     }
 
-    fn fill(&mut self, unknown: Unknown, value: Term) {
+    pub(crate) fn fill(&mut self, unknown: Unknown, value: Term) {
         self.builder.solve(unknown, value);
     }
 
-    fn find_kind(&mut self, unknown: Unknown, kind: Option<luminus_terms::Kind>) {
+    pub(crate) fn find_kind(&mut self, unknown: Unknown, kind: Option<luminus_terms::Kind>) {
         self.builder.find_kind(unknown, kind);
     }
 
-    fn kind_found(&self, unknown: Unknown) -> Option<luminus_terms::Kind> {
-        self.builder.kind_found(unknown)
-    }
-
-    fn unknown_depth(&self, unknown: Unknown) -> u32 {
-        self.builder.unknown_depth(unknown)
-    }
-
-    fn environment_now(&self) -> Environment {
-        self.environment
-    }
-
-    fn stand_back(&mut self, depth: u32, environment: Environment) {
+    pub(crate) fn stand_back(&mut self, depth: u32, environment: Environment) {
         self.builder.abandon(depth);
         self.environment = environment;
     }
 
-    fn fresh() -> Option<Fresh> {
-        Some(Fresh::NEW)
+    pub(crate) fn site(&mut self) -> Site {
+        self.builder.site()
     }
 
-    fn existing(node: Fresh) -> Option<(Term, Environment)> {
-        node.0
+    pub(crate) fn write(&mut self, make: impl FnOnce(&mut TermBuilder<'_>) -> Term) -> Term {
+        make(&mut self.builder)
     }
 
-    fn site(&mut self) -> Option<Site> {
-        Some(self.builder.site())
-    }
-
-    fn read(term: Term, environment: Environment) -> Fresh {
-        Fresh(Some((term, environment)))
-    }
-
-    fn write(&mut self, node: Fresh, make: impl FnOnce(&mut TermBuilder<'_>) -> Term) -> Term {
-        match node.0 {
-            Some((term, _)) => term,
-            None => make(&mut self.builder),
-        }
-    }
-
-    fn environment(&self, node: Fresh) -> Environment {
-        node.0
-            .map_or(self.environment, |(_, environment)| environment)
-    }
-
-    fn depth(&self) -> u32 {
-        self.builder.depth()
-    }
-
-    fn kind(kind: luminus_terms::Kinded<Unknown>) -> luminus_terms::Kinded<Unknown> {
-        kind
-    }
-
-    fn write_branch(
+    pub(crate) fn write_branch(
         &mut self,
         names: &[(Variable, Option<Name>)],
         hypotheses: &[Term],
@@ -126,17 +68,17 @@ impl<'s> Work<'s> for Writer<'s> {
         self.builder.branch_with(names, hypotheses, body)
     }
 
-    fn bind(&mut self, node: Fresh) -> Option<Variable> {
-        node.0.is_none().then(|| self.builder.bind())
+    pub(crate) fn bind(&mut self, node: Fresh) -> Option<Variable> {
+        node.existing().is_none().then(|| self.builder.bind())
     }
 
-    fn stand_in(&mut self, node: Fresh, environment: Environment) {
-        if node.0.is_none() {
+    pub fn stand_in(&mut self, node: Fresh, environment: Environment) {
+        if node.existing().is_none() {
             self.environment = environment;
         }
     }
 
-    fn raise(&mut self, term: Term, depth: u32) -> (Term, Option<Unknown>) {
+    pub(crate) fn raise(&mut self, term: Term, depth: u32) -> (Term, Option<Unknown>) {
         if self.builder.depth() == depth || self.builder.free_range(term) == 0 {
             return (term, None);
         }
@@ -149,7 +91,12 @@ impl<'s> Work<'s> for Writer<'s> {
         (self.builder.unknown_mention(unknown), Some(unknown))
     }
 
-    fn raise_to(&mut self, term: Term, from: u32, to: u32) -> Option<(Term, Option<Unknown>)> {
+    pub(crate) fn raise_to(
+        &mut self,
+        term: Term,
+        from: u32,
+        to: u32,
+    ) -> Option<(Term, Option<Unknown>)> {
         if from > to || to > self.builder.depth() {
             return None;
         }
@@ -159,7 +106,7 @@ impl<'s> Work<'s> for Writer<'s> {
         Some(raised)
     }
 
-    fn stated_read(&self, block: &'s Arc<Block>, member: Member) -> Option<Term> {
+    pub(crate) fn stated_read(&self, block: &'s Arc<Block>, member: Member) -> Option<Term> {
         let target = self.builder.slot(block, member)?;
         self.stated.get(&target).copied()
     }
@@ -167,45 +114,31 @@ impl<'s> Work<'s> for Writer<'s> {
     /// The lemma of a rule of computation, or a member of a role a rule
     /// asks for, as a mention at a site of its own where its block has
     /// levels: the kernel reads it where the block states it.
-    fn state_read(
+    pub(crate) fn state_read(
         &mut self,
         block: &'s Arc<Block>,
         member: Member,
         site: Option<Site>,
-    ) -> Option<Term> {
+    ) -> Term {
         let target = self.builder.import(block, member);
-        let mention = *self.stated.entry(target).or_insert_with(|| {
+        *self.stated.entry(target).or_insert_with(|| {
             let mention = self.builder.mention(target, site);
             self.builder.state_rule(mention);
             mention
-        });
-        Some(mention)
+        })
     }
 
-    fn import_at(
+    pub(crate) fn import_at(
         &mut self,
         block: &'s Arc<Block>,
         member: Member,
         site: Option<Site>,
-    ) -> Option<Target> {
+    ) -> Target {
         let target = self.builder.import(block, member);
         if let (Target::Imported(import), Some(site)) = (target, site) {
             self.builder.mention_read_at(site, import);
         }
-        Some(target)
-    }
-}
-
-impl crate::rules::run::Unknowns for Unknown {
-    type Work<'s> = Writer<'s>;
-
-    fn written_back<'s, R: crate::rules::run::Run<'s, Unknown = Unknown>>(
-        check: &mut crate::rules::check::Check<'s, R>,
-        value: crate::rules::value::Value<Unknown>,
-        type_: crate::rules::value::Value<Unknown>,
-        naming: &[(crate::rules::value::Local<Unknown>, u32)],
-    ) -> Result<Term, crate::rules::run::Refusal<Unknown>> {
-        check.stated_value(value, type_, naming)
+        target
     }
 }
 
@@ -298,7 +231,7 @@ impl<'s> Writer<'s> {
     }
 
     /// Declares a member ahead of its body, of a type a rule typed.
-    pub fn declare(&mut self, member: Member, type_: &Typed<Unknown>) {
+    pub fn declare(&mut self, member: Member, type_: &Typed) {
         self.builder.declare_ahead(member, type_.term);
     }
 
@@ -307,7 +240,7 @@ impl<'s> Writer<'s> {
     /// # Panics
     ///
     /// Where the member is not declared ahead.
-    pub fn define(&mut self, member: Member, body: &Typed<Unknown>) {
+    pub fn define(&mut self, member: Member, body: &Typed) {
         let Some(Declaration::Declared { type_ }) = self.builder.declaration(member) else {
             panic!("a member is declared ahead before its body is given");
         };
@@ -316,7 +249,7 @@ impl<'s> Writer<'s> {
 
     /// A definition given a new body a rule typed, at its type
     /// (`TermBuilder::rewrite_body`).
-    pub fn rewrite_body(&mut self, member: Member, body: &Typed<Unknown>) {
+    pub fn rewrite_body(&mut self, member: Member, body: &Typed) {
         self.builder.rewrite_body(member, body.term);
     }
 
@@ -326,7 +259,7 @@ impl<'s> Writer<'s> {
     pub fn external(
         &mut self,
         member: Member,
-        type_: &Typed<Unknown>,
+        type_: &Typed,
         mark: Option<Class>,
         variadic: Option<u32>,
         (polarities, depth): (luminus_terms::Polarities, Option<u8>),
@@ -357,7 +290,7 @@ impl<'s> Writer<'s> {
     pub fn former(
         &mut self,
         member: Member,
-        type_: &Typed<Unknown>,
+        type_: &Typed,
         parameters: u32,
         tag: Option<luminus_terms::TagWidth>,
     ) {
@@ -365,7 +298,7 @@ impl<'s> Writer<'s> {
     }
 
     /// A constructor of a former, of a type a rule typed.
-    pub fn constructor(&mut self, member: Member, former: Member, type_: &Typed<Unknown>) {
+    pub fn constructor(&mut self, member: Member, former: Member, type_: &Typed) {
         self.builder.constructor(member, former, type_.term);
     }
 
@@ -490,16 +423,16 @@ pub enum NotFrozen {
     Refused(FreezeError),
 }
 
-impl<'s, R: crate::rules::run::Run<'s, Unknown = Unknown>> crate::rules::check::Check<'s, R> {
+impl<'s> crate::rules::check::Check<'s> {
     /// The writer of the block in work, for what writes no term: names,
     /// imports, what a block states.
     pub fn writer(&self) -> &Writer<'s> {
-        &self.work
+        self.work.writer()
     }
 
     /// The writer of the block in work, for what writes no term.
     pub fn writer_mut(&mut self) -> &mut Writer<'s> {
-        &mut self.work
+        self.work.writer_mut()
     }
 
     /// Gives up every entry still open, for a block that failed: nothing
@@ -508,6 +441,7 @@ impl<'s, R: crate::rules::run::Run<'s, Unknown = Unknown>> crate::rules::check::
     pub fn give_up_open(&mut self) {
         let open: Vec<Unknown> = self
             .work
+            .writer()
             .builder
             .unsolved()
             .filter(|&unknown| {
@@ -525,8 +459,8 @@ impl<'s, R: crate::rules::run::Run<'s, Unknown = Unknown>> crate::rules::check::
     /// Ends the check and freezes the block in work, with groups of
     /// members set apart in blocks of their own
     /// (`TermBuilder::freeze_apart`): the value of each entry is written
-    /// where the entry stood. Gives back who ran the rules and the region,
-    /// for the next check. This is the one way the writer leaves a check.
+    /// where the entry stood. Gives back the region, for the next check.
+    /// This is the one way the writer leaves a check.
     ///
     /// # Errors
     ///
@@ -539,25 +473,18 @@ impl<'s, R: crate::rules::run::Run<'s, Unknown = Unknown>> crate::rules::check::
         apart: impl FnMut(&[Member], Block, Vec<Option<Site>>) -> Arc<Block>,
     ) -> (
         Result<luminus_terms::Apart, NotFrozen>,
-        R,
-        crate::rules::value::Region<Unknown>,
+        crate::rules::value::Region,
     ) {
         let open = self.entries_open();
-        let (run, writer, region) = self.finish();
-        let frozen = match open {
-            0 => writer
+        let (work, region) = self.finish();
+        let frozen = match (open, work) {
+            (0, Work::Writer(writer)) => writer
                 .builder
                 .freeze_apart(groups, apart)
                 .map_err(NotFrozen::Refused),
             _ => Err(NotFrozen::Open),
         };
-        (frozen, run, region)
-    }
-
-    /// Who runs the rules and the writer of the block in work, held side
-    /// by side.
-    pub fn run_and_writer(&mut self) -> (&mut R, &mut Writer<'s>) {
-        (&mut self.run, &mut self.work)
+        (frozen, region)
     }
 
     /// Makes the row of an unknown of a block written by hand, which the
@@ -573,11 +500,11 @@ impl<'s, R: crate::rules::run::Run<'s, Unknown = Unknown>> crate::rules::check::
     pub fn declare_entry(
         &mut self,
         unknown: Unknown,
-        type_: crate::rules::value::Value<Unknown>,
+        type_: crate::rules::value::Value,
     ) -> Result<(), crate::rules::run::Wrong> {
         let made = self.entries.row(unknown);
         if !matches!(made, crate::rules::entries::Entry::GivenUp)
-            || self.work.builder.unknown_depth(unknown) != 0
+            || self.work.writer_mut().builder.unknown_depth(unknown) != 0
             || unknown.index() < self.entries.len()
         {
             return Err(crate::rules::run::Wrong::Malformed);

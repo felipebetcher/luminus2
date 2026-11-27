@@ -54,7 +54,7 @@
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Fresh, Local, Subject, Typed, Value};
 use luminus_syntax::{BinderForm, Children, Expression, Node, Token};
-use luminus_terms::{Member, Unknown};
+use luminus_terms::Member;
 
 use crate::elaboration::{
     Ck, Elab, Parts, Stop, Surroundings, elsewhere, node as at_node, token as at_token,
@@ -68,8 +68,8 @@ use crate::names::At;
 #[derive(Clone, Copy)]
 pub(crate) struct Closed<'s> {
     pub(crate) name: &'s str,
-    pub(crate) local: Local<Unknown>,
-    pub(crate) type_: Value<Unknown>,
+    pub(crate) local: Local,
+    pub(crate) type_: Value,
     pub(crate) constant: bool,
     pub(crate) level: Option<u32>,
     /// Whether the member is a `type`, whose parameters are only that:
@@ -83,7 +83,7 @@ pub(crate) struct LocalMember<'s> {
     pub(crate) name: &'s str,
     depth: usize,
     member: Member,
-    closed: Vec<Local<Unknown>>,
+    closed: Vec<Local>,
     /// Whether it is a `type`, whose name stands alone for the type at
     /// the locals it closes over.
     pub(crate) former: bool,
@@ -251,7 +251,7 @@ fn mentioned<'s>(check: &mut Ck<'_, 's>, node: Node) -> Elab<Vec<Closed<'s>>> {
         }
     }
     // The locals the types of those name, until none is added.
-    let scope: Vec<(usize, Option<&'s str>, Value<Unknown>)> = check
+    let scope: Vec<(usize, Option<&'s str>, Value)> = check
         .elaboration
         .scope
         .iter()
@@ -284,7 +284,7 @@ fn mentioned<'s>(check: &mut Ck<'_, 's>, node: Node) -> Elab<Vec<Closed<'s>>> {
 fn standing_for<'s>(
     check: &Ck<'_, 's>,
     items: &[crate::signatures::Item],
-) -> Elab<Vec<(usize, &'s str, Local<Unknown>)>> {
+) -> Elab<Vec<(usize, &'s str, Local)>> {
     let run = &*check.elaboration;
     let mut locals = Vec::new();
     for item in items {
@@ -301,7 +301,7 @@ fn standing_for<'s>(
     Ok(locals)
 }
 
-fn closed_local<'s>(check: &mut Ck<'_, 's>, name: &'s str, local: Local<Unknown>) -> Closed<'s> {
+fn closed_local<'s>(check: &mut Ck<'_, 's>, name: &'s str, local: Local) -> Closed<'s> {
     Closed {
         name,
         local,
@@ -375,7 +375,7 @@ fn function_member<'s>(
     // have keys.
     // The signature is the member's declared type before the body is
     // read, so a call of `self` there is a call of the member.
-    let mut declare = |check: &mut Ck<'_, 's>, signature: &Typed<Unknown>| {
+    let mut declare = |check: &mut Ck<'_, 's>, signature: &Typed| {
         check.writer_mut().declare(member, signature);
         let type_ = check.value(signature)?;
         crate::definition::decide_by_type(check, member, type_);
@@ -422,7 +422,7 @@ pub(crate) fn unbound_type(
     check: &mut Ck<'_, '_>,
     class: Option<luminus_terms::Class>,
     node: Node,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let (member, closed) = former_over_locals(check, (None, at_node(node), class, node))?;
     let function = shaped(check, member)?;
     let subject = check.subject();
@@ -439,7 +439,7 @@ pub(crate) fn unbound_type(
 /// block is in a cycle with it and stays its own.
 ///
 /// Time: the freeze of its members and a lookup of their words.
-fn shaped<'s>(check: &mut Ck<'_, 's>, former: Member) -> Elab<Typed<Unknown>> {
+fn shaped<'s>(check: &mut Ck<'_, 's>, former: Member) -> Elab<Typed> {
     let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
     let constructors = run.own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]);
     let group: Vec<Member> = std::iter::once(former)
@@ -507,7 +507,7 @@ fn held<'s>(
 fn former_over_locals(
     check: &mut Ck<'_, '_>,
     (name, at, class, node): (Option<Token>, At, Option<luminus_terms::Class>, Node),
-) -> Elab<(Member, Vec<Local<Unknown>>)> {
+) -> Elab<(Member, Vec<Local>)> {
     let self_type = check.elaboration.of_statement.self_type;
     let written = over_locals(check, (name, node, true), |check, prefix| {
         let run = &mut *check.elaboration;
@@ -528,12 +528,12 @@ fn over_locals<'s>(
     check: &mut Ck<'_, 's>,
     (name, node, former): (Option<Token>, Node, bool),
     write: impl FnOnce(&mut Ck<'_, 's>, Vec<crate::signatures::Item>) -> Elab<Member>,
-) -> Elab<(Member, Vec<Local<Unknown>>)> {
+) -> Elab<(Member, Vec<Local>)> {
     let mut closed = mentioned(check, node)?;
     for closed in &mut closed {
         closed.of_former = former;
     }
-    let locals: Vec<Local<Unknown>> = closed.iter().map(|closed| closed.local).collect();
+    let locals: Vec<Local> = closed.iter().map(|closed| closed.local).collect();
     let run = &mut *check.elaboration;
     let first = run.closed.len();
     run.closed.extend(closed);
@@ -633,7 +633,7 @@ pub(crate) fn called<'s>(
     name: &str,
     entries: Option<Children<'s>>,
     subject: Subject,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let Some(local) = find(check, name) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -646,11 +646,11 @@ pub(crate) fn called<'s>(
 fn callee_at_locals<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
-    function: Typed<Unknown>,
-    closed: &[Local<Unknown>],
+    function: Typed,
+    closed: &[Local],
     entries: Option<Children<'s>>,
     subject: Subject,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let mut operands: Vec<Operand> = Vec::new();
     for &local in closed {
         let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
@@ -712,7 +712,7 @@ pub(crate) fn self_called<'s>(
     node: Node,
     entries: Option<Children<'s>>,
     subject: Subject,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let run = &*check.elaboration;
     let former = run
         .of_statement
@@ -732,7 +732,7 @@ pub(crate) fn member_at<'s>(
     (former, closed): (Member, &[crate::signatures::Item]),
     entries: Option<Children<'s>>,
     subject: Subject,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let run = &*check.elaboration;
     let mut levels = Vec::new();
     for item in closed {

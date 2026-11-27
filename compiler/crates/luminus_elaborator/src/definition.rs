@@ -58,7 +58,7 @@ use luminus_kernel::{
 use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
 use luminus_terms::{
     Acts, Block, Declaration, FreezeError, Instruction, Kind, Known, Member, NumberOf, Operation,
-    Read, Site, TagWidth, Unknown,
+    Read, Site, TagWidth,
 };
 
 use crate::blocks::BlockSource;
@@ -192,19 +192,14 @@ pub fn elaborate<'s>(
     source: &BlockSource,
     names: &'s Names,
     program: &'s Program,
-    region: Region<Unknown>,
+    region: Region,
     limits: Limits,
     kernel: &'s mut Kernel,
     reads: Reads,
-) -> (Elaborated, Region<Unknown>) {
+) -> (Elaborated, Region) {
     let first = statements[source.statements[0] as usize];
     let mut elaboration = Elaboration::new(first, (names, program), kernel);
-    let mut block_check = Check::new(
-        crate::elaboration::Writing,
-        luminus_kernel::Writer::new(),
-        region,
-        limits,
-    );
+    let mut block_check = Check::new(luminus_kernel::Writer::new().into(), region, limits);
     let mut check = Ck {
         check: &mut block_check,
         elaboration: &mut elaboration,
@@ -280,7 +275,7 @@ pub fn elaborate<'s>(
     let shapes = std::mem::take(&mut check.elaboration.shapes);
     let groups: Vec<Vec<Member>> = shapes.iter().map(|(group, _)| group.clone()).collect();
     let mut set_apart: Vec<(Arc<Block>, Vec<Member>)> = Vec::new();
-    let (frozen, _, region) = block_check.freeze(&groups, |group, _, _| {
+    let (frozen, region) = block_check.freeze(&groups, |group, _, _| {
         let (_, block) = shapes
             .iter()
             .find(|(members, _)| members.as_slice() == group)
@@ -683,7 +678,7 @@ pub(crate) fn kernel_refused(
 /// where the type takes or gives a value used once, and none where the
 /// type is of an erased function, which runs nothing. Any other member is
 /// decided when the block ends.
-pub(crate) fn decide_by_type(check: &mut Ck<'_, '_>, member: Member, type_: Value<Unknown>) {
+pub(crate) fn decide_by_type(check: &mut Ck<'_, '_>, member: Member, type_: Value) {
     let decided = match check.acts_by_type(type_) {
         Ok(true) => Some(true),
         Ok(false) => match check.telescope(type_) {
@@ -1793,8 +1788,8 @@ fn untyped(check: &mut Ck<'_, '_>, name: &str, outcome: Elab<()>) -> Elab<()> {
 /// nothing is counted, and the answer is the type typed.
 pub(crate) fn declared_driven<'s>(
     check: &mut Ck<'_, 's>,
-    walk: impl FnOnce(&mut Ck<'_, 's>) -> Elab<Typed<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+    walk: impl FnOnce(&mut Ck<'_, 's>) -> Elab<Typed>,
+) -> Elab<Typed> {
     let declaring = check.declared_type();
     let typed = walk(check)?;
     Ok(declaring.answer(check, typed)?)
@@ -1805,19 +1800,15 @@ pub(crate) fn declared_driven<'s>(
 pub(crate) fn body_driven<'s>(
     check: &mut Ck<'_, 's>,
     member: Member,
-    walk: impl FnOnce(&mut Ck<'_, 's>, luminus_kernel::Expected<Unknown>) -> Elab<Typed<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+    walk: impl FnOnce(&mut Ck<'_, 's>, luminus_kernel::Expected) -> Elab<Typed>,
+) -> Elab<Typed> {
     let defining = check.body_of(member)?;
     let walked = walk(check, defining.expected())?;
     Ok(defining.answer(check, walked)?)
 }
 
 /// A declared type: a type in which nothing is left to find.
-fn declared(
-    check: &mut Ck<'_, '_>,
-    node: Node,
-    first: usize,
-) -> Elab<(Typed<Unknown>, Value<Unknown>)> {
+fn declared(check: &mut Ck<'_, '_>, node: Node, first: usize) -> Elab<(Typed, Value)> {
     let typed = declared_driven(check, |check| match crate::some::formed(check, node)? {
         Some(some) => Ok(some),
         None => crate::expression::type_form(check, node),
@@ -1836,7 +1827,7 @@ fn signature(
     member: Member,
     node: Node,
     first: usize,
-) -> Elab<(Typed<Unknown>, Value<Unknown>)> {
+) -> Elab<(Typed, Value)> {
     let statement = check.elaboration.statement;
     let form = match marking(statement, node) {
         Marking::Kind(_, operand) => operand,
@@ -2003,7 +1994,7 @@ fn definition_of<'s>(
     } = statement.expression(form)
     {
         let label = label.map(|label| statement.token_text(label));
-        let mut declare = |check: &mut Ck<'_, 's>, signature: &Typed<Unknown>| {
+        let mut declare = |check: &mut Ck<'_, 's>, signature: &Typed| {
             finish(check, first)?;
             let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
             writer.declare(reserved, signature);
@@ -2081,7 +2072,7 @@ fn definition_of<'s>(
 /// at a node.
 fn top_level_class(
     check: &mut Ck<'_, '_>,
-    type_: Value<Unknown>,
+    type_: Value,
     external: bool,
     mark: Option<luminus_terms::Class>,
     node: Node,
@@ -2586,7 +2577,7 @@ fn at_parameters(
     former: Member,
     depth: usize,
     count: usize,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let head = own(check, former)?;
     if count == 0 {
         return Ok(head);

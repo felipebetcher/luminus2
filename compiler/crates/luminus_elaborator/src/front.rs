@@ -51,7 +51,6 @@ use luminus_kernel::{
     Began, Expected, Fresh, RestStep, SplitStep, Standing, StatementDepth, Typed, Value, Verdict,
 };
 use luminus_syntax::{Node, Statement};
-use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::stand_at;
@@ -65,7 +64,7 @@ pub(crate) enum Front<'s> {
     /// yet, the type expected of it, where it began, the part in work
     /// whose end it is (`loops.rs`, `hand_on`), and whether it is lent to
     /// a block with no statement of its own (`Writing::lent`).
-    Body(Expected<Unknown>, StatementDepth, Option<usize>, bool),
+    Body(Expected, StatementDepth, Option<usize>, bool),
     /// Nothing is bound here: the sequence is in the hands of the
     /// statement that is being added to it, or the part is one whose walk
     /// was taken up late.
@@ -78,9 +77,9 @@ pub(crate) enum Front<'s> {
 /// one.
 pub(crate) fn body<'s>(
     check: &mut Ck<'_, 's>,
-    (expected, ends): (Expected<Unknown>, Option<usize>),
-    walk: impl FnOnce(&mut Ck<'_, 's>) -> Elab<Typed<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+    (expected, ends): (Expected, Option<usize>),
+    walk: impl FnOnce(&mut Ck<'_, 's>) -> Elab<Typed>,
+) -> Elab<Typed> {
     let run = &mut *check.elaboration;
     let depth = run.scope.len();
     let begun = check.statement_depth();
@@ -163,8 +162,8 @@ pub(crate) fn named(
     check: &mut Ck<'_, '_>,
     node: Node,
     began: &Began,
-    typed: Typed<Unknown>,
-) -> Elab<Typed<Unknown>> {
+    typed: Typed,
+) -> Elab<Typed> {
     named_in_front(check, node, began, typed).map(|(typed, _)| typed)
 }
 
@@ -174,8 +173,8 @@ pub(crate) fn named_in_front(
     check: &mut Ck<'_, '_>,
     node: Node,
     began: &Began,
-    typed: Typed<Unknown>,
-) -> Elab<(Typed<Unknown>, bool)> {
+    typed: Typed,
+) -> Elab<(Typed, bool)> {
     let mark = began.raised();
     let verdict = check.verdict_since(mark);
     if verdict == Verdict::Term || matches!(check.standing(), Standing::Erased) {
@@ -237,8 +236,8 @@ pub(crate) fn bound_local(
     check: &mut Ck<'_, '_>,
     node: Node,
     began: &Began,
-    typed: Typed<Unknown>,
-) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
+    typed: Typed,
+) -> Elab<Option<luminus_kernel::Local>> {
     let mark = began.raised();
     let verdict = match check.verdict_since(mark) {
         _ if matches!(check.standing(), Standing::Erased) => Verdict::Term,
@@ -282,9 +281,9 @@ pub(crate) fn opened(
     check: &mut Ck<'_, '_>,
     node: Node,
     began: &Began,
-    typed: Typed<Unknown>,
+    typed: Typed,
     count: usize,
-) -> Elab<Option<Vec<luminus_kernel::Local<Unknown>>>> {
+) -> Elab<Option<Vec<luminus_kernel::Local>>> {
     let tuple = matches!(check.weak_head(typed.type_())?, Value::TupleType(_));
     let Some(local) = bound_local(check, node, began, typed)? else {
         return Ok(None);
@@ -333,7 +332,7 @@ pub(crate) fn opened(
 pub(crate) fn taken_apart(
     check: &mut Ck<'_, '_>,
     node: Node,
-    proof: luminus_kernel::Local<Unknown>,
+    proof: luminus_kernel::Local,
     constructor: u32,
 ) -> Elab<bool> {
     let Some(mut writing) = take(check) else {
@@ -387,9 +386,9 @@ pub(crate) fn bound_named<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
     began: &Began,
-    typed: Typed<Unknown>,
+    typed: Typed,
     name: &'s str,
-) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
+) -> Elab<Option<luminus_kernel::Local>> {
     let mark = began.raised();
     let verdict = check.verdict_since(mark);
     let members = check.undecided_since(mark).to_vec();
@@ -420,8 +419,8 @@ pub(crate) fn bound(
     check: &mut Ck<'_, '_>,
     node: Node,
     began: &Began,
-    typed: Typed<Unknown>,
-) -> Elab<Result<Typed<Unknown>, Typed<Unknown>>> {
+    typed: Typed,
+) -> Elab<Result<Typed, Typed>> {
     let Some(mut writing) = take(check) else {
         return Ok(Err(typed));
     };
@@ -447,8 +446,8 @@ pub(crate) fn constant(
     check: &mut Ck<'_, '_>,
     node: Node,
     began: &Began,
-    typed: Typed<Unknown>,
-) -> Elab<Result<Typed<Unknown>, Typed<Unknown>>> {
+    typed: Typed,
+) -> Elab<Result<Typed, Typed>> {
     let Some(mut writing) = take(check) else {
         return Ok(Err(typed));
     };
@@ -473,8 +472,8 @@ pub(crate) fn bound_constant<'s>(
     check: &mut Ck<'_, 's>,
     (node, name): (Node, &'s str),
     began: &Began,
-    typed: Typed<Unknown>,
-) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
+    typed: Typed,
+) -> Elab<Option<luminus_kernel::Local>> {
     let Some(mut writing) = take(check) else {
         return Ok(None);
     };
@@ -496,10 +495,10 @@ fn bind<'s>(
     check: &mut Ck<'_, 's>,
     writing: &mut Writing<'s>,
     (node, began, name): (Node, &Began, Option<&'s str>),
-    typed: Typed<Unknown>,
+    typed: Typed,
     (verdict, constant): (Verdict, bool),
     members: &[Leaned],
-) -> Elab<luminus_kernel::Local<Unknown>> {
+) -> Elab<luminus_kernel::Local> {
     writing.reserve(check, 1);
     let text = as_written(check.elaboration.statement, node);
     let sequence = &mut writing.sequence;
@@ -530,7 +529,7 @@ fn bind<'s>(
 /// Sets aside the value of a binding whose call leans on members not
 /// decided yet, until the end of the block decides them
 /// (`Check::decide_late`): a rule that needs the value waits for it.
-pub(crate) fn decided_late(check: &mut Ck<'_, '_>, binding: Value<Unknown>) -> Elab<()> {
+pub(crate) fn decided_late(check: &mut Ck<'_, '_>, binding: Value) -> Elab<()> {
     if let Some(late) = check.decide_late(binding)? {
         crate::elaboration::unknowns(check)
             .entry_mut(late.unknown())
@@ -551,8 +550,8 @@ pub(crate) fn reserved(
     check: &mut Ck<'_, '_>,
     node: Node,
     began: &Began,
-    placeholder: &Typed<Unknown>,
-) -> Elab<Option<(Typed<Unknown>, Reservation)>> {
+    placeholder: &Typed,
+) -> Elab<Option<(Typed, Reservation)>> {
     if matches!(check.standing(), Standing::Erased) {
         return Ok(None);
     }
@@ -616,7 +615,7 @@ pub(crate) fn settle(
 }
 
 /// What a verdict leaned on, for the call that leaned on it.
-pub(crate) type Leaned = luminus_kernel::Leaned<Unknown>;
+pub(crate) type Leaned = luminus_kernel::Leaned;
 
 /// A part of the source as its name is written: its tokens with one space
 /// where the source has any, none after `(` or `[` nor before `)`, `]` or

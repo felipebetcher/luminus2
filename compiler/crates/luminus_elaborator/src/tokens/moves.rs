@@ -13,7 +13,7 @@ use super::*;
 pub(super) fn joined(
     check: &mut Ck<'_, '_>,
     node: Node,
-    address: Value<Unknown>,
+    address: Value,
     left: Held,
     right: Held,
 ) -> Elab<Held> {
@@ -44,7 +44,7 @@ pub(super) fn part_taken(
     check: &mut Ck<'_, '_>,
     node: Node,
     asked: &Asked,
-    address: Value<Unknown>,
+    address: Value,
     held: Held,
     position: usize,
     moves: bool,
@@ -112,9 +112,9 @@ pub(super) fn part_taken(
 fn closed_rest(
     check: &mut Ck<'_, '_>,
     node: Node,
-    has: Value<Unknown>,
-    wanted: Value<Unknown>,
-) -> Elab<Option<Value<Unknown>>> {
+    has: Value,
+    wanted: Value,
+) -> Elab<Option<Value>> {
     let (Some((a, b)), Some((c, d))) = (closed_part(check, has)?, closed_part(check, wanted)?)
     else {
         return Ok(None);
@@ -137,7 +137,7 @@ fn closed_rest(
 /// The top and the bottom of a closed part, in lowest terms.
 pub(super) fn closed_part(
     check: &mut Ck<'_, '_>,
-    part: Value<Unknown>,
+    part: Value,
 ) -> Elab<Option<(Vec<u32>, Vec<u32>)>> {
     let (Some(top), Some(bottom)) = (
         memory_value(check, Role::PartTop, &[part])?,
@@ -154,11 +154,7 @@ pub(super) fn closed_part(
 }
 
 /// A closed `Natural` as a value.
-pub(super) fn natural(
-    check: &mut Ck<'_, '_>,
-    node: Node,
-    words: &[u32],
-) -> Elab<Option<Value<Unknown>>> {
+pub(super) fn natural(check: &mut Ck<'_, '_>, node: Node, words: &[u32]) -> Elab<Option<Value>> {
     let Some(of) = crate::contents::library_value(check, Role::Natural, &[])? else {
         return Ok(None);
     };
@@ -173,8 +169,8 @@ pub(super) fn natural(
 pub(crate) fn memory_value(
     check: &mut Ck<'_, '_>,
     name: Role,
-    arguments: &[Value<Unknown>],
-) -> Elab<Option<Value<Unknown>>> {
+    arguments: &[Value],
+) -> Elab<Option<Value>> {
     let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(None);
     };
@@ -188,9 +184,9 @@ pub(crate) fn memory_value(
 /// memory, read as written; none for any other value.
 pub(super) fn memory_call(
     check: &mut Ck<'_, '_>,
-    value: Value<Unknown>,
+    value: Value,
     name: Role,
-) -> Elab<Option<Vec<Value<Unknown>>>> {
+) -> Elab<Option<Vec<Value>>> {
     let Some((home, named)) = check.elaboration.role(name) else {
         return Ok(None);
     };
@@ -235,7 +231,7 @@ pub(super) fn content_taken(
     check: &mut Ck<'_, '_>,
     node: Node,
     asked: &Asked,
-    address: Value<Unknown>,
+    address: Value,
     held: Held,
     position: usize,
     (moves, meeting): (bool, bool),
@@ -300,7 +296,7 @@ fn content_proved(
     asked: &Asked,
     held: Held,
     position: usize,
-    has: Value<Unknown>,
+    has: Value,
     moves: bool,
 ) -> Elab<Held> {
     let wanted = asked.arguments[position];
@@ -314,7 +310,7 @@ fn content_proved(
 }
 
 /// Whether a content is `.Uninitialized`.
-pub(super) fn is_empty(check: &mut Ck<'_, '_>, content: Value<Unknown>) -> Elab<bool> {
+pub(super) fn is_empty(check: &mut Ck<'_, '_>, content: Value) -> Elab<bool> {
     let weak = check.weak_head(content)?;
     let (Shape::Rigid(written, _), _) = check.shape(weak)? else {
         return Ok(false);
@@ -331,7 +327,7 @@ pub(super) fn is_empty(check: &mut Ck<'_, '_>, content: Value<Unknown>) -> Elab<
 }
 
 /// What the address of a request points to: `T` of its `Pointer(T)`.
-pub(super) fn pointed(check: &mut Ck<'_, '_>, asked: &Asked) -> Elab<Option<Value<Unknown>>> {
+pub(super) fn pointed(check: &mut Ck<'_, '_>, asked: &Asked) -> Elab<Option<Value>> {
     let Some(at) = asked.roles.address else {
         return Ok(None);
     };
@@ -344,7 +340,7 @@ pub(super) fn pointed(check: &mut Ck<'_, '_>, asked: &Asked) -> Elab<Option<Valu
 
 /// A token as a part, walked where it is asked: the local and the fields
 /// read of it.
-pub(crate) fn written(check: &mut Ck<'_, '_>, held: &Held) -> Elab<Typed<Unknown>> {
+pub(crate) fn written(check: &mut Ck<'_, '_>, held: &Held) -> Elab<Typed> {
     let subjects: Vec<luminus_kernel::Subject> =
         held.path.iter().map(|_| check.subject()).collect();
     let mut part = check.variable(Fresh::NEW, held.local)?;
@@ -362,23 +358,19 @@ pub(super) fn token_operand(check: &mut Ck<'_, '_>, node: Node, held: &Held) -> 
 
 /// A token walked apart, so that its use stands where the statement in
 /// front that takes it does, as a move takes its tokens.
-pub(crate) fn token_walked(check: &mut Ck<'_, '_>, held: &Held) -> Elab<Typed<Unknown>> {
+pub(crate) fn token_walked(check: &mut Ck<'_, '_>, held: &Held) -> Elab<Typed> {
     let held = held.clone();
     check.walked_apart(|check| written(check, &held))
 }
 
 /// A value as the operand of a move.
-pub(crate) fn value_operand(
-    check: &mut Ck<'_, '_>,
-    node: Node,
-    value: Value<Unknown>,
-) -> Elab<Operand> {
+pub(crate) fn value_operand(check: &mut Ck<'_, '_>, node: Node, value: Value) -> Elab<Operand> {
     let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
     Ok(Operand::Walked { node, part })
 }
 
 /// A local a move gave, as a token in hand.
-pub(crate) fn held_local(check: &mut Ck<'_, '_>, local: Local<Unknown>) -> Elab<Held> {
+pub(crate) fn held_local(check: &mut Ck<'_, '_>, local: Local) -> Elab<Held> {
     let type_ = check.local_type(local);
     Ok(Held {
         local,
@@ -396,7 +388,7 @@ pub(super) fn moved(
     name: Role,
     operands: Vec<(&'static str, Operand)>,
     count: usize,
-) -> Elab<Vec<Local<Unknown>>> {
+) -> Elab<Vec<Local>> {
     let function = crate::cells::role(check, node, name)?;
     let Some(statement) = crate::front::statement_began(check) else {
         return Err(no_room(check, node));

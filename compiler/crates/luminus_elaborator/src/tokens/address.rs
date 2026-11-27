@@ -191,7 +191,7 @@ fn asks_access(check: &mut Ck<'_, '_>, asked: &Asked) -> bool {
 
 /// A token proved at the address asked: the proof where its address does
 /// not convert, and whether it answers where some address converts.
-pub(super) type AtAddress = (Held, Option<Value<Unknown>>, bool);
+pub(super) type AtAddress = (Held, Option<Value>, bool);
 
 /// A token above the address asked, with the steps down to it.
 pub(super) type Above = (Held, Vec<crate::addresses::Step>);
@@ -206,7 +206,7 @@ pub(super) fn compare(
     check: &mut Ck<'_, '_>,
     node: Node,
     asked: &Asked,
-    (at, address): (usize, Value<Unknown>),
+    (at, address): (usize, Value),
     held: Held,
     linked: bool,
     (same, below): (&mut Vec<AtAddress>, &mut Vec<Above>),
@@ -304,9 +304,9 @@ pub(super) fn cast_to(
 pub(super) fn cast_in_front(
     check: &mut Ck<'_, '_>,
     node: Node,
-    walk: &(dyn Fn(&mut Ck<'_, '_>) -> Elab<Typed<Unknown>> + Sync),
-    expected: Value<Unknown>,
-) -> Elab<Local<Unknown>> {
+    walk: &(dyn Fn(&mut Ck<'_, '_>) -> Elab<Typed> + Sync),
+    expected: Value,
+) -> Elab<Local> {
     let Some(statement) = crate::front::statement_began(check) else {
         return Err(no_room(check, node));
     };
@@ -342,7 +342,7 @@ pub(super) fn cast_in_front(
 pub(crate) fn token_of_field(
     check: &mut Ck<'_, '_>,
     node: Node,
-    address: Value<Unknown>,
+    address: Value,
     field: u32,
 ) -> Elab<Option<Held>> {
     use crate::addresses::Relation;
@@ -376,10 +376,7 @@ pub(crate) fn token_of_field(
 /// The content the innermost access in scope at an address holds, a
 /// local or a field of one, among the tokens of its root; none where
 /// none is. O(the tokens of the root).
-pub(crate) fn held_at(
-    check: &mut Ck<'_, '_>,
-    address: Value<Unknown>,
-) -> Elab<Option<Value<Unknown>>> {
+pub(crate) fn held_at(check: &mut Ck<'_, '_>, address: Value) -> Elab<Option<Value>> {
     let Value::Local(root) = crate::addresses::root(check, address)? else {
         return Ok(None);
     };
@@ -398,10 +395,10 @@ pub(crate) fn held_at(
 /// any other type.
 pub(crate) fn access_holding(
     check: &mut Ck<'_, '_>,
-    type_: Value<Unknown>,
-    held: Value<Unknown>,
-    value: Value<Unknown>,
-) -> Elab<Option<Value<Unknown>>> {
+    type_: Value,
+    held: Value,
+    value: Value,
+) -> Elab<Option<Value>> {
     if access_parts(check, type_)?.is_none() {
         return Ok(None);
     }
@@ -435,18 +432,12 @@ pub(crate) fn access_holding(
 }
 
 /// The address of an `Access`; none for any other type.
-pub(crate) fn access_address(
-    check: &mut Ck<'_, '_>,
-    type_: Value<Unknown>,
-) -> Elab<Option<Value<Unknown>>> {
+pub(crate) fn access_address(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<Value>> {
     Ok(access_parts(check, type_)?.map(|(at, _)| at))
 }
 
 /// The address and the content of an `Access`; none for any other type.
-pub(super) fn access_parts(
-    check: &mut Ck<'_, '_>,
-    type_: Value<Unknown>,
-) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+pub(super) fn access_parts(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<(Value, Value)>> {
     if !former_is(check, type_, Role::Access)? {
         return Ok(None);
     }

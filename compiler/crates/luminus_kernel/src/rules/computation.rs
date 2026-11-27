@@ -48,6 +48,7 @@
 //! level (`read_until`). Space: the values those make.
 
 use luminus_terms::Read as _;
+use luminus_terms::Unknown;
 use std::sync::Arc;
 
 use luminus_terms::Stating;
@@ -56,63 +57,63 @@ use crate::rules::check::Check;
 use crate::rules::convert::Mode;
 
 use crate::rules::rules_in_force::{Key, Node, Rule, Symbol};
-use crate::rules::run::{Conversion, Part, Run, Wrong};
+use crate::rules::run::{Conversion, Part, Wrong};
 use crate::rules::value::{
     Arguments, Elimination, Environment, Global, Head, Instance, Mention, Neutral, Value,
 };
 
 /// A leaf of a tree a walk reached: its rules, and the value each
 /// parameter position met on the way.
-type Leaf<'s, U> = (&'s [Arc<Rule>], Vec<Value<U>>);
+type Leaf<'s> = (&'s [Arc<Rule>], Vec<Value>);
 
 /// A rule with a condition whose left side a value may be: the rule, and
 /// the value of each binder the left side names, none for a condition
 /// (`Check::conditional_matches`).
-pub struct Matched<'s, U> {
+pub struct Matched<'s> {
     pub rule: &'s Arc<Rule>,
-    pub values: Vec<Option<Value<U>>>,
+    pub values: Vec<Option<Value>>,
 }
 
 /// What a rule makes of a value.
-pub(crate) enum Reading<U> {
+pub(crate) enum Reading {
     /// No rule reads it.
     None,
-    Read(Value<U>),
+    Read(Value),
     /// A rule may read it once this unknown is solved.
-    Waits(U),
+    Waits(Unknown),
 }
 
 /// What the rules read on the way from a value to where it waits
 /// (`Check::read_on_the_way`).
-pub(crate) enum OnTheWay<U> {
+pub(crate) enum OnTheWay {
     /// A rule read a call on the way, as this value.
-    Read(Value<U>),
+    Read(Value),
     /// No rule read a call on the way, the value it waits as the last.
     Reached,
     /// No rule read a call on the way, which ended at a value that does
     /// not open other than the value it waits as: a step taken again
     /// makes values of its own. The neutral it ended at, where it is one.
-    Ended(Option<Neutral<U>>),
+    Ended(Option<Neutral>),
 }
 
 /// The call at the head of a value, and what eliminates it, innermost
 /// first.
-struct Call<U> {
+struct Call {
     arguments: Arguments,
-    call: Value<U>,
+    call: Value,
     eliminations: Vec<Elimination>,
 }
 
 /// How a value is written, for a pattern.
-enum Written<U> {
+enum Written {
     Applied(Symbol, Arguments),
     /// A closed number: whether it is below zero, and its magnitude.
     Number(bool, Vec<u32>),
-    Unknown(U),
+    Unknown(Unknown),
     Other,
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     pub(crate) fn symbol(&self, global: Global) -> Symbol {
         self.state.block_of(global).map_or_else(
             || Symbol::in_work(global.member),
@@ -149,7 +150,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a value that does not open is a call that waits: a local,
     /// a neutral, or what a member with no body gives.
-    pub(crate) fn is_stuck(&mut self, value: Value<R::Unknown>) -> bool {
+    pub(crate) fn is_stuck(&mut self, value: Value) -> bool {
         match value {
             Value::Local(_) | Value::Neutral(_) => true,
             Value::Rigid(rigid) => {
@@ -161,11 +162,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The call at the head of a value, where the head has a rule.
-    fn head_call(
-        &mut self,
-        value: Value<R::Unknown>,
-        conditional: bool,
-    ) -> Option<(Call<R::Unknown>, &'s Node)> {
+    fn head_call(&mut self, value: Value, conditional: bool) -> Option<(Call, &'s Node)> {
         let rigid_call = |check: &mut Self, rigid: crate::rules::value::Rigid, eliminations| {
             let node = check.state.region.rigids[rigid.0];
             let tree = check.tree_of(node.global(), conditional)?;
@@ -246,7 +243,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The member a value is written with, and its arguments: a
     /// constructor, a former or a declared member at its arguments, and
     /// a definition applied that nothing eliminates.
-    fn symbol_of(&mut self, value: Value<R::Unknown>) -> Written<R::Unknown> {
+    fn symbol_of(&mut self, value: Value) -> Written {
         if let Some(unknown) = self.state.flexible(value) {
             return Written::Unknown(unknown);
         }
@@ -285,7 +282,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A value as the closed number it is: a number of a fixed type as
     /// it stands, and a `Natural` through every layer of it, however it
     /// is written. O(the layers, each costing its words).
-    fn closed_number(&mut self, value: Value<R::Unknown>) -> Result<Written<R::Unknown>, Wrong> {
+    fn closed_number(&mut self, value: Value) -> Result<Written, Wrong> {
         if let Value::Literal(literal) = value
             && let crate::rules::value::LiteralNode::Word {
                 negative,
@@ -317,10 +314,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn match_node(
         &mut self,
         node: &'s Node,
-        todo: &[Value<R::Unknown>],
-        bound: &mut Vec<Value<R::Unknown>>,
-        waits: &mut Option<R::Unknown>,
-        every: &mut Option<Vec<Leaf<'s, R::Unknown>>>,
+        todo: &[Value],
+        bound: &mut Vec<Value>,
+        waits: &mut Option<Unknown>,
+        every: &mut Option<Vec<Leaf<'s>>>,
     ) -> Result<Option<&'s [Arc<Rule>]>, Wrong> {
         let Some((&value, rest)) = todo.split_last() else {
             if node.rules.is_empty() {
@@ -407,10 +404,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The call at the head of a value read by a rule, where one reads
     /// it.
-    pub(crate) fn rule_step(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Result<Reading<R::Unknown>, Wrong> {
+    pub(crate) fn rule_step(&mut self, value: Value) -> Result<Reading, Wrong> {
         let Some((call, tree)) = self.head_call(value, false) else {
             return Ok(Reading::None);
         };
@@ -448,10 +442,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn conditional_matches(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Result<Vec<Matched<'s, R::Unknown>>, Wrong> {
+    pub fn conditional_matches(&mut self, value: Value) -> Result<Vec<Matched<'s>>, Wrong> {
         let Some((call, tree)) = self.head_call(value, true) else {
             return Ok(Vec::new());
         };
@@ -498,7 +489,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The environment of a closed term under these values, the first
     /// outermost.
-    pub(crate) fn frame_of(&mut self, values: &[Value<R::Unknown>]) -> Environment {
+    pub(crate) fn frame_of(&mut self, values: &[Value]) -> Environment {
         let given = self.state.region.reserve(values.len());
         for (position, value) in values.iter().enumerate() {
             self.state
@@ -517,7 +508,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn rule_sides(
         &mut self,
         rule: &'s Arc<Rule>,
-        bound: &[Value<R::Unknown>],
+        bound: &[Value],
     ) -> Result<Option<(Instance, Environment)>, Wrong> {
         let Some(lemma) = self.rule_lemma(rule)? else {
             return Ok(None);
@@ -542,9 +533,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn rule_at(
         &mut self,
         rule: &'s Arc<Rule>,
-        call: &Call<R::Unknown>,
-        bound: &[Value<R::Unknown>],
-    ) -> Result<Reading<R::Unknown>, Wrong> {
+        call: &Call,
+        bound: &[Value],
+    ) -> Result<Reading, Wrong> {
         let Some((instance, environment)) = self.rule_sides(rule, bound)? else {
             return Ok(Reading::None);
         };
@@ -574,11 +565,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether two calls of one member are one: the two mentions, and
     /// each pair of arguments by conversion. Neither call is opened.
-    fn calls_one(
-        &mut self,
-        left: Value<R::Unknown>,
-        right: Value<R::Unknown>,
-    ) -> Result<Conversion<R::Unknown>, Wrong> {
+    fn calls_one(&mut self, left: Value, right: Value) -> Result<Conversion, Wrong> {
         let start = self.reading_starts();
         let different = |check: &mut Self| check.different_since(start, left, right);
         match (left, right) {
@@ -615,11 +602,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// opened by the definitions to the end, which waits. The calls
     /// opened on the way are asked in order, the value itself first and
     /// `to` last, where the way kept reaches it.
-    pub(crate) fn read_on_the_way(
-        &mut self,
-        from: Value<R::Unknown>,
-        to: Value<R::Unknown>,
-    ) -> Result<OnTheWay<R::Unknown>, Wrong> {
+    pub(crate) fn read_on_the_way(&mut self, from: Value, to: Value) -> Result<OnTheWay, Wrong> {
         self.read_until(from, Some(to), false)
     }
 
@@ -628,7 +611,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// reads the call at the bottom of a spine (`head_call`), so where
     /// none is in force on the head none reads any level. O(1) where no
     /// rule is in force; otherwise O(log32 of the blocks with rules).
-    pub(crate) fn rules_on_head(&self, neutral: Neutral<R::Unknown>) -> bool {
+    pub(crate) fn rules_on_head(&self, neutral: Neutral) -> bool {
         let global = match self.state.region.neutrals[neutral.0].head {
             Head::Definition(mention) => mention.global(),
             Head::Member(rigid) => self.state.region.rigids[rigid.0].global(),
@@ -659,13 +642,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// its call each time, the square of its depth.
     fn read_until(
         &mut self,
-        from: Value<R::Unknown>,
-        to: Option<Value<R::Unknown>>,
+        from: Value,
+        to: Option<Value>,
         below: bool,
-    ) -> Result<OnTheWay<R::Unknown>, Wrong> {
+    ) -> Result<OnTheWay, Wrong> {
         let mut at = from;
         // The neutral whose spine the rules were last asked of.
-        let mut asked: Option<Neutral<R::Unknown>> = None;
+        let mut asked: Option<Neutral> = None;
         let mut first = true;
         loop {
             self.state.step()?;
@@ -745,8 +728,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// neutral is stuck. O(1) where the head has no rule.
     pub(crate) fn rule_step_where_stuck(
         &mut self,
-        neutral: Neutral<R::Unknown>,
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        neutral: Neutral,
+    ) -> Result<Option<Value>, Wrong> {
         if !self.rules_on_head(neutral) {
             return Ok(None);
         }

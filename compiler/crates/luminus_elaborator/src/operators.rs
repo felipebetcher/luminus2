@@ -356,7 +356,7 @@ pub(crate) fn operator_of_member(
 pub(crate) fn at_number<'s>(
     check: &mut Ck<'_, 's>,
     operation: Operation,
-    operand: Value<Unknown>,
+    operand: Value,
 ) -> Elab<
     Option<(
         &'s std::sync::Arc<luminus_terms::Block>,
@@ -527,7 +527,7 @@ fn field_member<'s>(
 }
 
 /// The number of the field of that name of a record type.
-fn field_index(check: &mut Ck<'_, '_>, type_: Value<Unknown>, field: &str) -> Elab<Option<usize>> {
+fn field_index(check: &mut Ck<'_, '_>, type_: Value, field: &str) -> Elab<Option<usize>> {
     let Some((_, signs)) = crate::expression::field_signs(check, type_)? else {
         return Ok(None);
     };
@@ -618,7 +618,7 @@ fn decides<'s>(check: &mut Ck<'_, 's>, former: Key, held_: Held) -> Elab<Option<
 /// the instance holds is the first outside it. A loop over the steps.
 fn head_member<'s>(
     check: &mut Ck<'_, 's>,
-    value: Value<Unknown>,
+    value: Value,
     own: Option<&std::sync::Arc<luminus_terms::Block>>,
 ) -> Elab<Option<MemberOf<'s>>> {
     let is_own = |block: Option<&std::sync::Arc<luminus_terms::Block>>| match (block, own) {
@@ -848,8 +848,8 @@ pub(crate) fn is_former(check: &Ck<'_, '_>, mentioned: &luminus_kernel::Mentione
 /// What reading the type refuses.
 pub(crate) fn slot_of(
     check: &mut Ck<'_, '_>,
-    type_: Value<Unknown>,
-) -> Result<Option<Slot>, luminus_kernel::Refusal<Unknown>> {
+    type_: Value,
+) -> Result<Option<Slot>, luminus_kernel::Refusal> {
     // A judgment by its former, before a definition of one, as `NoSize`,
     // unfolds to what it states.
     let (trait_, argument) = if let Some((judgment, argument)) = check.judgment_goal(type_)?
@@ -964,7 +964,7 @@ impl<'s> crate::elaboration::Elaboration<'s> {
 /// applied to a type, whose head a call may fix at any former. A binder
 /// of it that writes `= _` is found there, at a call whose former has an
 /// instance.
-pub(crate) fn of_the_table(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> bool {
+pub(crate) fn of_the_table(check: &mut Ck<'_, '_>, type_: Value) -> bool {
     let Ok(weak) = check.weak_head(type_) else {
         return false;
     };
@@ -989,7 +989,7 @@ pub(crate) fn from_table(
     check: &mut Ck<'_, '_>,
     _: &crate::unify::ByStages,
     unknown: Unknown,
-    type_: Value<Unknown>,
+    type_: Value,
 ) -> Elab<bool> {
     let slot = match slot_of(check, type_) {
         Ok(Some(slot)) => slot,
@@ -1081,11 +1081,7 @@ pub(crate) fn from_table(
 
 /// The binders of a member applied, each an unknown with its value and
 /// its type, the result type, and the member applied to them.
-pub(crate) type Applied = (
-    Vec<(Unknown, Value<Unknown>, Value<Unknown>)>,
-    Value<Unknown>,
-    Value<Unknown>,
-);
+pub(crate) type Applied = (Vec<(Unknown, Value, Value)>, Value, Value);
 
 /// A member applied with each binder left out, an unknown the end of the
 /// statement fills, made at `at`: each unknown with its value and its
@@ -1184,7 +1180,7 @@ fn beyond_numbers(
     node: Node,
     spelling: Spelling<'_>,
     (trait_, field): (Role, Option<&'static str>),
-    type_: Value<Unknown>,
+    type_: Value,
     operands: [&Operand; 2],
 ) -> Stop {
     let mut fix = None;
@@ -1224,7 +1220,7 @@ fn beyond_numbers(
 
 /// The name the file writes the instance of a trait at the head of a
 /// type by, where the table holds one.
-fn instance_written(check: &mut Ck<'_, '_>, trait_: Role, type_: Value<Unknown>) -> Option<String> {
+fn instance_written(check: &mut Ck<'_, '_>, trait_: Role, type_: Value) -> Option<String> {
     let (block, member) = check.elaboration.role(trait_)?;
     let trait_ = (std::sync::Arc::as_ptr(block) as usize, member);
     let weak = check.weak_head(type_).ok()?;
@@ -1327,7 +1323,7 @@ pub(crate) fn decision_by_head<'s>(
 /// None elsewhere.
 pub(crate) fn negated_equality<'s>(
     check: &mut Ck<'_, 's>,
-    equal: Value<Unknown>,
+    equal: Value,
 ) -> Elab<Option<Decides<'s>>> {
     let weak = check.weak_head(equal)?;
     let (Shape::Rigid(mentioned, Some(arguments)), _) = check.shape(weak)? else {
@@ -1367,7 +1363,7 @@ enum Callee<'s> {
 
 impl<'s> Callee<'s> {
     /// The callee, mentioned where the operation stands.
-    fn typed(self, check: &mut Ck<'_, 's>, node: Node, form: &'static str) -> Elab<Typed<Unknown>> {
+    fn typed(self, check: &mut Ck<'_, 's>, node: Node, form: &'static str) -> Elab<Typed> {
         match self {
             Self::Role(role) => library(check, node, role, form),
             Self::Member(block, member) => crate::resolve::member(check, block, member),
@@ -1612,9 +1608,9 @@ pub(crate) fn operation<'s>(
     check: &mut Ck<'_, 's>,
     node: Node,
     operands: Operands<'s>,
-    asked: Option<Expected<Unknown>>,
+    asked: Option<Expected>,
     read: Read,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let expected = asked.map(|asked| asked.type_());
     let mut operands = operands.peekable();
     let Some((_, first)) = operands.next() else {
@@ -1693,9 +1689,9 @@ fn arithmetic<'s>(
     operation: Operation,
     spelling: Spelling<'s>,
     [left, right]: [Operand; 2],
-    expected: Option<Value<Unknown>>,
+    expected: Option<Value>,
     whole: bool,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let began = check.began();
     // The type expected says which operation it is.
     let mut domain = None;
@@ -1812,8 +1808,8 @@ fn machine_result(
     check: &mut Ck<'_, '_>,
     node: Node,
     began: &luminus_kernel::Began,
-    typed: Typed<Unknown>,
-) -> Elab<Typed<Unknown>> {
+    typed: Typed,
+) -> Elab<Typed> {
     // In what the checker computes, the top level among it, the call
     // stands in place; and where nothing runs, but in a statement of its
     // own there: in a type or an erased argument it is the call in
@@ -1872,7 +1868,7 @@ fn leaves(check: &mut Ck<'_, '_>, node: Node) -> Elab<Sum> {
 
 /// An operator of arithmetic written at the type its comparison meets
 /// in: each leaf read at that type, then each operator from the left.
-fn folded(check: &mut Ck<'_, '_>, sum: Sum, meet: Domain, of: Expected<Unknown>) -> Elab<Operand> {
+fn folded(check: &mut Ck<'_, '_>, sum: Sum, meet: Domain, of: Expected) -> Elab<Operand> {
     match sum {
         // A leaf of fractions is one already.
         Sum::Leaf(leaf) if matches!(meet, Domain::Part | Domain::Rational) => Ok(leaf),
@@ -1925,7 +1921,7 @@ pub(crate) fn met(
     form: &'static str,
     operand: Operand,
     meet: Domain,
-    of: Expected<Unknown>,
+    of: Expected,
 ) -> Elab<Operand> {
     let kind = numeric_of(check, &operand)?;
     // The operands meet in the `Natural` or in the `Integer`.
@@ -1979,7 +1975,7 @@ fn comparison<'s>(
     left: Operand,
     right: Operand,
     proposition: bool,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     compared(
         check,
         node,
@@ -2005,7 +2001,7 @@ pub(crate) fn compared<'s>(
     [left, right]: [Operand; 2],
     proposition: bool,
     forced: bool,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     // What each operand is, before either is walked against a type. In
     // a proposition an operator of arithmetic is a number, whatever its
     // leaves are: they are walked, and the operator is written once the
@@ -2288,7 +2284,7 @@ fn an_address(check: &mut Ck<'_, '_>, operands: &[Operand; 2]) -> Elab<bool> {
 
 /// Whether a type is an address: `Pointer(T)` of the role `Pointer`. False
 /// for any other type, and for one that waits.
-pub(crate) fn is_pointer(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<bool> {
+pub(crate) fn is_pointer(check: &mut Ck<'_, '_>, type_: Value) -> Elab<bool> {
     if check.waits_on(type_)?.is_some() {
         return Ok(false);
     }
@@ -2317,7 +2313,7 @@ fn addresses(
     spelling: Spelling<'_>,
     operands: [Operand; 2],
     proposition: bool,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let form = spelling.form();
     let named = |check: &mut Ck<'_, '_>, name: Role| match check.elaboration.role(name) {
         Some((block, member)) => crate::resolve::member(check, block, member),
@@ -2393,9 +2389,9 @@ fn taken(place: &mut Operand) -> Operand {
 pub(crate) fn read_as_number(
     check: &mut Ck<'_, '_>,
     node: Node,
-    typed: Typed<Unknown>,
-    expected: Expected<Unknown>,
-) -> Elab<Result<Typed<Unknown>, Typed<Unknown>>> {
+    typed: Typed,
+    expected: Expected,
+) -> Elab<Result<Typed, Typed>> {
     let found = typed.type_();
     if check.waits_on(expected.type_())?.is_some() || check.waits_on(found)?.is_some() {
         return Ok(Err(typed));
@@ -2433,7 +2429,7 @@ fn function_called<'s>(
     member: luminus_terms::Member,
     left: Operand,
     right: Operand,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let function = crate::resolve::member(check, block, member)?;
     call_written(
         check,
@@ -2457,7 +2453,7 @@ pub(crate) fn operation_called<'s>(
     member: luminus_terms::Member,
     entries: luminus_syntax::Children<'s>,
     read: Read,
-) -> Elab<Option<Typed<Unknown>>> {
+) -> Elab<Option<Typed>> {
     let statement = check.elaboration.statement;
     let entries: Vec<Node> = entries.collect();
     let [first, second] = entries[..] else {

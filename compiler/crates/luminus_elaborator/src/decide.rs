@@ -22,7 +22,6 @@
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{EliminationShape, Expected, HeadShape, Shape, Typed, Value};
 use luminus_syntax::Node;
-use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, node as at_node};
 use crate::expression::Operand;
@@ -30,11 +29,7 @@ use crate::names::At;
 use crate::roles::Role;
 
 /// `decide(P)` at `node`, `P` written at `proposition`.
-pub(crate) fn decided(
-    check: &mut Ck<'_, '_>,
-    node: Node,
-    proposition: Node,
-) -> Elab<Typed<Unknown>> {
+pub(crate) fn decided(check: &mut Ck<'_, '_>, node: Node, proposition: Node) -> Elab<Typed> {
     let reading = check.read_type();
     let proposition = crate::expression::type_form(check, proposition)?;
     let proposition = reading.answer(check, proposition)?;
@@ -54,11 +49,7 @@ pub(crate) fn decided(
 }
 
 /// `Decision(P)`, as the type a part is asked at.
-fn decision_of(
-    check: &mut Ck<'_, '_>,
-    node: Node,
-    proposition: Value<Unknown>,
-) -> Elab<Expected<Unknown>> {
+fn decision_of(check: &mut Ck<'_, '_>, node: Node, proposition: Value) -> Elab<Expected> {
     let Some(type_) = crate::contents::library_value(check, Role::Decision, &[proposition])? else {
         return Err(crate::literals::missing(
             check,
@@ -74,10 +65,10 @@ fn decision_of(
 /// What the head of a proposition is, read a step at a time.
 pub(crate) enum Head<'s> {
     /// `Not(Q)`, and `Q`.
-    Not(Value<Unknown>),
+    Not(Value),
     /// A head the table decides: what decides it, and the proposition as
     /// read.
-    Decided(crate::operators::Decides<'s>, Value<Unknown>),
+    Decided(crate::operators::Decides<'s>, Value),
     /// None the table decides, and it computes no further.
     Undecided,
 }
@@ -85,7 +76,7 @@ pub(crate) enum Head<'s> {
 /// The head of a proposition, read before each step of computing it: a
 /// `Not`, or a head the table decides (`operators.rs`,
 /// `decision_by_head`). A loop over the steps. O(the steps).
-pub(crate) fn head<'s>(check: &mut Ck<'_, 's>, proposition: Value<Unknown>) -> Elab<Head<'s>> {
+pub(crate) fn head<'s>(check: &mut Ck<'_, 's>, proposition: Value) -> Elab<Head<'s>> {
     let read = check.goal_head(
         proposition,
         &mut |_, _| Ok::<_, crate::elaboration::Stop>(None),
@@ -99,7 +90,7 @@ pub(crate) fn head<'s>(check: &mut Ck<'_, 's>, proposition: Value<Unknown>) -> E
 
 /// What a head a proposition is read to says: a `Not`, or a head the table
 /// decides; none for any other, which is opened a step.
-fn at_head<'s>(check: &mut Ck<'_, 's>, value: Value<Unknown>) -> Elab<Option<Head<'s>>> {
+fn at_head<'s>(check: &mut Ck<'_, 's>, value: Value) -> Elab<Option<Head<'s>>> {
     let (shape, _) = check.shape(value)?;
     let (head, arguments) = match shape {
         Shape::Rigid(mentioned, arguments) => (
@@ -144,8 +135,8 @@ fn at_head<'s>(check: &mut Ck<'_, 's>, value: Value<Unknown>) -> Elab<Option<Hea
 pub(crate) fn decision_value(
     check: &mut Ck<'_, '_>,
     _at: At,
-    proposition: Value<Unknown>,
-) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+    proposition: Value,
+) -> Elab<Option<(Value, Value)>> {
     let (decides, read) = match head(check, proposition)? {
         Head::Decided(decides, read) => (decides, read),
         Head::Not(inner) => match crate::operators::negated_equality(check, inner)? {
@@ -185,7 +176,7 @@ pub(crate) fn decision_value(
 /// What a decision is applied to: the arguments of the head read, and
 /// for `Equal(T, a, b)` the arguments of the former of `T` and then `a`
 /// and `b`. O(the arguments).
-fn decided_at(check: &mut Ck<'_, '_>, read: Value<Unknown>) -> Elab<Option<Vec<Value<Unknown>>>> {
+fn decided_at(check: &mut Ck<'_, '_>, read: Value) -> Elab<Option<Vec<Value>>> {
     let (shape, _) = check.shape(read)?;
     let (mentioned, arguments) = match shape {
         Shape::Rigid(mentioned, Some(arguments)) => (mentioned, arguments),
@@ -231,8 +222,8 @@ fn decided_at(check: &mut Ck<'_, '_>, read: Value<Unknown>) -> Elab<Option<Vec<V
 pub(crate) fn decision(
     check: &mut Ck<'_, '_>,
     node: Node,
-    proposition: Value<Unknown>,
-) -> Elab<Option<Typed<Unknown>>> {
+    proposition: Value,
+) -> Elab<Option<Typed>> {
     if let Some((value, type_)) = decision_value(check, at_node(node), proposition)? {
         let type_ = check.written_typed(type_)?;
         let expected = check.as_expected(&type_)?;

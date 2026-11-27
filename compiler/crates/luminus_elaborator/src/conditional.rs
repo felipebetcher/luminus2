@@ -65,7 +65,6 @@
 //! values visited.
 
 use luminus_kernel::{Budget, ProofPart, ProofStep, Shape, Value};
-use luminus_terms::Unknown;
 
 use crate::deciders::{Answer, Goal, Proof};
 use crate::elaboration::{Ck, Elab};
@@ -76,9 +75,9 @@ use luminus_structures::Set;
 #[derive(Default)]
 pub(crate) struct Steps {
     /// The hypotheses: each a proof and its type.
-    pub(crate) made: Vec<(Value<Unknown>, Value<Unknown>)>,
+    pub(crate) made: Vec<(Value, Value)>,
     /// The conditions neither proved nor refuted, each a goal.
-    pub(crate) undecided: Vec<Value<Unknown>>,
+    pub(crate) undecided: Vec<Value>,
     /// The proofs of the conditions, each a step that names it, which
     /// the proofs among `made` mention: they stand before the proof of
     /// the goal (`Proof::placed`).
@@ -89,18 +88,18 @@ pub(crate) struct Steps {
 
 /// The values visited by the steps of one goal, kept across the
 /// readings of its procedure, so that each is visited once.
-pub(crate) type Visited = Set<Value<Unknown>>;
+pub(crate) type Visited = Set<Value>;
 
 /// The instances of the rules with a condition at the values and at what
 /// they hold, and at the right side of each instance in turn.
 pub(crate) fn steps(
     check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
-    roots: &[Value<Unknown>],
+    roots: &[Value],
     visited: &mut Visited,
 ) -> Elab<Steps> {
     let mut steps = Steps::default();
-    let mut work: Vec<Value<Unknown>> = roots.iter().rev().copied().collect();
+    let mut work: Vec<Value> = roots.iter().rev().copied().collect();
     while let Some(value) = work.pop() {
         let value = check.read_through(value)?;
         if !visited.insert(value) {
@@ -151,11 +150,11 @@ pub(crate) fn steps(
 enum Instance {
     /// The hypotheses, and the right side to visit.
     Made {
-        made: Vec<(Value<Unknown>, Value<Unknown>)>,
-        right: Value<Unknown>,
+        made: Vec<(Value, Value)>,
+        right: Value,
     },
     /// A condition neither proved nor refuted.
-    Undecided(Value<Unknown>),
+    Undecided(Value),
     /// The rule does not hold here.
     None,
 }
@@ -165,8 +164,8 @@ enum Instance {
 fn instance<'s>(
     check: &mut Ck<'_, 's>,
     goal: &Goal<'_>,
-    matched: &luminus_kernel::Matched<'s, Unknown>,
-    call: Value<Unknown>,
+    matched: &luminus_kernel::Matched<'s>,
+    call: Value,
     proof: &mut Vec<ProofStep>,
 ) -> Elab<Instance> {
     let (lemma, stated) = match applied(check, goal, matched, proof)? {
@@ -196,9 +195,9 @@ fn instance<'s>(
 /// conditions, each a part of the goal.
 pub(crate) enum Applied {
     /// The lemma applied, and the type it states there.
-    Lemma(Value<Unknown>, Value<Unknown>),
+    Lemma(Value, Value),
     /// A condition neither proved nor refuted.
-    Undecided(Value<Unknown>),
+    Undecided(Value),
     /// A condition is refuted: the rule does not hold here.
     None,
 }
@@ -210,7 +209,7 @@ pub(crate) enum Applied {
 pub(crate) fn applied<'s>(
     check: &mut Ck<'_, 's>,
     goal: &Goal<'_>,
-    matched: &luminus_kernel::Matched<'s, Unknown>,
+    matched: &luminus_kernel::Matched<'s>,
     proof: &mut Vec<ProofStep>,
 ) -> Elab<Applied> {
     let (block, member) = matched.rule.lemma();
@@ -244,10 +243,7 @@ pub(crate) fn applied<'s>(
 /// what the lemma states at those values. The proof, or the conditions
 /// neither proved nor refuted, which cases splits on. A goal asked again
 /// while the conditions of a rule on it are asked is not read again.
-pub(crate) fn by_rules(
-    check: &mut Ck<'_, '_>,
-    goal: &Goal<'_>,
-) -> Elab<Result<Proof, Vec<Value<Unknown>>>> {
+pub(crate) fn by_rules(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Result<Proof, Vec<Value>>> {
     let value = goal.type_();
     let matches = check.conditional_matches(value)?;
     let mut undecided = Vec::new();
@@ -288,9 +284,9 @@ pub(crate) fn by_rules(
 fn decided(
     check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
-    condition: Value<Unknown>,
+    condition: Value,
     proof: &mut Vec<ProofStep>,
-) -> Elab<Option<Option<Value<Unknown>>>> {
+) -> Elab<Option<Option<Value>>> {
     if let Ok(named) = goal.named_part(check, condition, &[], proof)? {
         return Ok(Some(Some(named)));
     }
@@ -306,7 +302,7 @@ fn decided(
 /// Whether the conditions of the rules at a call are being decided
 /// already, further out: the same call read again through a hypothesis.
 /// O(the calls being decided), each a conversion.
-fn asked_under(check: &mut Ck<'_, '_>, call: Value<Unknown>) -> Elab<bool> {
+fn asked_under(check: &mut Ck<'_, '_>, call: Value) -> Elab<bool> {
     let asked = check.elaboration.conditions_asked.clone();
     for before in asked {
         if before == call || check.converts_as_it_stands(before, call)? {

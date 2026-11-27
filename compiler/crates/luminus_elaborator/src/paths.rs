@@ -22,7 +22,6 @@
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Expected, Fresh, Typed, Value};
 use luminus_syntax::{Expression, Node};
-use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab};
 
@@ -76,8 +75,8 @@ pub(crate) fn leave<'s>(
     node: Node,
     value: Option<Node>,
     leaves: Leaves,
-    expected: Option<Expected<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+    expected: Option<Expected>,
+) -> Elab<Typed> {
     // A branch after `else` ends what the block around it ends.
     let ends = match leaves {
         Leaves::Block(_) => crate::loops::ends_at(check, node),
@@ -187,8 +186,8 @@ fn hands_on(check: &Ck<'_, '_>, value: Node) -> bool {
 fn broken(
     check: &mut Ck<'_, '_>,
     value: Option<Node>,
-    asked: Value<Unknown>,
-) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
+    asked: Value,
+) -> Elab<Option<luminus_kernel::Local>> {
     let Some(node) = value else {
         return Ok(None);
     };
@@ -214,8 +213,8 @@ fn broken(
 fn name(
     check: &mut Ck<'_, '_>,
     value: Option<Node>,
-    type_: Option<Value<Unknown>>,
-) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
+    type_: Option<Value>,
+) -> Elab<Option<luminus_kernel::Local>> {
     let Some(value) = value else {
         return Ok(None);
     };

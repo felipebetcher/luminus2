@@ -93,7 +93,7 @@ pub(crate) fn arithmetic(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer
 fn from_hypotheses(
     check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
-    hypotheses: Vec<(Value<Unknown>, Value<Unknown>)>,
+    hypotheses: Vec<(Value, Value)>,
 ) -> Elab<Answer> {
     let hole = goal.hole();
     let type_ = goal.type_();
@@ -102,7 +102,7 @@ fn from_hypotheses(
     let mut hypotheses = hypotheses;
     let of_values = through_views(check, &hypotheses)?;
     hypotheses.extend(of_values);
-    let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
+    let types: Vec<Value> = hypotheses.iter().map(|(_, type_)| *type_).collect();
     let Some(reading) = check.read_hole(&types, type_)? else {
         // A goal read nothing of where it meets an unknown: it is read
         // once the unknown is solved.
@@ -142,7 +142,7 @@ fn from_hypotheses(
             break;
         }
         hypotheses.append(&mut made);
-        let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
+        let types: Vec<Value> = hypotheses.iter().map(|(_, type_)| *type_).collect();
         reading = match check.read_hole(&types, type_)? {
             Some(reading) => reading,
             None => return Ok(Answer::NotMine),
@@ -154,7 +154,7 @@ fn from_hypotheses(
     // the problem is not refuted without it: it only adds facts, so it is
     // asked where it can change the answer (`equality.rs`, `of_atoms`).
     if !matches!(answer, Searched::Refuted(_)) {
-        let atoms: Vec<(Value<Unknown>, bool)> = reading
+        let atoms: Vec<(Value, bool)> = reading
             .unknowns
             .iter()
             .filter_map(|stands| match stands {
@@ -163,7 +163,7 @@ fn from_hypotheses(
                 _ => None,
             })
             .collect();
-        let fractions: Vec<Value<Unknown>> = reading
+        let fractions: Vec<Value> = reading
             .unknowns
             .iter()
             .filter_map(|stands| match stands {
@@ -176,7 +176,7 @@ fn from_hypotheses(
         splits = named;
         if !of_closure.is_empty() {
             hypotheses.extend(of_closure);
-            let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
+            let types: Vec<Value> = hypotheses.iter().map(|(_, type_)| *type_).collect();
             if let Some(again) = check.read_hole(&types, type_)? {
                 answer = searched(check, goal, &again.problem)?;
                 reading = again;
@@ -193,13 +193,13 @@ fn from_hypotheses(
             let Ok(read) = luminus_kernel::refutes(&reading.problem, &certificate) else {
                 return Err(fault(check, goal.at()));
             };
-            let mut used: Vec<(Value<Unknown>, Value<Unknown>)> = reading
+            let mut used: Vec<(Value, Value)> = reading
                 .named(&read)
                 .into_iter()
                 .map(|place| hypotheses[place])
                 .collect();
             let words = loop {
-                let types: Vec<Value<Unknown>> = used.iter().map(|&(_, type_)| type_).collect();
+                let types: Vec<Value> = used.iter().map(|&(_, type_)| type_).collect();
                 let Some(alone) = check.read_hole(&types, type_)? else {
                     return Err(fault(check, goal.at()));
                 };
@@ -215,9 +215,8 @@ fn from_hypotheses(
                 }
                 used = named.into_iter().map(|place| used[place]).collect();
             };
-            let (values, types): (Vec<Value<Unknown>>, Vec<Value<Unknown>>) =
-                used.into_iter().unzip();
-            let named: Vec<luminus_kernel::Local<Unknown>> =
+            let (values, types): (Vec<Value>, Vec<Value>) = used.into_iter().unzip();
+            let named: Vec<luminus_kernel::Local> =
                 conditions.iter().filter_map(|step| step.names).collect();
             let locals = read_locals(check, goal, &types, &named)?;
             // The proofs of the conditions the hypotheses made rest on,
@@ -280,7 +279,7 @@ fn from_hypotheses(
 }
 
 /// The atoms a reading read.
-fn atoms_read(reading: &Reading<Unknown>) -> Vec<Value<Unknown>> {
+fn atoms_read(reading: &Reading) -> Vec<Value> {
     reading
         .unknowns
         .iter()
@@ -311,8 +310,8 @@ fn searched(
 /// closure of decided equality asks of two numbers (`equality.rs`).
 pub(crate) fn from_given(
     check: &mut Ck<'_, '_>,
-    goal: Value<Unknown>,
-    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+    goal: Value,
+    hypotheses: &[(Value, Value)],
 ) -> Elab<crate::deciders::Quietly> {
     // The closure keeps only a proof: no message is made of a failure.
     crate::deciders::quietly(check, goal, None, Some(hypotheses), |_, _| ())
@@ -322,10 +321,7 @@ pub(crate) fn from_given(
 /// (`language/proofs.md`, Decided arithmetic, Terms; `views.rs`,
 /// `range_of`): `in_range` of the view at the value the atom is called on,
 /// a hypothesis whose proof is that call. O(the atoms).
-fn ranges(
-    check: &mut Ck<'_, '_>,
-    reading: &Reading<Unknown>,
-) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
+fn ranges(check: &mut Ck<'_, '_>, reading: &Reading) -> Elab<Vec<(Value, Value)>> {
     let mut made = Vec::new();
     for stands in &reading.unknowns {
         let (StandsFor::Natural(atom) | StandsFor::Above(atom)) = stands else {
@@ -346,8 +342,8 @@ fn ranges(
 /// a lemma of the prelude over the view (`views.rs`). O(the hypotheses).
 fn through_views(
     check: &mut Ck<'_, '_>,
-    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
-) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
+    hypotheses: &[(Value, Value)],
+) -> Elab<Vec<(Value, Value)>> {
     use crate::roles::Role;
     use luminus_kernel::Relation;
     let mut made = Vec::new();
@@ -391,13 +387,13 @@ fn through_views(
 pub(crate) fn read_locals(
     check: &mut Ck<'_, '_>,
     of: &Goal<'_>,
-    types: &[Value<Unknown>],
-    before: &[luminus_kernel::Local<Unknown>],
-) -> Elab<Vec<luminus_kernel::Local<Unknown>>> {
+    types: &[Value],
+    before: &[luminus_kernel::Local],
+) -> Elab<Vec<luminus_kernel::Local>> {
     let goal = of.type_();
     // The locals of the scope, then the binders the goal opened, then
     // those of the branches of a proof by cases it stands in.
-    let mut scope: Vec<luminus_kernel::Local<Unknown>> = check
+    let mut scope: Vec<luminus_kernel::Local> = check
         .elaboration
         .scope
         .iter()
@@ -439,10 +435,9 @@ pub(crate) fn read_locals(
     }
     // What a local taken reads: its type, and its value where it is
     // written as that value.
-    let mut written: Vec<Option<Value<Unknown>>> = vec![None; scope.len()];
+    let mut written: Vec<Option<Value>> = vec![None; scope.len()];
     let mut taken = vec![false; scope.len()];
-    let mut work: Vec<Value<Unknown>> =
-        std::iter::once(goal).chain(types.iter().copied()).collect();
+    let mut work: Vec<Value> = std::iter::once(goal).chain(types.iter().copied()).collect();
     while let Some(value) = work.pop() {
         for position in 0..scope.len() {
             if taken[position] || !check.names_any_through(value, &[scope[position]], &proofs)? {
@@ -506,7 +501,7 @@ pub(crate) fn read_locals(
 
 /// Whether values give a product of unknowns another value than the
 /// product of its factors.
-fn products_broken(reading: &Reading<Unknown>, values: &[Rational]) -> bool {
+fn products_broken(reading: &Reading, values: &[Rational]) -> bool {
     reading
         .unknowns
         .iter()
@@ -565,10 +560,10 @@ impl Template {
 pub(crate) struct Counterexample {
     template: Template,
     hole: Unknown,
-    goal: Value<Unknown>,
-    unknowns: Vec<StandsFor<Unknown>>,
+    goal: Value,
+    unknowns: Vec<StandsFor>,
     values: Vec<Rational>,
-    hypotheses: Vec<Value<Unknown>>,
+    hypotheses: Vec<Value>,
 }
 
 impl Counterexample {

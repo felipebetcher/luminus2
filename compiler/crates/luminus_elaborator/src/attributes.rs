@@ -416,10 +416,7 @@ pub(crate) fn read(
 pub(crate) fn placed(
     check: &mut Ck<'_, '_>,
     attributes: &Attributes,
-    (declared, type_): (
-        &Declared,
-        Option<luminus_kernel::Value<luminus_terms::Unknown>>,
-    ),
+    (declared, type_): (&Declared, Option<luminus_kernel::Value>),
 ) -> Elab<(Polarities, Option<u8>)> {
     if let Some(node) = attributes.runs
         && *declared != Declared::Function(Kind::Runs)

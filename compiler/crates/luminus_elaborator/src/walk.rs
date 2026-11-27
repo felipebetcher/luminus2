@@ -70,20 +70,17 @@ use crate::unknowns::{Purpose, Waiting, Waits};
 /// given.
 pub(crate) enum Step<'s> {
     /// An expression against the type expected of it.
-    Check {
-        node: Node,
-        expected: Expected<Unknown>,
-    },
+    Check { node: Node, expected: Expected },
     /// A field of a value that is walked.
     Project {
-        value: Typed<Unknown>,
+        value: Typed,
         subject: Subject,
         name: Token,
     },
     /// A call of a function that is walked.
     Call {
         node: Node,
-        function: Typed<Unknown>,
+        function: Typed,
         subject: Subject,
         entries: Children<'s>,
     },
@@ -93,15 +90,15 @@ pub(crate) enum Step<'s> {
         node: Node,
         scrutinee: Node,
         branches: Children<'s>,
-        value: (Typed<Unknown>, Value<Unknown>),
-        expected: Expected<Unknown>,
+        value: (Typed, Value),
+        expected: Expected,
     },
     /// An end of a `match` whose ends meet, which gives its value or its
     /// tuple once the meeting is decided (`meetings.rs`).
     Meet {
         node: Node,
         given: crate::meetings::Given,
-        expected: Expected<Unknown>,
+        expected: Expected,
     },
     /// A comparison of two operands walked, one of a type that waits
     /// (`operators.rs`, `compared`).
@@ -111,7 +108,7 @@ pub(crate) enum Step<'s> {
         spelling: crate::operators::Spelling<'s>,
         operands: [crate::expression::Operand; 2],
         proposition: bool,
-        expected: Expected<Unknown>,
+        expected: Expected,
     },
 }
 
@@ -120,7 +117,7 @@ pub(crate) struct Walk<'s> {
     step: Step<'s>,
     /// The unknown that stands for its term: its type is the entry's.
     placeholder: Unknown,
-    later: Later<Unknown>,
+    later: Later,
     /// The statement whose value it stood in; none at the top of a
     /// definition.
     statement: Option<u32>,
@@ -135,10 +132,10 @@ pub(crate) struct Walk<'s> {
 pub(crate) fn postpone<'s>(
     check: &mut Ck<'_, 's>,
     step: Step<'s>,
-    type_: Option<Expected<Unknown>>,
+    type_: Option<Expected>,
     on: Unknown,
     at: At,
-) -> Elab<Typed<Unknown>> {
+) -> Elab<Typed> {
     let began = check.began();
     let later = crate::tokens::index::later(check);
     let run = &mut *check.elaboration;
@@ -187,9 +184,17 @@ pub(crate) fn postpone<'s>(
 }
 
 /// Takes up a walk that was woken: its step goes on where it stood, and
-/// its term solves the unknown that stood for it. `forced` says the end
-/// of its statement came, and a step that can choose for itself does.
+/// its term solves the unknown that stood for it, and then what that
+/// wakes (`unify::drain`). `forced` says the end of its statement came,
+/// and a step that can choose for itself does.
 pub(crate) fn take_up(check: &mut Ck<'_, '_>, kept: u32, forced: bool) -> Elab<()> {
+    take_up_alone(check, kept, forced)?;
+    crate::unify::drain(check)
+}
+
+/// Takes up a walk that was woken, as `take_up`, and leaves what it woke
+/// to whoever drains: the loop of `unify::drain_since` goes on from it.
+pub(crate) fn take_up_alone(check: &mut Ck<'_, '_>, kept: u32, forced: bool) -> Elab<()> {
     let standing_of =
         |check: &mut Ck<'_, '_>, unknown| crate::elaboration::standing_of(check, unknown);
     let waiting = crate::elaboration::unknowns(check).step_mut(kept);
@@ -270,8 +275,7 @@ pub(crate) fn take_up(check: &mut Ck<'_, '_>, kept: u32, forced: bool) -> Elab<(
             .and_then(|fitted| crate::unify::fitted_at(check, fitted, at))
     };
     crate::elaboration::stand_under(check, under);
-    filled?;
-    crate::unify::drain(check)
+    filled
 }
 
 /// The part a walk gave, where a comparison solved the unknown that
@@ -283,7 +287,7 @@ pub(crate) fn take_up(check: &mut Ck<'_, '_>, kept: u32, forced: bool) -> Elab<(
 fn solved_meanwhile(
     check: &mut Ck<'_, '_>,
     placeholder: Unknown,
-    typed: Typed<Unknown>,
+    typed: Typed,
     at: At,
 ) -> Elab<()> {
     let (Some(type_), Some(environment), Some(solution)) = (
@@ -312,7 +316,7 @@ fn solved_meanwhile(
 impl<'s> Step<'s> {
     /// Goes on with the step: its part, of the type it finds where it
     /// was given none.
-    fn go_on(self, check: &mut Ck<'_, 's>, forced: bool) -> Elab<Typed<Unknown>> {
+    fn go_on(self, check: &mut Ck<'_, 's>, forced: bool) -> Elab<Typed> {
         match self {
             Self::Check { node, expected } => {
                 let statement = check.elaboration.statement;

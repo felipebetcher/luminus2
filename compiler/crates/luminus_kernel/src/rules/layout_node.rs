@@ -13,7 +13,7 @@
 //! Space: the fields.
 
 use crate::rules::check::Check;
-use crate::rules::run::{Run, Wrong};
+use crate::rules::run::Wrong;
 use crate::rules::value::{Arguments, Rigid, Value};
 
 /// What a field of a constructor of `Layout` is.
@@ -28,7 +28,7 @@ pub(crate) enum LayoutField {
 }
 
 /// The number of a constructor and its fields.
-type Numbered<U> = (u32, Vec<Value<U>>);
+type Numbered = (u32, Vec<Value>);
 
 /// What a field of a kind of a scalar is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -116,17 +116,14 @@ pub(crate) fn flag(signed: bool) -> usize {
     if signed { 0 } else { 1 }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// The node a value of `Layout` is at its weak head; none where it
     /// is no constructor.
     ///
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn layout_node(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Result<Option<LayoutNode<Value<R::Unknown>>>, Wrong> {
+    pub fn layout_node(&mut self, value: Value) -> Result<Option<LayoutNode<Value>>, Wrong> {
         Ok(self
             .constructor_and_fields(value)?
             .and_then(|(number, fields)| LayoutNode::from_parts(number, &fields)))
@@ -138,10 +135,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn scalar_kind(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Result<Option<ScalarKind<Value<R::Unknown>>>, Wrong> {
+    pub fn scalar_kind(&mut self, value: Value) -> Result<Option<ScalarKind<Value>>, Wrong> {
         Ok(self
             .constructor_and_fields(value)?
             .and_then(|(number, fields)| ScalarKind::from_parts(number, &fields)))
@@ -151,8 +145,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn layout_value(
         &mut self,
         layout: Rigid,
-        node: LayoutNode<Value<R::Unknown>>,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+        node: LayoutNode<Value>,
+    ) -> Result<Value, Wrong> {
         let (number, fields) = node.parts();
         let arguments = self.state.run_of(&fields);
         self.state
@@ -163,8 +157,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn scalar_kind_value(
         &mut self,
         kind: Rigid,
-        node: ScalarKind<Value<R::Unknown>>,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+        node: ScalarKind<Value>,
+    ) -> Result<Value, Wrong> {
         let (number, fields) = node.parts();
         let arguments = self.state.run_of(&fields);
         self.state.constructed(&self.work, kind, number, arguments)
@@ -172,10 +166,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The number of the constructor a value of a `type` of no parameter
     /// is at its weak head, and its fields.
-    fn constructor_and_fields(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Result<Option<Numbered<R::Unknown>>, Wrong> {
+    fn constructor_and_fields(&mut self, value: Value) -> Result<Option<Numbered>, Wrong> {
         let value = self.weak_head(value)?;
         let Some((node, number)) = self.state.constructor_of(&self.work, value)? else {
             return Ok(None);

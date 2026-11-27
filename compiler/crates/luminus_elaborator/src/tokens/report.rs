@@ -14,7 +14,7 @@ pub(super) fn part_short(
     check: &mut Ck<'_, '_>,
     node: Node,
     asked: &Asked,
-    address: Value<Unknown>,
+    address: Value,
     held: &Held,
     position: usize,
 ) -> Stop {
@@ -151,8 +151,8 @@ pub(crate) fn no_room(check: &mut Ck<'_, '_>, node: Node) -> Stop {
 pub(super) fn content_differs(
     check: &mut Ck<'_, '_>,
     node: Node,
-    wanted: Value<Unknown>,
-    has: Value<Unknown>,
+    wanted: Value,
+    has: Value,
     held: &Held,
 ) -> Stop {
     let wanted = crate::printer::printed(check, wanted);
@@ -175,7 +175,7 @@ pub(super) fn content_differs(
 pub(super) fn several_facts(
     check: &mut Ck<'_, '_>,
     node: Node,
-    answering: &[(Value<Unknown>, Value<Unknown>, Value<Unknown>)],
+    answering: &[(Value, Value, Value)],
 ) -> Stop {
     let names: Vec<String> = answering
         .iter()

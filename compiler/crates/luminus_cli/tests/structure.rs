@@ -726,7 +726,7 @@ const DECIDERS: &[Decider] = &[
         "luminus_elaborator/",
         &[
             (
-                "luminus_elaborator/src/walk.rs free take_up",
+                "luminus_elaborator/src/walk.rs free take_up_alone",
                 "a step kept with the place it stood in, taken up there",
             ),
             (
@@ -1399,8 +1399,11 @@ fn the_elaborator_writes_through_the_rules_alone() {
 }
 
 /// The kernel's oracle and the rules every run runs name nothing of the
-/// writer: what only a run that writes a block reaches is no code that
-/// `Kernel::admit` can reach.
+/// writer but its type, as the arm of the block in work (`typed.rs`,
+/// `Work::Writer`): the one door from the rules to the writer, whose arm
+/// for a frozen block writes nothing and holds no open entry. So what
+/// only a run that writes a block reaches is reached through that door,
+/// and `Kernel::admit`, whose work is frozen, reaches none of it.
 #[test]
 fn the_oracle_and_the_rules_name_nothing_of_the_writer() {
     let mut found = Vec::new();
@@ -1412,8 +1415,11 @@ fn the_oracle_and_the_rules_name_nothing_of_the_writer() {
             continue;
         }
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
-        if text.contains("crate::writer") {
-            found.push(name);
+        let door = name == "luminus_kernel/src/rules/typed.rs";
+        for line in text.lines().filter(|line| line.contains("crate::writer")) {
+            if !(door && line.contains("crate::writer::builder::Writer<'s>")) {
+                found.push(format!("{name}: {}", line.trim()));
+            }
         }
     }
     assert!(found.is_empty(), "these name the writer: {found:?}");

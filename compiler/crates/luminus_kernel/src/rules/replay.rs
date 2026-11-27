@@ -89,7 +89,7 @@ use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::Spot;
 use crate::rules::count::{Computes, Event, FaultKind, Faults, Framed, Given, SubjectKind};
-use crate::rules::run::{Refusal, Run, Wrong};
+use crate::rules::run::{Refusal, Wrong};
 use crate::rules::value::{Holding, Local, Origin, Refinement, Value};
 
 use closed::Closed;
@@ -99,11 +99,11 @@ use region::Region;
 use runs::Runs;
 use uses::Uses;
 
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
 /// Where a use stands, at the replay.
 #[derive(Clone, Copy, Debug)]
-enum At<U> {
+enum At {
     Erased,
     /// It runs, or is tracked: a token stands only where it is tracked.
     Once {
@@ -120,9 +120,9 @@ enum At<U> {
     Unheld,
     Callee,
     Project {
-        whole: Value<U>,
+        whole: Value,
         field: u32,
-        type_: Value<U>,
+        type_: Value,
         mark: Option<Class>,
         /// Whether what the field is read of is a local, or a field of
         /// one.
@@ -145,14 +145,14 @@ enum At<U> {
 /// A position the replay stands in: where a use stands, and the event
 /// that entered it.
 #[derive(Clone, Copy, Debug)]
-struct Entered<U> {
-    at: At<U>,
+struct Entered {
+    at: At,
     event: u32,
 }
 
 /// A local bound on the path, by the order it was bound in.
-struct Binder<U> {
-    local: Local<U>,
+struct Binder {
+    local: Local,
     held: Held,
     /// Whether it ended the path it was bound on: its type has no
     /// constructor that can be built, and it is the one value the end of
@@ -181,14 +181,14 @@ struct Frame {
 }
 
 /// A `match` whose branches the replay walks.
-struct Match<U> {
+struct Match {
     number: u32,
     /// Whether control never reached the `match`.
     never_returns: bool,
     /// The branches that return, so far.
     returning: u32,
     /// The refinement in force where the branch in work began.
-    refined: Option<Refinement<U>>,
+    refined: Option<Refinement>,
 }
 
 /// The outermost constant standing in work: the event that entered it,
@@ -200,28 +200,28 @@ struct Computing {
 }
 
 /// Where the replay stands on the paths.
-struct Paths<U> {
-    positions: Vec<Entered<U>>,
+struct Paths {
+    positions: Vec<Entered>,
     /// For each statement bound in front being replayed, the positions
     /// it stands outside of, given back at its end.
-    fronts: Vec<Vec<Entered<U>>>,
+    fronts: Vec<Vec<Entered>>,
     /// How many positions stood where each statement began, by the event
     /// that marks it.
     begun: Map<u32, u32>,
-    binders: Vec<Binder<U>>,
-    of_local: Map<Local<U>, u32>,
+    binders: Vec<Binder>,
+    of_local: Map<Local, u32>,
     functions: Vec<Frame>,
     /// The position among `functions` of each that is no join point,
     /// innermost last: a value the program holds is not read inside one.
     closures: Vec<u32>,
-    matches: Vec<Match<U>>,
+    matches: Vec<Match>,
     match_number: u32,
     /// Whether control never gets past this point of the path.
     never_returns: bool,
     /// Whether no path of the function that ended last got to its end.
     function_never_returned: bool,
     /// The join points no path of whose function gets to its end.
-    never_ending: Set<Local<U>>,
+    never_ending: Set<Local>,
     constant: Option<Computing>,
     /// How each subject taken apart or opened is held, by its event: as
     /// the local taken is held where one is, else by the class of its
@@ -230,7 +230,7 @@ struct Paths<U> {
     subjects: Map<u32, (Held, Held)>,
 }
 
-impl<U: Copy + Eq + std::hash::Hash> Paths<U> {
+impl Paths {
     fn new() -> Self {
         Self {
             positions: Vec::new(),
@@ -252,7 +252,7 @@ impl<U: Copy + Eq + std::hash::Hash> Paths<U> {
 
     /// The position a value flows to: the innermost that is no reading of
     /// a field.
-    fn flow(&self) -> At<U> {
+    fn flow(&self) -> At {
         self.positions
             .iter()
             .rev()
@@ -261,7 +261,7 @@ impl<U: Copy + Eq + std::hash::Hash> Paths<U> {
             .unwrap_or(At::Once { tracked: false })
     }
 
-    fn enter(&mut self, at: At<U>, event: usize) {
+    fn enter(&mut self, at: At, event: usize) {
         self.positions.push(Entered {
             at,
             event: event as u32,
@@ -311,132 +311,111 @@ impl<U: Copy + Eq + std::hash::Hash> Paths<U> {
 /// A use of a local, as the engine resolved it: the local whose binder
 /// it fills, through the refinements in force, the fields read of it, the
 /// first read first, and the position below them.
-struct Using<U> {
-    local: Local<U>,
+struct Using {
+    local: Local,
     binder: u32,
-    parts: Vec<(u32, Value<U>, Option<Class>)>,
-    base: At<U>,
+    parts: Vec<(u32, Value, Option<Class>)>,
+    base: At,
     place: Spot,
 }
 
 /// A use as the engine resolved it, in a run of the rules.
-type Use<'s, R> = Using<<R as Run<'s>>::Unknown>;
+type Use<'s> = Using;
 
 /// An analysis of the paths. Each hook is called where the engine stands
 /// at its event; the default is to do nothing.
-trait Analysis<'s, R: Run<'s>> {
+trait Analysis<'s> {
     /// A position was entered at the event `index`.
-    fn entered(
-        &mut self,
-        _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown>,
-        _index: usize,
-    ) -> Rule<'s, (), R> {
+    fn entered(&mut self, _check: &mut Check<'s>, _paths: &Paths, _index: usize) -> Rule<()> {
         Ok(())
     }
 
     /// A position was left.
     fn left(
         &mut self,
-        _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown>,
-        _events: &[Event<R::Unknown>],
-        _entered: Entered<R::Unknown>,
-    ) -> Rule<'s, (), R> {
+        _check: &mut Check<'s>,
+        _paths: &Paths,
+        _events: &[Event],
+        _entered: Entered,
+    ) -> Rule<()> {
         Ok(())
     }
 
     /// The last binder of the scope was bound at the event `index`.
     fn bound(
         &mut self,
-        _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown>,
-        _events: &[Event<R::Unknown>],
+        _check: &mut Check<'s>,
+        _paths: &Paths,
+        _events: &[Event],
         _index: usize,
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<()> {
         Ok(())
     }
 
     fn used(
         &mut self,
-        _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown>,
-        _events: &[Event<R::Unknown>],
-        _using: &Using<R::Unknown>,
-    ) -> Rule<'s, (), R> {
+        _check: &mut Check<'s>,
+        _paths: &Paths,
+        _events: &[Event],
+        _using: &Using,
+    ) -> Rule<()> {
         Ok(())
     }
 
     /// A call stands at the event `index` (`Event::Call`).
     fn called(
         &mut self,
-        _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown>,
-        _events: &[Event<R::Unknown>],
+        _check: &mut Check<'s>,
+        _paths: &Paths,
+        _events: &[Event],
         _index: usize,
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<()> {
         Ok(())
     }
 
     /// A function began: its frame is the last of the engine's.
-    fn function_begins(&mut self, _paths: &Paths<R::Unknown>) {}
+    fn function_begins(&mut self, _paths: &Paths) {}
 
     /// A function ends, at `place`: the engine still stands in it.
-    fn function_ends(
-        &mut self,
-        _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown>,
-        _place: Spot,
-    ) -> Rule<'s, (), R> {
+    fn function_ends(&mut self, _check: &mut Check<'s>, _paths: &Paths, _place: Spot) -> Rule<()> {
         Ok(())
     }
 
     /// The branches of a `match` begin at the event `index`: the `match`
     /// is the last of the engine's.
-    fn branches_begin(
-        &mut self,
-        _paths: &Paths<R::Unknown>,
-        _events: &[Event<R::Unknown>],
-        _index: usize,
-    ) {
-    }
+    fn branches_begin(&mut self, _paths: &Paths, _events: &[Event], _index: usize) {}
 
     /// A branch of the innermost `match` begins.
-    fn branch_begins(&mut self, _paths: &Paths<R::Unknown>) {}
+    fn branch_begins(&mut self, _paths: &Paths) {}
 
     /// The branch in work ends, at `place`: the engine still stands in it,
     /// and has counted it among those that return where it does.
-    fn branch_ends(
-        &mut self,
-        _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown>,
-        _place: Spot,
-    ) -> Rule<'s, (), R> {
+    fn branch_ends(&mut self, _check: &mut Check<'s>, _paths: &Paths, _place: Spot) -> Rule<()> {
         Ok(())
     }
 
     /// The branches of `ended` ended: the engine stands after it.
-    fn branches_end(&mut self, _paths: &Paths<R::Unknown>, _ended: &Match<R::Unknown>) {}
+    fn branches_end(&mut self, _paths: &Paths, _ended: &Match) {}
 
     /// An event the engine does not read.
     fn event(
         &mut self,
-        _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown>,
-        _events: &[Event<R::Unknown>],
+        _check: &mut Check<'s>,
+        _paths: &Paths,
+        _events: &[Event],
         _index: usize,
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<()> {
         Ok(())
     }
 }
 
 /// The engine and its analyses.
-struct Replay<U> {
-    paths: Paths<U>,
+struct Replay {
+    paths: Paths,
     closed: Closed,
     runs: Runs,
     uses: Uses,
-    region: Region<U>,
+    region: Region,
     compiled: Compiled,
 }
 
@@ -444,8 +423,8 @@ struct Replay<U> {
 /// between its runs: each statement is read once, where it is finished
 /// (`Check::count_finished`), and what is left where the member is whole
 /// (`Check::settle`).
-pub(crate) struct Engine<U> {
-    replay: Replay<U>,
+pub(crate) struct Engine {
+    replay: Replay,
     /// The record it reads, and the event it read last there: none yet
     /// where it is `u32::MAX`.
     record: u32,
@@ -457,14 +436,14 @@ pub(crate) struct Engine<U> {
     /// owed alone.
     returns: Vec<(u32, u32, bool)>,
     /// The refinement it stood under where it stopped.
-    refined: Option<Refinement<U>>,
+    refined: Option<Refinement>,
     /// Whether it stopped for good: at a refusal, which `outcome` holds,
     /// or at a class that waits, said as a fault.
     ended: bool,
     outcome: Result<(), Wrong>,
 }
 
-impl<U: Copy + Eq + std::hash::Hash> Engine<U> {
+impl Engine {
     fn new() -> Self {
         Self {
             replay: Replay {
@@ -497,7 +476,7 @@ macro_rules! each {
             region,
             compiled,
         } = &mut *$replay;
-        let analyses: [&mut dyn Analysis<'s, R>; 5] = [closed, runs, uses, region, compiled];
+        let analyses: [&mut dyn Analysis<'s>; 5] = [closed, runs, uses, region, compiled];
         for analysis in analyses {
             analysis.$hook(paths $(, $argument)*);
         }
@@ -516,7 +495,7 @@ macro_rules! each_checked {
             region,
             compiled,
         } = &mut *$replay;
-        let analyses: [&mut dyn Analysis<'s, R>; 5] = [closed, runs, uses, region, compiled];
+        let analyses: [&mut dyn Analysis<'s>; 5] = [closed, runs, uses, region, compiled];
         let mut outcome = Ok(());
         for analysis in analyses {
             outcome = analysis.$hook($check, paths $(, $argument)*);
@@ -528,7 +507,7 @@ macro_rules! each_checked {
     }};
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Replays the log of the member in work: what the classes and the
     /// count of uses refuse of it, in the order of the log. The log is
     /// empty after.
@@ -536,7 +515,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// The bound of the check, and a type no typed term has.
-    pub fn settle(&mut self) -> Result<Faults<'s, R>, Wrong> {
+    pub fn settle(&mut self) -> Result<Faults<'s>, Wrong> {
         if self.count.part_dropped() {
             return Err(Wrong::PartDropped);
         }
@@ -595,7 +574,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// member is `whole`, else to the end of the first record still in
     /// work. The engine stands under refinements of its own, and the
     /// walk's are in force again after.
-    fn run_engine(&mut self, engine: &mut Engine<R::Unknown>, whole: bool) {
+    fn run_engine(&mut self, engine: &mut Engine, whole: bool) {
         if engine.ended {
             return;
         }
@@ -668,12 +647,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// One event of the log, where the engine stands.
-    fn replay(
-        &mut self,
-        replay: &mut Replay<R::Unknown>,
-        events: &[Event<R::Unknown>],
-        index: usize,
-    ) -> Rule<'s, (), R> {
+    fn replay(&mut self, replay: &mut Replay, events: &[Event], index: usize) -> Rule<()> {
         match events[index] {
             Event::Nothing => {}
             Event::EnterHeld { type_, mark, to } => {
@@ -909,7 +883,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     returning: 0,
                     refined: None,
                 });
-                let events: &[Event<R::Unknown>] = events;
+                let events: &[Event] = events;
                 each!(replay, branches_begin(events, index));
             }
             Event::Branch => {
@@ -983,12 +957,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// subject is one, else by the class of its type; and, where nothing
     /// runs there, at `ghost`. Its fields are bound inside what the
     /// second says.
-    fn subject_held(
-        &mut self,
-        paths: &mut Paths<R::Unknown>,
-        events: &[Event<R::Unknown>],
-        event: u32,
-    ) -> Rule<'s, (), R> {
+    fn subject_held(&mut self, paths: &mut Paths, events: &[Event], event: u32) -> Rule<()> {
         let Event::EnterSubject {
             kind: SubjectKind::Taken { type_, .. } | SubjectKind::Opened { type_ },
             ..
@@ -1011,7 +980,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Enters the outermost constant standing at the event `index`, where
     /// none is in work.
-    fn computing(&self, paths: &mut Paths<R::Unknown>, index: usize) {
+    fn computing(&self, paths: &mut Paths, index: usize) {
         if paths.constant.is_none() {
             paths.constant = Some(Computing {
                 event: index as u32,
@@ -1023,11 +992,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Where a part given to a binder of a type and a mark stands.
     fn held_position(
         &mut self,
-        paths: &Paths<R::Unknown>,
-        type_: Value<R::Unknown>,
+        paths: &Paths,
+        type_: Value,
         mark: Option<Class>,
         to: Given,
-    ) -> Rule<'s, At<R::Unknown>, R> {
+    ) -> Rule<At> {
         let flow = paths.flow();
         match flow {
             At::Erased => return Ok(At::Erased),
@@ -1065,12 +1034,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the position below them, and the binder it fills. None where it
     /// stands where nothing is counted, or no binder of the path is
     /// its.
-    fn resolve(
-        &mut self,
-        paths: &mut Paths<R::Unknown>,
-        local: Local<R::Unknown>,
-        place: Spot,
-    ) -> Rule<'s, Option<Use<'s, R>>, R> {
+    fn resolve(&mut self, paths: &mut Paths, local: Local, place: Spot) -> Rule<Option<Use<'s>>> {
         // The fields read of it, the first read first.
         let mut parts = Vec::new();
         let mut below = paths.positions.len();
@@ -1118,16 +1082,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     #[allow(clippy::type_complexity)]
     fn through_refined(
         &mut self,
-        mut local: Local<R::Unknown>,
-        parts: Vec<(u32, Value<R::Unknown>, Option<Class>)>,
-    ) -> Rule<
-        's,
-        (
-            Local<R::Unknown>,
-            Vec<(u32, Value<R::Unknown>, Option<Class>)>,
-        ),
-        R,
-    > {
+        mut local: Local,
+        parts: Vec<(u32, Value, Option<Class>)>,
+    ) -> Rule<(Local, Vec<(u32, Value, Option<Class>)>)> {
         let mut taken = 0;
         while let Some(&(field, _, _)) = parts.get(taken) {
             let node = self.state.region.locals[local.0];
@@ -1164,7 +1121,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 /// program, so a part the checker computes may mention it wherever it
 /// was bound. None where it is closed where its value, or what it is a
 /// field of, is.
-fn closed_by_origin<U>(origin: Origin<U>) -> Option<bool> {
+fn closed_by_origin(origin: Origin) -> Option<bool> {
     match origin {
         Origin::Made
         | Origin::Constant

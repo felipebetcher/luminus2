@@ -113,7 +113,7 @@ use luminus_kernel::{
     Budget, EliminationShape, HeadShape, Local, Numeric, ProofCase, ProofPart as Part, ProofStep,
     Shape, Value,
 };
-use luminus_terms::{Member, Read as _, Target as Import, Unknown};
+use luminus_terms::{Member, Read as _, Target as Import};
 
 use crate::deciders::{self, Answer, Failure, Proof, Split};
 use crate::elaboration::{Ck, Elab};
@@ -125,9 +125,9 @@ use luminus_structures::{Map, Set};
 #[derive(Clone, Copy)]
 enum Goal {
     Equal {
-        of: Value<Unknown>,
-        left: Value<Unknown>,
-        right: Value<Unknown>,
+        of: Value,
+        left: Value,
+        right: Value,
     },
     Empty,
 }
@@ -140,9 +140,9 @@ struct Opened {
 /// A node with the value it was read from and its type, and for a call
 /// the type of its head as its mention reads it.
 struct Read {
-    value: Value<Unknown>,
-    type_: Value<Unknown>,
-    callee: Option<Value<Unknown>>,
+    value: Value,
+    type_: Value,
+    callee: Option<Value>,
 }
 
 /// What a head is beside its form: what it calls, how many of its
@@ -169,17 +169,17 @@ enum Calls {
 /// type.
 #[derive(Clone, Copy)]
 struct Given {
-    proof: Value<Unknown>,
-    type_: Value<Unknown>,
+    proof: Value,
+    type_: Value,
 }
 
 /// The lemmas a proof is written with, each a mention.
 struct Lemmas {
     equal: Import,
-    symmetry: Value<Unknown>,
-    transitivity: Value<Unknown>,
-    congruence: Value<Unknown>,
-    empty: Value<Unknown>,
+    symmetry: Value,
+    transitivity: Value,
+    congruence: Value,
+    empty: Value,
 }
 
 /// The values read into nodes.
@@ -191,13 +191,13 @@ struct Reader {
     /// The leaves of each variable, one for each type it is read at that
     /// converts with no other: an equation at `List(Content(T))` says
     /// nothing of an array read at `Array(T, n)`.
-    locals: Map<Local<Unknown>, Vec<Node>>,
+    locals: Map<Local, Vec<Node>>,
     /// The leaves that are no variable, told apart by conversion.
     others: Vec<Node>,
     /// The heads of tuples and of fields made, each with the type it reads,
     /// told apart by conversion.
-    tuples: Vec<(Value<Unknown>, Head)>,
-    fields: Vec<(u32, Value<Unknown>, Head)>,
+    tuples: Vec<(Value, Head)>,
+    fields: Vec<(u32, Value, Head)>,
     /// The records being read as their constructor, so that one which
     /// reaches itself through its fields is read once.
     expanding: Vec<(usize, Member)>,
@@ -208,7 +208,7 @@ struct Reader {
     /// read at, where its reading met no record being expanded: a value
     /// two places share, as both operands of `self(w1) + self(w1)`, is
     /// read once, inside the expansion of a record as outside.
-    interned: Map<(Value<Unknown>, bool), (Value<Unknown>, Node)>,
+    interned: Map<(Value, bool), (Value, Node)>,
     /// Each former whose constructors were met, numbered.
     formers: Map<(usize, Member), u32>,
     quotient: Option<(usize, Member)>,
@@ -231,7 +231,7 @@ pub(crate) fn equal(check: &mut Ck<'_, '_>, goal: &deciders::Goal<'_>) -> Elab<A
 }
 
 /// The type `Empty`, where the run has its role.
-pub(crate) fn empty_type(check: &mut Ck<'_, '_>) -> Elab<Option<Value<Unknown>>> {
+pub(crate) fn empty_type(check: &mut Ck<'_, '_>) -> Elab<Option<Value>> {
     let Some((block, member)) = check.elaboration.role(Role::Empty) else {
         return Ok(None);
     };
@@ -335,7 +335,7 @@ pub(crate) fn closure(check: &mut Ck<'_, '_>, goal: &deciders::Goal<'_>) -> Elab
 pub(crate) fn of_atoms(
     check: &mut Ck<'_, '_>,
     (atoms, fractions, calls): ReadAtoms<'_>,
-    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+    hypotheses: &[(Value, Value)],
 ) -> Elab<Of> {
     if (atoms.is_empty() && fractions.is_empty() && calls.is_empty()) || check.elaboration.closing {
         return Ok(Of::default());
@@ -412,16 +412,12 @@ pub(crate) fn of_atoms(
 
 /// What the closure makes of the atoms of a reading: the hypotheses, and
 /// the splits it names for cases.
-pub(crate) type Of = (Vec<(Value<Unknown>, Value<Unknown>)>, Vec<Split>);
+pub(crate) type Of = (Vec<(Value, Value)>, Vec<Split>);
 
 /// The atoms of a reading, each with whether it is of the `Integer`, its
 /// atoms of a fraction type, and the products, quotients and remainders
 /// it read.
-pub(crate) type ReadAtoms<'a> = (
-    &'a [(Value<Unknown>, bool)],
-    &'a [Value<Unknown>],
-    &'a [Value<Unknown>],
-);
+pub(crate) type ReadAtoms<'a> = (&'a [(Value, bool)], &'a [Value], &'a [Value]);
 
 /// A reader with nothing read.
 fn new_reader(check: &mut Ck<'_, '_>) -> Reader {
@@ -496,7 +492,7 @@ fn stated_equal(
     lemmas: &Lemmas,
     left: Node,
     right: Node,
-) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+) -> Elab<Option<(Value, Value)>> {
     let type_ = equation_of(check, reader, lemmas, left, right)?;
     let mut writing = Writing {
         steps: Vec::new(),
@@ -510,10 +506,10 @@ fn stated_equal(
 /// its value and its type, or none where the rules refuse the proof.
 fn solved_hole(
     check: &mut Ck<'_, '_>,
-    type_: Value<Unknown>,
+    type_: Value,
     writing: &Writing,
     place: usize,
-) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+) -> Elab<Option<(Value, Value)>> {
     let (hole, typed) = check.hole_of(type_)?;
     match check.solve_proof(hole, &[], &writing.steps, &Part::Step(place)) {
         Ok(Ok(())) => Ok(Some((check.value(&typed)?, type_))),
@@ -572,8 +568,7 @@ fn on_values(
     };
     let arguments = arguments.to_vec();
     let value_of = |reader: &Reader, at: Node| reader.nodes[at.0 as usize].value;
-    let left_values: Vec<Value<Unknown>> =
-        arguments.iter().map(|&at| value_of(reader, at)).collect();
+    let left_values: Vec<Value> = arguments.iter().map(|&at| value_of(reader, at)).collect();
     let mut right_values = left_values.clone();
     let mut right_nodes = arguments.clone();
     for &(position, _, value) in replaced {
@@ -716,7 +711,7 @@ fn reduced(
 /// The lemmas of the library a proof is written with; none where the
 /// library has them not.
 fn lemmas(check: &mut Ck<'_, '_>) -> Elab<Option<Lemmas>> {
-    let mention = |check: &mut Ck<'_, '_>, name: Role| -> Elab<Option<(Import, Value<Unknown>)>> {
+    let mention = |check: &mut Ck<'_, '_>, name: Role| -> Elab<Option<(Import, Value)>> {
         let Some((block, member)) = check.elaboration.role(name) else {
             return Ok(None);
         };
@@ -752,7 +747,7 @@ fn lemmas(check: &mut Ck<'_, '_>) -> Elab<Option<Lemmas>> {
 }
 
 /// Whether a value is a member of the library, unapplied.
-fn is_member(check: &mut Ck<'_, '_>, value: Value<Unknown>, name: Role) -> Elab<bool> {
+fn is_member(check: &mut Ck<'_, '_>, value: Value, name: Role) -> Elab<bool> {
     let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(false);
     };
@@ -775,7 +770,7 @@ enum Searched {
     /// Not proved: where the two sides differ, the
     /// values of the calls the closure read, where cases look, and the
     /// splits it names.
-    Unproved(Place, Vec<Value<Unknown>>, Vec<Split>),
+    Unproved(Place, Vec<Value>, Vec<Split>),
 }
 
 /// The closure of the hypotheses and the goal, and the proof it finds.
@@ -783,7 +778,7 @@ fn search(
     check: &mut Ck<'_, '_>,
     lemmas: &Lemmas,
     opened: &Opened,
-    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+    hypotheses: &[(Value, Value)],
 ) -> Elab<Searched> {
     let mut reader = new_reader(check);
     let goal = match opened.goal {
@@ -874,7 +869,7 @@ fn search(
 struct Exchange {
     /// The equations of numbers stated to the arithmetic, each a proof
     /// the closure wrote and its type.
-    shared: Vec<(Value<Unknown>, Value<Unknown>)>,
+    shared: Vec<(Value, Value)>,
     /// Of each node, an earlier node the arithmetic knows it equal to:
     /// a forest whose trees are what it knows, by a hypothesis it reads,
     /// an equation stated or one it proved.
@@ -939,7 +934,7 @@ impl Exchange {
 
 /// Whether a type is a number the arithmetic reads: the `Natural`, the
 /// `Integer`, a fraction type.
-fn is_number_type(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> bool {
+fn is_number_type(check: &mut Ck<'_, '_>, type_: Value) -> bool {
     matches!(
         check.numeric(type_),
         Ok(Numeric::Natural | Numeric::Integer | Numeric::Part | Numeric::Rational)
@@ -968,7 +963,7 @@ fn exchanged(
     check: &mut Ck<'_, '_>,
     reader: &mut Reader,
     lemmas: &Lemmas,
-    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+    hypotheses: &[(Value, Value)],
     exchange: &mut Exchange,
     goal: Option<(Node, Node)>,
 ) -> Elab<Closed> {
@@ -984,7 +979,7 @@ fn exchanged(
         }
         shared(check, reader, lemmas, exchange)?;
         let mut new = reduced(check, reader, lemmas, exchange)?;
-        let mut known: Option<Vec<(Value<Unknown>, Value<Unknown>)>> = None;
+        let mut known: Option<Vec<(Value, Value)>> = None;
         for (left, right) in reader.closure.numbers_asked() {
             if exchange.asked.get(&(left, right)) == Some(&exchange.shared.len()) {
                 continue;
@@ -1024,7 +1019,7 @@ fn exchanged(
 /// The values the closure read that are no constructor, each once: what
 /// a `match` may wait on, where cases look first (`Failure::Refuted`,
 /// `read`), so that they walk no term twice. O(the nodes).
-fn calls_read(reader: &Reader) -> Vec<Value<Unknown>> {
+fn calls_read(reader: &Reader) -> Vec<Value> {
     (0..reader.nodes.len())
         .filter(|&at| {
             reader
@@ -1069,12 +1064,12 @@ fn splits_named(
     check: &mut Ck<'_, '_>,
     reader: &Reader,
     lemmas: &Lemmas,
-    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+    hypotheses: &[(Value, Value)],
     exchange: &Exchange,
     roots: &[Node],
 ) -> Elab<Vec<Split>> {
     let mut splits = Vec::new();
-    let mut inverted: Vec<Local<Unknown>> = Vec::new();
+    let mut inverted: Vec<Local> = Vec::new();
     for at in 0..reader.nodes.len() {
         let node = Node(at as u32);
         let Some((head, _)) = reader.closure.applied(node) else {
@@ -1100,7 +1095,7 @@ fn splits_named(
             continue;
         }
         // Two numbers the arithmetic proves apart need no split.
-        let known: Vec<(Value<Unknown>, Value<Unknown>)> =
+        let known: Vec<(Value, Value)> =
             hypotheses.iter().chain(&exchange.shared).copied().collect();
         if numbers_apart(check, reader, lemmas, &known, left, right)? {
             continue;
@@ -1158,7 +1153,7 @@ fn shared(
 }
 
 /// The proof of a goal whose two sides are one node: `.Reflexivity`.
-fn reflexivity(check: &mut Ck<'_, '_>, lemmas: &Lemmas, opened: &Opened) -> Elab<Value<Unknown>> {
+fn reflexivity(check: &mut Ck<'_, '_>, lemmas: &Lemmas, opened: &Opened) -> Elab<Value> {
     let Goal::Equal { of, left, .. } = opened.goal else {
         unreachable!("an equation");
     };
@@ -1174,12 +1169,7 @@ fn reflexivity(check: &mut Ck<'_, '_>, lemmas: &Lemmas, opened: &Opened) -> Elab
 }
 
 /// Gives the closure a hypothesis that is an equation or a difference.
-fn given(
-    check: &mut Ck<'_, '_>,
-    reader: &mut Reader,
-    proof: Value<Unknown>,
-    type_: Value<Unknown>,
-) -> Elab<()> {
+fn given(check: &mut Ck<'_, '_>, reader: &mut Reader, proof: Value, type_: Value) -> Elab<()> {
     // A record of facts is read by its fields, each a record met once on
     // the way down: a hypothesis that is a proposition is in scope whole,
     // and a lemma of several facts gives one.
@@ -1245,7 +1235,7 @@ fn given(
 /// .C(fields))) -> Empty` with a field or more: the type of `s`, `s`, and
 /// `.C` at new variables for its fields. With no field it is a
 /// difference, read as one.
-fn exclusion(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<[Value<Unknown>; 3]>> {
+fn exclusion(check: &mut Ck<'_, '_>, type_: Value) -> Elab<Option<[Value; 3]>> {
     if !matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
         return Ok(None);
     }
@@ -1295,10 +1285,7 @@ fn exclusion(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<[Valu
 
 /// Of an equation of two tuples, the type of the last field and the last
 /// field of each; none where the type has no field.
-fn indexed_last(
-    check: &mut Ck<'_, '_>,
-    [of, left, right]: [Value<Unknown>; 3],
-) -> Elab<Option<[Value<Unknown>; 3]>> {
+fn indexed_last(check: &mut Ck<'_, '_>, [of, left, right]: [Value; 3]) -> Elab<Option<[Value; 3]>> {
     let Some((fields, _)) = crate::expression::field_signs(check, of)? else {
         return Ok(None);
     };
@@ -1323,8 +1310,8 @@ fn indexed_last(
 fn intern<'s>(
     check: &mut Ck<'_, 's>,
     reader: &mut Reader,
-    value: Value<Unknown>,
-    type_: Value<Unknown>,
+    value: Value,
+    type_: Value,
 ) -> Elab<Node> {
     check.nested(|check| intern_level(check, reader, value, type_, false))
 }
@@ -1334,8 +1321,8 @@ fn intern<'s>(
 fn intern_plain<'s>(
     check: &mut Ck<'_, 's>,
     reader: &mut Reader,
-    value: Value<Unknown>,
-    type_: Value<Unknown>,
+    value: Value,
+    type_: Value,
 ) -> Elab<Node> {
     check.nested(|check| intern_level(check, reader, value, type_, true))
 }
@@ -1347,8 +1334,8 @@ fn intern_plain<'s>(
 fn intern_level<'s>(
     check: &mut Ck<'_, 's>,
     reader: &mut Reader,
-    value: Value<Unknown>,
-    type_: Value<Unknown>,
+    value: Value,
+    type_: Value,
     plain: bool,
 ) -> Elab<Node> {
     let key = (value, plain);
@@ -1368,8 +1355,8 @@ fn intern_level<'s>(
 fn intern_once<'s>(
     check: &mut Ck<'_, 's>,
     reader: &mut Reader,
-    value: Value<Unknown>,
-    type_: Value<Unknown>,
+    value: Value,
+    type_: Value,
     plain: bool,
 ) -> Elab<Node> {
     let mut read = computed(check, value)?;
@@ -1471,8 +1458,8 @@ fn intern_once<'s>(
 fn other_leaf(
     check: &mut Ck<'_, '_>,
     reader: &mut Reader,
-    value: Value<Unknown>,
-    type_: Value<Unknown>,
+    value: Value,
+    type_: Value,
 ) -> Elab<Node> {
     for at in 0..reader.others.len() {
         let other = reader.others[at];
@@ -1502,7 +1489,7 @@ pub(crate) type Call<'s> = (
 /// unfold. None for any other neutral.
 fn without_body<'s>(
     check: &mut Ck<'_, 's>,
-    neutral: luminus_kernel::Neutral<Unknown>,
+    neutral: luminus_kernel::Neutral,
 ) -> Elab<Option<Call<'s>>> {
     let shape = check.neutral(neutral);
     let (HeadShape::Member(member), Some(EliminationShape::Apply(arguments)), None) =
@@ -1521,7 +1508,7 @@ fn without_body<'s>(
 /// whose arguments are then read (`language/proofs.md`, Decided
 /// arithmetic, Terms: a stuck call is an atom), read as written
 /// (`Check::read_through`).
-fn computed(check: &mut Ck<'_, '_>, value: Value<Unknown>) -> Elab<Value<Unknown>> {
+fn computed(check: &mut Ck<'_, '_>, value: Value) -> Elab<Value> {
     let mut at = check.read_through(value)?;
     let mut last_call = None;
     let mut operation = None;
@@ -1587,7 +1574,7 @@ fn computed(check: &mut Ck<'_, '_>, value: Value<Unknown>) -> Elab<Value<Unknown
 
 /// Whether a value a step gave is the stuck value it was given, made
 /// again: one head, one elimination of one kind, of one value.
-fn same_stuck(check: &Ck<'_, '_>, before: Value<Unknown>, after: Value<Unknown>) -> bool {
+fn same_stuck(check: &Ck<'_, '_>, before: Value, after: Value) -> bool {
     if before == after {
         return true;
     }
@@ -1623,10 +1610,7 @@ fn same_stuck(check: &Ck<'_, '_>, before: Value<Unknown>, after: Value<Unknown>)
 
 /// The member and the arguments of a call of a definition, where a
 /// neutral is one.
-pub(crate) fn called<'s>(
-    check: &Ck<'_, 's>,
-    neutral: luminus_kernel::Neutral<Unknown>,
-) -> Option<Call<'s>> {
+pub(crate) fn called<'s>(check: &Ck<'_, 's>, neutral: luminus_kernel::Neutral) -> Option<Call<'s>> {
     let shape = check.neutral(neutral);
     let (HeadShape::Definition(mentioned), Some(EliminationShape::Apply(arguments))) =
         (shape.head, shape.elimination)
@@ -1650,8 +1634,8 @@ pub(crate) fn called<'s>(
 fn eta<'s>(
     check: &mut Ck<'_, 's>,
     reader: &mut Reader,
-    value: Value<Unknown>,
-    type_: Value<Unknown>,
+    value: Value,
+    type_: Value,
 ) -> Elab<Option<Node>> {
     let Some(fields) = check.fields(type_)? else {
         return Ok(None);
@@ -1724,8 +1708,8 @@ fn eta<'s>(
 fn tuple_node<'s>(
     check: &mut Ck<'_, 's>,
     reader: &mut Reader,
-    value: Value<Unknown>,
-    type_: Value<Unknown>,
+    value: Value,
+    type_: Value,
     arguments: luminus_kernel::Arguments,
 ) -> Elab<Option<Node>> {
     let Some(fields) = check.fields(type_)? else {
@@ -1763,7 +1747,7 @@ fn tuple_node<'s>(
 fn tuple_head(
     check: &mut Ck<'_, '_>,
     reader: &mut Reader,
-    type_: Value<Unknown>,
+    type_: Value,
     count: usize,
 ) -> Elab<Option<Head>> {
     for &(other, head) in &reader.tuples {
@@ -1833,9 +1817,9 @@ fn tuple_head(
 fn field_node<'s>(
     check: &mut Ck<'_, 's>,
     reader: &mut Reader,
-    neutral: luminus_kernel::Neutral<Unknown>,
-    value: Value<Unknown>,
-    type_: Value<Unknown>,
+    neutral: luminus_kernel::Neutral,
+    value: Value,
+    type_: Value,
 ) -> Elab<Option<Node>> {
     let shape = check.neutral(neutral);
     let Some(EliminationShape::Project(field)) = shape.elimination else {
@@ -1872,7 +1856,7 @@ fn field_head(
     check: &mut Ck<'_, '_>,
     reader: &mut Reader,
     field: u32,
-    type_: Value<Unknown>,
+    type_: Value,
 ) -> Elab<Option<Head>> {
     for &(number, other, head) in &reader.fields {
         if number == field && check.converts_as_it_stands(other, type_)? {
@@ -1918,7 +1902,7 @@ fn field_head(
     Ok(Some(head))
 }
 
-fn leaf(reader: &mut Reader, value: Value<Unknown>, type_: Value<Unknown>) -> Node {
+fn leaf(reader: &mut Reader, value: Value, type_: Value) -> Node {
     let node = reader.closure.leaf();
     debug_assert_eq!(node.0 as usize, reader.nodes.len());
     reader.nodes.push(Read {
@@ -1936,7 +1920,7 @@ fn head_of<'s>(
     reader: &mut Reader,
     block: Option<&'s std::sync::Arc<luminus_terms::Block>>,
     member: Member,
-    type_: Value<Unknown>,
+    type_: Value,
 ) -> Elab<Option<Head>> {
     let key = (
         block.map_or(0, |block| std::sync::Arc::as_ptr(block) as usize),
@@ -1968,7 +1952,7 @@ fn read_head<'s>(
     block: Option<&'s std::sync::Arc<luminus_terms::Block>>,
     key: (usize, Member),
     declaration: luminus_terms::Declaration,
-    type_: Value<Unknown>,
+    type_: Value,
 ) -> Elab<Option<Head>> {
     let mut types = Vec::new();
     let mut locals = Vec::new();
@@ -2116,7 +2100,7 @@ fn numbers_equal(
     check: &mut Ck<'_, '_>,
     reader: &Reader,
     lemmas: &Lemmas,
-    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+    hypotheses: &[(Value, Value)],
     left: Node,
     right: Node,
 ) -> Elab<Option<Given>> {
@@ -2147,7 +2131,7 @@ fn numbers_apart(
     check: &mut Ck<'_, '_>,
     reader: &Reader,
     lemmas: &Lemmas,
-    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+    hypotheses: &[(Value, Value)],
     left: Node,
     right: Node,
 ) -> Elab<bool> {
@@ -2179,7 +2163,7 @@ struct Writing {
 }
 
 impl Writing {
-    fn push(&mut self, type_: Value<Unknown>, value: Part) -> usize {
+    fn push(&mut self, type_: Value, value: Part) -> usize {
         self.steps.push(ProofStep {
             type_: Part::Value(type_),
             value,
@@ -2216,7 +2200,7 @@ fn equation_of(
     lemmas: &Lemmas,
     left: Node,
     right: Node,
-) -> Elab<Value<Unknown>> {
+) -> Elab<Value> {
     let node = |at: Node| &reader.nodes[at.0 as usize];
     let (of, left, right) = (node(left).type_, node(left).value, node(right).value);
     Ok(crate::unify::applied(
@@ -2348,9 +2332,8 @@ fn congruence(
             .ok_or(luminus_kernel::Wrong::Malformed)?,
         result: reader.nodes[left.0 as usize].type_,
     };
-    let left_values: Vec<Value<Unknown>> = left_arguments.iter().map(|&at| value_of(at)).collect();
-    let right_values: Vec<Value<Unknown>> =
-        right_arguments.iter().map(|&at| value_of(at)).collect();
+    let left_values: Vec<Value> = left_arguments.iter().map(|&at| value_of(at)).collect();
+    let right_values: Vec<Value> = right_arguments.iter().map(|&at| value_of(at)).collect();
     congruence_over(
         check,
         lemmas,
@@ -2396,7 +2379,7 @@ fn congruence_of_tuple(
     fields.sort_unstable();
     fields.dedup();
     // The types of the fields, each over a new variable for those before.
-    let left_values: Vec<Value<Unknown>> = left_arguments.iter().map(|&at| value_of(at)).collect();
+    let left_values: Vec<Value> = left_arguments.iter().map(|&at| value_of(at)).collect();
     let mut telescope = check.telescope(callee_type)?;
     let mut binders = Vec::with_capacity(fields.len());
     for (position, &argument) in left_values.iter().enumerate() {
@@ -2434,8 +2417,7 @@ fn congruence_of_tuple(
     // The equality of each field: the proof of an argument that differs,
     // and of a proposition `.Reflexivity` at the right side's, since two
     // proofs of one proposition are one.
-    let right_values: Vec<Value<Unknown>> =
-        right_arguments.iter().map(|&at| value_of(at)).collect();
+    let right_values: Vec<Value> = right_arguments.iter().map(|&at| value_of(at)).collect();
     let mut right_types = Vec::with_capacity(right_values.len());
     let mut telescope = check.telescope(callee_type)?;
     for &argument in &right_values {
@@ -2581,11 +2563,7 @@ fn congruence_of_field(
 /// The head of a call alone, unapplied: for a call of a definition the
 /// mention the call holds, which is no new mention; for a member that
 /// never unfolds, its mention. None for any other value.
-fn head_alone(
-    check: &mut Ck<'_, '_>,
-    call: Value<Unknown>,
-    import: Import,
-) -> Elab<Option<Value<Unknown>>> {
+fn head_alone(check: &mut Ck<'_, '_>, call: Value, import: Import) -> Elab<Option<Value>> {
     match check.force(call)? {
         Value::Neutral(neutral) => {
             let shape = check.neutral(neutral);
@@ -2602,8 +2580,8 @@ fn head_alone(
 /// its mention, and the type of its result.
 struct Called {
     import: Import,
-    callee: Value<Unknown>,
-    result: Value<Unknown>,
+    callee: Value,
+    result: Value,
 }
 
 /// The congruence of a call at the arguments `left`, whose value it is,
@@ -2614,8 +2592,8 @@ fn congruence_over(
     lemmas: &Lemmas,
     writing: &mut Writing,
     called: &Called,
-    (left_arguments, left_value): (Vec<Value<Unknown>>, Value<Unknown>),
-    (right_arguments, right_value): (&[Value<Unknown>], Value<Unknown>),
+    (left_arguments, left_value): (Vec<Value>, Value),
+    (right_arguments, right_value): (&[Value], Value),
     proofs: &[(u32, usize)],
 ) -> Elab<usize> {
     let (import, callee_type, result_type) = (called.import, called.callee, called.result);
@@ -2701,10 +2679,7 @@ fn congruence_over(
 /// type, or the evidence passes through a value of several constructors
 /// that is no variable. O(the depth of the evidence, and the constructors
 /// at each level).
-pub(crate) fn refuted_by_scope(
-    check: &mut Ck<'_, '_>,
-    motive: Value<Unknown>,
-) -> Elab<Option<Part>> {
+pub(crate) fn refuted_by_scope(check: &mut Ck<'_, '_>, motive: Value) -> Elab<Option<Part>> {
     let Some((value, type_)) = crate::unify::never_built_here(check)? else {
         return Ok(None);
     };
@@ -2722,10 +2697,10 @@ pub(crate) fn refuted_by_scope(
 /// built, written as `part` (`refuted_by_scope`).
 fn refutation(
     check: &mut Ck<'_, '_>,
-    value: Value<Unknown>,
+    value: Value,
     part: Part,
-    type_: Value<Unknown>,
-    motive: Value<Unknown>,
+    type_: Value,
+    motive: Value,
     path: &mut Vec<(usize, Member)>,
 ) -> Elab<Option<Part>> {
     // A type met again on the way down holds itself, as `Chain = type {
@@ -2756,10 +2731,10 @@ fn refutation(
 /// `refutation` one level down, under the formers met on the way.
 fn refutation_at(
     check: &mut Ck<'_, '_>,
-    value: Value<Unknown>,
+    value: Value,
     part: Part,
-    type_: Value<Unknown>,
-    motive: Value<Unknown>,
+    type_: Value,
+    motive: Value,
     path: &mut Vec<(usize, Member)>,
 ) -> Elab<Option<Part>> {
     check.nested(|check| {
@@ -2819,7 +2794,7 @@ fn refutation_at(
                     break;
                 }
             }
-            let fields: Vec<Local<Unknown>> = probe
+            let fields: Vec<Local> = probe
                 .fields
                 .iter()
                 .filter_map(|field| match field {
@@ -2899,7 +2874,7 @@ fn refuted(
                 .constructor
                 .as_ref()
                 .ok_or(luminus_kernel::Wrong::Malformed)?;
-            let fields: Vec<Value<Unknown>> = arguments
+            let fields: Vec<Value> = arguments
                 .iter()
                 .zip(&constructor.fields)
                 .filter(|(_, field)| **field)
@@ -2928,7 +2903,7 @@ fn excluded_equality(
     lemmas: &Lemmas,
     writing: &mut Writing,
     exclusion: Given,
-    fields: &[Value<Unknown>],
+    fields: &[Value],
     proof: usize,
 ) -> Elab<Part> {
     let mut telescope = check.telescope(exclusion.type_)?;
@@ -3033,8 +3008,7 @@ fn cycle_refuted(
         let Calls::Member(import) = reader.callees[head.0 as usize].kind else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
-        let mut values: Vec<Value<Unknown>> =
-            arguments.iter().map(|&at| value_of(reader, at)).collect();
+        let mut values: Vec<Value> = arguments.iter().map(|&at| value_of(reader, at)).collect();
         values[position as usize] = over_x;
         over_x = crate::unify::applied(check, luminus_kernel::Callee::Member(import), &values)?.0;
         values[position as usize] = over_z;
@@ -3116,7 +3090,7 @@ fn cycle_refuted(
         let callee_type = reader.nodes[constructor.0 as usize]
             .callee
             .ok_or(luminus_kernel::Wrong::Malformed)?;
-        let values: Vec<Value<Unknown>> = arguments
+        let values: Vec<Value> = arguments
             .iter()
             .map(|&node| value_of(reader, node))
             .collect();
@@ -3220,8 +3194,8 @@ fn cycle_refuted(
 /// (`deciders::Said`): the two, printed only when the message is made,
 /// and where they differ (`differ_at`).
 pub(crate) struct NotEqual {
-    left: Value<Unknown>,
-    right: Value<Unknown>,
+    left: Value,
+    right: Value,
     place: Place,
 }
 
