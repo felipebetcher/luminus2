@@ -262,9 +262,6 @@ impl<'s> Check<'s> {
             }
         };
         let home = self.entry_environment(unknown).ok_or(Wrong::Malformed)?;
-        // A function in the proof is no body in work, as in any term
-        // written back (`read_back`).
-        let held = self.hold_body();
         self.enter_erased();
         // Checked against the type of the hole: a proof of what conversion
         // makes of it, as a congruence to a call that computes to a value.
@@ -275,7 +272,6 @@ impl<'s> Check<'s> {
             self.stands_inside(read);
         }
         self.leave();
-        self.body_awaited_again(held);
         match read {
             Ok(read) => {
                 self.keep_tentative(trial);

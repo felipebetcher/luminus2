@@ -761,11 +761,9 @@ impl<'s> Check<'s> {
 
     /// Reads a term written back by the kernel's driver, where nothing is
     /// counted: inferred, or checked against `expected`. A function in it
-    /// is no body in work: the function a join point or a member awaits
-    /// as its body is held back while it is read (`termination.rs`,
-    /// `hold_body`), so its binders are no parameters the calls of that
-    /// body are read against. It is no position of the program: a call
-    /// there of a member not decided yet leans on nothing
+    /// is no body in work, since no rule of it is given the body awaited
+    /// (`termination.rs`, `AwaitedBody`). It is no position of the
+    /// program: a call there of a member not decided yet leans on nothing
     /// (`Count::read_back`). The term stands in the block where it is
     /// written, so it is taken where it is read: nothing of it is
     /// counted, and what its walk owes is judged there. O(the term).
@@ -775,7 +773,6 @@ impl<'s> Check<'s> {
         environment: Environment,
         expected: Option<Value>,
     ) -> Result<crate::rules::typed::Typed, Refusal> {
-        let held = self.hold_body();
         self.enter_erased();
         self.count.read_back += 1;
         let typed = match expected {
@@ -787,7 +784,6 @@ impl<'s> Check<'s> {
         }
         self.count.read_back -= 1;
         self.leave();
-        self.body_awaited_again(held);
         typed
     }
 
