@@ -39,27 +39,8 @@ std=library library/prelude.lus`), dev profile:
   keeping the 45,573 of them takes 0.45% more instructions. At their
   most in one check the memos hold about 1.5 MB together.
 - Of the class memo's misses, 20,712 are hidden by the floor (a
-  refinement came in after the answer). Most are new keys: a type is
-  evaluated again to another value, which no memo by value can answer.
-
-## Depth of a spine that waits
-
-The program: `Stream = type { Make(head: Natural, tail: function (n:
-Natural) -> Self) }`, and `Equal(s.tail(one()).tail(1)....head,
-s.tail(1).tail(1)....head)` at depth d. Levels walked to the head to
-tell a neutral waits (`towards_weak_head`), over the base: d = 50: 4,900
-before, 98 after; d = 100: 19,800 before, 198 after. Nodes of spines the
-steps that compare walk: 5,605 and 21,205 before, none after.
-
-The steps stay the square of d (+44k at 50, +162k at 100): the rule of a
-projection evaluates its subject's term again at each level to give the
-earlier fields to the telescope (`typing.rs`, `field_type`, `project`),
-and the elaborator does the same where it asks whether a dot names a
-constructor (`expression.rs`, `stands_for_a_type`, `check.value`). A
-term evaluated again is new nodes, which no memo by value can answer.
-The fix is a question of its own: share the value of a term in an
-environment, as `suspended` does for an argument, or give the earlier
-fields to the telescope without forcing the subject.
+  refinement came in after the answer). Of what was left, `values.md`
+  says what a term with one value closed.
 
 ## Open
 
