@@ -9,3 +9,20 @@ which = function (x: u64) -> u64 {
         .X86_64Linux { x }
     }
 };
+
+// A type that differs between targets is a function of a `Target`, and
+// each branch of a `match` on `target` is checked at the type of its own
+// machine (library.md, The target).
+Word = function (machine: Target) -> Type {
+    match machine {
+        .Arm64Apple { u64 }
+        .X86_64Linux { Target }
+    }
+};
+
+word = function () -> Word(target) {
+    match target {
+        .Arm64Apple { 8 }
+        .X86_64Linux { .X86_64Linux }
+    }
+};

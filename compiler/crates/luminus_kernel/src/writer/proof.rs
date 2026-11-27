@@ -130,6 +130,23 @@ impl<'s> Check<'s> {
         }
     }
 
+    /// Whether the scrutinee of a `match` occurs in a type, as the motive
+    /// read off it abstracts it (`quote_abstracting`), asked where no
+    /// binder of the motive is open yet: under one of its own, which is
+    /// given up with what was written. O(the type), one comparison for
+    /// each value in it that waits.
+    ///
+    /// # Errors
+    ///
+    /// What quote escapes for.
+    pub fn occurs_in(&mut self, type_: Value, scrutinee: Value) -> Result<bool, Escape> {
+        let depth = self.work.writer_mut().builder.depth();
+        let _ = self.work.writer_mut().builder.bind();
+        let abstracted = quote_abstracting(self, type_, scrutinee, depth);
+        self.work.writer_mut().builder.abandon(depth);
+        Ok(abstracted?.occurs)
+    }
+
     /// A type with each value in it that converts with `scrutinee` read
     /// as `variable`: the type a hypothesis has where a proof by cases on
     /// a value that is no variable takes it over (`language/proofs.md`,
@@ -157,13 +174,13 @@ impl<'s> Check<'s> {
         let environment = self.work.environment_now();
         let depth = self.work.writer_mut().builder.depth();
         let _ = self.work.writer_mut().builder.bind();
-        let written = quote(self, type_, Target::Here);
         let abstracted = quote_abstracting(self, type_, scrutinee, depth);
         self.work.writer_mut().builder.abandon(depth);
-        let (written, abstracted) = (written?, abstracted?);
-        if written == abstracted {
+        let abstracted = abstracted?;
+        if !abstracted.occurs {
             return Ok(None);
         }
+        let abstracted = abstracted.family;
         let frame = self.state.region.frame(environment, 1);
         let start = self.state.region.frames[frame.0].start;
         self.state.region.give(start, Value::Local(variable));

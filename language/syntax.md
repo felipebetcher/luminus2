@@ -916,7 +916,8 @@ and every other one does (LUS2014). A branch for a constructor that
 unification omits is accepted and is no code: its fields are bound as the
 constructor declares them, and the equations of its indices with those of
 the scrutinee are its hypotheses, which contradict. It is checked as a
-branch where code runs, and it never returns, since no value reaches it: a
+branch where code runs, at the expected type with the scrutinee read as
+its constructor, as every branch is, and it never returns, since no value reaches it: a
 call that is no term stands in it, a value used once is used at most once
 in it, and it need not use what the other branches use. So a `match` reads
 alike where its scrutinee is a variable and where its value is known: the
