@@ -1473,7 +1473,7 @@ impl<'s, R: Run<'s>> Parts<'s, R> for Mend<'s, R> {
                     mending,
                     pieces: Vec::with_capacity(count),
                 };
-                Box::new(next).next_piece(check)
+                next.next_piece(check)
             }
             Self::Pieces {
                 node,
@@ -1497,7 +1497,7 @@ impl<'s, R: Run<'s>> Parts<'s, R> for Mend<'s, R> {
                     mending,
                     pieces,
                 };
-                Box::new(next).next_piece(check)
+                next.next_piece(check)
             }
         }
     }
@@ -1505,7 +1505,7 @@ impl<'s, R: Run<'s>> Parts<'s, R> for Mend<'s, R> {
 
 impl<'s, R: Run<'s>> Mend<'s, R> {
     /// Asks the next piece, or ends the mend once each is taken.
-    fn next_piece(self: Box<Self>, check: &mut Check<'s, R>) -> Rule<'s, PartStep<'s, R, Self>, R> {
+    fn next_piece(self, check: &mut Check<'s, R>) -> Rule<'s, PartStep<'s, R, Self>, R> {
         let Self::Pieces {
             node,
             place,
@@ -1514,7 +1514,7 @@ impl<'s, R: Run<'s>> Mend<'s, R> {
             shell,
             mending,
             pieces,
-        } = *self
+        } = self
         else {
             return Err(Wrong::Malformed.into());
         };

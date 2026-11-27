@@ -283,9 +283,10 @@ struct Entering<U> {
     dead: bool,
 }
 
-/// The hypotheses of a branch, asked in turn: in a frame after `offset`
-/// names, its fields.
+/// A branch whose hypotheses are asked in turn: in a frame after
+/// `offset` names, its fields.
 struct Binding<U> {
+    entering: Entering<U>,
     says: Says<U>,
     frame: Frame,
     offset: u32,
@@ -374,8 +375,7 @@ pub enum SplitStep<'s, R: Run<'s>, K: SplitKind<'s, R>> {
 #[must_use]
 pub struct AskingHypothesis<'s, R: Run<'s>, K> {
     split: Box<Split<'s, R, K>>,
-    entering: Entering<R::Unknown>,
-    binding: Binding<R::Unknown>,
+    binding: Box<Binding<R::Unknown>>,
 }
 
 /// The rule asks a branch: the refinement of its constructor is in force
@@ -383,9 +383,15 @@ pub struct AskingHypothesis<'s, R: Run<'s>, K> {
 #[must_use]
 pub struct AskingBranch<'s, R: Run<'s>, K> {
     split: Box<Split<'s, R, K>>,
+    offered: Box<Offered<'s, R>>,
+}
+
+/// A branch offered: what it binds, the type it has, the node it is
+/// written in and the binders opened there, and the scrutinee given back
+/// to the default branch.
+struct Offered<'s, R: Run<'s>> {
     entering: Entering<R::Unknown>,
     expected: Expected<R::Unknown>,
-    /// The node the branch is written in, and the binders opened there.
     node: Option<Over<'s, R>>,
     opened: Option<Opened>,
     given_back: Option<Typed<R::Unknown>>,
@@ -420,8 +426,12 @@ pub struct Respecting<'s, R: Run<'s>> {
     parameters: Vec<Value<R::Unknown>>,
     class: Mention,
     first: Option<Branch>,
-    sides: Vec<(Value<R::Unknown>, Value<R::Unknown>)>,
+    sides: Vec<Side<R::Unknown>>,
 }
+
+/// A value related to another under a class of a quotient: the type of
+/// the `match` at its class, and the branch at it.
+type Side<U> = (Value<U>, Value<U>);
 
 /// The rule asks the branch of the class at a value, in the environment
 /// of the `match`.
@@ -1819,7 +1829,7 @@ impl<'s, R: Run<'s>> AskingMotive<'s, R> {
             held_before: check.recursion.branch_held.len(),
             ..kind
         };
-        split.with_kind(kind).next_branch(check)
+        (*split).with_kind(kind).next_branch(check)
     }
 }
 
@@ -1853,7 +1863,7 @@ impl<'s, R: Run<'s>> AskingStated<'s, R> {
         check.is_sort(stated.type_())?;
         let stated_type = check.value(&stated)?;
         match check.fit_or_waits(split.kind.expected, stated_type)? {
-            Compared::Holds => Ok(StatedStep::Split(split.stated_holds(check, stated)?)),
+            Compared::Holds => Ok(StatedStep::Split((*split).stated_holds(check, stated)?)),
             Compared::Waits(blocked, comparison) => Ok(StatedStep::Waits(Box::new(Waiting::new(
                 StatedWaits { split, stated },
                 blocked,
@@ -1867,7 +1877,7 @@ impl<'s, R: Run<'s>> Split<'s, R, Stating<R::Unknown>> {
     /// The type a statement states fits the type expected: the statement
     /// takes its value apart, and its other branches are asked.
     fn stated_holds(
-        self: Box<Self>,
+        self,
         check: &mut Check<'s, R>,
         stated: Typed<R::Unknown>,
     ) -> Rule<'s, SplitStep<'s, R, OfTake<R::Unknown>>, R> {
@@ -1902,7 +1912,7 @@ impl<'s, R: Run<'s>> GoesOn<'s, R> for StatedWaits<'s, R> {
     type Step = SplitStep<'s, R, OfTake<R::Unknown>>;
 
     fn go_on(self, check: &mut Check<'s, R>) -> Rule<'s, Self::Step, R> {
-        self.split.stated_holds(check, self.stated)
+        (*self.split).stated_holds(check, self.stated)
     }
 }
 
@@ -1910,7 +1920,7 @@ impl<'s, R: Run<'s>> crate::rules::undecided::sealed::Sealed for StatedWaits<'s,
 
 impl<'s, R: Run<'s>, K> Split<'s, R, K> {
     /// The same split, for the rule as it stands now.
-    fn with_kind<L>(self: Box<Self>, kind: L) -> Box<Split<'s, R, L>> {
+    fn with_kind<L>(self, kind: L) -> Box<Split<'s, R, L>> {
         let Split {
             node,
             environment,
@@ -1929,7 +1939,7 @@ impl<'s, R: Run<'s>, K> Split<'s, R, K> {
             otherwise,
             fitting,
             kind: _,
-        } = *self;
+        } = self;
         Box::new(Split {
             node,
             environment,
@@ -2060,23 +2070,22 @@ impl<'s, R: Run<'s>, K: SplitKind<'s, R>> Split<'s, R, K> {
             check.state.region.give(start + field as u32, *variable);
         }
         let binding = Binding {
+            entering,
             says,
             frame,
             offset,
         };
-        self.asks_hypothesis(check, entering, binding)
+        self.asks_hypothesis(check, Box::new(binding))
     }
 
     fn asks_hypothesis(
         self: Box<Self>,
         check: &mut Check<'s, R>,
-        entering: Entering<R::Unknown>,
-        binding: Binding<R::Unknown>,
+        binding: Box<Binding<R::Unknown>>,
     ) -> Rule<'s, SplitStep<'s, R, K>, R> {
         check.enter_type();
         Ok(SplitStep::AsksHypothesis(AskingHypothesis {
             split: self,
-            entering,
             binding,
         }))
     }
@@ -2118,13 +2127,16 @@ impl<'s, R: Run<'s>, K: SplitKind<'s, R>> Split<'s, R, K> {
             }
             None => None,
         };
-        Ok(SplitStep::AsksBranch(AskingBranch {
-            split: self,
+        let offered = Offered {
             entering,
             expected,
             node,
             opened,
             given_back,
+        };
+        Ok(SplitStep::AsksBranch(AskingBranch {
+            split: self,
+            offered: Box::new(offered),
         }))
     }
 }
@@ -2133,7 +2145,7 @@ impl<'s, R: Run<'s>, K: SplitKind<'s, R>> AskingHypothesis<'s, R, K> {
     /// The hypothesis asked.
     #[must_use]
     pub fn hypothesis(&self) -> Hypothesis<'_, R::Unknown> {
-        let position = self.entering.hypotheses.len();
+        let position = self.binding.entering.hypotheses.len();
         let stated = match &self.binding.says {
             Says::Equations(equations) => Stated::Equation(&equations[position]),
             Says::Exclusions(exclusions) => Stated::Excluded(exclusions[position]),
@@ -2144,7 +2156,7 @@ impl<'s, R: Run<'s>, K: SplitKind<'s, R>> AskingHypothesis<'s, R, K> {
             self.binding.offset + position as u32,
         );
         Hypothesis {
-            arm: self.entering.arm,
+            arm: self.binding.entering.arm,
             position,
             stated,
             inside,
@@ -2165,13 +2177,9 @@ impl<'s, R: Run<'s>, K: SplitKind<'s, R>> AskingHypothesis<'s, R, K> {
         check: &mut Check<'s, R>,
         stated: Option<Value<R::Unknown>>,
     ) -> Rule<'s, SplitStep<'s, R, K>, R> {
-        let Self {
-            split,
-            mut entering,
-            binding,
-        } = self;
+        let Self { split, mut binding } = self;
         check.leave();
-        let position = entering.hypotheses.len();
+        let position = binding.entering.hypotheses.len();
         let stated = match (&binding.says, stated) {
             (Says::Equations(equations), stated) => {
                 let stated = stated.ok_or(Wrong::FieldCount)?;
@@ -2187,6 +2195,7 @@ impl<'s, R: Run<'s>, K: SplitKind<'s, R>> AskingHypothesis<'s, R, K> {
             // None where nothing could state them, as a block with no
             // `Equal`.
             (Says::Exclusions(_), None) if position == 0 => {
+                let mut entering = binding.entering;
                 entering.inside = split.environment;
                 return split.offers(check, entering);
             }
@@ -2196,10 +2205,11 @@ impl<'s, R: Run<'s>, K: SplitKind<'s, R>> AskingHypothesis<'s, R, K> {
         let start = check.state.region.frames[binding.frame.0].start;
         let at = binding.offset + position as u32;
         check.state.region.give(start + at, variable);
-        entering.hypotheses.push(variable);
-        if entering.hypotheses.len() < binding.says.len() {
-            return split.asks_hypothesis(check, entering, binding);
+        binding.entering.hypotheses.push(variable);
+        if binding.entering.hypotheses.len() < binding.says.len() {
+            return split.asks_hypothesis(check, binding);
         }
+        let mut entering = binding.entering;
         entering.inside = Environment::of(split.environment, binding.frame, at + 1);
         split.offers(check, entering)
     }
@@ -2210,14 +2220,15 @@ impl<'s, R: Run<'s>, K: SplitKind<'s, R>> AskingBranch<'s, R, K> {
     /// constructor, in force until the next step. The scrutinee given
     /// back to the default branch is in the first offer alone.
     pub fn offer(&mut self) -> Offer<'_, R::Unknown> {
+        let offered = &mut *self.offered;
         Offer {
-            arm: self.entering.arm,
-            inside: self.entering.inside,
-            fields: &self.entering.fields,
-            hypotheses: &self.entering.hypotheses,
-            expected: self.expected,
-            dead: self.entering.dead,
-            given_back: self.given_back.take(),
+            arm: offered.entering.arm,
+            inside: offered.entering.inside,
+            fields: &offered.entering.fields,
+            hypotheses: &offered.entering.hypotheses,
+            expected: offered.expected,
+            dead: offered.entering.dead,
+            given_back: offered.given_back.take(),
         }
     }
 
@@ -2233,7 +2244,7 @@ impl<'s, R: Run<'s>, K: SplitKind<'s, R>> AskingBranch<'s, R, K> {
         answered: BranchPart<R::Unknown>,
     ) -> Rule<'s, SplitStep<'s, R, K>, R> {
         let found = answered.body.type_();
-        let expected = self.expected.type_();
+        let expected = self.offered.expected.type_();
         if found != expected {
             let compared = check.has_type_or_waits(found, expected, |check| {
                 check.value(&answered.body).map_err(Refusal::from)
@@ -2258,14 +2269,14 @@ impl<'s, R: Run<'s>, K: SplitKind<'s, R>> AskingBranch<'s, R, K> {
         check: &mut Check<'s, R>,
         mut answered: BranchPart<R::Unknown>,
     ) -> Rule<'s, SplitStep<'s, R, K>, R> {
-        let Self {
-            mut split,
+        let Self { mut split, offered } = self;
+        let Offered {
             entering,
             expected,
             node,
             opened,
             ..
-        } = self;
+        } = *offered;
         let written = match node {
             Some(node) => {
                 let held = answered.body.holding_taken();
@@ -2327,15 +2338,15 @@ impl<'s, R: Run<'s>> SplitKind<'s, R> for OfMatch<R::Unknown> {
         if split.kind.owes {
             return Respecting::begin(split, check);
         }
-        Ok(MatchEnds::Typed(split.typed(check, None)?))
+        Ok(MatchEnds::Typed((*split).typed_match(check, None)?))
     }
 }
 
 impl<'s, R: Run<'s>> Split<'s, R, OfMatch<R::Unknown>> {
     /// The `match` typed, of the motive at the scrutinee, its node
     /// written with what a class of a quotient owes.
-    fn typed(
-        self: Box<Self>,
+    fn typed_match(
+        self,
         check: &mut Check<'s, R>,
         respecting: Option<Branch>,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
@@ -2351,7 +2362,7 @@ impl<'s, R: Run<'s>> Split<'s, R, OfMatch<R::Unknown>> {
             otherwise,
             kind: OfMatch { motive_branch, .. },
             ..
-        } = *self;
+        } = self;
         Ok(
             check.typed(node, type_, holding, |builder| match motive_branch {
                 Some(motive) => builder.match_respecting(
@@ -2543,7 +2554,7 @@ impl<'s, R: Run<'s>> AskingRespects<'s, R> {
         check.states_equation(proof.type_(), &equation)?;
         let written = check.close_branch(opened, &[], &proof);
         check.leave();
-        Ok(MatchEnds::Typed(split.typed(check, written)?))
+        Ok(MatchEnds::Typed((*split).typed_match(check, written)?))
     }
 }
 

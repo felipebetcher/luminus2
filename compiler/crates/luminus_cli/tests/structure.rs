@@ -580,14 +580,6 @@ const DECIDERS: &[Decider] = &[
                 "the scrutinee the default branch is given back, for the rows there",
             ),
             (
-                "luminus_elaborator/src/casts.rs free cast_where_equal",
-                "the value a cast stands where it does: a cast compiles to its value",
-            ),
-            (
-                "luminus_elaborator/src/arrays.rs free cells_where_array",
-                "the list a `Sized` sees as an array, which stands where the `Sized` does",
-            ),
-            (
                 "luminus_elaborator/src/arrays.rs free contents_of",
                 "the list `contents` is applied to, which stands as its argument where the call does",
             ),
@@ -1048,7 +1040,7 @@ const DECIDERS: &[Decider] = &[
         "luminus_",
         &[
             (
-                "luminus_kernel/src/rules/decided.rs method decided",
+                "luminus_kernel/src/rules/decided.rs method taken",
                 "the rule, which read it",
             ),
             (

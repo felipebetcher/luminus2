@@ -112,7 +112,7 @@ use luminus_terms::Unknown;
 use crate::call::{Entries, One, read_entries};
 use crate::constructors::unknown_constructor;
 use crate::elaboration::{
-    Ck, Elab, Elaboration, Stop, node as at_node, sync_refinement, token as at_token,
+    Ck, Elab, Elaboration, Stop, Tried, node as at_node, sync_refinement, token as at_token,
 };
 use crate::expression::{Operand, builds, call_with, check_against, field_signs, stand_at, text};
 use crate::front::{self, Front};
@@ -943,7 +943,7 @@ impl Rows {
                         luminus_kernel::quote_abstracting(check, expected.type_(), value, level);
                     match (family, written) {
                         (Ok(family), Ok(written)) if family != written => {
-                            family_motive(check, family, asking.inside()).unwrap_or(constant)
+                            family_motive(check, family, asking.inside())?.unwrap_or(constant)
                         }
                         _ => constant,
                     }
@@ -2246,18 +2246,17 @@ fn family_motive(
     check: &mut Ck<'_>,
     family: luminus_terms::Term,
     inside: luminus_kernel::Environment,
-) -> Option<Motive<Unknown>> {
-    let trial = crate::elaboration::begin_attempt(check);
-    match check.infer(family, inside) {
-        Ok(family) => {
-            crate::elaboration::keep(check, trial);
-            Some(Motive::Family(family))
-        }
-        Err(_) => {
-            crate::elaboration::give_up(check, trial);
-            None
-        }
-    }
+) -> Elab<Option<Motive<Unknown>>> {
+    let tried = crate::elaboration::attempt(check, |check| {
+        Ok(match check.infer(family, inside) {
+            Ok(family) => Tried::Kept(family),
+            Err(_) => Tried::GivenUp(()),
+        })
+    })?;
+    Ok(match tried {
+        Tried::Kept(family) => Some(Motive::Family(family)),
+        Tried::GivenUp(()) => None,
+    })
 }
 
 /// Whether a pattern has an or-pattern in it, at any depth. O(the

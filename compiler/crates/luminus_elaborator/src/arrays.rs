@@ -26,7 +26,7 @@
 //! seen as an array.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Expected, Fresh, Shape, SizedPart, Standing, Typed, Value, Walked};
+use luminus_kernel::{Expected, Fresh, Shape, SizedPart, Standing, Typed, Value};
 use luminus_structures::natural;
 use luminus_syntax::{Children, Node};
 use luminus_terms::{Known, Table, Unknown};
@@ -194,7 +194,7 @@ pub(crate) fn repeated(
             let typed = crate::literals::repeated(check, node, item, count)?;
             crate::expression::checked(check, node, typed, asked)
         })?;
-        return sized(check, node, walked, array).map(Some);
+        return sized(check, node, walked.part(), array).map(Some);
     }
     let natural = natural_expected(check, node)?;
     // The count is read for its value, which the type of the array
@@ -274,7 +274,7 @@ fn literal<'s>(
             })
         })?;
         let array = array_type(check, asked.type_())?.ok_or(luminus_kernel::Wrong::Malformed)?;
-        sized(check, node, walked, array)?
+        sized(check, node, walked.part(), array)?
     } else {
         let step = check.array(Fresh::NEW, asked, cells, items, repeated)?;
         crate::parts::driven(check, step, |check, position, expected| {
@@ -292,7 +292,7 @@ fn literal<'s>(
 pub(crate) fn sized(
     check: &mut Ck<'_>,
     node: Node,
-    cells: Walked<Unknown>,
+    cells: Typed<Unknown>,
     array: ArrayType,
 ) -> Elab<Typed<Unknown>> {
     let Some((block, member)) = check.run_mut().role(Role::ArrayLength) else {
@@ -309,7 +309,7 @@ pub(crate) fn sized(
     crate::parts::driven(check, step, |check, part, expected| match part {
         SizedPart::Type => Ok(check.written_typed(array.type_)?),
         SizedPart::Statement => crate::resolve::member(check, block, member),
-        SizedPart::Cells => Ok(cells.take().ok_or(luminus_kernel::Wrong::Malformed)?.part()),
+        SizedPart::Cells => Ok(cells.take().ok_or(luminus_kernel::Wrong::Malformed)?),
         SizedPart::Length => {
             let asked = crate::parts::asked(expected)?;
             Ok(unknown_at(check, asked, at, Purpose::Hole { owed: None })?.1)
@@ -363,7 +363,7 @@ pub(crate) fn cells_where_array(
         });
     };
     // The rule of `Sized` asks that the array fit the list's type.
-    sized(check, node, typed.kept(), array).map(Ok)
+    sized(check, node, typed, array).map(Ok)
 }
 
 /// `contents(items)`: a list of values as the list of their full cells.

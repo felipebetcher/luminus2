@@ -625,9 +625,8 @@ pub(crate) fn cast_where_equal(
         casts.push((of, sides, family, proof, has));
     }
     // The value stands in the innermost cast, which stands in the next:
-    // a cast stands where its value does, so the value is kept to be
-    // taken there.
-    Ok(Ok(casts_over(check, node, &casts, typed.kept())?))
+    // a cast stands where its value does.
+    Ok(Ok(casts_over(check, node, &casts, typed)?))
 }
 
 /// Whether two types that differ hold no unknown, once those the
@@ -710,10 +709,10 @@ fn casts_over(
     check: &mut Ck<'_>,
     node: Node,
     casts: &[Cast],
-    value: luminus_kernel::Walked<Unknown>,
+    value: Typed<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let Some((&(of, sides, family, proof, has), before)) = casts.split_last() else {
-        return Ok(value.part());
+        return Ok(value);
     };
     cast_over(check, of, sides, family, proof, |check, from| {
         let inner = check.nested(|check| casts_over(check, node, before, value))?;
