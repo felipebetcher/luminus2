@@ -1411,6 +1411,10 @@ pub(crate) fn blame(check: &mut Ck<'_, '_>, stop: Stop, at: At) -> Stop {
                 Code::CompilerFault,
                 "the checker left a bracket of the rules open",
             ),
+            Wrong::ConstantNotClosed => (
+                Code::CompilerFault,
+                "the checker found a constant that is not closed",
+            ),
             Wrong::Given(_) => (
                 Code::CompilerFault,
                 "the checker gave an unknown a value it may not hold",

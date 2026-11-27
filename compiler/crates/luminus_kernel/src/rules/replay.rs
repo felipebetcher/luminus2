@@ -90,7 +90,7 @@ use crate::rules::class::Held;
 use crate::rules::count::Spot;
 use crate::rules::count::{Computes, Event, FaultKind, Faults, Framed, Given, SubjectKind};
 use crate::rules::run::{Refusal, Wrong};
-use crate::rules::value::{Holding, Local, Origin, Refinement, Value};
+use crate::rules::value::{Local, Origin, Refinement, Value};
 
 use closed::Closed;
 use compiled::Compiled;
@@ -701,7 +701,7 @@ impl<'s> Check<'s> {
                     // position.
                     _ if replay.paths.erased() => At::Erased,
                     SubjectKind::Held { type_, mark } => {
-                        self.held_position(&replay.paths, type_, mark, Given::Name)?
+                        self.held_position(&replay.paths, type_, mark, Given::name())?
                     }
                     SubjectKind::Computed { type_, .. } => {
                         if self.held(None, type_, Held::Linear)? == Held::Ghost {
@@ -1003,25 +1003,14 @@ impl<'s> Check<'s> {
             At::Checked => return Ok(At::Checked),
             // A value built where it is not held has parts that are not
             // held either: what it is built of flows nowhere it runs.
-            At::Unheld if matches!(to, Given::Built | Given::Field) => return Ok(At::Unheld),
+            At::Unheld if to.builds() => return Ok(At::Unheld),
             _ => {}
         }
-        // A part a value is built of is held inside it (`held_inside`),
-        // and so is a binder of a tracked function and a field of the
-        // result of one.
-        let inside = match flow {
-            _ if to == Given::TrackedBinder || (paths.tracked() && to != Given::Binder) => {
-                Held::Tracked
-            }
-            At::Once { tracked: true } if matches!(to, Given::Built | Given::Field) => {
-                Held::Tracked
-            }
-            _ => Held::Linear,
-        };
+        let inside = to.held_inside(paths.tracked(), matches!(flow, At::Once { tracked: true }));
         Ok(match self.held(mark, type_, inside)? {
-            Held::Ghost if to == Given::Name && mark != Some(Class::Ghost) => At::Unheld,
+            Held::Ghost if !to.erases_ghost(mark) => At::Unheld,
             Held::Ghost => At::Erased,
-            Held::Free if to == Given::Field && matches!(flow, At::Result) => {
+            Held::Free if to.is_tuple_field() && matches!(flow, At::Result) => {
                 At::Once { tracked: false }
             }
             Held::Free => At::Copied,
@@ -1114,28 +1103,5 @@ impl<'s> Check<'s> {
         let mut parts = parts;
         parts.drain(..taken);
         Ok((local, parts))
-    }
-}
-
-/// Whether a binder is closed by its origin alone: no variable of the
-/// program, so a part the checker computes may mention it wherever it
-/// was bound. None where it is closed where its value, or what it is a
-/// field of, is.
-fn closed_by_origin(origin: Origin) -> Option<bool> {
-    match origin {
-        Origin::Made
-        | Origin::Constant
-        | Origin::Allocated
-        | Origin::Bound(Holding::Erased)
-        | Origin::Field {
-            holding: Holding::Erased,
-            ..
-        } => Some(true),
-        Origin::Bound(Holding::Held { .. })
-        | Origin::Join { .. }
-        | Origin::Field {
-            holding: Holding::Held { .. },
-            ..
-        } => None,
     }
 }

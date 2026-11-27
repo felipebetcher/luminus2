@@ -93,6 +93,7 @@ reasons! {
     Wrong::Misplaced => Never("the kernel's driver takes each part where it walked it"),
     Wrong::PartDropped => Never("the kernel's driver takes or gives up each part it walks"),
     Wrong::LeftOpen => Never("the kernel's driver closes each bracket it opens"),
+    Wrong::ConstantNotClosed => Never("a constant is closed by what makes it one, in every block"),
     Wrong::NotAdmitted => Mutant,
     Wrong::Recursion => Mutant,
     Wrong::Position => Never("a builder writes each member at the position its clock gives"),

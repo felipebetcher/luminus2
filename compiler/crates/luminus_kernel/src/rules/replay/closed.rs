@@ -1,6 +1,13 @@
 //! What the checker computes, as the replay finds it (`constant.rs`;
 //! `language/values.md`, Constants and keys).
 //!
+//! **Closed** is wider than **constant** (`Check::is_constant`): a
+//! constant is a binder each copy is given a value for, and is closed; a
+//! closed binder is any that is no variable of the program, an erased
+//! one or one bound to a closed value among them. The two are two
+//! questions, and the replay refuses a constant it does not find closed
+//! (`Wrong::ConstantNotClosed`), so the two cannot drift apart.
+//!
 //! **Closed.** A part is closed where no open part was met while it was
 //! walked: a use of a local that is not closed, or a call that is no
 //! term. A binding is closed where its value is, a field where what it
@@ -28,13 +35,14 @@
 //! constant standing. Space: a count for each event, and a bit for each
 //! part left and each binder.
 
-use super::{Analysis, At, Entered, Paths, Rule, Using, closed_by_origin};
+use super::{Analysis, At, Entered, Paths, Rule, Using};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::Spot;
 use crate::rules::count::{Event, Fault, FaultKind, StuckAt, SubjectKind};
 use crate::rules::run::Wrong;
 use crate::rules::value::Value;
+use crate::rules::value::{Holding, Origin};
 use luminus_structures::Map;
 
 pub(super) struct Closed {
@@ -179,14 +187,16 @@ impl<'s> Analysis<'s> for Closed {
                 Some(closed) => closed,
                 // A name of a sequence bound to a value, or to a field of
                 // a value a statement opens.
-                None if matches!(origin, crate::rules::value::Origin::Field { .. }) => {
-                    part_closed(inside)
-                }
+                None if matches!(origin, Origin::Field { .. }) => part_closed(inside),
                 None => part_closed(value.or(inside)),
             };
+        // A constant is closed: what makes it one, its origin or what it
+        // is bound to or taken out of, makes it closed too.
+        if !closed && check.is_constant(local) {
+            return Err(Wrong::ConstantNotClosed.into());
+        }
         // A constant is judged once, where its value is computed.
-        let refused = std::mem::take(&mut self.last_refused)
-            && matches!(origin, crate::rules::value::Origin::Constant);
+        let refused = std::mem::take(&mut self.last_refused) && matches!(origin, Origin::Constant);
         self.binders.push(Binder { closed, refused });
         Ok(())
     }
@@ -291,5 +301,28 @@ impl<'s> Check<'s> {
             });
         }
         Ok(())
+    }
+}
+
+/// Whether a binder is closed by its origin alone: no variable of the
+/// program, so a part the checker computes may mention it wherever it
+/// was bound. None where it is closed where its value, or what it is a
+/// field of, is.
+fn closed_by_origin(origin: Origin) -> Option<bool> {
+    match origin {
+        Origin::Made
+        | Origin::Constant
+        | Origin::Allocated
+        | Origin::Bound(Holding::Erased)
+        | Origin::Field {
+            holding: Holding::Erased,
+            ..
+        } => Some(true),
+        Origin::Bound(Holding::Held { .. })
+        | Origin::Join { .. }
+        | Origin::Field {
+            holding: Holding::Held { .. },
+            ..
+        } => None,
     }
 }

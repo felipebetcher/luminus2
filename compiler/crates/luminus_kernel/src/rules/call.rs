@@ -650,7 +650,7 @@ impl<'s> Call {
             } else {
                 check.enter_held(binder, again.mark, self.to)?;
             }
-            check.given_starts(matches!(self.to, Given::Built | Given::Field));
+            check.given_starts(self.to.builds());
             let parameter = Parameter {
                 expected,
                 last: true,
@@ -991,7 +991,7 @@ impl<'s> Check<'s> {
                     ends,
                     telescope,
                     (erased, Some(builds)),
-                    Given::Built,
+                    Given::built(),
                     None,
                 )
             }
@@ -1013,9 +1013,9 @@ impl<'s> Check<'s> {
                 // a `Frame`.
                 let frame_binder = self.mark_binder(called, &telescope)?;
                 let to = if kind == Kind::Tracked {
-                    Given::TrackedBinder
+                    Given::tracked_binder()
                 } else {
-                    Given::Binder
+                    Given::binder()
                 };
                 let callee = Function {
                     place,
@@ -1070,7 +1070,7 @@ impl<'s> Check<'s> {
             expected: expected.type_(),
         };
         let builds = Some(Builds::Constructor { parameters: 0 });
-        let call = Call::new(node, ends, telescope, (false, builds), Given::Field, None);
+        let call = Call::new(node, ends, telescope, (false, builds), Given::field(), None);
         call.next_in_turn(self)
     }
 
@@ -1337,7 +1337,7 @@ impl<'s> Check<'s> {
         // A key of a call that is compiled, and a binder chosen at
         // compile time, is given a value the checker computes
         // (`constant.rs`).
-        let compiled = !erased && to == Given::Binder && self.compiled_here();
+        let compiled = !erased && to.is_argument() && self.compiled_here();
         let mut computed = None;
         if erased {
             self.enter_erased();
@@ -1346,7 +1346,7 @@ impl<'s> Check<'s> {
         } else {
             self.enter_held(expected, mark, to)?;
         }
-        self.given_starts(matches!(to, Given::Built | Given::Field));
+        self.given_starts(to.builds());
         let parameter = Parameter {
             position,
             expected: self.expected(expected),

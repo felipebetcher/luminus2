@@ -691,16 +691,16 @@ const DECIDERS: &[Decider] = &[
                 "the class a local is held at",
             ),
             (
-                "luminus_kernel/src/rules/replay.rs free closed_by_origin",
-                "closed by the origin alone; a field and a name are followed by their events (`closed.rs`)",
-            ),
-            (
                 "luminus_kernel/src/rules/replay.rs method replay",
                 "a mention of a key is made again, and counts no use",
             ),
             (
                 "luminus_kernel/src/rules/replay/closed.rs method bound",
                 "a constant is judged once, where its value is computed",
+            ),
+            (
+                "luminus_kernel/src/rules/replay/closed.rs free closed_by_origin",
+                "closed by the origin alone, a wider question than a constant; a field and a name are followed by their events, and a constant not found closed is refused (`Wrong::ConstantNotClosed`)",
             ),
             (
                 "luminus_kernel/src/rules/replay/compiled.rs method bound",
