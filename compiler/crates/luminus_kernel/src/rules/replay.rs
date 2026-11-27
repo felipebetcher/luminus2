@@ -455,6 +455,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// The bound of the check, and a type no typed term has.
     pub fn settle(&mut self) -> Result<Faults<'s, R>, Wrong> {
+        debug_assert!(
+            self.count.each_record_placed(),
+            "a part walked is taken by a rule or given up"
+        );
         let mut events = std::mem::take(&mut self.count.events);
         let next = std::mem::take(&mut self.count.next);
         let records = std::mem::take(&mut self.count.records);

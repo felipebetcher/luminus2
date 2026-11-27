@@ -651,15 +651,19 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
     assert!(check.again(&erased).is_ok());
 }
 
+/// Dropped with neither, a walked part would leave its events counted
+/// nowhere while its term may stand in the block: a fault of the driver,
+/// which a build with assertions stops at the replay.
 #[test]
-fn a_part_walked_stands_only_where_it_is_taken() {
+#[cfg(debug_assertions)]
+#[should_panic(expected = "a part walked is taken by a rule or given up")]
+fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
     let trial = Trial {
         writer: Writer::default(),
         blocks: &[],
         terms: Map::default(),
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
-    // Dropped, its record is read nowhere: its term is in no node.
     let dropped = check
         .walked(|check| {
             // An event logged: a subject no rule takes stands as nothing.
@@ -668,8 +672,17 @@ fn a_part_walked_stands_only_where_it_is_taken() {
         })
         .unwrap();
     drop(dropped);
-    assert!(check.settle().is_ok());
+    let _ = check.settle();
+}
 
+#[test]
+fn a_part_walked_is_taken_or_given_up() {
+    let trial = Trial {
+        writer: Writer::default(),
+        blocks: &[],
+        terms: Map::default(),
+    };
+    let mut check = Check::new(trial, Region::new(), Limits::default());
     // Given up, they stand nowhere, said so.
     let given_up = check
         .walked(|check| {

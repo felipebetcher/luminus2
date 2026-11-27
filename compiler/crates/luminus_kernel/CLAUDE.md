@@ -122,7 +122,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`Check::take`, `Misplaced`), and a part stands twice only where
   nothing is counted (`again`). A part no rule takes is given up
   (`given_up`), and a question a search asks for its answer alone is
-  walked `aside`: a record no rule placed is read nowhere. A statement
+  walked `aside`: a record no rule placed is read nowhere. A part read
+  and never taken would leave its events counted nowhere while its term
+  stands, a fault of the driver that the types do not rule out, so a
+  build with assertions stops at the replay where a record that holds
+  events was neither placed nor given up (`each_record_placed`). A statement
   in front takes its part through `in_front`, and a walk taken up later
   through `resume`. The type a rule asks a part at is an `Expected`.
   A rule writes its node through the `Writing` of its run: `Writer`, the

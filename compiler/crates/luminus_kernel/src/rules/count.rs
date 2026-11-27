@@ -33,8 +33,10 @@
 //! that says where it stands. The log is records: the member's, and one
 //! for the events of each such walk. A `Part` event stands where the
 //! part does, and the replay reads its record there and nowhere else,
-//! so the log is replayed once, in the order of the source, and a walk
-//! no rule placed is read nowhere.
+//! so the log is replayed once, in the order of the source. A part no
+//! rule takes is given up, and its record read nowhere; one neither
+//! taken nor given up is a fault of the driver, which a build with
+//! assertions stops at the replay (`each_record_placed`).
 //!
 //! **What a path used.** Beside the log, each use is kept by its local,
 //! with the event it stands at, and the `match`es whose branches are being
@@ -853,8 +855,8 @@ pub(crate) struct Count<U, P> {
     /// (`spent`).
     pub(crate) placed: Map<u32, u32>,
     /// Each record placed nowhere (`placed_nowhere`), with how many events
-    /// were logged then.
-    nowhere: Map<u32, u32>,
+    /// were logged then, and the events logged while its part was walked.
+    nowhere: Map<u32, (u32, u32, u32)>,
     /// Where a part walked later stands while it is walked: the uses
     /// logged then stand there.
     standing_at: Option<u32>,
@@ -1007,6 +1009,24 @@ impl<U, P: Default> Count<U, P> {
             read_back: 0,
             captures: Vec::new(),
         }
+    }
+
+    /// Whether each record that holds events is read somewhere or placed
+    /// nowhere, or was walked inside a part placed nowhere: a part a
+    /// driver walked and then dropped, as a part read and never taken,
+    /// would leave its events counted nowhere while its term stands in
+    /// the block, a fault of whoever drives the rules. O(the records
+    /// times those placed nowhere), in a build with assertions alone.
+    pub(crate) fn each_record_placed(&self) -> bool {
+        (1..self.records.len() as u32).all(|record| {
+            let first = self.records[record as usize].first;
+            first == NONE
+                || self.placed.contains_key(&record)
+                || self
+                    .nowhere
+                    .values()
+                    .any(|&(_, start, end)| start <= first && first < end)
+        })
     }
 
     /// Logs an event at the end of the record being written: O(1).
@@ -1173,7 +1193,7 @@ impl<U, P: Default> Count<U, P> {
         self.placed
             .retain(|&record, &mut part| (record as usize) < mark.records && part < written);
         self.nowhere
-            .retain(|&record, &mut at| (record as usize) < mark.records && at <= written);
+            .retain(|&record, &mut (at, _, _)| (record as usize) < mark.records && at <= written);
         self.captures.retain(|capture| capture.written < written);
         self.records.truncate(mark.records);
         // A record older than the mark ends at its last event before it:
@@ -2034,7 +2054,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return;
         }
         let at = self.count.events.len() as u32;
-        self.count.nowhere.insert(logged.record, at);
+        self.count
+            .nowhere
+            .insert(logged.record, (at, logged.start, logged.end));
         for event in &self.count.events[logged.start as usize..logged.end as usize] {
             if let Event::Use { local, .. } = event
                 && let Some(uses) = self.count.uses.get_mut(local)
