@@ -761,7 +761,7 @@ fn is_whole(check: &mut Ck<'_, '_>, held: Value) -> Elab<bool> {
         return Ok(false);
     };
     let whole = crate::unify::applied(check, luminus_kernel::Callee::Member(whole), &[layout])?.0;
-    Ok(constructor_number(check, whole)? == Some(0))
+    Ok(constructor_number(check, whole)? == Some(luminus_kernel::enumerations::Bool::Yes.number()))
 }
 
 /// `size(T)` as a closed number.

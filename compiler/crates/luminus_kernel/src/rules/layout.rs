@@ -681,10 +681,18 @@ impl<'s> Check<'s> {
         let sign = self.weak_argument(node, 0)?;
         let width = self.weak_argument(node, 1)?;
         let lanes = self.weak_argument(node, 2)?;
-        let Some((_, sign_number)) = self.state.constructor_of(&self.work, sign)? else {
+        let Some(sign) = self
+            .state
+            .constructor_of(&self.work, sign)?
+            .and_then(|(_, number)| crate::rules::enumerations::Sign::of_number(number))
+        else {
             return Ok(Err(sign));
         };
-        let Some((_, width_number)) = self.state.constructor_of(&self.work, width)? else {
+        let Some(width) = self
+            .state
+            .constructor_of(&self.work, width)?
+            .and_then(|(_, number)| crate::rules::enumerations::Width::of_number(number))
+        else {
             return Ok(Err(width));
         };
         let count = self.count_member(node, count)?;
@@ -692,8 +700,8 @@ impl<'s> Check<'s> {
             return Ok(Err(lanes));
         };
         Ok(Ok(VectorShape {
-            signed: sign_number == 1,
-            lane_bytes: 1 << width_number,
+            signed: sign == crate::rules::enumerations::Sign::Signed,
+            lane_bytes: u64::from(width.bits() / 8),
             count,
         }))
     }
@@ -823,11 +831,13 @@ impl<'s> Check<'s> {
                     }
                     (Table::Float, 1) => {
                         let precision = self.weak_head(argument(self, 0)?)?;
-                        let bytes = match self.state.constructor_of(&self.work, precision)? {
-                            Some((_, 0)) => 4,
-                            Some((_, 1)) => 8,
-                            _ => return Ok(self.stuck_on(precision)),
+                        let read = self.state.constructor_of(&self.work, precision)?;
+                        let Some(precision) = read.and_then(|(_, number)| {
+                            crate::rules::enumerations::Precision::of_number(number)
+                        }) else {
+                            return Ok(self.stuck_on(precision));
                         };
+                        let bytes = precision.bytes();
                         let c = CType::Float { bytes: bytes as u8 };
                         self.laid_scalar(
                             words,

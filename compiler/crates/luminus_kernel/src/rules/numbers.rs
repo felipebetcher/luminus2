@@ -80,6 +80,7 @@
 //! Reading a literal as a constructor is O(n) for the number before it
 //! and O(1) for a list. Space: the result.
 
+use crate::rules::enumerations::IntegerForm;
 use luminus_structures::natural;
 use luminus_terms::Unknown;
 use luminus_terms::{Declaration, Form, Known, NumberOf, Operation, Read, Target};
@@ -915,21 +916,18 @@ impl<'s> State<'s> {
     }
 }
 
-/// The constructor of the `Integer` that holds the integers below zero:
-/// `.Negative(b)` is `-(b + 1)`, and `.NonNegative(a)`, the first, is
-/// `a`, as the equations of `signed_difference` state (`known.rs` checks
-/// them). Every integer has one spelling.
-pub const NEGATIVE: u32 = 1;
-
 /// How an integer is written with the constructors of the `Integer`:
 /// the number of its constructor, and the magnitude of its field. None
 /// for zero below zero, which no integer is. O(the words).
 #[must_use]
 pub fn integer_spelling(negative: bool, words: &[u32]) -> Option<(u32, Vec<u32>)> {
     if negative {
-        Some((NEGATIVE, natural::difference(words, &[1])?))
+        Some((
+            IntegerForm::Negative.number(),
+            natural::difference(words, &[1])?,
+        ))
     } else {
-        Some((0, words.to_vec()))
+        Some((IntegerForm::NonNegative.number(), words.to_vec()))
     }
 }
 
@@ -1005,8 +1003,12 @@ impl<'s> Check<'s> {
                     }
                 }
                 Numeric::Fixed {
-                    signed: numbers[0].map(|sign| sign == 1),
-                    bits: numbers[1].map(|width| 8 << width),
+                    signed: numbers[0]
+                        .and_then(crate::rules::enumerations::Sign::of_number)
+                        .map(|sign| sign == crate::rules::enumerations::Sign::Signed),
+                    bits: numbers[1]
+                        .and_then(crate::rules::enumerations::Width::of_number)
+                        .map(crate::rules::enumerations::Width::bits),
                 }
             }
             Some(Known::Former {
@@ -1023,7 +1025,12 @@ impl<'s> Check<'s> {
                     double: self
                         .state
                         .constructor_of(&self.work, precision)?
-                        .map(|(_, number)| number == 1),
+                        .and_then(|(_, number)| {
+                            crate::rules::enumerations::Precision::of_number(number)
+                        })
+                        .map(|precision| {
+                            precision == crate::rules::enumerations::Precision::Double
+                        }),
                 }
             }
             _ => Numeric::Other,

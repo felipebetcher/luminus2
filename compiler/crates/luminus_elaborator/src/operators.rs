@@ -1948,7 +1948,8 @@ pub(crate) fn met(
         }
         (Operand::Walked { part, .. }, Some(Numeric::Natural)) if meet == Domain::Integer => {
             let part = check.walked_apart(|check| {
-                construct_numbered(check, node, of, 0, |check, asked| {
+                let non_negative = luminus_kernel::enumerations::IntegerForm::NonNegative.number();
+                construct_numbered(check, node, of, non_negative, |check, asked| {
                     checked(check, node, part, asked)
                 })
             })?;

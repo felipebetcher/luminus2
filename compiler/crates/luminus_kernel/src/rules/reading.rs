@@ -2837,7 +2837,7 @@ impl<'s> Check<'s> {
                         Ok(field) => field,
                         Err(unread) => return Ok(Err(unread)),
                     };
-                if number == crate::rules::numbers::NEGATIVE {
+                if number == crate::rules::enumerations::IntegerForm::Negative.number() {
                     let mut negative = constant(Integer::from(-1));
                     add(&mut negative, field, &Integer::from(-1));
                     return Ok(Ok(negative));

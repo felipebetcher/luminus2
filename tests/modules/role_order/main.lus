@@ -1,0 +1,9 @@
+// The types of a `std` of the program's own that the checker reads by the
+// place of their constructors are refused where they are declared in
+// another order. This file rests on each, so each error is said
+// (errors.md, What a run reports).
+
+(Sign, Width, Bool) = std.prelude;
+signs: Sign = .Signed;
+widths: Width = .Bits8;
+truths: Bool = .True;

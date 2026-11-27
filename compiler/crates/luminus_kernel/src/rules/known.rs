@@ -16,6 +16,7 @@
 //! Time: O(the binders and the constructors of the member) to check a
 //! shape, once for each block; O(1) to ask what a member is.
 
+use crate::rules::enumerations::IntegerForm;
 use std::sync::Arc;
 
 use luminus_terms::{
@@ -1112,8 +1113,16 @@ impl<'s> Check<'s> {
                         .state
                         .constructed(&check.work, integer, constructor, arguments)
                 };
-                equations.push((at(self, function, &[a, zero])?, signed(self, 0, a)?));
-                equations.push((at(self, function, &[zero, after_b])?, signed(self, 1, b)?));
+                let non_negative = IntegerForm::NonNegative.number() as usize;
+                let negative = IntegerForm::Negative.number() as usize;
+                equations.push((
+                    at(self, function, &[a, zero])?,
+                    signed(self, non_negative, a)?,
+                ));
+                equations.push((
+                    at(self, function, &[zero, after_b])?,
+                    signed(self, negative, b)?,
+                ));
                 equations.push((
                     at(self, function, &[after_a, after_b])?,
                     at(self, function, &[a, b])?,

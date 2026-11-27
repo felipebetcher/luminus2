@@ -1,0 +1,28 @@
+// A prelude of the program's own whose types the checker reads by the
+// place of their constructors: each must list the constructors its role
+// names, in that order, or it is refused at its attribute (library.md,
+// Roles), and no answer follows the order it lists them in.
+
+#[role(Unit)]
+public Unit = proposition type { public () };
+
+#[role(Empty)]
+public Empty = proposition type { };
+
+#[role(Equal)]
+public Equal = proposition type (T: Type = _, left: T, right: T) {
+    public Reflexivity: Self(left, left),
+};
+
+// Two constructors of no field, swapped: an unsigned integer would be
+// read as signed.
+#[role(Sign)] //~ ERROR LUS1015
+public Sign = ghost type { public Signed, public Unsigned };
+
+// Two widths swapped: a `u8` would be laid out in two bytes.
+#[role(Width)] //~ ERROR LUS1015
+public Width = ghost type { public Bits16, public Bits8, public Bits32, public Bits64 };
+
+// A constructor renamed in its place.
+#[role(Bool)] //~ ERROR LUS1015
+public Bool = ghost type { public True, public False };

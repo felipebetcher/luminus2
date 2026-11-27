@@ -123,6 +123,7 @@ roles! {
     Gives = "Gives",
     Natural = "Natural",
     Integer = "Integer",
+    Bool = "Bool",
     List = "List",
     Sign = "Sign",
     Width = "Width",
@@ -184,8 +185,11 @@ roles! {
     Unaligned = "Unaligned",
     Pack = "pack",
     Unpack = "unpack",
-    Float = "Float",
-    LayoutOf = "layout",
+    Float = "Float": "function (precision: Precision) -> free Type",
+    Precision = "Precision",
+    LayoutOf = "layout": "function (T: Type) -> Layout",
+    Layout = "Layout": "ghost Type" { 0: "function (kind: Scalar, size: Natural, align: Natural) -> Layout" },
+    Scalar = "Scalar": "ghost Type" { 0: "function (signed: Bool) -> Scalar" },
     // A read and a write of a cell (`language/memory.md`).
     Allocate = "allocate",
     Read = "read": "function (T: free Type = _, at: Pointer(T), content: Content(T) = _, part: Part = _, full: Full(content) = _, access: Access(at, content, part = part) = _) -> (got: T, same: .Initialized(got) == content, access: Access(at, content, part = part))",
@@ -361,7 +365,7 @@ roles! {
     ReadCellsMakeValidArray = "read_cells_make_valid_array": "ghost function (T: linear Type = _, n: Natural = _, bytes: List(Content(Byte)) = _, cells: List(Content(T)), long: length(cells) == n, keeps: whole(layout(Array(T, n))) == .Yes, bytes_long: length(bytes) == size_of(layout(Array(T, n))), filled: FilledCells(cells), bounded: _, read: _) -> Valid(Array(T, n), bytes)",
     FromNumbers = "from_numbers": "ghost function (sign: Sign, width: Width = _, values: List(FixedInteger(.Unsigned, .Bits8))) -> FixedInteger(sign, width)",
     Numbers = "numbers": "function (values: List(FixedInteger(.Unsigned, .Bits8))) -> List(Byte)",
-    Whole = "whole": "function (layout: _) -> _",
+    Whole = "whole": "function (layout: Layout) -> Bool",
     NumbersAtReadAsInteger = "numbers_at_read_as_integer": "function (sign: Sign, width: Width, values: List(FixedInteger(.Unsigned, .Bits8)), at: Natural, inside: _) -> _ == _",
     NumberAt = "number_at": "ghost function (values: List(FixedInteger(.Unsigned, .Bits8)), at: Natural) -> Byte",
     NumberAtReadsAsByte = "number_at_reads_as_byte": "function (values: List(FixedInteger(.Unsigned, .Bits8)), at: Natural, inside: at < length(numbers(values))) -> take(1, drop(at, contents(numbers(values)))) == contents(.Prepend(number_at(values, at), .Nil))",
@@ -596,7 +600,9 @@ fn text(role: Role, part: Option<u32>) -> (Statement<'static>, Node) {
 /// LUS1004 there. A text that does not elaborate otherwise, as one whose
 /// holes leave the kind of its function open, is a fault of this table,
 /// LUS9003, so it fails every program that loads the library, never
-/// passing for a declaration that does not fit. Nothing the walk did stays.
+/// passing for a declaration that does not fit. The constructors of a
+/// type the kernel reads by their place are its names in its order
+/// (`names_fit`). Nothing the walk did stays.
 ///
 /// Time: the walk of the text and one conversion, O(the nodes of the two
 /// types), for each part.
@@ -606,6 +612,7 @@ pub(crate) fn fits_expected(
     member: Member,
     attribute: Node,
 ) -> Elab<()> {
+    names_fit(check, role, member, attribute)?;
     let Some(expected) = role.expected() else {
         return Ok(());
     };
@@ -631,6 +638,68 @@ pub(crate) fn fits_expected(
         }
     }
     Ok(())
+}
+
+/// The constructors of the type that plays a role, by name in the order
+/// the kernel reads them by their place, where no shape tells two of them
+/// apart (`luminus_kernel`, `enumerations.rs`, `layout_node.rs`): the one
+/// table of each, so a library that reorders, renames or adds one is
+/// refused at its attribute and no answer follows its order. None for a
+/// role whose constructors no rule reads by their place.
+fn constructor_names(role: Role) -> Option<&'static [&'static str]> {
+    use luminus_kernel::enumerations;
+    Some(match role {
+        Role::Sign => enumerations::Sign::NAMES,
+        Role::Width => enumerations::Width::NAMES,
+        Role::Precision => enumerations::Precision::NAMES,
+        Role::Bool => enumerations::Bool::NAMES,
+        Role::Integer => enumerations::IntegerForm::NAMES,
+        Role::Result => enumerations::ResultSide::NAMES,
+        Role::Layout => luminus_kernel::LayoutNode::<Value>::NAMES,
+        Role::Scalar => luminus_kernel::ScalarKind::<Value>::NAMES,
+        _ => return None,
+    })
+}
+
+/// Whether a role's constructors are read by their place.
+pub(crate) fn reads_constructors(role: Role) -> bool {
+    constructor_names(role).is_some()
+}
+
+/// LUS1015 where the constructors of the type that plays a role are not
+/// those the kernel reads it by, in its order (`constructor_names`).
+fn names_fit(check: &mut Ck<'_, '_>, role: Role, member: Member, attribute: Node) -> Elab<()> {
+    let Some(names) = constructor_names(role) else {
+        return Ok(());
+    };
+    let declared = check
+        .elaboration
+        .constructors(None, member)
+        .map(|constructors| {
+            constructors
+                .iter()
+                .map(|constructor| constructor.name.clone())
+                .collect::<Vec<_>>()
+        });
+    let fits = declared.is_some_and(|declared| {
+        declared.len() == names.len()
+            && declared
+                .iter()
+                .zip(names)
+                .all(|(declared, name)| declared.as_deref() == Some(*name))
+    });
+    if fits {
+        return Ok(());
+    }
+    Err(check.elaboration.error(
+        Code::AttributeDoesNotFit,
+        at_node(attribute),
+        Message::new(
+            "the role `{role}` reads its constructors by their place: they are `{names}`, in this order",
+        )
+        .with("role", Named::Text(role.name().to_owned()))
+        .with("names", Named::Text(names.join("`, `"))),
+    ))
 }
 
 /// LUS1004 at the attribute of a role: it reads `missing` beside it,
