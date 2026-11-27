@@ -65,6 +65,9 @@
 //! (`luminus_structures::natural`), and O(the values) for a list. A
 //! number its type does not show fitting costs a call and two holes, a
 //! hole what its deciders cost, cases the values of the keys it splits.
+//! A vector literal of `n` items is `n` calls and `n - 1` holes of a lane
+//! below the count, each computed, and a count of lanes found among the
+//! constructors of the lanes.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Expected, Fresh, Numeric, Standing, Typed, Value};
@@ -575,7 +578,7 @@ pub(crate) fn vector(
     let (first, rest, written) = match items {
         VectorItems::Listed(items) => {
             let Some((&first, rest)) = items.split_first() else {
-                return Err(no_lanes(check, node, 0));
+                return Err(no_lanes(check, node, &[]));
             };
             let written = natural::from_word(items.len() as u64);
             (first, rest.to_vec(), Some(written))
@@ -614,13 +617,13 @@ pub(crate) fn vector(
             lanes_expected
         }
         Some(written) => {
-            let wanted = natural::to_word(&written);
-            match wanted.map(|wanted| check.lanes_of_count(expected.type_(), wanted)) {
-                Some(found) => match found? {
-                    Some(lanes) => lanes,
-                    None => return Err(no_lanes(check, node, wanted.unwrap_or(u64::MAX))),
-                },
-                None => return Err(no_lanes(check, node, u64::MAX)),
+            let found = match natural::to_word(&written) {
+                Some(wanted) => check.lanes_of_count(expected.type_(), wanted)?,
+                None => None,
+            };
+            match found {
+                Some(lanes) => lanes,
+                None => return Err(no_lanes(check, node, &written)),
             }
         }
     };
@@ -684,14 +687,14 @@ pub(crate) fn vector(
 }
 
 /// LUS2001: a vector literal of a count no lanes have.
-fn no_lanes(check: &mut Ck<'_>, node: Node, count: u64) -> Stop {
+fn no_lanes(check: &mut Ck<'_>, node: Node, count: &[u32]) -> Stop {
     check.run_mut().error(
         Code::TypeMismatch,
         at_node(node),
         Message::new(
             "no vector has {count} lanes: a vector literal has as many items as its lanes",
         )
-        .with("count", Named::Text(count.to_string())),
+        .with("count", Named::Text(natural::to_decimal(count))),
     )
 }
 

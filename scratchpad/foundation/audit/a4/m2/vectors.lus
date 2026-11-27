@@ -1,9 +1,0 @@
-// memory.md, Vectors: a list literal of count(lanes) items builds a vector,
-// [e; n] with n the count is splat(e), lane of a literal is its item.
-// Run with library/ as the root std.
-(u32x4, lane) = std.simd;
-four: u32x4 = [1, 2, 3, 4];
-zero: u32x4 = [0; 4];
-three: u32x4 = [1, 2, 3]; //~ ERROR LUS2001
-second: Equal(lane(v = four, i = 1), 2) = .Reflexivity;
-built = function (x: u32) -> u32x4 { [x, x, x, x] };
