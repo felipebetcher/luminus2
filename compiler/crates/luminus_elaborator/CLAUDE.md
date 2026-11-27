@@ -227,7 +227,7 @@ its place and a binder with a default by its name
 (`expression.rs`, `call_with_defaults`), so the names of a role's
 binders with a default are compared there and those of its written
 binders are the declaration's. A rule of the kernel that asks for a member
-by the member its role names (`Run::stated`) is answered from the index
+by the member its role names (`Run::stated_member`) is answered from the index
 of each module's roles by that member (`Names::stated`,
 `Elaboration::stating_role`).
 

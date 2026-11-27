@@ -387,7 +387,7 @@ pub struct Names {
     /// The role of each member that plays one a rule asks for by the
     /// member it names (`Known::stating`), by that kind and the address
     /// of the block and the member named: how the run answers
-    /// `Run::stated` (`elaboration.rs`).
+    /// `Run::stated_member` (`elaboration.rs`).
     pub(crate) stated: Map<(Stating, Option<(usize, Member)>), Role>,
     /// The symbol of each declared function of the blocks added, by the
     /// address of its block and its member, for a copy that calls it

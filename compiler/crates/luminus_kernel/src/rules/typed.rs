@@ -69,6 +69,51 @@ pub(crate) mod sealed {
 /// Who writes the nodes the rules make: the builder of a block in work,
 /// or nobody, for a run that reads a finished block. Sealed: `Writer` and
 /// `Reads` are the only two.
+/// What a run that writes the block in work imports into it and states
+/// it read, for `'s`, how long the blocks it imports are held: the
+/// writer's, and none for a run that reads, whose block states what it
+/// read (`Check::stated_mention`).
+pub trait Importing<'s> {
+    /// The mention, in the block in work, of a member of another block
+    /// that the block states it read beside its terms (`Block::rules`),
+    /// where it states one already. None for a run that reads. O(1)
+    /// expected.
+    fn stated_read(
+        &self,
+        block: &'s std::sync::Arc<luminus_terms::Block>,
+        member: luminus_terms::Member,
+    ) -> Option<Term>;
+
+    /// Imports a member of another block and states the block read it, at
+    /// `site` where its block has levels: the mention, written once a
+    /// member. None for a run that reads.
+    fn state_read(
+        &mut self,
+        block: &'s std::sync::Arc<luminus_terms::Block>,
+        member: luminus_terms::Member,
+        site: Option<Site>,
+    ) -> Option<Term>;
+}
+
+impl<'s> Importing<'s> for Reads {
+    fn stated_read(
+        &self,
+        _: &'s std::sync::Arc<luminus_terms::Block>,
+        _: luminus_terms::Member,
+    ) -> Option<Term> {
+        None
+    }
+
+    fn state_read(
+        &mut self,
+        _: &'s std::sync::Arc<luminus_terms::Block>,
+        _: luminus_terms::Member,
+        _: Option<Site>,
+    ) -> Option<Term> {
+        None
+    }
+}
+
 pub trait Writing: sealed::Sealed {
     /// What an unknown is to it.
     type Unknown: Copy;
@@ -444,15 +489,15 @@ impl<U: Copy> Expected<U> {
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
-    /// A new site of the block in work, of which whoever runs the rules
-    /// is told (`Run::site_made`).
+    /// A new site of the block in work, kept with the spot the driver
+    /// stands at, in the order made (`Check::sites_made`).
     ///
     /// # Errors
     ///
     /// `Malformed` for a run that writes nothing.
     pub(crate) fn new_site(&mut self) -> Result<Site, Wrong> {
         let site = self.run.writing().site().ok_or(Wrong::Malformed)?;
-        self.run.site_made(site);
+        self.sites_made.push((site, self.standing));
         Ok(site)
     }
 

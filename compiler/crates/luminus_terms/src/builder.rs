@@ -199,6 +199,14 @@ impl<'s> TermBuilder<'s> {
         Target::Imported(import)
     }
 
+    /// The slot a member of another block was imported at, where it was.
+    /// O(1) expected.
+    #[must_use]
+    pub fn slot(&self, block: &Arc<Block>, member: Member) -> Option<Target> {
+        let key = (Arc::as_ptr(block) as usize, member);
+        self.slots.get(&key).map(|import| Target::Imported(*import))
+    }
+
     /// The block and the member a slot of the table of imports names.
     #[must_use]
     pub fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {

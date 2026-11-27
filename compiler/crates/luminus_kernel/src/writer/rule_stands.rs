@@ -80,7 +80,7 @@
 
 use std::sync::Arc;
 
-use luminus_terms::{Block, Declaration, Form, Member, Read, Stating, Term, TermBuilder, Unknown};
+use luminus_terms::{Block, Declaration, Form, Member, Read, Term, TermBuilder, Unknown};
 
 use luminus_structures::{GrowingStack, deeper, natural};
 
@@ -163,7 +163,6 @@ pub fn rule_stands(
     let with = scope.with(Arc::clone(&rule));
     let run = Proposal {
         writer: Writer::new(),
-        mentions: Map::default(),
     };
     let mut check = Check::new(run, Region::new(), limits);
     check.rules_in_force(InForce::new(&with, Some(beyond)));
@@ -244,7 +243,6 @@ pub fn rule_stands(
 /// them, and those of the other modules.
 struct Proposal<'s> {
     writer: Writer<'s>,
-    mentions: Map<Symbol, Term>,
 }
 
 impl<'s> Run<'s> for Proposal<'s> {
@@ -262,24 +260,6 @@ impl<'s> Run<'s> for Proposal<'s> {
 
     fn solution(&self, unknown: Unknown) -> Option<Term> {
         self.writer.builder.solution(unknown)
-    }
-
-    fn stated(
-        &mut self,
-        stating: Stating,
-        named: Option<(&'s Arc<Block>, Member)>,
-    ) -> Option<Term> {
-        let (Stating::Rule, Some((lemma, member))) = (stating, named) else {
-            return None;
-        };
-        let key = Symbol::of(lemma, member);
-        if let Some(mention) = self.mentions.get(&key) {
-            return Some(*mention);
-        }
-        let target = self.writer.builder.import(lemma, member);
-        let mention = self.writer.builder.mention(target, None);
-        self.mentions.insert(key, mention);
-        Some(mention)
     }
 }
 
