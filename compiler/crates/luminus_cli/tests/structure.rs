@@ -1036,6 +1036,29 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "the exit statuses of the program",
     ),
     (
+        "luminus_cache/src/store.rs",
+        &["FORMAT", "APPLICATION"],
+        "a mark: the format of the store and the id of its file",
+    ),
+    (
+        "luminus_cache/src/store.rs",
+        &["WAIT_MILLISECONDS", "VALUES_PER_KEY"],
+        "a limit of the store, which only drops: how long a write waits for the lock, and \
+         the values a key keeps. A write dropped or a value let go is a miss later, and the \
+         asker does the work; no answer depends on either",
+    ),
+    (
+        "luminus_cache/src/worth.rs",
+        &["FRACTION"],
+        "tuning: the fixed point of the worth of a value, which orders only what the store \
+         lets go first",
+    ),
+    (
+        "luminus_cache/src/tests.rs",
+        &["MEGABYTE", "WRITERS", "ROUNDS"],
+        "the sizes of a test of the store",
+    ),
+    (
         "luminus_elaborator/src/call.rs",
         &["SCANNED"],
         "tuning: how many binders a name is looked for among before a map is made; \
