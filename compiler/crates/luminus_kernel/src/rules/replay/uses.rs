@@ -97,6 +97,9 @@ pub(super) struct Uses<P> {
     bound: Vec<u32>,
     /// The slot each subject that was taken apart filled, by its event.
     taken: Map<u32, u32>,
+    /// The slot of each record a pattern opened, by the event of its
+    /// subject: its fields stay in it.
+    opened: Map<u32, u32>,
     branches: Vec<Branches<P>>,
     /// Where `bound` stood where each function around began.
     functions: Vec<usize>,
@@ -110,6 +113,7 @@ impl<P: Copy> Uses<P> {
             trail: Vec::new(),
             bound: Vec::new(),
             taken: Map::default(),
+            opened: Map::default(),
             branches: Vec::new(),
             functions: Vec::new(),
         }
@@ -225,7 +229,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Uses<R::Place> {
         &mut self,
         check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        _events: &mut [Event<R::Unknown, R::Place>],
+        _events: &[Event<R::Unknown, R::Place>],
         entered: Entered<R::Unknown>,
     ) -> Rule<'s, (), R> {
         // A field read of a value with no name leaves the other fields
@@ -248,20 +252,13 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Uses<R::Place> {
         &mut self,
         _check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        events: &mut [Event<R::Unknown, R::Place>],
+        events: &[Event<R::Unknown, R::Place>],
         index: usize,
     ) -> Rule<'s, (), R> {
         let Event::Bind { inside, field, .. } = events[index] else {
             return Err(Wrong::Malformed.into());
         };
-        let opened = match inside.map(|event| events[event as usize]) {
-            Some(Event::EnterSubject {
-                held: Some(_),
-                opened,
-                ..
-            }) => opened,
-            _ => None,
-        };
+        let opened = inside.and_then(|event| self.opened.get(&event).copied());
         let binder = paths.binders.len() as u32 - 1;
         // A field of a record that has a slot is that part of the slot:
         // the record keeps the fields no name takes, and its scope
@@ -281,7 +278,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Uses<R::Place> {
         &mut self,
         check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        events: &mut [Event<R::Unknown, R::Place>],
+        events: &[Event<R::Unknown, R::Place>],
         using: &Using<R::Unknown, R::Place>,
     ) -> Rule<'s, (), R> {
         // What the checker computes counts nothing.
@@ -350,24 +347,13 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Uses<R::Place> {
                     .record(type_)?
                     .is_some_and(|record| record.fields() == 0);
                 let node = self.locate(binder, &path);
-                if let Event::EnterSubject {
-                    held: taken,
-                    opened,
-                    ..
-                } = &mut events[event as usize]
-                {
-                    *taken = Some(held);
-                    *opened = Some(node);
-                }
+                self.opened.insert(event, node);
                 if !no_field {
                     return Ok(());
                 }
                 None
             }
             (At::Taken { event }, _) => {
-                if let Event::EnterSubject { held: taken, .. } = &mut events[event as usize] {
-                    *taken = Some(held);
-                }
                 if held.once() {
                     let node = self.locate(binder, &path);
                     self.taken.insert(event, node);
@@ -458,7 +444,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Uses<R::Place> {
         &mut self,
         _check: &mut Check<'s, R>,
         _paths: &Paths<R::Unknown, R::Place>,
-        events: &mut [Event<R::Unknown, R::Place>],
+        events: &[Event<R::Unknown, R::Place>],
         index: usize,
     ) -> Rule<'s, (), R> {
         if let Event::GivenBack { subject } = events[index]

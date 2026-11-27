@@ -222,6 +222,11 @@ struct Paths<U, P> {
     /// The join points no path of whose function gets to its end.
     never_ending: Set<Local<U>>,
     constant: Option<Computing>,
+    /// How each subject taken apart or opened is held, by its event: as
+    /// the local taken is held where one is, else by the class of its
+    /// type, and then where it stands, which its fields are bound
+    /// inside (`Check::subject_held`).
+    subjects: Map<u32, (Held, Held)>,
 }
 
 impl<U: Copy + Eq + std::hash::Hash, P: Copy> Paths<U, P> {
@@ -240,6 +245,7 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Paths<U, P> {
             function_never_returned: false,
             never_ending: Set::default(),
             constant: None,
+            subjects: Map::default(),
         }
     }
 
@@ -277,6 +283,19 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Paths<U, P> {
 
     fn checked(&self) -> bool {
         self.functions.last().is_some_and(|frame| frame.checked)
+    }
+
+    /// Whether a `match` on a value held `own` takes it apart where
+    /// nothing runs: where nothing is counted or the checker computes,
+    /// and, where a value nothing keeps flows, for a value out of the
+    /// program alone. A call still runs there, and so does a `match` on
+    /// a value in the program.
+    fn runs_nothing_taking(&self, own: Held) -> bool {
+        match self.flow() {
+            At::Erased | At::Checked => true,
+            At::Unheld => own == Held::Ghost,
+            _ => false,
+        }
     }
 
     /// Whether a binder was bound before the outermost constant standing
@@ -320,7 +339,7 @@ trait Analysis<'s, R: Run<'s>> {
         &mut self,
         _check: &mut Check<'s, R>,
         _paths: &Paths<R::Unknown, R::Place>,
-        _events: &mut [Event<R::Unknown, R::Place>],
+        _events: &[Event<R::Unknown, R::Place>],
         _entered: Entered<R::Unknown>,
     ) -> Rule<'s, (), R> {
         Ok(())
@@ -331,7 +350,7 @@ trait Analysis<'s, R: Run<'s>> {
         &mut self,
         _check: &mut Check<'s, R>,
         _paths: &Paths<R::Unknown, R::Place>,
-        _events: &mut [Event<R::Unknown, R::Place>],
+        _events: &[Event<R::Unknown, R::Place>],
         _index: usize,
     ) -> Rule<'s, (), R> {
         Ok(())
@@ -341,7 +360,7 @@ trait Analysis<'s, R: Run<'s>> {
         &mut self,
         _check: &mut Check<'s, R>,
         _paths: &Paths<R::Unknown, R::Place>,
-        _events: &mut [Event<R::Unknown, R::Place>],
+        _events: &[Event<R::Unknown, R::Place>],
         _using: &Using<R::Unknown, R::Place>,
     ) -> Rule<'s, (), R> {
         Ok(())
@@ -352,7 +371,7 @@ trait Analysis<'s, R: Run<'s>> {
         &mut self,
         _check: &mut Check<'s, R>,
         _paths: &Paths<R::Unknown, R::Place>,
-        _events: &mut [Event<R::Unknown, R::Place>],
+        _events: &[Event<R::Unknown, R::Place>],
         _index: usize,
     ) -> Rule<'s, (), R> {
         Ok(())
@@ -403,7 +422,7 @@ trait Analysis<'s, R: Run<'s>> {
         &mut self,
         _check: &mut Check<'s, R>,
         _paths: &Paths<R::Unknown, R::Place>,
-        _events: &mut [Event<R::Unknown, R::Place>],
+        _events: &[Event<R::Unknown, R::Place>],
         _index: usize,
     ) -> Rule<'s, (), R> {
         Ok(())
@@ -575,7 +594,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if engine.ended {
             return;
         }
-        let mut events = std::mem::take(&mut self.count.events);
+        let events = std::mem::take(&mut self.count.events);
         let place = self.count.place;
         let refined = self.state.region.refined();
         self.state.region.restore(engine.refined);
@@ -614,7 +633,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if engine.owed_only && !matches!(events[index], Event::Oblige(..)) {
                 continue;
             }
-            match self.replay(&mut engine.replay, &mut events, index) {
+            match self.replay(&mut engine.replay, &events, index) {
                 Ok(()) => {}
                 Err(Refusal::Stuck(_)) => {
                     self.fault(FaultKind::Waits, None, None);
@@ -639,7 +658,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn replay(
         &mut self,
         replay: &mut Replay<R::Unknown, R::Place>,
-        events: &mut [Event<R::Unknown, R::Place>],
+        events: &[Event<R::Unknown, R::Place>],
         index: usize,
     ) -> Rule<'s, (), R> {
         match events[index] {
@@ -730,6 +749,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Event::Leave => {
                 if let Some(entered) = replay.paths.positions.pop() {
+                    if let At::Taken { event } | At::Opened { event } = entered.at {
+                        self.subject_held(&mut replay.paths, events, event)?;
+                    }
                     each_checked!(replay, self, left(events, entered))?;
                     if let At::Checked = entered.at
                         && replay
@@ -749,12 +771,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 place,
                 ..
             } => {
-                let mut inside = match inside.map(|event| events[event as usize]) {
-                    Some(Event::EnterSubject {
-                        held: Some(held), ..
-                    }) => held,
-                    _ => Held::Linear,
-                };
+                let mut inside = inside
+                    .and_then(|event| replay.paths.subjects.get(&event))
+                    .map_or(Held::Linear, |&(_, held)| held);
                 if replay.paths.tracked() && inside != Held::Ghost {
                     inside = Held::Tracked;
                 }
@@ -797,6 +816,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Event::Use { local, place } => {
                 self.count.place = place;
                 if let Some(using) = self.resolve(&mut replay.paths, local, place)? {
+                    // How the local taken apart or opened is held is how
+                    // the subject is.
+                    if let At::Taken { event } | At::Opened { event } = using.base
+                        && !replay.paths.before_constant(using.binder)
+                    {
+                        let mut held = replay.paths.binders[using.binder as usize].held;
+                        for &(_, type_, mark) in &using.parts {
+                            held = self.held(mark, type_, held)?;
+                        }
+                        replay.paths.subjects.insert(event, (held, held));
+                    }
                     each_checked!(replay, self, used(events, &using))?;
                 }
             }
@@ -932,6 +962,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // Read by the loop of the replay.
             Event::Part { .. } => {}
         }
+        Ok(())
+    }
+
+    /// How a subject taken apart or opened at the event `event` is held,
+    /// where its position is left: as the local taken is, where the
+    /// subject is one, else by the class of its type; and, where nothing
+    /// runs there, at `ghost`. Its fields are bound inside what the
+    /// second says.
+    fn subject_held(
+        &mut self,
+        paths: &mut Paths<R::Unknown, R::Place>,
+        events: &[Event<R::Unknown, R::Place>],
+        event: u32,
+    ) -> Rule<'s, (), R> {
+        let Event::EnterSubject {
+            kind: SubjectKind::Taken { type_, .. } | SubjectKind::Opened { type_ },
+            ..
+        } = events[event as usize]
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        let own = match paths.subjects.get(&event) {
+            Some(&(own, _)) => own,
+            None => self.held(None, type_, Held::Linear)?,
+        };
+        let held = if paths.runs_nothing_taking(own) {
+            Held::Ghost
+        } else {
+            own
+        };
+        paths.subjects.insert(event, (own, held));
         Ok(())
     }
 

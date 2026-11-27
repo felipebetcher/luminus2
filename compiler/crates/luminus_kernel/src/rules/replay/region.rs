@@ -124,7 +124,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Region<R::Unknown, R::Place> {
         &mut self,
         check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        _events: &mut [Event<R::Unknown, R::Place>],
+        _events: &[Event<R::Unknown, R::Place>],
         _index: usize,
     ) -> Rule<'s, (), R> {
         let binder = paths.binders.last().ok_or(Wrong::Malformed)?;
@@ -154,7 +154,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Region<R::Unknown, R::Place> {
         &mut self,
         check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        events: &mut [Event<R::Unknown, R::Place>],
+        events: &[Event<R::Unknown, R::Place>],
         using: &Using<R::Unknown, R::Place>,
     ) -> Rule<'s, (), R> {
         let Some(at) = self
@@ -196,7 +196,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Region<R::Unknown, R::Place> {
         &mut self,
         check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        events: &mut [Event<R::Unknown, R::Place>],
+        events: &[Event<R::Unknown, R::Place>],
         index: usize,
     ) -> Rule<'s, (), R> {
         let Event::Call {

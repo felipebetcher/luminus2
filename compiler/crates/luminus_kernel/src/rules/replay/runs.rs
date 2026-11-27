@@ -72,7 +72,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs<R::Place> {
         &mut self,
         check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        events: &mut [Event<R::Unknown, R::Place>],
+        events: &[Event<R::Unknown, R::Place>],
         entered: Entered<R::Unknown>,
     ) -> Rule<'s, (), R> {
         if let At::Taken { event } | At::Opened { event } = entered.at {
@@ -85,7 +85,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs<R::Place> {
         &mut self,
         check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        _events: &mut [Event<R::Unknown, R::Place>],
+        _events: &[Event<R::Unknown, R::Place>],
         using: &Using<R::Unknown, R::Place>,
     ) -> Rule<'s, (), R> {
         // A value used once used here runs.
@@ -110,7 +110,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs<R::Place> {
         &mut self,
         check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        events: &mut [Event<R::Unknown, R::Place>],
+        events: &[Event<R::Unknown, R::Place>],
         index: usize,
     ) -> Rule<'s, (), R> {
         let Event::Call {
@@ -167,7 +167,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs<R::Place> {
         &mut self,
         check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        events: &mut [Event<R::Unknown, R::Place>],
+        events: &[Event<R::Unknown, R::Place>],
         index: usize,
     ) -> Rule<'s, (), R> {
         match events[index] {
@@ -214,13 +214,10 @@ impl<P: Copy> Runs<P> {
         &mut self,
         check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, P>,
-        events: &mut [Event<R::Unknown, P>],
+        events: &[Event<R::Unknown, P>],
         event: u32,
     ) -> Rule<'s, (), R> {
-        let Event::EnterSubject {
-            kind, held, place, ..
-        } = events[event as usize]
-        else {
+        let Event::EnterSubject { kind, place, .. } = events[event as usize] else {
             return Err(Wrong::Malformed.into());
         };
         let (type_, mut constructors, environment) = match kind {
@@ -232,18 +229,9 @@ impl<P: Copy> Runs<P> {
             SubjectKind::Opened { type_ } => (type_, 1, None),
             _ => return Err(Wrong::Malformed.into()),
         };
-        let own = match held {
-            Some(held) => held,
-            None => check.held(None, type_, Held::Linear)?,
-        };
-        // Where a value nothing keeps flows, a call still runs, and so
-        // does a `match` on a value in the program: it takes it apart
-        // there. One on a value out of the program runs nothing.
-        let erased = match paths.flow() {
-            At::Erased | At::Checked => true,
-            At::Unheld => own == Held::Ghost,
-            _ => false,
-        };
+        // How the engine found it held (`Check::subject_held`).
+        let &(own, held) = paths.subjects.get(&event).ok_or(Wrong::Malformed)?;
+        let erased = paths.runs_nothing_taking(own);
         // The constructors that fit counted, and those a default branch
         // stood for: where the answer matters, each is asked whether it
         // fits and can be built, once.
@@ -262,10 +250,6 @@ impl<P: Copy> Runs<P> {
             if constructors > 1 {
                 self.ghost_match = Some((paths.matches.len(), place));
             }
-        }
-        let held = if erased { Held::Ghost } else { own };
-        if let Event::EnterSubject { held: taken, .. } = &mut events[event as usize] {
-            *taken = Some(held);
         }
         let in_program = matches!(held, Held::Free | Held::Linear);
         // A value in the program of a type with no tag is taken apart as

@@ -54,7 +54,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Compiled {
         &mut self,
         check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        _events: &mut [Event<R::Unknown, R::Place>],
+        _events: &[Event<R::Unknown, R::Place>],
         _index: usize,
     ) -> Rule<'s, (), R> {
         let Some(binder) = paths.binders.last() else {
@@ -86,7 +86,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Compiled {
         &mut self,
         check: &mut Check<'s, R>,
         paths: &Paths<R::Unknown, R::Place>,
-        events: &mut [Event<R::Unknown, R::Place>],
+        events: &[Event<R::Unknown, R::Place>],
         index: usize,
     ) -> Rule<'s, (), R> {
         let Event::Copy {

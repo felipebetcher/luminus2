@@ -590,11 +590,6 @@ pub(crate) enum Event<U, P> {
     },
     EnterSubject {
         kind: SubjectKind<U>,
-        /// How a value taken apart is held, once the replay knows.
-        held: Option<Held>,
-        /// The slot of a record that is opened, where it is a local or a
-        /// field of one: its fields stay in it.
-        opened: Option<u32>,
         place: P,
     },
     Leave,
@@ -1624,8 +1619,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         );
         self.count.events[event as usize] = Event::EnterSubject {
             kind,
-            held: None,
-            opened: None,
             place: self.count.place,
         };
         self.count.push(Event::Leave);
