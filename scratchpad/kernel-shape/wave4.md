@@ -1,7 +1,8 @@
 # Wave 4: the count of uses over a finished statement
 
-On `refactor/count-per-statement`. The wave is not whole: this file is
-what a next session needs, and goes when the wave closes.
+On `refactor/count-per-statement`, then `refactor/search-reads-the-count`.
+The wave is not whole: this file is what a next session needs, and goes
+when the wave closes.
 
 ## Where it stands
 
@@ -24,9 +25,16 @@ what a next session needs, and goes when the wave closes.
   `settle` reads what is left. The kernel runs it once per member. The
   tuning `Replayed::Whole` replays each definition whole, and the
   programs net checks every program both ways.
-- Steps 4, 5 and 6 of the brief are not begun. `Check::spent` and its
-  index, `answer_last`, `OthersWalked`, `AsksAgain`, `given_last` and
-  the brackets are as they were.
+- **The replay reads the log and writes nothing in it.** How a subject
+  taken apart is held, and the slot of a record a pattern opens, are
+  the engine's (`Paths::subjects`, `subject_held`) and the count's own,
+  no more fields of `EnterSubject` that two analyses wrote and the
+  engine read back.
+- **What the search reads is not landed.** `Check::spent` and its index
+  are as they were, and so are `answer_last`, `OthersWalked`,
+  `AsksAgain`, `given_last` and the brackets. A reading of the count
+  ahead of the engine is on `wip/search-reads-the-count-ahead`, and the
+  next section says how far it goes and what stops it.
 
 ## The audit of parts read and never taken
 
@@ -110,19 +118,66 @@ position and its part one event, and would drop the placeholder that
 
 ## What is next
 
-**Step 4, what the search reads.** The search runs at the end of a
-statement, before the engine reads it, and for a nested statement the
-engine stands at the start of the statement of the definition around
-it. So "what the analysis left" is the `Uses` state where the engine
-stopped, and what was logged since must be read and not applied: the
-rest of the statement in work, not only the arguments of the call. Read
-whole, that costs the statement once for each search. A transfer that
-answers for one local, over the events since, with the open branches as
-`spent_after` keeps them, costs the uses of that local, as `spent` does
-now. That keeps the index of uses. Weigh this before building it:
-either the engine runs inside a statement, at the granularity of parts
-taken, or the index stays and the search reads it for the statement in
-work alone, beside the `Uses` state for what came before.
+**Step 4, what the search reads.** Built and measured on
+`wip/search-reads-the-count-ahead` (`replay/ahead.rs`, `trail.rs`): the
+engine reads on from where it stopped, with the count of uses alone,
+under an undo trail of `Paths` and `Uses`, to where the search stands,
+and the search reads the slot of its path (`Uses::refuses`, the
+question `consume` asks before it fills a slot). So the joins, the
+refinements, a field a pattern bound and a record opened are the
+count's own, and `spent_through_field`, `opened_into_names`,
+`fields_out_of` and the index would go. What may still change is read
+under a point it is taken back to: a subject not taken yet, a constant
+standing not ended, a record nothing placed, a part that waits to be
+taken up. A class that waits stops it and the search waits; a position
+whose class waits is read as one that waits (`At::Waits`), and only a
+use of a value used once inside it, or a part whose place reads that
+class, asks the class again. A binder whose class waits is the same.
+
+What it showed, on one check of the base and of `tests/tokens` and
+`tests/memory` (each run holds the base):
+
+| | base | tokens | memory |
+|---|---:|---:|---:|
+| Questions of the search (`spent` among them) | 135 (104) | 794 (650) | 1979 (1205) |
+| Events logged past the engine, by question, mean and most | 38, 106 | 35, 131 | 59, 309 |
+| Uses of the local asked read past the engine | 47 of 98 | 272 of 562 | 811 of 1871 |
+| Questions after a subject not taken yet | 76 | 589 | 1382 |
+| Questions inside a part walked apart | 69 | 314 | 193 |
+| The reading and the index differ | 0 | 0 | 0 |
+
+So a third to a half of what a question reads is in the statement in
+work, and most questions stand where positions around them are not
+written yet: the kind of a subject is said only once its part, which
+holds the search, is walked. Over every program of `tests/` as written
+the two answer the same and every program passes. The net of meetings
+does not: ten rewrites differ (`matching/one_buildable.lus` and
+`modules/loose` under `tuple-field` and `tuple-pattern`,
+`memory/constants.lus` under `as-constant` with `under-default`,
+`under-waiting-match` and `binding-with-else`). There the reading goes
+into a record being written that a later rule places, a branch the rows
+of a `match` walk apart, at the end of the record it was opened inside,
+and reads the end of the `match` without its start. The count can read
+a part only once its rule placed it: before that, neither the positions
+around its uses nor the branches they stand in are in the log. This is
+what stands in the way, and it is the same thing as step 2 of the
+brief before (a position and its part one fact): either a part is
+placed where it is walked, or the search reads only what is placed.
+
+**Waiting.** Waiting on every part that waits to be taken up changed
+seven programs (`concurrency/atomic_region.lus`, `loops/carried.lus`,
+`meetings/used_once.lus`, `memory/binders.lus`, `memory/locals.lus`,
+`memory/reading_is_knowing.lus`, `tokens/meetings.lus`) to LUS2002:
+the end of a branch, or an exit of a loop, waits until its `match` or
+loop is walked (`meetings.rs`, `Step::Meet`), and a search after it in
+the same statement asks first. What such an end will use is known when
+it waits (the tokens that cross, `met`), and is logged only when it is
+taken up. So the reading on the branch above goes past it as using
+nothing, and is taken back once it is taken up: the one part of the
+criterion of waiting it does not meet. Waiting on a class does not change a program once
+it waits only where the class is read: `levels/stated_reads.lus` asks
+the class of an argument whose binder's type the token given last
+fixes, a class the search itself decides.
 
 **Step 5, a token given last.** It waits on step 4: the search would
 read the uses of the call's other arguments from their records.
