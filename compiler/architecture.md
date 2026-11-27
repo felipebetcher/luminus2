@@ -1007,6 +1007,9 @@ the count holds an event where such a part stands and replays the events
 of its walk there, so the uses are counted in the order of the source.
 A comparison that is tried and given up is rolled back, the region of
 values and the solutions together, and no walk is taken up inside one.
+There is no scheduler: the elaborator walks the source in order, keeps a
+step that waits where it stopped, and runs its stages where a statement
+ends. No rule is a task, and no hole is a cell of a store others share.
 
 The elaborator reads a member of another block as it was proposed, and
 every such read goes through one function of the rules, which keeps the
@@ -1031,6 +1034,12 @@ each operation a term of a pivot weighed by the words of its numbers
 what another may, and a goal that splits spends one budget for all its
 cases.
 The attribute `budget(n)` that raises them is read by no stage yet.
+
+No answer depends on how a check runs either. The order in which
+conversion unfolds is no rule of the language, so what a search finds,
+a certificate or the hypotheses a decided term holds, may differ between
+two runs, and an answer may not: the tests check every program again
+under each tuning (`Tuning`) and compare what it says.
 
 ## The source
 
