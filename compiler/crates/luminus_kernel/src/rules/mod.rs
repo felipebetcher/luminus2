@@ -34,6 +34,7 @@ pub(crate) mod level;
 pub(crate) mod matching;
 pub(crate) mod mentions;
 pub(crate) mod numbers;
+pub(crate) mod parts;
 pub(crate) mod positive;
 pub(crate) mod proposition;
 pub(crate) mod reading;

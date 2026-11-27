@@ -35,7 +35,8 @@
 //! where the arguments of a pair do not come out.
 
 use luminus_kernel::{
-    BinderPart, Binds, Conversion, DefaultPart, Expected, Fresh, Refusal, Step, Typed, Value, Wrong,
+    ApPart, BinderPart, Binds, CastPart, Conversion, DefaultPart, Expected, Fresh, Refusal, Step,
+    Typed, Value, Wrong,
 };
 use luminus_syntax::{Node, Pattern};
 use luminus_terms::{Kind, Unknown};
@@ -43,6 +44,7 @@ use luminus_terms::{Kind, Unknown};
 use crate::elaboration::{Ck, Elab, Stop, Tried, attempt, node as at_node};
 use crate::expression::{check_against, checked, equal_of_role, escaped, sort, with_its_type};
 use crate::front::Front;
+use crate::parts::asked;
 use crate::statements::Writing;
 use crate::unify::fits;
 
@@ -163,14 +165,14 @@ fn cast_over<'s>(
     (from_side, to_side): (Value<Unknown>, Value<Unknown>),
     (whole, leaf): (Value<Unknown>, Value<Unknown>),
     proof: Value<Unknown>,
-    value: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>> + Send,
+    value: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
     // The family stands where nothing is counted, three times: made once,
-    // in the type the cast is from, and used again in the two others.
-    let family: std::sync::OnceLock<luminus_kernel::Walked<Unknown>> = std::sync::OnceLock::new();
-    let again = |check: &mut Ck<'s>| -> Elab<Typed<Unknown>> {
-        let family = family.get().ok_or(luminus_kernel::Wrong::Malformed)?;
-        Ok(check.again_kept(family)?)
+    // in the type the cast is from, and given again in the two others.
+    let mut family: Option<Typed<Unknown>> = None;
+    let again = |check: &mut Ck<'s>, family: &Option<Typed<Unknown>>| -> Elab<Typed<Unknown>> {
+        let family = family.as_ref().ok_or(luminus_kernel::Wrong::Malformed)?;
+        Ok(check.again(family)?)
     };
     let applied = |check: &mut Ck<'s>, function: Typed<Unknown>, side: Value<Unknown>| {
         let subject = check.subject();
@@ -178,34 +180,33 @@ fn cast_over<'s>(
             Ok::<_, Stop>(check.written_back(side, parameter.expected)?)
         })
     };
-    check.cast(
-        Fresh::NEW,
-        |check| {
+    let mut value = Some(value);
+    let step = check.cast(Fresh::NEW);
+    crate::parts::driven(check, step, |check, part, expected| match part {
+        CastPart::From => {
             let made = family_of(check, of, whole, leaf)?;
-            let made = made
-                .walked()
-                .map_err(|_| luminus_kernel::Wrong::Misplaced)?;
-            family
-                .set(made)
-                .map_err(|_| luminus_kernel::Wrong::Malformed)?;
-            let function = again(check)?;
+            let function = check.again(&made)?;
+            family = Some(made);
             applied(check, function, from_side)
-        },
-        |check| {
-            let function = again(check)?;
+        }
+        CastPart::To => {
+            let function = again(check, &family)?;
             applied(check, function, to_side)
-        },
-        |check| {
-            check.ap(
-                Fresh::NEW,
-                |check| again(check),
-                |check, asked| Ok::<_, Stop>(check.written_back(from_side, asked)?),
-                |check, asked| Ok(check.written_back(to_side, asked)?),
-                |check| proved(check, proof),
-            )
-        },
-        value,
-    )
+        }
+        CastPart::Proof => {
+            let step = check.ap(Fresh::NEW);
+            crate::parts::driven(check, step, |check, part, expected| match part {
+                ApPart::Family => again(check, &family),
+                ApPart::Left => Ok(check.written_back(from_side, asked(expected)?)?),
+                ApPart::Right => Ok(check.written_back(to_side, asked(expected)?)?),
+                ApPart::Proof => proved(check, proof),
+            })
+        }
+        CastPart::Value => {
+            let value = value.take().ok_or(luminus_kernel::Wrong::Malformed)?;
+            value(check, asked(expected)?)
+        }
+    })
 }
 
 /// The family a cast is along: a function of a value of `of` to the

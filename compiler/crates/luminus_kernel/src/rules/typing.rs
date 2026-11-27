@@ -83,12 +83,14 @@ use crate::rules::call::CallStep;
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::{Given, Obligation, Raised, Subject, SubjectKind};
+use crate::rules::equality::{ApPart, CastPart};
 use crate::rules::evaluate::Arm;
 use crate::rules::level::Found;
 use crate::rules::matching::{
     BranchPart, Hypothesis, Motive, Offer, Respects, RespectsPart, Taking,
 };
 use crate::rules::numbers::Numeric;
+use crate::rules::parts::{PartStep, Parts};
 use crate::rules::run::{Conversion, Differ, Part, Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Over, Typed, Writing};
 use crate::rules::undecided::{Compared, Comparison};
@@ -999,7 +1001,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a type found fits the type expected, as `fits`, where the
     /// comparison is not blocked; where it is, the pairs and the two
     /// types, for whoever goes on from them (`fitted_after`).
-    fn fit_or_waits(
+    pub(crate) fn fit_or_waits(
         &mut self,
         found: Value<R::Unknown>,
         expected: Value<R::Unknown>,
@@ -3178,6 +3180,49 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// The kernel's driver of a rule whose premises are parts
+    /// (`parts.rs`): `part` gives the term of the finished block for each
+    /// part the rule asks, walked by `part_of`. It has no unknown, so no
+    /// comparison of the rule waits: the rule is answered what it was
+    /// given.
+    fn parts_driven<P: Parts<'s, R>>(
+        &mut self,
+        mut step: PartStep<'s, R, P>,
+        mut part: impl FnMut(
+            &mut Self,
+            P::Part,
+            Option<Expected<R::Unknown>>,
+        ) -> Rule<'s, Typed<R::Unknown>, R>,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        loop {
+            step = match step {
+                PartStep::Asks(asking) => {
+                    let given = part(self, asking.part(), asking.expected())?;
+                    asking.answer(self, given)?
+                }
+                PartStep::Waits(waiting) => {
+                    let blocked = Conversion::Blocked(waiting.blocked());
+                    waiting.answered(self, blocked)?
+                }
+                PartStep::Typed(typed) => return Ok(typed),
+            }
+        }
+    }
+
+    /// A term of a finished block a rule asks as a part: checked against
+    /// the type the rule asks it at, or typed where it asks none.
+    fn part_of(
+        &mut self,
+        term: Term,
+        environment: Environment,
+        expected: Option<Expected<R::Unknown>>,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        match expected {
+            Some(expected) => self.check(term, environment, expected.type_()),
+            None => self.infer(term, environment),
+        }
+    }
+
     /// The type of a `match` of a finished term.
     #[inline(never)]
     fn infer_match(
@@ -3243,13 +3288,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Err(Wrong::Malformed.into());
         };
-        self.cast(
-            Self::read_node(term, environment),
-            |check| check.infer(from, environment),
-            |check| check.infer(to, environment),
-            |check| check.infer(proof, environment),
-            |check, asked| check.check(value, environment, asked.type_()),
-        )
+        let step = self.cast(Self::read_node(term, environment));
+        self.parts_driven(step, |check, part, expected| {
+            let term = match part {
+                CastPart::From => from,
+                CastPart::To => to,
+                CastPart::Proof => proof,
+                CastPart::Value => value,
+            };
+            check.part_of(term, environment, expected)
+        })
     }
 
     /// The type of a decided hole of a finished term: its goal is read
@@ -3268,13 +3316,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Err(Wrong::Malformed.into());
         };
-        let certificate = certificate.to_vec();
-        self.decided(
+        let step = self.decided(
             Self::read_node(term, environment),
-            |check| check.infer(goal, Environment::EMPTY),
             locals,
-            &certificate,
-        )
+            certificate.to_vec(),
+        );
+        self.parts_driven(step, |check, _, _| check.infer(goal, Environment::EMPTY))
     }
 
     /// The type of an `ap` of a finished term, apart as `infer_cast` is.
@@ -3289,13 +3336,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Err(Wrong::Malformed.into());
         };
-        self.ap(
-            Self::read_node(term, environment),
-            |check| check.infer(family, environment),
-            |check, asked| check.check(left, environment, asked.type_()),
-            |check, asked| check.check(right, environment, asked.type_()),
-            |check| check.infer(proof, environment),
-        )
+        let step = self.ap(Self::read_node(term, environment));
+        self.parts_driven(step, |check, part, expected| {
+            let term = match part {
+                ApPart::Family => family,
+                ApPart::Left => left,
+                ApPart::Right => right,
+                ApPart::Proof => proof,
+            };
+            check.part_of(term, environment, expected)
+        })
     }
 
     /// The branch of an arm of a `match` of a finished term, or of the

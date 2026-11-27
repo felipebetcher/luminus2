@@ -25,6 +25,8 @@ pub use rules::count::{
     StatementDepth, StuckAt, Subject,
 };
 pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
+pub use rules::decided::{Decided, Goal};
+pub use rules::equality::{Ap, ApPart, Cast, CastPart};
 pub use rules::evaluate::Arm;
 pub use rules::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
 pub use rules::join::JoinBinding;
@@ -36,6 +38,7 @@ pub use rules::matching::{
 };
 pub use rules::numbers::Numeric;
 pub use rules::numbers::integer_spelling;
+pub use rules::parts::{PartAsking, PartAt, PartStep, PartWaits, Parts};
 pub use rules::reading::{Reading, Related, Relation, Source, StandsFor};
 pub use rules::rules_in_force::{Assignment, Rule, Rules, Status, Symbol};
 pub use rules::run::{
