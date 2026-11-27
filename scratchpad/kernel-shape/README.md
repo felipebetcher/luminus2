@@ -68,14 +68,16 @@ of a rule by value, so a part from one rule cannot be given to another,
 and the elaborator answers a blocked step at once and never keeps a
 rule waiting.
 
-Wave 4 is begun on `refactor/count-over-finished-statements`, and
-`wave4.md` says where it stands: the log is records, a part walked
-through `Check::walked` carries its record and the rule that takes it
-places it, and the markers and brackets that kept a part where it was
-walked are gone. The table is keyed by the part, not the node, since
-terms are interned. Every part carrying its record waits on an audit
-of the parts read and never taken; the engine per finished statement,
-the search that reads it and the token given last wait on that.
+Wave 4 is on `refactor/count-per-statement`, and `wave4.md` says where
+it stands. Every part carries its record, and one neither taken nor
+given up is refused in every build. A record taken where nothing is
+counted is read for what it owes, which mutants of a default had
+slipped through. The engine of the count is a value that runs over each
+finished statement of a sequence of the definition's own, and reads
+what is left where the definition is whole. The tests compare it with
+the replay of the whole definition on every program. The search that
+reads what the analysis left, the token given last and the brackets
+are next.
 
 ## Open
 
