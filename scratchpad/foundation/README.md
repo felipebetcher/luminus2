@@ -397,6 +397,12 @@ built yet, and what is open.
   - A branch of cases refuted at closed values, and a failure that
     crosses an attempt inside a decision, still make their message
     under a quiet question.
+- The test of meetings reads the library's names by their spelling
+  (`luminus_cli/tests/meetings/features.rs`: `Quotient`, `Computes`,
+  `Pointer`, `Access`, `layout`, `size`, `align`, `NoSize`, the traits);
+  only the propositions moved to roles. Asking the run which declaration
+  plays each role would let `tests/modules/roles/` play them under other
+  names.
   - The oracle never tries an `OwnSort` mutant in place, so each is
     checked whole.
   - The tables of the region past 2^32 entries: a magnitude refuses

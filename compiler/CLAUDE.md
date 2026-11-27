@@ -30,7 +30,8 @@ why nothing can.
   the kernel reads by its place is read through one table of names
   (`luminus_kernel`, `enumerations.rs`), which the role of its type checks
   the library against, and the structure test that each table is
-  checked. Nothing more can be
+  checked; a rule written later that reads one by a bare number, past
+  that table, is refused by nothing but a review. Nothing more can be
   written: a name compared by hand is a string, which a scan cannot tell
   from a word of the language (`self`, `decide`) or an entry of a call a
   role states.
