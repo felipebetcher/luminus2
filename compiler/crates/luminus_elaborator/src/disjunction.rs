@@ -48,7 +48,7 @@ struct Case {
 type Decision = (Value<Unknown>, Value<Unknown>);
 
 /// The decider of a disjunction.
-pub(crate) fn disjunction(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn disjunction(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
     let type_ = goal.type_();
     let Some(cases) = cases(check, type_)? else {
         return Ok(Answer::NotMine);
@@ -111,7 +111,7 @@ fn neither() -> Answer {
 /// constructors or more, each with fields and each field a proposition
 /// or a disjunction. None for
 /// any other goal.
-fn cases(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Vec<Case>>> {
+fn cases(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<Vec<Case>>> {
     // A goal is erased: a type of which a value runs is data.
     if check.class_of(type_)?.in_program != luminus_kernel::Answer::No {
         return Ok(None);
@@ -123,7 +123,10 @@ fn cases(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Vec<Case>>> {
     let Some(block) = mentioned.block else {
         return Ok(None);
     };
-    let count = match check.run().constructors(Some(block), mentioned.member) {
+    let count = match check
+        .elaboration
+        .constructors(Some(block), mentioned.member)
+    {
         Some(constructors) if constructors.len() >= 2 => constructors.len(),
         _ => return Ok(None),
     };
@@ -160,7 +163,7 @@ fn cases(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Vec<Case>>> {
 /// The constructor of a case at its fields, each a part of the goal
 /// under the hypotheses and `more`: the proof, or what a field answered.
 fn fields_proved(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
     type_: Value<Unknown>,
     case: &Case,
@@ -223,7 +226,7 @@ fn fields_proved(
 /// `.Yes` that case, its `.No` the rest with the refutation among the
 /// hypotheses, and the last case where none is left.
 fn chain(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
     type_: Value<Unknown>,
     decided: &[(&Case, Decision)],

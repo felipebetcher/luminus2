@@ -92,7 +92,7 @@ reasons! {
     Wrong::Undeclared => Mutant,
     Wrong::Misplaced => Never("the kernel's driver takes each part where it walked it"),
     Wrong::PartDropped => Never("the kernel's driver takes or gives up each part it walks"),
-    Wrong::FrontOpen => Never("the kernel's driver opens no statement in front"),
+    Wrong::LeftOpen => Never("the kernel's driver closes each bracket it opens"),
     Wrong::NotAdmitted => Mutant,
     Wrong::Recursion => Mutant,
     Wrong::Position => Never("a builder writes each member at the position its clock gives"),

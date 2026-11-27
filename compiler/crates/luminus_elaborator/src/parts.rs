@@ -10,15 +10,15 @@
 use luminus_kernel::{Expected, PartStep, Parts, Typed};
 use luminus_terms::Unknown;
 
-use crate::elaboration::{Ck, Elab, Elaboration};
+use crate::elaboration::{Ck, Elab};
 
 /// The rule driven from its first step to the part typed: `part` walks
 /// each part the rule asks, given which part and the type it asks the
 /// part at, where it asks one.
-pub(crate) fn driven<'s, P: Parts<'s, Elaboration<'s>>>(
-    check: &mut Ck<'s>,
-    mut step: PartStep<'s, Elaboration<'s>, P>,
-    mut part: impl FnMut(&mut Ck<'s>, P::Part, Option<Expected<Unknown>>) -> Elab<Typed<Unknown>>,
+pub(crate) fn driven<'s, P: Parts<'s, crate::elaboration::Writing>>(
+    check: &mut Ck<'_, 's>,
+    mut step: PartStep<'s, crate::elaboration::Writing, P>,
+    mut part: impl FnMut(&mut Ck<'_, 's>, P::Part, Option<Expected<Unknown>>) -> Elab<Typed<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
     loop {
         step = match step {

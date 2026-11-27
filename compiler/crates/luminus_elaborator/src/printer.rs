@@ -856,8 +856,8 @@ impl<'a> Reader<'a> {
 
 impl<'r, 's> Spelling<'r, 's> {
     /// The names where the walk stands now. O(the scope).
-    fn new(check: &'r Ck<'s>) -> Self {
-        let run = check.run();
+    fn new(check: &'r Ck<'_, 's>) -> Self {
+        let run = &*check.elaboration;
         let names = run.scope.iter().map(|entry| {
             let name = run.binders[entry.binder as usize].name;
             name.map(str::to_owned)
@@ -868,8 +868,8 @@ impl<'r, 's> Spelling<'r, 's> {
     /// The names of the scope an unknown was made in, which may have
     /// closed since: of the binder of each local of its environment.
     /// O(the scope).
-    fn of_unknown(check: &'r Ck<'s>, unknown: Unknown) -> Self {
-        let run = check.run();
+    fn of_unknown(check: &'r Ck<'_, 's>, unknown: Unknown) -> Self {
+        let run = &*check.elaboration;
         let depth = check.scope_depth(unknown).unwrap_or(0);
         let names = (0..depth).map(|level| {
             let binder = *run.locals.get(&check.scope_local(unknown, level)?)?;
@@ -879,7 +879,7 @@ impl<'r, 's> Spelling<'r, 's> {
     }
 
     /// The names of a scope by level.
-    fn named(check: &'r Ck<'s>, mut levels: Vec<Option<String>>) -> Self {
+    fn named(check: &'r Ck<'_, 's>, mut levels: Vec<Option<String>>) -> Self {
         // A name an inner binder hides is written with `✝`, as Lean writes
         // one that cannot be reached: two binders of one name are told
         // apart, the innermost bare.
@@ -890,7 +890,7 @@ impl<'r, 's> Spelling<'r, 's> {
             }
         }
         Self {
-            run: check.run(),
+            run: &*check.elaboration,
             writer: check.writer(),
             levels,
             local_fields: Vec::new(),
@@ -1023,7 +1023,7 @@ impl Naming for Spelling<'_, '_> {
 /// The names of the fields of each binder of the scope whose fields a
 /// term reads, by its level, from the type of its local. O(the term as a
 /// tree, and the type of each such binder).
-fn local_fields(check: &mut Ck<'_>, term: Term) -> Vec<(u32, Vec<Option<String>>)> {
+fn local_fields(check: &mut Ck<'_, '_>, term: Term) -> Vec<(u32, Vec<Option<String>>)> {
     let depth = check.writer().depth();
     let mut levels = Vec::new();
     let mut work = vec![(term, 0u32)];
@@ -1045,7 +1045,7 @@ fn local_fields(check: &mut Ck<'_>, term: Term) -> Vec<(u32, Vec<Option<String>>
     let mut found = Vec::new();
     for level in levels {
         let local = check
-            .run()
+            .elaboration
             .scope
             .get(level as usize)
             .map(|entry| entry.local);
@@ -1082,7 +1082,7 @@ fn binders_of<R: Read>(terms: &R, declaration: Option<Declaration>) -> Vec<(bool
 
 /// A value written as a term where the walk stands, to name it in a
 /// message: `_` where it does not write back in the scope.
-pub(crate) fn printed(check: &mut Ck<'_>, value: Value<Unknown>) -> String {
+pub(crate) fn printed(check: &mut Ck<'_, '_>, value: Value<Unknown>) -> String {
     let Ok(term) = luminus_kernel::quote_settled(check, value, luminus_kernel::QuoteTarget::Here)
     else {
         return "_".to_owned();
@@ -1104,7 +1104,11 @@ pub(crate) fn printed(check: &mut Ck<'_>, value: Value<Unknown>) -> String {
 
 /// A value written as a term of the scope an unknown was made in, which
 /// may have closed since: `_` where it does not write back there.
-pub(crate) fn printed_in(check: &mut Ck<'_>, value: Value<Unknown>, unknown: Unknown) -> String {
+pub(crate) fn printed_in(
+    check: &mut Ck<'_, '_>,
+    value: Value<Unknown>,
+    unknown: Unknown,
+) -> String {
     let target = luminus_kernel::QuoteTarget::ScopeOf(unknown);
     let Ok(term) = luminus_kernel::quote_settled(check, value, target) else {
         return "_".to_owned();
@@ -1123,7 +1127,7 @@ pub(crate) fn printed_in(check: &mut Ck<'_>, value: Value<Unknown>, unknown: Unk
 
 /// The solution of an unknown written where the walk stands, where it
 /// has one. O(the solution as a term).
-pub(crate) fn printed_solution(check: &mut Ck<'_>, unknown: Unknown) -> Option<String> {
+pub(crate) fn printed_solution(check: &mut Ck<'_, '_>, unknown: Unknown) -> Option<String> {
     let term = check.writer().solution(unknown)?;
     let spelling = Spelling::of_unknown(check, unknown);
     let writer = &check.writer();
@@ -1142,12 +1146,12 @@ pub(crate) fn printed_solution(check: &mut Ck<'_>, unknown: Unknown) -> Option<S
 /// first argument that differs, by name, on both sides (`language/
 /// syntax.md`, Messages). O(the two types as terms).
 pub(crate) fn mismatch(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     found: Value<Unknown>,
     expected: Value<Unknown>,
     at: crate::names::At,
 ) -> crate::elaboration::Stop {
-    let quoted = |check: &mut Ck<'_>, value| {
+    let quoted = |check: &mut Ck<'_, '_>, value| {
         luminus_kernel::quote_settled(check, value, luminus_kernel::QuoteTarget::Here).ok()
     };
     let (found_term, expected_term) = (quoted(check, found), quoted(check, expected));
@@ -1240,7 +1244,7 @@ pub(crate) fn mismatch(
         }
     }
     check
-        .run_mut()
+        .elaboration
         .error(luminus_diagnostics::Code::TypeMismatch, at, message)
 }
 

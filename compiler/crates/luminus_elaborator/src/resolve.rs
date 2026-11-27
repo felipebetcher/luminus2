@@ -117,7 +117,7 @@ pub(crate) fn member_named<'s>(
 
 /// A mention of a member of another block, with its type.
 pub(crate) fn member<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     block: &'s Arc<Block>,
     member: Member,
 ) -> Elab<Typed<Unknown>> {
@@ -127,8 +127,8 @@ pub(crate) fn member<'s>(
 
 /// What is said of a module or a root that stands where a value is
 /// asked (LUS1010).
-pub(crate) fn no_value(check: &mut Ck<'_>, at: Node) -> Stop {
-    check.run_mut().error(
+pub(crate) fn no_value(check: &mut Ck<'_, '_>, at: Node) -> Stop {
+    check.elaboration.error(
         Code::ModuleWhereValueIsAsked,
         at_node(at),
         Message::new("a module has no type: bind it, or reach a field"),
@@ -160,12 +160,12 @@ enum Standing<'s> {
 /// came to and how many steps it took: a module where the steps ran
 /// out, or what a field of a module stands for. O(the steps taken).
 fn through<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     head: Token,
     start: Option<&'s Arc<Module>>,
     steps: &[Token],
 ) -> Elab<(&'s Stands, usize)> {
-    let run = check.run_mut();
+    let run = &mut *check.elaboration;
     let statement = run.statement;
     let mut standing = match start {
         Some(module) => Standing::Module(module),
@@ -301,16 +301,16 @@ fn path_of(run: &Elaboration<'_>, node: Node) -> Option<(Token, Vec<Token>)> {
 /// stands for, and how many of the fields it took. None where the name
 /// is a value, whose fields are projections.
 pub(crate) fn path<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     head: Token,
     fields: &[Token],
 ) -> Elab<Option<(&'s Stands, usize)>> {
-    let run = check.run();
+    let run = &*check.elaboration;
     let written = run.statement.token_text(head);
     let start = match resolve(run, written, !fields.is_empty()) {
         Resolved::Stands(stands @ Stands::Module(_)) => Some(stands),
         Resolved::Root => None,
-        Resolved::Outside if !fields.is_empty() => match bare(check.run_mut(), written) {
+        Resolved::Outside if !fields.is_empty() => match bare(&mut *check.elaboration, written) {
             Some(stands @ Stands::Module(_)) => Some(stands),
             _ => return Ok(None),
         },
@@ -327,8 +327,8 @@ pub(crate) fn path<'s>(
 /// is nothing but a path that ends in a module or in a member of
 /// another module: the name it is bound to is then that module or that
 /// member. None for any other value, which is elaborated as a value.
-pub(crate) fn stands_for<'s>(check: &mut Ck<'s>, value: Node) -> Elab<Option<&'s Stands>> {
-    let run = check.run();
+pub(crate) fn stands_for<'s>(check: &mut Ck<'_, 's>, value: Node) -> Elab<Option<&'s Stands>> {
+    let run = &*check.elaboration;
     let Some((head, steps)) = path_of(run, value) else {
         return Ok(None);
     };
@@ -341,10 +341,10 @@ pub(crate) fn stands_for<'s>(check: &mut Ck<'s>, value: Node) -> Elab<Option<&'s
     if steps.is_empty() {
         let stands = match resolve(run, written, false) {
             Resolved::Stands(stands) => Some(stands),
-            Resolved::Outside => bare(check.run_mut(), written),
+            Resolved::Outside => bare(&mut *check.elaboration, written),
             _ => None,
         };
-        return Ok(stands.filter(|stands| of_another(check.run(), stands)));
+        return Ok(stands.filter(|stands| of_another(&*check.elaboration, stands)));
     }
     match path(check, head, &steps)? {
         Some((stands, taken)) if taken == steps.len() => Ok(Some(stands)),

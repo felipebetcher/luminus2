@@ -497,15 +497,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         made
     }
 
-    /// One level of a walk of the rules, or of whoever drives them,
-    /// that nests once for each level of what it reads. It runs on a
-    /// stack that grows, so its depth is bounded by `Limits::stack`.
+    /// The stack the walks of the check grow (`Limits::stack`). Whoever
+    /// drives the rules runs a level of its own walk on it
+    /// (`luminus_structures::deeper`), so one bound holds over both. O(1).
+    pub fn stack(&mut self) -> &mut luminus_structures::GrowingStack {
+        &mut self.state.stack
+    }
+
+    /// One level of a walk of the rules that nests once for each level
+    /// of what it reads. It runs on a stack that grows, so its depth is
+    /// bounded by `Limits::stack`.
     ///
     /// # Errors
     ///
     /// `Bound` where the stack may grow no more, and what `inside`
     /// refuses.
-    pub fn nested<T, E: From<Wrong>>(
+    pub(crate) fn nested<T, E: From<Wrong>>(
         &mut self,
         inside: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {

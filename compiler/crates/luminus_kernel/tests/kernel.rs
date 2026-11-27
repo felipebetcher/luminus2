@@ -1097,9 +1097,9 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
     assert!(matches!(check.again(&counted), Err(Wrong::Misplaced)));
 
     // Walked as a part, its events stand where it is taken, once.
-    let apart = check
-        .walked(|check| check.sort(Fresh::NEW, None, false))
-        .unwrap();
+    let part = check.part_begins();
+    let walked = check.sort(Fresh::NEW, None, false);
+    let apart = check.part_ends(part, walked).unwrap();
     assert!(matches!(check.again(&apart), Err(Wrong::Misplaced)));
 
     // Walked where nothing is counted, it has no events, and stands again.
@@ -1122,13 +1122,11 @@ fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
         Region::new(),
         Limits::default(),
     );
-    let dropped = check
-        .walked(|check| {
-            // An event logged: a subject no rule takes stands as nothing.
-            let _subject = check.subject();
-            check.sort(Fresh::NEW, None, false)
-        })
-        .unwrap();
+    let part = check.part_begins();
+    // An event logged: a subject no rule takes stands as nothing.
+    let _subject = check.subject();
+    let walked = check.sort(Fresh::NEW, None, false);
+    let dropped = check.part_ends(part, walked).unwrap();
     drop(dropped);
     assert!(matches!(check.settle(), Err(Wrong::PartDropped)));
 }
@@ -1144,28 +1142,64 @@ fn a_part_walked_is_taken_or_given_up() {
         Limits::default(),
     );
     // Given up, they stand nowhere, said so.
-    let given_up = check
-        .walked(|check| {
-            // An event logged: a subject no rule takes stands as nothing.
-            let _subject = check.subject();
-            check.sort(Fresh::NEW, None, false)
-        })
-        .unwrap();
+    let part = check.part_begins();
+    // An event logged: a subject no rule takes stands as nothing.
+    let _subject = check.subject();
+    let walked = check.sort(Fresh::NEW, None, false);
+    let given_up = check.part_ends(part, walked).unwrap();
     check.given_up(given_up);
     assert!(check.settle().is_ok());
 
     // Walked aside, they stand nowhere at once, and the answer is the
     // walk's alone.
-    let sort = check
-        .aside(|check| {
-            // An event logged: a subject no rule takes stands as nothing.
-            let _subject = check.subject();
-            check
-                .sort(Fresh::NEW, None, false)
-                .map(|typed| typed.type_())
-        })
-        .unwrap();
+    let aside = check.aside_begins();
+    // An event logged: a subject no rule takes stands as nothing.
+    let _subject = check.subject();
+    let walked = check
+        .sort(Fresh::NEW, None, false)
+        .map(|typed| typed.type_());
+    let sort = check.aside_ends(aside, walked).unwrap();
     assert!(matches!(sort, Value::Sort(..)));
+    assert!(check.settle().is_ok());
+}
+
+/// The kernel runs no code of its driver: a driver opens a bracket around
+/// its own code and closes it with what the code answered. One it leaves
+/// open, as a `?` between the two ends would, or closes out of turn, is a
+/// fault of the driver, which the replay refuses in every build.
+#[test]
+fn a_bracket_left_open_is_a_fault_of_the_driver() {
+    let new = || {
+        Check::new(
+            Trial {
+                terms: Map::default(),
+            },
+            Writer::default(),
+            Region::new(),
+            Limits::default(),
+        )
+    };
+    // Left open: the walk failed, and the driver went on.
+    let mut check = new();
+    let _part = check.part_begins();
+    assert!(matches!(check.settle(), Err(Wrong::LeftOpen)));
+
+    // Closed out of turn: the outer closes nothing, so the inner stays
+    // open once it is closed in turn.
+    let mut check = new();
+    let outer = check.aside_begins();
+    let inner = check.definition_walk_begins();
+    check.aside_ends(outer, ());
+    check.definition_walk_ends(inner, ());
+    assert!(matches!(check.settle(), Err(Wrong::LeftOpen)));
+
+    // Closed in turn, whatever the code between answered.
+    let mut check = new();
+    let outer = check.aside_begins();
+    let inner = check.at_last_begins();
+    let failed: Result<(), Wrong> = Err(Wrong::Malformed);
+    let failed = check.at_last_ends(inner, failed);
+    let _ = check.aside_ends(outer, failed);
     assert!(check.settle().is_ok());
 }
 

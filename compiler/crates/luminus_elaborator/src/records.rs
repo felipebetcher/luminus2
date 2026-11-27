@@ -35,8 +35,8 @@ pub(crate) struct Written {
 }
 
 /// The fields written of a local that still stand in scope.
-fn written_of(check: &Ck<'_>, local: Local<Unknown>) -> Vec<(u32, Local<Unknown>)> {
-    let run = check.run();
+fn written_of(check: &Ck<'_, '_>, local: Local<Unknown>) -> Vec<(u32, Local<Unknown>)> {
+    let run = &*check.elaboration;
     run.logs
         .written_fields
         .iter()
@@ -54,7 +54,7 @@ fn written_of(check: &Ck<'_>, local: Local<Unknown>) -> Vec<(u32, Local<Unknown>
 /// The local that holds what was written to a field of a local; none
 /// where the field was not written.
 pub(crate) fn field_read(
-    check: &Ck<'_>,
+    check: &Ck<'_, '_>,
     local: Local<Unknown>,
     field: u32,
 ) -> Option<Local<Unknown>> {
@@ -68,7 +68,7 @@ pub(crate) fn field_read(
 /// The number of a field of a local's record by its name; none where its
 /// type has no such field.
 pub(crate) fn field_number(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     local: Local<Unknown>,
     name: Token,
 ) -> Elab<Option<u32>> {
@@ -76,7 +76,7 @@ pub(crate) fn field_number(
     let Some((_, signs)) = crate::expression::field_signs(check, type_)? else {
         return Ok(None);
     };
-    let written = check.run().statement.token_text(name);
+    let written = check.elaboration.statement.token_text(name);
     Ok(signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -84,14 +84,14 @@ pub(crate) fn field_number(
 }
 
 /// Whether fields of a local were written since it was bound.
-pub(crate) fn any_written(check: &Ck<'_>, local: Local<Unknown>) -> bool {
+pub(crate) fn any_written(check: &Ck<'_, '_>, local: Local<Unknown>) -> bool {
     !written_of(check, local).is_empty()
 }
 
 /// The number of a field of a record by its name, and the type the field
 /// has under the fields before it as they are now.
 fn field_of(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     local: Local<Unknown>,
     name: Token,
 ) -> Elab<Option<(u32, Value<Unknown>)>> {
@@ -99,7 +99,7 @@ fn field_of(
     let Some((fields, signs)) = crate::expression::field_signs(check, type_)? else {
         return Ok(None);
     };
-    let written = check.run().statement.token_text(name);
+    let written = check.elaboration.statement.token_text(name);
     let Some(number) = signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -121,21 +121,21 @@ fn field_of(
 
 /// `mutable v.field = e;` of a local with no address.
 pub(crate) fn field_written(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     item: Node,
     local: Local<Unknown>,
     field: Token,
     value: Node,
 ) -> Elab<()> {
     if crate::unify::private_constructor(check, check.local_type(local))? {
-        return Err(check.run_mut().error(
+        return Err(check.elaboration.error(
             Code::TokensOpenedOutsideModule,
             at_token(field),
             Message::new("the module of this record does not export its constructor: a function of the module writes it"),
         ));
     }
     let Some((number, type_)) = field_of(check, local, field)? else {
-        return Err(check.run_mut().error(
+        return Err(check.elaboration.error(
             Code::NoSuchField,
             at_token(field),
             Message::new("no field of this name is written: the local holds no record that has it"),
@@ -145,8 +145,8 @@ pub(crate) fn field_written(
     let Value::Local(held) = held else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let at = check.run().scope.len() - 1;
-    check.run_mut().logs.written_fields.push(Written {
+    let at = check.elaboration.scope.len() - 1;
+    check.elaboration.logs.written_fields.push(Written {
         of: local,
         field: number,
         held,
@@ -161,7 +161,7 @@ pub(crate) fn field_written(
 /// second, built of its fields as they are and the one written, and so
 /// on down. O(the fields of the records the path crosses).
 pub(crate) fn path_written(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     item: Node,
     local: Local<Unknown>,
     fields: &[Token],
@@ -186,13 +186,14 @@ pub(crate) fn path_written(
         None => (local, vec![number]),
     };
     let rest = rest.to_vec();
-    let mut walk = |check: &mut Ck<'_>| rebuilt(check, item, (base, &path), type_, &rest, value);
+    let mut walk =
+        |check: &mut Ck<'_, '_>| rebuilt(check, item, (base, &path), type_, &rest, value);
     let held = crate::statements::bind_walked_value(check, item, &mut walk)?;
     let Value::Local(held) = held else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let at = check.run().scope.len() - 1;
-    check.run_mut().logs.written_fields.push(Written {
+    let at = check.elaboration.scope.len() - 1;
+    check.elaboration.logs.written_fields.push(Written {
         of: local,
         field: number,
         held,
@@ -205,7 +206,7 @@ pub(crate) fn path_written(
 /// field `fields` names written: the value, or, where more fields
 /// follow, the record it holds rebuilt the same way.
 fn rebuilt(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     (base, path): (Local<Unknown>, &[u32]),
     type_: Value<Unknown>,
@@ -221,7 +222,7 @@ fn rebuilt(
     let Some((record, signs)) = crate::expression::field_signs(check, type_)? else {
         return Err(no_field(check, first));
     };
-    let written = check.run().statement.token_text(first);
+    let written = check.elaboration.statement.token_text(first);
     let Some(position) = signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -232,7 +233,7 @@ fn rebuilt(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     // The record as it is, read along the path where a field is asked.
-    let along = |check: &mut Ck<'_>, field: u32| -> Elab<Typed<Unknown>> {
+    let along = |check: &mut Ck<'_, '_>, field: u32| -> Elab<Typed<Unknown>> {
         let mut at = check.variable(Fresh::NEW, base)?;
         for &step in path.iter().chain(std::iter::once(&field)) {
             at = crate::expression::field_written(check, at, step)?;
@@ -268,16 +269,16 @@ fn rebuilt(
     crate::constructors::record_of(check, node, type_, parts)
 }
 
-fn private(check: &mut Ck<'_>, field: Token) -> crate::elaboration::Stop {
-    check.run_mut().error(
+fn private(check: &mut Ck<'_, '_>, field: Token) -> crate::elaboration::Stop {
+    check.elaboration.error(
         Code::TokensOpenedOutsideModule,
         at_token(field),
         Message::new("the module of this record does not export its constructor: a function of the module writes it"),
     )
 }
 
-fn no_field(check: &mut Ck<'_>, field: Token) -> crate::elaboration::Stop {
-    check.run_mut().error(
+fn no_field(check: &mut Ck<'_, '_>, field: Token) -> crate::elaboration::Stop {
+    check.elaboration.error(
         Code::NoSuchField,
         at_token(field),
         Message::new("no field of this name is written: the local holds no record that has it"),
@@ -288,7 +289,7 @@ fn no_field(check: &mut Ck<'_>, field: Token) -> crate::elaboration::Stop {
 /// over its fields as they are, bound in front of the statement under
 /// its name, which then stands for it. None where no field was written.
 pub(crate) fn whole<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     node: Node,
     name: &'s str,
     local: Local<Unknown>,
@@ -359,14 +360,14 @@ pub(crate) fn whole<'s>(
     let began = check.began();
     let built = crate::constructors::record_of(check, node, type_, parts)?;
     let Some(bound) = crate::front::bound_named(check, node, &began, built, name)? else {
-        return Err(check.run_mut().error(
+        return Err(check.elaboration.error(
             Code::OperatorCannotBeUsed,
             at_node(node),
             Message::new("a record whose fields were written is used whole here, and no statement stands to bind it in front"),
         ));
     };
     check
-        .run_mut()
+        .elaboration
         .logs
         .written_fields
         .retain(|written| written.of != local);
@@ -376,7 +377,7 @@ pub(crate) fn whole<'s>(
 /// The part a name stands for where it is used whole: the local, or the
 /// record of its fields where some were written.
 pub(crate) fn used_whole<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     node: Node,
     name: &'s str,
     local: Local<Unknown>,

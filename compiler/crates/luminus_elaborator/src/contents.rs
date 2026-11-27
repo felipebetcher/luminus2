@@ -51,8 +51,8 @@ use crate::roles::Role;
 /// The decider of `Full(content)` (`deciders.rs`): a content
 /// `.Initialized(v)` is the constructor of `Full` at `v` with `Filled(v)`
 /// a part. Any other content is the rules' (`Gives`).
-pub(crate) fn full(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let Some((full_block, full)) = check.run_mut().role(Role::Full) else {
+pub(crate) fn full(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
+    let Some((full_block, full)) = check.elaboration.role(Role::Full) else {
         return Ok(Answer::NotMine);
     };
     let weak = check.weak_head(goal.type_())?;
@@ -85,7 +85,7 @@ pub(crate) fn full(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
         Err(answer) => return Ok(failed(answer)),
     };
     let Some(constructor) = check
-        .run()
+        .elaboration
         .constructors(Some(full_block), full)
         .and_then(|constructors| constructors.first())
         .map(|constructor| constructor.member)
@@ -105,7 +105,7 @@ pub(crate) fn full(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
 /// The decider of `Filled(value)` (`deciders.rs`): a fact, `Solid` of the
 /// type, a type that holds no array, the cells of an array, a value in
 /// hand.
-pub(crate) fn filled_goal(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn filled_goal(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
     let Some(read) = library_call(check, goal.type_(), &[Role::Filled])? else {
         return Ok(Answer::NotMine);
     };
@@ -162,7 +162,7 @@ pub(crate) fn filled_goal(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
 
 /// The decider of `FilledCells(cells)` (`deciders.rs`): a fact, the cells
 /// of an array in hand, a list written out.
-pub(crate) fn filled_cells(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn filled_cells(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
     let Some(read) = library_call(check, goal.type_(), &[Role::FilledCells])? else {
         return Ok(Answer::NotMine);
     };
@@ -289,13 +289,13 @@ fn not_full() -> Answer {
 /// each binder after them a part of the goal: the lemma applied, or what
 /// the first part not proved answered.
 fn by_lemma(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
     name: Role,
     given: &[Value<Unknown>],
     steps: &mut Vec<ProofStep>,
 ) -> Elab<Result<Value<Unknown>, Answer>> {
-    let Some((block, member)) = check.run_mut().role(name) else {
+    let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(Err(Answer::NotMine));
     };
     let target = check.writer_mut().import(block, member);
@@ -328,7 +328,7 @@ fn by_lemma(
 /// `type_` is `asked`: compared here, so that the block states the words
 /// of `rep` the kernel reads to see the two as one.
 fn held_value(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     type_: Value<Unknown>,
     value: Value<Unknown>,
     asked: Value<Unknown>,
@@ -344,14 +344,14 @@ fn held_value(
 
 /// The value of a content written `.Initialized(v)`; none for any other.
 pub(crate) fn initialized_value(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     content: Value<Unknown>,
 ) -> Elab<Option<Value<Unknown>>> {
-    let Some((content_block, content_member)) = check.run_mut().role(Role::Content) else {
+    let Some((content_block, content_member)) = check.elaboration.role(Role::Content) else {
         return Ok(None);
     };
     let initialized = check
-        .run()
+        .elaboration
         .constructors(Some(content_block), content_member)
         .and_then(|constructors| constructors.get(1))
         .map(|constructor| constructor.member);
@@ -371,8 +371,8 @@ pub(crate) fn initialized_value(
 }
 
 /// The type of the cells of an `Array(T, n)`; none for any other type.
-fn array_element(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
-    let Some((block, array)) = check.run_mut().role(Role::Array) else {
+fn array_element(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
+    let Some((block, array)) = check.elaboration.role(Role::Array) else {
         return Ok(None);
     };
     let weak = check.weak_head(type_)?;
@@ -392,7 +392,7 @@ fn array_element(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Value
 
 /// `FilledCells(cells)` of a `held`.
 fn goal_at(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     held: Value<Unknown>,
     cells: Value<Unknown>,
 ) -> Elab<Value<Unknown>> {
@@ -403,7 +403,7 @@ fn goal_at(
 /// A hypothesis of the goal whose type is `asked` as it stands, the
 /// innermost first.
 pub(crate) fn fact(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
     asked: Value<Unknown>,
 ) -> Elab<Option<Value<Unknown>>> {
@@ -418,11 +418,11 @@ pub(crate) fn fact(
 /// A member of the library applied, as a value; none where the run has
 /// no such member before the statement in work.
 pub(crate) fn library_value(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     name: Role,
     arguments: &[Value<Unknown>],
 ) -> Elab<Option<Value<Unknown>>> {
-    let Some((block, member)) = check.run_mut().role(name) else {
+    let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(None);
     };
     let target = check.writer_mut().import(block, member);
@@ -434,7 +434,7 @@ pub(crate) fn library_value(
 /// The equations that step each `length` read as an atom, one step each,
 /// skipping the atoms of `done`, which it adds them to.
 pub(crate) fn length_steps(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     reading: &Reading<Unknown>,
     done: &mut Vec<Value<Unknown>>,
 ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
@@ -464,7 +464,7 @@ pub(crate) fn length_steps(
 /// The equation that steps `length(list)` of a list that is an array,
 /// `array_length`.
 fn length_step(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     atom: Value<Unknown>,
 ) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
     let Some(length) = library_call(check, atom, &[Role::Length])? else {
@@ -491,7 +491,7 @@ pub(crate) struct LibraryCall {
 /// The member of the library among `names` a value is a call of, with
 /// its arguments; none for any other value.
 pub(crate) fn library_call(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     value: Value<Unknown>,
     names: &[Role],
 ) -> Elab<Option<LibraryCall>> {
@@ -506,7 +506,7 @@ pub(crate) fn library_call(
         return Ok(None);
     };
     for &name in names {
-        let Some((home, named)) = check.run_mut().role(name) else {
+        let Some((home, named)) = check.elaboration.role(name) else {
             continue;
         };
         if named != member || !std::sync::Arc::ptr_eq(home, block) {
@@ -525,11 +525,11 @@ pub(crate) fn library_call(
 /// and its type. Only a lemma declared before the statement in work: a
 /// lemma's own proof never steps by itself.
 pub(crate) fn lemma(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     name: Role,
     arguments: &[Value<Unknown>],
 ) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
-    let Some((block, member)) = check.run_mut().role(name) else {
+    let Some((block, member)) = check.elaboration.role(name) else {
         return Ok(None);
     };
     let target = check.writer_mut().import(block, member);
@@ -539,7 +539,7 @@ pub(crate) fn lemma(
 /// `.Reflexivity` as a proof of `Equal(of, one, other)`, two values that
 /// convert, as a hypothesis.
 pub(crate) fn reflexive(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     of: Value<Unknown>,
     one: Value<Unknown>,
     other: Value<Unknown>,
@@ -558,7 +558,7 @@ pub(crate) fn reflexive(
         return Ok(None);
     };
     let Some(constructor) = check
-        .run()
+        .elaboration
         .constructors(mentioned.block, mentioned.member)
         .and_then(|constructors| constructors.first())
         .map(|constructor| constructor.member)

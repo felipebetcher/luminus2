@@ -35,7 +35,7 @@ impl Stamp {
     pub(crate) const NOTHING: Self = Self(ReadUnder::Nothing);
 
     /// What the reading that began at `start` read.
-    pub(crate) fn read_since(check: &Ck<'_>, start: ReadingStart) -> Self {
+    pub(crate) fn read_since(check: &Ck<'_, '_>, start: ReadingStart) -> Self {
         Self(check.read_under(start))
     }
 
@@ -46,7 +46,7 @@ impl Stamp {
 
     /// Whether what was read still holds where the walk stands: the
     /// refinement it read is in force. O(the refinements in force).
-    pub(crate) fn holds(self, check: &Ck<'_>) -> bool {
+    pub(crate) fn holds(self, check: &Ck<'_, '_>) -> bool {
         match self.0 {
             ReadUnder::Nothing => true,
             ReadUnder::Refinement(refinement) => check.in_force(Some(refinement)),
@@ -58,6 +58,6 @@ impl Stamp {
 /// Whether an answer kept is read again: not where the run takes no
 /// shortcut (`Shortcuts::kept`), which shows one read beyond what it
 /// rested on.
-pub(crate) fn reads_kept(check: &Ck<'_>) -> bool {
+pub(crate) fn reads_kept(check: &Ck<'_, '_>) -> bool {
     check.limits().tuning.shortcuts.kept
 }

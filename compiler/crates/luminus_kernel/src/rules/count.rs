@@ -283,12 +283,103 @@ pub enum StuckAt<U> {
 #[must_use]
 pub struct Subject(Option<u32>, Raised);
 
+/// What a driver opens around code of its own and owes the close of: a
+/// statement in front, a part walked in a record of its own, a question
+/// aside, and the others below. The kernel runs no code of its driver:
+/// it gives a mark where the bracket opens, and the function the mark is
+/// given back to closes it, taking what the code between answered, so
+/// the path that failed is closed as the one that did not. Brackets
+/// nest. One closed out of turn closes nothing, and one still open where
+/// the member is settled is refused (`Wrong::LeftOpen`): a `?` between
+/// the two ends is a fault of the driver, and no term is wrong. A
+/// checkpoint takes back those opened since, as the rest of the count.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Bracket {
+    /// `front_opens`.
+    Front,
+    /// `part_begins` and `part_apart_begins`.
+    Part,
+    /// `aside_begins`.
+    Aside,
+    /// `computed_begins`.
+    Computed,
+    /// `definition_walk_begins`.
+    Definition,
+    /// `given_to_name_begins`.
+    Name,
+    /// `resume_begins`.
+    Resumed,
+    /// `at_last_begins`.
+    AtLast,
+    /// `as_asked_begins`.
+    AsAsked,
+    /// `answered_begins`.
+    Answered,
+}
+
+/// Where a bracket stands in the stack of those open: what its mark
+/// holds, so that only the innermost closes.
+#[derive(Debug)]
+pub(crate) struct Opened(u32);
+
 /// A statement bound in front of the statement in work, open
 /// (`Check::front_opens`): its `Event::Front`, where something is
 /// counted. Only `Check::front_closes` takes it.
 #[derive(Debug)]
 #[must_use]
-pub struct InFront(Option<u32>);
+pub struct InFront(Option<u32>, Opened);
+
+/// A part walked in a record of its own (`Check::part_begins`). Only
+/// `Check::part_ends` takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct PartWalk(Apart);
+
+/// A question walked aside (`Check::aside_begins`). Only
+/// `Check::aside_ends` takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct Aside(Apart);
+
+/// A part the checker computes, walked (`Check::computed_begins`). Only
+/// `Check::computed_ends` takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct Computing(Apart, Entry, Opened);
+
+/// The value of a definition at the top level, walked
+/// (`Check::definition_walk_begins`). Only `Check::definition_walk_ends`
+/// takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct DefinitionWalk(Option<(usize, u32)>, Opened);
+
+/// A part given to a name, walked (`Check::given_to_name_begins`). Only
+/// `Check::given_to_name_ends` takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct GivenToName(Opened);
+
+/// A walk taken up where `later` marked it (`Check::resume_begins`): what
+/// the count stood at around it. Only `Check::resume_ends` takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct Resuming<U> {
+    erased: u32,
+    flows: Vec<(Standing<U>, u32)>,
+    place: Spot,
+    around: Raised,
+    splice: Option<(u32, u32)>,
+    opened: Opened,
+}
+
+/// A record opened for a part walked apart, and where its events begin.
+#[derive(Debug)]
+pub(crate) struct Apart {
+    record: u32,
+    start: u32,
+    opened: Opened,
+}
 
 /// Where a statement of the sequence in work began: the event that marks
 /// it in the log, where something is counted (`Check::statement_depth`),
@@ -876,6 +967,9 @@ pub(crate) struct Count<U> {
     /// `Event::Front`. The positions entered between the two are set
     /// aside while it is written.
     fronts: Vec<(u32, u32)>,
+    /// What a driver opened around its own code and owes the close of,
+    /// innermost last (`Bracket`).
+    brackets: Vec<Bracket>,
     /// How many positions were entered: the serial of the next.
     serials: u32,
     /// Where the value of the definition in work stands, while it is
@@ -1020,6 +1114,7 @@ pub(crate) struct CountMark<U> {
     faults: usize,
     flows: Vec<(Standing<U>, u32)>,
     fronts: Vec<(u32, u32)>,
+    brackets: Vec<Bracket>,
     serials: u32,
     definition: Option<(usize, u32)>,
     branch_fields: (u32, u32),
@@ -1064,6 +1159,7 @@ impl<U> Count<U> {
             faults: Vec::new(),
             flows: Vec::new(),
             fronts: Vec::new(),
+            brackets: Vec::new(),
             serials: 0,
             definition: None,
             branch_fields: (0, 0),
@@ -1253,6 +1349,7 @@ impl<U> Count<U> {
             faults,
             flows,
             fronts,
+            brackets,
             serials,
             definition,
             branch_fields,
@@ -1302,6 +1399,7 @@ impl<U> Count<U> {
             faults: faults.len(),
             flows: flows.clone(),
             fronts: fronts.clone(),
+            brackets: brackets.clone(),
             serials: *serials,
             definition: *definition,
             branch_fields: *branch_fields,
@@ -1403,6 +1501,7 @@ impl<U> Count<U> {
             faults,
             flows,
             fronts,
+            brackets,
             serials,
             definition,
             branch_fields,
@@ -1430,6 +1529,7 @@ impl<U> Count<U> {
         self.faults.truncate(faults);
         self.flows = flows;
         self.fronts = fronts;
+        self.brackets = brackets;
         self.serials = serials;
         self.definition = definition;
         self.branch_fields = branch_fields;
@@ -1658,17 +1758,47 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         taken
     }
 
-    /// Walks the value of a definition at the top level, where a
-    /// function may have keys (`language/values.md`, What is chosen at
-    /// compile time).
-    pub fn definition_walked<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
+    /// Opens the walk of the value of a definition at the top level,
+    /// where a function may have keys (`language/values.md`, What is
+    /// chosen at compile time). O(1).
+    pub fn definition_walk_begins(&mut self) -> DefinitionWalk {
         let around = self
             .count
             .definition
             .replace((self.count.flows.len(), self.count.erased));
-        let walked = walk(self);
-        self.count.definition = around;
-        walked
+        DefinitionWalk(around, self.bracket_opens(Bracket::Definition))
+    }
+
+    /// Closes the walk `definition_walk_begins` opened, with what it
+    /// answered. O(1).
+    pub fn definition_walk_ends<T>(&mut self, walk: DefinitionWalk, answer: T) -> T {
+        if self.bracket_closes(Bracket::Definition, walk.1) {
+            self.count.definition = walk.0;
+        }
+        answer
+    }
+
+    /// Opens a bracket of a driver: where it stands in the stack. O(1).
+    pub(crate) fn bracket_opens(&mut self, bracket: Bracket) -> Opened {
+        self.count.brackets.push(bracket);
+        Opened(self.count.brackets.len() as u32 - 1)
+    }
+
+    /// Closes a bracket, where it is the innermost open: whether it was.
+    /// One that is not stays open, and the member is refused where it is
+    /// settled. O(1).
+    pub(crate) fn bracket_closes(&mut self, bracket: Bracket, opened: Opened) -> bool {
+        let innermost = self.count.brackets.len() == opened.0 as usize + 1
+            && self.count.brackets.last() == Some(&bracket);
+        if innermost {
+            self.count.brackets.pop();
+        }
+        innermost
+    }
+
+    /// Whether a bracket of a driver is still open (`Bracket`). O(1).
+    pub(crate) fn bracket_open(&self) -> bool {
+        !self.count.brackets.is_empty()
     }
 
     /// Whether the part walked now is the whole value of the definition
@@ -2090,23 +2220,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// Walks a part given to a name of `type_`: where a driver binds the
-    /// part in front of the statement in work, it stands as the value of
-    /// that statement does (`Check::bind_type`), whatever position the
-    /// statement in work stands in. O(1) beside the walk.
+    /// Opens the walk of a part given to a name of `type_`: where a
+    /// driver binds the part in front of the statement in work, it stands
+    /// as the value of that statement does (`Check::bind_type`), whatever
+    /// position the statement in work stands in. O(1).
     ///
     /// # Errors
     ///
-    /// What the class of the type refuses.
-    pub fn given_to_name<T>(
-        &mut self,
-        type_: Value<R::Unknown>,
-        walk: impl FnOnce(&mut Self) -> T,
-    ) -> Result<T, Wrong> {
+    /// What the class of the type refuses; nothing is open then.
+    pub fn given_to_name_begins(&mut self, type_: Value<R::Unknown>) -> Result<GivenToName, Wrong> {
         self.enter_held(type_, None, crate::rules::count::Given::Name)?;
-        let walked = walk(self);
-        self.leave();
-        Ok(walked)
+        Ok(GivenToName(self.bracket_opens(Bracket::Name)))
+    }
+
+    /// Closes the walk `given_to_name_begins` opened, with what it
+    /// answered. O(1).
+    pub fn given_to_name_ends<T>(&mut self, walk: GivenToName, answer: T) -> T {
+        if self.bracket_closes(Bracket::Name, walk.0) {
+            self.leave();
+        }
+        answer
     }
 
     /// Marks where a part stands that is walked later. O(1).
@@ -2124,19 +2257,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// Walks a part where `later` marked it: the events of the walk are
-    /// replayed there, and the walk stands as the part stood. The answer
-    /// is that of the walk, and whether a call that is no term was typed
-    /// in it, which is not told the statement around this call. O(1)
-    /// beside the walk. What was walked before and kept with `later`
-    /// is handed to the walk as `kept`: it was made in the position
-    /// `later` stands the walk in again.
-    pub fn resume<K, T>(
-        &mut self,
-        later: &Later<R::Unknown>,
-        kept: K,
-        walk: impl FnOnce(&mut Self, K) -> T,
-    ) -> (T, Verdict) {
+    /// Opens the walk of a part where `later` marked it: the events of
+    /// the walk are replayed there, and the walk stands as the part
+    /// stood. What was walked before and kept with `later` was made in
+    /// the position this stands the walk in again. O(1).
+    pub fn resume_begins(&mut self, later: &Later<R::Unknown>) -> Resuming<R::Unknown> {
         let erased = std::mem::replace(&mut self.count.erased, later.erased);
         let flows = std::mem::replace(&mut self.count.flows, vec![(later.standing, later.serial)]);
         let place = std::mem::replace(&mut self.count.place, later.place);
@@ -2144,8 +2269,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Some((_, record)) = later.splice {
             self.count.writing.push(record);
         }
-        let answer = walk(self, kept);
-        if let Some((_, record)) = later.splice {
+        Resuming {
+            erased,
+            flows,
+            place,
+            around,
+            splice: later.splice,
+            opened: self.bracket_opens(Bracket::Resumed),
+        }
+    }
+
+    /// Closes the walk `resume_begins` opened: what it answered, and
+    /// whether a call that is no term was typed in it, which is not told
+    /// the statement around. O(1).
+    pub fn resume_ends<T>(&mut self, resuming: Resuming<R::Unknown>, answer: T) -> (T, Verdict) {
+        let Resuming {
+            erased,
+            flows,
+            place,
+            around,
+            splice,
+            opened,
+        } = resuming;
+        if !self.bracket_closes(Bracket::Resumed, opened) {
+            return (answer, Verdict::Term);
+        }
+        if let Some((_, record)) = splice {
             self.count.writing.pop();
             self.count.close(record);
         }
@@ -2157,37 +2306,108 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         (answer, raised)
     }
 
-    /// Walks a part in a record of its own (`Check::walked`), which is
-    /// read only where `stands` places it, or where the engine places it
-    /// early, for one walked where its rule asked it. O(1) beside the
-    /// walk.
-    pub(crate) fn apart<T>(
-        &mut self,
-        where_asked: bool,
-        walk: impl FnOnce(&mut Self) -> T,
-    ) -> (T, Logged) {
+    /// Opens a record of its own for a part (`Check::part_begins`),
+    /// which is read only where `stands` places it, or where the engine
+    /// places it early, for one walked where its rule asked it. O(1).
+    fn apart_begins(&mut self, where_asked: bool, bracket: Bracket) -> Apart {
         let start = self.count.events.len() as u32;
         let record = self.count.new_record(where_asked);
         self.count.writing.push(record);
-        let answer = walk(self);
-        self.count.writing.pop();
-        self.count.close(record);
-        let logged = Logged {
+        Apart {
             record,
             start,
-            end: self.count.events.len() as u32,
-        };
-        (answer, logged)
+            opened: self.bracket_opens(bracket),
+        }
     }
 
-    /// Walks what stands nowhere: a question a search asks, as whether
-    /// a proof is found, whose events are none of the term written. They
-    /// are placed nowhere at once, and its uses are spent on no path.
-    /// O(1) beside the walk, and the locals it used.
-    pub fn aside<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
-        let (answer, logged) = self.apart(false, walk);
-        self.placed_nowhere(logged);
+    /// Closes the record `apart_begins` opened: the events written in
+    /// it, none where it was closed out of turn. O(1).
+    fn apart_ends(&mut self, apart: Apart, bracket: Bracket) -> Option<Logged> {
+        if !self.bracket_closes(bracket, apart.opened) {
+            return None;
+        }
+        self.count.writing.pop();
+        self.count.close(apart.record);
+        Some(Logged {
+            record: apart.record,
+            start: apart.start,
+            end: self.count.events.len() as u32,
+        })
+    }
+
+    /// Opens the walk of what stands nowhere: a question a search asks,
+    /// as whether a proof is found, whose events are none of the term
+    /// written. O(1).
+    pub fn aside_begins(&mut self) -> Aside {
+        Aside(self.apart_begins(false, Bracket::Aside))
+    }
+
+    /// Closes the walk `aside_begins` opened, with what it answered: its
+    /// events are placed nowhere at once, and its uses are spent on no
+    /// path. O(the locals it used).
+    pub fn aside_ends<T>(&mut self, aside: Aside, answer: T) -> T {
+        if let Some(logged) = self.apart_ends(aside.0, Bracket::Aside) {
+            self.placed_nowhere(logged);
+        }
         answer
+    }
+
+    /// Opens the walk of a part where the rule that takes it asked it, in
+    /// the position the rule entered: the events of its walk are a record
+    /// of their own, which the rule places where it stands
+    /// (`Check::stands`). Each driver walks every part between this or
+    /// `part_apart_begins` and `part_ends`. The engine may read a
+    /// statement finished inside it before the rule takes it
+    /// (`Check::count_finished`), so the rule takes it there, with
+    /// nothing logged between. O(1).
+    pub fn part_begins(&mut self) -> PartWalk {
+        PartWalk(self.apart_begins(true, Bracket::Part))
+    }
+
+    /// Opens the walk of a part whose place a later rule decides, as the
+    /// scrutinee of a `match` that rows take or an operand that is a part
+    /// of the next: as `part_begins`, but nothing inside it is read
+    /// before it is taken, wherever and whenever that is. O(1).
+    pub fn part_apart_begins(&mut self) -> PartWalk {
+        PartWalk(self.apart_begins(false, Bracket::Part))
+    }
+
+    /// Closes the walk `part_begins` opened, with what it answered: the
+    /// part carries the record of the events of its walk, which the rule
+    /// that takes it places where it stands (`Check::stands`). A part the
+    /// walk gives that carries a record of its own stands as the whole of
+    /// this walk: its record is placed at the end of this one. O(1).
+    ///
+    /// # Errors
+    ///
+    /// What the walk refused.
+    pub fn part_ends<E>(
+        &mut self,
+        walk: PartWalk,
+        walked: Result<Typed<R::Unknown>, E>,
+    ) -> Result<Typed<R::Unknown>, E> {
+        let walked = walked.map(|mut typed| {
+            if let Some(inner) = typed.made.logged.take() {
+                self.stands(inner);
+            }
+            typed
+        });
+        let logged = self.apart_ends(walk.0, Bracket::Part);
+        walked.map(|mut typed| {
+            typed.made.logged = logged;
+            typed
+        })
+    }
+
+    /// Walks a part as `part_begins` and `part_ends` do, for the kernel's
+    /// own driver, whose walk is a rule of its own.
+    pub(crate) fn walked<E>(
+        &mut self,
+        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
+    ) -> Result<Typed<R::Unknown>, E> {
+        let part = self.part_begins();
+        let walked = walk(self);
+        self.part_ends(part, walked)
     }
 
     /// Says that a part walked stands here: its record is read here, for
@@ -2350,31 +2570,41 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         entry
     }
 
-    /// Walks a part the checker computes, `constant e` where its type is
-    /// found from it: its value is then bound in front of its statement
-    /// as a constant (`Check::bind_in_front`).
+    /// Opens the walk of a part the checker computes, `constant e` where
+    /// its type is found from it: its value is then bound in front of its
+    /// statement as a constant (`Check::bind_in_front`). A part of its
+    /// own: its events, the standing among them, stand where the
+    /// statement that binds it takes it. O(1).
+    pub fn computed_begins(&mut self) -> Computing {
+        let apart = self.apart_begins(true, Bracket::Part);
+        let entry = self.enter_constant(Value::sort(None), Computes::Always);
+        Computing(apart, entry, self.bracket_opens(Bracket::Computed))
+    }
+
+    /// Closes the walk `computed_begins` opened, with what it answered:
+    /// what the part computes to is what its standing computed. O(1)
+    /// beside reading its value.
     ///
     /// # Errors
     ///
-    /// What `walk` refuses.
-    pub fn computed<E>(
+    /// What the walk refused.
+    pub fn computed_ends<E>(
         &mut self,
-        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
+        computing: Computing,
+        walked: Result<Typed<R::Unknown>, E>,
     ) -> Result<Typed<R::Unknown>, E> {
-        // A part of its own: its events, the standing among them, stand
-        // where the statement that binds it takes it.
-        self.walked(|check| {
-            let entry = check.enter_constant(Value::sort(None), Computes::Always);
-            let walked = walk(check);
-            if let Ok(typed) = &walked {
-                check.stands_inside(typed);
-                if let Ok(value) = check.value(typed) {
-                    check.constant_ends(entry, value, typed.type_());
-                }
+        let Computing(apart, entry, opened) = computing;
+        if !self.bracket_closes(Bracket::Computed, opened) {
+            return walked;
+        }
+        if let Ok(typed) = &walked {
+            self.stands_inside(typed);
+            if let Ok(value) = self.value(typed) {
+                self.constant_ends(entry, value, typed.type_());
             }
-            check.leave();
-            walked
-        })
+        }
+        self.leave();
+        self.part_ends(PartWalk(apart), walked)
     }
 
     /// What the part of a constant standing computes to, and its type
@@ -2511,7 +2741,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// sequence is one whichever run wrote it. A part walked once the
     /// front is open stands in it where it is walked, and the statement
     /// that binds it is written into it. A front still open where the
-    /// member is settled is refused (`Wrong::FrontOpen`). O(1).
+    /// member is settled is refused (`Wrong::LeftOpen`). O(1).
     pub fn front_opens(&mut self, depth: StatementDepth) -> InFront {
         let front = depth.0.filter(|_| self.count.erased == 0).map(|began| {
             self.count.push(Event::Front { began });
@@ -2519,30 +2749,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.count.fronts.push((began, front));
             front
         });
-        InFront(front)
+        InFront(front, self.bracket_opens(Bracket::Front))
     }
 
     /// Closes the statement in front `front_opens` opened. A mark that
     /// is not the innermost open closes nothing, and the member is then
     /// refused where it is settled. O(1).
-    pub fn front_closes(&mut self, InFront(front): InFront) {
-        let Some(front) = front else {
+    pub fn front_closes(&mut self, InFront(front, opened): InFront) {
+        if !self.bracket_closes(Bracket::Front, opened) {
             return;
-        };
-        if self
-            .count
-            .fronts
-            .last()
-            .is_some_and(|&(_, open)| open == front)
-        {
+        }
+        if front.is_some() {
             self.count.push(Event::EndFront);
             self.count.fronts.pop();
         }
-    }
-
-    /// Whether a statement in front is still open (`front_opens`).
-    pub(crate) fn front_open(&self) -> bool {
-        !self.count.fronts.is_empty()
     }
 
     /// The rule of a variable: it has the type of its binder, and it is

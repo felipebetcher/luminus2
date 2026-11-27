@@ -22,15 +22,15 @@ pub use rules::call::{
 pub use rules::cells::{CutPart, FieldCell, MendPart, Piece, SizedPart};
 pub use rules::certificate::{Reach, Read, Unrefuted, reach, refutes};
 pub use rules::check::{Check, Checkpoint};
-pub use rules::class::{Answer, Answered, Held, TypeClass};
+pub use rules::class::{Answer, Answered, Answering, Held, TypeClass};
 pub use rules::computation::Matched;
 pub use rules::convert::{No, RestsOn};
 pub use rules::copies::{
     Copied, Copies, CopiesWalked, Copy, CopyFails, Crossed, Cycles, Demanded, Stopped,
 };
 pub use rules::count::{
-    Began, Fault, FaultKind, Faults, Holds, InFront, Later, Logged, Raised, Spot, Standing,
-    StatementDepth, StuckAt, Subject,
+    Aside, Began, Computing, DefinitionWalk, Fault, FaultKind, Faults, GivenToName, Holds, InFront,
+    Later, Logged, PartWalk, Raised, Resuming, Spot, Standing, StatementDepth, StuckAt, Subject,
 };
 pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};
 pub use rules::decided::{Decided, Goal};
@@ -61,8 +61,8 @@ pub use rules::run::{
 };
 pub use rules::shape::{
     Application, Arms, Asked, BinderShape, Body, BodyShape, DefaultShape, Differs,
-    EliminationShape, GoalHead, HeadShape, LiteralShape, Mentioned, NeutralShape, SequenceReader,
-    Shape, Shaped, Sign, StatementShape, Step,
+    EliminationShape, GoalHead, GoalRead, GoalReading, HeadShape, LiteralShape, Mentioned,
+    NeutralShape, Opens, SequenceReader, Shape, Shaped, Sign, StatementShape, Step, Stops,
 };
 pub use rules::stated::{RowsByBlock, RowsInForce, StatedRow, StatedRows};
 pub use rules::termination::{CycleMention, Handed, Passed, goes_down};
@@ -75,7 +75,9 @@ pub use rules::typing::{
     BinderPart, Binding, DeclaringBinding, DefaultPart, Fields, ReadingType, Sequence,
     SequenceEnds, Telescope, Valued,
 };
-pub use rules::undecided::{Blocked, Comparison, Fitted, GoesOn, Next, Undecided, Waiting};
+pub use rules::undecided::{
+    AsAsked, AtLast, Blocked, Comparison, Fitted, GoesOn, Next, Undecided, Waiting,
+};
 pub use rules::unify::Equation;
 pub use rules::value::{
     Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, ReadUnder, ReadingStart,

@@ -554,7 +554,7 @@ impl<'s> Unknowns<'s> {
 /// Every reader of the steps and of what is woken below goes through it
 /// first, so none reads them short of what the kernel told. O(what was
 /// told and what waited on it).
-pub(crate) fn told(check: &mut Ck<'_>) {
+pub(crate) fn told(check: &mut Ck<'_, '_>) {
     for waits in check.take_kinds_waiting() {
         let unknowns = &mut crate::elaboration::unknowns(check);
         let place = unknowns.entry(waits.question.unknown()).place;
@@ -571,7 +571,7 @@ pub(crate) fn told(check: &mut Ck<'_>) {
         unknowns.wait_new(waits.on, Waiting::new(what, place, waits.refined));
     }
     for Comparison { found, expected } in check.take_handed_back() {
-        let run = check.run();
+        let run = &*check.elaboration;
         let (place, refined) = (run.place(run.standing_at), check.refinement());
         let step = Waiting::new(Waits::Comparison { found, expected }, place, refined);
         crate::elaboration::unknowns(check).woken_new(step);
@@ -582,28 +582,28 @@ pub(crate) fn told(check: &mut Ck<'_>) {
 }
 
 /// How many steps wait or waited, what the kernel told taken first.
-pub(crate) fn steps(check: &mut Ck<'_>) -> usize {
+pub(crate) fn steps(check: &mut Ck<'_, '_>) -> usize {
     told(check);
     crate::elaboration::unknowns(check).steps()
 }
 
 /// How many steps are woken and not taken up, what the kernel gave since
 /// woken first: a mark for `next_ready`, of what is woken from here on.
-pub(crate) fn woken_so_far(check: &mut Ck<'_>) -> usize {
+pub(crate) fn woken_so_far(check: &mut Ck<'_, '_>) -> usize {
     told(check);
     crate::elaboration::unknowns(check).woken_so_far()
 }
 
 /// The next step woken since `mark` to take up (`Unknowns::next_ready`),
 /// what the kernel gave since woken first.
-pub(crate) fn next_ready(check: &mut Ck<'_>, mark: usize, woken: Woken) -> Option<u32> {
+pub(crate) fn next_ready(check: &mut Ck<'_, '_>, mark: usize, woken: Woken) -> Option<u32> {
     told(check);
     crate::elaboration::unknowns(check).next_ready(mark, woken)
 }
 
 /// Drops what is woken above the floor of the innermost attempt, what
 /// the kernel gave since woken first.
-pub(crate) fn clear_ready(check: &mut Ck<'_>) {
+pub(crate) fn clear_ready(check: &mut Ck<'_, '_>) {
     told(check);
     crate::elaboration::unknowns(check).clear_ready();
 }

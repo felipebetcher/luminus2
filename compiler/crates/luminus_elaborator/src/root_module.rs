@@ -25,8 +25,8 @@ pub const MAIN: &str = "main";
 
 /// Where the statement just elaborated in a root module defines `main`,
 /// asks its type.
-pub(crate) fn defined(check: &mut Ck<'_>) {
-    let run = check.run();
+pub(crate) fn defined(check: &mut Ck<'_, '_>) {
+    let run = &*check.elaboration;
     let statement = run.statement;
     let name = match statement.statement(statement.root()) {
         StatementForm::Definition { name, .. } | StatementForm::External { name, .. } => name,
@@ -46,7 +46,7 @@ pub(crate) fn defined(check: &mut Ck<'_>) {
 
 /// Says LUS6005 at `main` where its type is none of the three. The
 /// definition stands: what mentions it is checked as written.
-fn typed(check: &mut Ck<'_>, member: Member, at: At) -> Elab<()> {
+fn typed(check: &mut Ck<'_, '_>, member: Member, at: At) -> Elab<()> {
     let type_ = match check.writer().declaration(member) {
         Some(
             luminus_terms::Declaration::Definition { type_, .. }
@@ -60,7 +60,7 @@ fn typed(check: &mut Ck<'_>, member: Member, at: At) -> Elab<()> {
     if fits(check, type_)? {
         return Ok(());
     }
-    let _ = check.run_mut().error(
+    let _ = check.elaboration.error(
         Code::WrongMain,
         at,
         Message::new(
@@ -71,8 +71,8 @@ fn typed(check: &mut Ck<'_>, member: Member, at: At) -> Elab<()> {
 }
 
 /// Whether a type is one of the three of `main`.
-fn fits(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
-    let run = check.run_mut();
+fn fits(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<bool> {
+    let run = &mut *check.elaboration;
     let (Some(effects), Some(event), Some(exited), Some(list)) = (
         run.role(Role::Effects),
         run.role(Role::Event),
@@ -91,7 +91,7 @@ fn fits(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
     }
     // `Effects(.Nil)`, the `.Nil` of a `List(Event)`.
     let Some(nil) = check
-        .run()
+        .elaboration
         .constructors(Some(list.0), list.1)
         .and_then(|constructors| constructors.first())
         .map(|nil| nil.member)
@@ -113,7 +113,7 @@ fn fits(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
         return Ok(true);
     }
     // `Result` of the two.
-    let Some(result_former) = check.run_mut().role(Role::Result) else {
+    let Some(result_former) = check.elaboration.role(Role::Result) else {
         return Ok(false);
     };
     let Some(arguments) = head_arguments(check, result, result_former)? else {
@@ -130,7 +130,7 @@ fn fits(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
 
 /// A member of the library at values.
 fn applied<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     (block, member): (&'s std::sync::Arc<luminus_terms::Block>, Member),
     values: &[Value<Unknown>],
 ) -> Elab<Value<Unknown>> {
@@ -138,7 +138,7 @@ fn applied<'s>(
     Ok(crate::unify::applied(check, luminus_kernel::Callee::Member(target), values)?.0)
 }
 
-fn converts(check: &mut Ck<'_>, left: Value<Unknown>, right: Value<Unknown>) -> Elab<bool> {
+fn converts(check: &mut Ck<'_, '_>, left: Value<Unknown>, right: Value<Unknown>) -> Elab<bool> {
     Ok(matches!(
         crate::unify::converted(check, left, right)?,
         luminus_kernel::Conversion::Equal
@@ -149,7 +149,7 @@ fn converts(check: &mut Ck<'_>, left: Value<Unknown>, right: Value<Unknown>) -> 
 /// is `Effects` at a log, each field before it a log, `List(Event)`, as
 /// the `_` of a result is an erased field before the one that reads it.
 fn effects_back<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     type_: Value<Unknown>,
     (effects, log): (
         (&'s std::sync::Arc<luminus_terms::Block>, Member),
@@ -178,7 +178,7 @@ fn effects_back<'s>(
 /// The arguments of a type whose head is a member of the library, where
 /// it is that member.
 fn head_arguments<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     type_: Value<Unknown>,
     (block, member): (&'s std::sync::Arc<luminus_terms::Block>, Member),
 ) -> Elab<Option<Vec<Value<Unknown>>>> {
@@ -207,8 +207,8 @@ fn head_arguments<'s>(
 
 /// Says LUS2041 where a name is the `main` of a root module, a
 /// definition of the file, mentioned in code that runs.
-pub(crate) fn mentioned(check: &mut Ck<'_>, name: Token) {
-    let run = check.run();
+pub(crate) fn mentioned(check: &mut Ck<'_, '_>, name: Token) {
+    let run = &*check.elaboration;
     let written = run.statement.token_text(name);
     if !run.names.header.root_module
         || written != MAIN
@@ -224,7 +224,7 @@ pub(crate) fn mentioned(check: &mut Ck<'_>, name: Token) {
     if !of_file {
         return;
     }
-    let _ = check.run_mut().error(
+    let _ = check.elaboration.error(
         Code::MainUsedAsValue,
         crate::elaboration::token(name),
         Message::new(
@@ -235,8 +235,8 @@ pub(crate) fn mentioned(check: &mut Ck<'_>, name: Token) {
 
 /// Says LUS2041 where `self`, or the label of its function, names the
 /// `main` of a root module in code that runs.
-pub(crate) fn named_inside(check: &mut Ck<'_>, member: Member, at: At) {
-    let run = check.run();
+pub(crate) fn named_inside(check: &mut Ck<'_, '_>, member: Member, at: At) {
+    let run = &*check.elaboration;
     let statement = run.statement;
     let defines_main = match statement.statement(statement.root()) {
         StatementForm::Definition { name, .. } => statement.token_text(name) == MAIN,
@@ -249,7 +249,7 @@ pub(crate) fn named_inside(check: &mut Ck<'_>, member: Member, at: At) {
     {
         return;
     }
-    let _ = check.run_mut().error(
+    let _ = check.elaboration.error(
         Code::MainUsedAsValue,
         at,
         Message::new("`main` runs once: `self` inside it would run it again"),

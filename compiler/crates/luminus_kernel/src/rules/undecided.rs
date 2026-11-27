@@ -68,6 +68,7 @@
 
 use crate::rules::check::Check;
 use crate::rules::convert::No;
+use crate::rules::count::{Bracket, Opened};
 use crate::rules::run::{Conversion, Refusal, Run, Wrong};
 use crate::rules::value::Value;
 use luminus_terms::Read as _;
@@ -402,15 +403,35 @@ pub trait GoesOn<'s, R: Run<'s>>: sealed::Sealed {
     }
 }
 
+/// A question asked at last (`Check::at_last_begins`): whether the one
+/// around was. Only `Check::at_last_ends` takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct AtLast(bool, Opened);
+
+/// What is asked of a pair as it was asked (`Check::as_asked_begins`):
+/// whether levels were set aside for it. Only `Check::as_asked_ends`
+/// takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct AsAsked(bool, Opened);
+
 impl<'s, R: Run<'s>> Check<'s, R> {
-    /// Runs `inside` with two calls of one definition that wait compared
-    /// by their arguments: a question asked at last, as the end of a
-    /// definition asks the comparisons still waiting, and the pairs it
-    /// leaves blocked gone on from at last too.
-    pub fn at_last<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> T {
+    /// Opens a question asked at last, as the end of a definition asks
+    /// the comparisons still waiting, and the pairs it leaves blocked
+    /// gone on from at last too: two calls of one definition that wait
+    /// are compared by their arguments until `at_last_ends`. O(1).
+    pub fn at_last_begins(&mut self) -> AtLast {
         let around = std::mem::replace(&mut self.state.at_last, true);
-        let answer = inside(self);
-        self.state.at_last = around;
+        AtLast(around, self.bracket_opens(Bracket::AtLast))
+    }
+
+    /// Closes the question `at_last_begins` opened, with what it
+    /// answered. O(1).
+    pub fn at_last_ends<T>(&mut self, at_last: AtLast, answer: T) -> T {
+        if self.bracket_closes(Bracket::AtLast, at_last.1) {
+            self.state.at_last = at_last.0;
+        }
         answer
     }
 
@@ -424,27 +445,30 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         pair: &Undecided<R::Unknown>,
     ) -> Result<Conversion<R::Unknown>, Wrong> {
-        self.as_asked(pair, |check| {
-            if pair.fit {
-                check.conversion_fit(pair.left, pair.right)
-            } else {
-                check.conversion(pair.left, pair.right)
-            }
-        })
+        let asked = self.as_asked_begins(pair);
+        let answer = if pair.fit {
+            self.conversion_fit(pair.left, pair.right)
+        } else {
+            self.conversion(pair.left, pair.right)
+        };
+        self.as_asked_ends(asked, answer)
     }
 
-    /// Runs `inside` as the pair was asked: with levels set aside where
-    /// they were.
-    pub fn as_asked<T>(
-        &mut self,
-        pair: &Undecided<R::Unknown>,
-        inside: impl FnOnce(&mut Self) -> T,
-    ) -> T {
+    /// Opens what is asked of a pair as it was asked: with levels set
+    /// aside where they were, until `as_asked_ends`. O(1).
+    pub fn as_asked_begins(&mut self, pair: &Undecided<R::Unknown>) -> AsAsked {
         if pair.levels_aside {
-            self.levels_aside(inside)
-        } else {
-            inside(self)
+            self.state.levels_aside += 1;
         }
+        AsAsked(pair.levels_aside, self.bracket_opens(Bracket::AsAsked))
+    }
+
+    /// Closes what `as_asked_begins` opened, with what it answered. O(1).
+    pub fn as_asked_ends<T>(&mut self, asked: AsAsked, answer: T) -> T {
+        if self.bracket_closes(Bracket::AsAsked, asked.1) && asked.0 {
+            self.state.levels_aside -= 1;
+        }
+        answer
     }
 
     /// The pair, waiting on another unknown, which whoever tried to solve

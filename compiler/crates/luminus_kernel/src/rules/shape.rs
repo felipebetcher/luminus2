@@ -102,6 +102,49 @@ pub type Opens<'f, C, U, E> = dyn FnMut(&mut C, Value<U>) -> Result<Option<Value
 /// a step (`Check::goal_head`).
 pub type Stops<'f, C, U, T, E> = dyn FnMut(&mut C, Value<U>) -> Result<Option<T>, E> + 'f;
 
+/// The reading of a goal's head in work (`Check::goal_reading`): the
+/// value to read next, the result so far, and the value met that its
+/// reader has not said it stops at.
+#[derive(Clone, Copy, Debug)]
+pub struct GoalReading<U> {
+    value: Value<U>,
+    result: Value<U>,
+    met: Option<Value<U>>,
+}
+
+impl<U: Copy> GoalReading<U> {
+    /// Goes on from the result of the function type met, which its
+    /// reader opened.
+    pub fn goes_on(&mut self, opened: Value<U>) {
+        self.value = opened;
+        self.result = opened;
+    }
+
+    /// The result of the last function type opened, or the goal itself
+    /// where none was.
+    #[must_use]
+    pub fn result(&self) -> Value<U> {
+        self.result
+    }
+}
+
+/// A step of the reading of a goal's head (`Check::goal_read`).
+#[derive(Clone, Copy, Debug)]
+pub enum GoalRead<U> {
+    /// A value met on the way, forced: its reader stops at it, or reads
+    /// on.
+    Meets(Value<U>),
+    /// A function type its reader did not stop at: it opens it and goes
+    /// on from its result (`GoalReading::goes_on`), or leaves it as the
+    /// result.
+    FunctionType(Value<U>),
+    /// The unknown of whoever runs the rules that the head waits on.
+    Waits(U),
+    /// No head its reader stopped at: the result of the last function
+    /// type opened, or the goal itself where none was.
+    Result(Value<U>),
+}
+
 /// What the reading of a goal's head met (`Check::goal_head`).
 #[derive(Clone, Copy, Debug)]
 pub enum GoalHead<T, U> {
@@ -383,56 +426,84 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.force(&self.work, value)
     }
 
-    /// The head of a goal, read a step at a time: each value met on the
-    /// way is shown first to `stop`, which says what it is where the
-    /// reading stops there; a function type it does not stop at is given
-    /// to `open`, which opens it and gives its result or leaves it as the
-    /// result; a member at its arguments or a value that waits is opened
-    /// one step as a rule that compares opens it (`opened_value`). So a definition
-    /// that plays a role is met before it unfolds to what it stands for:
-    /// the one reader of a goal's head, for the rule of a judgment, the
-    /// driver of the deciders, the table of instances and what decided
-    /// arithmetic reads of a proposition. This is how Lean
-    /// reads the head constant of a goal under reducible unfolding. O(the
-    /// steps to the head and the binders opened).
+    /// The reading of the head of a goal, a step at a time
+    /// (`goal_read`): each value met on the way is shown first to whoever
+    /// reads, which says what it is where the reading stops there; a
+    /// function type it does not stop at is opened by the reader, which
+    /// gives its result or leaves it as the result; a member at its
+    /// arguments or a value that waits is opened one step as a rule that
+    /// compares opens it (`opened_value`). So a definition that plays a
+    /// role is met before it unfolds to what it stands for: the one
+    /// reader of a goal's head, for the rule of a judgment, the driver of
+    /// the deciders, the table of instances and what decided arithmetic
+    /// reads of a proposition. This is how Lean reads the head constant
+    /// of a goal under reducible unfolding. O(1).
+    #[must_use]
+    pub fn goal_reading(&self, goal: Value<R::Unknown>) -> GoalReading<R::Unknown> {
+        GoalReading {
+            value: goal,
+            result: goal,
+            met: None,
+        }
+    }
+
+    /// The next step of the reading of a goal's head. O(the steps to the
+    /// next value met).
     ///
     /// # Errors
     ///
-    /// What `open` and `stop` refuse, and the bound of the check.
-    pub fn goal_head<T, E: From<Wrong>>(
+    /// The bound of the check.
+    pub fn goal_read(
+        &mut self,
+        reading: &mut GoalReading<R::Unknown>,
+    ) -> Result<GoalRead<R::Unknown>, Wrong> {
+        loop {
+            let Some(forced) = reading.met.take() else {
+                let forced = self.force(reading.value)?;
+                if let Some(unknown) = self.state.flexible(forced) {
+                    return Ok(GoalRead::Waits(unknown));
+                }
+                reading.met = Some(forced);
+                return Ok(GoalRead::Meets(forced));
+            };
+            match forced {
+                Value::FunctionType(_) => return Ok(GoalRead::FunctionType(forced)),
+                // One step, as a rule that compares takes it: a
+                // definition, a rule of computation, a cast, a local a
+                // refinement defined.
+                Value::Rigid(_) | Value::Neutral(_) | Value::Local(_) => {
+                    match self.opened_value(forced)? {
+                        Some(next) => reading.value = next,
+                        None => return Ok(GoalRead::Result(reading.result)),
+                    }
+                }
+                _ => return Ok(GoalRead::Result(reading.result)),
+            }
+        }
+    }
+
+    /// The head of a goal read to its end by the kernel's own readers,
+    /// with `stop` and `open` as `goal_reading` says.
+    pub(crate) fn goal_head<T, E: From<Wrong>>(
         &mut self,
         goal: Value<R::Unknown>,
         open: &mut Opens<'_, Self, R::Unknown, E>,
         stop: &mut Stops<'_, Self, R::Unknown, T, E>,
     ) -> Result<GoalHead<T, R::Unknown>, E> {
-        let mut value = goal;
-        let mut result = goal;
+        let mut reading = self.goal_reading(goal);
         loop {
-            let forced = self.force(value)?;
-            if let Some(unknown) = self.state.flexible(forced) {
-                return Ok(GoalHead::Waits(unknown));
-            }
-            if let Some(said) = stop(self, forced)? {
-                return Ok(GoalHead::Stopped(said, forced));
-            }
-            match forced {
-                Value::FunctionType(_) => match open(self, forced)? {
-                    Some(opened) => {
-                        value = opened;
-                        result = opened;
-                    }
-                    None => return Ok(GoalHead::Result(result)),
-                },
-                Value::Rigid(_) | Value::Neutral(_) | Value::Local(_) => {
-                    // One step, as a rule that compares takes it: a
-                    // definition, a rule of computation, a cast, a local
-                    // a refinement defined.
-                    match self.opened_value(forced)? {
-                        Some(next) => value = next,
-                        None => return Ok(GoalHead::Result(result)),
+            match self.goal_read(&mut reading)? {
+                GoalRead::Waits(unknown) => return Ok(GoalHead::Waits(unknown)),
+                GoalRead::Result(result) => return Ok(GoalHead::Result(result)),
+                GoalRead::Meets(forced) => {
+                    if let Some(said) = stop(self, forced)? {
+                        return Ok(GoalHead::Stopped(said, forced));
                     }
                 }
-                _ => return Ok(GoalHead::Result(result)),
+                GoalRead::FunctionType(function) => match open(self, function)? {
+                    Some(opened) => reading.goes_on(opened),
+                    None => return Ok(GoalHead::Result(reading.result())),
+                },
             }
         }
     }

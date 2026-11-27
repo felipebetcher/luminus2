@@ -84,6 +84,7 @@
 use luminus_terms::{Class, Declaration, Kind, Known};
 
 use crate::rules::check::Check;
+use crate::rules::count::{Bracket, Opened};
 use crate::rules::run::{Part, Refusal, Run, Wrong};
 use crate::rules::value::{Arguments, Global, Head, Holding, Local, Origin, RigidNode, Value};
 use crate::rules::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
@@ -348,19 +349,46 @@ impl<T> Answered<T> {
     }
 }
 
+/// A binder of a function type: its position, and its type.
+pub type BinderAt<U> = (usize, Value<U>);
+
+/// A question whose answer is told with whether it is final
+/// (`Check::answered_begins`). Only `Check::answered_ends` takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct Answering(bool, Opened);
+
 impl<'s, R: Run<'s>> Check<'s, R> {
-    /// What `walk` answers, and whether it is final: whether no class it
-    /// read was found from a `type` that lacks constructors or from a
-    /// kind that is the least so far. What is read around it is told
-    /// nothing of it.
-    pub fn answered<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> Answered<T> {
+    /// Opens a question whose answer is told with whether it is final
+    /// (`answered_ends`). What is read around it is told nothing of it.
+    /// O(1).
+    pub fn answered_begins(&mut self) -> Answering {
         let before = std::mem::replace(&mut self.walking.unwhole, false);
-        let value = walk(self);
+        Answering(before, self.bracket_opens(Bracket::Answered))
+    }
+
+    /// Closes the question `answered_begins` opened: what it answered,
+    /// and whether that is final, whether no class it read was found from
+    /// a `type` that lacks constructors or from a kind that is the least
+    /// so far. O(1).
+    pub fn answered_ends<T>(&mut self, answering: Answering, value: T) -> Answered<T> {
+        let Answering(before, opened) = answering;
+        if !self.bracket_closes(Bracket::Answered, opened) {
+            return Answered::NotFinal(value);
+        }
         if std::mem::replace(&mut self.walking.unwhole, before) {
             Answered::NotFinal(value)
         } else {
             Answered::Final(value)
         }
+    }
+
+    /// What `walk`, a question of the kernel's own, answers, as
+    /// `answered_begins` and `answered_ends` tell it.
+    pub(crate) fn answered<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> Answered<T> {
+        let answering = self.answered_begins();
+        let value = walk(self);
+        self.answered_ends(answering, value)
     }
 
     /// Whether two binders of one type, marked `left` and `right`, are
@@ -756,12 +784,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// no later binder and no result mentions the binder, so no
     /// unification fixes it, and no stage answers for its type, which
     /// has no one value, is no proposition and no fact, and is no token.
-    /// A key is given at each call that is compiled, a type whose head is
-    /// a variable is what each call makes it, and `proposed` says which
-    /// types a stage of whoever proposes the block answers for: the table
-    /// of instances. A binder whose type waits on an unknown is none of
-    /// them. O(the binders squared
-    /// in the worst case, each a read of a type).
+    /// A key is given at each call that is compiled, and a type whose
+    /// head is a variable is what each call makes it. Each is given with
+    /// its type, which a stage of whoever proposes the block may answer
+    /// for, as the table of instances does: that is its to read after. A
+    /// binder whose type waits on an unknown is none of them. O(the
+    /// binders squared in the worst case, each a read of a type).
     ///
     /// # Errors
     ///
@@ -769,8 +797,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn defaults_no_call_finds(
         &mut self,
         function_type: Value<R::Unknown>,
-        proposed: &mut dyn FnMut(&mut Self, Value<R::Unknown>) -> bool,
-    ) -> Rule<'s, Vec<usize>, R> {
+    ) -> Rule<'s, Vec<BinderAt<R::Unknown>>, R> {
         let mut telescope = self.telescope(function_type)?;
         let signs = self.signature(&telescope)?;
         let closure = self.closure_of(&telescope);
@@ -811,7 +838,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .constant;
             let answered = open
                 || key
-                || proposed(self, type_)
                 || !matches!(self.one_value(type_), Ok(None))
                 || !matches!(self.found_in_scope(type_), Ok(false))
                 || !matches!(self.held(sign.mark, type_, Held::Linear), Ok(Held::Ghost));
@@ -829,7 +855,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 mentioned = self.names_local(later, local)?;
             }
             if !mentioned {
-                none.push(position);
+                none.push((position, type_));
             }
         }
         Ok(none)

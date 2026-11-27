@@ -937,15 +937,11 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
     /// # Errors
     ///
     /// What giving the entry its value refuses (`Check::give_entry`).
-    pub fn settle_late(
-        &mut self,
-        late: Late,
-        acts: impl Fn(luminus_terms::Member) -> bool,
-    ) -> Result<(), Refusal<Unknown>> {
-        let new_value = late.members.iter().any(|leaned| {
-            self.leaned_decided(*leaned, |member| Some(acts(member)))
-                .unwrap_or(false)
-        });
+    pub fn settle_late(&mut self, late: Late, acts: &[bool]) -> Result<(), Refusal<Unknown>> {
+        let new_value = late
+            .members
+            .iter()
+            .any(|leaned| self.leaned_decided_as(*leaned, acts));
         let term = match new_value {
             true => {
                 self.state.region.locals[late.local.0].value = None;

@@ -59,14 +59,14 @@ use crate::unify::fits;
 /// O(the scope) to see that nothing else names the variable, beside the
 /// walk of the branch.
 pub(crate) fn transport<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     node: Node,
     rows: &[(Node, Node)],
     (scrutinee_type, scrutinee_value): (Value<Unknown>, Value<Unknown>),
     asked: Expected<Unknown>,
 ) -> Elab<Option<Typed<Unknown>>> {
     let expected = asked.type_();
-    let statement = check.run().statement;
+    let statement = check.elaboration.statement;
     let [(pattern, body)] = rows else {
         return Ok(None);
     };
@@ -90,8 +90,8 @@ pub(crate) fn transport<'s>(
     let Some((variable, other)) = sides else {
         return Ok(None);
     };
-    for entry in 0..check.run().scope.len() {
-        let Value::Local(local) = check.run().scope[entry].local else {
+    for entry in 0..check.elaboration.scope.len() {
+        let Value::Local(local) = check.elaboration.scope[entry].local else {
             continue;
         };
         if local == variable || Value::Local(local) == scrutinee_value {
@@ -127,7 +127,7 @@ pub(crate) fn transport<'s>(
             // The cast is typed with nothing refined, so the branch is
             // walked with the name of the variable bound to the other
             // side: where it names the variable, it names that value.
-            let run = check.run();
+            let run = &*check.elaboration;
             let depth = run.scope.len();
             let named = run
                 .scope
@@ -141,9 +141,9 @@ pub(crate) fn transport<'s>(
             // The binding is held as the variable is.
             let mut writing = Writing::new(check, 1, Some(expected));
             writing.bind_in_place_of(check, other, of, name, mark)?;
-            check.run_mut().context.push(Front::Writing(writing));
+            check.elaboration.context.push(Front::Writing(writing));
             let walked = check_against(check, *body, expected);
-            let Front::Writing(writing) = check.run_mut().context.pop::<Front>() else {
+            let Front::Writing(writing) = check.elaboration.context.pop::<Front>() else {
                 return Err(luminus_kernel::Wrong::Malformed.into());
             };
             writing.finish(check, depth, walked?)
@@ -160,21 +160,21 @@ pub(crate) fn transport<'s>(
 /// given the type `F(from)` and answers the value cast. The answer is the
 /// cast and the type `F(to)` it is of.
 fn cast_over<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     of: Value<Unknown>,
     (from_side, to_side): (Value<Unknown>, Value<Unknown>),
     (whole, leaf): (Value<Unknown>, Value<Unknown>),
     proof: Value<Unknown>,
-    value: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
+    value: impl FnOnce(&mut Ck<'_, 's>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
     // The family stands where nothing is counted, three times: made once,
     // in the type the cast is from, and given again in the two others.
     let mut family: Option<Typed<Unknown>> = None;
-    let again = |check: &mut Ck<'s>, family: &Option<Typed<Unknown>>| -> Elab<Typed<Unknown>> {
+    let again = |check: &mut Ck<'_, 's>, family: &Option<Typed<Unknown>>| -> Elab<Typed<Unknown>> {
         let family = family.as_ref().ok_or(luminus_kernel::Wrong::Malformed)?;
         Ok(check.again(family)?)
     };
-    let applied = |check: &mut Ck<'s>, function: Typed<Unknown>, side: Value<Unknown>| {
+    let applied = |check: &mut Ck<'_, 's>, function: Typed<Unknown>, side: Value<Unknown>| {
         let subject = check.subject();
         crate::call::called(check, function, &subject, 1, |check, parameter| {
             Ok::<_, Stop>(crate::unify::written_back(check, side, parameter.expected)?)
@@ -221,13 +221,13 @@ fn cast_over<'s>(
 /// type `whole` with `leaf` written as that value, typed by the rules of
 /// a function type and of a function, and bound with its type.
 fn family_of(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     of: Value<Unknown>,
     whole: Value<Unknown>,
     leaf: Value<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let began = check.began();
-    let depth = check.run().scope.len();
+    let depth = check.elaboration.scope.len();
     let family_type = crate::signatures::function_type_driven(
         check,
         1,
@@ -242,10 +242,10 @@ fn family_of(
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, _, local| check.run_mut().enter(None, local),
+        |check, _, local| check.elaboration.enter(None, local),
         |check, _| sort(check, None, false),
     );
-    check.run_mut().leave(depth);
+    check.elaboration.leave(depth);
     let (family_type, _) = family_type?;
     let asked = check.as_expected(&family_type)?;
     let family = crate::functions::function_driven(
@@ -254,7 +254,7 @@ fn family_of(
         Some(Kind::Erased),
         1,
         |_, _| None,
-        |check, _, local, mark| check.run_mut().enter_marked(None, local, mark),
+        |check, _, local, mark| check.elaboration.enter_marked(None, local, mark),
         |check, inside, result| {
             let level = check.writer().depth() - 1;
             let over =
@@ -263,15 +263,15 @@ fn family_of(
             Ok(crate::expression::by_rule(check, typed, result)??)
         },
     );
-    check.run_mut().leave(depth);
+    check.elaboration.leave(depth);
     with_its_type(check, family?, &began)
 }
 
 /// A proof in scope, by the rule of a variable where it is one, and
 /// written back and typed by the rules otherwise.
-pub(crate) fn proved(check: &mut Ck<'_>, proof: Value<Unknown>) -> Elab<Typed<Unknown>> {
+pub(crate) fn proved(check: &mut Ck<'_, '_>, proof: Value<Unknown>) -> Elab<Typed<Unknown>> {
     match check.force(proof)? {
-        Value::Local(local) if check.run().locals.contains_key(&local) => {
+        Value::Local(local) if check.elaboration.locals.contains_key(&local) => {
             Ok(check.variable(Fresh::NEW, local)?)
         }
         _ => Ok(check.written_typed(proof)?),
@@ -288,7 +288,7 @@ type Equation = [Value<Unknown>; 2];
 /// equation at `List(Content(T))` proves nothing at `Array(T, n)`.
 /// O(the scope) comparisons.
 fn equation_in_scope(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     (one, other): (Value<Unknown>, Value<Unknown>),
     of: Option<Value<Unknown>>,
 ) -> Elab<Option<Equation>> {
@@ -322,7 +322,7 @@ fn equation_in_scope(
 /// proof is written again where the cast reads it, where nothing is
 /// counted.
 fn decided_equation(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     (one, other): (Value<Unknown>, Value<Unknown>),
     of: Option<Value<Unknown>>,
@@ -365,7 +365,7 @@ enum Proof {
 /// sides have; the kernel types a proof of one at its goal, so a side of
 /// another type makes a proof it refuses. O(two comparisons).
 pub(crate) fn equation_goal(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     at: crate::names::At,
     [of, one, other]: [Value<Unknown>; 3],
 ) -> Elab<Option<Value<Unknown>>> {
@@ -403,7 +403,7 @@ type Pair = (Vec<Step>, Proof, Value<Unknown>);
 /// no argument that differs is read by the type of a later one or of the
 /// result: the family over it would be no type.
 fn differing(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     (found, expected): (Value<Unknown>, Value<Unknown>),
     of: Option<Value<Unknown>>,
@@ -453,7 +453,10 @@ fn differing(
 
 /// Whether two values are applications of functions that do not
 /// convert, or not both applications.
-fn heads_differ(check: &mut Ck<'_>, (one, other): (Value<Unknown>, Value<Unknown>)) -> Elab<bool> {
+fn heads_differ(
+    check: &mut Ck<'_, '_>,
+    (one, other): (Value<Unknown>, Value<Unknown>),
+) -> Elab<bool> {
     let (Some((function, _)), Some((asked, _))) =
         (check.application(one)?, check.application(other)?)
     else {
@@ -464,7 +467,7 @@ fn heads_differ(check: &mut Ck<'_>, (one, other): (Value<Unknown>, Value<Unknown
 
 /// Whether a type is a sort, or a function type to one at any depth:
 /// whether its values are types or families of types. O(the binders).
-fn gives_a_sort(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
+fn gives_a_sort(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<bool> {
     let mut at = type_;
     loop {
         match check.weak_head(at)? {
@@ -486,7 +489,7 @@ fn gives_a_sort(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
 /// application, or where an argument that differs is read by the type of
 /// a later one or of the result.
 fn arguments(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     (found, expected): (Value<Unknown>, Value<Unknown>),
     path: &mut Vec<Step>,
@@ -584,7 +587,7 @@ fn arguments(
 /// and for each pair that differs O(the scope) for its proof, and decided
 /// equality where the arguments of the pair do not prove it.
 pub(crate) fn cast_where_equal(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     typed: Typed<Unknown>,
     expected: Value<Unknown>,
@@ -646,7 +649,7 @@ pub(crate) fn cast_where_equal(
 /// does not follow which pair came first. O(the comparison, and the
 /// pairs each solved or asked once for each unknown it waited on).
 fn solved_beside(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     found: Value<Unknown>,
     expected: Value<Unknown>,
 ) -> Elab<bool> {
@@ -674,7 +677,7 @@ fn solved_beside(
 /// (`unify.rs`, `stages`). Where it fails, the error is the mismatch the
 /// cast stood for, of the two types whole (`deciders::Failing`).
 fn waiting_proof(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     of: Value<Unknown>,
     (one, other): (Value<Unknown>, Value<Unknown>),
@@ -691,7 +694,7 @@ fn waiting_proof(
         crate::unknowns::Purpose::Hole { owed: None },
     )?;
     check
-        .run_mut()
+        .elaboration
         .logs
         .hole_fails
         .insert(hole, crate::deciders::Failing::Cast(types.0, types.1));
@@ -713,7 +716,7 @@ pub(crate) type Cast = (
 /// takes the one before as its value. Nests once for each cast, which
 /// is one for each pair that differs.
 fn casts_over(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     casts: &[Cast],
     value: Typed<Unknown>,

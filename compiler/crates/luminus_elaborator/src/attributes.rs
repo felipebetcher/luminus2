@@ -265,11 +265,11 @@ pub(crate) struct Attributes {
 /// The attributes of a statement, checked against the table and against
 /// what the form of the statement shows.
 pub(crate) fn read(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     attributes: Option<Children<'_>>,
     target: Target,
 ) -> Elab<Attributes> {
-    let statement = check.run().statement;
+    let statement = check.elaboration.statement;
     let mut read = Attributes::default();
     let mut seen: Vec<&'static str> = Vec::new();
     for node in attributes.into_iter().flatten() {
@@ -279,7 +279,7 @@ pub(crate) fn read(
             return Err(unknown(check, attribute.name));
         };
         if seen.contains(&entry.name) {
-            return Err(check.run_mut().error(
+            return Err(check.elaboration.error(
                 Code::AttributeDoesNotFit,
                 at_node(node),
                 Message::new("an attribute is written once"),
@@ -290,7 +290,7 @@ pub(crate) fn read(
         let Some(argument) = shaped(statement, entry.arguments, &arguments) else {
             return Err(misplaced(check, entry, node));
         };
-        let library = check.run().names.header.library;
+        let library = check.elaboration.names.header.library;
         let stands = match (entry.place, target) {
             (Place::RunningFunction | Place::Function, Target::Definition { function, .. }) => {
                 function
@@ -329,7 +329,7 @@ pub(crate) fn read(
                 };
                 read.depth = Some((node, binder));
             }
-            Reading::OnlyWhenClosed => check.run_mut().of_statement.only_when_closed = true,
+            Reading::OnlyWhenClosed => check.elaboration.of_statement.only_when_closed = true,
             Reading::Tag => {
                 let width = match argument {
                     Argument::Name("u8") => TagWidth::U8,
@@ -344,14 +344,14 @@ pub(crate) fn read(
                     unreachable!("the argument of `role` is a name")
                 };
                 let Some(role) = Role::of_name(text) else {
-                    return Err(check.run_mut().error(
+                    return Err(check.elaboration.error(
                         Code::AttributeDoesNotFit,
                         at_node(node),
                         Message::new("no role is named `{name}`")
                             .with("name", Named::Text(text.to_owned())),
                     ));
                 };
-                let run = check.run();
+                let run = &*check.elaboration;
                 let here = run
                     .names
                     .header
@@ -360,7 +360,7 @@ pub(crate) fn read(
                 let first = run.program.roles.declaration(role);
                 if first != here {
                     let module = first.map_or("", |(module, _)| run.program.roles.name(module));
-                    return Err(check.run_mut().error(
+                    return Err(check.elaboration.error(
                         Code::NameDefinedTwice,
                         at_node(node),
                         Message::new(
@@ -398,8 +398,8 @@ pub(crate) fn read(
                 let Argument::Number(factor) = argument else {
                     unreachable!("the argument of `budget` is a number")
                 };
-                check.run_mut().of_statement.budget = Some(factor);
-                let limits = check.run().kernel.limits().times(factor.get());
+                check.elaboration.of_statement.budget = Some(factor);
+                let limits = check.elaboration.kernel.limits().times(factor.get());
                 check.within(limits);
             }
         }
@@ -414,7 +414,7 @@ pub(crate) fn read(
 /// declared with `polarity` states, and the binder `depth` names, whose
 /// type admission checks (`luminus_kernel`, `admit.rs`).
 pub(crate) fn placed(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     attributes: &Attributes,
     (declared, type_): (
         &Declared,
@@ -426,7 +426,7 @@ pub(crate) fn placed(
     {
         return Err(misplaced(check, entry_of(check, node), node));
     }
-    let statement = check.run().statement;
+    let statement = check.elaboration.statement;
     let binders: &[(Option<String>, bool)] = match declared {
         Declared::Sort { binders, .. } => binders,
         _ => &[],
@@ -535,8 +535,8 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
 }
 
 /// The row of the attribute at `node`.
-fn entry_of(check: &Ck<'_>, node: Node) -> &'static Entry {
-    let statement = check.run().statement;
+fn entry_of(check: &Ck<'_, '_>, node: Node) -> &'static Entry {
+    let statement = check.elaboration.statement;
     let name = statement.token_text(statement.attribute(node).name);
     TABLE
         .iter()
@@ -545,12 +545,12 @@ fn entry_of(check: &Ck<'_>, node: Node) -> &'static Entry {
 }
 
 /// LUS1014 at the name of an attribute that is no row of the table.
-fn unknown(check: &mut Ck<'_>, name: Token) -> Stop {
+fn unknown(check: &mut Ck<'_, '_>, name: Token) -> Stop {
     let names: Vec<String> = TABLE
         .iter()
         .map(|entry| format!("`{}`", entry.name))
         .collect();
-    check.run_mut().error(
+    check.elaboration.error(
         Code::UnknownAttribute,
         at_token(name),
         Message::new("this is no attribute: the attributes are {names}")
@@ -559,8 +559,8 @@ fn unknown(check: &mut Ck<'_>, name: Token) -> Stop {
 }
 
 /// LUS1015 at an attribute: where it stands and what it takes.
-fn misplaced(check: &mut Ck<'_>, entry: &Entry, node: Node) -> Stop {
-    check.run_mut().error(
+fn misplaced(check: &mut Ck<'_, '_>, entry: &Entry, node: Node) -> Stop {
+    check.elaboration.error(
         Code::AttributeDoesNotFit,
         at_node(node),
         Message::new(entry.says),
@@ -569,6 +569,6 @@ fn misplaced(check: &mut Ck<'_>, entry: &Entry, node: Node) -> Stop {
 
 /// LUS1015 at a `tag(W)` whose `type` needs no tag, is `ghost` or
 /// `tracked`, or has a last constructor `W` does not hold.
-pub(crate) fn tag_does_not_fit(check: &mut Ck<'_>, node: Node) -> Stop {
+pub(crate) fn tag_does_not_fit(check: &mut Ck<'_, '_>, node: Node) -> Stop {
     misplaced(check, entry_of(check, node), node)
 }

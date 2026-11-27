@@ -248,7 +248,7 @@ pub(crate) enum Said {
 
 impl Said {
     /// The message, and the values it fails under as a clause.
-    fn made(self, check: &mut Ck<'_>) -> (Message, String) {
+    fn made(self, check: &mut Ck<'_, '_>) -> (Message, String) {
         match self {
             Said::Made(message, values) => (message, values),
             Said::Counterexample(counterexample) => counterexample.made(check),
@@ -261,7 +261,7 @@ impl Said {
 impl Refutation {
     /// The values under which it fails, as a clause of a message, and
     /// nothing of the rest of its message.
-    pub(crate) fn values(&self, check: &mut Ck<'_>) -> String {
+    pub(crate) fn values(&self, check: &mut Ck<'_, '_>) -> String {
         match &self.said {
             Said::Made(_, values) => values.clone(),
             Said::Counterexample(counterexample) => counterexample.values(check),
@@ -270,7 +270,7 @@ impl Refutation {
     }
 
     /// Its message made where the walk stands (`Said`).
-    fn made(self, check: &mut Ck<'_>) -> Self {
+    fn made(self, check: &mut Ck<'_, '_>) -> Self {
         let (message, values) = self.said.made(check);
         Self {
             said: Said::Made(message, values),
@@ -283,7 +283,7 @@ impl Refutation {
     /// what it read and the splits it named stay.
     pub(crate) fn said(
         self,
-        check: &mut Ck<'_>,
+        check: &mut Ck<'_, '_>,
         said: impl FnOnce(Message, String) -> (Message, String),
     ) -> Self {
         let (message, values) = self.said.made(check);
@@ -348,7 +348,7 @@ pub(crate) enum Unproved {
 
 impl Answer {
     /// What of the answer leaves an attempt given up (`Unproved`).
-    pub(crate) fn unproved(self, check: &mut Ck<'_>) -> Unproved {
+    pub(crate) fn unproved(self, check: &mut Ck<'_, '_>) -> Unproved {
         match self {
             Answer::Proved(_) | Answer::NotMine => Unproved::NotMine,
             Answer::Waits(on) => Unproved::Waits(on),
@@ -359,7 +359,7 @@ impl Answer {
     /// The answer with the message of a refutation made where the walk
     /// stands: before a probe it was found under is taken back, where
     /// the values it names print otherwise (`Said`).
-    pub(crate) fn said_here(self, check: &mut Ck<'_>) -> Self {
+    pub(crate) fn said_here(self, check: &mut Ck<'_, '_>) -> Self {
         match self {
             Answer::Fails(Failure::Refuted(refutation)) => {
                 Answer::Fails(Failure::Refuted(refutation.made(check)))
@@ -377,7 +377,7 @@ impl Answer {
     /// again, which how a term unfolds may change: the driver says the
     /// head's failure, and the split answers nothing of its own, so
     /// nothing of what the branch says is made.
-    pub(crate) fn of_branch(self, check: &mut Ck<'_>) -> Self {
+    pub(crate) fn of_branch(self, check: &mut Ck<'_, '_>) -> Self {
         match self {
             Answer::Fails(Failure::Refuted(refutation)) if refutation.read.is_empty() => {
                 Answer::Fails(Failure::Refuted(refutation.made(check)))
@@ -401,7 +401,7 @@ impl From<Unproved> for Answer {
 impl Failure {
     /// What the failure says, out of an attempt given up (`GivenUp`),
     /// its message made before the attempt is.
-    pub(crate) fn given_up(self, check: &mut Ck<'_>) -> GivenUp {
+    pub(crate) fn given_up(self, check: &mut Ck<'_, '_>) -> GivenUp {
         match self {
             Self::Refuted(Refutation { code, said, .. }) => {
                 let (message, values) = said.made(check);
@@ -473,7 +473,7 @@ pub(crate) enum Split {
 type Given = Rc<[(Value<Unknown>, Value<Unknown>)]>;
 
 /// A decider: a goal to its answer.
-pub(crate) type Decider = fn(&mut Ck<'_>, &Goal<'_>) -> Elab<Answer>;
+pub(crate) type Decider = fn(&mut Ck<'_, '_>, &Goal<'_>) -> Elab<Answer>;
 
 /// The deciders by the role of the head of their goal.
 const TABLE: &[(Role, Decider)] = &[
@@ -547,7 +547,7 @@ impl Goal<'_> {
     /// no hole of its own.
     pub(crate) fn part(
         &self,
-        check: &mut Ck<'_>,
+        check: &mut Ck<'_, '_>,
         type_: Value<Unknown>,
         more: &[(Value<Unknown>, Value<Unknown>)],
     ) -> Elab<Answer> {
@@ -560,7 +560,7 @@ impl Goal<'_> {
     /// builds may hold, or what was answered where it is not proved.
     pub(crate) fn named_part(
         &self,
-        check: &mut Ck<'_>,
+        check: &mut Ck<'_, '_>,
         type_: Value<Unknown>,
         more: &[(Value<Unknown>, Value<Unknown>)],
         steps: &mut Vec<ProofStep>,
@@ -584,7 +584,7 @@ impl Goal<'_> {
     /// its atoms are found by cases already.
     pub(crate) fn part_bounded(
         &self,
-        check: &mut Ck<'_>,
+        check: &mut Ck<'_, '_>,
         type_: Value<Unknown>,
         more: &[(Value<Unknown>, Value<Unknown>)],
         bounded: bool,
@@ -624,7 +624,7 @@ impl Goal<'_> {
     /// of the binders whose body is the result's proof.
     fn under_binders(
         &self,
-        check: &mut Ck<'_>,
+        check: &mut Ck<'_, '_>,
         type_: Value<Unknown>,
         mut within: Within,
     ) -> Elab<Answer> {
@@ -702,7 +702,7 @@ impl Goal<'_> {
 
     /// The hypotheses of the scope, or those a hole that waited kept,
     /// with none set aside: what a hole that waits keeps.
-    fn scope(&self, check: &mut Ck<'_>) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
+    fn scope(&self, check: &mut Ck<'_, '_>) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
         if let Some(within) = &self.within {
             return Ok(within.hypotheses.clone());
         }
@@ -732,7 +732,7 @@ impl Goal<'_> {
     /// of the scope, outermost first, then the binders opened.
     pub(crate) fn hypotheses(
         &self,
-        check: &mut Ck<'_>,
+        check: &mut Ck<'_, '_>,
     ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
         let mut found = self.scope(check)?;
         found.extend(
@@ -747,7 +747,7 @@ impl Goal<'_> {
     /// part, else the binders opened, then those of the scope.
     pub(crate) fn function_facts(
         &self,
-        check: &mut Ck<'_>,
+        check: &mut Ck<'_, '_>,
     ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
         let mut found = Vec::new();
         if let Some(within) = &self.within {
@@ -777,7 +777,11 @@ impl Goal<'_> {
     /// The facts whose type has the head `head`, or is a function type
     /// whose result has it, innermost first (`unify.rs`, `facts_of_head`):
     /// the binders opened, then those of the scope.
-    pub(crate) fn facts_of_head(&self, check: &mut Ck<'_>, head: (usize, u32)) -> Elab<Vec<Fact>> {
+    pub(crate) fn facts_of_head(
+        &self,
+        check: &mut Ck<'_, '_>,
+        head: (usize, u32),
+    ) -> Elab<Vec<Fact>> {
         let mut found = Vec::new();
         if let Some(within) = &self.within {
             for &(proof, type_) in within.hypotheses.iter().rev() {
@@ -808,11 +812,11 @@ impl Goal<'_> {
 /// asked the outermost goal (`run`) and no one else makes: every goal is
 /// asked inside it, so whoever holds a goal spends them.
 pub(crate) fn budget<'c>(
-    check: &'c mut Ck<'_>,
+    check: &'c mut Ck<'_, '_>,
     _: &Goal<'_>,
 ) -> Elab<&'c mut crate::elaboration::Searching> {
     check
-        .run_mut()
+        .elaboration
         .searching
         .as_mut()
         .ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
@@ -856,7 +860,7 @@ pub(crate) enum Decision {
 /// made under, of its type `goal`. A failure is reported where `when`
 /// says so. Asked by the driver of stages alone (`ByStages`).
 pub(crate) fn decide(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     _: &crate::unify::ByStages,
     own: &Own,
     goal: Value<Unknown>,
@@ -865,7 +869,7 @@ pub(crate) fn decide(
     when: When,
 ) -> Elab<Decision> {
     let given = check
-        .run()
+        .elaboration
         .logs
         .kept_decisions
         .get(&own.unknown())
@@ -919,7 +923,7 @@ pub(crate) enum Unanswered<R> {
 /// It reads the hypotheses where the walk stands, so a decider never asks
 /// it: inside one a question is a part of its goal (`Goal::part`).
 pub(crate) fn hole_quietly(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     goal: Value<Unknown>,
     at: At,
 ) -> Elab<(
@@ -927,7 +931,7 @@ pub(crate) fn hole_quietly(
     Unknown,
     luminus_kernel::Typed<Unknown>,
 )> {
-    if check.run().searching.is_some() {
+    if check.elaboration.searching.is_some() {
         return Err(luminus_kernel::Wrong::Malformed.into());
     }
     let expected = check.as_type(goal)?;
@@ -960,16 +964,16 @@ pub(crate) fn hole_quietly(
 /// it is not proved; of a refutation, what `kept` takes of it leaves, made
 /// before (`Said`).
 pub(crate) fn quietly<R: crate::elaboration::Leaves>(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     goal: Value<Unknown>,
     at: Option<At>,
     given: Option<&[(Value<Unknown>, Value<Unknown>)]>,
-    kept: fn(&mut Ck<'_>, Refutation) -> R,
+    kept: fn(&mut Ck<'_, '_>, Refutation) -> R,
 ) -> Elab<Quietly<Value<Unknown>, R>> {
     // A goal with no hypotheses given reads those where the walk stands,
     // so a decider never asks one: inside one a question is a part of its
     // goal (`Goal::part`).
-    if given.is_none() && check.run().searching.is_some() {
+    if given.is_none() && check.elaboration.searching.is_some() {
         return Err(luminus_kernel::Wrong::Malformed.into());
     }
     // An unknown the attempt makes is gone once it is given up: what
@@ -1019,7 +1023,7 @@ pub(crate) fn quietly<R: crate::elaboration::Leaves>(
 /// stands: a body left empty where a value is expected
 /// (`language/syntax.md`, A branch that contradicts). Whether it is.
 pub(crate) fn contradicted(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     hole: Unknown,
     goal: Value<Unknown>,
     at: At,
@@ -1048,7 +1052,7 @@ pub(crate) fn contradicted(
 /// Asks the goal, writes its proof, and keeps a wait or reports a failure
 /// as `when` says.
 fn run(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     own: &Own,
     whole: Value<Unknown>,
     at: At,
@@ -1064,23 +1068,23 @@ fn run(
 /// where none is: what a search may spend is one budget for the
 /// outermost goal and every goal asked while it is. The one maker of
 /// the budget (`budget`).
-fn searching<T>(check: &mut Ck<'_>, ask: impl FnOnce(&mut Ck<'_>) -> T) -> T {
-    let outer = check.run().searching;
+fn searching<T>(check: &mut Ck<'_, '_>, ask: impl FnOnce(&mut Ck<'_, '_>) -> T) -> T {
+    let outer = check.elaboration.searching;
     if outer.is_none() {
         let limits = check.limits();
-        check.run_mut().searching = Some(crate::elaboration::Searching {
+        check.elaboration.searching = Some(crate::elaboration::Searching {
             splits: limits.splits,
             operations: limits.operations,
         });
     }
     let asked = ask(check);
-    check.run_mut().searching = outer;
+    check.elaboration.searching = outer;
     asked
 }
 
 /// `run`, within the budget of cases it set.
 fn asked_and_written(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     own: &Own,
     whole: Value<Unknown>,
     at: At,
@@ -1159,7 +1163,7 @@ pub(crate) struct Asked {
 /// (`language/proofs.md`, Contradiction); and then cases (`cases.rs`).
 /// A branch of a proof by cases asks its goal here again.
 pub(crate) fn proved(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
     decider: Option<(Role, Decider)>,
     when: When,
@@ -1184,7 +1188,7 @@ pub(crate) fn proved(
 /// was read since waits on an unknown not solved yet is no answer yet, so
 /// it is not split by cases, and `proved` makes it the wait.
 fn proved_from(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
     decider: Option<(Role, Decider)>,
     when: When,
@@ -1192,7 +1196,7 @@ fn proved_from(
 ) -> Elab<Asked> {
     let answer = asked(check, goal, decider)?;
     // The closure in work asks the arithmetic alone.
-    let further = !check.run().closing
+    let further = !check.elaboration.closing
         && match answer {
             Answer::Fails(_) => true,
             Answer::NotMine | Answer::Waits(_) => when == When::Last,
@@ -1257,7 +1261,7 @@ fn proved_from(
 /// computes further under what the branch learned. A function type is
 /// no goal there. The goal is asked to be a type (`Check::as_type`).
 pub(crate) fn at_head(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     type_: Value<Unknown>,
 ) -> Elab<(Expected<Unknown>, Option<Played>)> {
     let (goal, decider) = head_of_goal(check, type_)?;
@@ -1265,7 +1269,7 @@ pub(crate) fn at_head(
 }
 
 fn head_of_goal(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     type_: Value<Unknown>,
 ) -> Elab<(Value<Unknown>, Option<Played>)> {
     let read = check.goal_head(type_, &mut |_, _| Ok::<_, Stop>(None), &mut played_at)?;
@@ -1277,7 +1281,7 @@ fn head_of_goal(
 
 /// The contradiction asked of a goal: where the hypotheses prove `Empty`,
 /// the `match` with no branch on that proof, at the goal.
-fn by_contradiction(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Option<Proof>> {
+fn by_contradiction(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Option<Proof>> {
     // Asked of a goal of another form, a refutation splits no case: a
     // proof by cases is the driver's, once (`cases.rs`).
     let Answer::Proved(proof) = refuted(check, goal)? else {
@@ -1304,7 +1308,7 @@ enum Opened<'g> {
 /// role with a decider is met. Where none is, the goal is the result of
 /// the last function type opened, and no decider is named.
 fn opened<'g>(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     own: &'g Own,
     whole: Value<Unknown>,
     at: At,
@@ -1360,10 +1364,13 @@ fn opened<'g>(
 
 /// The role a member plays and its decider, where the table has one.
 /// O(the table).
-fn played(check: &mut Ck<'_>, mentioned: luminus_kernel::Mentioned<'_>) -> Option<(Role, Decider)> {
+fn played(
+    check: &mut Ck<'_, '_>,
+    mentioned: luminus_kernel::Mentioned<'_>,
+) -> Option<(Role, Decider)> {
     let block = mentioned.block?;
     TABLE.iter().find_map(|&(role, decider)| {
-        let (played, member) = check.run_mut().role(role)?;
+        let (played, member) = check.elaboration.role(role)?;
         (member == mentioned.member && std::sync::Arc::ptr_eq(played, block))
             .then_some((role, decider))
     })
@@ -1371,7 +1378,7 @@ fn played(check: &mut Ck<'_>, mentioned: luminus_kernel::Mentioned<'_>) -> Optio
 
 /// The role and decider of a head a goal is read to: a member, or a call
 /// of a definition, that plays a role with a decider.
-fn played_at(check: &mut Ck<'_>, head: Value<Unknown>) -> Elab<Option<(Role, Decider)>> {
+fn played_at(check: &mut Ck<'_, '_>, head: Value<Unknown>) -> Elab<Option<(Role, Decider)>> {
     Ok(match check.shape(head)?.0 {
         Shape::Rigid(mentioned, _) => played(check, mentioned),
         Shape::Neutral(neutral) => match check.neutral(neutral).head {
@@ -1389,7 +1396,7 @@ fn played_at(check: &mut Ck<'_>, head: Value<Unknown>) -> Elab<Option<(Role, Dec
 /// scope whose type is a goal form is one, and a fact of function type is
 /// kept by the head of its result (`unify.rs`, `Hypotheses`). O(the steps
 /// of the head).
-pub(crate) fn answers(check: &mut Ck<'_>, type_: Value<Unknown>, opens: bool) -> Elab<bool> {
+pub(crate) fn answers(check: &mut Ck<'_, '_>, type_: Value<Unknown>, opens: bool) -> Elab<bool> {
     let read = check.goal_head(
         type_,
         &mut |check, function| {
@@ -1409,7 +1416,11 @@ pub(crate) fn answers(check: &mut Ck<'_>, type_: Value<Unknown>, opens: bool) ->
 
 /// The answer of the decider of the head, or where there is none, of the
 /// arithmetic, then of one constructor, then of a disjunction.
-fn asked(check: &mut Ck<'_>, goal: &Goal<'_>, decider: Option<(Role, Decider)>) -> Elab<Answer> {
+fn asked(
+    check: &mut Ck<'_, '_>,
+    goal: &Goal<'_>,
+    decider: Option<(Role, Decider)>,
+) -> Elab<Answer> {
     let answer = match decider {
         Some((_, decider)) => decider(check, goal)?,
         None => match crate::decided::arithmetic(check, goal)? {
@@ -1451,7 +1462,7 @@ fn asked(check: &mut Ck<'_>, goal: &Goal<'_>, decider: Option<(Role, Decider)>) 
 /// two types is a part of the goal too, which decided equality proves of
 /// the equations of the indices, and the constructor is cast along it.
 /// What deciding a field did is given up where a field is not proved.
-fn one_constructor(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+fn one_constructor(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
     let type_ = goal.type_();
     let weak = check.weak_head(type_)?;
     let (shape, _) = check.shape(weak)?;
@@ -1461,7 +1472,10 @@ fn one_constructor(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
             let Some(block) = mentioned.block else {
                 return Ok(Answer::NotMine);
             };
-            match check.run().constructors(Some(block), mentioned.member) {
+            match check
+                .elaboration
+                .constructors(Some(block), mentioned.member)
+            {
                 Some([constructor]) => {
                     Some((block, mentioned.member, constructor.member, arguments))
                 }
@@ -1489,7 +1503,7 @@ fn one_constructor(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
 /// proof, or what a part answered.
 #[allow(clippy::type_complexity)]
 fn one_constructor_built<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     goal: &Goal<'_>,
     type_: Value<Unknown>,
     former: Option<(
@@ -1611,13 +1625,13 @@ fn one_constructor_built<'s>(
 /// constructor of which can be built, refuted by the `match` on it; then
 /// the arithmetic, and the closure of the equations and differences in
 /// scope.
-fn contradiction(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+fn contradiction(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
     refuted(check, goal)
 }
 
 /// A proof of `Empty` from the hypotheses of a goal, as `contradiction`
 /// says.
-fn refuted(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+fn refuted(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
     let Some(empty) = crate::equality::empty_type(check)? else {
         return Ok(Answer::NotMine);
     };
@@ -1637,7 +1651,7 @@ fn refuted(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
         within: goal.within.clone(),
     };
     let arithmetic = crate::decided::arithmetic(check, &at_empty)?;
-    if matches!(arithmetic, Answer::Proved(_)) || check.run().closing {
+    if matches!(arithmetic, Answer::Proved(_)) || check.elaboration.closing {
         return Ok(arithmetic);
     }
     Ok(first_failure(
@@ -1681,7 +1695,7 @@ enum Written {
 /// A proof that names a value which holds the hole would hold itself, and
 /// one that names a value which may come to hold it waits on what it
 /// holds, where `when` waits. O(the proof).
-fn written(check: &mut Ck<'_>, goal: &Goal<'_>, proof: &Proof, when: When) -> Elab<Written> {
+fn written(check: &mut Ck<'_, '_>, goal: &Goal<'_>, proof: &Proof, when: When) -> Elab<Written> {
     let hole = goal.hole();
     let mut values = Vec::new();
     for step in &proof.steps {
@@ -1781,7 +1795,7 @@ pub(crate) struct Kept {
 /// hypotheses of its scope where it waited first; the driver of stages
 /// keeps the wait (`unify.rs`, `stages`).
 fn waits(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     own: &Own,
     when: When,
     scope: Option<&[(Value<Unknown>, Value<Unknown>)]>,
@@ -1792,7 +1806,7 @@ fn waits(
         && let Some(scope) = scope
     {
         check
-            .run_mut()
+            .elaboration
             .logs
             .kept_decisions
             .insert_absent(own.unknown(), || Kept {
@@ -1808,7 +1822,7 @@ fn waits(
 /// (`language/values.md`, Computing): LUS2029 and not the code of the
 /// hole.
 fn reported(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     hole: Unknown,
     at: At,
     failure: Failure,
@@ -1834,23 +1848,23 @@ fn reported(
             | Code::EqualityHoleFails
     );
     // A hole a part left to the stages says the part's error.
-    match check.run().logs.hole_fails.get(&hole).cloned() {
+    match check.elaboration.logs.hole_fails.get(&hole).cloned() {
         Some(Failing::Cast(found, expected)) => {
             return crate::printer::mismatch(check, found, expected, at);
         }
         Some(Failing::Literal(type_)) => {
             if let At::Node(node) = at
                 && let luminus_syntax::Expression::Number(token) =
-                    check.run().statement.expression(node)
+                    check.elaboration.statement.expression(node)
             {
                 return crate::literals::does_not_fit(check, node, token, type_, message);
             }
         }
-        Some(Failing::Said(code, said)) => return check.run_mut().error(code, at, said),
+        Some(Failing::Said(code, said)) => return check.elaboration.error(code, at, said),
         None => {}
     }
     if computed && owed {
-        let run = check.run_mut();
+        let run = &mut *check.elaboration;
         let place = run.place(at);
         let call = match at {
             At::Node(node) if of_call => Some(run.statement.node_text(node)),
@@ -1862,10 +1876,10 @@ fn reported(
             "the checker computes this, and it is stuck at {name}: what the operation owes does not hold",
             crate::usage::Stopped::Operation(call),
         );
-        check.run_mut().logs.diagnostics.push(diagnostic);
+        check.elaboration.logs.diagnostics.push(diagnostic);
         return crate::elaboration::Stop::Reported;
     }
-    check.run_mut().error(code, at, message)
+    check.elaboration.error(code, at, message)
 }
 
 /// What a hole that a part left to the stages says where its decider
@@ -1897,7 +1911,7 @@ enum Danger {
 }
 
 /// What a proof is to a hole. O(the proof).
-fn danger(check: &mut Ck<'_>, proof: Value<Unknown>, hole: Unknown) -> Elab<Danger> {
+fn danger(check: &mut Ck<'_, '_>, proof: Value<Unknown>, hole: Unknown) -> Elab<Danger> {
     let held = check.unknowns_held(proof)?;
     if held.contains(&hole) {
         return Ok(Danger::Holds);

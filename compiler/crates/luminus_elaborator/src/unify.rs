@@ -129,7 +129,7 @@ use luminus_terms::Read as _;
 use luminus_terms::{Known, Unknown};
 
 use crate::deciders::{Decision, When};
-use crate::elaboration::{Ck, Elab, Elaboration, Stop, blame, stand_under};
+use crate::elaboration::{Ck, Elab, Stop, blame, stand_under};
 use crate::names::{At, Place};
 use crate::unknowns::{Purpose, Waiting, Waits};
 use crate::walk::take_up;
@@ -150,7 +150,7 @@ use luminus_structures::Map;
 /// solved, and the answer is then equal for now. O(the pairs, each
 /// solved or asked once for each unknown it waited on).
 pub(crate) fn undecided(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     blocked: Blocked<Unknown>,
     kept: Option<Comparison<Unknown>>,
 ) -> Result<Conversion<Unknown>, Wrong> {
@@ -207,8 +207,8 @@ pub(crate) fn undecided(
 /// `call.rs`): the pairs are solved or kept to be asked again, as
 /// `undecided` goes on from them with the comparison, and the rule is
 /// answered what came of them.
-pub(crate) fn went_on<'s, S: GoesOn<'s, Elaboration<'s>>>(
-    check: &mut Ck<'s>,
+pub(crate) fn went_on<'s, S: GoesOn<'s, crate::elaboration::Writing>>(
+    check: &mut Ck<'_, 's>,
     waiting: KernelWaiting<Unknown, S>,
 ) -> Elab<S::Step> {
     Ok(answered(check, waiting)??)
@@ -217,8 +217,8 @@ pub(crate) fn went_on<'s, S: GoesOn<'s, Elaboration<'s>>>(
 /// What the rule that waited answers once it is told what came of its
 /// pairs (`went_on`), its refusal as it is, for a driver that says one
 /// as the source names it.
-pub(crate) fn answered<'s, S: GoesOn<'s, Elaboration<'s>>>(
-    check: &mut Ck<'s>,
+pub(crate) fn answered<'s, S: GoesOn<'s, crate::elaboration::Writing>>(
+    check: &mut Ck<'_, 's>,
     waiting: KernelWaiting<Unknown, S>,
 ) -> Result<Result<S::Step, Refusal<Unknown>>, Wrong> {
     let answer = undecided(check, waiting.blocked(), Some(waiting.comparison()))?;
@@ -227,9 +227,9 @@ pub(crate) fn answered<'s, S: GoesOn<'s, Elaboration<'s>>>(
 
 /// The step after one that compared: given, or gone on to from a wait
 /// (`went_on`).
-pub(crate) fn next<'s, S: GoesOn<'s, Elaboration<'s>>>(
-    check: &mut Ck<'s>,
-    next: Next<'s, Elaboration<'s>, S>,
+pub(crate) fn next<'s, S: GoesOn<'s, crate::elaboration::Writing>>(
+    check: &mut Ck<'_, 's>,
+    next: Next<'s, crate::elaboration::Writing, S>,
 ) -> Elab<S::Step> {
     match next {
         Next::Step(step) => Ok(step),
@@ -244,7 +244,7 @@ pub(crate) fn next<'s, S: GoesOn<'s, Elaboration<'s>>>(
 /// as for a rule that waits; otherwise it refuses on what it waits on.
 /// The one place an asker goes on from what a question left blocked.
 fn answered_question<T>(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     fitted: Fitted<Unknown, T>,
     kept: bool,
 ) -> Result<T, Refusal<Unknown>> {
@@ -260,7 +260,7 @@ fn answered_question<T>(
 /// gone on from (`answered_question`), a comparison that still waits
 /// kept to be asked again, and a refusal blamed at a place as a fit
 /// there is (`fits`).
-pub(crate) fn fitted_at<T>(check: &mut Ck<'_>, fitted: Fitted<Unknown, T>, at: At) -> Elab<T> {
+pub(crate) fn fitted_at<T>(check: &mut Ck<'_, '_>, fitted: Fitted<Unknown, T>, at: At) -> Elab<T> {
     match answered_question(check, fitted, true) {
         Ok(answer) => Ok(answer),
         Err(Refusal::Differs(wrong, differ)) if Refusal::<Unknown>::Wrong(wrong).is_mismatch() => {
@@ -283,7 +283,7 @@ pub(crate) fn fitted_at<T>(check: &mut Ck<'_>, fitted: Fitted<Unknown, T>, at: A
 ///
 /// `Mismatch`, `Level`, and the unknown a comparison still waits on.
 pub(crate) fn fit(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     found: Value<Unknown>,
     expected: Value<Unknown>,
 ) -> Result<(), Refusal<Unknown>> {
@@ -298,7 +298,7 @@ pub(crate) fn fit(
 ///
 /// At the bound of the check, and for a value no typed term has.
 pub(crate) fn converted(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     left: Value<Unknown>,
     right: Value<Unknown>,
 ) -> Result<Conversion<Unknown>, Wrong> {
@@ -316,7 +316,7 @@ pub(crate) fn converted(
 ///
 /// As `converted`.
 pub(crate) fn converted_at_last(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     left: Value<Unknown>,
     right: Value<Unknown>,
 ) -> Result<Conversion<Unknown>, Wrong> {
@@ -330,7 +330,7 @@ pub(crate) fn converted_at_last(
 ///
 /// As `Check::applied`, and what the comparisons refuse once solved.
 pub(crate) fn applied(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     callee: luminus_kernel::Callee,
     values: &[Value<Unknown>],
 ) -> Result<(Value<Unknown>, Value<Unknown>), Refusal<Unknown>> {
@@ -345,7 +345,7 @@ pub(crate) fn applied(
 ///
 /// As `Check::tuple_at`.
 pub(crate) fn tuple_at(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     tuple_type: Value<Unknown>,
     fields: &[Value<Unknown>],
 ) -> Result<Value<Unknown>, Refusal<Unknown>> {
@@ -360,7 +360,7 @@ pub(crate) fn tuple_at(
 ///
 /// As `Check::give_fitted`.
 pub(crate) fn give_fitted(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     telescope: &mut luminus_kernel::Telescope,
     value: Value<Unknown>,
 ) -> Result<(), Refusal<Unknown>> {
@@ -375,7 +375,7 @@ pub(crate) fn give_fitted(
 ///
 /// As `Check::constructor_fields`.
 pub(crate) fn constructor_fields(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     of: Value<Unknown>,
     number: usize,
     fields: &[Value<Unknown>],
@@ -391,7 +391,7 @@ pub(crate) fn constructor_fields(
 ///
 /// As `Check::written_back`.
 pub(crate) fn written_back(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     value: Value<Unknown>,
     expected: luminus_kernel::Expected<Unknown>,
 ) -> Result<luminus_kernel::Typed<Unknown>, Refusal<Unknown>> {
@@ -413,7 +413,7 @@ enum Solving {
 /// head only where that is not written in the unknown's scope: a call
 /// whose arguments name what its body drops.
 fn solved_pair(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     unknown: Unknown,
     flexible: Value<Unknown>,
     other: Value<Unknown>,
@@ -432,7 +432,7 @@ fn solved_pair(
 /// Inverts the first of the `match`es on unknowns met that inverts:
 /// whether one did. Those tried are dropped.
 fn inverted_any(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     invertible: &mut Vec<(Unknown, Value<Unknown>, Value<Unknown>)>,
 ) -> Result<bool, Wrong> {
     for (unknown, flexible, other) in std::mem::take(invertible) {
@@ -449,7 +449,7 @@ fn inverted_any(
 
 /// Solves `unknown` with `other`, or says why it waits.
 fn solved_with(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     unknown: Unknown,
     flexible: Value<Unknown>,
     other: Value<Unknown>,
@@ -560,7 +560,7 @@ fn solved_with(
 /// any other value. O(the arguments, each looked for among those before
 /// it).
 fn spine(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     unknown: Unknown,
     flexible: Value<Unknown>,
     home: Environment,
@@ -612,7 +612,7 @@ fn spine(
 /// binders from the innermost to the last that differs, squared where
 /// many differ, since each is looked for among those before it).
 fn inverse(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     unknown: Unknown,
     home: Environment,
     read: Environment,
@@ -645,12 +645,12 @@ fn inverse(
 /// they differ, kept where the answer waits on an unknown. Then asks again
 /// every comparison that an unknown solved since has woken.
 pub(crate) fn fits(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     found: Value<Unknown>,
     expected: Value<Unknown>,
     at: At,
 ) -> Elab<()> {
-    let place = check.run().place(at);
+    let place = check.elaboration.place(at);
     compare(check, found, expected, place, None)?;
     drain(check)
 }
@@ -659,7 +659,7 @@ pub(crate) fn fits(
 /// blamed: what waits on an unknown is kept, and a refusal goes back to
 /// the walk, which blames it.
 pub(crate) fn fits_or_waits(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     found: Value<Unknown>,
     expected: Value<Unknown>,
 ) -> Result<(), Refusal<Unknown>> {
@@ -675,12 +675,12 @@ pub(crate) fn fits_or_waits(
 /// Keeps a comparison that waits on an unknown, where the walk stands,
 /// to ask it again once the unknown is solved.
 pub(crate) fn comparison_waits(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     found: Value<Unknown>,
     expected: Value<Unknown>,
     unknown: Unknown,
 ) {
-    let run = check.run();
+    let run = &*check.elaboration;
     let (place, refined) = (run.place(run.standing_at), check.refinement());
     crate::elaboration::unknowns(check).wait_new(
         unknown,
@@ -689,7 +689,7 @@ pub(crate) fn comparison_waits(
 }
 
 fn compare(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     found: Value<Unknown>,
     expected: Value<Unknown>,
     place: Place,
@@ -734,7 +734,7 @@ fn compare(
 /// Whether the unknown was solved. O(the constructors, each a solution
 /// and a weak head).
 fn inverted(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     unknown: Unknown,
     flexible: Value<Unknown>,
     other: Value<Unknown>,
@@ -785,7 +785,7 @@ fn inverted(
 /// Solves an unknown to the constructor of that number of its type, at a
 /// new unknown for each field: whether it is solved.
 fn solved_as(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     unknown: Unknown,
     type_: Value<Unknown>,
     number: usize,
@@ -809,7 +809,7 @@ fn solved_as(
 
 /// Takes up what was woken, until nothing is: a comparison is asked
 /// again, and a walk goes on (`walk.rs`).
-pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
+pub(crate) fn drain(check: &mut Ck<'_, '_>) -> Elab<()> {
     drain_since(check, 0)
 }
 
@@ -817,7 +817,7 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
 /// what that wakes: what was woken before is left to whoever is taking
 /// it up, a loop further out, so a step taken up nests under the one
 /// that woke it and never under one that only stood beside it.
-pub(crate) fn drain_since(check: &mut Ck<'_>, mark: usize) -> Elab<()> {
+pub(crate) fn drain_since(check: &mut Ck<'_, '_>, mark: usize) -> Elab<()> {
     let woken = check.limits().tuning.woken;
     if crate::elaboration::unknowns(check).holds_woken(woken) {
         return Ok(());
@@ -865,7 +865,7 @@ pub(crate) fn drain_since(check: &mut Ck<'_>, mark: usize) -> Elab<()> {
 /// and each walk is looked at once, by the innermost statement around
 /// it: O(those the statement made) for each stage, beside what each
 /// solution wakes.
-pub(crate) fn settle_statement(check: &mut Ck<'_>, since: Since) -> Elab<()> {
+pub(crate) fn settle_statement(check: &mut Ck<'_, '_>, since: Since) -> Elab<()> {
     at_an_end(check, |check| settled_statement(check, since))
 }
 
@@ -874,7 +874,7 @@ pub(crate) fn settle_statement(check: &mut Ck<'_>, since: Since) -> Elab<()> {
 /// up there, so what a statement ends with, as a signature before its
 /// body, is whole before what it types is read, as Lean and Agda finish
 /// a header before its body.
-fn at_an_end<T>(check: &mut Ck<'_>, end: impl FnOnce(&mut Ck<'_>) -> Elab<T>) -> Elab<T> {
+fn at_an_end<T>(check: &mut Ck<'_, '_>, end: impl FnOnce(&mut Ck<'_, '_>) -> Elab<T>) -> Elab<T> {
     let was = crate::elaboration::unknowns(check).ends();
     let ended = end(check);
     crate::elaboration::unknowns(check).ended(was);
@@ -884,12 +884,12 @@ fn at_an_end<T>(check: &mut Ck<'_>, end: impl FnOnce(&mut Ck<'_>) -> Elab<T>) ->
 /// A part ends where it meets its type (`expression.rs`, `checked`):
 /// what its meeting woke since `mark` is taken up, held or not, as at
 /// the end of a statement.
-pub(crate) fn part_ends(check: &mut Ck<'_>, mark: usize) -> Elab<()> {
+pub(crate) fn part_ends(check: &mut Ck<'_, '_>, mark: usize) -> Elab<()> {
     at_an_end(check, |check| drain_since(check, mark))
 }
 
 /// `settle_statement`, where held wakes are taken up.
-fn settled_statement(check: &mut Ck<'_>, since: Since) -> Elab<()> {
+fn settled_statement(check: &mut Ck<'_, '_>, since: Since) -> Elab<()> {
     drain(check)?;
     stages(check, Over::Unsettled(since.unknowns), Ending::Statement)?;
     propositions_with_unknowns(check, since.unknowns)?;
@@ -918,7 +918,7 @@ pub(crate) struct Since {
 
 impl Since {
     /// What a statement that begins now is to look at when it ends.
-    pub(crate) fn begin(check: &mut Ck<'_>) -> Self {
+    pub(crate) fn begin(check: &mut Ck<'_, '_>) -> Self {
         let (unknowns, walks) = crate::elaboration::unknowns(check).unsettled();
         Self { unknowns, walks }
     }
@@ -1045,7 +1045,7 @@ impl Open {
     /// The unknown at `index`, where it is open: none where it is solved,
     /// was given up, or is the kind of a function type, which no stage
     /// answers.
-    fn at(check: &mut Ck<'_>, index: usize) -> Elab<Option<Self>> {
+    fn at(check: &mut Ck<'_, '_>, index: usize) -> Elab<Option<Self>> {
         let entry = crate::elaboration::unknowns(check).at(index).clone();
         if check.entry_given_up(entry.unknown)
             || matches!(entry.role, Purpose::Kind)
@@ -1075,7 +1075,7 @@ enum Over {
 
 impl Over {
     /// How many there are now.
-    fn count(self, check: &mut Ck<'_>) -> usize {
+    fn count(self, check: &mut Ck<'_, '_>) -> usize {
         let unknowns = crate::elaboration::unknowns(check);
         match self {
             Over::Unsettled(from) => unknowns.unsettled().0.saturating_sub(from),
@@ -1085,7 +1085,7 @@ impl Over {
     }
 
     /// The index of the `n`th, where it still stands.
-    fn index(self, check: &mut Ck<'_>, n: usize) -> Option<usize> {
+    fn index(self, check: &mut Ck<'_, '_>, n: usize) -> Option<usize> {
         let unknowns = crate::elaboration::unknowns(check);
         match self {
             Over::Unsettled(from) => unknowns.unsettled_at(from + n),
@@ -1107,7 +1107,7 @@ impl Over {
 /// the list again for it. Where a statement ends, an unknown no stage
 /// answered that the program needs a value of, or a token, is an error.
 /// Time: the stages of each unknown, each once.
-fn stages(check: &mut Ck<'_>, over: Over, ending: Ending) -> Elab<()> {
+fn stages(check: &mut Ck<'_, '_>, over: Over, ending: Ending) -> Elab<()> {
     let mut begin = 0;
     loop {
         let end = over.count(check);
@@ -1146,7 +1146,7 @@ fn stages(check: &mut Ck<'_>, over: Over, ending: Ending) -> Elab<()> {
                         // One that waits on itself is asked again when
                         // the definition ends.
                         if on != open.unknown {
-                            let place = check.run().place(open.at);
+                            let place = check.elaboration.place(open.at);
                             crate::elaboration::unknowns(check).wait_new(
                                 on,
                                 Waiting::new(Waits::Stages(open.unknown), place, open.refined),
@@ -1176,7 +1176,7 @@ fn stages(check: &mut Ck<'_>, over: Over, ending: Ending) -> Elab<()> {
 pub(crate) struct ByStages(());
 
 /// A stage asked of an unknown that is open.
-fn staged(check: &mut Ck<'_>, stage: Stage, open: &Open, ending: Ending) -> Elab<Staged> {
+fn staged(check: &mut Ck<'_, '_>, stage: Stage, open: &Open, ending: Ending) -> Elab<Staged> {
     let by = ByStages(());
     Ok(match stage {
         Stage::Token => token(check, open)?.into(),
@@ -1206,7 +1206,7 @@ fn staged(check: &mut Ck<'_>, stage: Stage, open: &Open, ending: Ending) -> Elab
 
 /// LUS2021 for a `_` given to a binder whose mark says it runs, whatever
 /// a stage would give it.
-fn held_hole(check: &mut Ck<'_>, index: usize) -> Elab<()> {
+fn held_hole(check: &mut Ck<'_, '_>, index: usize) -> Elab<()> {
     let entry = crate::elaboration::unknowns(check).at(index).clone();
     if let (
         false,
@@ -1225,14 +1225,14 @@ fn held_hole(check: &mut Ck<'_>, index: usize) -> Elab<()> {
 
 /// What a statement says of an unknown it made that no stage answered:
 /// a token the search did not find, or a value of the program left out.
-fn unanswered(check: &mut Ck<'_>, index: usize) -> Elab<()> {
+fn unanswered(check: &mut Ck<'_, '_>, index: usize) -> Elab<()> {
     let Some(open) = Open::at(check, index)? else {
         return Ok(());
     };
     let at = open.at;
     let (owed, code) = match open.role {
         Purpose::Token { name, .. } => {
-            return Err(check.run_mut().error(
+            return Err(check.elaboration.error(
                 Code::NotBuiltYet,
                 at,
                 Message::new("the compiler does not search for the token `{name}` yet ({section})")
@@ -1254,7 +1254,7 @@ fn unanswered(check: &mut Ck<'_>, index: usize) -> Elab<()> {
     if let Some((mark, type_)) = owed
         && let Ok(Held::Free | Held::Linear) = check.held(mark, type_, Held::Linear)
     {
-        return Err(check.run_mut().error(
+        return Err(check.elaboration.error(
             code,
             at,
             Message::new("a value of the program is asked here: write it"),
@@ -1265,7 +1265,7 @@ fn unanswered(check: &mut Ck<'_>, index: usize) -> Elab<()> {
 
 /// The stage of the search: a token that waited where its call ended,
 /// found where it stands, with no move (`tokens/`).
-fn token(check: &mut Ck<'_>, open: &Open) -> Elab<bool> {
+fn token(check: &mut Ck<'_, '_>, open: &Open) -> Elab<bool> {
     let Purpose::Token { later, .. } = &open.role else {
         return Ok(false);
     };
@@ -1337,7 +1337,7 @@ fn token(check: &mut Ck<'_>, open: &Open) -> Elab<bool> {
 /// The stage of the one value of a type. The type is read under the
 /// refinement the unknown was made under: a branch that learned `a` is
 /// `.Zero` has ended by now, and `a <= b` has one value there alone.
-fn one_value(check: &mut Ck<'_>, open: &Open) -> Elab<bool> {
+fn one_value(check: &mut Ck<'_, '_>, open: &Open) -> Elab<bool> {
     let from = stand_under(check, open.refined);
     let only = check.one_value(open.type_);
     let solved = match only {
@@ -1359,7 +1359,7 @@ fn one_value(check: &mut Ck<'_>, open: &Open) -> Elab<bool> {
 /// The stage of the table of instances (`operators.rs`, `from_table`),
 /// in the scope and under the refinement the unknown was made in, before
 /// any hypothesis or decider.
-fn from_table(check: &mut Ck<'_>, by: &ByStages, open: &Open) -> Elab<bool> {
+fn from_table(check: &mut Ck<'_, '_>, by: &ByStages, open: &Open) -> Elab<bool> {
     let from = stand_under(check, open.refined);
     let filled = in_own_scope(check, open.unknown, |check, _| {
         crate::operators::from_table(check, by, open.unknown, open.type_)
@@ -1372,7 +1372,7 @@ fn from_table(check: &mut Ck<'_>, by: &ByStages, open: &Open) -> Elab<bool> {
 /// comparison as any. Where its value reads an unknown the binder's scope
 /// cannot write yet, it waits on that unknown and is taken up once it is
 /// solved (`language/syntax.md`, Defaults).
-fn default(check: &mut Ck<'_>, open: &Open) -> Elab<()> {
+fn default(check: &mut Ck<'_, '_>, open: &Open) -> Elab<()> {
     let Purpose::Binder {
         default: Some(default),
         ..
@@ -1415,13 +1415,13 @@ impl Own {
 /// of an `Own`. O(the binders between the two scopes), none where the
 /// walk stands there already.
 pub(crate) fn in_own_scope<'s, T>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     unknown: Unknown,
-    stage: impl FnOnce(&mut Ck<'s>, &Own) -> T,
+    stage: impl FnOnce(&mut Ck<'_, 's>, &Own) -> T,
 ) -> T {
     let own = Own { unknown };
     let standing = crate::elaboration::standing_of(check, unknown);
-    let here = check.run().standing(check.writer().environment_now());
+    let here = check.elaboration.standing(check.writer().environment_now());
     if here.scope == standing.scope
         && here.environment == standing.environment
         && (here.self_value, here.self_type) == (standing.self_value, standing.self_type)
@@ -1631,12 +1631,12 @@ struct Hypothesis {
 /// at its head, as a function type, and an `Equal`, which stands for
 /// what its rows give and so converts with `Unit`, with `Empty`, with a
 /// tuple or with a function type.
-pub(crate) fn head_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<(usize, u32)>> {
+pub(crate) fn head_of(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<(usize, u32)>> {
     // A judgment, by its former, before a definition of one unfolds to
     // what it states.
     if let Some((judgment, _)) = check.judgment_goal(type_)?
         && let Some(role) = crate::roles::Role::of_judgment(judgment)
-        && let Some((block, member)) = check.run_mut().role(role)
+        && let Some((block, member)) = check.elaboration.role(role)
     {
         return Ok(Some((
             crate::constructors::address(Some(block)).unwrap_or(0),
@@ -1661,14 +1661,14 @@ pub(crate) fn head_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<
 
 /// Enters the hypotheses of the binders of the scope that are not
 /// entered yet.
-fn enter_hypotheses(check: &mut Ck<'_>, _: &Own) -> Elab<()> {
+fn enter_hypotheses(check: &mut Ck<'_, '_>, _: &Own) -> Elab<()> {
     enter_scope(check)
 }
 
 /// Enters the hypotheses and the tokens of the binders of the scope
 /// where the walk stands that are not entered yet.
-fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
-    let run = check.run_mut();
+fn enter_scope(check: &mut Ck<'_, '_>) -> Elab<()> {
+    let run = &mut *check.elaboration;
     let mut kept = run.indexed_standing(&run.logs.hypotheses.indexed, |indexed| indexed.binder);
     if !crate::kept::reads_kept(check) {
         kept = 0;
@@ -1677,14 +1677,14 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
     // gave read what a branch learned that does not hold here: entered
     // again, with each binder after it. One that read none holds in
     // every branch, as a cell of the kernel's region does.
-    let hypotheses = &mut check.run_mut().logs.hypotheses;
+    let hypotheses = &mut check.elaboration.logs.hypotheses;
     let indexed = &hypotheses.indexed;
     hypotheses
         .read_refined
         .retain(|&place| (place as usize) < kept.min(indexed.len()));
     let read_refined = hypotheses.read_refined.clone();
     for place in read_refined {
-        if !check.run().logs.hypotheses.indexed[place as usize]
+        if !check.elaboration.logs.hypotheses.indexed[place as usize]
             .read
             .holds(check)
         {
@@ -1692,14 +1692,14 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
             break;
         }
     }
-    let hypotheses = &mut check.run_mut().logs.hypotheses;
+    let hypotheses = &mut check.elaboration.logs.hypotheses;
     hypotheses
         .read_refined
         .retain(|&place| (place as usize) < kept);
     // A binder whose type was stuck where it was entered may be a
     // hypothesis under the refinement in force now.
     let refined = check.refinement();
-    let hypotheses = &mut check.run_mut().logs.hypotheses;
+    let hypotheses = &mut check.elaboration.logs.hypotheses;
     let indexed = &hypotheses.indexed;
     hypotheses
         .stuck
@@ -1712,12 +1712,12 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
         kept = kept.min(place as usize);
     }
     hypotheses.stuck.retain(|&place| (place as usize) < kept);
-    check.run_mut().logs.hypotheses.left(kept);
-    for position in kept..check.run().scope.len() {
-        let entry = &check.run().scope[position];
+    check.elaboration.logs.hypotheses.left(kept);
+    for position in kept..check.elaboration.scope.len() {
+        let entry = &check.elaboration.scope[position];
         let (value, binder) = (entry.local, entry.binder);
-        let entered = check.run_mut().logs.hypotheses.enter(binder, refined);
-        let place = check.run().logs.hypotheses.indexed.len() - 1;
+        let entered = check.elaboration.logs.hypotheses.enter(binder, refined);
+        let place = check.elaboration.logs.hypotheses.indexed.len() - 1;
         // A join point is no hypothesis: its name is never a value, and
         // inside its own function a call of it is the recursion of the
         // body in work, which only its list makes stand.
@@ -1744,7 +1744,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
             .unwrap_or(luminus_kernel::Held::Ghost);
         let type_ = check.local_type(local);
         if matches!(check.weak_head(type_)?, Value::Neutral(_)) {
-            let hypotheses = &mut check.run_mut().logs.hypotheses;
+            let hypotheses = &mut check.elaboration.logs.hypotheses;
             let place = hypotheses.indexed.len() - 1;
             hypotheses.indexed[place].stuck = true;
             hypotheses.stuck.push(place as u32);
@@ -1757,7 +1757,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                 value,
                 type_,
             };
-            check.run_mut().logs.hypotheses.never_built.push(found);
+            check.elaboration.logs.hypotheses.never_built.push(found);
         }
         let mut work = vec![(
             value,
@@ -1777,7 +1777,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                     type_,
                 };
                 let (left, right) = (side_of(check, left)?, side_of(check, right)?);
-                let by_side = &mut check.run_mut().logs.hypotheses.by_side;
+                let by_side = &mut check.elaboration.logs.hypotheses.by_side;
                 by_side.entry(left).or_default().push(found);
                 if right != left {
                     by_side.entry(right).or_default().push(found);
@@ -1804,7 +1804,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                     path: path.clone(),
                     type_,
                 };
-                let hypotheses = &mut check.run_mut().logs.hypotheses;
+                let hypotheses = &mut check.elaboration.logs.hypotheses;
                 hypotheses
                     .by_root
                     .entry(root)
@@ -1824,7 +1824,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                     entered,
                     link,
                 };
-                let hypotheses = &mut check.run_mut().logs.hypotheses;
+                let hypotheses = &mut check.elaboration.logs.hypotheses;
                 hypotheses
                     .defined_by
                     .entry(link.defined)
@@ -1848,7 +1848,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                     type_,
                 };
                 check
-                    .run_mut()
+                    .elaboration
                     .logs
                     .hypotheses
                     .by_head
@@ -1861,7 +1861,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                     && let Some(result) = result_head(check, type_)?
                 {
                     check
-                        .run_mut()
+                        .elaboration
                         .logs
                         .hypotheses
                         .by_result_head
@@ -1883,7 +1883,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                     type_,
                 };
                 check
-                    .run_mut()
+                    .elaboration
                     .logs
                     .hypotheses
                     .by_result_head
@@ -1902,7 +1902,7 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
                     type_,
                 };
                 check
-                    .run_mut()
+                    .elaboration
                     .logs
                     .hypotheses
                     .by_head
@@ -1945,14 +1945,17 @@ fn enter_scope(check: &mut Ck<'_>) -> Elab<()> {
             }
         }
         let read = crate::kept::Stamp::read_since(check, start);
-        check.run_mut().logs.hypotheses.read(place, read);
+        check.elaboration.logs.hypotheses.read(place, read);
     }
     Ok(())
 }
 
 /// The link an equation of two addresses makes (`addresses.rs`); none
 /// for any other type.
-fn address_link(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<crate::addresses::Link>> {
+fn address_link(
+    check: &mut Ck<'_, '_>,
+    type_: Value<Unknown>,
+) -> Elab<Option<crate::addresses::Link>> {
     if !matches!(check.known_head(type_)?, Some(Known::Equal { .. })) {
         return Ok(None);
     }
@@ -1975,20 +1978,20 @@ fn address_link(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<crate:
 /// The links in scope where the walk stands that define a local, or that
 /// define a local under a root. O(those links).
 pub(crate) fn defined_by(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     local: luminus_kernel::Local<Unknown>,
 ) -> Elab<Vec<crate::addresses::Link>> {
     enter_scope(check)?;
-    let hypotheses = &check.run().logs.hypotheses;
+    let hypotheses = &check.elaboration.logs.hypotheses;
     Ok(live_links(hypotheses, hypotheses.defined_by.get(&local)))
 }
 
 pub(crate) fn defined_under(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     root: luminus_kernel::Local<Unknown>,
 ) -> Elab<Vec<crate::addresses::Link>> {
     enter_scope(check)?;
-    let hypotheses = &check.run().logs.hypotheses;
+    let hypotheses = &check.elaboration.logs.hypotheses;
     Ok(live_links(hypotheses, hypotheses.defined_under.get(&root)))
 }
 
@@ -2008,9 +2011,9 @@ fn live_links(hypotheses: &Hypotheses, links: Option<&Vec<Linked>>) -> Vec<crate
 
 /// The tokens in scope where the walk stands kept under a root,
 /// innermost first. O(the tokens of that root).
-pub(crate) fn tokens_at(check: &mut Ck<'_>, root: crate::addresses::Root) -> Elab<Vec<Token>> {
+pub(crate) fn tokens_at(check: &mut Ck<'_, '_>, root: crate::addresses::Root) -> Elab<Vec<Token>> {
     enter_scope(check)?;
-    let run = check.run_mut();
+    let run = &mut *check.elaboration;
     let indexed = &run.logs.hypotheses.indexed;
     let mut found: Vec<Token> = run
         .logs
@@ -2031,9 +2034,9 @@ pub(crate) fn tokens_at(check: &mut Ck<'_>, root: crate::addresses::Root) -> Ela
 
 /// The tokens in scope where the walk stands whose type has the head
 /// `head`, innermost first. O(the tokens of that head).
-pub(crate) fn tokens_here(check: &mut Ck<'_>, head: &crate::tokens::Head) -> Elab<Vec<Token>> {
+pub(crate) fn tokens_here(check: &mut Ck<'_, '_>, head: &crate::tokens::Head) -> Elab<Vec<Token>> {
     enter_scope(check)?;
-    let run = check.run_mut();
+    let run = &mut *check.elaboration;
     let indexed = &run.logs.hypotheses.indexed;
     let mut found: Vec<Token> = run
         .logs
@@ -2055,10 +2058,10 @@ pub(crate) fn tokens_here(check: &mut Ck<'_>, head: &crate::tokens::Head) -> Ela
 /// The innermost binder in scope where the walk stands whose type no
 /// constructor of which can be built, with its type. O(those binders).
 pub(crate) fn never_built_here(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
 ) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
     enter_scope(check)?;
-    let hypotheses = &check.run().logs.hypotheses;
+    let hypotheses = &check.elaboration.logs.hypotheses;
     Ok(hypotheses
         .never_built
         .iter()
@@ -2071,11 +2074,11 @@ pub(crate) fn never_built_here(
 /// `head`, innermost first: each value and type. O(the facts of that
 /// head).
 pub(crate) fn facts_here(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     head: (usize, u32),
 ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
     enter_scope(check)?;
-    let run = check.run();
+    let run = &*check.elaboration;
     let indexed = &run.logs.hypotheses.indexed;
     let mut found: Vec<&Hypothesis> = run
         .logs
@@ -2102,10 +2105,10 @@ pub(crate) fn facts_here(
 /// the search may take any of them inside it (`tokens/`). O(the tokens
 /// in scope).
 pub(crate) fn live_tokens(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
 ) -> Elab<Vec<(usize, luminus_kernel::Local<Unknown>)>> {
     enter_scope(check)?;
-    let run = check.run();
+    let run = &*check.elaboration;
     let indexed = &run.logs.hypotheses.indexed;
     let mut found: Vec<(usize, luminus_kernel::Local<Unknown>, Vec<u32>)> = run
         .logs
@@ -2119,9 +2122,9 @@ pub(crate) fn live_tokens(
     found.sort_by_key(|&(position, _, _)| position);
     let mut live: Vec<(usize, luminus_kernel::Local<Unknown>)> = Vec::new();
     for (position, local, path) in found {
-        let origin = check.run().origin_of(local);
+        let origin = check.elaboration.origin_of(local);
         let innermost = check
-            .run()
+            .elaboration
             .standing_for(origin)
             .is_none_or(|(_, standing)| standing == local);
         if live.last().is_some_and(|&(_, last)| last == local)
@@ -2140,9 +2143,9 @@ pub(crate) fn live_tokens(
 /// to here spent, each a local or a field at any depth of one, with its
 /// place in the scope, in the order of the scope: what a path leaves
 /// where paths meet (`meetings.rs`). O(the tokens of the scope).
-pub(crate) fn live_held(check: &mut Ck<'_>) -> Elab<Vec<(usize, crate::tokens::Held)>> {
+pub(crate) fn live_held(check: &mut Ck<'_, '_>) -> Elab<Vec<(usize, crate::tokens::Held)>> {
     enter_scope(check)?;
-    let run = check.run();
+    let run = &*check.elaboration;
     let indexed = &run.logs.hypotheses.indexed;
     let mut found: Vec<Token> = run
         .logs
@@ -2157,9 +2160,9 @@ pub(crate) fn live_held(check: &mut Ck<'_>) -> Elab<Vec<(usize, crate::tokens::H
     let mut live = Vec::new();
     let mut by_path = Vec::new();
     for token in found {
-        let origin = check.run().origin_of(token.local);
+        let origin = check.elaboration.origin_of(token.local);
         let innermost = check
-            .run()
+            .elaboration
             .standing_for(origin)
             .is_none_or(|(_, standing)| standing == token.local);
         if !innermost {
@@ -2200,7 +2203,7 @@ pub(crate) fn live_held(check: &mut Ck<'_>) -> Elab<Vec<(usize, crate::tokens::H
 /// statement that opened it into names, which hold its fields.
 /// O(the uses of the local, and the fields of a record).
 pub(crate) fn spent_whole(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     local: luminus_kernel::Local<Unknown>,
     path: &[u32],
     type_: Value<Unknown>,
@@ -2251,7 +2254,7 @@ pub(crate) fn spent_whole(
 /// opens a variable defines it (`luminus_kernel`, `open_statement`). None
 /// for any other path. O(the path).
 pub(crate) fn named_field(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     local: luminus_kernel::Local<Unknown>,
     path: &[u32],
 ) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
@@ -2272,12 +2275,12 @@ pub(crate) fn named_field(
 
 /// Whether a type is a `type` of another module that does not export a
 /// constructor of it: the search opens and builds no value of it.
-pub(crate) fn private_constructor(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
+pub(crate) fn private_constructor(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<bool> {
     let weak = check.weak_head(type_)?;
     let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? else {
         return Ok(false);
     };
-    let run = check.run();
+    let run = &*check.elaboration;
     let hidden = run
         .constructors(mentioned.block, mentioned.member)
         .is_some_and(|constructors| constructors.iter().any(|constructor| !constructor.public));
@@ -2291,7 +2294,7 @@ pub(crate) fn private_constructor(check: &mut Ck<'_>, type_: Value<Unknown>) -> 
 /// it, any proof saying the same (`language/syntax.md`, A proposition
 /// left out). The cost is that of `Hypotheses`.
 fn hypothesis(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     _: &ByStages,
     own: &Own,
     type_: Value<Unknown>,
@@ -2324,7 +2327,7 @@ enum Side {
 }
 
 /// The head a value is kept under as a side of an equation, as it stands.
-fn side_of(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Side> {
+fn side_of(check: &mut Ck<'_, '_>, value: Value<Unknown>) -> Elab<Side> {
     Ok(match check.shape(value)?.0 {
         Shape::Local(local) => Side::Variable(local),
         Shape::Rigid(mentioned, _) => Side::Member(
@@ -2346,14 +2349,14 @@ fn side_of(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Side> {
 /// each proof and type, innermost first: those kept under the head of
 /// either, and those whose side has no head. O(those equations).
 pub(crate) fn equations_of_sides(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     (one, other): (Value<Unknown>, Value<Unknown>),
 ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
     enter_scope(check)?;
     let mut keys = vec![side_of(check, one)?, side_of(check, other)?, Side::Other];
     keys.dedup();
     let mut found: Vec<Hypothesis> = Vec::new();
-    let run = check.run_mut();
+    let run = &mut *check.elaboration;
     let indexed = &run.logs.hypotheses.indexed;
     for key in keys {
         if let Some(kept) = run.logs.hypotheses.by_side.get(&key) {
@@ -2382,7 +2385,7 @@ pub(crate) fn equations_of_sides(
 /// former at their head, which may compute to any. The cost is that of
 /// `Hypotheses`.
 fn candidates(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     own: &Own,
     type_: Value<Unknown>,
 ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
@@ -2390,7 +2393,7 @@ fn candidates(
     let head = head_of(check, type_)?;
     let mut candidates: Vec<Hypothesis> = Vec::new();
     for key in [head, None] {
-        let run = check.run_mut();
+        let run = &mut *check.elaboration;
         let indexed = std::mem::take(&mut run.logs.hypotheses.indexed);
         if let Some(kept) = run.logs.hypotheses.by_head.get_mut(&key) {
             kept.retain(|found| standing(&indexed, found.position, found.entered));
@@ -2418,7 +2421,7 @@ fn candidates(
 /// choice is a variable in scope, erased, so none changes what runs.
 /// Time: the product of the hypotheses that unify with each, at worst,
 /// each tried by one comparison; one where the first choices answer.
-fn propositions_with_unknowns(check: &mut Ck<'_>, since: usize) -> Elab<()> {
+fn propositions_with_unknowns(check: &mut Ck<'_, '_>, since: usize) -> Elab<()> {
     let mut open = Vec::new();
     let mut next = since;
     while let Some(index) = crate::elaboration::unknowns(check).unsettled_at(next) {
@@ -2455,7 +2458,7 @@ fn propositions_with_unknowns(check: &mut Ck<'_>, since: usize) -> Elab<()> {
 /// later one with no answer is given up with what it solved, and the next
 /// is tried. The choices made are a stack of their own, one for each
 /// proposition, so the depth is no nesting.
-fn answer_all<'s>(check: &mut Ck<'s>, open: &[(Unknown, Value<Unknown>)]) -> Elab<bool> {
+fn answer_all<'s>(check: &mut Ck<'_, 's>, open: &[(Unknown, Value<Unknown>)]) -> Elab<bool> {
     // For each proposition answered so far: what may answer it, the next
     // of those to try, and the attempt the one taken was made in.
     struct Choice<'s> {
@@ -2524,7 +2527,7 @@ fn answer_all<'s>(check: &mut Ck<'s>, open: &[(Unknown, Value<Unknown>)]) -> Ela
 /// The head of the result of a function type, where that result is
 /// looked for in scope and has a former at its head; none for any other
 /// type. O(the binders).
-fn result_head(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<(usize, u32)>> {
+fn result_head(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<(usize, u32)>> {
     if !matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
         return Ok(None);
     }
@@ -2546,9 +2549,13 @@ pub(crate) type Fact = (Value<Unknown>, Value<Unknown>, bool);
 /// The facts in scope whose type has the head `head`, or is a function
 /// type whose result has it, innermost first: each value, type, and
 /// whether it is of function type. O(the facts of that head).
-pub(crate) fn facts_of_head(check: &mut Ck<'_>, own: &Own, head: (usize, u32)) -> Elab<Vec<Fact>> {
+pub(crate) fn facts_of_head(
+    check: &mut Ck<'_, '_>,
+    own: &Own,
+    head: (usize, u32),
+) -> Elab<Vec<Fact>> {
     enter_hypotheses(check, own)?;
-    let run = check.run_mut();
+    let run = &mut *check.elaboration;
     let indexed = &run.logs.hypotheses.indexed;
     let stands = |found: &Hypothesis| standing(indexed, found.position, found.entered);
     let mut found: Vec<(u32, Value<Unknown>, Value<Unknown>, bool)> = Vec::new();
@@ -2579,11 +2586,11 @@ pub(crate) fn facts_of_head(check: &mut Ck<'_>, own: &Own, head: (usize, u32)) -
 /// the facts that may compute to any type. O(the facts with no head and
 /// those of function type).
 pub(crate) fn function_facts(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     own: &Own,
 ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
     enter_hypotheses(check, own)?;
-    let run = check.run();
+    let run = &*check.elaboration;
     let indexed = &run.logs.hypotheses.indexed;
     let stands = |found: &Hypothesis| standing(indexed, found.position, found.entered);
     let mut found: Vec<Hypothesis> = run
@@ -2610,11 +2617,11 @@ pub(crate) fn function_facts(
 /// Every hypothesis in scope, outermost first: its value and its type.
 /// O(the hypotheses in scope), beside entering those not entered yet.
 pub(crate) fn hypotheses_in_scope(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     own: &Own,
 ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
     enter_hypotheses(check, own)?;
-    let run = check.run_mut();
+    let run = &mut *check.elaboration;
     let indexed = &run.logs.hypotheses.indexed;
     let mut all: Vec<Hypothesis> = run
         .logs
@@ -2636,7 +2643,7 @@ pub(crate) fn hypotheses_in_scope(
 /// `since` (`Ending::Scope`): where a type is written under binders that
 /// close before its statement ends, its hypotheses are found while they
 /// are in scope. The unknowns stay for the end of their statement.
-pub(crate) fn settle_hypotheses(check: &mut Ck<'_>, since: Since) -> Elab<()> {
+pub(crate) fn settle_hypotheses(check: &mut Ck<'_, '_>, since: Since) -> Elab<()> {
     at_an_end(check, |check| {
         drain(check)?;
         stages(check, Over::Unsettled(since.unknowns), Ending::Scope)
@@ -2649,7 +2656,7 @@ pub(crate) fn settle_hypotheses(check: &mut Ck<'_>, since: Since) -> Elab<()> {
 /// definition asks every one, and a difference is refused there
 /// (`blames`); a binding by a pattern asks those its value's type waits
 /// on (`pattern_asks`) and leaves a difference to the end.
-fn ask_at_last(check: &mut Ck<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
+fn ask_at_last(check: &mut Ck<'_, '_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
     for kept in kept {
         let waiting = crate::elaboration::step(check, kept as u32);
         let Waits::Comparison { found, expected } = &waiting.what else {
@@ -2698,7 +2705,7 @@ fn ask_at_last(check: &mut Ck<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
                 // meets them, which is why a comparison is kept.
                 if blames
                     && check
-                        .run()
+                        .elaboration
                         .logs
                         .late
                         .iter()
@@ -2707,7 +2714,7 @@ fn ask_at_last(check: &mut Ck<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
                     let unknowns = crate::elaboration::unknowns(check);
                     let refined = unknowns.step(kept as u32).refined;
                     unknowns.settle(kept as u32);
-                    let run = check.run_mut();
+                    let run = &mut *check.elaboration;
                     run.logs
                         .late_comparisons
                         .push(crate::elaboration::LateComparison {
@@ -2737,14 +2744,14 @@ fn ask_at_last(check: &mut Ck<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
 /// rows read the type of the value there: what the walk of the value woke
 /// is asked again, and the comparisons that still wait on an unknown the
 /// type holds are asked at last, as the end of the definition asks them.
-pub(crate) fn pattern_asks(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<()> {
+pub(crate) fn pattern_asks(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<()> {
     at_an_end(check, |check| patterns_asked(check, type_))
 }
 
 /// `pattern_asks`, where held wakes are taken up: the value of a binding
 /// by a pattern ends there, as a statement does, since the rest of its
 /// block reads what it takes apart.
-fn patterns_asked(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<()> {
+fn patterns_asked(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<()> {
     drain(check)?;
     let mut kept = Vec::new();
     for unknown in check.unknowns_held(type_)? {
@@ -2766,13 +2773,13 @@ fn patterns_asked(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<()> {
 /// Ends a definition: the comparisons that still wait are asked at last,
 /// and an unknown made since `first` that has no solution cannot be
 /// inferred.
-pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
-    check.run_mut().finishing = true;
+pub(crate) fn finish(check: &mut Ck<'_, '_>, first: usize) -> Elab<()> {
+    check.elaboration.finishing = true;
     at_an_end(check, |check| finished(check, first))
 }
 
 /// `finish`, where held wakes are taken up.
-fn finished(check: &mut Ck<'_>, first: usize) -> Elab<()> {
+fn finished(check: &mut Ck<'_, '_>, first: usize) -> Elab<()> {
     settle_statement(check, Since::WHOLE)?;
     // The literals are decided first: a number that still waits on its
     // type is of the numbers the checker reasons with, where nothing
@@ -2793,7 +2800,7 @@ fn finished(check: &mut Ck<'_>, first: usize) -> Elab<()> {
     let count = crate::elaboration::unknowns(check).len();
     let unsolved = (first..count).find(|&index| {
         let entry = crate::elaboration::unknowns(check).at(index).clone();
-        let (run, writer) = (check.run(), check.writer());
+        let (run, writer) = (&*check.elaboration, check.writer());
         let found = match entry.role {
             Purpose::Kind => writer.kind_found(entry.unknown).is_some(),
             _ => writer.solution(entry.unknown).is_some(),
@@ -2810,7 +2817,7 @@ fn finished(check: &mut Ck<'_>, first: usize) -> Elab<()> {
         return Ok(());
     };
     let entry = crate::elaboration::unknowns(check).at(index).clone();
-    let run = check.run_mut();
+    let run = &mut *check.elaboration;
     let (at, unknown) = (entry.place.at, entry.unknown);
     if let (Purpose::Part, At::Node(node)) = (&entry.role, at) {
         // The walk of a part waited to the end on the type it reads.
@@ -2840,7 +2847,7 @@ fn finished(check: &mut Ck<'_>, first: usize) -> Elab<()> {
                 }
                 None => None,
             };
-            let run = check.run_mut();
+            let run = &mut *check.elaboration;
             let Some(expected) = typed else {
                 return Err(run.error(
                     Code::ConstructorWithoutType,
@@ -2884,11 +2891,11 @@ fn finished(check: &mut Ck<'_>, first: usize) -> Elab<()> {
 /// search for tokens writes its moves where it stands, and the measure is
 /// searched where its part ends (`scratchpad/foundation/audit/plan/plan.md`,
 /// unit 26).
-pub(crate) fn waits_not_yet(check: &mut Ck<'_>, on: Unknown, at: At) -> Stop {
+pub(crate) fn waits_not_yet(check: &mut Ck<'_, '_>, on: Unknown, at: At) -> Stop {
     let at = crate::elaboration::unknowns(check)
         .get(on)
         .map_or(at, |entry| entry.place.at);
-    check.run_mut().error(
+    check.elaboration.error(
         Code::NotBuiltYet,
         at,
         Message::new(
@@ -2900,14 +2907,14 @@ pub(crate) fn waits_not_yet(check: &mut Ck<'_>, on: Unknown, at: At) -> Stop {
 /// LUS2021: a `_` where a value of the program is asked, with the value
 /// unification gave it, "write `head` here" (`language/syntax.md`,
 /// Holes).
-fn hole_runs(check: &mut Ck<'_>, unknown: Unknown, at: At) -> Stop {
+fn hole_runs(check: &mut Ck<'_, '_>, unknown: Unknown, at: At) -> Stop {
     let message = match crate::printer::printed_solution(check, unknown) {
         Some(value) => Message::new("a value of the program is asked here: write `{value}` here")
             .with("value", Named::Text(value)),
         None => Message::new("a value of the program is asked here: write it"),
     };
     check
-        .run_mut()
+        .elaboration
         .error(Code::HoleInRuntimePosition, at, message)
 }
 

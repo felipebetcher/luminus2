@@ -46,7 +46,7 @@ pub(crate) struct ArrayType {
 }
 
 /// The array a type is, or none.
-pub(crate) fn array_type(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<ArrayType>> {
+pub(crate) fn array_type(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Option<ArrayType>> {
     let Some((
         Known::Former {
             table: Some(Table::Array),
@@ -68,7 +68,7 @@ pub(crate) fn array_type(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Opti
 }
 
 /// Whether nothing runs where the part in work stands.
-fn erased_here(check: &Ck<'_>) -> bool {
+fn erased_here(check: &Ck<'_, '_>) -> bool {
     matches!(
         check.standing(),
         Standing::Erased
@@ -80,9 +80,9 @@ fn erased_here(check: &Ck<'_>) -> bool {
 }
 
 /// `List(Content(held))`, the type of the cells of an array of `held`.
-fn cells_type(check: &mut Ck<'_>, node: Node, held: Value<Unknown>) -> Elab<Value<Unknown>> {
+fn cells_type(check: &mut Ck<'_, '_>, node: Node, held: Value<Unknown>) -> Elab<Value<Unknown>> {
     let mut member = |name: Role| {
-        let (run, writer) = check.run_and_writer();
+        let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
         let (block, member) = run.role(name)?;
         Some(writer.import(block, member))
     };
@@ -101,7 +101,7 @@ fn cells_type(check: &mut Ck<'_>, node: Node, held: Value<Unknown>) -> Elab<Valu
 /// The array type of `held` and a closed length, at the former of
 /// `like`.
 fn array_at(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     like: ArrayType,
     length: &[u32],
@@ -112,7 +112,7 @@ fn array_at(
 
 /// The array of the element of `like` at a length that is a value.
 fn array_of_length(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     like: ArrayType,
     length: Value<Unknown>,
 ) -> Elab<Value<Unknown>> {
@@ -132,19 +132,19 @@ fn array_of_length(
 }
 
 /// A type a rule may ask a part at, from its value.
-fn expected_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Expected<Unknown>> {
+fn expected_of(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<Expected<Unknown>> {
     let typed = check.written_typed(type_)?;
     Ok(check.as_expected(&typed)?)
 }
 
 /// The `Natural` asked of a length.
-fn natural_expected(check: &mut Ck<'_>, node: Node) -> Elab<Expected<Unknown>> {
+fn natural_expected(check: &mut Ck<'_, '_>, node: Node) -> Elab<Expected<Unknown>> {
     let natural = crate::literals::library(check, node, Role::Natural, "an array")?;
     Ok(check.as_expected(&natural)?)
 }
 
 /// A closed `Natural` as a value.
-fn natural_value(check: &mut Ck<'_>, node: Node, words: &[u32]) -> Elab<Value<Unknown>> {
+fn natural_value(check: &mut Ck<'_, '_>, node: Node, words: &[u32]) -> Elab<Value<Unknown>> {
     let expected = natural_expected(check, node)?;
     let words = words.to_vec();
     let number = check.walked_apart(move |check| {
@@ -155,7 +155,7 @@ fn natural_value(check: &mut Ck<'_>, node: Node, words: &[u32]) -> Elab<Value<Un
 
 /// A list written where an array is expected; none where none is.
 pub(crate) fn list(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     items: Children<'_>,
     expected: Expected<Unknown>,
@@ -165,7 +165,7 @@ pub(crate) fn list(
     };
     let items: Vec<Node> = items.collect();
     let count = natural::from_word(items.len() as u64);
-    let walk = move |check: &mut Ck<'_>, position: usize, asked: Expected<Unknown>| {
+    let walk = move |check: &mut Ck<'_, '_>, position: usize, asked: Expected<Unknown>| {
         let began = check.began();
         let typed = check_against(check, items[position], asked)?;
         crate::front::named(check, items[position], &began, typed)
@@ -175,7 +175,7 @@ pub(crate) fn list(
 
 /// `[e; n]` where an array is expected; none where none is.
 pub(crate) fn repeated(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     item: Node,
     count: Node,
@@ -211,7 +211,7 @@ pub(crate) fn repeated(
             let at_count = array_of_length(check, array, length)?;
             let asked = expected_of(check, at_count)?;
             let cells = cells_type(check, node, array.held)?;
-            let walk = move |check: &mut Ck<'_>, _: usize, asked: Expected<Unknown>| {
+            let walk = move |check: &mut Ck<'_, '_>, _: usize, asked: Expected<Unknown>| {
                 let began = check.began();
                 let typed = check_against(check, item, asked)?;
                 crate::front::named(check, item, &began, typed)
@@ -222,7 +222,7 @@ pub(crate) fn repeated(
             })?;
             return crate::expression::checked(check, node, typed, expected).map(Some);
         }
-        return Err(check.run_mut().error(
+        return Err(check.elaboration.error(
             Code::NoLayout,
             at_node(count),
             Message::new(
@@ -230,7 +230,7 @@ pub(crate) fn repeated(
             ),
         ));
     };
-    let walk = move |check: &mut Ck<'_>, _: usize, asked: Expected<Unknown>| {
+    let walk = move |check: &mut Ck<'_, '_>, _: usize, asked: Expected<Unknown>| {
         let began = check.began();
         let typed = check_against(check, item, asked)?;
         crate::front::named(check, item, &began, typed)
@@ -242,13 +242,13 @@ pub(crate) fn repeated(
 /// node, where nothing runs the list of cells seen as the array; at the
 /// length expected where it is that count, and cast to it otherwise.
 fn literal<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     node: Node,
     array: ArrayType,
     expected: Expected<Unknown>,
     count: &[u32],
     repeated: bool,
-    mut walk: impl FnMut(&mut Ck<'s>, usize, Expected<Unknown>) -> Elab<Typed<Unknown>>,
+    mut walk: impl FnMut(&mut Ck<'_, 's>, usize, Expected<Unknown>) -> Elab<Typed<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
     let at_count = match check.closed_natural(array.length)? {
         Some(length) if length == count => None,
@@ -289,12 +289,12 @@ fn literal<'s>(
 /// A list of cells, walked, seen as the array `array`: the kernel's
 /// `Sized`, its length a hole decided at the end of the statement.
 pub(crate) fn sized(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     cells: Typed<Unknown>,
     array: ArrayType,
 ) -> Elab<Typed<Unknown>> {
-    let Some((block, member)) = check.run_mut().role(Role::ArrayLength) else {
+    let Some((block, member)) = check.elaboration.role(Role::ArrayLength) else {
         return Err(crate::literals::missing(
             check,
             node,
@@ -325,7 +325,7 @@ pub(crate) fn sized(
 /// (`language/memory.md`, Arrays), which decided equality and
 /// unification invert.
 pub(crate) fn cells_where_array(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     typed: Typed<Unknown>,
     asked: Expected<Unknown>,
@@ -336,7 +336,7 @@ pub(crate) fn cells_where_array(
         return Ok(Err(typed));
     };
     let array = array_type(check, expected)?;
-    let of_cells = |check: &mut Ck<'_>, list: Value<Unknown>| -> Elab<bool> {
+    let of_cells = |check: &mut Ck<'_, '_>, list: Value<Unknown>| -> Elab<bool> {
         let Some((Known::List, arguments)) = check.known_applied(list)? else {
             return Ok(false);
         };
@@ -366,8 +366,8 @@ pub(crate) fn cells_where_array(
 }
 
 /// `contents(items)`: a list of values as the list of their full cells.
-fn contents_of(check: &mut Ck<'_>, node: Node, items: Typed<Unknown>) -> Elab<Typed<Unknown>> {
-    let Some((block, member)) = check.run_mut().role(Role::Contents) else {
+fn contents_of(check: &mut Ck<'_, '_>, node: Node, items: Typed<Unknown>) -> Elab<Typed<Unknown>> {
+    let Some((block, member)) = check.elaboration.role(Role::Contents) else {
         return Err(crate::literals::missing(
             check,
             node,

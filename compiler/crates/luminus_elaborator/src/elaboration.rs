@@ -58,7 +58,7 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
-    Budget, Check, Checkpoint, Environment, Local, MadeAs, Refinement, Refusal, Run, Value,
+    Budget, Check, Checkpoint, Environment, Local, MadeAs, Refinement, Refusal, Run, Typed, Value,
     Work as _, Wrong,
 };
 use luminus_structures::PersistentMap;
@@ -73,7 +73,194 @@ use crate::names::{
 use crate::unknowns::{Purpose, UnknownEntry, Unknowns};
 use luminus_structures::{Map, Set};
 
-pub(crate) type Ck<'s> = Check<'s, Elaboration<'s>>;
+/// The elaborator at work over one block: the kernel's check of the
+/// block in work and the elaborator's own state, side by side, each
+/// borrowed from whoever elaborates the block (`definition.rs`,
+/// `elaborate`), which holds the two and freezes the block once the walk
+/// is done. A function of the elaborator is given both; a function of
+/// the kernel is given the check alone (`Deref`), and reaches nothing of
+/// the elaborator by its type. A bracket of the kernel that the
+/// elaborator runs code of its own inside is a method here, which opens
+/// it, runs the code and closes it with what the code answered, so it is
+/// closed on every path.
+pub(crate) struct Ck<'a, 's> {
+    pub(crate) check: &'a mut Check<'s, Writing>,
+    pub(crate) elaboration: &'a mut Elaboration<'s>,
+}
+
+impl<'s> std::ops::Deref for Ck<'_, 's> {
+    type Target = Check<'s, Writing>;
+
+    fn deref(&self) -> &Self::Target {
+        self.check
+    }
+}
+
+impl std::ops::DerefMut for Ck<'_, '_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.check
+    }
+}
+
+impl<'s> Ck<'_, 's> {
+    /// Walks a part where the rule that takes it asked it
+    /// (`Check::part_begins`).
+    pub(crate) fn walked<E>(
+        &mut self,
+        walk: impl FnOnce(&mut Self) -> Result<Typed<Unknown>, E>,
+    ) -> Result<Typed<Unknown>, E> {
+        let part = self.check.part_begins();
+        let walked = walk(self);
+        self.check.part_ends(part, walked)
+    }
+
+    /// Walks a part whose place a later rule decides
+    /// (`Check::part_apart_begins`).
+    pub(crate) fn walked_apart<E>(
+        &mut self,
+        walk: impl FnOnce(&mut Self) -> Result<Typed<Unknown>, E>,
+    ) -> Result<Typed<Unknown>, E> {
+        let part = self.check.part_apart_begins();
+        let walked = walk(self);
+        self.check.part_ends(part, walked)
+    }
+
+    /// Walks what stands nowhere, a question a search asks
+    /// (`Check::aside_begins`).
+    pub(crate) fn aside<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
+        let aside = self.check.aside_begins();
+        let answer = walk(self);
+        self.check.aside_ends(aside, answer)
+    }
+
+    /// Walks a part the checker computes (`Check::computed_begins`).
+    pub(crate) fn computed<E>(
+        &mut self,
+        walk: impl FnOnce(&mut Self) -> Result<Typed<Unknown>, E>,
+    ) -> Result<Typed<Unknown>, E> {
+        let computing = self.check.computed_begins();
+        let walked = walk(self);
+        self.check.computed_ends(computing, walked)
+    }
+
+    /// Walks the value of a definition at the top level
+    /// (`Check::definition_walk_begins`).
+    pub(crate) fn definition_walked<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
+        let definition = self.check.definition_walk_begins();
+        let answer = walk(self);
+        self.check.definition_walk_ends(definition, answer)
+    }
+
+    /// Walks a part given to a name of `type_`
+    /// (`Check::given_to_name_begins`).
+    ///
+    /// # Errors
+    ///
+    /// What the class of the type refuses, before anything is walked.
+    pub(crate) fn given_to_name<T>(
+        &mut self,
+        type_: Value<Unknown>,
+        walk: impl FnOnce(&mut Self) -> T,
+    ) -> Result<T, Wrong> {
+        let given = self.check.given_to_name_begins(type_)?;
+        let answer = walk(self);
+        Ok(self.check.given_to_name_ends(given, answer))
+    }
+
+    /// Walks a part where `later` marked it, with what was kept with it
+    /// (`Check::resume_begins`): what the walk answers, and whether a call
+    /// that is no term was typed in it.
+    pub(crate) fn resume<K, T>(
+        &mut self,
+        later: &luminus_kernel::Later<Unknown>,
+        kept: K,
+        walk: impl FnOnce(&mut Self, K) -> T,
+    ) -> (T, luminus_kernel::Verdict) {
+        let resuming = self.check.resume_begins(later);
+        let answer = walk(self, kept);
+        self.check.resume_ends(resuming, answer)
+    }
+
+    /// Asks a question at last (`Check::at_last_begins`).
+    pub(crate) fn at_last<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> T {
+        let at_last = self.check.at_last_begins();
+        let answer = inside(self);
+        self.check.at_last_ends(at_last, answer)
+    }
+
+    /// Asks of a pair as it was asked (`Check::as_asked_begins`).
+    pub(crate) fn as_asked<T>(
+        &mut self,
+        pair: &luminus_kernel::Undecided<Unknown>,
+        inside: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let asked = self.check.as_asked_begins(pair);
+        let answer = inside(self);
+        self.check.as_asked_ends(asked, answer)
+    }
+
+    /// What a question answers, and whether it is final
+    /// (`Check::answered_begins`).
+    pub(crate) fn answered<T>(
+        &mut self,
+        walk: impl FnOnce(&mut Self) -> T,
+    ) -> luminus_kernel::Answered<T> {
+        let answering = self.check.answered_begins();
+        let value = walk(self);
+        self.check.answered_ends(answering, value)
+    }
+
+    /// The head of a goal, read a step at a time (`Check::goal_reading`):
+    /// each value met on the way is shown to `stop`, which says what it is
+    /// where the reading stops there, and a function type it does not
+    /// stop at is given to `open`, which gives its result or leaves it as
+    /// the result. O(the steps to the head and the binders opened).
+    ///
+    /// # Errors
+    ///
+    /// What `open` and `stop` refuse, and the bound of the check.
+    pub(crate) fn goal_head<T, E: From<Wrong>>(
+        &mut self,
+        goal: Value<Unknown>,
+        open: &mut luminus_kernel::Opens<'_, Self, Unknown, E>,
+        stop: &mut luminus_kernel::Stops<'_, Self, Unknown, T, E>,
+    ) -> Result<luminus_kernel::GoalHead<T, Unknown>, E> {
+        use luminus_kernel::{GoalHead, GoalRead};
+        let mut reading = self.check.goal_reading(goal);
+        loop {
+            match self.check.goal_read(&mut reading)? {
+                GoalRead::Waits(unknown) => return Ok(GoalHead::Waits(unknown)),
+                GoalRead::Result(result) => return Ok(GoalHead::Result(result)),
+                GoalRead::Meets(forced) => {
+                    if let Some(said) = stop(self, forced)? {
+                        return Ok(GoalHead::Stopped(said, forced));
+                    }
+                }
+                GoalRead::FunctionType(function) => match open(self, function)? {
+                    Some(opened) => reading.goes_on(opened),
+                    None => return Ok(GoalHead::Result(reading.result())),
+                },
+            }
+        }
+    }
+
+    /// One level of a walk that nests once for each level of what it
+    /// reads, run on the stack the walks of the check grow
+    /// (`Check::stack`), so one bound holds over the kernel's walks and
+    /// the elaborator's: `Limits::stack`.
+    ///
+    /// # Errors
+    ///
+    /// `Bound` where the stack may grow no more, and what `inside`
+    /// refuses.
+    pub(crate) fn nested<T, E: From<Wrong>>(
+        &mut self,
+        inside: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        luminus_structures::deeper(self, |elaborating| elaborating.check.stack(), inside)
+            .unwrap_or_else(|| Err(Wrong::Bound(Budget::Stack).into()))
+    }
+}
 
 /// The elaborator's table of unknowns, and the one door to it: it first
 /// makes the entry of each unknown the kernel made since
@@ -81,10 +268,10 @@ pub(crate) type Ck<'s> = Check<'s, Elaboration<'s>>;
 /// short of what the kernel made. An entry made in the scope of another
 /// is of the other's statement and place; any other is of where the walk
 /// stands, at the place the kernel says. O(1) beside the entries made.
-pub(crate) fn unknowns<'c, 's>(check: &'c mut Ck<'s>) -> &'c mut Unknowns<'s> {
+pub(crate) fn unknowns<'c, 's>(check: &'c mut Ck<'_, 's>) -> &'c mut Unknowns<'s> {
     for made in check.take_made() {
         let environment = check.writer().environment_now();
-        let run = check.run_mut();
+        let run = &mut *check.elaboration;
         let (in_statement, place, computed) = match made.as_ {
             MadeAs::Beside(other) => {
                 let entry = run.unknowns.entry(other);
@@ -109,31 +296,31 @@ pub(crate) fn unknowns<'c, 's>(check: &'c mut Ck<'s>) -> &'c mut Unknowns<'s> {
         };
         run.unknowns.push(entry, made.as_ == MadeAs::Here);
     }
-    &mut check.run_mut().unknowns
+    &mut check.elaboration.unknowns
 }
 
 /// A step that waits or waited, read beside the check: a step holds no
 /// entry, so the entries the kernel made need not be taken first.
-pub(crate) fn step<'c, 's>(check: &'c Ck<'s>, kept: u32) -> &'c crate::unknowns::Waiting<'s> {
-    check.run().unknowns.step(kept)
+pub(crate) fn step<'c, 's>(check: &'c Ck<'_, 's>, kept: u32) -> &'c crate::unknowns::Waiting<'s> {
+    check.elaboration.unknowns.step(kept)
 }
 
 /// Starts a statement with nothing in scope and nothing waiting: what
 /// the kernel made before is an entry of the statement before.
-pub(crate) fn start<'s>(check: &mut Ck<'s>, statement: Statement<'s>, index: u32) {
+pub(crate) fn start<'s>(check: &mut Ck<'_, 's>, statement: Statement<'s>, index: u32) {
     unknowns(check);
     // The binders a failed statement left open are given up.
     let writer = check.writer_mut();
     drop(writer.detach(0));
     writer.stand_in(luminus_kernel::Fresh::NEW, Environment::EMPTY);
-    check.run_mut().start(statement, index);
+    check.elaboration.start(statement, index);
 }
 
 /// How far the unknowns are solved, read beside the check
 /// (`Unknowns::solved_so_far`), the entries the kernel made taken first.
-pub(crate) fn solved_so_far(check: &mut Ck<'_>) -> Option<usize> {
+pub(crate) fn solved_so_far(check: &mut Ck<'_, '_>) -> Option<usize> {
     unknowns(check);
-    let (run, writer) = (check.run(), check.writer());
+    let (run, writer) = (&*check.elaboration, check.writer());
     run.unknowns
         .solved_so_far(writer, |unknown| check.entry_given_up(unknown))
 }
@@ -142,7 +329,7 @@ pub(crate) fn solved_so_far(check: &mut Ck<'_>) -> Option<usize> {
 /// kernel's (`Check::entry_environment`), named by the innermost binder
 /// of it the walk entered, and where it was made in its statement.
 /// O(the frames walked to that binder).
-pub(crate) fn standing_of(check: &mut Ck<'_>, unknown: Unknown) -> Standing {
+pub(crate) fn standing_of(check: &mut Ck<'_, '_>, unknown: Unknown) -> Standing {
     let in_statement = unknowns(check).entry(unknown).in_statement;
     let environment = check
         .entry_environment(unknown)
@@ -150,7 +337,7 @@ pub(crate) fn standing_of(check: &mut Ck<'_>, unknown: Unknown) -> Standing {
     let depth = check.scope_depth(unknown).unwrap_or(0);
     let scope = (0..depth).rev().find_map(|level| {
         let local = check.scope_local(unknown, level)?;
-        check.run().locals.get(&local).copied()
+        check.elaboration.locals.get(&local).copied()
     });
     Standing {
         scope,
@@ -221,11 +408,11 @@ pub(crate) enum Parts {
 /// answers: the binders it left open in the writer are closed there
 /// (`TermBuilder::attach`). O(the binders between the two scopes).
 pub(crate) fn elsewhere<'s, T>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     to: Surroundings,
-    walk: impl FnOnce(&mut Ck<'s>) -> T,
+    walk: impl FnOnce(&mut Ck<'_, 's>) -> T,
 ) -> T {
-    let (run, writer) = check.run_and_writer();
+    let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
     let from = (
         run.standing(writer.environment_now()),
         run.of_statement.result_parameters.take(),
@@ -242,7 +429,7 @@ pub(crate) fn elsewhere<'s, T>(
         Parts::Apart => Some(std::mem::take(&mut run.context)),
     };
     let answer = walk(check);
-    let (run, writer) = check.run_and_writer();
+    let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
     if let Some(context) = parts {
         run.context = context;
     }
@@ -944,7 +1131,11 @@ impl<'s> Elaboration<'s> {
     }
 }
 
-impl<'s> Run<'s> for Elaboration<'s> {
+/// Who runs the rules of the elaborator's check, which says only what an
+/// unknown is: the elaboration is held beside the check (`Ck`).
+pub(crate) struct Writing;
+
+impl Run<'_> for Writing {
     type Unknown = Unknown;
 }
 
@@ -1040,8 +1231,8 @@ impl<T: Leaves, E: Leaves> Leaves for Result<T, E> {
 /// take back, but for the places `structure.rs` lists, which hold an
 /// attempt open across a loop.
 pub(crate) fn attempt<'s, T, L: Leaves>(
-    check: &mut Ck<'s>,
-    body: impl FnOnce(&mut Ck<'s>) -> Elab<Tried<T, L>>,
+    check: &mut Ck<'_, 's>,
+    body: impl FnOnce(&mut Ck<'_, 's>) -> Elab<Tried<T, L>>,
 ) -> Elab<Tried<T, L>> {
     let trial = begin_attempt(check);
     match body(check) {
@@ -1059,11 +1250,11 @@ pub(crate) fn attempt<'s, T, L: Leaves>(
 
 /// Marks the state of the check, of the unknowns, of the logs and of
 /// where the writer stands, to come back to.
-pub(crate) fn begin_attempt<'s>(check: &mut Ck<'s>) -> Attempt<'s> {
+pub(crate) fn begin_attempt<'s>(check: &mut Ck<'_, 's>) -> Attempt<'s> {
     // What was given before the attempt wakes outside it.
     crate::unknowns::told(check);
     let kernel = check.checkpoint();
-    let (run, writer) = check.run_and_writer();
+    let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
     let unknowns = run.unknowns.mark();
     let logs = run.logs.mark();
     let writer = (writer.depth(), writer.environment_now());
@@ -1076,11 +1267,11 @@ pub(crate) fn begin_attempt<'s>(check: &mut Ck<'s>) -> Attempt<'s> {
 }
 
 /// Keeps what was done since an attempt started.
-pub(crate) fn keep<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
+pub(crate) fn keep<'s>(check: &mut Ck<'_, 's>, attempt: Attempt<'s>) {
     // What the attempt made is an entry made inside it.
     unknowns(check);
     check.commit(attempt.kernel);
-    let run = check.run_mut();
+    let run = &mut *check.elaboration;
     run.unknowns.keep(attempt.unknowns);
     run.logs.keep(attempt.logs);
 }
@@ -1091,10 +1282,10 @@ pub(crate) fn keep<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
 /// driver that stopped dropped between two steps, leaves nothing open
 /// past the attempt, as a statement that failed leaves nothing past
 /// itself (`Elaboration::start`).
-pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
+pub(crate) fn give_up<'s>(check: &mut Ck<'_, 's>, attempt: Attempt<'s>) {
     // What the attempt made is an entry made inside it, given up with it.
     unknowns(check);
-    let (run, writer) = check.run_and_writer();
+    let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
     let (depth, environment) = attempt.writer;
     writer.abandon(depth);
     writer.stand_in(luminus_kernel::Fresh::NEW, environment);
@@ -1104,13 +1295,13 @@ pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
     // What the attempt read stays read, for the answer that leaves it;
     // an unknown it made is gone with it.
     let made = crate::elaboration::unknowns(check).len();
-    check.keep_met(|unknown| unknown.index() < made);
+    check.keep_met_made_before(made);
 }
 
 /// Ends an attempt that a stop ended: one that reported its error is
 /// kept, so the report stays with the definition that fails; one a rule
 /// refused, which no place was blamed for yet, is given up. The stop.
-fn stopped<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>, stop: Stop) -> Stop {
+fn stopped<'s>(check: &mut Ck<'_, 's>, attempt: Attempt<'s>, stop: Stop) -> Stop {
     match stop {
         Stop::Reported => {
             keep(check, attempt);
@@ -1135,7 +1326,7 @@ pub(crate) fn token(token: Token) -> At {
 /// Stands under a refinement to take up work left there, and gives back
 /// the one to come back to.
 pub(crate) fn stand_under(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     refined: Option<Refinement<Unknown>>,
 ) -> Option<Refinement<Unknown>> {
     let from = check.refinement();
@@ -1156,7 +1347,7 @@ pub(crate) fn passed(what: &str, budget: Budget) -> Message {
 
 /// The error of a rule that refused, at the place blamed: its code by the
 /// rule, and what it waits on as a thing that cannot be inferred.
-pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
+pub(crate) fn blame(check: &mut Ck<'_, '_>, stop: Stop, at: At) -> Stop {
     let Stop::Refusal(refusal) = stop else {
         return stop;
     };
@@ -1165,8 +1356,8 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
         // step (`walk.rs`): before the definition ends, one that refused
         // instead is a fault of the compiler, whatever rule it was, and
         // only what is still open at the end cannot be inferred.
-        Refusal::Stuck(_) if !check.run().finishing => {
-            return check.run_mut().error(
+        Refusal::Stuck(_) if !check.elaboration.finishing => {
+            return check.elaboration.error(
                 Code::CompilerFault,
                 at,
                 Message::new(
@@ -1179,7 +1370,7 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
                 || Message::new("nothing fixes what stands here"),
                 |entry| crate::unify::open_message(&entry.role),
             );
-            return check.run_mut().error(Code::CannotInfer, at, message);
+            return check.elaboration.error(Code::CannotInfer, at, message);
         }
         Refusal::Differs(Wrong::Mismatch, differ) => {
             return crate::printer::mismatch(check, differ.found, differ.expected, at);
@@ -1192,17 +1383,19 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             )
             .with("expected", luminus_diagnostics::Value::Text(expected))
             .with("found", luminus_diagnostics::Value::Text(found));
-            return check.run_mut().error(Code::CompilerFault, at, message);
+            return check.elaboration.error(Code::CompilerFault, at, message);
         }
         Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => match wrong {
             Wrong::Bound(budget) => {
-                return check
-                    .run_mut()
-                    .error(Code::BudgetPassed, at, passed("the check", budget));
+                return check.elaboration.error(
+                    Code::BudgetPassed,
+                    at,
+                    passed("the check", budget),
+                );
             }
             Wrong::Mismatch => (Code::TypeMismatch, ""),
             Wrong::Unfitted => {
-                return check.run_mut().error(
+                return check.elaboration.error(
                     Code::CompilerFault,
                     at,
                     Message::new(
@@ -1222,9 +1415,9 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
                 Code::CompilerFault,
                 "the checker walked a part that no rule took and none gave up",
             ),
-            Wrong::FrontOpen => (
+            Wrong::LeftOpen => (
                 Code::CompilerFault,
-                "the checker left a statement in front open",
+                "the checker left a bracket of the rules open",
             ),
             Wrong::Given(_) => (
                 Code::CompilerFault,
@@ -1324,7 +1517,7 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             ),
         },
     };
-    check.run_mut().error(code, at, Message::new(message))
+    check.elaboration.error(code, at, Message::new(message))
 }
 
 /// The budgets of one question of the driver of deciders, spent by the

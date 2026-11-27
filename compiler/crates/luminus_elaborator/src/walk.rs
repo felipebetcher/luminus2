@@ -133,7 +133,7 @@ pub(crate) struct Walk<'s> {
 /// for the step and its type: `type_`, or an unknown where the step finds
 /// its type. O(1).
 pub(crate) fn postpone<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     step: Step<'s>,
     type_: Option<Expected<Unknown>>,
     on: Unknown,
@@ -141,7 +141,7 @@ pub(crate) fn postpone<'s>(
 ) -> Elab<Typed<Unknown>> {
     let began = check.began();
     let later = crate::tokens::index::later(check);
-    let run = check.run_mut();
+    let run = &mut *check.elaboration;
     let place = run.place(at);
     let asked = match type_ {
         Some(type_) => type_,
@@ -167,7 +167,7 @@ pub(crate) fn postpone<'s>(
             (typed, None)
         }
     };
-    let run = check.run_mut();
+    let run = &mut *check.elaboration;
     let walk = Walk {
         step,
         placeholder,
@@ -189,8 +189,9 @@ pub(crate) fn postpone<'s>(
 /// Takes up a walk that was woken: its step goes on where it stood, and
 /// its term solves the unknown that stood for it. `forced` says the end
 /// of its statement came, and a step that can choose for itself does.
-pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
-    let standing_of = |check: &mut Ck<'_>, unknown| crate::elaboration::standing_of(check, unknown);
+pub(crate) fn take_up(check: &mut Ck<'_, '_>, kept: u32, forced: bool) -> Elab<()> {
+    let standing_of =
+        |check: &mut Ck<'_, '_>, unknown| crate::elaboration::standing_of(check, unknown);
     let waiting = crate::elaboration::unknowns(check).step_mut(kept);
     if !matches!(waiting.what, Waits::Walk(_)) {
         return Ok(());
@@ -238,7 +239,7 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
         // know before its name is bound.
         if walk.statement.is_some()
             && check
-                .run()
+                .elaboration
                 .context
                 .last::<crate::context::OpenStatement>()
                 .map(|open| open.0)
@@ -246,7 +247,7 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
         {
             check.gives_new_value();
         } else if walk.statement.is_some() {
-            return Err(check.run_mut().error(
+            return Err(check.elaboration.error(
                 Code::CannotInfer,
                 at,
                 Message::new(
@@ -280,7 +281,7 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
 /// (`Check::taken_up`), and its term is the unknown's value, so the part
 /// itself is given up. O(the two comparisons).
 fn solved_meanwhile(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     placeholder: Unknown,
     typed: Typed<Unknown>,
     at: At,
@@ -311,10 +312,10 @@ fn solved_meanwhile(
 impl<'s> Step<'s> {
     /// Goes on with the step: its part, of the type it finds where it
     /// was given none.
-    fn go_on(self, check: &mut Ck<'s>, forced: bool) -> Elab<Typed<Unknown>> {
+    fn go_on(self, check: &mut Ck<'_, 's>, forced: bool) -> Elab<Typed<Unknown>> {
         match self {
             Self::Check { node, expected } => {
-                let statement = check.run().statement;
+                let statement = check.elaboration.statement;
                 if let (true, Expression::Tuple { entries }) = (forced, statement.expression(node))
                     && check.waits_on(expected.type_())?.is_some()
                 {
@@ -375,10 +376,10 @@ impl<'s> Step<'s> {
 
     /// Whether the step is one that chooses for itself where the end of
     /// its statement comes: a tuple, which makes its own type.
-    pub(crate) fn chooses(&self, check: &Ck<'s>) -> bool {
+    pub(crate) fn chooses(&self, check: &Ck<'_, 's>) -> bool {
         match self {
             Self::Check { node, .. } => matches!(
-                check.run().statement.expression(*node),
+                check.elaboration.statement.expression(*node),
                 Expression::Tuple { .. }
             ),
             _ => false,
@@ -390,10 +391,10 @@ impl<'s> Step<'s> {
     /// Whether the step is a number that waits on the type expected of
     /// it: it is decided when its definition ends
     /// (`language/values.md`, Literals).
-    pub(crate) fn is_number(&self, check: &Ck<'s>) -> bool {
+    pub(crate) fn is_number(&self, check: &Ck<'_, 's>) -> bool {
         match self {
             Self::Check { node, .. } => matches!(
-                check.run().statement.expression(*node),
+                check.elaboration.statement.expression(*node),
                 Expression::Number(_)
             ),
             // A comparison of operands whose type nothing gave compares

@@ -111,7 +111,7 @@ use luminus_terms::Unknown;
 
 use crate::call::{Entries, One, read_entries};
 use crate::constructors::unknown_constructor;
-use crate::elaboration::{Ck, Elab, Elaboration, Stop, Tried, node as at_node, token as at_token};
+use crate::elaboration::{Ck, Elab, Stop, Tried, node as at_node, token as at_token};
 use crate::expression::{Operand, builds, call_with, check_against, field_signs, stand_at, text};
 use crate::front::{self, Front};
 use crate::loops::Handed;
@@ -251,7 +251,7 @@ enum Kind {
 /// The term of a `match`: its rows over its scrutinee, each row a
 /// pattern and a body.
 pub(crate) fn match_rows<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     node: Node,
     scrutinee: Node,
     branches: &[(Node, Node)],
@@ -309,7 +309,7 @@ pub(crate) fn match_rows<'s>(
 /// the pattern on a value, and the branches after `else`. `expected` is
 /// the type of the block, which each of those branches gives.
 pub(crate) fn bind_rows<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     writing: &mut Writing<'s>,
     node: Node,
     scrutinee: Node,
@@ -386,7 +386,7 @@ impl Rows {
     /// The part in work each branch ends: what the `match` ends, and for a
     /// binding with `else`, what the block around it ends, whose value a
     /// branch after `else` gives (`loops.rs`, `hand_on`).
-    fn ends(&self, check: &Ck<'_>) -> Option<usize> {
+    fn ends(&self, check: &Ck<'_, '_>) -> Option<usize> {
         match self.block {
             Some((_, ends)) => ends,
             None => crate::loops::ends_at(check, self.node),
@@ -395,7 +395,7 @@ impl Rows {
 
     /// The term of a place where the walk stands, and the place as a
     /// subject: a name is mentioned there.
-    fn mention(&mut self, check: &mut Ck<'_>, place: usize) -> Elab<(Typed<Unknown>, Subject)> {
+    fn mention(&mut self, check: &mut Ck<'_, '_>, place: usize) -> Elab<(Typed<Unknown>, Subject)> {
         let Place { at, value, .. } = self.places[place];
         match at {
             Stands::Root => {
@@ -417,7 +417,7 @@ impl Rows {
     /// field, those `names` gives named. The answer is the level and the
     /// binding of each name.
     fn opened<'s>(
-        check: &mut Ck<'s>,
+        check: &mut Ck<'_, 's>,
         writing: &mut Writing<'s>,
         value: Typed<Unknown>,
         subject: &Subject,
@@ -434,7 +434,7 @@ impl Rows {
         // A proof is opened where its sequence reads its type, which a
         // meeting of the ends gives once decided (`meetings.rs`).
         if writing.ends.is_some() && check.reads_motive(value.type_())? {
-            let node = check.run().statement.root();
+            let node = check.elaboration.statement.root();
             crate::meetings::decided_before(check, node, writing.ends)?;
         }
         let bindings = check.open_statement(&mut writing.sequence, value, subject, &interned)?;
@@ -447,7 +447,7 @@ impl Rows {
 
     /// The term of a place, for a statement that binds a name to it: the
     /// scrutinee, or the local a split bound.
-    fn placed(&mut self, check: &mut Ck<'_>, place: usize) -> Elab<Typed<Unknown>> {
+    fn placed(&mut self, check: &mut Ck<'_, '_>, place: usize) -> Elab<Typed<Unknown>> {
         let Place { at, value, .. } = self.places[place];
         match (at, value) {
             (Stands::Root, _) => self.root(check),
@@ -461,7 +461,7 @@ impl Rows {
     /// scrutinee, walked apart, is counted there.
     fn bind_place<'s>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Ck<'_, 's>,
         writing: &mut Writing<'s>,
         place: usize,
         name: Option<Token>,
@@ -488,9 +488,9 @@ impl Rows {
     /// is a variable is mentioned by its rule at each, and one that
     /// stood where nothing is counted stands again; any other is taken
     /// once.
-    fn root(&mut self, check: &mut Ck<'_>) -> Elab<Typed<Unknown>> {
+    fn root(&mut self, check: &mut Ck<'_, '_>) -> Elab<Typed<Unknown>> {
         if let Value::Local(local) = self.places[0].value
-            && check.run().locals.contains_key(&local)
+            && check.elaboration.locals.contains_key(&local)
             && self.root.is_none()
         {
             return Ok(check.variable(Fresh::NEW, local)?);
@@ -510,9 +510,9 @@ impl Rows {
     }
 
     /// Whether a place is taken apart by its fields, or by a `match`.
-    fn kind(&self, check: &mut Ck<'_>, place: usize, pattern: Node) -> Elab<Kind> {
+    fn kind(&self, check: &mut Ck<'_, '_>, place: usize, pattern: Node) -> Elab<Kind> {
         let type_ = self.places[place].type_;
-        let statement = check.run().statement;
+        let statement = check.elaboration.statement;
         if !matches!(statement.pattern(pattern), Pattern::Tuple { .. })
             && let Some(count) = crate::some::fields(check, type_)?
         {
@@ -532,7 +532,7 @@ impl Rows {
             (Shape::Rigid(mentioned, _), _) => {
                 of = crate::constructors::address(mentioned.block);
                 check
-                    .run()
+                    .elaboration
                     .constructors(mentioned.block, mentioned.member)
                     .map(<[Constructor]>::to_vec)
             }
@@ -545,7 +545,7 @@ impl Rows {
             Some(constructors) => Ok(Kind::Variant(constructors, of)),
             None => {
                 let blamed = self.blamed(place, pattern);
-                Err(check.run_mut().error(
+                Err(check.elaboration.error(
                     Code::MatchOnTypeWithoutConstructors,
                     at_node(blamed),
                     Message::new(""),
@@ -557,8 +557,8 @@ impl Rows {
     /// The rows with every name, `_`, `as` and or-pattern at the head of
     /// a test read: what is left to test is a constructor or a tuple on a
     /// place. An or-pattern is a row for each of its sides, in order.
-    fn read(&self, check: &mut Ck<'_>, rows: Vec<Row>) -> Elab<Vec<Row>> {
-        let statement = check.run().statement;
+    fn read(&self, check: &mut Ck<'_, '_>, rows: Vec<Row>) -> Elab<Vec<Row>> {
+        let statement = check.elaboration.statement;
         let mut read = Vec::with_capacity(rows.len());
         let mut work: Vec<Row> = rows.into_iter().rev().collect();
         'rows: while let Some(mut row) = work.pop() {
@@ -600,13 +600,13 @@ impl Rows {
     /// fields, in the order of the fields.
     fn field_tests(
         &mut self,
-        check: &mut Ck<'_>,
+        check: &mut Ck<'_, '_>,
         place: usize,
         pattern: Node,
         signs: &[luminus_kernel::Sign],
         fields: usize,
     ) -> Elab<Vec<(usize, Node)>> {
-        let statement = check.run().statement;
+        let statement = check.elaboration.statement;
         let entries: Option<Children<'_>> = match statement.pattern(pattern) {
             Pattern::Constructor { fields, .. } => fields,
             Pattern::UnnamedConstructor { fields } | Pattern::Tuple { fields } => Some(fields),
@@ -639,12 +639,12 @@ impl Rows {
     /// is dropped otherwise; a row that tests nothing there stays.
     fn split(
         &mut self,
-        check: &mut Ck<'_>,
+        check: &mut Ck<'_, '_>,
         rows: &[Row],
         place: usize,
         signs: &[luminus_kernel::Sign],
         fields: usize,
-        mut keeps: impl FnMut(&mut Ck<'_>, Node) -> Elab<bool>,
+        mut keeps: impl FnMut(&mut Ck<'_, '_>, Node) -> Elab<bool>,
     ) -> Elab<Vec<Row>> {
         let mut split = Vec::with_capacity(rows.len());
         for row in rows {
@@ -667,12 +667,12 @@ impl Rows {
     /// The name the first row that names a field gives it, so that the
     /// binder of the field has a name where one row is enough to say it.
     fn field_names<'s>(
-        check: &Ck<'s>,
+        check: &Ck<'_, 's>,
         rows: &[Row],
         fields: usize,
         count: usize,
     ) -> Vec<Option<Token>> {
-        let statement = check.run().statement;
+        let statement = check.elaboration.statement;
         (fields..fields + count)
             .map(|field| {
                 rows.iter().find_map(|row| {
@@ -693,7 +693,7 @@ impl Rows {
     /// rows, each testing the fields where it tested the place.
     fn open<'s>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Ck<'_, 's>,
         writing: &mut Writing<'s>,
         rows: &[Row],
         place: usize,
@@ -741,7 +741,7 @@ impl Rows {
     /// last field.
     fn through<'s>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Ck<'_, 's>,
         writing: &mut Writing<'s>,
         rows: &[Row],
         place: usize,
@@ -786,7 +786,7 @@ impl Rows {
     /// the branch.
     fn enter_fields<'s>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Ck<'_, 's>,
         rows: &[Row],
         place: usize,
         number: u32,
@@ -813,12 +813,12 @@ impl Rows {
                     .map(|(_, pattern)| *pattern)
             });
             if let Some(pattern) = written {
-                let run = check.run_mut();
+                let run = &mut *check.elaboration;
                 let place = run.place(at_node(pattern));
                 check.field_stands_at(position as u32, place.spot());
             }
         }
-        let statement = check.run().statement;
+        let statement = check.elaboration.statement;
         let mut bound = Vec::with_capacity(fields.len());
         for (position, (field, name)) in fields.iter().zip(names).enumerate() {
             self.from.insert(
@@ -828,7 +828,7 @@ impl Rows {
                     signs.get(position).and_then(|sign| sign.name.clone()),
                 ),
             );
-            let (run, writer) = check.run_and_writer();
+            let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
             let level = run.scope.len() as u32;
             let written = name.map(|name| statement.token_text(name));
             bound.push(written.map(|written| writer.name(written)));
@@ -850,7 +850,7 @@ impl Rows {
     /// of the rows taken.
     fn tree<'s>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Ck<'_, 's>,
         rows: Vec<Row>,
         expected: Expected<Unknown>,
     ) -> Elab<Typed<Unknown>> {
@@ -868,7 +868,7 @@ impl Rows {
         match self.kind(check, place, pattern)? {
             Kind::Record if rows.is_empty() => {
                 let type_ = crate::printer::printed(check, self.places[place].type_);
-                Err(check.run_mut().error(
+                Err(check.elaboration.error(
                     Code::ConstructorHasNoBranch,
                     at_node(self.node),
                     Message::new("the constructor of `{type}` has no branch")
@@ -876,7 +876,7 @@ impl Rows {
                 ))
             }
             kind @ (Kind::Record | Kind::Through(_)) => {
-                let depth = check.run().scope.len();
+                let depth = check.elaboration.scope.len();
                 let mut writing = Writing::new(check, 1, Some(expected));
                 let split = match kind {
                     Kind::Through(count) => {
@@ -884,9 +884,9 @@ impl Rows {
                     }
                     _ => self.open(check, &mut writing, &rows, place, pattern)?,
                 };
-                check.run_mut().context.push(Front::Writing(writing));
+                check.elaboration.context.push(Front::Writing(writing));
                 let body = check.nested(|check| self.tree(check, split, expected));
-                let Front::Writing(writing) = check.run_mut().context.pop::<Front>() else {
+                let Front::Writing(writing) = check.elaboration.context.pop::<Front>() else {
                     return Err(Wrong::Malformed.into());
                 };
                 writing.finish(check, depth, body?)
@@ -903,7 +903,7 @@ impl Rows {
                 )?;
                 let Place { type_, value, .. } = self.places[place];
                 let (typed, subject) = self.mention(check, place)?;
-                let depth = check.run().scope.len();
+                let depth = check.elaboration.scope.len();
                 // A scrutinee that waits and is no variable is refined
                 // nowhere: the type expected is read with each of its
                 // occurrences as the constructor of the branch, where
@@ -956,7 +956,7 @@ impl Rows {
                         MatchEnds::AsksBranchAt(_) => return Err(Wrong::Malformed.into()),
                         MatchEnds::AsksRespects(asking) => {
                             let proved = respected(check, node, asking.names(), asking.equation());
-                            check.run_mut().leave(depth);
+                            check.elaboration.leave(depth);
                             asking.answer(check, proved?)?
                         }
                         MatchEnds::Typed(typed) => break typed,
@@ -971,10 +971,10 @@ impl Rows {
     /// the rows it holds, walked under the refinement of its constructor,
     /// which the rule keeps in force until the branch is answered; a
     /// comparison that waits is answered from its pairs, as a call's is.
-    fn split_driven<'s, K: SplitKind<'s, Elaboration<'s>>>(
+    fn split_driven<'s, K: SplitKind<'s, crate::elaboration::Writing>>(
         &mut self,
-        check: &mut Ck<'s>,
-        mut step: SplitStep<'s, Elaboration<'s>, K>,
+        check: &mut Ck<'_, 's>,
+        mut step: SplitStep<'s, crate::elaboration::Writing, K>,
         arms: &Arms<'_>,
     ) -> Elab<K::Ends> {
         let node = self.node;
@@ -998,7 +998,7 @@ impl Rows {
                         self.taken.remove(&arms.place);
                     }
                     self.places.truncate(arms.places);
-                    check.run_mut().leave(arms.depth);
+                    check.elaboration.leave(arms.depth);
                     asking.answer(check, branch?)
                 }
                 SplitStep::Waits(waiting) => crate::unify::answered(check, *waiting)?,
@@ -1013,7 +1013,7 @@ impl Rows {
     /// rows name it (LUS2014).
     fn answered<T>(
         &self,
-        check: &mut Ck<'_>,
+        check: &mut Ck<'_, '_>,
         place: usize,
         constructors: &[Constructor],
         answer: Result<T, Refusal<Unknown>>,
@@ -1036,7 +1036,7 @@ impl Rows {
     /// constructor that is left out of those. O(the rows), beside one
     /// table of the names of the constructors.
     fn arms(
-        check: &mut Ck<'_>,
+        check: &mut Ck<'_, '_>,
         rows: &[Row],
         place: usize,
         but: Option<u32>,
@@ -1044,7 +1044,7 @@ impl Rows {
         constructors: &[Constructor],
         type_: Value<Unknown>,
     ) -> Elab<(Vec<Option<u32>>, Vec<u32>, bool)> {
-        let statement = check.run().statement;
+        let statement = check.elaboration.statement;
         let by_name: Map<Option<&str>, u32> = constructors
             .iter()
             .enumerate()
@@ -1063,7 +1063,7 @@ impl Rows {
                 Pattern::Constructor { name, .. } => Some(statement.token_text(name)),
                 Pattern::UnnamedConstructor { .. } => None,
                 _ => {
-                    return Err(check.run_mut().error(
+                    return Err(check.elaboration.error(
                         Code::TypeMismatch,
                         at_node(pattern),
                         Message::new("a tuple pattern takes a tuple apart, and this value is none"),
@@ -1080,7 +1080,7 @@ impl Rows {
                 ));
             };
             check
-                .run_mut()
+                .elaboration
                 .may_write(of, &constructors[number as usize], at_node(pattern))?;
             numbers.push(Some(number));
             if Some(number) != but {
@@ -1115,7 +1115,7 @@ impl Rows {
     /// names of the scope that the source cannot write.
     fn branch<'s>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Ck<'_, 's>,
         rows: &[Row],
         numbers: &[Option<u32>],
         place: usize,
@@ -1130,7 +1130,7 @@ impl Rows {
         };
         // The hypotheses are names of the scope the source cannot write.
         for hypothesis in offer.hypotheses {
-            check.run_mut().enter(None, *hypothesis);
+            check.elaboration.enter(None, *hypothesis);
         }
         // The default branch makes the use the `match` made of the
         // scrutinee: a row there that names it takes it from the rule,
@@ -1143,7 +1143,7 @@ impl Rows {
                     ..
                 },
                 Some(_),
-            ) if check.run().locals.contains_key(&local) => Some(self.root.take()),
+            ) if check.elaboration.locals.contains_key(&local) => Some(self.root.take()),
             (
                 Place {
                     at: Stands::Root, ..
@@ -1155,12 +1155,12 @@ impl Rows {
         let expected = offer.expected;
         let dead = u32::from(offer.dead);
         self.dead += dead;
-        check.run_mut().unreached += dead;
+        check.elaboration.unreached += dead;
         let ends = self.ends(check);
         let body = front::body(check, (expected, ends), |check| {
             check.nested(|check| self.tree(check, inner, expected))
         });
-        check.run_mut().unreached -= dead;
+        check.elaboration.unreached -= dead;
         self.dead -= dead;
         if let Some(root) = root {
             self.root = root;
@@ -1172,7 +1172,7 @@ impl Rows {
     /// place already is a statement in front of its body.
     fn leaf<'s>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Ck<'_, 's>,
         row: &Row,
         expected: Expected<Unknown>,
     ) -> Elab<Typed<Unknown>> {
@@ -1236,13 +1236,13 @@ impl Rows {
     /// is given.
     fn called<'s>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Ck<'_, 's>,
         row: &Row,
         body: Node,
         (local, names, carried): (Value<Unknown>, &[String], &[luminus_kernel::Local<Unknown>]),
         expected: Expected<Unknown>,
     ) -> Elab<Typed<Unknown>> {
-        let statement = check.run().statement;
+        let statement = check.elaboration.statement;
         let mut operands: Vec<Operand> = Vec::new();
         for name in names {
             let Some(&(_, place)) = row
@@ -1278,7 +1278,7 @@ impl Rows {
     /// which constructor fits at each split and writing nothing
     /// (`reach`), so the count of the leaves that take each body is
     /// exact. Time: the splits once more, which costs the patterns.
-    fn shared(&mut self, check: &mut Ck<'_>, rows: &[Row]) -> Elab<Vec<(Node, Reached)>> {
+    fn shared(&mut self, check: &mut Ck<'_, '_>, rows: &[Row]) -> Elab<Vec<(Node, Reached)>> {
         if rows.len() < 2 && !has_alternatives(check, rows) {
             return Ok(Vec::new());
         }
@@ -1303,7 +1303,7 @@ impl Rows {
     /// the statement of `writing`, for the leaves to call.
     fn join_rows<'s>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Ck<'_, 's>,
         writing: &mut Writing<'s>,
         (rows, shared): (&[Row], Vec<(Node, Reached)>),
         expected: Expected<Unknown>,
@@ -1315,7 +1315,7 @@ impl Rows {
         let meeting = ends
             .and_then(|ends| {
                 check
-                    .run()
+                    .elaboration
                     .context
                     .get::<crate::loops::Ends>(ends)
                     .meeting()
@@ -1348,7 +1348,12 @@ impl Rows {
     /// it stands, from the hypotheses of its path. None in a file that
     /// knows no `Equal` or `Empty`. O(the rows before it and their
     /// patterns).
-    fn facts(&mut self, check: &mut Ck<'_>, rows: &[Row], body: Node) -> Elab<Vec<Value<Unknown>>> {
+    fn facts(
+        &mut self,
+        check: &mut Ck<'_, '_>,
+        rows: &[Row],
+        body: Node,
+    ) -> Elab<Vec<Value<Unknown>>> {
         let Some(own) = rows.iter().position(|row| row.gives == Gives::Body(body)) else {
             return Ok(Vec::new());
         };
@@ -1381,13 +1386,13 @@ impl Rows {
     /// statement, no join point is bound and the body is written at each
     /// leaf.
     fn join_row<'s>(
-        check: &mut Ck<'s>,
+        check: &mut Ck<'_, 's>,
         writing: &mut Writing<'s>,
         body: Node,
         (names, facts): (&[Named], &[Value<Unknown>]),
         (expected, meeting): (Expected<Unknown>, Option<usize>),
     ) -> Elab<Join> {
-        let statement = check.run().statement;
+        let statement = check.elaboration.statement;
         let texts: Vec<&str> = names
             .iter()
             .map(|(name, _, _)| statement.token_text(*name))
@@ -1412,7 +1417,7 @@ impl Rows {
     }
 
     fn join_in<'s>(
-        check: &mut Ck<'s>,
+        check: &mut Ck<'_, 's>,
         writing: &mut Writing<'s>,
         body: Node,
         (names, texts, carried, facts): JoinBinders<'_, 's>,
@@ -1442,8 +1447,8 @@ impl Rows {
             let join = binding.expected().type_();
             crate::meetings::decided_unless_carried(check, body, meeting, join)?;
         }
-        check.run_mut().enter(None, binding.name());
-        let inside = check.run().scope.len();
+        check.elaboration.enter(None, binding.name());
+        let inside = check.elaboration.scope.len();
         let level = crate::loops::WriterLevel::now(check);
         let rebinding =
             crate::loops::Rebinding::standing_for(Self::stood_for(check, names, carried)?);
@@ -1466,10 +1471,10 @@ impl Rows {
                 {
                     Some(handed) => {
                         check
-                            .run_mut()
+                            .elaboration
                             .enter_standing_for(name, local, mark, handed.origin);
                     }
-                    None => check.run_mut().enter_marked(name, local, mark),
+                    None => check.elaboration.enter_marked(name, local, mark),
                 }
             },
             // The body reads the binders in place of the locals they stand
@@ -1483,7 +1488,7 @@ impl Rows {
                 })
             },
         );
-        check.run_mut().leave(inside);
+        check.elaboration.leave(inside);
         let function = function?;
         let name = binding.name();
         crate::loops::join_ended(check, &mut writing.sequence, binding, function, Some(&[]))?;
@@ -1493,7 +1498,7 @@ impl Rows {
     /// The locals the binders of a join point stand for: the place of each
     /// name, where it is a local, then each value carried.
     fn stood_for(
-        check: &Ck<'_>,
+        check: &Ck<'_, '_>,
         names: &[Named],
         carried: &[Handed<'_>],
     ) -> Elab<Vec<Option<luminus_kernel::Local<Unknown>>>> {
@@ -1518,12 +1523,12 @@ impl Rows {
     /// not name has no binder to be written over: one path has it of its
     /// own (LUS2056).
     fn join_signature<'s>(
-        check: &mut Ck<'s>,
+        check: &mut Ck<'_, 's>,
         (kind, body): (luminus_terms::Kind, Node),
         (names, carried, facts): (&[Named], &[Handed<'s>], &[Value<Unknown>]),
         (expected, over_binders, meeting): (Expected<Unknown>, bool, Option<usize>),
     ) -> Elab<Typed<Unknown>> {
-        let statement = check.run().statement;
+        let statement = check.elaboration.statement;
         // Each binder stands for the local of a name's place, or of a
         // value carried: a type is written over the binders before it.
         let stands_for = Self::stood_for(check, names, carried)?;
@@ -1537,10 +1542,10 @@ impl Rows {
         }
         for &handed in carried {
             let local = crate::loops::standing(check, handed)?;
-            let mark = check.run().mark_of_local(local);
+            let mark = check.elaboration.mark_of_local(local);
             given.push((handed.name, check.local_type(local), mark));
         }
-        let depth = check.run().scope.len();
+        let depth = check.elaboration.scope.len();
         let level = crate::loops::WriterLevel::now(check);
         let naming = |open: usize| -> Vec<(luminus_kernel::Local<Unknown>, u32)> {
             stands_for[..open]
@@ -1592,7 +1597,7 @@ impl Rows {
             },
             |check, position, local| {
                 let name = given.get(position).and_then(|(name, _, _)| *name);
-                check.run_mut().enter(name, local);
+                check.elaboration.enter(name, local);
             },
             // A join point gives its type over its binders; a label gives
             // the type of its sequence. Where the meeting of the ends is
@@ -1621,12 +1626,12 @@ impl Rows {
                 Ok(check.written_typed_naming(expected.type_(), &naming)?)
             },
         );
-        check.run_mut().leave(depth);
+        check.elaboration.leave(depth);
         Ok(typed?.0)
     }
 
     /// What each body of the rows is reached by (`reach`).
-    fn reached(&mut self, check: &mut Ck<'_>, rows: &[Row]) -> Elab<Map<Gives, Reached>> {
+    fn reached(&mut self, check: &mut Ck<'_, '_>, rows: &[Row]) -> Elab<Map<Gives, Reached>> {
         let mut reached = Map::default();
         let places = self.places.len();
         let counted = check.nested(|check| self.reach(check, rows.to_vec(), &mut reached));
@@ -1643,7 +1648,7 @@ impl Rows {
     /// body.
     fn reach(
         &mut self,
-        check: &mut Ck<'_>,
+        check: &mut Ck<'_, '_>,
         rows: Vec<Row>,
         reached: &mut Map<Gives, Reached>,
     ) -> Elab<()> {
@@ -1769,7 +1774,7 @@ impl Rows {
     /// some value of a type, for a walk that writes nothing.
     fn dry_fields(
         &mut self,
-        check: &mut Ck<'_>,
+        check: &mut Ck<'_, '_>,
         type_: Value<Unknown>,
         value: Value<Unknown>,
         count: usize,
@@ -1791,11 +1796,11 @@ impl Rows {
     /// taken makes of its fields.
     fn names<'s>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Ck<'_, 's>,
         row: &Row,
         expected: Expected<Unknown>,
     ) -> Elab<Typed<Unknown>> {
-        let statement = check.run().statement;
+        let statement = check.elaboration.statement;
         let order = self
             .order
             .get_or_insert_with(|| row.names.iter().map(|(name, _)| *name).collect())
@@ -1839,12 +1844,12 @@ impl Rows {
     /// counted its leaves (`bind_rows`).
     fn sides_with_exits<'s>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Ck<'_, 's>,
         writing: &mut Writing<'s>,
         names: Vec<Named>,
         rows: Vec<Row>,
     ) -> Elab<()> {
-        let statement = check.run().statement;
+        let statement = check.elaboration.statement;
         let texts: Vec<&'s str> = names
             .iter()
             .map(|(name, _, _)| statement.token_text(*name))
@@ -1876,7 +1881,7 @@ impl Rows {
                     (expected, false, None),
                 )
             })?;
-            check.run_mut().enter(None, binding.name());
+            check.elaboration.enter(None, binding.name());
             self.rest = Some(Join {
                 local: binding.name(),
                 names: texts.iter().map(|text| (*text).to_owned()).collect(),
@@ -1917,7 +1922,7 @@ impl Rows {
     /// (`language/syntax.md`, Rows, Patterns in a binding).
     fn bind_sides<'s>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Ck<'_, 's>,
         writing: &mut Writing<'s>,
         pattern: Node,
     ) -> Elab<()> {
@@ -1937,7 +1942,7 @@ impl Rows {
         };
         let subject = check.subject();
         stand_at(check, at_node(pattern));
-        let statement = check.run().statement;
+        let statement = check.elaboration.statement;
         let names: Vec<Option<Token>> = signs
             .iter()
             .map(|sign| {
@@ -1961,7 +1966,7 @@ impl Rows {
     /// `rustc_pattern_analysis` builds as a witness by undoing each
     /// specialization (`usefulness.rs`, `WitnessStack::apply_constructor`).
     /// O(the splits on the way).
-    fn no_branch(&self, check: &mut Ck<'_>, place: usize, name: Option<&str>) -> Stop {
+    fn no_branch(&self, check: &mut Ck<'_, '_>, place: usize, name: Option<&str>) -> Stop {
         let mut pattern = match name {
             Some(name) => format!(".{name}"),
             None => ".()".to_owned(),
@@ -2002,7 +2007,7 @@ impl Rows {
             };
             at = *parent;
         }
-        check.run_mut().error(
+        check.elaboration.error(
             Code::ConstructorHasNoBranch,
             at_node(self.node),
             Message::new("no row takes a value of `{pattern}`: add a branch for it")
@@ -2012,14 +2017,14 @@ impl Rows {
 
     /// Binds the names of a row to their places, in the sequence of the
     /// front.
-    fn name_places<'s>(&mut self, check: &mut Ck<'s>, row: &Row) -> Elab<()> {
-        let statement = check.run().statement;
+    fn name_places<'s>(&mut self, check: &mut Ck<'_, 's>, row: &Row) -> Elab<()> {
+        let statement = check.elaboration.statement;
         for &(name, place) in &row.names {
             let written = statement.token_text(name);
             // A field bound under this name is the name already.
             if let Stands::Level(level) = self.places[place].at
                 && check
-                    .run()
+                    .elaboration
                     .find_depth(written)
                     .is_some_and(|found| found as u32 == level)
             {
@@ -2040,7 +2045,7 @@ impl Rows {
     /// written: the first row goes on with the block.
     fn statements<'s>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Ck<'_, 's>,
         writing: &mut Writing<'s>,
         mut rows: Vec<Row>,
     ) -> Elab<()> {
@@ -2051,12 +2056,12 @@ impl Rows {
                 return Err(Wrong::Malformed.into());
             };
             let Some(&(place, pattern)) = first.tests.first() else {
-                let statement = check.run().statement;
+                let statement = check.elaboration.statement;
                 for &(name, place) in &rows[0].names {
                     let written = statement.token_text(name);
                     if let Stands::Level(level) = self.places[place].at
                         && check
-                            .run()
+                            .elaboration
                             .find_depth(written)
                             .is_some_and(|found| found as u32 == level)
                     {
@@ -2099,7 +2104,7 @@ impl Rows {
                     )?;
                     let Place { type_, .. } = self.places[place];
                     let (typed, subject) = self.mention(check, place)?;
-                    let depth = check.run().scope.len();
+                    let depth = check.elaboration.scope.len();
                     let node = self.node;
                     let places = self.places.len();
                     let signs = match check.fields_at(type_, taken)? {
@@ -2213,7 +2218,7 @@ struct Arms<'r> {
 /// abstracted, where it types: a family under the variable of the rule.
 /// None where it does not, and what typing it did is given up.
 fn family_motive(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     family: luminus_terms::Term,
     inside: luminus_kernel::Environment,
 ) -> Elab<Option<Motive<Unknown>>> {
@@ -2231,8 +2236,8 @@ fn family_motive(
 
 /// Whether a pattern has an or-pattern in it, at any depth. O(the
 /// pattern), with a stack of its own.
-fn has_sides(check: &Ck<'_>, pattern: Node) -> bool {
-    let statement = check.run().statement;
+fn has_sides(check: &Ck<'_, '_>, pattern: Node) -> bool {
+    let statement = check.elaboration.statement;
     let mut work = vec![pattern];
     while let Some(pattern) = work.pop() {
         match statement.pattern(pattern) {
@@ -2253,7 +2258,11 @@ fn has_sides(check: &Ck<'_>, pattern: Node) -> bool {
 }
 
 /// The `Equal` in scope at the type and the two sides of an equation.
-fn equal_of(check: &mut Ck<'_>, node: Node, equation: &Equation<Unknown>) -> Elab<Value<Unknown>> {
+fn equal_of(
+    check: &mut Ck<'_, '_>,
+    node: Node,
+    equation: &Equation<Unknown>,
+) -> Elab<Value<Unknown>> {
     let sides = [equation.left_type, equation.left, equation.right];
     crate::expression::equal_of_role(check, at_node(node), sides)
 }
@@ -2265,20 +2274,20 @@ fn equal_of(check: &mut Ck<'_>, node: Node, equation: &Equation<Unknown>) -> Ela
 /// first. The answer is the type proved and the proof as a branch under
 /// the three names. O(the scope) comparisons.
 fn respected(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     names: [Value<Unknown>; 3],
     equation: &Equation<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let goal = equal_of(check, node, equation)?;
     for name in names {
-        check.run_mut().enter(None, name);
+        check.elaboration.enter(None, name);
     }
     // The three names are the innermost of the scope and prove nothing
     // of the branch themselves.
-    let outside = check.run().scope.len() - 3;
+    let outside = check.elaboration.scope.len() - 3;
     for entry in (0..outside).rev() {
-        let candidate = check.run().scope[entry].local;
+        let candidate = check.elaboration.scope[entry].local;
         let Value::Local(local) = candidate else {
             continue;
         };
@@ -2335,7 +2344,7 @@ fn respected(
         // what this says where it fails.
         crate::deciders::Quietly::Blocked(_) => {
             let failing = crate::deciders::Failing::Said(Code::CannotInfer, owed());
-            check.run_mut().logs.hole_fails.insert(hole, failing);
+            check.elaboration.logs.hole_fails.insert(hole, failing);
             return Ok(typed);
         }
         crate::deciders::Quietly::Refuted(_)
@@ -2343,7 +2352,7 @@ fn respected(
         | crate::deciders::Quietly::NoAnswer => {}
     }
     Err(check
-        .run_mut()
+        .elaboration
         .error(Code::CannotInfer, at_node(node), owed()))
 }
 
@@ -2353,7 +2362,7 @@ fn respected(
 /// value: the names the branch binds are not open in the builder yet, and
 /// `hypothesis_type` writes it once they are.
 pub(crate) fn stated(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     hypothesis: &Hypothesis<'_, Unknown>,
 ) -> Elab<Option<Value<Unknown>>> {
@@ -2378,7 +2387,7 @@ pub(crate) fn stated(
 /// parameters of the type of the scrutinee (`language/syntax.md`, The
 /// hypotheses of a branch). O(the fields).
 fn excluded(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     exclusion: &Exclusion<Unknown>,
 ) -> Elab<Value<Unknown>> {
@@ -2387,7 +2396,7 @@ fn excluded(
         .as_ref()
         .map_or(0, |fields| (fields.count() - fields.given()) as usize);
     let exclusion = *exclusion;
-    let depth = check.run().scope.len();
+    let depth = check.elaboration.scope.len();
     // The fields' telescope, given each binder as it is bound, and the
     // binders bound so far.
     let state = std::cell::RefCell::new((fields, Vec::new()));
@@ -2432,11 +2441,11 @@ fn excluded(
                 }
                 bound.push(local);
             }
-            check.run_mut().enter(None, local);
+            check.elaboration.enter(None, local);
         },
         |check, _| empty(check, node),
     );
-    check.run_mut().leave(depth);
+    check.elaboration.leave(depth);
     let (typed, _) = typed?;
     Ok(check.value(&typed)?)
 }
@@ -2447,7 +2456,7 @@ fn excluded(
 /// indices the constructor gives and of its value at `fields`. O(the
 /// indices).
 fn indexed_sides(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     exclusion: &Exclusion<Unknown>,
     family: luminus_kernel::Telescope,
     indices: Vec<Value<Unknown>>,
@@ -2455,7 +2464,7 @@ fn indexed_sides(
     value: Value<Unknown>,
 ) -> Elab<[Value<Unknown>; 3]> {
     let count = indices.len();
-    let depth = check.run().scope.len();
+    let depth = check.elaboration.scope.len();
     let state = std::cell::RefCell::new((family, Vec::with_capacity(count)));
     let typed = crate::signatures::tuple_type_driven(
         check,
@@ -2484,10 +2493,10 @@ fn indexed_sides(
                 let _ = crate::unify::give_fitted(check, family, local);
                 bound.push(local);
             }
-            check.run_mut().enter(None, local);
+            check.elaboration.enter(None, local);
         },
     );
-    check.run_mut().leave(depth);
+    check.elaboration.leave(depth);
     let of = check.value(&typed?)?;
     let mut left = indices;
     left.push(exclusion.scrutinee);
@@ -2502,12 +2511,12 @@ fn indexed_sides(
 
 /// Checks a pattern that opens a record against its type: a tuple
 /// pattern on a tuple, the constructor of the record on a record.
-fn opens(check: &mut Ck<'_>, type_: Value<Unknown>, pattern: Node, of_tuple: bool) -> Elab<()> {
-    let statement = check.run().statement;
+fn opens(check: &mut Ck<'_, '_>, type_: Value<Unknown>, pattern: Node, of_tuple: bool) -> Elab<()> {
+    let statement = check.elaboration.statement;
     let written = match statement.pattern(pattern) {
         Pattern::Tuple { .. } if of_tuple => return Ok(()),
         Pattern::Tuple { .. } => {
-            return Err(check.run_mut().error(
+            return Err(check.elaboration.error(
                 Code::TypeMismatch,
                 at_node(pattern),
                 Message::new("a record is taken apart by its constructor: write `.(...)`"),
@@ -2521,7 +2530,7 @@ fn opens(check: &mut Ck<'_>, type_: Value<Unknown>, pattern: Node, of_tuple: boo
         (Shape::Rigid(mentioned, _), _) if !of_tuple => (
             crate::constructors::address(mentioned.block),
             check
-                .run()
+                .elaboration
                 .constructors(mentioned.block, mentioned.member)
                 .map(<[Constructor]>::to_vec)
                 .unwrap_or_default(),
@@ -2532,14 +2541,16 @@ fn opens(check: &mut Ck<'_>, type_: Value<Unknown>, pattern: Node, of_tuple: boo
         .iter()
         .find(|constructor| constructor.name.as_deref() == written)
     {
-        return check.run_mut().may_write(of, constructor, at_node(pattern));
+        return check
+            .elaboration
+            .may_write(of, constructor, at_node(pattern));
     }
     Err(unknown_constructor(check, pattern, written, &known, type_))
 }
 
 /// Refuses an or-pattern whose sides do not bind the same names.
-fn same_names(check: &mut Ck<'_>, pattern: Node, sides: &[Node]) -> Elab<()> {
-    let statement = check.run().statement;
+fn same_names(check: &mut Ck<'_, '_>, pattern: Node, sides: &[Node]) -> Elab<()> {
+    let statement = check.elaboration.statement;
     let names = |side: Node| {
         let mut names = Vec::new();
         let mut work = vec![side];
@@ -2569,7 +2580,7 @@ fn same_names(check: &mut Ck<'_>, pattern: Node, sides: &[Node]) -> Elab<()> {
     if sides.iter().all(|side| Some(names(*side)) == first) {
         return Ok(());
     }
-    Err(check.run_mut().error(
+    Err(check.elaboration.error(
         Code::NamesOfPathsDisagree,
         at_node(pattern),
         Message::new("each side of an or-pattern binds the same names"),
@@ -2579,8 +2590,8 @@ fn same_names(check: &mut Ck<'_>, pattern: Node, sides: &[Node]) -> Elab<()> {
 /// Whether a row's pattern has sides anywhere: its sides are rows of
 /// their own, which may take one body on several paths. O(the tokens of
 /// the patterns).
-fn has_alternatives(check: &Ck<'_>, rows: &[Row]) -> bool {
-    let statement = check.run().statement;
+fn has_alternatives(check: &Ck<'_, '_>, rows: &[Row]) -> bool {
+    let statement = check.elaboration.statement;
     rows.iter().any(|row| {
         row.tests.iter().any(|&(_, pattern)| {
             statement
@@ -2592,8 +2603,8 @@ fn has_alternatives(check: &Ck<'_>, rows: &[Row]) -> bool {
 
 /// LUS2056 where the type of a name a row binds names what one path to
 /// it has of its own.
-fn paths_disagree(check: &mut Ck<'_>, at: Node) -> Stop {
-    check.run_mut().error(
+fn paths_disagree(check: &mut Ck<'_, '_>, at: Node) -> Stop {
+    check.elaboration.error(
         Code::NamesOfPathsDisagree,
         at_node(at),
         Message::new(
@@ -2606,11 +2617,11 @@ fn paths_disagree(check: &mut Ck<'_>, at: Node) -> Stop {
 /// a constructor at the values of its fields, by position, or a tuple of
 /// them; none for any other pattern. O(the pattern).
 fn pattern_value(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     pattern: Node,
     type_: Value<Unknown>,
 ) -> Elab<Option<Value<Unknown>>> {
-    let statement = check.run().statement;
+    let statement = check.elaboration.statement;
     match statement.pattern(pattern) {
         Pattern::Constructor { name, fields } => {
             let weak = check.weak_head(type_)?;
@@ -2619,7 +2630,7 @@ fn pattern_value(
             };
             let written = statement.token_text(name);
             let Some(number) = check
-                .run()
+                .elaboration
                 .constructors(mentioned.block, mentioned.member)
                 .and_then(|known| {
                     known
@@ -2687,8 +2698,12 @@ fn pattern_value(
 
 /// `function (Equal(left, right)) -> Empty` at a type, written by the
 /// rule of a function type.
-fn difference(check: &mut Ck<'_>, node: Node, sides: [Value<Unknown>; 3]) -> Elab<Value<Unknown>> {
-    let depth = check.run().scope.len();
+fn difference(
+    check: &mut Ck<'_, '_>,
+    node: Node,
+    sides: [Value<Unknown>; 3],
+) -> Elab<Value<Unknown>> {
+    let depth = check.elaboration.scope.len();
     let typed = crate::signatures::function_type_driven(
         check,
         1,
@@ -2704,19 +2719,19 @@ fn difference(check: &mut Ck<'_>, node: Node, sides: [Value<Unknown>; 3]) -> Ela
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, _, local| check.run_mut().enter(None, local),
+        |check, _, local| check.elaboration.enter(None, local),
         |check, _| empty(check, node),
     );
-    check.run_mut().leave(depth);
+    check.elaboration.leave(depth);
     let (typed, _) = typed?;
     Ok(check.value(&typed)?)
 }
 
 /// The known `Empty`, mentioned.
-fn empty(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
+fn empty(check: &mut Ck<'_, '_>, node: Node) -> Elab<Typed<Unknown>> {
     let empty = crate::expression::role_mention(check, crate::roles::Role::Empty)?;
     empty.ok_or_else(|| {
-        check.run_mut().error(
+        check.elaboration.error(
             Code::UnknownName,
             at_node(node),
             Message::new(

@@ -590,7 +590,7 @@ fn text(role: Role, part: Option<u32>) -> (Statement<'static>, Node) {
 /// Time: the walk of the text and one conversion, O(the nodes of the two
 /// types), for each part.
 pub(crate) fn fits_expected(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     role: Role,
     member: Member,
     attribute: Node,
@@ -601,7 +601,7 @@ pub(crate) fn fits_expected(
     let mut parts = vec![(None, expected.type_, member)];
     for &(number, text) in expected.constructors {
         let constructor = check
-            .run()
+            .elaboration
             .constructors(None, member)
             .and_then(|constructors| constructors.get(number as usize))
             .map(|constructor| constructor.member);
@@ -624,8 +624,13 @@ pub(crate) fn fits_expected(
 
 /// LUS1004 at the attribute of a role: it reads `missing` beside it,
 /// which the run does not play where it is declared.
-pub(crate) fn not_played(check: &mut Ck<'_>, role: Role, missing: Role, attribute: Node) -> Stop {
-    check.run_mut().error(
+pub(crate) fn not_played(
+    check: &mut Ck<'_, '_>,
+    role: Role,
+    missing: Role,
+    attribute: Node,
+) -> Stop {
+    check.elaboration.error(
         Code::UnknownName,
         at_node(attribute),
         Message::new(
@@ -637,8 +642,8 @@ pub(crate) fn not_played(check: &mut Ck<'_>, role: Role, missing: Role, attribut
 }
 
 /// LUS1015: the declaration is not of the type its role is read at.
-fn differs(check: &mut Ck<'_>, role: Role, attribute: Node, expected: &str) -> Stop {
-    check.run_mut().error(
+fn differs(check: &mut Ck<'_, '_>, role: Role, attribute: Node, expected: &str) -> Stop {
+    check.elaboration.error(
         Code::AttributeDoesNotFit,
         at_node(attribute),
         Message::new("the role `{role}` is read at `{expected}`, and this declaration is not")
@@ -650,7 +655,7 @@ fn differs(check: &mut Ck<'_>, role: Role, attribute: Node, expected: &str) -> S
 /// Whether the member `of` has the type of a part of the expected type
 /// of a role, and a role the text reads that the run does not play.
 fn part_fits(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     (role, member): (Role, Member),
     part: Option<u32>,
     of: Member,
@@ -665,7 +670,7 @@ fn part_fits(
     // two fit.
     let tried = crate::elaboration::attempt(check, |check| {
         let forming = check.forming(None);
-        let run = check.run_mut();
+        let run = &mut *check.elaboration;
         let statement = std::mem::replace(&mut run.statement, statement);
         let of_statement = std::mem::take(&mut run.of_statement);
         let context = std::mem::take(&mut run.context);
@@ -676,7 +681,7 @@ fn part_fits(
         });
         let first = crate::elaboration::unknowns(check).len();
         let fits = compared(check, node, declared, first, part.is_some());
-        let run = check.run_mut();
+        let run = &mut *check.elaboration;
         let missing = run.reading_role.take().and_then(|reading| reading.missing);
         run.statement = statement;
         run.of_statement = of_statement;
@@ -697,7 +702,7 @@ fn part_fits(
 /// filled, with binders that a call reads alike. A constructor is
 /// compared binder by binder and by its result (`by_binders`).
 fn compared(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     declared: Term,
     first: usize,
@@ -708,7 +713,7 @@ fn compared(
     })?;
     let expected = check.value(&typed)?;
     let declared = check.evaluate(declared, Environment::EMPTY)?;
-    let compare = |check: &mut Ck<'_>| -> Elab<Conversion<Unknown>> {
+    let compare = |check: &mut Ck<'_, '_>| -> Elab<Conversion<Unknown>> {
         if constructor {
             by_binders(check, expected, declared)
         } else {
@@ -732,7 +737,7 @@ fn compared(
 /// each, and then by their results, their kinds aside: the type of a
 /// constructor has the kind its rule gives, which no `type` writes.
 fn by_binders(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     expected: Value<Unknown>,
     declared: Value<Unknown>,
 ) -> Elab<Conversion<Unknown>> {
@@ -767,7 +772,7 @@ fn by_binders(
 /// Whether two function types have binders of one mark each, written or
 /// left out alike; true of two types that are no function types.
 fn signatures_agree(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     expected: Value<Unknown>,
     declared: Value<Unknown>,
 ) -> Elab<bool> {
@@ -789,8 +794,11 @@ fn signatures_agree(
 /// A name of the expected type of a role where no binder of the text
 /// binds it: the member that plays the role it names, which is the member
 /// checked for the role read.
-pub(crate) fn mention_in_text(check: &mut Ck<'_>, written: &str) -> Elab<Typed<Unknown>> {
-    let reading = check.run().reading_role.expect("a text of a role is read");
+pub(crate) fn mention_in_text(check: &mut Ck<'_, '_>, written: &str) -> Elab<Typed<Unknown>> {
+    let reading = check
+        .elaboration
+        .reading_role
+        .expect("a text of a role is read");
     let role = Role::of_name(written);
     debug_assert!(
         role.is_some(),
@@ -804,7 +812,7 @@ pub(crate) fn mention_in_text(check: &mut Ck<'_>, written: &str) -> Elab<Typed<U
     match role_mention(check, role)? {
         Some(mention) => Ok(mention),
         None => {
-            if let Some(reading) = &mut check.run_mut().reading_role {
+            if let Some(reading) = &mut check.elaboration.reading_role {
                 reading.missing.get_or_insert(role);
             }
             Err(Wrong::Malformed.into())
@@ -899,11 +907,11 @@ impl Role {
 /// none answers may be one whose declaration failed, which what asked
 /// then rests on, as at the stage of the table. O(the rows asked), each
 /// a lookup in the modules of roles.
-pub(crate) fn rows_told(check: &mut Ck<'_>) {
+pub(crate) fn rows_told(check: &mut Ck<'_, '_>) {
     use luminus_kernel::StatedRow;
     use luminus_terms::Stating;
     for row in check.take_rows_asked() {
-        let run = check.run_mut();
+        let run = &mut *check.elaboration;
         // The row is what the block read: the record of the block holds
         // it, the role and the slot below only say what it rests on.
         let block_at = |symbol: luminus_kernel::Symbol| {

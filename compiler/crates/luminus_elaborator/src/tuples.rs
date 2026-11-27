@@ -21,8 +21,8 @@ use luminus_kernel::{QuoteTarget, quote_naming};
 /// The rule of a tuple type over the binders of the source: the type
 /// typed. Where it is the result of a function, a `_` in the place of an
 /// argument is a field with no name. The scope is left as it was found.
-pub(crate) fn tuple_type(check: &mut Ck<'_>, binders: &[Node]) -> Elab<Typed<Unknown>> {
-    let run = check.run_mut();
+pub(crate) fn tuple_type(check: &mut Ck<'_, '_>, binders: &[Node]) -> Elab<Typed<Unknown>> {
+    let run = &mut *check.elaboration;
     let depth = run.scope.len();
     let holes = run.of_statement.signature_holes.len();
     let binders = &if run.of_statement.result_parameters.is_some() {
@@ -38,7 +38,7 @@ pub(crate) fn tuple_type(check: &mut Ck<'_>, binders: &[Node]) -> Elab<Typed<Unk
         |check, position, _, asked| source.default(check, position, asked),
         |check, position, local| source.bound(check, position, local),
     );
-    let run = check.run_mut();
+    let run = &mut *check.elaboration;
     run.leave(depth);
     run.of_statement.signature_holes.truncate(holes);
     typed
@@ -47,7 +47,7 @@ pub(crate) fn tuple_type(check: &mut Ck<'_>, binders: &[Node]) -> Elab<Typed<Unk
 /// The rule of a tuple over the entries of the source, against the tuple
 /// type expected.
 pub(crate) fn tuple<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     node: Node,
     entries: impl Iterator<Item = Node>,
     expected: Expected<Unknown>,
@@ -114,11 +114,11 @@ pub(crate) fn tuple<'s>(
 /// first (`language/syntax.md`, Tuple types). O(the fields and the types
 /// written).
 pub(crate) fn tuple_of_its_fields<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     node: Node,
     entries: impl Iterator<Item = Node>,
 ) -> Elab<Typed<Unknown>> {
-    let statement = check.run().statement;
+    let statement = check.elaboration.statement;
     let mut fields: Vec<TupleField<'s>> = Vec::new();
     for entry in entries {
         let form = statement.entry(entry);
@@ -127,7 +127,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
             _ => None,
         };
         let Some(name) = form.name.or(bare) else {
-            return Err(check.run_mut().error(
+            return Err(check.elaboration.error(
                 Code::CannotInfer,
                 at_node(form.value),
                 Message::new(
@@ -179,7 +179,7 @@ pub(crate) enum FieldPart {
 /// says that no walk said yet that a field holds its local: the tuple
 /// says it where the field stands.
 pub(crate) fn tuple_of<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     node: Node,
     mut fields: Vec<TupleField<'s>>,
     uses: bool,
@@ -188,7 +188,7 @@ pub(crate) fn tuple_of<'s>(
     // fields after, by the first that holds it: a program that wants the
     // others equal to it declares the type (`language/syntax.md`, Tuple
     // types).
-    let depth = check.run().scope.len();
+    let depth = check.elaboration.scope.len();
     let mut named = Vec::new();
     // The type of each field of the type written so far; its variable is
     // the entry of the scope its binder made.
@@ -216,7 +216,7 @@ pub(crate) fn tuple_of<'s>(
             types.push(type_value);
             // A field whose value is a local held `ghost` is marked so,
             // where its type does not already say it.
-            let run = check.run();
+            let run = &*check.elaboration;
             let held_ghost = fields[position]
                 .held
                 .and_then(|local| run.locals.get(&local))
@@ -236,9 +236,9 @@ pub(crate) fn tuple_of<'s>(
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, _, local| check.run_mut().enter(None, local),
+        |check, _, local| check.elaboration.enter(None, local),
     );
-    check.run_mut().leave(depth);
+    check.elaboration.leave(depth);
     let expected = check.as_expected(&tuple_type?)?;
     let count = fields.len();
     crate::call::tupled(check, expected, count, |check, parameter| {

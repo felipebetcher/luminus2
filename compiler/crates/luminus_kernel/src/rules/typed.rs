@@ -886,58 +886,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term
     }
 
-    /// Walks a part where the rule that takes it asked it, in the
-    /// position the rule entered: the events of its walk are a record of
-    /// their own, which the rule places where it stands (`Check::stands`).
-    /// Each driver walks every part through it or `walked_apart`. The
-    /// engine may read a statement finished inside it before the rule
-    /// takes it (`Check::count_finished`), so the rule takes it there,
-    /// with nothing logged between. A part the walk gives that carries a
-    /// record of its own stands as the whole of this walk: its record is
-    /// placed at the end of this one. O(1) beside the walk.
-    ///
-    /// # Errors
-    ///
-    /// What `walk` refuses.
-    pub fn walked<E>(
-        &mut self,
-        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
-    ) -> Result<Typed<R::Unknown>, E> {
-        self.walked_where(true, walk)
-    }
-
-    /// Walks a part whose place a later rule decides, as the scrutinee of
-    /// a `match` that rows take or an operand that is a part of the next:
-    /// as `walked`, but nothing inside it is read before it is taken,
-    /// wherever and whenever that is.
-    ///
-    /// # Errors
-    ///
-    /// What `walk` refuses.
-    pub fn walked_apart<E>(
-        &mut self,
-        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
-    ) -> Result<Typed<R::Unknown>, E> {
-        self.walked_where(false, walk)
-    }
-
-    fn walked_where<E>(
-        &mut self,
-        where_asked: bool,
-        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
-    ) -> Result<Typed<R::Unknown>, E> {
-        let (walked, logged) = self.apart(where_asked, |check| {
-            let mut typed = walk(check)?;
-            if let Some(inner) = typed.made.logged.take() {
-                check.stands(inner);
-            }
-            Ok(typed)
-        });
-        let mut typed = walked?;
-        typed.made.logged = Some(logged);
-        Ok(typed)
-    }
-
     /// Places the record of a part here, inside the position a rule
     /// entered for it, where the rule leaves the position before it
     /// gives the part on: whoever takes it later places nothing. O(1).

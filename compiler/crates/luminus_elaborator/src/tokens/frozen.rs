@@ -15,13 +15,13 @@ use super::*;
 /// the statement (`refrozen`). None where no `Frozen` is at the address
 /// or above it.
 pub(super) fn thawed(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     asked: &Asked,
     at: usize,
     address: Value<Unknown>,
 ) -> Elab<Option<Held>> {
-    let Some((block, member)) = check.run_mut().role(Role::Frozen) else {
+    let Some((block, member)) = check.elaboration.role(Role::Frozen) else {
         return Ok(None);
     };
     let head = (
@@ -81,7 +81,7 @@ pub(super) fn thawed(
         ];
         let made = moved(check, node, Role::Thaw, operands, 2)?;
         let _ = at;
-        check.run_mut().logs.thawed.push((theirs, node));
+        check.elaboration.logs.thawed.push((theirs, node));
         let held = held_local(check, made[1])?;
         return Ok(Some(cut_down(check, node, held, &steps)?));
     }
@@ -91,10 +91,10 @@ pub(super) fn thawed(
 /// Freezes again, after the statement that thawed them, the accesses a
 /// `Frozen` gave since `since`: each `freeze` at its address, a statement
 /// whose access the search finds, given back by the call that read it.
-pub(crate) fn refrozen<'s>(check: &mut Ck<'s>, since: usize) -> Elab<()> {
-    let thawed = check.run_mut().logs.thawed.split_off(since);
+pub(crate) fn refrozen<'s>(check: &mut Ck<'_, 's>, since: usize) -> Elab<()> {
+    let thawed = check.elaboration.logs.thawed.split_off(since);
     for (address, node) in thawed {
-        let mut walk = move |check: &mut Ck<'s>| frozen_again(check, node, address);
+        let mut walk = move |check: &mut Ck<'_, 's>| frozen_again(check, node, address);
         let since = crate::unify::Since::begin(check);
         crate::statements::bind_walked(check, node, &mut walk)?;
         crate::unify::settle_statement(check, since)?;
@@ -106,8 +106,8 @@ pub(crate) fn refrozen<'s>(check: &mut Ck<'s>, since: usize) -> Elab<()> {
 /// `Frozen` gave since `since` to a read, which gave them back: so a read
 /// through a `Frozen` is whole wherever it stands, at the end of a path
 /// as well as in a statement.
-pub(crate) fn refrozen_in_front(check: &mut Ck<'_>, since: usize) -> Elab<()> {
-    let thawed = check.run_mut().logs.thawed.split_off(since);
+pub(crate) fn refrozen_in_front(check: &mut Ck<'_, '_>, since: usize) -> Elab<()> {
+    let thawed = check.elaboration.logs.thawed.split_off(since);
     for (address, node) in thawed {
         let began = check.began();
         let call = frozen_again(check, node, address)?;
@@ -120,7 +120,7 @@ pub(crate) fn refrozen_in_front(check: &mut Ck<'_>, since: usize) -> Elab<()> {
 
 /// The call `freeze(at = address)`, its access found by the search.
 pub(super) fn frozen_again(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     address: Value<Unknown>,
 ) -> Elab<Typed<Unknown>> {

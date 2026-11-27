@@ -52,7 +52,7 @@ pub(crate) struct Address {
 
 /// Reads an address: through what it is bound to, then each step taken
 /// off, until what is left is no step. O(the steps).
-pub(crate) fn read(check: &mut Ck<'_>, address: Value<Unknown>) -> Elab<Address> {
+pub(crate) fn read(check: &mut Ck<'_, '_>, address: Value<Unknown>) -> Elab<Address> {
     let mut steps = Vec::new();
     let mut at = check.read_through(address)?;
     while let Some((of, field)) = check.address_of_field(at)? {
@@ -80,7 +80,7 @@ pub(crate) enum Relation {
 /// How the address `held` of a token stands to the address `asked`:
 /// by the roots, by conversion, then step by step from the root.
 /// O(the steps).
-pub(crate) fn relation(check: &mut Ck<'_>, asked: &Address, held: &Address) -> Elab<Relation> {
+pub(crate) fn relation(check: &mut Ck<'_, '_>, asked: &Address, held: &Address) -> Elab<Relation> {
     if !check.converts_as_it_stands(asked.root, held.root)? {
         return Ok(Relation::Other);
     }
@@ -98,21 +98,25 @@ pub(crate) fn relation(check: &mut Ck<'_>, asked: &Address, held: &Address) -> E
 }
 
 /// Whether an address is the one `target` reads as.
-pub(crate) fn is_at(check: &mut Ck<'_>, address: Value<Unknown>, target: &Address) -> Elab<bool> {
+pub(crate) fn is_at(
+    check: &mut Ck<'_, '_>,
+    address: Value<Unknown>,
+    target: &Address,
+) -> Elab<bool> {
     let read = read(check, address)?;
     Ok(matches!(relation(check, target, &read)?, Relation::Same))
 }
 
 /// The root of an address: the value it starts from once read through
 /// what it is bound to and its steps taken off.
-pub(crate) fn root(check: &mut Ck<'_>, address: Value<Unknown>) -> Elab<Value<Unknown>> {
+pub(crate) fn root(check: &mut Ck<'_, '_>, address: Value<Unknown>) -> Elab<Value<Unknown>> {
     Ok(read(check, address)?.root)
 }
 
 /// The key of a token of the head `head` whose address is `address`, or
 /// that has none.
 pub(crate) fn key(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     head: &crate::tokens::Head,
     address: Option<Value<Unknown>>,
 ) -> Elab<Root> {
@@ -136,12 +140,13 @@ pub(crate) struct Link {
 /// The link an equation of two addresses makes, where one side is a
 /// local and the other starts from a local; none otherwise.
 pub(crate) fn link(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     left: Value<Unknown>,
     right: Value<Unknown>,
 ) -> Elab<Option<Link>> {
     let (left, right) = (root(check, left)?, root(check, right)?);
-    let order = |check: &Ck<'_>, local: Local<Unknown>| check.run().locals.get(&local).copied();
+    let order =
+        |check: &Ck<'_, '_>, local: Local<Unknown>| check.elaboration.locals.get(&local).copied();
     Ok(match (left, right) {
         (Value::Local(one), Value::Local(other)) if one != other => {
             // Of two locals, the one bound later is defined.
@@ -159,7 +164,7 @@ pub(crate) fn link(
 /// The roots whose tokens a request at an address starting from `root`
 /// reads: the root its links lead up to, then every local the links
 /// define under that one, each once.
-pub(crate) fn class(check: &mut Ck<'_>, root: Local<Unknown>) -> Elab<Vec<Local<Unknown>>> {
+pub(crate) fn class(check: &mut Ck<'_, '_>, root: Local<Unknown>) -> Elab<Vec<Local<Unknown>>> {
     let mut seen: Set<Local<Unknown>> = Set::default();
     seen.insert(root);
     let mut top = root;
@@ -187,12 +192,12 @@ pub(crate) fn class(check: &mut Ck<'_>, root: Local<Unknown>) -> Elab<Vec<Local<
 }
 
 /// Whether a type is `Pointer(T)` of the module of memory.
-pub(crate) fn is_address_type(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
+pub(crate) fn is_address_type(check: &mut Ck<'_, '_>, type_: Value<Unknown>) -> Elab<bool> {
     let weak = check.weak_head(type_)?;
     let (Shape::Rigid(of, _), _) = check.shape(weak)? else {
         return Ok(false);
     };
-    let Some((block, member)) = check.run_mut().role(crate::roles::Role::Pointer) else {
+    let Some((block, member)) = check.elaboration.role(crate::roles::Role::Pointer) else {
         return Ok(false);
     };
     Ok(of.member == member && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block)))

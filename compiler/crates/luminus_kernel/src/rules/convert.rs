@@ -493,10 +493,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.forget_met();
     }
 
-    /// Keeps of the unknowns met those `keep` answers for: an attempt
-    /// given up drops those it made, and keeps what its answer rests on.
-    pub fn keep_met(&mut self, keep: impl Fn(R::Unknown) -> bool) {
-        self.state.region.keep_met(keep);
+    /// Keeps of the unknowns met those made before the first `made`: an
+    /// attempt given up drops those it made, and keeps what its answer
+    /// rests on.
+    pub fn keep_met_made_before(&mut self, made: usize) {
+        use crate::rules::entries::Numbered as _;
+        self.state
+            .region
+            .keep_met(|unknown| unknown.number() < made);
     }
 
     /// That two values differ, as the turn of conversion in work found:

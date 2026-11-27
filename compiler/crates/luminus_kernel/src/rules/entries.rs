@@ -473,10 +473,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Whether what a verdict leaned on makes the call a new value, where
+    /// a member is an action where `acts` holds at its number, as the end
+    /// of the block found them (`leaned_decided`).
+    pub fn leaned_decided_as(&self, leaned: Leaned<R::Unknown>, acts: &[bool]) -> bool {
+        self.leaned_decided(leaned, |member| Some(acts[member.index()]))
+            .unwrap_or(false)
+    }
+
+    /// Whether what a verdict leaned on makes the call a new value, where
     /// each member is as `acts` says: none where something is not decided
     /// yet. A statement reserved in front is what its part gave, which may
     /// lean on others in turn: a walk of those, O(what it reaches).
-    pub fn leaned_decided(
+    pub(crate) fn leaned_decided(
         &self,
         leaned: Leaned<R::Unknown>,
         acts: impl Fn(luminus_terms::Member) -> Option<bool>,

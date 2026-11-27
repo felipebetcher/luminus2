@@ -77,17 +77,17 @@ pub(crate) enum Front<'s> {
 /// its value. `ends` is the part in work the body ends, where it ends
 /// one.
 pub(crate) fn body<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     (expected, ends): (Expected<Unknown>, Option<usize>),
-    walk: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>>,
+    walk: impl FnOnce(&mut Ck<'_, 's>) -> Elab<Typed<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
-    let run = check.run_mut();
+    let run = &mut *check.elaboration;
     let depth = run.scope.len();
     let begun = check.statement_depth();
-    let run = check.run_mut();
+    let run = &mut *check.elaboration;
     run.context.push(Front::Body(expected, begun, ends, false));
     let walked = walk(check);
-    let front = check.run_mut().context.pop::<Front>();
+    let front = check.elaboration.context.pop::<Front>();
     let typed = walked?;
     match front {
         Front::Writing(writing) => writing.finish(check, depth, typed),
@@ -97,10 +97,10 @@ pub(crate) fn body<'s>(
 
 /// Walks a part with no front around it: one whose walk is taken up
 /// late.
-pub(crate) fn closed<'s, T>(check: &mut Ck<'s>, walk: impl FnOnce(&mut Ck<'s>) -> T) -> T {
-    check.run_mut().context.push(Front::Closed);
+pub(crate) fn closed<'s, T>(check: &mut Ck<'_, 's>, walk: impl FnOnce(&mut Ck<'_, 's>) -> T) -> T {
+    check.elaboration.context.push(Front::Closed);
     let answer = walk(check);
-    check.run_mut().context.pop::<Front>();
+    check.elaboration.context.pop::<Front>();
     answer
 }
 
@@ -109,10 +109,10 @@ pub(crate) fn closed<'s, T>(check: &mut Ck<'s>, walk: impl FnOnce(&mut Ck<'s>) -
 /// the mark and its close, and the close is owed whatever it answers, so
 /// a failure leaves no front open. O(1) beside `write`.
 pub(crate) fn write_in_front<'s, P, T>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     depth: StatementDepth,
     part: P,
-    write: impl FnOnce(&mut Ck<'s>, P) -> T,
+    write: impl FnOnce(&mut Ck<'_, 's>, P) -> T,
 ) -> T {
     let front = check.front_opens(depth);
     let written = write(check, part);
@@ -125,8 +125,8 @@ pub(crate) fn write_in_front<'s, P, T>(
 /// Whether a part walked where nothing runs may be bound in front of the
 /// statement in work of the innermost front: one where nothing runs, the
 /// part in no type of it (`Check::erased_in_front_of`).
-pub(crate) fn erased_statement_here(check: &Ck<'_>) -> bool {
-    let depth = match check.run().context.last::<Front>() {
+pub(crate) fn erased_statement_here(check: &Ck<'_, '_>) -> bool {
+    let depth = match check.elaboration.context.last::<Front>() {
         Some(Front::Writing(writing)) => writing.statement,
         Some(Front::Body(_, begun, _, _)) => *begun,
         Some(Front::Closed) | None => return false,
@@ -134,8 +134,8 @@ pub(crate) fn erased_statement_here(check: &Ck<'_>) -> bool {
     check.erased_in_front_of(depth)
 }
 
-pub(crate) fn take<'s>(check: &mut Ck<'s>) -> Option<Writing<'s>> {
-    let front = check.run_mut().context.last_mut::<Front>()?;
+pub(crate) fn take<'s>(check: &mut Ck<'_, 's>) -> Option<Writing<'s>> {
+    let front = check.elaboration.context.last_mut::<Front>()?;
     match std::mem::replace(front, Front::Closed) {
         Front::Writing(writing) => Some(writing),
         Front::Body(expected, begun, ends, lent) => {
@@ -149,8 +149,8 @@ pub(crate) fn take<'s>(check: &mut Ck<'s>) -> Option<Writing<'s>> {
     }
 }
 
-pub(crate) fn put<'s>(check: &mut Ck<'s>, writing: Writing<'s>) {
-    if let Some(front) = check.run_mut().context.last_mut::<Front>() {
+pub(crate) fn put<'s>(check: &mut Ck<'_, 's>, writing: Writing<'s>) {
+    if let Some(front) = check.elaboration.context.last_mut::<Front>() {
         *front = Front::Writing(writing);
     }
 }
@@ -160,7 +160,7 @@ pub(crate) fn put<'s>(check: &mut Ck<'s>, writing: Writing<'s>) {
 /// the name of a statement that binds it in front of the statement in
 /// work.
 pub(crate) fn named(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     began: &Began,
     typed: Typed<Unknown>,
@@ -171,7 +171,7 @@ pub(crate) fn named(
 /// As `named`, and whether the part was bound in front: its name is then
 /// a part of its own, which a rule takes in a subject of its own.
 pub(crate) fn named_in_front(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     began: &Began,
     typed: Typed<Unknown>,
@@ -182,12 +182,12 @@ pub(crate) fn named_in_front(
         return Ok((typed, false));
     }
     let members = check.undecided_since(mark).to_vec();
-    let top_level = !check.run().context.any::<Front>();
+    let top_level = !check.elaboration.context.any::<Front>();
     let Some(mut writing) = take(check) else {
         if verdict == Verdict::Undecided {
             // It stands where it is: refused where a member it leans on
             // is an action.
-            let spot = check.run().place(at_node(node)).spot();
+            let spot = check.elaboration.place(at_node(node)).spot();
             for member in members {
                 check.lean(member, spot);
             }
@@ -195,7 +195,7 @@ pub(crate) fn named_in_front(
             return Ok((typed, false));
         }
         return Err(if top_level {
-            check.run_mut().error(
+            check.elaboration.error(
                 Code::CallIsNoTerm,
                 at_node(node),
                 Message::new(
@@ -203,7 +203,7 @@ pub(crate) fn named_in_front(
                 ),
             )
         } else {
-            check.run_mut().error(
+            check.elaboration.error(
                 Code::CannotInfer,
                 at_node(node),
                 Message::new(
@@ -234,7 +234,7 @@ pub(crate) fn named_in_front(
 /// statement then opens by its name. None where no sequence stands to
 /// take the statement.
 pub(crate) fn bound_local(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     began: &Began,
     typed: Typed<Unknown>,
@@ -265,8 +265,8 @@ pub(crate) fn bound_local(
 
 /// Where the statement in work began, in the innermost front that takes
 /// a statement; none where none does.
-pub(crate) fn statement_began(check: &Ck<'_>) -> Option<StatementDepth> {
-    match check.run().context.last::<Front>()? {
+pub(crate) fn statement_began(check: &Ck<'_, '_>) -> Option<StatementDepth> {
+    match check.elaboration.context.last::<Front>()? {
         Front::Writing(writing) => Some(writing.statement),
         Front::Body(_, begun, _, _) => Some(*begun),
         Front::Closed => None,
@@ -279,7 +279,7 @@ pub(crate) fn statement_began(check: &Ck<'_>) -> Option<StatementDepth> {
 /// where the search for tokens finds it. None where no sequence stands to
 /// take the statement.
 pub(crate) fn opened(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     began: &Began,
     typed: Typed<Unknown>,
@@ -331,7 +331,7 @@ pub(crate) fn opened(
 /// where no sequence with a type stands to take the statement, since only
 /// a sequence of a known type holds one. The answer says whether it was.
 pub(crate) fn taken_apart(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     proof: luminus_kernel::Local<Unknown>,
     constructor: u32,
@@ -384,7 +384,7 @@ pub(crate) fn taken_apart(
 /// source, which stands for it from there, and answers its local: none
 /// where no sequence stands to take the statement.
 pub(crate) fn bound_named<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     node: Node,
     began: &Began,
     typed: Typed<Unknown>,
@@ -417,7 +417,7 @@ pub(crate) fn bound_named<'s>(
 /// (`language/values.md`, Hoisting). None where no sequence stands to
 /// take the statement.
 pub(crate) fn bound(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     began: &Began,
     typed: Typed<Unknown>,
@@ -444,7 +444,7 @@ pub(crate) fn bound(
 /// its name; the part itself where no sequence stands to take the
 /// statement.
 pub(crate) fn constant(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     began: &Began,
     typed: Typed<Unknown>,
@@ -470,7 +470,7 @@ pub(crate) fn constant(
 /// as a constant entered under `name`, and answers its local: none where
 /// no sequence stands to take the statement.
 pub(crate) fn bound_constant<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     (node, name): (Node, &'s str),
     began: &Began,
     typed: Typed<Unknown>,
@@ -493,7 +493,7 @@ pub(crate) fn bound_constant<'s>(
 /// Adds the statement that binds a part to a sequence, by its rule, as a
 /// constant where it is one. The answer is the local of the name.
 fn bind<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     writing: &mut Writing<'s>,
     (node, began, name): (Node, &Began, Option<&'s str>),
     typed: Typed<Unknown>,
@@ -501,7 +501,7 @@ fn bind<'s>(
     members: &[Leaned],
 ) -> Elab<luminus_kernel::Local<Unknown>> {
     writing.reserve(check, 1);
-    let text = as_written(check.run().statement, node);
+    let text = as_written(check.elaboration.statement, node);
     let sequence = &mut writing.sequence;
     let binding = write_in_front(check, writing.statement, typed, |check, typed| {
         check.bind_in_front(
@@ -514,13 +514,13 @@ fn bind<'s>(
         )
     })?;
     // Entered once, under the name it has from here on.
-    check.run_mut().enter(name, binding);
+    check.elaboration.enter(name, binding);
     let Value::Local(local) = binding else {
         return Err(Stop::from(luminus_kernel::Wrong::Malformed));
     };
     // A message names a part bound with no name as it is written.
     if name.is_none() {
-        check.run_mut().logs.as_written.insert(local, text);
+        check.elaboration.logs.as_written.insert(local, text);
     }
     decided_late(check, binding)?;
     writing.holds.join(verdict, members);
@@ -530,12 +530,12 @@ fn bind<'s>(
 /// Sets aside the value of a binding whose call leans on members not
 /// decided yet, until the end of the block decides them
 /// (`Check::decide_late`): a rule that needs the value waits for it.
-pub(crate) fn decided_late(check: &mut Ck<'_>, binding: Value<Unknown>) -> Elab<()> {
+pub(crate) fn decided_late(check: &mut Ck<'_, '_>, binding: Value<Unknown>) -> Elab<()> {
     if let Some(late) = check.decide_late(binding)? {
         crate::elaboration::unknowns(check)
             .entry_mut(late.unknown())
             .role = crate::unknowns::Purpose::Late;
-        check.run_mut().logs.late.push(late);
+        check.elaboration.logs.late.push(late);
     }
     Ok(())
 }
@@ -548,7 +548,7 @@ pub(crate) fn decided_late(check: &mut Ck<'_>, binding: Value<Unknown>) -> Elab<
 /// statement. None where nothing runs or no sequence stands to take the
 /// statement: the part then stays where it is.
 pub(crate) fn reserved(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     began: &Began,
     placeholder: &Typed<Unknown>,
@@ -560,7 +560,7 @@ pub(crate) fn reserved(
         return Ok(None);
     };
     writing.reserve(check, 1);
-    let text = as_written(check.run().statement, node);
+    let text = as_written(check.elaboration.statement, node);
     let sequence = &mut writing.sequence;
     let made = write_in_front(
         check,
@@ -572,10 +572,10 @@ pub(crate) fn reserved(
     put(check, writing);
     let (binding, reserved) = made?;
     check
-        .run_mut()
+        .elaboration
         .reservations_open
         .push((serial, reserved.unknown()));
-    check.run_mut().enter(None, binding);
+    check.elaboration.enter(None, binding);
     let Value::Local(local) = binding else {
         return Err(Stop::from(luminus_kernel::Wrong::Malformed));
     };
@@ -597,7 +597,7 @@ pub(crate) struct Reservation {
 /// ended first, it leaned on the statement there (`Writing::finish`),
 /// and so did each function whose body holds it.
 pub(crate) fn settle(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     reservation: Reservation,
     (verdict, members): (Verdict, Vec<Leaned>),
 ) -> Elab<()> {
@@ -605,7 +605,7 @@ pub(crate) fn settle(
     let unknown = reservation.reserved.unknown();
     check.settle_reserved(reservation.reserved, verdict, &members)?;
     decided_late(check, Value::Local(local))?;
-    let run = check.run_mut();
+    let run = &mut *check.elaboration;
     run.reservations_open.retain(|(_, open)| *open != unknown);
     if !run.sequences_ended[reservation.serial as usize] && verdict != Verdict::Term {
         run.logs

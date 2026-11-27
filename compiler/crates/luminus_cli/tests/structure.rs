@@ -284,7 +284,7 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
-    // The head of a goal is read by one reader, `Check::goal_head`: a
+    // The head of a goal is read by one reader, `Check::goal_read`: a
     // step of a value that waits is taken here only by a reader of another
     // question.
     (
@@ -310,8 +310,8 @@ const DECIDERS: &[Decider] = &[
         "luminus_kernel/src/rules/",
         &[
             (
-                "luminus_kernel/src/rules/shape.rs method goal_head",
-                "the one reader of a goal's head",
+                "luminus_kernel/src/rules/shape.rs method goal_read",
+                "the one reader of a goal's head, a step at a time",
             ),
             (
                 "luminus_kernel/src/rules/convert.rs method compare_waiting",

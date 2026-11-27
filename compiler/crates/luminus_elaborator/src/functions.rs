@@ -16,7 +16,7 @@ use luminus_syntax::{BinderForm, Children, Expression, Node, Pattern};
 use luminus_terms::{Kind, Unknown};
 
 use crate::call::{Callee, Entries, One, read_entries};
-use crate::elaboration::{Ck, Elab, Elaboration, Stop, node as at_node};
+use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{stand_at, text, written_type};
 use crate::front::{self};
 use crate::marks::{Marking, marking};
@@ -25,7 +25,7 @@ use crate::statements::{unit_typed, writing};
 use crate::unify::{Since, settle_statement};
 
 /// What is told the type of a function before its body is read.
-pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Ck<'s>, &Typed<Unknown>) -> Elab<()>;
+pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Ck<'_, 's>, &Typed<Unknown>) -> Elab<()>;
 
 /// What a function written with its signature meets before its body is
 /// read. The signature is the declared type of the function: compared
@@ -59,7 +59,7 @@ pub(crate) struct Written {
 /// where it has no body, and otherwise a function, whose type is the one
 /// its binders and its result write, read before the body (`Before`).
 pub(crate) fn function<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     node: Node,
     kind: Option<Kind>,
     before: Before<'_, 's>,
@@ -70,7 +70,7 @@ pub(crate) fn function<'s>(
 /// A function written in a body that is a member of its own, whose
 /// first binders stand for the locals it closes over (`local.rs`).
 pub(crate) fn function_over<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     node: Node,
     closed: Vec<Item>,
     declare: Declare<'_, 's>,
@@ -81,12 +81,12 @@ pub(crate) fn function_over<'s>(
 /// The type the binders and the result of a function write, with its
 /// binders as its rule sees them, those it closes over first.
 fn signature(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     node: Node,
     kind: Option<Kind>,
     closed: Vec<Item>,
 ) -> Elab<(Typed<Unknown>, Vec<Item>)> {
-    let statement = check.run().statement;
+    let statement = check.elaboration.statement;
     let Expression::Function {
         binders, result, ..
     } = statement.expression(node)
@@ -103,7 +103,7 @@ fn signature(
         None => (None, false),
     };
     if checked && kind.is_some_and(|kind| kind != Kind::Checked) {
-        return Err(check.run_mut().error(
+        return Err(check.elaboration.error(
             Code::MarkDoesNotFit,
             at_node(node),
             Message::new(
@@ -128,7 +128,7 @@ fn signature(
                 argument_holes(statement, result, &mut holes);
             }
             if let Some(&hole) = holes.first() {
-                return Err(check.run_mut().error(
+                return Err(check.elaboration.error(
                         Code::CannotInfer,
                         at_node(hole),
                         Message::new(
@@ -145,13 +145,13 @@ fn signature(
 }
 
 fn function_with<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     node: Node,
     kind: Option<Kind>,
     before: Before<'_, 's>,
     closed: Vec<Item>,
 ) -> Elab<Written> {
-    let statement = check.run().statement;
+    let statement = check.elaboration.statement;
     let Expression::Function {
         name: label, body, ..
     } = statement.expression(node)
@@ -170,10 +170,10 @@ fn function_with<'s>(
             signature: None,
         });
     };
-    let depth = check.run().scope.len();
+    let depth = check.elaboration.scope.len();
     // `self` inside a function written in a body is no name of the
     // definition around it, and names it again once the function ends.
-    let outer_self = check.run().of_statement.self_value;
+    let outer_self = check.elaboration.of_statement.self_value;
     let declare_none = !matches!(before, Before::Declare(_) | Before::Settled(_));
     match before {
         Before::Declare(declare) => declare(check, &signature)?,
@@ -187,14 +187,14 @@ fn function_with<'s>(
         }
         Before::Nothing => settle_statement(check, since)?,
     }
-    if declare_none && check.run().of_statement.self_function != Some(node) {
-        check.run_mut().of_statement.self_value = None;
+    if declare_none && check.elaboration.of_statement.self_function != Some(node) {
+        check.elaboration.of_statement.self_value = None;
     }
     // A function written in a body that calls itself, by `self` or by
     // its label, is a function whose body is a join point called with
     // its binders (`loops.rs`, `local_recursion`).
     let recursive = declare_none
-        && check.run().of_statement.self_function != Some(node)
+        && check.elaboration.of_statement.self_function != Some(node)
         && crate::loops::calls_itself(check, label, Some(body));
     let names: Vec<Option<&'s str>> = binders
         .iter()
@@ -204,7 +204,7 @@ fn function_with<'s>(
                 _ => None,
             },
             Item::Hole(_) => None,
-            Item::Closed(index, _) => Some(check.run().closed[*index as usize].name),
+            Item::Closed(index, _) => Some(check.elaboration.closed[*index as usize].name),
         })
         .collect();
     // The function is of the kind of the type its signature writes.
@@ -217,12 +217,12 @@ fn function_with<'s>(
             step,
             |_, _| None,
             |check, position, local, mark| {
-                check.run_mut().enter_marked(names[position], local, mark);
+                check.elaboration.enter_marked(names[position], local, mark);
                 stand_at(check, at_node(binders[position].node()));
             },
             |check, _, result| {
                 // Its binders are the entries of the scope from `depth` on.
-                let locals: Vec<Value<Unknown>> = check.run().scope[depth..]
+                let locals: Vec<Value<Unknown>> = check.elaboration.scope[depth..]
                     .iter()
                     .map(|entry| entry.local)
                     .collect();
@@ -242,9 +242,9 @@ fn function_with<'s>(
             },
         )
     });
-    check.run_mut().leave(depth);
+    check.elaboration.leave(depth);
     if declare_none {
-        check.run_mut().of_statement.self_value = outer_self;
+        check.elaboration.of_statement.self_value = outer_self;
     }
     Ok(Written {
         typed: function?,
@@ -259,11 +259,11 @@ fn function_with<'s>(
 /// is walked, and `body` walks the body under every binder at the result
 /// type.
 pub(crate) fn driven<'s>(
-    check: &mut Ck<'s>,
-    mut step: FunctionStep<'s, Elaboration<'s>>,
-    mut name: impl FnMut(&mut Ck<'s>, usize) -> Option<luminus_terms::Name>,
-    mut entered: impl FnMut(&mut Ck<'s>, usize, Value<Unknown>, Option<luminus_terms::Class>),
-    body: impl FnOnce(&mut Ck<'s>, Environment, Expected<Unknown>) -> Elab<Typed<Unknown>>,
+    check: &mut Ck<'_, 's>,
+    mut step: FunctionStep<'s, crate::elaboration::Writing>,
+    mut name: impl FnMut(&mut Ck<'_, 's>, usize) -> Option<luminus_terms::Name>,
+    mut entered: impl FnMut(&mut Ck<'_, 's>, usize, Value<Unknown>, Option<luminus_terms::Class>),
+    body: impl FnOnce(&mut Ck<'_, 's>, Environment, Expected<Unknown>) -> Elab<Typed<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
     let mut body = Some(body);
     loop {
@@ -293,13 +293,13 @@ pub(crate) fn driven<'s>(
 /// `stated` where it states one and of `count` binders, driven
 /// (`driven`).
 pub(crate) fn function_driven<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     expected: Expected<Unknown>,
     stated: Option<Kind>,
     count: usize,
-    name: impl FnMut(&mut Ck<'s>, usize) -> Option<luminus_terms::Name>,
-    entered: impl FnMut(&mut Ck<'s>, usize, Value<Unknown>, Option<luminus_terms::Class>),
-    body: impl FnOnce(&mut Ck<'s>, Environment, Expected<Unknown>) -> Elab<Typed<Unknown>>,
+    name: impl FnMut(&mut Ck<'_, 's>, usize) -> Option<luminus_terms::Name>,
+    entered: impl FnMut(&mut Ck<'_, 's>, usize, Value<Unknown>, Option<luminus_terms::Class>),
+    body: impl FnOnce(&mut Ck<'_, 's>, Environment, Expected<Unknown>) -> Elab<Typed<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
     let step = check.function(Fresh::NEW, expected, stated, count)?;
     driven(check, step, name, entered, body)
@@ -311,7 +311,7 @@ pub(crate) fn function_driven<'s>(
 /// the two differ nothing is kept: the rule of the function, once its
 /// body is read, says so.
 fn compared_ahead(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     written: Value<Unknown>,
     expected: Value<Unknown>,
 ) -> Elab<()> {
@@ -336,13 +336,13 @@ fn compared_ahead(
 /// does not list is in scope with no name
 /// (`language/syntax.md`, Lambdas).
 pub(crate) fn lambda<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     node: Node,
     parameters: Children<'s>,
     body: Node,
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
-    let statement = check.run().statement;
+    let statement = check.elaboration.statement;
     let telescope = check
         .telescope(expected.type_())
         .map_err(|refusal| match refusal {
@@ -369,7 +369,7 @@ pub(crate) fn lambda<'s>(
             Some(Pattern::Hole) => None,
             None if sign.asked != Asked::Written => None,
             None => {
-                return Err(check.run_mut().error(
+                return Err(check.elaboration.error(
                     Code::WrongNumberOfArguments,
                     at_node(node),
                     Message::new("the lambda does not list the binder `{name}` of its type")
@@ -381,7 +381,7 @@ pub(crate) fn lambda<'s>(
             Some(_) => None,
         });
     }
-    let depth = check.run().scope.len();
+    let depth = check.elaboration.scope.len();
     // A binder a pattern takes apart: its pattern, where it is more than
     // a name.
     let opened = |position: usize| {
@@ -400,7 +400,7 @@ pub(crate) fn lambda<'s>(
         names.len(),
         |check, position| names[position].map(|name| check.writer_mut().name(name)),
         |check, position, local, mark| {
-            check.run_mut().enter_marked(names[position], local, mark);
+            check.elaboration.enter_marked(names[position], local, mark);
             stand_at(check, at_node(patterns[position].unwrap_or(node)));
         },
         |check, _, result| {
@@ -408,7 +408,7 @@ pub(crate) fn lambda<'s>(
             let opened: Vec<OpenedBinder> = (0..names.len())
                 .filter_map(|position| {
                     opened(position)
-                        .map(|pattern| (pattern, check.run().scope[depth + position].local))
+                        .map(|pattern| (pattern, check.elaboration.scope[depth + position].local))
                 })
                 .collect();
             crate::loops::function_body(check, |check| {
@@ -440,24 +440,28 @@ pub(crate) fn lambda<'s>(
             })
         },
     );
-    check.run_mut().leave(depth);
+    check.elaboration.leave(depth);
     function
 }
 
 /// Warns of each binder of a function type that writes `= _` and that
 /// no call can find (LUS2053), with the fix that takes `= _` off: of a
 /// function, and of a constructor, whose fields are its binders.
-pub(crate) fn warn_defaults(check: &mut Ck<'_>, binders: &[Item], type_: Value<Unknown>) {
-    // A binder of a trait the table of instances fills is found there,
-    // and one whose type a decider answers is decided (`deciders.rs`).
-    let mut table = |check: &mut Ck<'_>, type_| {
-        crate::operators::of_the_table(check, type_)
-            || matches!(crate::deciders::answers(check, type_, true), Ok(true))
-    };
-    let Ok(positions) = check.defaults_no_call_finds(type_, &mut table) else {
+pub(crate) fn warn_defaults(check: &mut Ck<'_, '_>, binders: &[Item], type_: Value<Unknown>) {
+    let Ok(found_by_no_rule) = check.defaults_no_call_finds(type_) else {
         return;
     };
-    let statement = check.run().statement;
+    // A binder of a trait the table of instances fills is found there,
+    // and one whose type a decider answers is decided (`deciders.rs`).
+    let mut positions = Vec::new();
+    for (position, type_) in found_by_no_rule {
+        if !crate::operators::of_the_table(check, type_)
+            && !matches!(crate::deciders::answers(check, type_, true), Ok(true))
+        {
+            positions.push(position);
+        }
+    }
+    let statement = check.elaboration.statement;
     for position in positions {
         let Some(Item::Binder(binder)) = binders.get(position) else {
             continue;
@@ -474,7 +478,7 @@ pub(crate) fn warn_defaults(check: &mut Ck<'_>, binders: &[Item], type_: Value<U
         let Some(equals) = hole.index().checked_sub(1) else {
             continue;
         };
-        let run = check.run_mut();
+        let run = &mut *check.elaboration;
         let place = run.place(at_node(default));
         let equals = run.place(crate::At::Token(luminus_syntax::Token::from_index(equals)));
         let diagnostic = luminus_diagnostics::Diagnostic::new(
