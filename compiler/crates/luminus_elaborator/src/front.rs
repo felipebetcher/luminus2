@@ -296,6 +296,21 @@ pub(crate) fn opened(
     if !tuple {
         return Ok(Some(vec![local]));
     }
+    opened_local(check, node, began, local, count)
+}
+
+/// A local of a tuple type, bound in front of the statement in work,
+/// opened there into `count` names with none written, one for each field
+/// of the tuple: so a field used once is a name of its own, and no
+/// projection reads it out of a value whose other fields are used once.
+/// None where no sequence stands to take the statement.
+pub(crate) fn opened_local(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    began: &Began,
+    local: luminus_kernel::Local,
+    count: usize,
+) -> Elab<Option<Vec<luminus_kernel::Local>>> {
     let Some(mut writing) = take(check) else {
         return Ok(None);
     };
@@ -557,6 +572,22 @@ pub(crate) fn reserved(
     began: &Began,
     placeholder: &Typed,
 ) -> Elab<Option<(Typed, Reservation)>> {
+    let Some((local, reservation)) = reserved_local(check, (text, node), began, placeholder)?
+    else {
+        return Ok(None);
+    };
+    let name = check.variable(Fresh::NEW, local)?;
+    Ok(Some((name, reservation)))
+}
+
+/// A statement reserved in front, as `reserved`, with its name: the
+/// local it binds, used nowhere yet.
+pub(crate) fn reserved_local(
+    check: &mut Elaborator<'_>,
+    (text, node): (String, Option<Node>),
+    began: &Began,
+    placeholder: &Typed,
+) -> Elab<Option<(luminus_kernel::Local, Reservation)>> {
     if matches!(check.standing(), Standing::Erased) {
         return Ok(None);
     }
@@ -585,8 +616,7 @@ pub(crate) fn reserved(
     if let Some(node) = node {
         stand_at(check, at_node(node));
     }
-    let name = check.variable(Fresh::NEW, local)?;
-    Ok(Some((name, Reservation { reserved, serial })))
+    Ok(Some((local, Reservation { reserved, serial })))
 }
 
 /// A statement reserved in front, and the sequence it was reserved in.

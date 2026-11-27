@@ -35,11 +35,17 @@
 //! only by `wait`, and only `wake` takes a list off, for each entry the
 //! kernel says it gave a value or a kind (`told`).
 //!
+//! **Claims.** A request for a token that waits (`tokens/waiting.rs`)
+//! claims the token it will take: the token, the event of the log where
+//! its moves stand, and the unknown its moves fill. A row appended, read
+//! in the order made, and dropped with the rest of what an attempt given
+//! up appended; the moves written end it, since they use the token.
+//!
 //! **Giving up.** Inside an attempt each change to an entry, to a list or
 //! to a step is put on the trail with what it was, and giving up undoes
 //! the trail newest first: O(1) for each change. What the attempt
 //! appended, the steps, the unknowns and walks no end of a statement
-//! looked at, and `ready`, is then truncated to the lengths the attempt
+//! looked at, `ready` and the claims, is then truncated to the lengths the attempt
 //! began at, and an unknown given up holds no list, so no step the attempt
 //! made can be reached again. Nothing is put on the trail outside an
 //! attempt.
@@ -173,8 +179,19 @@ enum Undo<'s> {
 pub(crate) struct Mark {
     trail: usize,
     steps: usize,
+    claims: usize,
     at: Floor,
     around: Floor,
+}
+
+/// A token a request that waits will take (`tokens/waiting.rs`): where
+/// its moves stand, the event of the mark of their part, and the unknown
+/// they fill, open while the claim holds.
+#[derive(Clone)]
+pub(crate) struct Claim {
+    pub(crate) token: crate::tokens::Held,
+    pub(crate) at: Option<u32>,
+    pub(crate) until: Unknown,
 }
 
 /// How many of the steps woken and of the unknowns and walks no end of a
@@ -201,6 +218,8 @@ pub(crate) struct Unknowns<'s> {
     /// at those made since it began, and takes them off.
     unsettled: Vec<u32>,
     unsettled_walks: Vec<u32>,
+    /// The tokens requests that wait will take, in the order claimed.
+    claims: Vec<Claim>,
     trail: Vec<Undo<'s>>,
     attempts: u32,
     floor: Floor,
@@ -217,6 +236,7 @@ impl<'s> Unknowns<'s> {
     pub(crate) fn start(&mut self) {
         self.unsettled.clear();
         self.unsettled_walks.clear();
+        self.claims.clear();
         self.steps.clear();
         self.ready.clear();
         self.trail.clear();
@@ -480,6 +500,16 @@ impl<'s> Unknowns<'s> {
             .truncate(since.max(self.floor.unsettled_walks));
     }
 
+    /// Claims a token for a request that waits.
+    pub(crate) fn claim(&mut self, claim: Claim) {
+        self.claims.push(claim);
+    }
+
+    /// The tokens claimed, in the order claimed.
+    pub(crate) fn claims(&self) -> &[Claim] {
+        &self.claims
+    }
+
     pub(crate) fn mark(&mut self) -> Mark {
         self.attempts += 1;
         let at = Floor {
@@ -490,6 +520,7 @@ impl<'s> Unknowns<'s> {
         Mark {
             trail: self.trail.len(),
             steps: self.steps.len(),
+            claims: self.claims.len(),
             at,
             around: std::mem::replace(&mut self.floor, at),
         }
@@ -523,6 +554,7 @@ impl<'s> Unknowns<'s> {
             }
         }
         self.steps.truncate(mark.steps);
+        self.claims.truncate(mark.claims);
         self.ready.truncate(mark.at.ready);
         self.unsettled.truncate(mark.at.unsettled);
         self.unsettled_walks.truncate(mark.at.unsettled_walks);

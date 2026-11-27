@@ -205,10 +205,12 @@ impl Index {
 
     /// Whether a use stands on the path being read: before where it ends,
     /// and in no earlier branch of a `match` whose branches are still
-    /// walked.
-    fn on_the_path(&self, (event, stands): (u32, u32)) -> bool {
+    /// walked. A use of a part walked later stands where that part was
+    /// marked, which may be before where the path ends though the use
+    /// was logged after it, as the moves of a request that waited.
+    fn on_the_path(&self, (_, stands): (u32, u32)) -> bool {
         let (until, open) = self.path_read();
-        if until.is_some_and(|until| event >= until) {
+        if until.is_some_and(|until| stands >= until) {
             return false;
         }
         !open.iter().any(|(_, branches)| {
@@ -377,6 +379,14 @@ pub(crate) fn spent_through_field(
 /// and a search reads them and not the local.
 pub(crate) fn opened_into_names(check: &mut Elaborator<'_>, local: Local) -> bool {
     asked(check, |index, check| index.opened_into_names(check, local))
+}
+
+/// Whether the event at `at` stands on the path to where the search
+/// stands, as a use does: before where the path ends, and in no earlier
+/// branch of a `match` whose branches are still walked. A claim on a
+/// token counts there (`tokens/waiting.rs`).
+pub(crate) fn on_the_path(check: &mut Elaborator<'_>, at: u32) -> bool {
+    asked(check, |index, _| index.on_the_path((at, at)))
 }
 
 /// Marks where a part stands that is walked later (`Check::later`), and

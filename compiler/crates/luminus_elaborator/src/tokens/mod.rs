@@ -145,6 +145,7 @@ mod mend;
 mod moves;
 mod report;
 mod request;
+mod waiting;
 
 use address::*;
 use facts::*;
@@ -153,6 +154,7 @@ use mend::*;
 use moves::*;
 use report::*;
 use request::*;
+use waiting::*;
 
 pub(crate) use address::{access_address, access_holding, held_at, token_of_field};
 pub(crate) use facts::{fact, is_fact};
@@ -160,6 +162,7 @@ pub(crate) use frozen::{refrozen, refrozen_in_front};
 pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};
 pub(crate) use report::no_room;
 pub(crate) use request::{Proved, address_of, prove, token_head};
+pub(crate) use waiting::{Moves, moves_written};
 
 /// What a request is answered by, and the tokens of the scope are kept
 /// by: the head their type reduces to (`language/tokens.md`, The search).
@@ -309,6 +312,10 @@ pub(super) enum Answer {
     Fact(Value),
     Waits,
     Built,
+    /// The request waits, its moves reserved in front: the names of the
+    /// two fields of the statement reserved, the token and the tokens the
+    /// moves leave (`waiting.rs`).
+    Moved(Local, Local),
 }
 
 /// Which binders of a call a driver gives last, knowing which it leaves
@@ -627,6 +634,8 @@ fn answered(check: &mut Elaborator<'_>, node: Node, type_: Value, taken: &[Held]
         Found::Waits => Answer::Waits,
         Found::Built => Answer::Built,
         Found::Refuted => Answer::Refuted,
+        Found::Deferred { held, on } => deferred(check, node, type_, Some(held), on)?,
+        Found::Blocked(on) => deferred(check, node, type_, None, on)?,
         Found::Missing(_) => return Err(luminus_kernel::Wrong::Malformed.into()),
     })
 }
@@ -762,6 +771,9 @@ pub(crate) fn answered_last(
         Some((_, Answer::Built)) => {
             crate::statements::block_value(check, node, None, Some(parameter.expected)).map(Some)
         }
+        Some((_, Answer::Moved(token, _))) => {
+            moved_token(check, node, token, parameter.expected).map(Some)
+        }
         Some((_, Answer::Waits)) => {
             let later = index::later(check);
             Ok(Some(
@@ -795,6 +807,14 @@ pub(super) enum Found {
     /// contradiction is a value of every type (`language/syntax.md`, A
     /// branch that contradicts).
     Refuted,
+    /// The token that answers, whose part the deciders cannot compare
+    /// with the part asked until that unknown is solved: nothing is
+    /// written, and the request waits (`waiting.rs`).
+    Deferred { held: Held, on: Unknown },
+    /// A token a request that waits claimed would answer: this request
+    /// waits for that one's moves, filled where that unknown is solved
+    /// (`waiting.rs`).
+    Blocked(Unknown),
 }
 
 /// What answers a request that waited, at the end of its statement.
@@ -803,6 +823,8 @@ pub(crate) enum Settled {
     Token(Local, Vec<u32>),
     /// A fact, which no use counts.
     Fact(Value),
+    /// What answers it is not known until that unknown is solved.
+    Waits(Unknown),
 }
 
 /// Answers a request that waited, at the end of its statement, where it
@@ -815,6 +837,7 @@ pub(crate) fn settled(
     match find(check, node, type_, false)? {
         Found::Token(held) => Ok(Some(Settled::Token(held.local, held.path))),
         Found::Fact(value) => Ok(Some(Settled::Fact(value))),
+        Found::Deferred { on, .. } | Found::Blocked(on) => Ok(Some(Settled::Waits(on))),
         Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted => Ok(None),
     }
 }
@@ -851,6 +874,11 @@ pub(crate) fn answer(
     };
     Ok(match found {
         Found::Token(held) => Some(held),
+        // Where paths meet no statement stands to reserve moves in: the
+        // search stops with what it waited on.
+        Found::Deferred { on, .. } | Found::Blocked(on) => {
+            return Err(crate::unify::waits_not_yet(check, on, at_node(node)));
+        }
         Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted => None,
     })
 }
@@ -885,6 +913,11 @@ pub(super) fn find_among(
             Found::Missing(_) => Err(missing(check, node, None, None)),
             found => Ok(found),
         };
+    }
+    // A token a request that waits claimed answers this one after that
+    // one: this one waits.
+    if let Some((on, _)) = blocking(check, node, &asked)? {
+        return Ok(Found::Blocked(on));
     }
     let answer = |check: &mut Elaborator<'_>| match asked.roles.address {
         Some(at) => by_address(

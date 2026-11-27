@@ -1016,7 +1016,7 @@ fn takes(ending: Ending, stage: Stage, role: &Purpose) -> bool {
     );
     let left_out = matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. });
     match stage {
-        Stage::Token => ending == Ending::Statement && matches!(role, Purpose::Token { .. }),
+        Stage::Token => ending != Ending::Scope && matches!(role, Purpose::Token { .. }),
         Stage::OneValue => ending != Ending::Scope,
         Stage::Table | Stage::Hypothesis => {
             left_out && !(ending == Ending::Definition && defaulted)
@@ -1199,16 +1199,16 @@ fn staged(check: &mut Elaborator<'_>, stage: Stage, open: &Open, ending: Ending)
         Stage::Token if matches!(open.role, Purpose::Token { .. }) => {
             match check.waits_on(open.type_)? {
                 Some(on) => Staged::Waits(on),
-                None => match token(check, open)? {
-                    true => Staged::Solved,
-                    false => match check.unknown_held(open.type_)? {
+                None => match token(check, open, ending)? {
+                    Staged::NotMine => match check.unknown_held(open.type_)? {
                         Some(on) if on != open.unknown => Staged::Waits(on),
                         _ => Staged::NotMine,
                     },
+                    staged => staged,
                 },
             }
         }
-        Stage::Token => token(check, open)?.into(),
+        Stage::Token => token(check, open, ending)?,
         Stage::OneValue => one_value(check, open)?.into(),
         Stage::Table => from_table(check, &by, open)?.into(),
         Stage::Hypothesis => in_own_scope(check, open.unknown, |check, own| {
@@ -1293,10 +1293,17 @@ fn unanswered(check: &mut Elaborator<'_>, index: usize) -> Elab<()> {
 }
 
 /// The stage of the search: a token that waited where its call ended,
-/// found where it stands, with no move (`tokens/`).
-fn token(check: &mut Elaborator<'_>, open: &Open) -> Elab<bool> {
+/// found where it stands, with no move (`tokens/`); or the unknown it
+/// waits on, where a request that waits holds what answers it or the
+/// deciders cannot compare its part yet (`tokens/waiting.rs`). Taken up
+/// where what it waited on is solved, or where the definition ends, it
+/// answers or waits on, and says nothing where nothing answers: a part
+/// that waited on its type, as a lambda's environment, is answered by
+/// that part (`environment.rs`), and what is left is said where the
+/// definition ends.
+fn token(check: &mut Elaborator<'_>, open: &Open, ending: Ending) -> Elab<Staged> {
     let Purpose::Token { later, .. } = &open.role else {
-        return Ok(false);
+        return Ok(Staged::NotMine);
     };
     let (unknown, type_, at) = (open.unknown, open.type_, open.at);
     let from = stand_under(check, open.refined);
@@ -1304,18 +1311,31 @@ fn token(check: &mut Elaborator<'_>, open: &Open) -> Elab<bool> {
     // the unknown was made in.
     let found = in_own_scope(check, unknown, |check, _| {
         let crate::names::At::Node(node) = at else {
-            return Ok::<_, crate::elaboration::Stop>(false);
+            return Ok::<_, crate::elaboration::Stop>(Staged::NotMine);
         };
         // The search reads the path to where the request stood.
         let stood = crate::tokens::index::stand_at(check, Some(later));
-        let settled = crate::tokens::settled(check, node, type_);
+        let settled = match ending {
+            Ending::Statement => crate::tokens::settled(check, node, type_),
+            _ => crate::elaboration::attempt(check, |check| {
+                Ok(match crate::tokens::settled(check, node, type_) {
+                    Ok(Some(settled)) => crate::elaboration::Tried::Kept(settled),
+                    Ok(None) | Err(_) => crate::elaboration::Tried::GivenUp(()),
+                })
+            })
+            .map(|tried| match tried {
+                crate::elaboration::Tried::Kept(settled) => Some(settled),
+                crate::elaboration::Tried::GivenUp(()) => None,
+            }),
+        };
         crate::tokens::index::stand_back(check, stood);
         let Some(settled) = settled? else {
             // A tuple of tokens, as the type of an environment, is built
             // where the request stood, each field found as a binder left
-            // out is, as the search of a call builds it.
-            if !crate::tokens::buildable(check, type_)? {
-                return Ok(false);
+            // out is, as the search of a call builds it, where its
+            // statement ends.
+            if ending != Ending::Statement || !crate::tokens::buildable(check, type_)? {
+                return Ok(Staged::NotMine);
             }
             let expected = check.as_type(type_)?;
             let (built, _) = check.resume(later, (), |check, ()| {
@@ -1323,7 +1343,7 @@ fn token(check: &mut Elaborator<'_>, open: &Open) -> Elab<bool> {
             });
             let fitted = check.fill_unknown(unknown, built?)?;
             crate::unify::fitted_at(check, fitted, at)?;
-            return Ok(true);
+            return Ok(Staged::Solved);
         };
         let (value, path) = match settled {
             crate::tokens::Settled::Token(local, path) => {
@@ -1334,6 +1354,7 @@ fn token(check: &mut Elaborator<'_>, open: &Open) -> Elab<bool> {
                 (value, Some((local, path)))
             }
             crate::tokens::Settled::Fact(value) => (value, None),
+            crate::tokens::Settled::Waits(on) => return Ok(Staged::Waits(on)),
         };
         let held = match check.type_of_waiting(value)? {
             Some(held) => held,
@@ -1353,11 +1374,11 @@ fn token(check: &mut Elaborator<'_>, open: &Open) -> Elab<bool> {
             )
         })?;
         if let crate::elaboration::Tried::GivenUp(()) = tried {
-            return Ok(false);
+            return Ok(Staged::NotMine);
         }
         // A token is used where its binder stood; a fact is copied.
         let Some((local, path)) = path else {
-            return Ok(true);
+            return Ok(Staged::Solved);
         };
         let (used, _) = check.resume(later, (), |check, ()| {
             let subjects: Vec<luminus_kernel::Subject> =
@@ -1369,7 +1390,7 @@ fn token(check: &mut Elaborator<'_>, open: &Open) -> Elab<bool> {
             Ok::<_, crate::elaboration::Stop>(part)
         });
         let _used = used?;
-        Ok(true)
+        Ok(Staged::Solved)
     });
     stand_under(check, from);
     found.map_err(|stop| blame(check, stop, at))
@@ -1503,7 +1524,8 @@ fn decides(role: &Purpose) -> bool {
 /// reading read is in force (`Check::read_under`), so a binder bound
 /// before a `match` that read none is entered once for every branch; a
 /// binder whose type was stuck is entered again under another
-/// refinement, which may make it compute. Each binder is entered under a
+/// refinement, or once the unknown it waited on is solved, either of
+/// which may make it compute. Each binder is entered under a
 /// number of its own, and what it gives is kept with its place and that
 /// number: a binder that left the scope, or an entry an attempt given up
 /// dropped (`Log`), leaves its hypotheses behind, told by a number that
@@ -1520,7 +1542,8 @@ pub(crate) struct Hypotheses {
     indexed: Vec<Indexed>,
     /// The places in `indexed` of the binders entered with a type that
     /// was stuck, in order: one entered under another refinement than the
-    /// one in force is entered again, with each binder after it.
+    /// one in force, or whose type waited on an unknown solved since, is
+    /// entered again, with each binder after it.
     stuck: Vec<u32>,
     /// The places in `indexed` of the binders whose reading read what a
     /// refinement gave, in order: one read under a refinement no longer
@@ -1572,8 +1595,11 @@ struct Indexed {
     /// (`kept.rs`).
     read: crate::kept::Stamp,
     /// Whether its type was stuck where it was entered: a deeper
-    /// refinement may make it compute to a hypothesis.
+    /// refinement, or a solution of the unknown it waited on, may make it
+    /// compute to a hypothesis.
     stuck: bool,
+    /// The unknown its type waited on where it was entered.
+    waited: Option<Unknown>,
 }
 
 /// Whether what was entered under a number at a place of the scope
@@ -1601,6 +1627,7 @@ impl Hypotheses {
             refined,
             read: crate::kept::Stamp::NOTHING,
             stuck: false,
+            waited: None,
         });
         self.entered
     }
@@ -1741,20 +1768,28 @@ fn enter_scope(check: &mut Elaborator<'_>) -> Elab<()> {
         .read_refined
         .retain(|&place| (place as usize) < kept);
     // A binder whose type was stuck where it was entered may be a
-    // hypothesis under the refinement in force now.
+    // hypothesis under the refinement in force now, or now that the
+    // unknown it waited on is solved.
     let refined = check.refinement();
     let hypotheses = &mut check.elaboration.logs.hypotheses;
     let indexed = &hypotheses.indexed;
     hypotheses
         .stuck
         .retain(|&place| indexed.get(place as usize).is_some_and(|entry| entry.stuck));
-    if let Some(&place) = hypotheses
+    let stuck: Vec<(u32, bool, Option<Unknown>)> = hypotheses
         .stuck
         .iter()
-        .find(|&&place| indexed[place as usize].refined != refined)
-    {
+        .map(|&place| {
+            let entry = &indexed[place as usize];
+            (place, entry.refined != refined, entry.waited)
+        })
+        .collect();
+    if let Some(&(place, _, _)) = stuck.iter().find(|&&(_, moved, waited)| {
+        moved || waited.is_some_and(|unknown| check.writer().solution(unknown).is_some())
+    }) {
         kept = kept.min(place as usize);
     }
+    let hypotheses = &mut check.elaboration.logs.hypotheses;
     hypotheses.stuck.retain(|&place| (place as usize) < kept);
     check.elaboration.logs.hypotheses.left(kept);
     for position in kept..check.elaboration.scope.len() {
@@ -1788,9 +1823,11 @@ fn enter_scope(check: &mut Elaborator<'_>) -> Elab<()> {
             .unwrap_or(luminus_kernel::Held::Ghost);
         let type_ = check.local_type(local);
         if matches!(check.weak_head(type_)?, Value::Neutral(_)) {
+            let waited = check.unknown_held(type_)?;
             let hypotheses = &mut check.elaboration.logs.hypotheses;
             let place = hypotheses.indexed.len() - 1;
             hypotheses.indexed[place].stuck = true;
+            hypotheses.indexed[place].waited = waited;
             hypotheses.stuck.push(place as u32);
         }
         if matches!(check.built(type_), Ok(luminus_kernel::Built::Never)) {
