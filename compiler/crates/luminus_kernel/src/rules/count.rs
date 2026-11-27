@@ -237,7 +237,11 @@ impl FaultKind {
 
     /// Whether what the fault judges is written in the term, so that the
     /// kernel's replay of its own walk judges it again: all but a mark
-    /// inside a type, which leaves no trace there.
+    /// inside a type, which leaves no trace there. That one is a rule of
+    /// the source: accepted, the mark changes nothing the term means. A
+    /// fault the term does not show and this does not name is found by
+    /// the oracle's net of refusals, where the kernel admits a block the
+    /// elaborator refused (`luminus_cli`, `tests/oracle`).
     #[must_use]
     pub fn of_the_term(self) -> bool {
         self != Self::MarkInsideChangesClass
