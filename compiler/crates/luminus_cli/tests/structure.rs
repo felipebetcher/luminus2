@@ -1772,10 +1772,6 @@ const TABLES: &[(&str, &str)] = &[
         "no answer: the mention of the lemma of each rule of computation a comparison read, written once into the block",
     ),
     (
-        "luminus_elaborator/src/elaboration.rs Elaboration decided",
-        "no answer: the members decided while the block is written, which the block states",
-    ),
-    (
         "luminus_elaborator/src/elaboration.rs OfStatement ends_at",
         "no answer: the part in work each block, `match` or loop ends, by its node",
     ),

@@ -162,12 +162,16 @@ context holds.
 |---|---|---|
 | the tip of `refactor/kernel-shape` | 21.77 G | 45.4 MB |
 | step 1 | 21.77 G | 46.1 to 46.3 MB |
+| step 2 | 21.71 to 21.77 G | 45.3 to 46.2 MB |
 
 The footprint moves by about a megabyte between two runs of the same
 binary, so step 1 holds nothing new: a `Standing` is twelve bytes in
 the state of a check.
 
 ## Where it stands
+
+Step 6 is another session's, on a branch of its own: a session that
+goes on from here skips it.
 
 **Step 1 is done.** The evaluation state holds where the rules stand
 (`evaluate.rs`, `Standing`): the position on the clock of the block in
@@ -185,36 +189,69 @@ gone: what the builder states (`close_cycle`) is the one place. The
 tests of the kernel that said a member is whole or declared ahead now
 write the block that way and stand at a position.
 
-## What the next step needs
-
-**Step 2, the rules in force and the actions.**
-
-- `Rules` is a persistent map, so a copy is O(1). The kernel's run
-  reads the rules its block states, for every head. The elaborator
-  reads, for a head of the block in work or of a block of its file
-  (`Names::holds`), the rules of the file so far (`names.rules`), and
-  for any other head those of the module of the head's block
-  (`Program::rules`, through `Program::home`), none where it has no
-  module or no rule. The questions asked of a rule (`rule_stands.rs`,
-  `Proposal`) are given the second as a closure (`beyond`), which is
-  itself a call to remove. As data: the rules of the file, and the
-  rules of the module of each block of another file, by the address of
-  the block, a persistent map the program keeps as it adds a module.
-  A block of a shape has no module, and reads none.
-- `address` names the block in work in a `Symbol` (`computation.rs`):
-  give it with the rules.
-- `acts`: the elaborator keeps what it decided in `decided:
-  Map<Member, bool>` (`decide_by_type` at a type, `actions.rs` when the
-  block ends, which also states it with its rank, `set_acts`). The
-  builder can keep it, as what the block in work states so far, and
-  answer none for a member not decided.
-- `decided` of a statement reserved in front reads the elaborator's
-  `logs.reserved`, keyed by the unknown that stands for the part: it
-  belongs to step 5, where that unknown is an entry.
-
 **What step 1 showed.** The kernel's run counted the members declared
 after each, so the settle after the loop of types read every member
 declared. Moving the count to the check, the loop stood one short, and
 a constructor's own type was read as undeclared there. A test of the
 kernel caught it at once. Where the driver stands is a fact each place
 it moves to must say whole.
+
+**Step 2 is done.** The rules in force are data the driver gives
+(`InForce`, `Check::rules_in_force`): the rules of the file, and a
+persistent map the program keeps as it adds a module, from the address
+of each block of a module that states a rule to the rules of the module
+(`RulesByBlock`, `Program::rules`). A head is read in the map of its
+block, or else in the rules of the file. The elaborator gives the map
+only where a module below states a rule, so whether any rule is in
+force is read off the two (`InForce::any`). `rule_stands` takes the map,
+and its proposal holds no closure. A member of the block in work is
+named by block zero (`Symbol::in_work`), so `address` is gone. Whether
+a definition is an action is what the block in work states
+(`Read::acts`, none where a builder has not been told): the elaborator
+states an action by its type where it decides it (`decide_by_type`)
+and every definition when the block ends (`actions.rs`), and its map
+`decided` is gone. `Run::decided` asks only of a statement reserved in
+front (`reserved_decided`), which step 5 makes an entry.
+
+**What step 2 settled that this file had not.** The edge of a shape: a
+block of a shape belongs to no module, and no file can state a rule on
+its heads, since `definition.rs` refuses a rule whose head is not of the
+file (LUS2051) and a shape's block is in no file. So reading the rules
+of the file for a head of a shape finds none, as the module it lacks
+would: the lookup needs no case for it, and needs no test of which file
+a head is of. The kernel's own run named the block in work by the
+address of the `Block` before it was put in an `Arc`, a number no other
+check ever saw; zero serves the same, since a block reads only rules of
+lemmas of blocks before it, which name none of its members.
+
+**What step 2 showed.** Nothing in the cost moves: the rules are read
+through two references the check holds, and the program's map shares
+each module's `Rules`.
+
+## What the next step needs
+
+**Step 3, what a rule tells.** Read by this session; not begun.
+
+- `Place` becomes a number the driver gives: the count, the replay and
+  their analyses are generic over it (`Count<U, P>`, `Event<U, P>`,
+  `Paths<U, P>`, about 250 places). The elaborator's place is a
+  statement, a token or a node and a number of each, so it packs into a
+  `u64` with no table: the number read back is the place.
+- `Check::at` sets the place the count blames (`count.place`), which
+  `resume` swaps for the place of a part walked later. The elaborator
+  reads a lean with no place, and a site made, at where it says it
+  stands (`standing_at`), which `resume` does not move. So the check
+  needs both: the place the count blames and where the driver stands.
+- `leans` is in the elaborator's logs, which an attempt given up
+  truncates: on the check it is taken back by `checkpoint`. `read` is
+  not, nor are the sites made.
+- A site is made through the writer (`new_site`) and by the elaborator
+  itself where it states a read (`stated_read`), which `Run::stated`
+  calls: until step 4 makes `stated` data, the one list of sites made
+  is the writer's, at the place the driver stands.
+- `fitted`: the elaborator keeps the two types beside its run
+  (`differ`) and takes them where it blames `Mismatch` or `Unfitted`.
+  The refusal can carry them; a refusal then holds values, so it is no
+  `Leaves` an attempt hands out.
+- `read` is a no-op in the kernel's run. Kept on the check, the
+  kernel's walk keeps a set of what it read too: measure it.
