@@ -64,12 +64,39 @@ through `Divisible` of a field that mentions another.
   that mentions others has a cell of a some-type, and a view gives it
   its type at values only where an access states them.
 
+## The trusted list
+
+The forms the checker has built in are listed in `language/README.md`
+(What is trusted, the memory built into the checker) and in
+`model/README.md` (The forms the checker has built in), each with its
+lemma. The address of a view is `retype` of `memory.lus`, an `external`
+whose row is there already, so it adds nothing to trust. The two moves
+are a rule of the kernel and join both lists in the commit that builds
+them, each with what the model owes, `owed` where no lemma is written:
+`access l S (Init (q, v)) p ⊣⊢ access l (B q) (Init v) p` and
+`access l S Uninit p ⊣⊢ access l (B q) Uninit p`. Both hold since a
+some-type is laid out as its value (erased fields take no bytes). The
+rule checks that the token is an access at `S`, or at its view, that the
+stated access is the other one at the same address and part, that its
+type is `B` at the values the move names, and, for a full cell, that the
+values are those the content packs. It takes on trust that the two
+accesses are one.
+
 ## What stands
 
-- Item 2: a1.27, a4.5, a7.21 and the library program pass.
-- a4.21 (`p.value` through a cell of a some-type) passed already.
+- Items 1, 2 and 3: a1.27, a4.5, a4.15, a4.21, a7.21 and the library
+  program pass, in `tests/memory/some_type_cells.lus` and
+  `some_type_layout.lus`.
 
 ## What is left
 
-Items 1, 3, 4, 5; a1.28, a4.15, a4.22 to a4.25; the programs into
-`tests/`.
+- Item 4, the views: a1.28, a4.22, a4.23, a4.24, a4.25. The address of
+  a view is `retype(T = S, U = B(q), at, fits)`, not a new form: an
+  address grants nothing, and a view is the same address at a type of
+  the same layout. The kernel reads it as a step (`AddressStep::View`,
+  in `address_step`, beside the range of one cell). The moves are
+  `Primitive::Viewed { into }`, its parts the values `q` then the token,
+  its value `Head::Unopened` as the cut's. The search: `Step::View`, its
+  relation by conversion of `U`, its cut (the full move only), and its
+  mend (the move back).
+- Item 5, the cut through `Divisible` of a field that mentions another.
