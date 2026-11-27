@@ -13,7 +13,10 @@
 //!   what it stands for there, or that it is private or absent;
 //! - what the block asked of the file and the run beside those
 //!   (`luminus_elaborator`, `outside.rs`): a name of the file, a path, a
-//!   root, a role, the role a member named plays, an instance at a slot
+//!   root, a role, a row of the library a rule asked (`luminus_kernel`,
+//!   `stated.rs`: a member by the role it is stated in and the member it
+//!   names, an instance of a judgment or of `View` at a former, `Content`
+//!   and `List`), an instance at a slot the elaborator asked the table
 //!   (absent too), the constructors of a `type` as its module holds them
 //!   and the C symbol of a declared function;
 //! - read of the scope as it stands, and so in no list: whether any rule
@@ -40,7 +43,7 @@
 use std::sync::Arc;
 
 use luminus_elaborator::{
-    Asked, Elaborated, Found, Instance, Keyed, Names, Program, Stands, answers,
+    Asked, Elaborated, Found, Instance, Keyed, Names, Program, Row, Stands, answers,
 };
 use luminus_kernel::Part;
 use luminus_terms::{Block, Digest, Judgment, LawKind, Member, RepWord, Stating};
@@ -68,7 +71,10 @@ pub(crate) enum Question {
     Path(String),
     Root(String),
     Role(String),
-    Stating(u32, Option<u32>),
+    /// A row of the library a rule asked: a `Stating` by its number
+    /// (`statings`) with the member it names, or past them `Content`,
+    /// then `List`.
+    Row(u32, Option<u32>),
     /// A slot: each key a member of the block in work, or a number.
     Instance([(bool, u32); 2]),
     Constructors(u32),
@@ -254,20 +260,26 @@ impl Answering<'_, '_> {
                     }
                 }
             }
-            Question::Stating(stating, member) => {
-                out.text("stating");
-                let stating = *statings().get(*stating as usize)?;
+            Question::Row(row, member) => {
+                out.text("row");
+                let all = statings();
                 let member = match member {
                     None => None,
                     Some(number) => Some(members(*number)?),
                 };
-                let role = answers::stating(
-                    names,
-                    program,
-                    stating,
-                    member.as_ref().map(|(block, member)| (block, *member)),
-                );
-                out.text(role.map_or("", luminus_elaborator::Role::name));
+                let row = match *row as usize {
+                    stating if stating < all.len() => Row::Stating(all[stating], member),
+                    content if content == all.len() => Row::Content,
+                    list if list == all.len() + 1 => Row::List,
+                    _ => return None,
+                };
+                match answers::row(names, program, &row) {
+                    None => out.word(0),
+                    Some((block, member)) => {
+                        out.word(1);
+                        named(&mut out, naming, scope, block, member)?;
+                    }
+                }
             }
             Question::Instance(keys) => {
                 out.text("instance");
@@ -359,7 +371,7 @@ impl Question {
             Self::Path(_) => "a path",
             Self::Root(_) => "a root",
             Self::Role(_) => "a role",
-            Self::Stating(..) => "the role a member plays",
+            Self::Row(..) => "a row of the library",
             Self::Instance(_) => "an instance",
             Self::Constructors(_) => "the names of constructors",
             Self::Symbol(_) => "a symbol",
@@ -400,9 +412,9 @@ impl Question {
                 out.word(7);
                 out.text(role);
             }
-            Self::Stating(stating, member) => {
+            Self::Row(row, member) => {
                 out.word(8);
-                out.word(*stating);
+                out.word(*row);
                 out.word(member.map_or(0, |member| member + 1));
             }
             Self::Instance(keys) => {
@@ -444,9 +456,9 @@ impl Question {
             6 => Self::Root(from.text()?.to_owned()),
             7 => Self::Role(from.text()?.to_owned()),
             8 => {
-                let stating = from.word()?;
+                let row = from.word()?;
                 let member = from.word()?.checked_sub(1);
-                Self::Stating(stating, member)
+                Self::Row(row, member)
             }
             9 => {
                 let mut keys = [(false, 0); 2];
@@ -495,16 +507,18 @@ pub(crate) fn questions(
             Asked::Path(path) => Question::Path(path.clone()),
             Asked::Root(name) => Question::Root(name.clone()),
             Asked::Role(role) => Question::Role(role.name().to_owned()),
-            Asked::Stating(stating, named) => {
+            Asked::Row(Row::Stating(stating, named)) => {
                 let number = all
                     .iter()
                     .position(|of| of == stating)
                     .ok_or(Refused::Unnamed)?;
-                Question::Stating(
+                Question::Row(
                     number as u32,
                     named.as_ref().map(|(block, of)| member(block, *of)),
                 )
             }
+            Asked::Row(Row::Content) => Question::Row(all.len() as u32, None),
+            Asked::Row(Row::List) => Question::Row(all.len() as u32 + 1, None),
             Asked::Instance(trait_, former) => {
                 let mut key = |(block, of): &Keyed| match block {
                     None => (true, of.index() as u32),

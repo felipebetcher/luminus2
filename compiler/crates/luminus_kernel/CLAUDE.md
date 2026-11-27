@@ -49,7 +49,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   the telescope (`typing.rs`), the rule of a call and of a tuple
   (`call.rs`), the rules that bind binders (`binders.rs`), and the rules
   of a declaration (`admit.rs`). Each is written once. `Run` gives the
-  terms of the block in work and the solution of an unknown; it is
+  terms of the block in work, which hold the value of each unknown
+  given one (`Read::solution`); it is
   handed no comparison to solve, and what a rule tells is kept on the
   check, where the driver reads it: the reads of other blocks
   (`take_reads`), the leans (`take_leans`), and a fact about levels,
@@ -161,6 +162,18 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   says the statement stands (`Check::statement_part`): the depth the
   sequence was opened at and its names before it, never where the
   writer stands once the statement's own names are open.
+- An unknown is an open entry (`entries.rs`): a row of the check, at
+  the index of the unknown, holds its type and the environment of its
+  scope, or says it stands for a kind, or that it was made in an attempt
+  given up; its depth and its value are the builder's. Each maker of an
+  unknown makes its row, and `Check::give_entry` is the one way an entry
+  gets its value: it refuses an unknown that is no open entry, a second
+  value, a value that reads a binder opened after the entry, and one the
+  kernel's driver, asked aside in the entry's scope, does not check at
+  the entry's type (`Wrong::Given`). A raise gives its term at once
+  (`give_part`), shown by what typed it. The checkpoint takes back the
+  values given since and gives up the entries made since. A block that
+  stands has no open entry left (`Check::entries_open`).
 - `writer/writes.rs` and `writer/quote.rs` are the rules that only a run
   that writes a block with unknowns reaches (`Writes`): an unknown, a
   value written back as a term, the statements a sequence binds in front
@@ -757,8 +770,13 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   rule asks for by the member the role names (`Known::stating`) is one
   the block in work states it read beside its terms (`Block::rules`),
   and so is the lemma of a rule of computation: one key, the kind of
-  the role (`Stating`) and the member it names, asked through one hook
-  (`Run::stated`) and checked to be stated so (`Check::stated_mention`).
+  the role (`Stating`) and the member it names. The frozen block states
+  the mention (`Check::reading_stated`); for the block in work whoever
+  writes it the check reads the member of any role but a rule's, whose
+  lemma names itself, by its row in the data its driver gives
+  (`stated.rs`, `RowsInForce`), and writes the mention, once a member,
+  at a site of its own. Either way the mention is checked to
+  be stated so (`Check::stated_mention`).
   A rule that writes a member of the library into a term adds a
   variant of `Stating`, and no map and no hook.
 - `numbers.rs` is numbers in binary. A value has one more kind of node,
@@ -973,7 +991,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`Known::Former`, `cells`), so the one reader of the type a `match`
   or a statement that takes a value apart takes it at
   (`Check::matched_type`) reads an `Array(T, n)` as `List(Content(T))`,
-  written by whoever writes terms from its library (`Run::cells_of`):
+  which a run that writes writes from the `Content` and the `List` its
+  driver gives by row, each mention at a site of its own
+  (`Check::library_applied`):
   conversion of two `match`es, the walk, positivity, copies, rule 4,
   `shape.rs` and the elaborator's proof by cases ask it. The
   other way is `Form::Sized`, a list seen as an array with the proof of

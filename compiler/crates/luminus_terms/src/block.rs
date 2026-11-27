@@ -265,7 +265,7 @@ impl From<crate::store::TooLarge> for FreezeError {
 /// and the term of the block each term kept is.
 type Frozen = (Block, Vec<Option<Site>>, Vec<Term>);
 
-impl TermBuilder {
+impl TermBuilder<'_> {
     /// The block of what was declared.
     ///
     /// # Errors
@@ -419,13 +419,14 @@ impl TermBuilder {
         }
         let mut freezer = Freezer {
             from: &self.store,
+            imported: &self.imports,
             solutions: &self.solutions,
             kinds: &self.kinds,
             to: Store::new(),
             terms: vec![0; self.store.nodes.len()],
             raised: Map::default(),
             shifts: std::cell::RefCell::default(),
-            imports: vec![None; self.store.imports.len()],
+            imports: vec![None; self.imports.len()],
             names: Vec::new(),
             sites: vec![0; self.store.sites as usize],
             paths: self
@@ -719,6 +720,8 @@ impl Shifts {
 
 struct Freezer<'b> {
     from: &'b Store,
+    /// The block and the member each slot of the builder's imports names.
+    imported: &'b [(&'b Arc<Block>, Member)],
     solutions: &'b [Option<Term>],
     kinds: &'b [Option<Kind>],
     to: Store,
@@ -999,8 +1002,8 @@ impl Freezer<'_> {
                 let mut field = node.field();
                 if field & 1 == 1 {
                     let slot = (field >> 1) as usize;
-                    let (block, member) = &self.from.imports[slot];
-                    height = crate::Read::height(&**block, *member);
+                    let (block, member) = self.imported[slot];
+                    height = crate::Read::height(&**block, member);
                     field = self.import(slot).0 << 1 | 1;
                     Node::new(Tag::Mention, field, self.site(node.payload))?
                 } else {
@@ -1416,9 +1419,9 @@ impl Freezer<'_> {
         if let Some(import) = self.imports[slot] {
             return import;
         }
-        let (block, member) = &self.from.imports[slot];
+        let (block, member) = self.imported[slot];
         let import = Import(self.to.imports.len() as u32);
-        self.to.imports.push((Arc::clone(block), *member));
+        self.to.imports.push((Arc::clone(block), member));
         self.imports[slot] = Some(import);
         import
     }

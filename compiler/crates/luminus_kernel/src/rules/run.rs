@@ -4,9 +4,7 @@ use luminus_structures::Stacks;
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use std::sync::Arc;
-
-use luminus_terms::{Block, Import, Member, Read, Site, Stating, Term};
+use luminus_terms::{Imports, Read, Term};
 
 use crate::rules::check::Check;
 use crate::rules::convert::No;
@@ -21,16 +19,18 @@ use crate::rules::value::Value;
 /// `'s` is how long the blocks a check reads are held.
 pub trait Run<'s>: Sized {
     /// What an unknown is. The kernel's has no value.
-    type Unknown: Copy + Eq + Ord + Hash + Debug;
+    type Unknown: Copy + Eq + Ord + Hash + Debug + crate::rules::entries::Numbered;
 
-    /// Where the terms of the block in work are read.
-    type Root: Read<Unknown = Self::Unknown>;
+    /// Where the terms of the block in work are read, and the slots of
+    /// its imports, each from the one table of the block or of its
+    /// builder.
+    type Root: Read<Unknown = Self::Unknown> + Imports<'s>;
 
     fn root(&self) -> &Self::Root;
 
     /// Who writes the node of each rule: the builder of the block in
     /// work, or `Reads` for a run over a finished block (`typed.rs`).
-    type Writing: Writing<Unknown = Self::Unknown>;
+    type Writing: Writing<Unknown = Self::Unknown> + crate::rules::typed::Importing<'s>;
 
     fn writing(&mut self) -> &mut Self::Writing;
 
@@ -65,27 +65,9 @@ pub trait Run<'s>: Sized {
         Err(Wrong::Malformed.into())
     }
 
-    /// The type of an unknown, for the kernel's driver run over a term of
-    /// the block in work: none for a run that has no unknown.
-    fn unknown_type(&self, _unknown: Self::Unknown) -> Option<Value<Self::Unknown>> {
-        None
-    }
-
-    /// Told of a site the writer made for a sort or a mention, where it
-    /// stands in the source.
-    fn site_made(&mut self, _site: Site) {}
-
     /// Told of an unknown the writer made to stand for a term written
-    /// under fewer binders, solved to it already (`Writing::raise`).
-    fn made(&mut self, _unknown: Self::Unknown, _type_: Value<Self::Unknown>) {}
-
-    /// The block and the member a slot of the imports of the block in work
-    /// names.
-    fn imported(&self, import: Import) -> (&'s Arc<Block>, Member);
-
-    /// The term an unknown was solved to, of the block in work, under the
-    /// binders the unknown was made under.
-    fn solution(&self, unknown: Self::Unknown) -> Option<Term>;
+    /// under fewer binders, given it already (`Writing::raise`).
+    fn made(&mut self, _unknown: Self::Unknown) {}
 
     /// Whether a statement reserved in front makes a call that leaned on
     /// it a new value; none where it is not decided yet. It is one once
@@ -117,57 +99,6 @@ pub trait Run<'s>: Sized {
     /// question is asked again (`Check::kind_asked`) once that one is
     /// solved.
     fn kind_waits(&mut self, _question: KindQuestion<Self::Unknown>, _on: Self::Unknown) {}
-
-    /// Asked for the mention, in the block in work, of the member it
-    /// states it read beside its terms (`Block::rules`) in the role
-    /// `stating` of the member `member` of `block`: the lemma of a rule
-    /// of computation about to read a call, whose two sides are read
-    /// under that mention; what reads the number of an integer of a
-    /// fixed type (`equality.rs`); `from_bits` (`floats.rs`); a word of
-    /// `rep` (`rep.rs`); a fraction type and its laws (`reading.rs`);
-    /// `layout`, which names no member (`named` none, `copies.rs`). The
-    /// rule checks what it is given (`Check::stated`). None where the
-    /// block states no such mention, and the rule that asked then reads
-    /// less.
-    fn stated(
-        &mut self,
-        _stating: Stating,
-        _named: Option<(&'s Arc<Block>, Member)>,
-    ) -> Option<Term> {
-        None
-    }
-
-    /// Asked for `Content(held)`, where an `Array(held, n)` is to fit a
-    /// `List` of a type that is an unsolved unknown: whoever has
-    /// unknowns writes it from the `Content` of its library. None where
-    /// it has none, and the fit is then not shown. The kernel's own run
-    /// meets no unknown and never asks.
-    ///
-    /// # Errors
-    ///
-    /// What making the value refuses.
-    fn content_of(
-        _check: &mut Check<'s, Self>,
-        _held: Value<Self::Unknown>,
-    ) -> Result<Option<Value<Self::Unknown>>, Wrong> {
-        Ok(None)
-    }
-
-    /// `List(Content(held))`, the type a `match` takes an array of `held`
-    /// at (`Check::matched_type`), as whoever writes terms writes it from
-    /// its library, so a term written over it states its levels at its
-    /// own sites. None where the run writes no term: the kernel's own run
-    /// reads it off the companions the role `Array` states.
-    ///
-    /// # Errors
-    ///
-    /// What making the value refuses.
-    fn cells_of(
-        _check: &mut Check<'s, Self>,
-        _held: Value<Self::Unknown>,
-    ) -> Result<Option<Value<Self::Unknown>>, Wrong> {
-        Ok(None)
-    }
 }
 
 /// What a rule reads of a member of another block.
@@ -408,8 +339,24 @@ pub enum Wrong {
     /// A fact about universe levels that does not hold: it closes a
     /// cycle, or the block does not state it (`level.rs`).
     Level,
+    /// An open entry was not given a value (`entries.rs`, `Check::give_entry`).
+    Given(Given),
     /// The classes or the count of uses refuse (`count.rs`).
     Fault(FaultKind),
+}
+
+/// Why an open entry is not given a value (`Check::give_entry`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Given {
+    /// It is no open entry of a type: none was made, it is the kind of a
+    /// function type, or it was made in an attempt given up.
+    NotOpen,
+    /// It was given a value already.
+    Twice,
+    /// The value reads a binder opened after the entry was made.
+    OutOfScope,
+    /// The value is not of the entry's type, read in the entry's scope.
+    Type,
 }
 
 /// Why a rule gives no answer.

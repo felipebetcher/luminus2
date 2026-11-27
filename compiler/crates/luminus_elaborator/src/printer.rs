@@ -754,7 +754,7 @@ pub(crate) struct Spelling<'r, 's> {
 /// Where the terms of a member are read: the block in work or another.
 #[derive(Clone, Copy)]
 enum Reader<'a> {
-    Work(&'a luminus_kernel::Writer),
+    Work(&'a luminus_kernel::Writer<'a>),
     Done(&'a Arc<Block>),
 }
 

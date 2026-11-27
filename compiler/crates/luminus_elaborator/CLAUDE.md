@@ -138,8 +138,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   array.
 - `outside`: what a block asks of what is outside it beside the parts
   the rules read and the names of other modules (`Asked`): a name of the
-  file, a path, a root, a role, the role a member named plays, an
-  instance at a slot, the constructors of a `type` of another block and
+  file, a path, a root, a role, a row of the library a rule asked (told
+  where the statement ends, `roles.rs`, `rows_told`), an instance at a
+  slot the elaborator asks the table, the constructors of a `type` of another block and
   the symbol of a declared function; and the one function that answers
   each (`answers`), which the elaboration asks and so does whoever
   verifies a record of the block (`luminus_records`).
@@ -237,9 +238,14 @@ its place and a binder with a default by its name
 (`expression.rs`, `call_with_defaults`), so the names of a role's
 binders with a default are compared there and those of its written
 binders are the declaration's. A rule of the kernel that asks for a member
-by the member its role names (`Run::stated`) is answered from the index
-of each module's roles by that member (`Names::stated`,
-`Elaboration::stating_role`).
+by the member its role names, an instance it reads, or `Content` and
+`List`, reads it by its row in the data the check is given
+(`luminus_kernel`, `stated.rs`): the members of each module by row
+(`Names::rows`), of the module of each block (`Program::rows`) and of
+the modules of roles below (`Below::rows`). The rows it asked are told
+back, and what each rests on, a role read or an instance whose
+declaration failed, is read where the statement ends (`roles.rs`,
+`rows_told`).
 
 ## Tests
 

@@ -2,8 +2,10 @@
 //! the parts of members the rules read (`Check::take_reads`) and the
 //! names it looks up in other modules (`Elaboration::field`): a name of
 //! the file brought by a block before, a path from a root, whether a
-//! name is a root, the member that plays a role, the role a member
-//! named plays, the instance at a slot, the constructors of a `type` of
+//! name is a root, the member that plays a role, the member of the
+//! library a rule asked by its row (`luminus_kernel`, `stated.rs`, told
+//! where the statement ends, `Check::take_rows_asked`), the instance at
+//! a slot the elaborator asks the table, the constructors of a `type` of
 //! another block as its module holds them, and the C symbol of a
 //! declared function of another block.
 //!
@@ -21,6 +23,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use luminus_kernel::StatedRow;
 use luminus_structures::Set;
 use luminus_terms::{Block, Member, Stating};
 
@@ -44,8 +47,8 @@ pub enum Asked {
     Root(String),
     /// The member that plays a role.
     Role(Role),
-    /// The role a member a rule names plays (`Run::stated`).
-    Stating(Stating, Option<(Arc<Block>, Member)>),
+    /// The member of the library a rule asked by a row.
+    Row(Row),
     /// The instance at the slot of a trait and a former.
     Instance(Keyed, Keyed),
     /// The constructors of a `type` of another block, as its module
@@ -53,6 +56,30 @@ pub enum Asked {
     Constructors(Arc<Block>, Member),
     /// The C symbol of a declared function of another block.
     Symbol(Arc<Block>, Member),
+}
+
+/// A row a rule asks a member of the library by (`luminus_kernel`,
+/// `StatedRow`), the member it names held by its block.
+#[derive(Clone)]
+pub enum Row {
+    Stating(Stating, Option<(Arc<Block>, Member)>),
+    Content,
+    List,
+}
+
+impl Row {
+    /// The row as the kernel asks it.
+    #[must_use]
+    pub fn stated(&self) -> StatedRow {
+        match self {
+            Self::Stating(stating, named) => StatedRow::stating(
+                *stating,
+                named.as_ref().map(|(block, member)| (block, *member)),
+            ),
+            Self::Content => StatedRow::Content,
+            Self::List => StatedRow::List,
+        }
+    }
 }
 
 /// The questions asked so far, each once.
@@ -78,14 +105,18 @@ impl Asking {
             Asked::Path(path) => (1, 0, 0, 0, 0, path.clone()),
             Asked::Root(name) => (2, 0, 0, 0, 0, name.clone()),
             Asked::Role(role) => (3, 0, 0, 0, 0, role.name().to_owned()),
-            Asked::Stating(stating, named) => (
-                4,
-                named.as_ref().map_or(0, |(block, _)| at(block)),
-                named.as_ref().map_or(0, |(_, of)| member(*of)),
-                0,
-                0,
-                format!("{stating:?}"),
-            ),
+            Asked::Row(row) => match row {
+                Row::Stating(stating, named) => (
+                    4,
+                    named.as_ref().map_or(0, |(block, _)| at(block)),
+                    named.as_ref().map_or(0, |(_, of)| member(*of)),
+                    0,
+                    0,
+                    format!("{stating:?}"),
+                ),
+                Row::Content => (4, 0, 0, 1, 0, String::new()),
+                Row::List => (4, 0, 0, 2, 0, String::new()),
+            },
             Asked::Instance(trait_, former) => (
                 5,
                 address(trait_),
@@ -157,32 +188,15 @@ pub fn role<'a>(
     }
 }
 
-/// The role a member plays that a rule asks for by the member it names
-/// (`Known::stating`): of the file's own blocks, or of a module of roles
-/// below the file.
+/// The member of the library a row asks for, in the rows a block of the
+/// file added next is given (`Names::rows_in_force`).
 #[must_use]
-pub fn stating(
-    names: &Names,
-    program: &Program,
-    stating: Stating,
-    named: Option<(&Arc<Block>, Member)>,
-) -> Option<Role> {
-    let key = (
-        stating,
-        named.map(|(block, member)| (Arc::as_ptr(block) as usize, member)),
-    );
-    if let Some(role) = names.stated.get(&key) {
-        return Some(*role);
-    }
-    (0..program.roles.count()).find_map(|module| {
-        if !names.header.below.reaches_roles_of(module) {
-            return None;
-        }
-        match program.module(program.roles.file(module))? {
-            Stands::Module(found) => found.names.stated.get(&key).copied(),
-            _ => None,
-        }
-    })
+pub fn row<'a>(
+    names: &'a Names,
+    program: &'a Program,
+    row: &Row,
+) -> Option<(&'a Arc<Block>, Member)> {
+    names.rows_in_force(program).member(row.stated())
 }
 
 /// What the table of instances holds at a slot outside the block in

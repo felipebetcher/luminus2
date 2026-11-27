@@ -34,7 +34,8 @@ the two into a run.
   outside it, as a question and the hash of its answer: a part of a
   member a rule read (and the rules on a member), a name of another
   module, what the block asked of the file and the run
-  (`luminus_elaborator`, `outside.rs`), whether rules are in force, and
+  (`luminus_elaborator`, `outside.rs`), a row of the library a rule
+  asked among them, whether rules are in force, and
   whether each block it imports has levels. Each answer is made by the
   one function the elaboration asked (`luminus_elaborator::answers`).
   `verify` reads the head of a record, never its block, the reads in the

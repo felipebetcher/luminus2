@@ -88,6 +88,8 @@ pub(crate) fn statement_ends(
     declared: usize,
 ) -> bool {
     let mut whole = true;
+    // What the rows the statement asked rest on is its own.
+    crate::roles::rows_told(check);
     check.declaring(false);
     state_budget(check, declared);
     if outcome.is_ok() {
@@ -197,6 +199,9 @@ pub fn elaborate<'s>(
     // The rules of the lemmas of the blocks of the file before this one,
     // and of the modules below that state one.
     check.rules_in_force(names.rules_in_force(program));
+    // The members of the file, of the modules of the blocks it reads
+    // and of the modules of roles below by the row a rule asks them by.
+    check.rows_in_force(names.rows_in_force(program));
     let mut exports = Vec::new();
     let mut whole = true;
     for &index in &source.statements {
@@ -234,8 +239,21 @@ pub fn elaborate<'s>(
     crate::actions::settle(&mut check);
     whole &= check.run().logs.diagnostics.len() == errors;
 
+    crate::roles::rows_told(&mut check);
+    // A block that stands holds no open entry: freezing writes the value
+    // of each where it stands. One that failed freezes its names, and the
+    // terms that held what it left open are not kept.
+    if whole && check.entries_open() > 0 {
+        whole = false;
+        let at = check.run().places.first().map(|place| place.at);
+        let message = Message::new("the checker left an unknown open in a block that stands");
+        if let Some(at) = at {
+            check.run_mut().error(Code::CompilerFault, at, message);
+        }
+    }
     let reads = check.take_reads();
     let steps = check.steps_taken();
+    let sites_made = check.take_sites();
     let (mut run, region) = check.finish();
     let names_read = run.names_read();
     let roles_read = std::mem::take(&mut run.roles_read);
@@ -313,7 +331,7 @@ pub fn elaborate<'s>(
                         refused,
                         shown.blamed,
                         &run.places,
-                        &run.site_places,
+                        &sites_made,
                         &sites,
                     ));
                 }
@@ -592,7 +610,7 @@ pub(crate) fn kernel_refused(
     refused: Refused,
     blamed: Option<Site>,
     places: &[Place],
-    site_places: &[(Site, Place)],
+    sites_made: &[(Site, luminus_kernel::Spot)],
     sites: &[Option<Site>],
 ) -> Option<Diagnostic<Place>> {
     let place = *match refused.member {
@@ -605,11 +623,12 @@ pub(crate) fn kernel_refused(
             // The site of the block, back to the site the walk wrote.
             let written = blamed.and_then(|site| {
                 let index = sites.iter().position(|copy| *copy == Some(site))?;
-                site_places
+                let (_, spot) = sites_made
                     .iter()
-                    .find(|(written, _)| written.index() == index)
+                    .find(|(written, _)| written.index() == index)?;
+                Place::of_spot(*spot)
             });
-            let place = written.map_or(place, |(_, place)| *place);
+            let place = written.unwrap_or(place);
             Diagnostic::new(Code::UniverseCycle, place, Message::new(""))
         }
         Wrong::Bound(budget) => Diagnostic::new(
@@ -1716,6 +1735,7 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
 
 /// Lists a definition that failed for a name with no type as not checked.
 fn untyped(check: &mut Ck<'_>, name: &str, outcome: Elab<()>) -> Elab<()> {
+    crate::roles::rows_told(check);
     let run = check.run_mut();
     if let (Err(_), Some((mentions, failure))) = (&outcome, &run.of_statement.mentions_untyped) {
         run.logs.not_checked.push(NotChecked {

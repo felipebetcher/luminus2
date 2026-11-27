@@ -16,6 +16,9 @@ use crate::rules::value::{Environment, Region, RegionMark, Value};
 pub struct Check<'s, R: Run<'s>> {
     pub(crate) run: R,
     pub(crate) state: State<'s, R::Unknown>,
+    /// The open entries of the block in work (`entries.rs`): none for a
+    /// run that reads a frozen block.
+    pub(crate) entries: crate::rules::entries::Entries<R::Unknown>,
     /// The log of the count of uses of the member in work.
     pub(crate) count: Count<R::Unknown>,
     /// Whether a `type` that lacks constructors is read at the least
@@ -47,6 +50,22 @@ pub struct Check<'s, R: Run<'s>> {
     /// statement reserved in front, turns out an action: a call of it
     /// where nothing runs, in the order the rules told it (`lean`).
     pub(crate) leans_at: Vec<(crate::rules::action::Leaned<R::Unknown>, Spot)>,
+    /// The spot the driver stands at (`Check::at`): where a walk taken
+    /// up stands, which is not the spot its count blames.
+    pub(crate) standing: Spot,
+    /// Each site of the block in work the rules made, with the spot the
+    /// driver stood at, in the order made (`new_site`).
+    pub(crate) sites_made: Vec<(luminus_terms::Site, Spot)>,
+    /// What the frozen block states it read beside its terms, by the
+    /// role a rule asks and the member it names, for a run that reads
+    /// it (`Check::stated_mention`).
+    pub(crate) stated_reads: Option<&'s crate::rules::known::StatedReads>,
+    /// The members the library answers rows with, for a run that writes
+    /// the block in work (`stated.rs`): given by the driver.
+    pub(crate) stated: crate::rules::stated::RowsInForce<'s>,
+    /// Each row a rule asked since the driver last took them, once, in
+    /// the order asked (`take_rows_asked`).
+    pub(crate) rows_asked: luminus_structures::Set<crate::rules::stated::StatedRow>,
     /// The facts about levels the rules ask, where the check keeps them:
     /// the kernel's walk keeps each, an elaborator's none (`facts.rs`).
     /// Given when the check is made, and only there.
@@ -62,6 +81,7 @@ pub struct Checkpoint<'s, U> {
     region: RegionMark<U>,
     state: StateMark<'s, U>,
     count: CountMark<U>,
+    entries: crate::rules::entries::EntriesMark,
     class_least: bool,
     walking: crate::rules::walk::Walking<U>,
     level_refused: bool,
@@ -80,6 +100,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Self {
             run,
             state: State::new(region, limits),
+            entries: crate::rules::entries::Entries::new(),
             count: Count::new(),
             frame_taken: false,
             layout_stuck: None,
@@ -91,6 +112,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             comparing: None,
             in_force: crate::rules::rules_in_force::InForce::default(),
             leans_at: Vec::new(),
+            standing: Spot::default(),
+            sites_made: Vec::new(),
+            stated_reads: None,
+            stated: crate::rules::stated::RowsInForce::default(),
+            rows_asked: luminus_structures::Set::new(),
             keeping: None,
             tries: None,
         }
@@ -173,6 +199,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Self {
             run: _,
             state,
+            entries,
             count,
             class_least,
             walking,
@@ -185,6 +212,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // The driver gives it, between its attempts.
             in_force: _,
             leans_at,
+            // The driver says where it stands, and a site made stays in
+            // the builder, given up or not.
+            standing: _,
+            sites_made: _,
+            // The block states them, and the check is given them once.
+            stated_reads: _,
+            // The driver gives them, between its attempts.
+            stated: _,
+            // Told whatever came of the attempt, as what was read.
+            rows_asked: _,
             keeping,
             tries: _,
         } = self;
@@ -193,6 +230,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             region: state.region.checkpoint(),
             state: state.mark(),
             count: count.mark(),
+            entries: entries.mark(),
             class_least: *class_least,
             walking: walking.clone(),
             level_refused: *level_refused,
@@ -209,14 +247,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// refusal included: the cells forced and the answers kept since are
     /// emptied, in O(1) each, every value made since is released and must
     /// not be used again, the facts about levels kept since are
-    /// forgotten, and the rest of the check is as it was. The steps spent
-    /// stay spent. Whoever runs the rules takes back the unknowns it
-    /// solved since.
+    /// forgotten, the open entries made since are given up and those
+    /// given a value since are open again, and the rest of the check is
+    /// as it was. The steps spent stay spent.
     pub fn rollback(&mut self, checkpoint: Checkpoint<'s, R::Unknown>) {
         let Checkpoint {
             region,
             state,
             count,
+            entries,
             class_least,
             walking,
             level_refused,
@@ -230,6 +269,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.rollback(region);
         self.state.back(state);
         self.count.back(count);
+        let writing = self.run.writing();
+        self.entries.back(entries, |unknown| {
+            crate::rules::typed::Writing::take_back(writing, unknown);
+        });
         self.class_least = class_least;
         self.walking = walking;
         self.level_refused = level_refused;
@@ -242,11 +285,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             keeping.back(facts);
         }
         self.attempts -= 1;
+        if self.attempts == 0 {
+            self.entries.settled();
+        }
     }
 
     /// Keeps what was done since a checkpoint.
     pub fn commit(&mut self, _checkpoint: Checkpoint<'s, R::Unknown>) {
         self.attempts -= 1;
+        if self.attempts == 0 {
+            self.entries.settled();
+        }
         self.state.region.commit();
     }
 
@@ -272,6 +321,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         std::mem::take(&mut self.leans_at)
     }
 
+    /// Each site of the block in work the rules made, with the spot the
+    /// driver stood at when it was made, in the order made.
+    #[must_use]
+    pub fn sites_made(&self) -> &[(luminus_terms::Site, Spot)] {
+        &self.sites_made
+    }
+
+    /// The sites made, as `sites_made`, taken: what the walk of the block
+    /// in work made once it is done.
+    pub fn take_sites(&mut self) -> Vec<(luminus_terms::Site, Spot)> {
+        std::mem::take(&mut self.sites_made)
+    }
+
     /// Keeps what the rules read of other blocks from now on, for
     /// `take_reads`.
     pub fn keep_reads(&mut self) {
@@ -295,6 +357,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// which a check reads from then on. A check has none until given.
     pub fn rules_in_force(&mut self, in_force: crate::rules::rules_in_force::InForce<'s>) {
         self.in_force = in_force;
+    }
+
+    /// Gives the members the library answers rows with, which a check
+    /// reads from then on. A check has none until given.
+    pub fn rows_in_force(&mut self, stated: crate::rules::stated::RowsInForce<'s>) {
+        self.stated = stated;
+    }
+
+    /// The member that answers a row, told to the driver
+    /// (`take_rows_asked`). O(1) expected.
+    pub(crate) fn stated_row(
+        &mut self,
+        row: crate::rules::stated::StatedRow,
+    ) -> Option<(
+        &'s std::sync::Arc<luminus_terms::Block>,
+        luminus_terms::Member,
+    )> {
+        self.rows_asked.insert(row);
+        self.stated.member(row)
+    }
+
+    /// The rows the rules asked since this was last asked, each once, in
+    /// the order first asked: whoever drives says what they rest on.
+    pub fn take_rows_asked(&mut self) -> Vec<crate::rules::stated::StatedRow> {
+        self.rows_asked.drain().collect()
     }
 
     /// Says which `type` of the block in work has its constructors being

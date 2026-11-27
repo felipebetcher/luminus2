@@ -165,6 +165,7 @@
 //! for each elimination: O(the eliminations) the first time, kept for the
 //! neutral, O(1) after.
 
+use luminus_terms::Read as _;
 use luminus_terms::{Declaration, Kinded, Known, OneKind, Polarity, Term};
 
 use crate::rules::arithmetic::Cancelled;
@@ -468,7 +469,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .met_since(start)
             .iter()
             .copied()
-            .find(|&unknown| Some(unknown) != other_than && self.run.solution(unknown).is_none())
+            .find(|&unknown| {
+                Some(unknown) != other_than && self.run.root().solution(unknown).is_none()
+            })
     }
 
     /// Where a reading begins, for `rests_on` and `different_since`.
@@ -654,7 +657,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     .state
                     .region
                     .pairs
-                    .get(pair, |unknown| self.run.solution(unknown).is_none())
+                    .get(pair, |unknown| self.run.root().solution(unknown).is_none())
             {
                 self.state.region.answer(kept);
                 break;
@@ -742,7 +745,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .ok_or(Wrong::Malformed)?;
         let of = self.state.force(&self.run, of)?;
         let content = if self.state.flexible(of).is_some() {
-            match R::content_of(self, held)? {
+            match self.library_applied(
+                crate::rules::stated::StatedRow::Content,
+                Known::Content,
+                &[held],
+            )? {
                 Some(content) => content,
                 None => return Ok(None),
             }
@@ -2248,7 +2255,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .region
             .value(given.start)
             .ok_or(Wrong::Malformed)?;
-        if let Some(cells) = R::cells_of(self, held)? {
+        if let Some(content) = self.library_applied(
+            crate::rules::stated::StatedRow::Content,
+            Known::Content,
+            &[held],
+        )? && let Some(cells) = self.library_applied(
+            crate::rules::stated::StatedRow::List,
+            Known::List,
+            &[content],
+        )? {
             return Ok(Some(cells));
         }
         let reading = node.mention.reading();
@@ -2315,11 +2330,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut type_ = None;
         while let Some(neutral) = at {
             if self.state.shortcuts.neutral_types
-                && let Some(kept) = self
-                    .state
-                    .region
-                    .neutral_types
-                    .get(neutral, |unknown| self.run.solution(unknown).is_none())
+                && let Some(kept) = self.state.region.neutral_types.get(neutral, |unknown| {
+                    self.run.root().solution(unknown).is_none()
+                })
             {
                 type_ = Some(self.state.region.answer(kept));
                 break;

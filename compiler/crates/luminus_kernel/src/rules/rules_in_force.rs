@@ -69,6 +69,12 @@ impl Symbol {
         self.block
     }
 
+    /// Its number in its block.
+    #[must_use]
+    pub fn member(&self) -> Member {
+        self.member
+    }
+
     pub(crate) fn of(block: &Arc<Block>, member: Member) -> Self {
         Self {
             block: Arc::as_ptr(block) as usize,

@@ -916,11 +916,6 @@ impl<'s> crate::elaboration::Elaboration<'s> {
     }
 
     pub(crate) fn instance(&self, slot: Slot) -> InTable<'s> {
-        if let Some((_, member)) = self.instances_in_work.iter().find(|(at, _)| *at == slot) {
-            return InTable::Declared(None, *member);
-        }
-        let names: &'s crate::names::Names = self.names;
-        let program: &'s crate::names::Program = self.program;
         let keyed = |(address, member): crate::names::Key| match address {
             0 => Some((None, member)),
             address => Some((Some(std::sync::Arc::clone(self.block_at(address)?)), member)),
@@ -931,6 +926,18 @@ impl<'s> crate::elaboration::Elaboration<'s> {
                 crate::outside::Asked::Instance(trait_, former),
             );
         }
+        self.instance_unasked(slot)
+    }
+
+    /// The instance at a slot as `instance` finds it, with no question
+    /// noted: for a row a rule asked, which is the read (`roles.rs`,
+    /// `rows_told`).
+    pub(crate) fn instance_unasked(&self, slot: Slot) -> InTable<'s> {
+        if let Some((_, member)) = self.instances_in_work.iter().find(|(at, _)| *at == slot) {
+            return InTable::Declared(None, *member);
+        }
+        let names: &'s crate::names::Names = self.names;
+        let program: &'s crate::names::Program = self.program;
         let own = |address: usize| address == 0 || names.holds(address);
         match crate::outside::instance(names, program, slot) {
             crate::outside::Instance::Declared(block, member) => {

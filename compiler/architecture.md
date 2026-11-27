@@ -443,8 +443,9 @@ name it looked up in a module with whether it was found, absent or not
 among them, which a rule notes where it asks whether the member has
 one; and what it asked of the file and the run beside those
 (`luminus_elaborator`, `outside.rs`): a name of the file, a path, a
-root, a role, an instance at a slot, the constructors of a `type` and
-the symbol of an external. Each question has one function that answers
+root, a role, a row of the library a rule asked, an instance at a slot
+the elaborator asked the table, the constructors of a `type` and the
+symbol of an external. Each question has one function that answers
 it, which the elaboration asks. A record of a block kept across runs
 holds for as long as those answer the same (What a run keeps).
 
@@ -926,7 +927,10 @@ Its term says how many binders were opened since, its value holds the
 environment it is read in, and its solution is a term of its scope,
 written by quoting the other side of a comparison at that depth: the
 side as conversion found it, a call as the call, and its weak head only
-where the call does not stand in that scope. Freezing
+where the call does not stand in that scope. An unknown
+is an open entry of the kernel's table (`luminus_kernel`, `entries.rs`):
+its type and its scope, and the value it is given once, by one function
+that checks the value against the type in the scope. Freezing
 writes each solution in place of its unknown, so a block holds none.
 Read in another environment than that of its scope, an unknown is solved
 where each binder whose value differs holds a variable met once: the

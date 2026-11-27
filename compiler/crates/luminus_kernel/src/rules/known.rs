@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use luminus_terms::{
     Block, Class, Declaration, Instruction, Judgment, Known, Member, Memory, NumberOf, Operation,
-    Read, Stating, Table, Target,
+    Read, Stating, Table, Target, Term,
 };
 
 use crate::rules::check::Check;
@@ -29,6 +29,12 @@ use crate::rules::layout_node::{LayoutField, LayoutNode, ScalarKind};
 
 /// A known name applied: the name, and its arguments.
 pub type KnownApplied<U> = (Known, Vec<Value<U>>);
+
+/// The mention a frozen block states it read beside its terms, by the
+/// role a rule asks for and the member that role names
+/// (`Known::stating`), the lemma of a rule naming itself.
+pub(crate) type StatedReads =
+    luminus_structures::Map<(Stating, Option<crate::rules::rules_in_force::Symbol>), Term>;
 use crate::rules::run::{Part, Refusal, Run, Wrong};
 use crate::rules::value::{
     Arguments, Environment, Global, Head, Instance, NeutralNode, RigidNode, Value,
@@ -408,10 +414,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The member the block in work states it read beside its terms in
     /// the role `stating` of the member `member` of `block`, and its
-    /// mention evaluated: asked of the run (`Run::stated`), and checked
-    /// to be stated that role of that member, so whoever runs the rules
-    /// is taken on trust in nothing. None where the block states no such
-    /// mention. O(1) past evaluating the mention.
+    /// mention evaluated, checked to be stated that role of that member,
+    /// so whoever gave it is taken on trust in nothing. A frozen block
+    /// states the mention (`stated_reads`); a run that writes reads the
+    /// member of any role but a rule's, whose lemma names itself, by its
+    /// row (`stated.rs`), and the check writes the mention, once a
+    /// member, at a site of its own where its block has levels. None
+    /// where there is no such mention. O(1) past evaluating the
+    /// mention.
     ///
     /// # Errors
     ///
@@ -422,7 +432,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         stating: Stating,
         named: Option<(&'s Arc<Block>, Member)>,
     ) -> Result<Option<StatedMention<R::Unknown>>, Wrong> {
-        let Some(mention) = self.run.stated(stating, named) else {
+        let Some(mention) = self.stated_read(stating, named)? else {
             return Ok(None);
         };
         let value = self.evaluate(mention, Environment::EMPTY)?;
@@ -469,6 +479,94 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::NoRule);
         }
         Ok(Some((found, value)))
+    }
+
+    /// The mention the block in work states it read in the role
+    /// `stating` of `named`: read off the frozen block, or written by a
+    /// run that writes. O(1) expected.
+    fn stated_read(
+        &mut self,
+        stating: Stating,
+        named: Option<(&'s Arc<Block>, Member)>,
+    ) -> Result<Option<Term>, Wrong> {
+        if let Some(stated) = self.stated_reads {
+            let named = named
+                .map(|(block, member)| crate::rules::rules_in_force::Symbol::of(block, member));
+            return Ok(stated.get(&(stating, named)).copied());
+        }
+        if !<R::Writing as crate::rules::typed::Writing>::WRITES {
+            return Ok(None);
+        }
+        let member = match (stating, named) {
+            (Stating::Rule, named) => named,
+            _ => self.stated_row(crate::rules::stated::StatedRow::stating(stating, named)),
+        };
+        let Some((block, member)) = member else {
+            return Ok(None);
+        };
+        if let Some(mention) =
+            crate::rules::typed::Importing::stated_read(self.run.writing(), block, member)
+        {
+            return Ok(Some(mention));
+        }
+        let site = match block.has_levels() {
+            true => Some(self.new_site()?),
+            false => None,
+        };
+        Ok(crate::rules::typed::Importing::state_read(
+            self.run.writing(),
+            block,
+            member,
+            site,
+        ))
+    }
+
+    /// The member a row answers, a known name alone, applied to values,
+    /// for a run that writes: `Content(held)` and `List(content)`, the
+    /// type of the cells of an array of an unknown, which the run writes
+    /// into terms, so the mention has a site of its own where its block
+    /// has levels. The member is checked to be stated `known`. None for
+    /// a run that reads, and where no member answers. The binders these
+    /// take are types, so the application is the raw one, as the rules
+    /// apply what they built. O(the values), past evaluating the mention.
+    ///
+    /// # Errors
+    ///
+    /// `NoRule` where the member answers the row and is not stated
+    /// `known`, and the bound of the check.
+    pub(crate) fn library_applied(
+        &mut self,
+        row: crate::rules::stated::StatedRow,
+        known: Known,
+        values: &[Value<R::Unknown>],
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        if !<R::Writing as crate::rules::typed::Writing>::WRITES {
+            return Ok(None);
+        }
+        let Some((block, member)) = self.stated_row(row) else {
+            return Ok(None);
+        };
+        if block.known(member) != Some(known) {
+            return Err(Wrong::NoRule);
+        }
+        let site = match block.has_levels() {
+            true => Some(self.new_site()?),
+            false => None,
+        };
+        let Some(target) =
+            crate::rules::typed::Importing::import_at(self.run.writing(), block, member, site)
+        else {
+            return Ok(None);
+        };
+        let root = self.state.root;
+        let mention = self.state.mention(&self.run, root, target, site)?;
+        Ok(Some(self.applied_to(mention, values)?))
+    }
+
+    /// Gives a check that reads a frozen block what the block states it
+    /// read beside its terms.
+    pub(crate) fn reading_stated(&mut self, stated: &'s StatedReads) {
+        self.stated_reads = Some(stated);
     }
 
     /// A known former alone, as a value: the mention of it by a rule,

@@ -397,7 +397,7 @@ pub fn quote_abstracting<'s, R: Writes<'s>>(
 }
 
 impl Quote {
-    fn builder<'a, 's, R: Writes<'s>>(check: &'a mut Check<'s, R>) -> &'a mut TermBuilder {
+    fn builder<'a, 's, R: Writes<'s>>(check: &'a mut Check<'s, R>) -> &'a mut TermBuilder<'s> {
         &mut check.run.writing().builder
     }
 
@@ -1059,7 +1059,7 @@ impl Quote {
                 check.recursion.own_written += 1;
                 Mention::Own(mentioned.member)
             }
-            Some(block) => check.run.import(block, mentioned.member),
+            Some(block) => check.run.writing().import(block, mentioned.member),
         };
         Self::builder(check).mention(target, site)
     }
@@ -1167,8 +1167,9 @@ impl Quote {
         if self.defines {
             return Err(Escape::Waits(unknown));
         }
+        let home = check.entry_environment(unknown).ok_or(Wrong::Malformed)?;
         let run = &check.run;
-        if environment != run.home(unknown) {
+        if environment != home {
             // Read where the solution is read, an unknown of the scope
             // the solution is written in is itself there.
             return match self.target {
@@ -1208,7 +1209,7 @@ impl Quote {
         unknown: Unknown,
         solved: Unknown,
     ) -> Result<Term, Escape> {
-        let type_ = check.run.unknown_type(unknown).ok_or(Wrong::Malformed)?;
+        let type_ = check.entries.type_of(unknown).ok_or(Wrong::Malformed)?;
         quote(check, type_, Target::ScopeOf(solved))?;
         let restricted = check.unknown_beside(solved, type_);
         let builder = Self::builder(check);
@@ -1216,7 +1217,7 @@ impl Quote {
         let detached = builder.detach(depth);
         let solution = builder.unknown_mention(restricted);
         builder.attach(detached);
-        check.solve_unknown(unknown, solution);
+        check.solve_unknown(unknown, solution)?;
         Ok(Self::builder(check).unknown_mention(restricted))
     }
 

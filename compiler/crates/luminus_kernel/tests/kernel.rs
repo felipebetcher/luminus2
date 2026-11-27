@@ -4,13 +4,13 @@
 use std::sync::Arc;
 
 use luminus_kernel::{
-    Blocked, Check, Conversion, Environment, Facts, Fresh, Kernel, LeastRanks, Limits, Ranks,
-    Refused, Region, Run, Shown, Value, Writer, Wrong,
+    Blocked, Check, Conversion, Environment, Facts, Fresh, Given, Kernel, LeastRanks, Limits,
+    Ranks, Refused, Region, Run, Shown, Value, Writer, Wrong,
 };
 use luminus_structures::Map;
 use luminus_terms::{
-    Binder, Block, Bound, Declaration, Default, Import, Kind, Known, Measure, Member, Read, Site,
-    Target, Term, TermBuilder, Unknown, Variable,
+    Binder, Block, Bound, Declaration, Default, Kind, Known, Measure, Member, Read, Site, Target,
+    Term, TermBuilder, Unknown, Variable,
 };
 
 fn frozen(builder: TermBuilder) -> Block {
@@ -49,6 +49,18 @@ fn arrow(builder: &mut TermBuilder, types: &[Term], result: Term) -> Term {
     builder.function_type(Kind::Erased, &binders, result)
 }
 
+/// A closure that writes into a builder whose imports are held for
+/// `'s`, given that type: the closure's own annotation of its argument
+/// would make it hold for every lifetime.
+fn writing<'s, T, F: Fn(&mut TermBuilder<'s>) -> T>(write: F) -> F {
+    write
+}
+
+/// `writing`, for a closure given one more argument.
+fn writing_with<'s, A, T, F: Fn(&mut TermBuilder<'s>, A) -> T>(write: F) -> F {
+    write
+}
+
 fn plain_type(builder: &mut TermBuilder) -> Term {
     let site = builder.site();
     builder.sort(None, Some(site))
@@ -81,12 +93,12 @@ fn naturals(kernel: &mut Kernel) -> Naturals {
 }
 
 impl Naturals {
-    fn type_(&self, builder: &mut TermBuilder) -> Term {
+    fn type_<'s>(&'s self, builder: &mut TermBuilder<'s>) -> Term {
         let target = builder.import(&self.block, self.natural);
         builder.mention(target, None)
     }
 
-    fn number(&self, builder: &mut TermBuilder, number: u32) -> Term {
+    fn number<'s>(&'s self, builder: &mut TermBuilder<'s>, number: u32) -> Term {
         let zero = builder.import(&self.block, self.zero);
         let successor = builder.import(&self.block, self.successor);
         let successor = builder.mention(successor, None);
@@ -166,7 +178,12 @@ fn sized(kernel: &mut Kernel, naturals: &Naturals) -> Sized {
 
 impl Sized {
     /// A definition `Sized(expected) = .Make(given)`.
-    fn definition(&self, builder: &mut TermBuilder, expected: Term, given: Term) -> Member {
+    fn definition<'s>(
+        &'s self,
+        builder: &mut TermBuilder<'s>,
+        expected: Term,
+        given: Term,
+    ) -> Member {
         let member = builder.reserve();
         let sized = builder.import(&self.block, self.sized);
         let sized = builder.mention(sized, None);
@@ -197,12 +214,12 @@ fn a_type_that_computes_is_admitted_and_a_wrong_one_refused() {
     let (add_block, add) = addition(&mut kernel, &naturals);
     let sized = sized(&mut kernel, &naturals);
 
-    let sum = |builder: &mut TermBuilder| {
+    let sum = writing(|builder| {
         let add = builder.import(&add_block, add);
         let add = builder.mention(add, None);
         let two = naturals.number(builder, 2);
         builder.application(add, &[two, two])
-    };
+    });
 
     let mut builder = TermBuilder::new();
     let four = naturals.number(&mut builder, 4);
@@ -493,7 +510,7 @@ fn what_does_not_stand_is_refused_with_its_reason() {
 
     // A `match` on a variable with a branch for one constructor of two:
     // the other fits, and has none.
-    let one_branch = |builder: &mut TermBuilder, default: bool| {
+    let one_branch = writing_with(|builder, default: bool| {
         let member = builder.reserve();
         let natural = naturals.type_(builder);
         let type_ = arrow(builder, &[natural], natural);
@@ -508,7 +525,7 @@ fn what_does_not_stand_is_refused_with_its_reason() {
         let body = builder.function(Kind::Erased, &[(n, binder(natural))], chosen);
         builder.define(member, type_, body);
         member
-    };
+    });
     let mut builder = TermBuilder::new();
     let member = one_branch(&mut builder, false);
     assert_eq!(
@@ -604,33 +621,22 @@ fn a_term_nests_as_deep_as_the_stack_may_grow() {
 /// stands alone to a term the test gives for the other side, and waits
 /// otherwise.
 struct Trial<'s> {
-    writer: Writer,
-    blocks: &'s [Arc<Block>],
+    writer: Writer<'s>,
     /// The term of each value the test may solve an unknown to.
     terms: Map<Value<Unknown>, Term>,
 }
 
 impl<'s> Run<'s> for Trial<'s> {
     type Unknown = Unknown;
-    type Root = Writer;
-    type Writing = Writer;
+    type Root = Writer<'s>;
+    type Writing = Writer<'s>;
 
-    fn root(&self) -> &Writer {
+    fn root(&self) -> &Writer<'s> {
         &self.writer
     }
 
-    fn writing(&mut self) -> &mut Writer {
+    fn writing(&mut self) -> &mut Writer<'s> {
         &mut self.writer
-    }
-
-    fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
-        let (block, member) = self.writer.imported(import);
-        let held = self.blocks.iter().find(|held| Arc::ptr_eq(held, block));
-        (held.unwrap(), member)
-    }
-
-    fn solution(&self, unknown: Unknown) -> Option<Term> {
-        self.writer.solution(unknown)
     }
 }
 
@@ -645,7 +651,7 @@ fn solved<'s>(check: &mut Check<'s, Trial<'s>>, blocked: Blocked<Unknown>) -> Co
             .and_then(|(_, _, other)| check.run().terms.get(&other).copied());
         match (pair.headed(), solution) {
             (Some((unknown, Value::Unknown(_), _)), Some(solution)) => {
-                check.run_mut().writer.solve(unknown, solution);
+                check.give_entry(unknown, solution).unwrap();
             }
             _ => left.push(pair),
         }
@@ -671,22 +677,23 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     let mut kernel = Kernel::default();
     let naturals = naturals(&mut kernel);
     let (add_block, add) = addition(&mut kernel, &naturals);
-    let blocks = [Arc::clone(&naturals.block), Arc::clone(&add_block)];
 
     let mut builder = TermBuilder::new();
     let (unknown, unknown_term) = builder.unknown();
     let zero = naturals.number(&mut builder, 0);
     let one = naturals.number(&mut builder, 1);
+    let natural = naturals.type_(&mut builder);
     let add = builder.import(&add_block, add);
     let add = builder.mention(add, None);
     let sum = builder.application(add, &[unknown_term, zero]);
 
     let trial = Trial {
         writer: Writer::over(builder),
-        blocks: &blocks,
         terms: Map::default(),
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
+    let natural = value_of(&mut check, natural);
+    check.declare_entry(unknown, natural).unwrap();
     let mut value = |term| {
         let value = check.evaluate(term, Environment::EMPTY).unwrap();
         check.run_mut().terms.insert(value, term);
@@ -711,7 +718,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     assert_eq!(pairs[0].sides(), (unknown_value, zero));
     assert!(check.run().writer.solution(unknown).is_none());
 
-    // With the unknown solved to `0`, the sum is `0`.
+    // With the unknown given `0`, the sum is `0`.
     let checkpoint = check.checkpoint();
     assert_eq!(
         converted(&mut check, unknown_value, zero),
@@ -719,10 +726,11 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     );
     assert_eq!(converted(&mut check, sum, zero), Ok(Conversion::Equal));
 
-    // Given up, and solved to `1` instead: the sum is `1`, and nothing the
-    // first attempt computed or found equal is left.
+    // Given up, which takes the value back, and given `1` instead: the
+    // sum is `1`, and nothing the first attempt computed or found equal
+    // is left.
     check.rollback(checkpoint);
-    check.run_mut().writer.unsolve(unknown);
+    assert!(check.run().writer.solution(unknown).is_none());
     assert_eq!(
         converted(&mut check, unknown_value, one),
         Ok(Conversion::Equal)
@@ -742,7 +750,6 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
 fn a_definition_opened_where_it_unfolds_is_shut_where_it_does_not() {
     let mut kernel = Kernel::default();
     let naturals = naturals(&mut kernel);
-    let blocks = [Arc::clone(&naturals.block)];
     let mut builder = TermBuilder::new();
     let member = builder.reserve();
     let natural = naturals.type_(&mut builder);
@@ -753,7 +760,6 @@ fn a_definition_opened_where_it_unfolds_is_shut_where_it_does_not() {
     let mention = builder.mention(Target::Own(member), None);
     let trial = Trial {
         writer: Writer::over(builder),
-        blocks: &blocks,
         terms: Map::default(),
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
@@ -773,10 +779,9 @@ fn value_of<'s>(check: &mut Check<'s, Trial<'s>>, term: Term) -> Value<Unknown> 
 
 /// The check of a block with a member `T`, a `type` with no
 /// constructor, and an unknown, by the test's run.
-fn with_a_type<'s>(builder: TermBuilder, blocks: &'s [Arc<Block>]) -> Check<'s, Trial<'s>> {
+fn with_a_type(builder: TermBuilder<'_>) -> Check<'_, Trial<'_>> {
     let trial = Trial {
         writer: Writer::over(builder),
-        blocks,
         terms: Map::default(),
     };
     Check::new(trial, Region::new(), Limits::default())
@@ -802,7 +807,6 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
     builder.state_only_when_closed(same);
     builder.close_cycle(&[(same, &[], Box::default())]);
     let same_block = admitted(&mut kernel, builder);
-    let blocks = [Arc::clone(&naturals.block), Arc::clone(&same_block)];
 
     let mut builder = TermBuilder::new();
     let (unknown, unknown_term) = builder.unknown();
@@ -820,14 +824,15 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
     let chosen = builder.match_(called, motive, &[(0, at_zero), (1, at_successor)], None);
     let trial = Trial {
         writer: Writer::over(builder),
-        blocks: &blocks,
         terms: Map::default(),
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
+    let natural = value_of(&mut check, natural);
+    check.declare_entry(unknown, natural).unwrap();
     let one = value_of(&mut check, one);
     let chosen = value_of(&mut check, chosen);
     assert!(matches!(check.weak_head(chosen), Ok(Value::Neutral(_))));
-    check.run_mut().writer.solve(unknown, zero);
+    check.give_entry(unknown, zero).unwrap();
     let opened = check.weak_head(chosen).unwrap();
     assert!(!matches!(opened, Value::Neutral(_)));
     assert_eq!(check.conversion(opened, one), Ok(Conversion::Equal));
@@ -849,7 +854,7 @@ fn a_class_found_where_a_type_was_declared_ahead_is_not_read_where_it_is_written
     let mention = builder.mention(Target::Own(member), None);
     let field = builder.bind();
     let tuple_type = builder.tuple_type(&[(field, binder(mention))]);
-    let mut check = with_a_type(builder, &[]);
+    let mut check = with_a_type(builder);
     check.stand_at(ahead_at, u32::MAX);
     let tuple_type = check.evaluate(tuple_type, Environment::EMPTY).unwrap();
     let ahead = check.class_of(tuple_type).unwrap();
@@ -875,7 +880,7 @@ fn a_value_forced_where_a_type_was_declared_ahead_is_forced_again_where_it_is_wr
     let site = builder.site();
     let mention_again = builder.mention(Target::Own(member), Some(site));
     let pair_again = builder.tuple(&[mention_again]);
-    let mut check = with_a_type(builder, &[]);
+    let mut check = with_a_type(builder);
     check.stand_at(ahead_at, u32::MAX);
     let ahead = check.evaluate(pair, Environment::EMPTY).unwrap();
     assert!(matches!(check.weak_head(ahead), Ok(Value::Tuple(_))));
@@ -895,7 +900,6 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     let mut kernel = Kernel::default();
     let naturals = naturals(&mut kernel);
     let (add_block, add) = addition(&mut kernel, &naturals);
-    let blocks = [Arc::clone(&naturals.block), Arc::clone(&add_block)];
     let mut builder = TermBuilder::new();
     let (unknown, unknown_term) = builder.unknown();
     let zero = naturals.number(&mut builder, 0);
@@ -906,12 +910,14 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     let held = builder.tuple(&[sum]);
     let held_zero = builder.tuple(&[zero]);
     let held_one = builder.tuple(&[one]);
+    let natural = naturals.type_(&mut builder);
     let trial = Trial {
         writer: Writer::over(builder),
-        blocks: &blocks,
         terms: Map::default(),
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
+    let natural = value_of(&mut check, natural);
+    check.declare_entry(unknown, natural).unwrap();
     let (zero_value, one_value) = (value_of(&mut check, zero), value_of(&mut check, one));
     let (held_zero, held_one) = (
         value_of(&mut check, held_zero),
@@ -921,24 +927,96 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     let held = value_of(&mut check, held);
 
     let checkpoint = check.checkpoint();
-    check.run_mut().writer.solve(unknown, one);
+    check.give_entry(unknown, one).unwrap();
     let inside = value_of(&mut check, unknown_term);
     assert_eq!(check.conversion(inside, one_value), Ok(Conversion::Equal));
     assert_eq!(check.conversion(held, held_one), Ok(Conversion::Equal));
     check.rollback(checkpoint);
-    check.run_mut().writer.unsolve(unknown);
 
-    check.run_mut().writer.solve(unknown, zero);
+    check.give_entry(unknown, zero).unwrap();
     let after = value_of(&mut check, unknown_term);
     assert_eq!(check.conversion(after, zero_value), Ok(Conversion::Equal));
     assert_eq!(check.conversion(held, held_zero), Ok(Conversion::Equal));
+}
+
+/// An open entry is given its value once, by the kernel, which reads the
+/// value in the entry's scope: it refuses an unknown that is no open
+/// entry, a second value, a value of another type and one that reads a
+/// binder opened after the entry was made, takes back what a
+/// checkpoint given up gave or made, and gives up an entry no term
+/// holds.
+#[test]
+fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut kernel);
+    let mut builder = TermBuilder::new();
+    let (entry, _) = builder.unknown();
+    let (other, _) = builder.unknown();
+    let (no_row, _) = builder.unknown();
+    let (made_given_up, _) = builder.unknown();
+    let zero = naturals.number(&mut builder, 0);
+    let one = naturals.number(&mut builder, 1);
+    let natural = naturals.type_(&mut builder);
+    let bound = builder.bind();
+    let deeper = builder.variable(bound);
+    let mut check = with_a_type(builder);
+    let natural_value = value_of(&mut check, natural);
+    check.declare_entry(entry, natural_value).unwrap();
+    check.declare_entry(other, natural_value).unwrap();
+    assert_eq!(check.entries_open(), 2);
+
+    // An unknown with no row is no open entry; a row is made once.
+    let not_open = Err(Wrong::Given(Given::NotOpen));
+    assert_eq!(check.give_entry(no_row, zero), not_open);
+    assert_eq!(
+        check.declare_entry(entry, natural_value),
+        Err(Wrong::Malformed)
+    );
+
+    // A value of another type, and one that reads a binder opened after
+    // the entry, are refused, and the entry stays open.
+    assert_eq!(
+        check.give_entry(entry, natural),
+        Err(Wrong::Given(Given::Type))
+    );
+    assert_eq!(
+        check.give_entry(entry, deeper),
+        Err(Wrong::Given(Given::OutOfScope))
+    );
+    assert_eq!(check.entries_open(), 2);
+
+    // Given once, and refused a second value.
+    assert_eq!(check.give_entry(entry, zero), Ok(()));
+    assert_eq!(check.run().writer.solution(entry), Some(zero));
+    assert_eq!(
+        check.give_entry(entry, one),
+        Err(Wrong::Given(Given::Twice))
+    );
+    assert_eq!(check.entries_open(), 1);
+
+    // A checkpoint given up takes back what it gave, and gives up the
+    // entries it made, which nothing may give a value then.
+    let checkpoint = check.checkpoint();
+    assert_eq!(check.give_entry(other, one), Ok(()));
+    check.declare_entry(made_given_up, natural_value).unwrap();
+    assert_eq!(check.entries_open(), 1);
+    check.rollback(checkpoint);
+    assert_eq!(check.run().writer.solution(other), None);
+    assert_eq!(check.entries_open(), 1);
+    assert_eq!(check.give_entry(made_given_up, zero), not_open);
+
+    // An entry given up outside an attempt is open no more, and may be
+    // given nothing; one with a value is not given up.
+    assert_eq!(check.give_up_entry(entry), Err(Wrong::Given(Given::Twice)));
+    assert_eq!(check.give_up_entry(other), Ok(()));
+    assert_eq!(check.entries_open(), 0);
+    assert_eq!(check.give_entry(other, zero), not_open);
 }
 
 #[test]
 fn a_part_stands_twice_only_where_nothing_is_counted() {
     let trial = Trial {
         writer: Writer::default(),
-        blocks: &[],
         terms: Map::default(),
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
@@ -967,7 +1045,6 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
 fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
     let trial = Trial {
         writer: Writer::default(),
-        blocks: &[],
         terms: Map::default(),
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
@@ -986,7 +1063,6 @@ fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
 fn a_part_walked_is_taken_or_given_up() {
     let trial = Trial {
         writer: Writer::default(),
-        blocks: &[],
         terms: Map::default(),
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
@@ -1033,7 +1109,7 @@ fn a_frozen_block_reads_as_it_was_written() {
 }
 
 /// `{ x0: Natural = 0; x1: Natural = .Successor(x0); ...; x_count }`.
-fn counting(naturals: &Naturals, builder: &mut TermBuilder, count: u32) -> Term {
+fn counting<'s>(naturals: &'s Naturals, builder: &mut TermBuilder<'s>, count: u32) -> Term {
     let natural = naturals.type_(builder);
     let successor = builder.import(&naturals.block, naturals.successor);
     let successor = builder.mention(successor, None);
@@ -1100,10 +1176,10 @@ fn a_record_is_taken_apart_by_its_fields_alone() {
     let make_type = arrow(&mut builder, &[natural], itself);
     builder.constructor(make, boxed, make_type);
     let boxes = admitted(&mut kernel, builder);
-    let box_type = |builder: &mut TermBuilder| {
+    let box_type = writing(|builder| {
         let former = builder.import(&boxes, boxed);
         builder.mention(former, None)
-    };
+    });
 
     // `function (made: Box) -> Natural { made.value }`, and the field of
     // a constructor written out is that field: `Sized(Box.(2).value)`.
@@ -1316,18 +1392,18 @@ fn what_a_block_states_of_its_actions_is_checked() {
             fuel,
         }
     };
-    let mention = |builder: &mut TermBuilder, member: Member| {
+    let mention = writing_with(|builder, member: Member| {
         let target = builder.import(&library.block, member);
         let site = builder.site();
         builder.mention(target, Some(site))
-    };
+    });
     // `function (word: Word) -> Word`.
-    let word_to_word = |builder: &mut TermBuilder| {
+    let word_to_word = writing(|builder| {
         let word = mention(builder, library.word);
         let binders = [(builder.bind(), binder(word))];
         let result = mention(builder, library.word);
         builder.function_type(Kind::Runs, &binders, result)
-    };
+    });
     // `fresh = function (word) { made = make(word); eat(made) }`, or with
     // the call of `make` left inside the call of `eat`.
     let fresh = |named: bool, stated: Acts| {
@@ -1398,7 +1474,7 @@ fn what_a_block_states_of_its_actions_is_checked() {
         let (ping, pong) = (builder.reserve(), builder.reserve());
         // Each takes a fuel, a record that holds the next one, and calls
         // the other with that field: the cycle ends.
-        let signature = |builder: &mut TermBuilder| {
+        let signature = writing(|builder| {
             let (word_type, fuel_type) = (
                 mention(builder, library.word),
                 mention(builder, library.fuel),
@@ -1407,7 +1483,7 @@ fn what_a_block_states_of_its_actions_is_checked() {
                 (builder.bind(), binder(word_type)),
                 (builder.bind(), binder(fuel_type)),
             ]
-        };
+        });
         let mut types = Vec::new();
         for member in [ping, pong] {
             let binders = signature(&mut builder);

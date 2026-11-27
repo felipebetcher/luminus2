@@ -465,10 +465,10 @@ fn shaped<'s>(check: &mut Ck<'s>, former: Member) -> Elab<Typed<Unknown>> {
             refused,
             shown.blamed,
             &places,
-            &run.site_places,
+            check.sites_made(),
             &sites,
         );
-        run.logs.diagnostics.extend(said);
+        check.run_mut().logs.diagnostics.extend(said);
         return Err(Stop::Reported);
     }
     let block = shown.block;

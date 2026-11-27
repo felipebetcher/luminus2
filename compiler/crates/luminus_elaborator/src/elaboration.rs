@@ -66,9 +66,7 @@ use luminus_kernel::{
 };
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
-use luminus_terms::{
-    Acts, Block, Class, Import, Kind, Member, Read as _, Site, Target, Term, Unknown,
-};
+use luminus_terms::{Acts, Block, Class, Kind, Member, Read as _, Target, Term, Unknown};
 
 use crate::context::Context;
 use crate::logs::Logs;
@@ -269,7 +267,7 @@ pub(crate) type Held<'s> = (&'s Arc<Block>, Member, bool);
 pub(crate) struct Elaboration<'s> {
     /// The block written, and the environment of the scope the next
     /// node stands in.
-    pub(crate) writer: Writer,
+    pub(crate) writer: Writer<'s>,
     pub(crate) statement: Statement<'s>,
     pub(crate) statement_index: u32,
     /// Where the walk last said it stands.
@@ -321,7 +319,6 @@ pub(crate) struct Elaboration<'s> {
     /// The role whose expected type the walk reads, where it reads one
     /// (`roles.rs`, `fits_expected`): its names are roles.
     pub(crate) reading_role: Option<crate::roles::Reading>,
-    imported: Vec<(&'s Arc<Block>, Member)>,
     pub(crate) own: Map<&'s str, Own>,
     pub(crate) own_types: Map<Member, Vec<Constructor>>,
     /// Each `type` that nothing binds and mentions no other member of the
@@ -375,10 +372,8 @@ pub(crate) struct Elaboration<'s> {
 
     pub(crate) places: Vec<Place>,
     /// Where each site was written, for what its levels refuse.
-    pub(crate) site_places: Vec<(Site, Place)>,
     /// The mention of the lemma of each rule of computation a comparison
     /// read, by the address of its block and its member.
-    rule_mentions: Map<(usize, Member), Term>,
 
     /// The refinement in force, as the rules last told the walk
     /// (`sync_refinement`).
@@ -487,7 +482,6 @@ impl<'s> Elaboration<'s> {
             statement_index: 0,
             standing_at: At::Node(statement.root()),
             names,
-            imported: Vec::new(),
             own: Map::default(),
             own_types: Map::default(),
             shapes: Vec::new(),
@@ -511,8 +505,6 @@ impl<'s> Elaboration<'s> {
             conditions_asked: Vec::new(),
             cycles: crate::termination::Cycles::default(),
             places: Vec::new(),
-            site_places: Vec::new(),
-            rule_mentions: Map::default(),
             sequences_ended: Vec::new(),
             closed: Vec::new(),
             local_members: Vec::new(),
@@ -793,23 +785,16 @@ impl<'s> Elaboration<'s> {
 
     /// Notes an unknown the writer made in the scope now: it is to be
     /// filled before its statement ends.
-    fn noted(&mut self, unknown: Unknown, type_: Value<Unknown>, place: Place, role: Purpose) {
-        let entry = self.entry(unknown, Some(type_), place, role);
+    fn noted(&mut self, unknown: Unknown, place: Place, role: Purpose) {
+        let entry = self.entry(unknown, place, role);
         self.unknowns.push(entry, true);
     }
 
     /// The entry of an unknown made where the walk stands now.
-    fn entry(
-        &mut self,
-        unknown: Unknown,
-        type_: Option<Value<Unknown>>,
-        place: Place,
-        role: Purpose,
-    ) -> UnknownEntry {
+    fn entry(&mut self, unknown: Unknown, place: Place, role: Purpose) -> UnknownEntry {
         UnknownEntry {
             unknown,
             role,
-            type_,
             standing: self.standing(),
             made: self.tick(),
             place,
@@ -858,13 +843,7 @@ impl<'s> Elaboration<'s> {
 
     /// What a mention of a member of another block names.
     pub(crate) fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
-        let target = self.writer.import(block, member);
-        if let Target::Imported(import) = target
-            && import.index() == self.imported.len()
-        {
-            self.imported.push((block, member));
-        }
-        target
+        self.writer.import(block, member)
     }
 
     /// The constructors of a `type`, where the member is one.
@@ -883,26 +862,6 @@ impl<'s> Elaboration<'s> {
                 crate::outside::constructors(self.names, self.program, block, member)
             }
         }
-    }
-
-    /// The mention of a member of another block that the block states
-    /// it read beside its terms (`Block::rules`), once for each member,
-    /// at a site of its own where that block has levels: it is typed at
-    /// its levels where it is read. No term of a member writes the site,
-    /// so it is no level a mention of this block reads (`luminus_terms`,
-    /// `Levels`).
-    pub(crate) fn stated_read(&mut self, block: &'s Arc<Block>, member: Member) -> Term {
-        let key = (Arc::as_ptr(block) as usize, member);
-        if let Some(mention) = self.rule_mentions.get(&key) {
-            return *mention;
-        }
-        let target = self.import(block, member);
-        let (mention, site) = self.writer.state_read(target, block.has_levels());
-        if let Some(site) = site {
-            self.site_made(site);
-        }
-        self.rule_mentions.insert(key, mention);
-        mention
     }
 
     /// The module of a block, where it is of another file.
@@ -997,14 +956,14 @@ impl<'s> Elaboration<'s> {
 impl<'s> Run<'s> for Elaboration<'s> {
     type Unknown = Unknown;
     /// None before the first place is said.
-    type Root = Writer;
-    type Writing = Writer;
+    type Root = Writer<'s>;
+    type Writing = Writer<'s>;
 
-    fn root(&self) -> &Writer {
+    fn root(&self) -> &Writer<'s> {
         &self.writer
     }
 
-    fn writing(&mut self) -> &mut Writer {
+    fn writing(&mut self) -> &mut Writer<'s> {
         &mut self.writer
     }
 
@@ -1027,32 +986,16 @@ impl<'s> Run<'s> for Elaboration<'s> {
         check.stated_value(value, type_, naming)
     }
 
-    fn unknown_type(&self, unknown: Unknown) -> Option<Value<Unknown>> {
-        self.unknowns.get(unknown).and_then(|entry| entry.type_)
-    }
-
-    fn site_made(&mut self, site: Site) {
-        self.site_places.push((site, self.place(self.standing_at)));
-    }
-
-    fn made(&mut self, unknown: Unknown, type_: Value<Unknown>) {
+    fn made(&mut self, unknown: Unknown) {
         let place = self.place(self.standing_at);
-        let entry = self.entry(unknown, Some(type_), place, Purpose::Made);
+        let entry = self.entry(unknown, place, Purpose::Made);
         self.unknowns.push(entry, false);
-    }
-
-    fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
-        self.imported[import.index()]
-    }
-
-    fn solution(&self, unknown: Unknown) -> Option<Term> {
-        self.writer.solution(unknown)
     }
 
     fn kind_unknown(&mut self) -> Option<Unknown> {
         let unknown = self.writer.kind_unknown();
         let place = self.place(self.standing_at);
-        let entry = self.entry(unknown, None, place, Purpose::Kind);
+        let entry = self.entry(unknown, place, Purpose::Kind);
         self.unknowns.push(entry, false);
         Some(unknown)
     }
@@ -1078,61 +1021,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
             .wait_new(on, Waiting::new(Waits::Kind(question), place, refined));
     }
 
-    fn stated(
-        &mut self,
-        stating: luminus_terms::Stating,
-        named: Option<(&'s Arc<Block>, Member)>,
-    ) -> Option<Term> {
-        // The lemma of a rule names itself; any other read is of the member
-        // of the role the rule asks for. The kernel reads what is stated
-        // and nothing else.
-        if let (luminus_terms::Stating::Rule, Some((block, member))) = (stating, named) {
-            return Some(self.stated_read(block, member));
-        }
-        // The instance of a judgment at a former, from the table of
-        // instances at the slot of the judgment's role and the former.
-        if let (luminus_terms::Stating::Instance(judgment), Some((block, former))) =
-            (stating, named)
-        {
-            let role = crate::roles::Role::of_judgment(judgment)?;
-            let (trait_block, trait_member) = self.role(role)?;
-            let slot = (
-                (Arc::as_ptr(trait_block) as usize, trait_member),
-                (Arc::as_ptr(block) as usize, former),
-            );
-            return match self.instance(slot) {
-                crate::operators::InTable::Declared(Some(block), member) => {
-                    Some(self.stated_read(block, member))
-                }
-                // An instance whose declaration failed may be the one:
-                // what asks rests on it, as at the table's stage.
-                crate::operators::InTable::RestsOn(name, failure) => {
-                    crate::resolve::untyped(self, name, failure);
-                    None
-                }
-                _ => None,
-            };
-        }
-        // The instance of `View` at a former, from the table at the slot
-        // of the role `View` and the former.
-        if let (luminus_terms::Stating::View, Some((block, former))) = (stating, named) {
-            let (trait_block, trait_member) = self.role(crate::roles::Role::View)?;
-            let slot = (
-                (Arc::as_ptr(trait_block) as usize, trait_member),
-                (Arc::as_ptr(block) as usize, former),
-            );
-            return match self.instance(slot) {
-                crate::operators::InTable::Declared(Some(block), member) => {
-                    Some(self.stated_read(block, member))
-                }
-                _ => None,
-            };
-        }
-        let role = self.stating_role(stating, named)?;
-        let (block, member) = self.role(role)?;
-        Some(self.stated_read(block, member))
-    }
-
     fn reserved_decided(&self, reserved: Unknown) -> Option<bool> {
         crate::front::decided(
             self.logs.reserved.map(),
@@ -1140,46 +1028,9 @@ impl<'s> Run<'s> for Elaboration<'s> {
             |member| self.writer.acts(member).map(Acts::is_action),
         )
     }
-
-    fn content_of(
-        check: &mut Ck<'s>,
-        held: Value<Unknown>,
-    ) -> Result<Option<Value<Unknown>>, Wrong> {
-        role_applied(check, crate::roles::Role::Content, &[held])
-    }
-
-    fn cells_of(check: &mut Ck<'s>, held: Value<Unknown>) -> Result<Option<Value<Unknown>>, Wrong> {
-        let Some(content) = Self::content_of(check, held)? else {
-            return Ok(None);
-        };
-        role_applied(check, crate::roles::Role::List, &[content])
-    }
-}
-
-/// The member that plays a role applied to values by the rule of a call,
-/// for a rule that asks the run for it; none where the run plays no such
-/// role. The binders these roles take are types, so nothing waits there.
-fn role_applied(
-    check: &mut Ck<'_>,
-    role: crate::roles::Role,
-    values: &[Value<Unknown>],
-) -> Result<Option<Value<Unknown>>, Wrong> {
-    let Some((block, member)) = check.run_mut().role(role) else {
-        return Ok(None);
-    };
-    let target = check.run_mut().import(block, member);
-    match crate::unify::applied(check, luminus_kernel::Callee::Member(target), values) {
-        Ok((value, _)) => Ok(Some(value)),
-        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
-        Err(Refusal::Stuck(_)) => Err(Wrong::Malformed),
-    }
 }
 
 impl<'s> Writes<'s> for Elaboration<'s> {
-    fn home(&self, unknown: Unknown) -> Environment {
-        self.unknowns.entry(unknown).standing.environment
-    }
-
     fn within(&self, outer: Unknown, inner: Unknown) -> bool {
         Elaboration::within(self, outer, inner)
     }
@@ -1188,12 +1039,11 @@ impl<'s> Writes<'s> for Elaboration<'s> {
         Elaboration::open(self, unknown)
     }
 
-    fn made_beside(&mut self, unknown: Unknown, other: Unknown, type_: Value<Unknown>) {
+    fn made_beside(&mut self, unknown: Unknown, other: Unknown) {
         let entry = self.unknowns.entry(other);
         let entry = UnknownEntry {
             unknown,
             role: Purpose::Made,
-            type_: Some(type_),
             standing: entry.standing,
             made: entry.made,
             place: entry.place,
@@ -1208,9 +1058,9 @@ impl<'s> Writes<'s> for Elaboration<'s> {
         self.unknowns.woken(unknown);
     }
 
-    fn made_here(&mut self, unknown: Unknown, type_: Value<Unknown>) {
+    fn made_here(&mut self, unknown: Unknown) {
         let place = self.place(self.standing_at);
-        self.noted(unknown, type_, place, Purpose::Made);
+        self.noted(unknown, place, Purpose::Made);
     }
 
     fn stands_for(
@@ -1219,10 +1069,6 @@ impl<'s> Writes<'s> for Elaboration<'s> {
         value: Value<Unknown>,
     ) -> Result<(), Refusal<Unknown>> {
         crate::unify::fits_or_waits(check, written, value)
-    }
-
-    fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
-        Elaboration::import(self, block, member)
     }
 
     type Trial = Attempt<'s>;
@@ -1515,6 +1361,10 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             Wrong::PartDropped => (
                 Code::CompilerFault,
                 "the checker walked a part that no rule took and none gave up",
+            ),
+            Wrong::Given(_) => (
+                Code::CompilerFault,
+                "the checker gave an unknown a value it may not hold",
             ),
             Wrong::Unread => (
                 Code::CompilerFault,

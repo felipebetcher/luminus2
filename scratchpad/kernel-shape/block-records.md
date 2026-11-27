@@ -76,8 +76,9 @@ and what comes out.
 | Whether any rule is in force | read, of the scope | missing |
 | A name of another module, and what it stands for | read | what it stands for |
 | A name of the file, a path, a root | read | missing (`outside.rs`) |
-| A role, the role a member named plays | read | own roles and `Run::stated` |
-| An instance at a slot, found or absent | read | missing |
+| A role the elaborator looked up | read | own roles |
+| A row of the library a rule asked (`luminus_kernel`, `stated.rs`): a member by the role it is stated in and the member it names, an instance of a judgment or of `View` at a former, `Content`, `List` | read, from the rows asked (`Check::take_rows_asked`, `roles.rs`, `rows_told`) | the rows were `Run::stated`, roles and slots asked through the run, and own roles unnoted |
+| An instance at a slot the elaborator asked the table, found or absent | read | missing |
 | The names and visibility of a type's constructors | read | missing |
 | The C symbol of a declared function of another block | read | missing |
 | Parts the elaborator read itself (`cases.rs`, `valid.rs`, `definition.rs`) | read | missing |
@@ -104,19 +105,22 @@ and what comes out.
 
 From `luminus_cli/tests/records.rs`, the dev profile:
 
+Merged with `refactor/kernel-shape` at `7444358f`, where a rule reads a
+row of the library itself:
+
 - 1,175 blocks; 1,108 records written (67 refused: lemmas that state a
   rule, blocks that did not stand or said something).
-- Bytes: 6.0 MB of records against 2.25 MB of the blocks they hold
-  (2.7 times). The reads are most of it: 94,863 reads, 86 a record,
+- Bytes: 5.99 MB of records against 2.25 MB of the blocks they hold
+  (2.7 times). The reads are most of it: 94,740 reads, 86 a record,
   each its question and 16 bytes of hash.
-- Reads by kind: a type 19,094; the kind of a member 18,750; a role
-  14,590; the rules on a member 8,591; whether a block has levels
-  8,311; a name of the file 5,746; constructors 5,075; a body 4,521;
-  whether it acts 4,560; a name of another module 1,986; the names of
+- Reads by kind: a type 19,196; the kind of a member 18,756; a role
+  14,231; the rules on a member 8,684; whether a block has levels
+  8,311; a name of the file 5,746; constructors 5,085; whether it acts
+  4,566; a body 4,521; a name of another module 1,986; the names of
   constructors 1,218; whether rules are in force 1,108; an instance
-  776; the role a member plays 505; a root 31; a symbol 1.
-- What a hit saves against what it costs: 4,095,935 steps of
-  elaboration (3,697 a record) against 94,863 lookups and 240,189
+  773; a row of the library 527; a root 31; a symbol 1.
+- What a hit saves against what it costs: 4,231,877 steps of
+  elaboration (3,819 a record) against 94,740 lookups and 240,526
   nodes and starts hashed to verify every record in a run that hashed
   nothing before (217 a record); a run that verifies many records
   hashes each part once.

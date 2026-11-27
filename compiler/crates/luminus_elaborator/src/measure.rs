@@ -81,6 +81,7 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{
     BinderPart, Budget, DefaultPart, DefaultShape, Local, Parameter, Passed, Shape, Typed, Value,
 };
+use luminus_terms::Read as _;
 use luminus_terms::{Member, Unknown};
 
 use crate::deciders::Quietly;
@@ -1063,7 +1064,7 @@ fn goes_down(
 /// `fuel.below(m', smaller)`; the values the goal fails under otherwise,
 /// and none where the search spent its budget.
 fn below(check: &mut Ck<'_>, binder: Local<Unknown>, call: &Call) -> Elab<Result<(), NotBelow>> {
-    let Some(asked) = check.run().unknowns.entry(call.fuel).type_ else {
+    let Some(asked) = check.entry_type(call.fuel) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let smaller_measure = measure_of(check, asked)?;
@@ -1087,6 +1088,7 @@ fn below(check: &mut Ck<'_>, binder: Local<Unknown>, call: &Call) -> Elab<Result
         }
         Quietly::Blocked(on) => {
             check.run_mut().unknowns.entry_mut(hole).dead = true;
+            check.give_up_entry(hole)?;
             return Ok(Err(NotBelow::Waits(on)));
         }
         Quietly::NoAnswer => return Ok(Err(NotBelow::Fails(String::new()))),
@@ -1300,7 +1302,7 @@ fn step_at(
     call: &Call,
     measure: Value<Unknown>,
 ) -> Elab<Step> {
-    let Some(asked) = check.run().unknowns.entry(call.fuel).type_ else {
+    let Some(asked) = check.entry_type(call.fuel) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let smaller_measure = measure_of(check, asked)?;
@@ -1313,6 +1315,7 @@ fn step_at(
         // Not decided where what it read is open: another order may.
         (Quietly::Blocked(_), hole, _) => {
             check.run_mut().unknowns.entry_mut(hole).dead = true;
+            check.give_up_entry(hole)?;
             Step::Other
         }
         (Quietly::Refuted(_) | Quietly::Stopped(_) | Quietly::NoAnswer, _, _) => Step::Other,
@@ -1425,6 +1428,7 @@ fn nested_fuel(
             Quietly::Proved(()) => {}
             Quietly::Blocked(_) | Quietly::Refuted(_) | Quietly::Stopped(_) | Quietly::NoAnswer => {
                 check.run_mut().unknowns.entry_mut(hole).dead = true;
+                check.give_up_entry(hole)?;
                 return Ok(None);
             }
         }

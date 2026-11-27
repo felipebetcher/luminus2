@@ -36,6 +36,15 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
             89,
             Never("the kernel's driver takes or gives up each part it walks"),
         ),
+        Wrong::Given(given) => (
+            match given {
+                luminus_kernel::Given::NotOpen => 90,
+                luminus_kernel::Given::Twice => 91,
+                luminus_kernel::Given::OutOfScope => 92,
+                luminus_kernel::Given::Type => 93,
+            },
+            Never("a frozen block holds no open entry; the kernel's tests give each refusal"),
+        ),
         Wrong::NotAdmitted => (3, Mutant),
         Wrong::Recursion => (4, Mutant),
         Wrong::Position => (
@@ -371,6 +380,15 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::Unread);
     reasons.push(Wrong::Unfitted);
     reasons.push(Wrong::PartDropped);
+    reasons.extend(
+        [
+            luminus_kernel::Given::NotOpen,
+            luminus_kernel::Given::Twice,
+            luminus_kernel::Given::OutOfScope,
+            luminus_kernel::Given::Type,
+        ]
+        .map(Wrong::Given),
+    );
     reasons
 }
 

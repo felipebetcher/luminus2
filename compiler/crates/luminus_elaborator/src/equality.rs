@@ -519,6 +519,7 @@ fn solved_hole(
         Ok(Ok(())) => Ok(Some((check.value(&typed)?, type_))),
         Ok(Err(_)) | Err(_) => {
             check.run_mut().unknowns.entry_mut(hole).dead = true;
+            check.give_up_entry(hole)?;
             Ok(None)
         }
     }

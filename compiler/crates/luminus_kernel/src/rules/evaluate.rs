@@ -1291,7 +1291,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             return *global;
         }
         let (block, member) = match node.block {
-            None => run.imported(import),
+            None => luminus_terms::Imports::imported(run.root(), import),
             Some(block) => {
                 let block: &'s Block = block;
                 block.imported(import)
@@ -1903,7 +1903,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             }
             Form::Unknown { unknown, under } => {
                 let environment = self.outside(environment, under)?;
-                match run.solution(unknown) {
+                match run.root().solution(unknown) {
                     Some(solution) => {
                         return Ok(Control::Enter(ClosureNode {
                             instance,
@@ -2001,7 +2001,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         if let Some(solved) = node.solved {
             return Some(Control::Return(solved));
         }
-        let solution = run.solution(node.unknown)?;
+        let solution = run.root().solution(node.unknown)?;
         self.pending.push(Pending::Solved(flexible));
         Some(Control::Enter(ClosureNode {
             instance: self.root,
@@ -3009,7 +3009,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 Value::Suspended(suspended) => self.region.suspensions[suspended.0].forced,
                 Value::Unknown(flexible) => {
                     let node = self.region.flexibles[flexible.0];
-                    if node.solved.is_none() && run.solution(node.unknown).is_none() {
+                    if node.solved.is_none() && run.root().solution(node.unknown).is_none() {
                         self.region.met(node.unknown);
                         return Ok(value);
                     }
@@ -3275,7 +3275,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         start: ReadingStart,
     ) -> Option<crate::rules::answers::Reads<U>> {
         self.region
-            .reads_since(start, |unknown| run.solution(unknown).is_none())
+            .reads_since(start, |unknown| run.root().solution(unknown).is_none())
     }
 
     /// Whether a neutral waits on its head alone: a variable with no
@@ -3296,6 +3296,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             && match node.head {
                 Head::Local(local) => self.region.locals[local.0].value.is_none(),
                 Head::Unknown(flexible) => run
+                    .root()
                     .solution(self.region.flexibles[flexible.0].unknown)
                     .is_none(),
                 _ => false,
@@ -3318,7 +3319,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         let kept = self
             .region
             .stuck
-            .get(neutral, |unknown| run.solution(unknown).is_none());
+            .get(neutral, |unknown| run.root().solution(unknown).is_none());
         match kept {
             Some(kept) if kept.answer || !compared => {
                 self.region.answer(kept);
@@ -3339,7 +3340,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         start: ReadingStart,
         compared: bool,
     ) {
-        let unsolved = |unknown| run.solution(unknown).is_none();
+        let unsolved = |unknown| run.root().solution(unknown).is_none();
         if !compared
             && self
                 .region
@@ -3390,7 +3391,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             && let Some(kept) = self
                 .region
                 .through
-                .get(neutral, |unknown| run.solution(unknown).is_none())
+                .get(neutral, |unknown| run.root().solution(unknown).is_none())
         {
             return Control::Return(self.region.answer(kept));
         }

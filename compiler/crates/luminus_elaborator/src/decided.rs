@@ -40,7 +40,7 @@
 //! arithmetic, but through the numbers it makes equal.
 //!
 //! The laws of a fraction type the reading
-//! asks for (`Run::stated`) are found by the member they name and stated
+//! asks for (`Check::stated_mention`) are found by the member they name and stated
 //! among what the block read.
 //!
 //! **What the term holds.** The hypotheses a hole names are those a step

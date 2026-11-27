@@ -133,7 +133,8 @@ commit or a few.
 3. **What a rule tells is kept by the check.** `read`, `leans`,
    `site_made`, `fitted`; `Place` becomes the driver's number.
 4. **Roles and instances are data.** `stated`, `content_of`, `cells_of`.
-5. **The open entry beside the unknown.** The table of entries in the
+   Done; see "Step 4".
+5. **The open entry beside the unknown.** In work; see "Step 5". The table of entries in the
    kernel, `give` and its refusals, freezing that refuses an entry
    open, with tests of the kernel for each refusal. Removes the methods
    of entries, the kinds, and of `Writes` all but the trial.
@@ -165,6 +166,10 @@ context holds.
 | step 1 | 21.77 G | 46.1 to 46.3 MB |
 | step 2 | 21.71 to 21.77 G | 45.3 to 46.2 MB |
 | step 3, with step 6 | 21.78 to 21.82 G | 45.2 to 46.3 MB |
+| the imports (of step 7) | 21.82 to 21.85 G | 46.6 to 46.9 MB |
+| the ranks merged, and step 4's stated mentions | 21.61 to 21.64 G | 44.2 to 44.9 MB |
+| step 4 | 21.60 to 21.65 G | 42.5 to 46.1 MB |
+| step 5, the table and `give` | 22.10 to 22.20 G | 44.7 to 45.6 MB |
 
 The footprint moves by about a megabyte between two runs of the same
 binary, so step 1 holds nothing new: a `Standing` is twelve bytes in
@@ -370,57 +375,275 @@ and its methods `walks`, `fact`, `one`, `field`, `definable`,
 and `Checkpoint`, and `Check::keeping`. The elaborator's run and the
 run of the kernel's tests did not change.
 
+## The imports
+
+**Done**, a piece of step 7 brought forward. `Run::imported` and
+`Writes::import` are gone, and so are the tables beside the builder's
+in the elaborator, in `Proposal` (`rule_stands.rs`) and in the run of
+the kernel's tests.
+
+- The builder's table is the one table of imports: it holds each block
+  as the program shares it, `&'s Arc<Block>` (`TermBuilder<'s>`,
+  `Writer<'s>`), and freezing gives the frozen block a hold of its own,
+  as it did. An import goes through the writer, the one door, whoever
+  makes it: the elaborator, `Proposal`, quote.
+- Whoever reads the block in work reads its slots: `Run::Root` is
+  `Read + Imports<'s>` (`luminus_terms`, `form.rs`), which a frozen block
+  shared for `'s` (`&'s Block`), a builder, a writer and the oracle's
+  tries each answer from their one table. So the plain admission's root
+  is `&'s Block`, read through a reference (`Read for &R`), and
+  `Admission` holds no block beside its reader.
+
+**What it settled that this file had not.** "One table the check holds"
+is the builder's, read through the block in work: the frozen block is
+its own table, so a second one held by the check would be a copy. The
+check holds it once step 7 makes the block in work the check's `Work`.
+The cost is the lifetime on the builder: a test that writes a block by
+hand holds the blocks it imports as long as its builder, and a closure
+that writes into such a builder is given its type by a function
+(`writing`, `known_as`), since a closure's own annotation would make it
+hold for every lifetime.
+
+**Costs.** Nothing a run of one binary does not move: a slot holds a
+reference where it held an `Arc`, and the elaborator's table of
+references is gone.
+
+## Step 4
+
+**Done.** First half: the kernel writes every stated mention, and every
+site is the check's. `Run::site_made` is gone, and `Run::stated` is
+`Run::stated_member`: whoever writes the block names the member of a
+role a rule asks for, and nothing more.
+
+- The check reads or writes the mention itself (`known.rs`,
+  `stated_read`). A frozen block states it, and the admission gives
+  the check the table of its statements (`Check::reading_stated`,
+  `StatedReads`), so `Admission` answers nothing of it. A run that
+  writes is asked the member, but for the lemma of a rule, which names
+  itself and is asked of no one; the check writes its mention through
+  the writer, once a member, at a new site where its block has levels.
+  The writing side is `Importing<'s>` (`typed.rs`), the twin of
+  `Imports<'s>`: the writer imports, keeps the index from a slot to its
+  stated mention, and `Reads` does neither. `Proposal` and the
+  elaborator keep no table of mentions (`rule_mentions` is gone).
+- Each site the rules make is kept on the check with the spot the
+  driver stands at (`new_site`, `sites_made`, `take_sites`). That spot
+  is `Check::standing`, set by `Check::at` with the count's and not
+  swapped by `resume`, so it is where the elaborator stood
+  (`standing_at`) when it placed a site itself. A refusal of levels
+  reads its place from it (`kernel_refused`, `Place::of_spot`). A site
+  made in an attempt given up stays in the builder, so the list keeps
+  it, as `site_places` did; the checkpoint names both fields.
+
+**What it showed.** `content_of` and `cells_of` are not the companions
+the role `Array` states (`Known::Former`, `cells`), which the kernel's
+own run reads: tried, `Content` read under the reading of the array's
+mention shares the levels of that mention, and 17 programs then say
+LUS2006 at `array_length` (`memory/valid.lus`, `tokens/heads.lus`
+among them). The elaborator's mention of the role has a site of its
+own, which is the general case. So they stay the members of the roles
+`Content` and `List`, applied, and become data with the rest.
+
+**Costs.** After the merge of the ranks and this piece together:
+21.61 to 21.64 G instructions and 44.2 to 44.9 MB. Not measured apart.
+
+**Second half: the member is data.** `Run::stated_member`,
+`Run::content_of` and `Run::cells_of` are gone.
+
+- A row is what a rule asks a member of the library by
+  (`luminus_kernel`, `stated.rs`, `StatedRow`): a `Stating` and the
+  member it names, the instance of a judgment or of `View` at a former
+  among them, or `Content` or `List`. Each module keeps the members of
+  its blocks by row (`Names::rows`, an `Arc<StatedRows>`), made where
+  `Names::add` reads what each member that plays a role or is an
+  instance is stated (`stated_row`). The check is given three
+  references (`RowsInForce`, `Check::rows_in_force`, as `InForce`): the
+  rows of the file, the program's persistent map from the address of
+  each block of a module that has rows to that module's
+  (`Program::rows`, as `RulesByBlock`), and the rows of the modules of
+  roles below the file, each once (`Below::rows`, made with the set of
+  their numbers). A row that names a member is read in the file, the
+  module of the member named and the modules of roles below: the
+  instance is in the module of its trait (a module of roles) or of its
+  former, and a role in a module of roles. O(1) expected a table.
+- What it gives is trusted for nothing: the stated mention is checked
+  as before, and `Content` and `List` are checked to be stated
+  `Known::Content` and `Known::List`. The kernel applies them itself
+  (`Check::library_applied`): it imports the member through the writer
+  with a site of its own where its block has levels
+  (`Importing::import_at`), and applies the mention by the raw
+  application, as a rule applies what it built.
+- What a rule tells is the rows it asked, each once between two takes,
+  in order (`Check::take_rows_asked`), not taken back by a checkpoint,
+  as the reads are not. The elaborator reads them where a statement
+  ends, where a definition's outcome is judged and where the block
+  ends (`roles::rows_told`): each role a row read of a module of roles
+  below is a role read (`roles_read`), and an instance row that rests on
+  a declaration that failed makes the statement rest on it
+  (`resolve::untyped`). `Names::stated`, `Elaboration::stating_role`,
+  `Roles::count` and the elaborator's `role_applied` are gone.
+
+**What it settled that this file had not.**
+
+- *The trait of an instance row is read where the row is told.* The
+  elaborator read the role of the trait (`role`, which notes the role
+  read) before it looked the slot up; that read is now made by
+  `rows_told` from the row, so `roles_read` holds the same roles, and a
+  role read is noted where the statement ends rather than where the
+  rule asked: `roles_read` is a set, read as one by `check.rs`.
+- *An instance whose declaration failed* was made the statement's rest
+  at the moment the rule asked; now at the end of the definition or of
+  the statement. Where a statement both names a failed definition
+  directly and asks a row that rests on a failed instance, the first is
+  now the one named. No program changed what it says.
+- *A row of the block in work is none.* An instance of the block in
+  work answered no stated member before either (`InTable::Declared` of
+  no block), and no module of the run can declare a slot the block in
+  work declares, since only the module of the trait or of the former
+  may and the other cannot name it.
+- *`Content(held)` is applied raw.* The elaborator applied it through
+  the rule of a call over values, which typed the mention and fitted
+  `held` to its binder, a type; the kernel's check of an elaborator
+  keeps no fact, so the fit decided nothing, and the type of `Content`
+  is no longer read (`Part::Type` of it leaves `reads`).
+
+**Shared lines.** `Elaborated` does not change. `Check::take_reads` no
+longer holds the type of `Content` where the kernel applied it. The
+check has three fields more (`stated`, `rows_asked`, and none for the
+frozen block); the checkpoint names them.
+
+**Costs.** 21.60 to 21.65 G instructions, 42.5 to 46.1 MB: nothing a
+run of one binary does not move.
+
+## Step 5
+
+**In work: the table of entries and `give`.** Done:
+
+- The table is the check's (`luminus_kernel`, `rules/entries.rs`): a
+  row at the index of each unknown, `Entry::Of { type_, environment }`,
+  `Entry::Kind` for the kind of a function type, or `Entry::GivenUp`.
+  The depth and the value stay the builder's, each held once; the value
+  is read off the block in work (`Read::solution`, which a frozen block
+  answers by `Never`), so `Run::solution` is gone. Each maker makes the
+  row: `unknown_here`, `unknown_beside`, the raise of the writer, and
+  the kind of `kind_of`. `Run::unknown_type` and `Writes::home` are
+  gone, read off the table (`Check::entry_type`,
+  `Check::entry_environment`), and the elaborator's `UnknownEntry` lost
+  its `type_`. The tells `made`, `made_here` and `made_beside` no
+  longer carry the type.
+- `Check::give_entry` is the one function that gives an entry its
+  value. It refuses an unknown that is no open entry (none made, one of
+  a kind, one given up), a second value, a value that reads a binder
+  opened after the entry (`free_range` against `unknown_depth`), and a
+  value the kernel's driver does not check at the entry's type in the
+  entry's environment (`Wrong::Given`, `Given`). `solve_to`,
+  `solve_to_spine`, `fill_unknown`, `settle_reserved`, `settle_late`
+  and quote's `restrict` go through it; the proof of a hole is checked
+  there already and gives the part it checked (`give_typed`, an O(1)
+  read of the evidence); the raise gives its term at once
+  (`give_part`), shown by the part or the statement that typed it.
+  `Writer::solve` and `Writer::unsolve` are gone: a block written by
+  hand gives its unknowns rows (`Check::declare_entry`) and values
+  through `give_entry`.
+- The checkpoint names the table: giving it up takes back each value
+  given since and gives up each entry made since, so the elaborator's
+  `Undo::Solved` is gone.
+- A block that stands has no open entry (`Check::entries_open`, O(1)):
+  the elaborator says LUS9003 before it freezes one that has.
+- The kernel's tests: `an_open_entry_is_given_one_value_of_its_type_in_its_scope`
+  gives each refusal, the checkpoint's taking back, and the count of
+  entries open. The three tests that wrote values by hand give them.
+- The oracle's table of refusals places the four `Given` as reached by
+  no block (`refusals.rs`).
+
+**What it settled that this file had not.**
+
+- *The check of a value is a question asked aside.* Read as the
+  kernel's driver reads a term of the block, it logs as such a read
+  does: the leans, the reasons of actions, what may not end, the calls
+  of copies. 18 programs said more (LUS4021, LUS5003, LUS6004). So the
+  check runs under a checkpoint given up at once, and stands the writer
+  back where it stood (`Writing::stand_back`), which the kernel's
+  checkpoint does not name (one tuning panicked without it). The read
+  that logs what a solution mentions of the block in work stays where
+  it was (`written_read`, when quote wrote such a mention).
+- *A check that waits refuses nothing.* On the base of the library
+  7,596 values are given and 21 checks wait on another open entry;
+  answered as a wait, those left blocks unfrozen (LUS9003). A value
+  whose check waits is given: nothing refutes it, and the walk of the
+  frozen block checks it whole. The faithful form is to answer the
+  pairs the check left blocked beside the answer, as a fit does
+  (`Fitted`), and let the asker go on from them; that is for the step
+  that makes the elaborator's solving go through `give_entry`'s pairs.
+- *The check is by checking, not by inferring and comparing.* A value
+  quoted from a function is no inferable term unless bound with its
+  type (`with_its_type`), and a proof is checked against its goal: one
+  rule, `read_at` with the type expected.
+- *An entry no term holds is given up by the kernel.* Five places of
+  the elaborator make a hole to ask a decider quietly or to try a
+  proof, and drop it, outside any attempt, by marking it dead
+  (`deciders.rs`, `equality.rs`, `measure.rs`). The table counted them
+  open, and two programs that stand were refused for it
+  (`matching/two_paths.lus`, `equality/shared_by_cases.lus`). The
+  kernel gives one up (`Check::give_up_entry`): it refuses one with a
+  value, and nothing may give it one after, whatever comes of the
+  attempt around, as the mark was never taken back. The elaborator's
+  `dead` is now a second copy of what the table says (`Entry::GivenUp`):
+  five reads (`unify.rs` four times, `solved_so_far`), to read off the
+  table next.
+- *Freezing's refusal is the elaborator's call on the kernel's count,
+  for now.* A check is finished before the writer freezes the block,
+  so the guard stands before `finish`. At step 7 the block in work is
+  the check's, and freezing is the check's, and the guard moves inside
+  it. A block that failed still freezes its names with entries open in
+  terms it drops: blocks not whole hold up to three on the base.
+
+**What step 5 has left.** The tells and the scope:
+
+- `Run::level_of`, `Writes::within` and `Writes::open` read the
+  elaborator's tree of binders (`Elaboration::sees`, with the clock of
+  each binder opened and closed, and spans when a binder is entered
+  again). The table holds the environment of each entry. Answering
+  them from environments is a walk of frames, O(the frames between),
+  where the tree answers in O(1); and a binder entered again by a walk
+  taken up elsewhere may be a frame of its own. Read so far: a walk
+  taken up elsewhere stands in the environment its `Standing` kept
+  (`elsewhere`, `stand_in`), the same value, and a binder entered again
+  keeps its `Local` (`move_to`); the spans say what an unknown made
+  while a binder was closed does not see, which an environment that
+  lacks the binder's frame says too. So the scope is the environment,
+  and what is left to settle is a membership test of a local in an
+  environment in O(1) (the level of its frame against the depth of the
+  frames, as `level_of` answers).
+- `Run::made` and `Writes::made_here`, `made_beside`: the elaborator
+  makes its own entry (purpose, place, refinement, where it stood) at
+  the moment the kernel makes the row. Told later as a list, the
+  elaborator would read where it stood after the rule moved on; what it
+  needs of where it stood is the spot (`Check::standing`), the
+  refinement in force and `Standing`, of which the scope is the point
+  above. They go with the scope.
+- `Writes::now_solved`: waking moves the steps that wait to `ready`
+  inside the trail of an attempt; a list on the check read before the
+  elaborator takes up a step would do, read in the same attempt.
+- The kinds (`kind_unknown`, `kind_found`, `kind_stands`,
+  `kind_waits`): the row is made (`Entry::Kind`); the kind found is the
+  builder's (`find_kind`), so `kind_found` can be read off the block in
+  work as the value is; `kind_stands` and `kind_waits` are tells as
+  `now_solved` is.
+- `reserved_decided`, which reads the elaborator's log of statements
+  reserved in front.
+- `give_entry`'s pairs, above.
+- The elaborator's `UnknownEntry::dead`, above, and its `standing`,
+  whose environment is the table's.
+
+**Costs.** One check of the base of the library: 22.10 to 22.20 G
+instructions (from 21.60 to 21.65), 44.7 to 45.6 MB. The rise is the
+check of each value given, 7,596 reads of a term with a checkpoint each:
+2.5 %, what checking every value costs, and the count to read where a
+next step answers the pairs beside instead. A row is two words and a
+tag.
+
 ## What the next step needs
 
-**Step 4, roles and instances, and the sites made.** Not begun, and it
-needs one piece of step 7 first.
-
-- *The imports go first.* Made data, a stated member and a role
-  applied (`content_of`, `cells_of`) are members of other blocks that
-  the kernel itself must write a mention of, which imports them into
-  the block in work. Today every import is written twice: in the
-  builder's table and in a table of `&'s` references beside it that
-  `Run::imported` reads (`Elaboration::import`, `imported`; the same in
-  `rule_stands.rs`, `Proposal`). A rule of the kernel that imports
-  through the writer leaves the second table short, and one that
-  imports through `Run` is a call up. So the import through the check,
-  one table the check holds and `Run::imported` gone (of step 7), comes
-  before step 4. The kernel's own run has no writer: where it is given
-  a member it reads the mention its block states (`Stated::mentions`),
-  and its `cells_of` reads the companions the role `Array` states.
-
-- `stated` answers the mention of a member the block states it read,
-  in the role `Stating` of a member: the lemma of a rule names itself;
-  the instance of a judgment at a former and the instance of `View` at
-  a former come from the table of instances, by the slot of the role
-  and the former (`Program::instance`, through the module of the trait
-  or of the former); every other from the role that `Names::stated`
-  maps the kind and the member named to, and the run's table of roles.
-  An instance whose declaration failed answers that the asking rests
-  on that failure (`resolve::untyped`): what a rule tells, kept by the
-  check.
-- The kernel's run answers from the mentions its block states
-  (`Stated::mentions`); the elaborator writes the mention
-  (`stated_read`, `Writer::state_read`, once a member) and makes a site
-  where the block has levels. As data, the check is given the member
-  each row names, and writes or reads the mention itself: the writer's
-  or the frozen block's, the `Work` of step 7.
-- `content_of` and `cells_of` apply the members of the roles `Content`
-  and `List` (`role_applied`): the same data, applied by the kernel.
-- What the lookups read moves while the block is written, so the data
-  is a version the driver gives again where it moves, as `stand_at`:
-  the roles of the file so far (`Names::roles`) and of the modules of
-  roles below it (`Below::reaches_roles_of`, `Program::roles`); the
-  instances of the file so far, of the block in work
-  (`instances_in_work`, a member of the block in work, not yet an
-  import), and of the modules of the trait and of the former. Two are
-  told, not read: each role read (`roles_read`, which the record of the
-  block keeps beside its reads), and an instance whose declaration
-  failed (`InTable::RestsOn`). The first is a read of the one door of
-  step 3; the second the asking's own refusal.
-- `site_made`: once the kernel writes the stated mention, the sites
-  made are one list on the check, each at the spot the driver stands.
-  The elaborator reads a site at where it stands (`standing_at`), which
-  `resume` does not move, while the count's spot (`count.place`) is
-  swapped by `resume`. So the check needs the spot the driver stands at
-  beside the one the count blames.
+Step 4 is done, and step 5 is in work: what it has left is above,
+under "What step 5 has left", in that order.

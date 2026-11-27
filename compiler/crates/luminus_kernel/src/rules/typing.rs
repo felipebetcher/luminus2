@@ -1468,7 +1468,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             None => match target {
                 Target::Own(_) => None,
                 Target::Imported(import) => {
-                    let (block, _) = self.run.imported(import);
+                    let (block, _) = luminus_terms::Imports::imported(self.run.root(), import);
                     match block.has_levels() {
                         true => Some(self.new_site()?),
                         false => None,
@@ -1832,7 +1832,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         under: u32,
         typed: &Typed<R::Unknown>,
     ) -> Result<luminus_terms::Term, Wrong> {
-        self.statement_term(at, under, typed.term, typed.made.depth, typed.type_)
+        let made = (typed.made.depth, typed.made.environment);
+        self.statement_term(at, under, typed.term, made, typed.type_)
     }
 
     /// A term written where the writer stands, as it stands where a
@@ -1847,23 +1848,30 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: luminus_terms::Term,
         type_: Value<R::Unknown>,
     ) -> Result<luminus_terms::Term, Wrong> {
-        let depth = self.run.writing().depth();
-        self.statement_term(at, 0, term, depth, type_)
+        let writing = self.run.writing();
+        let made = (writing.depth(), writing.environment_now());
+        self.statement_term(at, 0, term, made, type_)
     }
 
+    /// The term of a statement, written under the binders and in the
+    /// environment `made` says, as it stands where the sequence says the
+    /// statement stands.
     fn statement_term(
         &mut self,
         at: StatementAt,
         under: u32,
-        term: luminus_terms::Term,
-        made: u32,
+        written: luminus_terms::Term,
+        made: (u32, Environment),
         type_: Value<R::Unknown>,
     ) -> Result<luminus_terms::Term, Wrong> {
-        let Some((term, unknown)) = self.run.writing().raise_to(term, made, at.0 + under) else {
+        let (depth, environment) = made;
+        let Some((term, unknown)) = self.run.writing().raise_to(written, depth, at.0 + under)
+        else {
             return Err(Wrong::Misplaced);
         };
         if let Some(unknown) = unknown {
-            self.run.made(unknown, type_);
+            self.give_part(unknown, written, type_, environment);
+            self.run.made(unknown);
         }
         Ok(term)
     }
@@ -2191,7 +2199,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .state
                 .region
                 .types
-                .get(key, |unknown| self.run.solution(unknown).is_none())
+                .get(key, |unknown| self.run.root().solution(unknown).is_none())
         {
             // Only a part that holds nothing is kept (below).
             let type_ = self.state.region.answer(kept);
@@ -2286,7 +2294,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // has the type whoever runs the rules gave it.
             // Where it stands is the builder's, which answers its type.
             Form::Unknown { unknown, under: _ } => {
-                let type_ = self.run.unknown_type(unknown).ok_or(Wrong::Malformed)?;
+                let type_ = self.entries.type_of(unknown).ok_or(Wrong::Malformed)?;
                 Ok(self.found(term, environment, type_, None))
             }
             // Refused above (`checked_only`).

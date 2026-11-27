@@ -41,7 +41,7 @@ use std::sync::{Arc, OnceLock};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Asked, Conversion, Environment, Typed, Value, Wrong};
 use luminus_syntax::{BinderForm, Expression, Node, Statement, StatementForm, SyntaxTree};
-use luminus_terms::{Block, Member, Read, Stating, Term, Unknown};
+use luminus_terms::{Block, Member, Read, Term, Unknown};
 
 use crate::elaboration::{Ck, Elab, Elaboration, Stop, node as at_node};
 use crate::expression::{own, role_mention};
@@ -433,11 +433,6 @@ impl Roles {
         self.declared.get(&role).copied()
     }
 
-    /// How many modules of roles the run has.
-    pub(crate) fn count(&self) -> u32 {
-        self.modules.len() as u32
-    }
-
     /// The file of a module of roles, by its number among them.
     pub(crate) fn file(&self, module: u32) -> u32 {
         self.modules[module as usize].0
@@ -825,9 +820,15 @@ impl<'s> Elaboration<'s> {
     /// run has no declaration of it that the file sees, or where the
     /// declaration did not stand.
     pub(crate) fn role(&mut self, role: Role) -> Option<(&'s Arc<Block>, Member)> {
+        crate::outside::Asking::ask(&self.asked, crate::outside::Asked::Role(role));
+        self.role_rested_on(role)
+    }
+
+    /// The role as `role` finds it, with no question noted: for a row a
+    /// rule asked, which is the read (`rows_told`).
+    fn role_rested_on(&mut self, role: Role) -> Option<(&'s Arc<Block>, Member)> {
         let names: &'s crate::names::Names = self.names;
         let program: &'s crate::names::Program = self.program;
-        crate::outside::Asking::ask(&self.asked, crate::outside::Asked::Role(role));
         // A role of a module of roles below is one the block rests on.
         let below = program
             .roles
@@ -839,22 +840,12 @@ impl<'s> Elaboration<'s> {
         crate::outside::role(names, program, role)
     }
 
-    /// The role a member plays that a rule asks for by the member it
-    /// names (`Known::stating`, `Run::stated`): of the file's own blocks,
-    /// or of a module of roles below the file. O(the modules of roles).
-    pub(crate) fn stating_role(
-        &self,
-        stating: Stating,
-        named: Option<(&Arc<Block>, Member)>,
-    ) -> Option<Role> {
-        crate::outside::Asking::ask(
-            &self.asked,
-            crate::outside::Asked::Stating(
-                stating,
-                named.map(|(block, member)| (Arc::clone(block), member)),
-            ),
-        );
-        crate::outside::stating(self.names, self.program, stating, named)
+    /// The members of the file, of the module of each block of another
+    /// file and of the modules of roles below by the row a rule asks them
+    /// by, as the check is given them.
+    pub(crate) fn rows_in_force(&self) -> luminus_kernel::RowsInForce<'s> {
+        let names: &'s crate::names::Names = self.names;
+        names.rows_in_force(self.program)
     }
 
     /// The member of the block in work that plays a role, where a
@@ -900,5 +891,69 @@ impl Role {
             Judgment::NoMask => Self::NoMask,
             Judgment::Depth => return None,
         })
+    }
+}
+
+/// What the rows the rules asked rest on, read where the walk is between
+/// two of its rules (`Check::take_rows_asked`): each role a row read of a
+/// module of roles below the file is read, and an instance of a judgment
+/// none answers may be one whose declaration failed, which what asked
+/// then rests on, as at the stage of the table. O(the rows asked), each
+/// a lookup in the modules of roles.
+pub(crate) fn rows_told(check: &mut Ck<'_>) {
+    use luminus_kernel::StatedRow;
+    use luminus_terms::Stating;
+    for row in check.take_rows_asked() {
+        let run = check.run_mut();
+        // The row is what the block read: the record of the block holds
+        // it, the role and the slot below only say what it rests on.
+        let block_at = |symbol: luminus_kernel::Symbol| {
+            run.block_at(symbol.block())
+                .map(|block| (Arc::clone(block), symbol.member()))
+        };
+        let asked = match row {
+            StatedRow::Stating(stating, None) => Some(crate::outside::Row::Stating(stating, None)),
+            StatedRow::Stating(stating, Some(named)) => {
+                block_at(named).map(|named| crate::outside::Row::Stating(stating, Some(named)))
+            }
+            StatedRow::Content => Some(crate::outside::Row::Content),
+            StatedRow::List => Some(crate::outside::Row::List),
+        };
+        if let Some(asked) = asked {
+            crate::outside::Asking::ask(&run.asked, crate::outside::Asked::Row(asked));
+        }
+        let role = match row {
+            StatedRow::Stating(Stating::Instance(judgment), Some(former)) => {
+                let Some(role) = Role::of_judgment(judgment) else {
+                    continue;
+                };
+                let Some((trait_block, trait_member)) = run.role_rested_on(role) else {
+                    continue;
+                };
+                let slot = (
+                    (Arc::as_ptr(trait_block) as usize, trait_member),
+                    (former.block(), former.member()),
+                );
+                if let crate::operators::InTable::RestsOn(name, failure) =
+                    run.instance_unasked(slot)
+                {
+                    crate::resolve::untyped(run, name, failure);
+                }
+                continue;
+            }
+            StatedRow::Stating(Stating::View, Some(_)) => Role::View,
+            StatedRow::Content => Role::Content,
+            StatedRow::List => Role::List,
+            StatedRow::Stating(..) => {
+                let Some((block, member)) = run.rows_in_force().member(row) else {
+                    continue;
+                };
+                let Some(role) = run.played_by(Some(block), member) else {
+                    continue;
+                };
+                role
+            }
+        };
+        run.role_rested_on(role);
     }
 }
