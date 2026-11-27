@@ -263,11 +263,20 @@ pub struct Declared<'tree> {
     /// The names that stand for another module or come from one: those
     /// its top-level patterns bind, and the roots of the run.
     modules: Vec<String>,
+    /// The names of the declarations that play `Equal` and `Empty` in the
+    /// run, and `absurd`, which the run says (`Stage::propositions`).
+    propositions: &'tree [String],
+    absurd: Option<&'tree str>,
 }
 
 impl<'tree> Declared<'tree> {
-    /// What a file declares, in a run with the given roots.
-    pub fn new(tree: &'tree SyntaxTree, roots: &[String]) -> Self {
+    /// What a file declares, in a run with the given roots and the names
+    /// of the declarations that play the roles of propositions.
+    pub fn new(
+        tree: &'tree SyntaxTree,
+        roots: &[String],
+        (propositions, absurd): (&'tree [String], Option<&'tree str>),
+    ) -> Self {
         let mut declared = Self {
             ahead: Vec::new(),
             indexed: Vec::new(),
@@ -276,6 +285,8 @@ impl<'tree> Declared<'tree> {
             external: Vec::new(),
             keyed: Vec::new(),
             modules: roots.to_vec(),
+            propositions,
+            absurd,
         };
         for statement in tree.statements() {
             let root = statement.root();
@@ -389,14 +400,16 @@ impl<'tree> Declared<'tree> {
             if self.modules.iter().any(|module| module == text) {
                 features.add(Feature::AnotherModule);
             }
+            if Some(text) == self.absurd {
+                features.add(Feature::Hypothesis);
+                features.add(Feature::Proposition);
+            }
+            if self.propositions.iter().any(|name| name == text) {
+                features.add(Feature::Proposition);
+            }
             match text {
                 "Quotient" => features.add(Feature::Quotient),
                 "Computes" => features.add(Feature::Computation),
-                "absurd" => {
-                    features.add(Feature::Hypothesis);
-                    features.add(Feature::Proposition);
-                }
-                "Equal" | "Empty" => features.add(Feature::Proposition),
                 // An address, a cell and what its layout gives.
                 "Pointer" | "Access" | "layout" | "size" | "align" | "NoSize" => {
                     features.add(Feature::Memory);
