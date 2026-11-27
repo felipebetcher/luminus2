@@ -579,9 +579,10 @@ impl Stated {
     }
 
     /// Refuses a block that states otherwise than the rows its rules
-    /// asked answer: no mention where a member answers, one of another
-    /// member, or one where none answers. Every row asked is in `asked`,
-    /// an attempt given up included, so no rule can answer this for the
+    /// asked answer: a mention of another member, or one where none
+    /// answers. One that states none where a member answers is read as
+    /// `known.rs`, `stated_read`, says. Every row asked is in `asked`, an
+    /// attempt given up included, so no rule can answer this for the
     /// block by what it does with a refusal. O(the rows asked).
     fn as_read(&self, rows: RowsInForce<'_>, asked: &[StatedRow]) -> Result<(), Refused> {
         for &row in asked {
@@ -595,7 +596,7 @@ impl Stated {
                 .mentions
                 .get(&(stating, named))
                 .map(|&(_, member)| member);
-            if answered != stated {
+            if stated.is_some() && answered != stated {
                 return Err(Refused {
                     member: None,
                     reason: Wrong::NotStatedAsRead,
@@ -818,9 +819,9 @@ impl Kernel {
     ///
     /// `rows` are the members of the library the scope of the block
     /// answers rows with (`stated.rs`): the same its elaboration was
-    /// given. A rule that asks a row reads the member there, and the
-    /// block must state the mention of that member, and none where no
-    /// member answers (`NotStatedAsRead`).
+    /// given. A rule that asks a row reads the member there whatever the
+    /// block states, and the block may state no other member and none
+    /// where no member answers (`NotStatedAsRead`).
     ///
     /// Time: the typing of the terms, what the ranks cost, and O(depth)
     /// lookups for each fact kept.

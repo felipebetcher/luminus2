@@ -158,9 +158,10 @@ pub enum Change {
     /// The block states it reads a rule of computation of one of its own
     /// members.
     OwnRule(Member),
-    /// The block does not state the mention it states it read at that
-    /// place among those it states.
-    DropStatedRead(usize),
+    /// None to the block: the scope it is shown in answers no member for
+    /// the row of the member it states it read in a role at that place
+    /// among those (`shown`).
+    Unanswered(usize),
     /// A former states another number of parameters.
     Parameters(Member, u32),
     /// A declared member states a binder `strict`.
@@ -532,10 +533,7 @@ impl<'b> Copy<'b> {
             };
             self.builder.state_known(member, known);
         }
-        for (index, rule) in from.rules().iter().enumerate() {
-            if self.change == Change::DropStatedRead(index) {
-                continue;
-            }
+        for rule in from.rules() {
             self.member = None;
             let rule = self.term(*rule);
             self.builder.state_rule(rule);

@@ -364,11 +364,11 @@ pub enum Operator {
     /// The block states it reads a rule of computation from one of its
     /// own members, which is no lemma of another block.
     OwnRule,
-    /// The block does not state one member of the library it states it
-    /// read in a role a rule asks for (`Known::stating`). The kernel
-    /// asks that row as the elaborator did, and its scope answers the
-    /// member, which the block no longer states.
-    DropStatedRead,
+    /// The block is shown in a scope that answers no member for one row it
+    /// states it read in a role (`Known::stating`). An admitted block
+    /// states only the rows its walk asked, so the kernel asks that row
+    /// again, and the block states a member where none answers.
+    Unanswered,
     /// A former states more parameters than its type has binders.
     Parameters,
     /// A declared member states `strict` the binder past those of its
@@ -429,21 +429,12 @@ pub fn mutants(block: &Block, others: &Others) -> Vec<Mutant> {
     for member in block.members() {
         stated(block, member, &mut found);
     }
-    for (index, &mention) in block.rules().iter().enumerate() {
-        let in_a_role = match block.form(mention) {
-            Form::Mention(Target::Imported(import), _) => {
-                let (lemma, member) = block.imported(import);
-                lemma.known(member).and_then(Known::stating).is_some()
-            }
-            _ => false,
-        };
-        if in_a_role {
-            found.push(Mutant {
-                operator: Operator::DropStatedRead,
-                kind: None,
-                change: Change::DropStatedRead(index),
-            });
-        }
+    for row in 0..luminus_kernel::rows_stated(block).len() {
+        found.push(Mutant {
+            operator: Operator::Unanswered,
+            kind: None,
+            change: Change::Unanswered(row),
+        });
     }
     for (member, binder) in members.ghost {
         // `ghost` on a key changes nothing (`language/values.md`, Keys).

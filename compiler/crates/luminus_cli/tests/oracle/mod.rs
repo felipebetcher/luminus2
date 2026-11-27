@@ -890,8 +890,17 @@ fn shown(
     let frozen = builder.freeze().map_err(|_| Wrong::Malformed)?;
     let mut beside = kernel.beside_within(limits);
     let ranks = LeastRanks::new(limits);
-    // The rows its scope answered, as the block states them.
-    let (own, by_block) = (rows_stated(block), RowsByBlock::default());
+    // The rows its scope answered, as the block states them, but the one
+    // a change leaves unanswered.
+    let mut own = rows_stated(block);
+    if let Change::Unanswered(unanswered) = *change {
+        let mut row = 0;
+        own.retain(|_, _| {
+            row += 1;
+            row - 1 != unanswered
+        });
+    }
+    let by_block = RowsByBlock::default();
     let rows = RowsInForce::new(&own, &by_block, &[]);
     let shown = match proposer {
         Proposer::Least => beside.admit(frozen, rows, ranks),

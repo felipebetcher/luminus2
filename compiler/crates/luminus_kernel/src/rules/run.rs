@@ -281,9 +281,8 @@ pub enum Wrong {
     /// states none, or is no member of another block (`computation.rs`).
     NoRule,
     /// A rule asked a member of the library by a row, and the block
-    /// states no mention of the member the row answers, or one of
-    /// another member, or one where no member answers (`known.rs`,
-    /// `stated_read`).
+    /// states a mention of another member than the row answers, or one
+    /// where no member answers (`known.rs`, `stated_read`).
     NotStatedAsRead,
     /// A definition that is stated to be no action has a reason to be
     /// one (`action.rs`).

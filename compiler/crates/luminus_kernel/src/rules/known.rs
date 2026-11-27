@@ -31,6 +31,51 @@ use crate::rules::typed::Work as _;
 /// A known name applied: the name, and its arguments.
 pub type KnownApplied<U> = (Known, Vec<Value<U>>);
 
+/// A member a rule reads in a role: the mention the block in work states
+/// it read, or, where a frozen block states none and its absence would
+/// skip a check, the member the scope answers, mentioned at no site.
+enum ReadInRole<'s> {
+    Stated(Term),
+    Scope(&'s Arc<Block>, Member),
+}
+
+/// What a rule does that asks a member in a role and reads none.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Absent {
+    /// It computes or proves less with none, so it only refuses more.
+    RefusesMore,
+    /// It holds a check only where a member answers, and skips it with
+    /// none, so it would accept more: the kernel reads the member the
+    /// scope answers whatever the block states (`stated_read`).
+    SkipsACheck,
+}
+
+/// What a rule does that asks a member in the role `stating` and reads
+/// none. A role a rule asks for is added here, with no rest, so it does
+/// not compile until it says.
+#[must_use]
+pub(crate) fn absent(stating: Stating) -> Absent {
+    match stating {
+        // What lays a type out: with none, a binder that runs is not
+        // asked for a layout (`replay/compiled.rs`).
+        Stating::Layout => Absent::SkipsACheck,
+        // A lemma of a rule that is not stated is no rule in force; an
+        // instance that is not, a former without the property; the rest,
+        // a value or a fact not computed.
+        Stating::Rule
+        | Stating::Instance(_)
+        | Stating::View
+        | Stating::NaturalOf
+        | Stating::IntegerOf
+        | Stating::FromBits
+        | Stating::RepWord(_)
+        | Stating::Fraction
+        | Stating::Law(_)
+        | Stating::Packing { .. }
+        | Stating::Replicate => Absent::RefusesMore,
+    }
+}
+
 /// The mention a frozen block states it read beside its terms, by the
 /// role a rule asks for and the member that role names
 /// (`Known::stating`), the lemma of a rule naming itself: the mention,
@@ -433,10 +478,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         stating: Stating,
         named: Option<(&'s Arc<Block>, Member)>,
     ) -> Result<Option<StatedMention<R::Unknown>>, Wrong> {
-        let Some(mention) = self.stated_read(stating, named)? else {
-            return Ok(None);
+        let value = match self.stated_read(stating, named)? {
+            None => return Ok(None),
+            Some(ReadInRole::Stated(mention)) => self.evaluate(mention, Environment::EMPTY)?,
+            Some(ReadInRole::Scope(block, member)) => {
+                let at = self.state.reading_of(block)?;
+                let mention = self
+                    .state
+                    .mention_of(&self.work, at, Target::Own(member), None)?;
+                self.state.member(&self.work, mention)?
+            }
         };
-        let value = self.evaluate(mention, Environment::EMPTY)?;
         // A member alone: a definition waits as its head until opened.
         let found = match value {
             Value::Rigid(rigid) => self.state.region.rigids[rigid.0].global(),
@@ -482,21 +534,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(Some((found, value)))
     }
 
-    /// The mention the block in work states it read in the role
-    /// `stating` of `named`. The member is the one its row answers
-    /// (`stated.rs`), from the rows the driver gives, whatever the block
-    /// states; a rule's lemma names itself. A run that writes writes the
-    /// mention, once a member, at a site of its own where its block has
-    /// levels. A frozen block states it: a mention of another member is
-    /// none here, and the admission refuses a block that states
-    /// otherwise than a row it asked answers (`Kernel::admit`). A lemma
-    /// it does not state is no rule in force, which only refuses more.
-    /// O(1) expected.
+    /// The member the block in work read in the role `stating` of
+    /// `named`. It is the one its row answers (`stated.rs`), from the rows
+    /// the driver gives, whatever the block states; a rule's lemma names
+    /// itself. A run that writes writes the mention, once a member, at a
+    /// site of its own where its block has levels. A frozen block states
+    /// it, and the admission refuses one that states another member than
+    /// a row it asked answers, or one where none answers
+    /// (`Kernel::admit`). Where it states none, the order its elaboration
+    /// unfolded in found what it needed another way: none is read where
+    /// that only refuses more, and the member the row answers, at no site,
+    /// where it would skip a check (`absent`). O(1) expected.
     fn stated_read(
         &mut self,
         stating: Stating,
         named: Option<(&'s Arc<Block>, Member)>,
-    ) -> Result<Option<Term>, Wrong> {
+    ) -> Result<Option<ReadInRole<'s>>, Wrong> {
         let member = match (stating, named) {
             (Stating::Rule, named) => named,
             _ => self.stated_row(crate::rules::stated::StatedRow::stating(stating, named)),
@@ -506,11 +559,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .map(|(block, member)| crate::rules::rules_in_force::Symbol::of(block, member));
             let mention = stated.get(&(stating, named)).copied();
             return Ok(match (stating, member, mention) {
-                (Stating::Rule, _, mention) => mention.map(|(mention, _)| mention),
+                (Stating::Rule, _, mention) => {
+                    mention.map(|(mention, _)| ReadInRole::Stated(mention))
+                }
                 (_, Some((block, member)), Some((mention, mentions)))
                     if mentions == crate::rules::rules_in_force::Symbol::of(block, member) =>
                 {
-                    Some(mention)
+                    Some(ReadInRole::Stated(mention))
+                }
+                (_, Some((block, member)), None) if absent(stating) == Absent::SkipsACheck => {
+                    Some(ReadInRole::Scope(block, member))
                 }
                 _ => None,
             });
@@ -522,13 +580,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         if let Some(mention) = self.work.stated_read(block, member) {
-            return Ok(Some(mention));
+            return Ok(Some(ReadInRole::Stated(mention)));
         }
         let site = match block.has_levels() {
             true => Some(self.new_site()?),
             false => None,
         };
-        Ok(self.work.state_read(block, member, site))
+        Ok(self
+            .work
+            .state_read(block, member, site)
+            .map(ReadInRole::Stated))
     }
 
     /// The member a row answers, a known name alone, applied to values,

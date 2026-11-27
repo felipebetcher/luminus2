@@ -810,12 +810,16 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   rows of the scope of the block alike. For the block in work the check
   writes the mention, once a member, at a site of its own. A frozen
   block states it (`Check::reading_stated`), and the admission refuses
-  one that states otherwise than a row its walk asked answers, an
-  attempt given up included (`NotStatedAsRead`), and keeps of what it
-  states in a role only what the walk asked (`Block::keep_rules`), as
-  it writes the levels: an admitted block states exactly what its rules
-  read. Either way the mention is checked to be stated so
-  (`Check::stated_mention`).
+  one that states another member than a row its walk asked answers, or
+  one where none answers, an attempt given up included
+  (`NotStatedAsRead`). Which rows a walk asks follows the order in which
+  conversion unfolds, which is no rule, so a block may state none where
+  a member answers: the kernel reads none there where that only refuses
+  more, and the member the scope answers, at no site, where it would
+  skip a check, as `layout` would (`known.rs`, `absent`). The admission
+  keeps of what a block states in a role only what its walk asked
+  (`Block::keep_rules`), as it writes the levels. Either way the
+  mention is checked to be stated so (`Check::stated_mention`).
   A rule that writes a member of the library into a term adds a
   variant of `Stating`, and no map and no hook.
 - `numbers.rs` is numbers in binary. A value has one more kind of node,
