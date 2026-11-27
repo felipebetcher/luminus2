@@ -334,80 +334,20 @@ Stage 1, the defects and the structures their fixes need, is done.
 
 #### 40. Functions and lambdas
 
-- **Subject.**
-  - A function with no value takes the kind of the expected type.
-  - `function () { }` with nothing expected has no value.
-  - A lambda may mention a key.
-  - A lambda for a tracked function type: its tokens are its binders,
-    and its result is found at its end.
-  - A lambda's environment `Kept` (1.15).
-- **Compiler.** The lambda in `functions.rs`, its captures in
-  `count.rs`, and the search inside a lambda.
-- **Rows.**
-  - a1.3: `a1/p2/function_no_value.lus`.
-  - a2.1: `a2/p2/fn_no_binders.lus`.
-  - a2.2: `a2/p2/fn_expected_kind.lus`.
-  - a2.3: `a2/p2/fn_key_capture.lus`.
-  - a2.4: `a2/p2/fn_tracked_lambda.lus`.
-  - a2.5: `a2/p2/fn_environment.lus`.
-  - a5.31: `a5/m2/kept.lus`.
-- **From the library (#965).** Two programs:
-  - a `match` in a tracked lambda on a token `Out(old)` is LUS2029 where
-    it passes outside the lambda (arc 1178):
-    `library/programs/tracked_lambda_match_on_indexed.lus`;
-  - a lambda given as an entry waits for an unknown that a token of its
-    statement fixes (`syntax.md`, `7dfe977`; arc 749, examples/flag 68):
-    `library/programs/lambda_binder_from_token.lus`.
+Open: its rows pass on `main` (a1.3, a2.1 to a2.5, a5.31, the two
+programs of the library, the four waits of `inductive/unbound.lus`).
+What is left is the item from unit 9b; `scratchpad/foundation/unit-40.md`
+says where it stands.
+
 - **From unit 9b.** A local function whose binder type holds a block, a
   `match`, a loop, a lambda or a `type` is not read ahead, so one with a
-  binder chosen at compile time is LUS2018 where it should be lifted. A
+  binder chosen at compile time is LUS2018 where it should be lifted
+  (`function (T: { Type }, x: u64) -> u64 { x }` in a body). A
   signature is read twice, once for the lifted path and once for the
-  closure (`functions.rs`, `local.rs`); read once, it serves both.
-  `KeyOutOfPlace` already covers binders chosen at compile time.
-- **Library and model.** `make` of `trade.lus` and `create` of
-  `invariant.lus` take the shape of 1.15. `spawn` takes it in unit 44.
-- **From structure 2.** Whether the body of a function written inside a
-  constant standing runs. `tests/inductive/unbound.lus`, `two`, under
-  `bound-local+called-function`, is LUS6002 (`tests/meetings/waits.txt`):
-  `two: Tree = { meeting = function () -> { Tree } { { meeting: Tree =
-  .Node(...); meeting } }; meeting() };`. `Tree` states no class, so it
-  joins its fields and is in the program, and its inline recursive
-  `Forest` gives it no layout; the binder `meeting` stands in a function
-  body, which the count reads as code that runs wherever it is written
-  (`luminus_kernel` `CLAUDE.md`, `constant.rs`: "a body of a function
-  inside a standing is code that runs again"). `language/` says nothing
-  of it. `main` was silent before structure 2 because the value of a
-  top-level definition was never taken (`Check::definition`), so a
-  value walked apart there had its events never replayed and no layout
-  was asked; the kernel asks one only where the block states it read
-  `layout` (§0, item 4). Found, not decided:
-  - (a) A function written anywhere is code, since its value may reach
-    the program: the rewrite pair then does not keep meaning for a type
-    with no layout.
-  - (b) A body inside a constant runs only where its function is part of
-    the value the checker computes. Sized from what was read: the replay
-    is one forward pass whose analyses act at each event (an `Engine`
-    kept between its runs, over each finished statement of a sequence
-    of the definition's own, `replay.rs`, `count_finished`), and
-    `compiled.rs` asks the layout at each `Bind`, before the standing
-    ends; whether a function is in the value is known only where
-    `closed.rs` reads the value form at the end of the outermost standing
-    (`constant_whole`). So `Event::Function` would carry its term or
-    site, `constant_whole` would list the closures the value form holds,
-    and each analysis with obligations inside a function body (the
-    layouts and copies of `compiled.rs`, the reasons of `runs.rs`) would
-    keep them per function until the standing ends, across the runs of
-    the engine, and drop those of a function the value does not hold.
-    The elaborator states actions and copies from the same replay.
-  - (c) "Only what was asked for exists" (`CLAUDE.md`): a layout asked
-    where code is made of the function, at the copy that runs it
-    (`copies.rs`), not where the function is written. Not tested.
-  The leaning of structure 2 is (b): `two` computes a `Tree` and no
-  function reaches the program, so asking a layout of what never runs
-  refuses a program the theory allows; (c) may give it with less
-  machinery, since copies are already walked on demand.
-- **Needs.** Units 16 and 19.
-- **Size.** L, about 3,000 lines.
+  closure (`functions.rs`, `local.rs`, `chooses_at_compile_time`); read
+  once, it serves both.
+- **Needs.** Nothing.
+- **Size.** M.
 
 #### 41b. Join points as the kernel holds them
 
@@ -1052,7 +992,9 @@ the kernel calls is whoever finds the ranks of levels
 | A literal its type does not show fitting is `convert(x = n).to`, its two holes decided by the driver, LUS2015 at the literal (`Role::Convert`, `Logs::literal_fits`); a float at a keyed precision is `float_literal(p, single, double)` (`Role::FloatLiteral`); one meet for operands and for arguments at one open binder (`operators::number_meet`); `Head::Unopened` in place of `Head::Move`; the kernel's array takes any count where its item is repeated | elab `literals.rs`, `operators.rs`, `logs.rs`; kernel | 30 | none |
 | The table of instances: each module's `Names` holds them by (trait, former), filled as blocks are admitted. `Elaboration::instance(slot) -> InTable::{Declared(block or none, member), RestsOn(name, Failure), Absent}`, with `operators::slot_of(type)` and `operators::applied(target, at)`; every place that decides a hole asks the table first. Kernel: the instance's member states `Known::Instance { judgment, former }`, checked at admission; `Check::instance_at(judgment, former_block, former_member) -> Option<Value>`; the mention keyed by `Stating::Instance(judgment)`. `Judgment` is in `luminus_terms`: a unit that adds a judgment adds its variant there. | elab `names.rs`, `operators.rs`; kernel `run.rs`, `known.rs`; `luminus_terms` | 25 (done) | 19, 20, 26 (instances of judgments), 34, 47 |
 | The leaf of a judgment at a declared former of class `ghost` or `tracked`: the instance the table holds, its premises walked (`Check::instance_premises(judgment, node)`, called from `judgment.rs` `declared`; `Judgment::of_declared(class)` says which judgment's instance decides); `Known::Instance` checked to be the former's binders in order, each given to it as itself, then premises each a judgment at a type; the row `Stating::Instance` is answered from the table the driver gives (`StatedRows`). `#[depth(binder)]` on `Declaration::External` (`depth`), read by `Check::depth_binder` | kernel `known.rs`, `judgment.rs`, `stated.rs`, `oracle/admit.rs`; elab `roles.rs`; `luminus_terms` | 19 (done) | 20, 26 (`Splits` reads instances of `Splits` until 26 reads `Fractional`), 29 |
-| What a lambda captures: the count's stack of open lambdas (`Count::lambdas`, pushed by `function_begins` for a function that is no join point), the type positions (`Check::enter_type`), `Check::captured` at the rule of a variable, judged in `settle` (`replay/captured.rs`, LUS4028) | kernel `count.rs`, `replay/captured.rs` | 19 (done) | 40 (the environment of a lambda) |
+| What a lambda captures: the count's stack of open lambdas (`Count::lambdas`, pushed by `function_begins` for a function that is no join point), the type positions (`Check::enter_type`), `Check::captured` at the rule of a variable, judged in `settle` (`replay/captured.rs`, LUS4028); the same rule asked by the search (`Check::made_outside_lambda`); a tracked function's body counted wherever it stands | kernel `count.rs`, `replay/captured.rs` | 19, 40 (done) | 44 |
+| The environment of a lambda (1.15): a binder of the type expected of an unknown `tracked` sort left open where the statement ends; the tokens of the scope around read through it (`Step::Kept`), its type solved to their tuple where the body ends; a lambda that waits for its statement (`Check::open_binder`, `walk::chooses`); a token request of an open type waits, and the stages run again after a walk that chose | elab `environment.rs`, `functions.rs`, `walk.rs`, `unify.rs` | 40 (done) | 41 (a loop's parts as unknowns its body fixes), 44 (`spawn` takes the shape) |
+| A function beside a constant standing, not its whole value, runs in the checker: what its body owes as code is owed where the standing ends, only where its type holds a code address (`language/values.md`, What runs) | kernel `replay.rs` (`Frame::beside`), `replay/compiled.rs` | 40 (done) | 46 |
 | Moves of a token as calls through the instance of a trait of `memory.lus` at its former (`Fractional`, `Forgettable`, `Freezable`): `split`, `joined`, `forgotten`, `thawed`, each through `moved_through(check, node, &Instance, field, operands, count)`, the instance found by `instance_of` (the table, or a field of the key a spine projects from); `Splits` is the instance of `Fractional` (`Known::Fractional`, `is_instance`); the roles `tokens/` names are listed (`TOKEN_ROLES`) | elab `tokens/moves.rs`, `tokens/frozen.rs`; kernel `known.rs`, `cells.rs` (`part_position`), `convert.rs` (`family_head`) | 26 (done) | 26b, 26c, 33, 34, 35, 47 |
 | The one meeting of a part with its type expected, which casts where the two are one function at arguments proved equal: `expression::checked` (`fit_or_cast` is gone); a value read as a function at its arguments, `Check::application`, and a path through applications, `Step` (`Unfold`, `Function`, `Argument`) for `Check::at_path` and `Check::replaced` | elab `expression.rs`, `casts.rs`; kernel `shape.rs` | 27 (done) | every unit that adds a form (`checked`), 16 (`cast_where_equal`, `replaced`) |
 | The two procedures as one reasoner: the closure and the arithmetic exchange equalities until nothing is new (`equality.rs`, `exchanged`), a call of an operation of a number kept as one number (`Check::is_number_operation`), a call meeting a constructor computed (`reduced`); the splits a decider names for cases, an inverted variable first and two undecided numbers last (`deciders::Split`, `cases::inverse`, `split_decision`); a failure out of an attempt given up drops what it read (`deciders::given_up`) | elab `equality.rs`, `deciders.rs`, `cases.rs`; kernel `reading.rs` | 28 | 29 (a view's number is a node), 30, 31, 32 |

@@ -1020,6 +1020,22 @@ the count holds an event where such a part stands and replays the events
 of its walk there, so the uses are counted in the order of the source.
 A comparison that is tried and given up is rolled back, the region of
 values and the solutions together, and no walk is taken up inside one.
+
+A lambda whose binder is of a type of class `tracked` not known yet
+waits for the rest of its statement, the search among it, and is walked
+where the statement ends; the stages are then asked again. A binder still
+of such a type there is the lambda's **environment** (`luminus_elaborator`,
+`environment.rs`; `language/syntax.md`, A lambda's environment): the body
+reads each token of the scope around through it, a name reserved in front
+of the statement where the token is first used whose part is the field
+of the binder, a step that waits on the type. Where the body ends the type
+is solved to the tuple of those tokens, and the callee's `kept` is built
+field by field where it stood. No name is read: a callee declares
+`Kept: tracked Type = _`, `kept: Kept = _` and a function binder that
+takes a `Kept`, as `make`, `create` and `spawn` do. Inside a lambda no
+token of the scope around is a candidate of the search but through its
+environment: the search asks the count which locals the innermost lambda
+would capture (`Check::made_outside_lambda`), the rule the count holds.
 There is no scheduler: the elaborator walks the source in order, keeps a
 step that waits where it stopped, and runs its stages where a statement
 ends. No rule is a task, and no hole is a cell of a store others share.
