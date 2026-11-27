@@ -714,7 +714,10 @@ and no address of the checker's memory (LUS2035): an empty `Stack` holds the
 
 **What runs.** A binder runs, and has a layout
 ([Layout](compilation.md#layout)), exactly where the value it binds is in the
-program: in the body of a function that is code, where code runs. A function
+program: in the body of a function that is code, where code runs. The result
+of a function that is code is such a binder, the value the function gives
+back, whether or not a caller names it: `function (g: Flag) -> F(g)` with `F`
+of two types of two layouts has none, and with `g` a key each copy has one. A function
 is code where its value reaches the program: a definition that runs, a
 function written where code runs, and a function the value of a `constant`, or
 of a definition of the top level, holds. A function written inside what the
