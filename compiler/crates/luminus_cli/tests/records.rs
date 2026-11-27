@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use luminus_cli::{Base, Elaborating, Sources, check_observed};
 use luminus_elaborator::{Elaborated, Gives, Stands};
 use luminus_kernel::{Limits, Part};
-use luminus_records::{Hashes, Naming, Refused, Scope};
+use luminus_records::{Hashes, Naming, Refused, Scope, Verified};
 use luminus_structures::Map;
 use luminus_terms::Digest;
 
@@ -41,6 +41,17 @@ struct Tally {
     /// sites of the blocks hashed.
     hashed: usize,
     held: usize,
+    /// The bytes of the records, and of the blocks they hold.
+    record_bytes: usize,
+    block_bytes: usize,
+    /// How many reads of each kind.
+    kinds: Map<&'static str, usize>,
+    /// The steps the blocks recorded took to elaborate, and the reads and
+    /// the nodes and starts hashed to verify their records in a run that
+    /// hashed nothing before.
+    steps: u64,
+    reads: usize,
+    verify_hashed: usize,
 }
 
 /// Writes the record of a block elaborated, takes it back, and notes
@@ -50,7 +61,8 @@ fn round_trip(seen: &Elaborating<'_>, naming: &mut Naming, tally: &mut Tally) {
         names: seen.names,
         program: seen.program,
     };
-    let bytes = match luminus_records::write(seen.elaborated, naming, scope) {
+    let mut hashes = Hashes::new();
+    let bytes = match luminus_records::write(seen.elaborated, naming, scope, &mut hashes) {
         Ok(bytes) => bytes,
         Err(refused) => {
             *tally.refused.entry(format!("{refused:?}")).or_insert(0) += 1;
@@ -64,6 +76,27 @@ fn round_trip(seen: &Elaborating<'_>, naming: &mut Naming, tally: &mut Tally) {
         }
     };
     tally.written += 1;
+    // The reads hold in the run that made them; a verification costs
+    // the reads, and the parts it hashes in a run that hashed none.
+    let mut fresh = Hashes::new();
+    let verified = luminus_records::verify(&bytes, naming, scope, &mut fresh);
+    if verified != Verified::Holds {
+        tally.wrong.push(format!(
+            "{}: its reads do not hold in its own run: {verified:?}",
+            seen.names.module_name()
+        ));
+    }
+    tally.verify_hashed += fresh.nodes_hashed();
+    let kinds = luminus_records::read_kinds(&bytes).expect("a record written is read");
+    tally.reads += kinds.len();
+    for kind in kinds {
+        *tally.kinds.entry(kind).or_insert(0) += 1;
+    }
+    tally.record_bytes += bytes.len();
+    tally.steps += seen.elaborated.steps;
+    if let Some(block) = &seen.elaborated.block {
+        tally.block_bytes += block.to_bytes(|_, _| 0).len();
+    }
     let mut kernel = seen.kernel.beside();
     let taken = match luminus_records::take(&bytes, naming, scope, &mut kernel) {
         Ok(taken) => taken,
@@ -86,7 +119,6 @@ fn round_trip(seen: &Elaborating<'_>, naming: &mut Naming, tally: &mut Tally) {
     let (Some(block), Some(again)) = (&seen.elaborated.block, &taken.block) else {
         return;
     };
-    let mut hashes = Hashes::new();
     for member in block.members() {
         for part in PARTS {
             let one = hashes.part(block, member, part, naming, scope);
@@ -230,6 +262,19 @@ fn every_block_is_its_record_read_back() {
         base_tally.hashed,
         base_tally.held
     );
+    eprintln!(
+        "the base: {} records of {} bytes, holding blocks of {} bytes; {} reads, {:?}; \
+         {} steps of elaboration saved against {} reads and {} nodes and starts hashed \
+         to verify",
+        base_tally.written,
+        base_tally.record_bytes,
+        base_tally.block_bytes,
+        base_tally.reads,
+        base_tally.kinds,
+        base_tally.steps,
+        base_tally.reads,
+        base_tally.verify_hashed
+    );
     let mut all = base_tally;
     for (name, path) in runner::programs(&[]) {
         if name.starts_with("syntax/") {
@@ -265,4 +310,126 @@ fn every_block_is_its_record_read_back() {
         all.wrong.len(),
         all.wrong[..all.wrong.len().min(30)].join("\n")
     );
+}
+
+/// The program of the test of the cutoff, with the body of `one` and
+/// the name of the parameter of `Sized` given.
+fn counting(one: &str, parameter: &str) -> String {
+    format!(
+        "Count = type {{ Zero, More(less: Self) }};\n\
+         one: Count = {one};\n\
+         named: Count = one;\n\
+         Sized = type ({parameter}: Count) {{ Make }};\n\
+         fixed: Sized(.More(.Zero)) = .Make;\n\
+         read: Sized(one) = fixed;\n"
+    )
+}
+
+/// Checks a program of one file over the base, and gives each block it
+/// elaborated with what the observer made of it, by the first name the
+/// block exports.
+fn each_block(
+    folder: &std::path::Path,
+    text: &str,
+    made: impl Fn(&Elaborating<'_>, &mut Naming, &mut Hashes) -> Option<Vec<u8>> + Sync,
+) -> Map<String, Option<Vec<u8>>> {
+    std::fs::create_dir_all(folder).expect("a folder for the test");
+    let file = folder.join("counting.lus");
+    std::fs::write(&file, text).expect("the program is written");
+    let roots = [(runner::LIBRARY.to_owned(), runner::library())];
+    let sources = Sources::load(&roots, &[file], &Map::default(), 1).expect("the program is read");
+    let base = runner::base(Limits::default());
+    let found = Mutex::new((Naming::new(), Hashes::new(), Map::default()));
+    let observer = |seen: Elaborating<'_>| {
+        let mut held = found.lock().expect("no record panics");
+        let (naming, hashes, found) = &mut *held;
+        let Some(name) = seen
+            .elaborated
+            .exports
+            .first()
+            .map(|export| export.name.clone())
+        else {
+            return;
+        };
+        if seen.names.module_name().ends_with("counting.lus") {
+            let made = made(&seen, naming, hashes);
+            found.insert(name, made);
+        }
+    };
+    let _ = check_observed(&sources, &base.kernel(), &base, &observer);
+    found.into_inner().expect("no record panics").2
+}
+
+/// The records of each block of the program of the cutoff as first
+/// written, verified in a run of the program written otherwise: by the
+/// first name each block exports, whether its record still holds.
+fn still_holding(changed: &str) -> Map<String, bool> {
+    // The program is one module in both runs, in a folder of the test's
+    // own: the tests run side by side.
+    static TESTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let test = TESTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let folder =
+        std::env::temp_dir().join(format!("luminus-records-{}-{test}", std::process::id()));
+    let records = each_block(
+        &folder,
+        &counting(".More(.Zero)", "size"),
+        |seen, naming, hashes| {
+            let scope = Scope {
+                names: seen.names,
+                program: seen.program,
+            };
+            luminus_records::write(seen.elaborated, naming, scope, hashes).ok()
+        },
+    );
+    let records: Map<String, Vec<u8>> = records
+        .into_iter()
+        .map(|(name, bytes)| {
+            let bytes = bytes.unwrap_or_else(|| panic!("{name} has a record"));
+            (name, bytes)
+        })
+        .collect();
+    let verified = each_block(&folder, changed, |seen, naming, hashes| {
+        let name = seen.elaborated.exports.first()?.name.clone();
+        let scope = Scope {
+            names: seen.names,
+            program: seen.program,
+        };
+        let held = luminus_records::verify(records.get(&name)?, naming, scope, hashes);
+        Some(vec![u8::from(held == Verified::Holds)])
+    });
+    let _ = std::fs::remove_dir_all(&folder);
+    verified
+        .into_iter()
+        .map(|(name, held)| (name, held == Some(vec![1])))
+        .collect()
+}
+
+#[test]
+fn a_body_changed_drops_the_records_that_read_it_and_no_other() {
+    // `one` keeps its type and changes its body: `named` reads its type,
+    // `read` unfolds it, and the others read nothing of it.
+    let holding = still_holding(&counting(".More(.More(.Zero))", "size"));
+    for name in ["Count", "named", "Sized", "fixed"] {
+        assert!(holding[name], "the record of {name} holds");
+    }
+    assert!(
+        !holding["read"],
+        "the record of `read`, which unfolded `one`, holds"
+    );
+}
+
+#[test]
+fn a_parameter_renamed_drops_the_records_that_read_its_type() {
+    // The parameter of `Sized` is part of its type: `fixed` and `read`
+    // read that type, and `named` does not.
+    let holding = still_holding(&counting(".More(.Zero)", "count"));
+    for name in ["Count", "one", "named"] {
+        assert!(holding[name], "the record of {name} holds");
+    }
+    for name in ["fixed", "read"] {
+        assert!(
+            !holding[name],
+            "the record of {name}, which read the type of `Sized`, holds"
+        );
+    }
 }

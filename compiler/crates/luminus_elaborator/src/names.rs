@@ -247,6 +247,12 @@ pub struct Elaborated {
     /// first looked up. With `reads`, this is all the block depended on
     /// outside its file: a name at a module, and a part of a member.
     pub names_read: Vec<NameRead>,
+    /// What it asked of the file and the run beside those, each once in
+    /// the order first asked (`outside.rs`).
+    pub asked: Vec<crate::outside::Asked>,
+    /// The steps its elaboration took, beside the kernel's walk of it:
+    /// what a record of it saves.
+    pub steps: u64,
     /// The rules of computation its lemmas state, each asked what
     /// LUS2051 asks: they are in force in the blocks after this one.
     pub rules: Vec<luminus_kernel::Stood>,
@@ -698,6 +704,14 @@ impl Names {
     pub(crate) fn rules_below(&self) -> bool {
         self.header.below.rules
     }
+
+    /// The rules of computation in force for a block of the file added
+    /// next: those of the blocks of the file before it, and of the
+    /// modules below that state one (`luminus_kernel`, `InForce`).
+    #[must_use]
+    pub fn rules_in_force<'a>(&'a self, program: &'a Program) -> luminus_kernel::InForce<'a> {
+        luminus_kernel::InForce::new(&self.rules, self.rules_below().then(|| program.rules()))
+    }
 }
 
 /// A file that is checked: its names, frozen.
@@ -754,7 +768,8 @@ impl Module {
 
     /// What a name stands for to another module, and whether it may be
     /// read there. O(1) expected.
-    pub(crate) fn field(&self, name: &str) -> (Found, Option<&Stands>) {
+    #[must_use]
+    pub fn field(&self, name: &str) -> (Found, Option<&Stands>) {
         match self.names.entries.get(name) {
             Some(named) if named.public => (Found::Public, Some(&named.stands)),
             Some(_) => (Found::Private, None),
@@ -888,7 +903,8 @@ impl Program {
         self.paths.get(path).copied()
     }
 
-    pub(crate) fn module(&self, file: u32) -> Option<&Stands> {
+    #[must_use]
+    pub fn module(&self, file: u32) -> Option<&Stands> {
         self.modules.get(&file)
     }
 

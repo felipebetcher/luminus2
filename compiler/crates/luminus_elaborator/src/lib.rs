@@ -37,6 +37,7 @@ mod measure;
 mod meetings;
 mod names;
 mod operators;
+mod outside;
 mod parts;
 mod paths;
 mod pieces;
@@ -66,6 +67,12 @@ pub use names::{
     At, Below, Constructor, Elaborated, Export, ExternalSymbol, Failure, Found, Gives, Header,
     Module, NameRead, Names, NotChecked, Place, Program, Reached, ReadOf, Stands,
 };
+pub use outside::{Asked, Instance, Keyed};
+pub mod answers {
+    //! The one answer to each question a block asks of what is outside
+    //! it (`outside.rs`).
+    pub use crate::outside::{constructors, instance, name, path, role, root, stating, symbol};
+}
 pub use printer::dump_core;
 pub use roles::{Role, Roles, declared as roles_declared};
 pub use root_module::MAIN;

@@ -418,8 +418,9 @@ const DECIDERS: &[Decider] = &[
         ".roles.get(",
         "luminus_elaborator/",
         &[(
-            "luminus_elaborator/src/roles.rs method role",
-            "the one lookup of a role: the file's own, then the module of roles the run's table names",
+            "luminus_elaborator/src/outside.rs free role",
+            "the one lookup of a role: the file's own, then the module of roles the run's table \
+             names, which the elaboration asks and whoever verifies a record of it",
         )],
     ),
     (
@@ -1049,6 +1050,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "luminus_records/src/record.rs",
         &["FORMAT"],
         "a mark: the format of a record",
+    ),
+    (
+        "luminus_records/src/lib.rs",
+        &["ANSWER"],
+        "the bytes kept of the hash of an answer: a width, 128 bits, as rustc's \
+         fingerprints",
     ),
     (
         "luminus_cli/src/command.rs",

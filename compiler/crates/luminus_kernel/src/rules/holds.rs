@@ -150,10 +150,13 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                         None,
                     ),
                 },
-                Some(block) => match block.termination(global.member) {
-                    Some(termination) => (termination.holds.to_vec(), Some(termination.closed)),
-                    None => (Vec::new(), None),
-                },
+                Some(block) => {
+                    self.read_of(block, global.member, crate::rules::run::Part::Kind);
+                    match block.termination(global.member) {
+                        Some(termination) => (termination.holds.to_vec(), Some(termination.closed)),
+                        None => (Vec::new(), None),
+                    }
+                }
             };
             for place in places {
                 let shared = place.at.len().min(path.len());
@@ -172,7 +175,10 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                         if !from.is_empty() && covers && next.source == global.source {
                             let earlier = match self.block_of(next) {
                                 None => run.root().termination(next.member),
-                                Some(block) => block.termination(next.member),
+                                Some(block) => {
+                                    self.read_of(block, next.member, crate::rules::run::Part::Kind);
+                                    block.termination(next.member)
+                                }
                             }
                             .map(|termination| termination.closed);
                             if earlier.is_none() || closed.is_none() || earlier >= closed {
@@ -465,7 +471,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let count = record.fields();
         let declared = match record.constructor.map(|constructor| constructor.global()) {
-            Some(constructor) => match self.state.declaration(&self.run, constructor, Part::Kind) {
+            // The walk reads the constructor's type as well as which it is.
+            Some(constructor) => match self
+                .state
+                .declaration(&self.run, constructor, Part::Kind)
+                .and(self.state.declaration(&self.run, constructor, Part::Type))
+            {
                 Some(Declaration::Constructor { type_, .. }) => Some((constructor, type_)),
                 _ => return Ok(None),
             },

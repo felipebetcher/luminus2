@@ -499,3 +499,67 @@ pub(crate) fn record_length(node: Node, extra: &[u32]) -> usize {
         Tag::Variable | Tag::Mention | Tag::Sort | Tag::Unknown => 0,
     }
 }
+
+/// Where the record of a node holds a name, a binder's or one a branch
+/// or a statement binds, `extra` read as `children` reads it: the one
+/// list of the names of a form, for whoever reads a term by its text.
+pub(crate) fn name_words(node: Node, extra: &[u32]) -> Vec<usize> {
+    match node.tag() {
+        Tag::FunctionType | Tag::Function | Tag::TupleType => {
+            let count = crate::store::head_count(extra[0]) as usize;
+            (0..count).map(|binder| 3 + 3 * binder).collect()
+        }
+        Tag::Branch => (3..3 + extra[0] as usize).collect(),
+        Tag::Sequence => {
+            let mut names = Vec::new();
+            let mut at = 4;
+            for _ in 0..extra[2] {
+                let count = crate::store::head_count(extra[at]) as usize;
+                match crate::store::statement_kind(extra[at]) {
+                    StatementKind::Bind => {
+                        names.push(at + 2);
+                        at += 5;
+                    }
+                    StatementKind::Open => {
+                        names.extend(at + 2..at + 2 + count);
+                        at += 2 + count;
+                    }
+                    StatementKind::Join => {
+                        names.push(at + 2);
+                        if extra[at + 3] == crate::store::LABEL {
+                            names.extend(at + 5..at + 5 + count);
+                        }
+                        at += 5 + count;
+                    }
+                    StatementKind::Take => {
+                        let hypotheses = extra[at + 4] as usize;
+                        let others = 2 * extra[at + 6] as usize;
+                        let first = at + 7 + others;
+                        names.extend(first..first + count);
+                        at = first + count + hypotheses;
+                    }
+                }
+            }
+            names
+        }
+        Tag::Variable
+        | Tag::Mention
+        | Tag::Sort
+        | Tag::Unknown
+        | Tag::Application
+        | Tag::Match
+        | Tag::Tuple
+        | Tag::Projection
+        | Tag::Cast
+        | Tag::Ap
+        | Tag::Number
+        | Tag::List
+        | Tag::Offset
+        | Tag::Decided
+        | Tag::Array
+        | Tag::Sized
+        | Tag::Field
+        | Tag::Cut
+        | Tag::Mend => Vec::new(),
+    }
+}

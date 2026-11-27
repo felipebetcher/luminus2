@@ -3,7 +3,8 @@
 //! where each import it mentions is given the same digest.
 //!
 //! The digest of a node at a start is the hash of its head, of the
-//! words of its record with each child left out, of the digest of each
+//! words of its record with each child and each name left out, of the
+//! text of each name (`share.rs`, `name_words`), of the digest of each
 //! child at its start, and for a mention or a sort with a site, of the
 //! site there. A mention of an import is hashed as the digest its caller
 //! gives the import, a name another run finds the member by, never as
@@ -181,9 +182,25 @@ impl Block {
                     let start = offsets.of(child.ordinal as usize);
                     children.push(self.key(child_id, start));
                 }
+                // A name is hashed as its text, never as its number in
+                // the block's table, which another block numbers otherwise.
+                let names = crate::share::name_words(node, extra);
+                for &at in &names {
+                    record[at] = 0;
+                }
                 word(&mut words, length as u32);
                 for value in record {
                     word(&mut words, value);
+                }
+                for &at in &names {
+                    match Id::from_word(extra[at]) {
+                        None => word(&mut words, u32::MAX),
+                        Some(name) => {
+                            let text = store.names.text(name);
+                            word(&mut words, text.len() as u32);
+                            words.extend_from_slice(text.as_bytes());
+                        }
+                    }
                 }
             }
         }

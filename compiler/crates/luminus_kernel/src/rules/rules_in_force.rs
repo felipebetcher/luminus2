@@ -112,8 +112,40 @@ impl<'s> InForce<'s> {
 
     /// Whether any rule may be in force: where none is, no stuck call is
     /// looked at. O(1).
-    pub(crate) fn any(self) -> bool {
+    #[must_use]
+    pub fn any(self) -> bool {
         self.own.is_some() || self.beyond.is_some()
+    }
+
+    /// The lemma of each rule in force on a member, the rules with no
+    /// condition first, each with whether it has one: what a check that
+    /// asks the rules on the member reads (`computation.rs`, `tree_of`).
+    /// None where no rule is in force at all. O(log32 of the blocks with
+    /// rules, and the rules on the member).
+    #[must_use]
+    pub fn lemmas_on(
+        self,
+        block: &Arc<Block>,
+        member: Member,
+    ) -> Option<Vec<(&'s Arc<Block>, Member, bool)>> {
+        if !self.any() {
+            return None;
+        }
+        let symbol = Symbol::of(block, member);
+        let Some(head) = self.on(symbol).and_then(|rules| rules.head(symbol)) else {
+            return Some(Vec::new());
+        };
+        let lemma = |rule: &'s Arc<Rule>, conditional| {
+            let (of, member) = rule.lemma();
+            (of, member, conditional)
+        };
+        Some(
+            head.rules
+                .iter()
+                .map(|rule| lemma(rule, false))
+                .chain(head.conditional_rules.iter().map(|rule| lemma(rule, true)))
+                .collect(),
+        )
     }
 
     /// The rules that hold those on a head: of the module of its block,
@@ -645,6 +677,8 @@ pub(crate) struct Head {
     /// The tree of the left sides of the rules with a condition whose
     /// head it is, which only the decided procedures read.
     pub(crate) conditional: Option<Arc<Node>>,
+    /// The rules with a condition whose head it is.
+    pub(crate) conditional_rules: Vec<Arc<Rule>>,
 }
 
 /// How two calls of one member are compared in the order a rule ends
@@ -702,6 +736,7 @@ impl Rules {
         let mut entry = self.heads.get(&head).cloned().unwrap_or_default();
         if !rule.read_by_conversion() {
             entry.conditional = Some(Node::with(entry.conditional.as_ref(), 1, &rule));
+            entry.conditional_rules.push(Arc::clone(&rule));
             return Self {
                 heads: self.heads.with(head, entry),
                 ..self.clone()

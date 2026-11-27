@@ -23,6 +23,15 @@ the two into a run.
   (`luminus_kernel`, `Part`), a mention of another block hashed as the
   name another run finds its member by; made the first time a part of a
   block is asked, its terms over the shared structure, each node once.
+- `reads`: each way the elaboration of the block depended on what is
+  outside it, as a question and the hash of its answer: a part of a
+  member a rule read (and the rules on a member), a name of another
+  module, what the block asked of the file and the run
+  (`luminus_elaborator`, `outside.rs`), whether rules are in force, and
+  whether each block it imports has levels. Each answer is made by the
+  one function the elaboration asked (`luminus_elaborator::answers`).
+  `verify` reads the head of a record, never its block, the reads in the
+  order made, and stops at the first that changed.
 - `c_types`: the C type of an external that crosses to C, as words, with
   a stack of its own.
 - `words`: the encoding of what a record holds beside the blocks, whose
@@ -31,7 +40,12 @@ the two into a run.
 The test that every block of the base and of the programs of `tests/`
 is its record read back is `luminus_cli/tests/records.rs`; it hashes
 each part of each block and of its copy read back, and of the base in
-two runs, and asks that they agree.
+two runs, and asks that they agree; that each record verifies in the
+run that made it; and that a body changed in a copy of a program drops
+the record that unfolded it and keeps those that read only its type.
+It writes the counts of the base: the bytes of the records and of their
+blocks, the reads of each kind, and the steps a hit saves against the
+reads and the nodes hashed to verify.
 
 It depends on `luminus_elaborator`, `luminus_kernel`, `luminus_syntax`,
 `luminus_terms`, `luminus_structures` and BLAKE3.

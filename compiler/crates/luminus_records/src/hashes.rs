@@ -66,6 +66,15 @@ impl Hashes {
         Self::default()
     }
 
+    /// How many pairs of a node and a start were hashed, of every block.
+    #[must_use]
+    pub fn nodes_hashed(&self) -> usize {
+        self.blocks
+            .values()
+            .map(|hashed| hashed.digests.len())
+            .sum()
+    }
+
     /// How many pairs of a node and a start of a block were hashed for
     /// its parts.
     #[must_use]

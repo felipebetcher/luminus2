@@ -736,7 +736,7 @@ impl<'s, R: Run<'s>> Judging<'_, '_, 's, R> {
             ..
         }) = check
             .state
-            .declaration(&check.run, node.global(), crate::rules::run::Part::Type)
+            .declaration(&check.run, node.global(), crate::rules::run::Part::Kind)
         else {
             return Ok(enters);
         };

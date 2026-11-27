@@ -45,7 +45,6 @@ use luminus_terms::{Block, Member, Read, Stating, Term, Unknown};
 
 use crate::elaboration::{Ck, Elab, Elaboration, Stop, node as at_node};
 use crate::expression::{own, role_mention};
-use crate::names::Stands;
 use luminus_structures::Map;
 
 macro_rules! roles {
@@ -827,25 +826,17 @@ impl<'s> Elaboration<'s> {
     /// declaration did not stand.
     pub(crate) fn role(&mut self, role: Role) -> Option<(&'s Arc<Block>, Member)> {
         let names: &'s crate::names::Names = self.names;
-        if let Some((block, member)) = names.roles.get(&role) {
-            return Some((block, *member));
-        }
         let program: &'s crate::names::Program = self.program;
-        let (module, _) = program.roles.declaration(role)?;
-        if !names.header.below.reaches_roles_of(module) {
-            return None;
-        }
-        if !self.roles_read.contains(&role) {
+        crate::outside::Asking::ask(&self.asked, crate::outside::Asked::Role(role));
+        // A role of a module of roles below is one the block rests on.
+        let below = program
+            .roles
+            .declaration(role)
+            .is_some_and(|(module, _)| names.header.below.reaches_roles_of(module));
+        if !names.roles.contains_key(&role) && below && !self.roles_read.contains(&role) {
             self.roles_read.push(role);
         }
-        match program.module(program.roles.file(module))? {
-            Stands::Module(module) => module
-                .names
-                .roles
-                .get(&role)
-                .map(|(block, member)| (block, *member)),
-            _ => None,
-        }
+        crate::outside::role(names, program, role)
     }
 
     /// The role a member plays that a rule asks for by the member it
@@ -856,23 +847,14 @@ impl<'s> Elaboration<'s> {
         stating: Stating,
         named: Option<(&Arc<Block>, Member)>,
     ) -> Option<Role> {
-        let key = (
-            stating,
-            named.map(|(block, member)| (Arc::as_ptr(block) as usize, member)),
+        crate::outside::Asking::ask(
+            &self.asked,
+            crate::outside::Asked::Stating(
+                stating,
+                named.map(|(block, member)| (Arc::clone(block), member)),
+            ),
         );
-        if let Some(role) = self.names.stated.get(&key) {
-            return Some(*role);
-        }
-        let program: &crate::names::Program = self.program;
-        (0..program.roles.count()).find_map(|module| {
-            if !self.names.header.below.reaches_roles_of(module) {
-                return None;
-            }
-            match program.module(program.roles.file(module))? {
-                Stands::Module(found) => found.names.stated.get(&key).copied(),
-                _ => None,
-            }
-        })
+        crate::outside::stating(self.names, self.program, stating, named)
     }
 
     /// The member of the block in work that plays a role, where a

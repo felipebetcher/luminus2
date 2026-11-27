@@ -437,10 +437,16 @@ constructor goes through (`Elaboration::may_write`), on the one that
 reads a name of another module (`Module::field`), and on the search for
 tokens asking the first before it builds or opens a value.
 
-What a block read of other modules is two lists (`Elaborated`): each
+What a block read outside itself is three lists (`Elaborated`): each
 name it looked up in a module with whether it was found, absent or not
-`public`, and each part of a member the rules read. A record of a block
-kept across runs holds for as long as those answer the same.
+`public`; each part of a member the rules read, the rules on a member
+among them, which a rule notes where it asks whether the member has
+one; and what it asked of the file and the run beside those
+(`luminus_elaborator`, `outside.rs`): a name of the file, a path, a
+root, a role, an instance at a slot, the constructors of a `type` and
+the symbol of an external. Each question has one function that answers
+it, which the elaboration asks. A record of a block kept across runs
+holds for as long as those answer the same (What a run keeps).
 
 ## Rules of computation
 
@@ -1067,4 +1073,11 @@ item by its path and a disambiguator; a block of a shape by the hash of
 what it is. Taking a record gives back an `Elaborated` whose block the
 kernel was shown as it is shown any block, so nothing of a record is
 trusted. A block that did not stand, that said anything, or that states
-a rule of computation has no record.
+a rule of computation has no record. Its reads are each question with
+the hash of its answer, a member an answer names written as its name,
+and a part of a member hashed over its shared structure with each
+mention as the name of what it names; whether rules are in force, and
+whether each block it imports has levels, are read off the scope.
+Verifying a record asks each question again, in the order made, and
+stops at the first that answers otherwise: it costs the reads, never
+the block.

@@ -87,6 +87,14 @@ impl<'b> In<'b> {
         Ok(bytes)
     }
 
+    /// What a record keeps of the hash of an answer, written as its
+    /// bytes.
+    pub(crate) fn answer<const N: usize>(&mut self) -> Result<[u8; N], Unreadable> {
+        let bytes = self.bytes.get(self.at..self.at + N).ok_or(Unreadable)?;
+        self.at += N;
+        bytes.try_into().map_err(|_| Unreadable)
+    }
+
     pub(crate) fn text(&mut self) -> Result<&'b str, Unreadable> {
         std::str::from_utf8(self.bytes()?).map_err(|_| Unreadable)
     }

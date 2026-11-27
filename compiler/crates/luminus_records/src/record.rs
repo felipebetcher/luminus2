@@ -78,6 +78,8 @@ impl From<Unreadable> for Miss {
 #[derive(Default)]
 pub(crate) struct Outside {
     pub(crate) blocks: Vec<BlockName>,
+    /// Each block named, by its number.
+    pub(crate) held: Vec<Arc<Block>>,
     /// The number of each block named, by its address.
     by_block: Map<usize, u32>,
     pub(crate) members: Vec<(u32, u32)>,
@@ -105,6 +107,7 @@ impl Outside {
         };
         let number = self.blocks.len() as u32;
         self.blocks.push(name);
+        self.held.push(Arc::clone(block));
         self.by_block.insert(address, number);
         number
     }
@@ -543,6 +546,8 @@ pub(crate) fn take(
         not_checked: Vec::new(),
         reads: Vec::new(),
         names_read: Vec::new(),
+        asked: Vec::new(),
+        steps: 0,
         rules: Vec::new(),
         roles,
         roles_read: Vec::new(),

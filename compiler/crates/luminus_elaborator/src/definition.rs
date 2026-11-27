@@ -196,10 +196,7 @@ pub fn elaborate<'s>(
     check.keep_reads();
     // The rules of the lemmas of the blocks of the file before this one,
     // and of the modules below that state one.
-    check.rules_in_force(luminus_kernel::InForce::new(
-        &names.rules,
-        names.rules_below().then(|| program.rules()),
-    ));
+    check.rules_in_force(names.rules_in_force(program));
     let mut exports = Vec::new();
     let mut whole = true;
     for &index in &source.statements {
@@ -238,6 +235,7 @@ pub fn elaborate<'s>(
     whole &= check.run().logs.diagnostics.len() == errors;
 
     let reads = check.take_reads();
+    let steps = check.steps_taken();
     let (mut run, region) = check.finish();
     let names_read = run.names_read();
     let roles_read = std::mem::take(&mut run.roles_read);
@@ -247,7 +245,7 @@ pub fn elaborate<'s>(
         .into_iter()
         .map(|(name, statement)| (name.to_owned(), statement))
         .collect();
-    let reads = reads
+    let mut reads: Vec<ReadOf> = reads
         .into_iter()
         .map(|(block, member, part)| ReadOf {
             block: Arc::clone(block),
@@ -255,6 +253,8 @@ pub fn elaborate<'s>(
             part,
         })
         .collect();
+    reads.extend(run.parts_read.take());
+    let asked = crate::outside::Asking::take(&run.asked);
     // A row of a `match` reached on several paths is walked on each, and
     // says there what it says once.
     let mut diagnostics = run.logs.diagnostics.into_vec();
@@ -457,6 +457,8 @@ pub fn elaborate<'s>(
             .collect(),
         reads,
         names_read,
+        asked,
+        steps,
         roles,
         roles_read,
         instances,
@@ -1268,7 +1270,15 @@ fn trait_known(check: &mut Ck<'_>, address: usize, member: Member) -> Option<lum
     use luminus_terms::Read as _;
     match address {
         0 => check.run().writer.known(member),
-        address => check.run_mut().block_at(address)?.known(member),
+        address => {
+            let block = std::sync::Arc::clone(check.run_mut().block_at(address)?);
+            check.run().parts_read.borrow_mut().push(ReadOf {
+                block: std::sync::Arc::clone(&block),
+                member,
+                part: luminus_kernel::Part::Kind,
+            });
+            block.known(member)
+        }
     }
 }
 

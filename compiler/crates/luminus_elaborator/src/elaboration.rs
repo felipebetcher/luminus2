@@ -289,6 +289,12 @@ pub(crate) struct Elaboration<'s> {
     names_seen: Set<(usize, &'s str)>,
     /// The roles read of other modules, each once.
     pub(crate) roles_read: Vec<crate::roles::Role>,
+    /// What the block asked of what is outside it beside the reads of
+    /// the rules and the names of other modules (`outside.rs`).
+    pub(crate) asked: std::cell::RefCell<crate::outside::Asking>,
+    /// The parts of members of other blocks the elaborator read itself,
+    /// beside those the rules read.
+    pub(crate) parts_read: std::cell::RefCell<Vec<crate::names::ReadOf>>,
     /// The roles the block in work plays, each once a statement declared
     /// it and it stood (`definition.rs`, `state_role`).
     pub(crate) roles_in_work: Vec<(crate::roles::Role, Member)>,
@@ -468,6 +474,8 @@ impl<'s> Elaboration<'s> {
             names_read: Vec::new(),
             names_seen: Set::default(),
             roles_read: Vec::new(),
+            asked: std::cell::RefCell::default(),
+            parts_read: std::cell::RefCell::default(),
             roles_in_work: Vec::new(),
             instances_in_work: Vec::new(),
             instances_failed: Vec::new(),
@@ -866,22 +874,15 @@ impl<'s> Elaboration<'s> {
         member: Member,
     ) -> Option<&[Constructor]> {
         match block {
-            None => self.own_types.get(&member),
+            None => self.own_types.get(&member).map(Vec::as_slice),
             Some(block) => {
-                let address = Arc::as_ptr(block) as usize;
-                let names = match self.program.home(address) {
-                    Some(module) => &module.names,
-                    None => self.names,
-                };
-                let key = (address, member);
-                names.types.get(&key).or_else(|| {
-                    // A shape of another module, which no module holds.
-                    let module = self.program.shape(address)?;
-                    module.names.types.get(&key)
-                })
+                crate::outside::Asking::ask(
+                    &self.asked,
+                    crate::outside::Asked::Constructors(Arc::clone(block), member),
+                );
+                crate::outside::constructors(self.names, self.program, block, member)
             }
         }
-        .map(Vec::as_slice)
     }
 
     /// The mention of a member of another block that the block states

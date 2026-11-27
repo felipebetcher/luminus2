@@ -136,6 +136,13 @@ it is for, the rule it runs, its cost and what it does not read yet.
   (`luminus_kernel`, `parts.rs`): `cast`, `ap`, the address of a field,
   the cut, the mend, a list, an array and a list of cells seen as an
   array.
+- `outside`: what a block asks of what is outside it beside the parts
+  the rules read and the names of other modules (`Asked`): a name of the
+  file, a path, a root, a role, the role a member named plays, an
+  instance at a slot, the constructors of a `type` of another block and
+  the symbol of a declared function; and the one function that answers
+  each (`answers`), which the elaboration asks and so does whoever
+  verifies a record of the block (`luminus_records`).
 - `paths`: the one point where a path leaves a block.
 - `places`: a path of the source as one place, a root and its steps,
   read, written and addressed; and which binders have a cell.

@@ -698,7 +698,18 @@ fn constructor_number(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Option<
         return Ok(None);
     };
     let declaration = match mentioned.block {
-        Some(block) => block.declaration(mentioned.member),
+        Some(block) => {
+            check
+                .run()
+                .parts_read
+                .borrow_mut()
+                .push(crate::names::ReadOf {
+                    block: std::sync::Arc::clone(block),
+                    member: mentioned.member,
+                    part: luminus_kernel::Part::Kind,
+                });
+            block.declaration(mentioned.member)
+        }
         None => check.run().writer.declaration(mentioned.member),
     };
     Ok(match declaration {

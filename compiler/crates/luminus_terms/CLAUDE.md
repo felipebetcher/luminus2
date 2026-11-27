@@ -153,8 +153,10 @@ only way to make one, and the block a finished one is frozen into.
   in the same words.
 - `digest.rs` is what a term of a frozen block is as a digest
   (`Block::digest`): Merkle hashing over the shared structure, each
-  node at each start of its sites once, a mention of an import hashed
-  as the digest its caller gives the import. The hash is the caller's.
+  node at each start of its sites once, a name hashed as its text, never
+  its number in the block's table (`share.rs`, `name_words`, the one list
+  of where a form holds a name), and a mention of an import hashed as
+  the digest its caller gives the import. The hash is the caller's.
 - `Read` is how a builder and a block are read alike, one form at a time.
   A reader of a block sees no unknown, by type. `Read::tag` is the form
   of a term without its parts (`Tag`), for a rule that asks no more: a
