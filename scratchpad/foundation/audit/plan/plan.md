@@ -121,7 +121,40 @@ Stage 1, the defects and the structures their fixes need, is done.
     known, while an order waits as a walk for the type (`operators.rs`,
     `Step::Compare`); an equation stated at an unknown type with only its
     instance waiting, as Lean's `BEq ?α`, would let it wait as an order
-    does.
+    does;
+  - a token whose type waits on a default is never searched for once the
+    default comes in. `examples/heap.lus` stops there (LUS4020 at
+    `deallocate`), and so does this program. Accepted is right: one
+    `Heap` is in scope and `make` takes it (`tokens.md`, a `Heap` is
+    found by its type).
+
+    ```
+    (Effects, open_heap, close_heap) = std.effects;
+    (Allocator, malloc) = std.memory;
+    Box = type (A: Allocator = malloc, instance: A.Instance = A.home(.())) { (count: u64) };
+    external make: function (A: constant Allocator = malloc, instance: A.Instance = A.home(.()), state: A.State(instance))
+        -> (state, made: Box(A = A, instance = instance));
+    external drop: function (A: constant Allocator = _, instance: A.Instance = _, state: A.State(instance), box: Box(A = A, instance = instance))
+        -> (state);
+    main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+        open_heap();
+        b = make().made;
+        drop(box = b); // LUS4020: `make().made.0` and `_.1` answer
+        close_heap();
+    };
+    ```
+
+    The request for `make`'s `state` is `A.State(instance)`. At the end
+    of its statement the search waits on `A` (`unify.rs`, `staged`).
+    When the defaults come in the run is woken, and there the search
+    stage takes no token (`takes`, `Stage::Token` only where a statement
+    ends). The one-value stage takes it and builds `Heap.()` from
+    nothing while the `Heap` of `open_heap` is in scope. Letting the
+    search run when woken, and the one-value stage take no token, gets
+    past that and stops at `instance: A.Instance`: it was made a token
+    request while `A` was unknown, and is searched as one (LUS4018). So
+    the role a binder whose type waits is given, and the stage that
+    answers it once woken, are one design with the first item.
 - **The cause.** The design that opened a statement in front before its
   part and read the count ahead was set aside (`README.md`, Open, with
   the two `wip/` branches): the search keeps its own account of a path
