@@ -66,9 +66,7 @@ use luminus_kernel::{
 };
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
-use luminus_terms::{
-    Acts, Block, Class, Import, Kind, Member, Read as _, Site, Target, Term, Unknown,
-};
+use luminus_terms::{Acts, Block, Class, Kind, Member, Read as _, Target, Term, Unknown};
 
 use crate::context::Context;
 use crate::logs::Logs;
@@ -269,7 +267,7 @@ pub(crate) type Held<'s> = (&'s Arc<Block>, Member, bool);
 pub(crate) struct Elaboration<'s> {
     /// The block written, and the environment of the scope the next
     /// node stands in.
-    pub(crate) writer: Writer,
+    pub(crate) writer: Writer<'s>,
     pub(crate) statement: Statement<'s>,
     pub(crate) statement_index: u32,
     /// Where the walk last said it stands.
@@ -315,7 +313,6 @@ pub(crate) struct Elaboration<'s> {
     /// The role whose expected type the walk reads, where it reads one
     /// (`roles.rs`, `fits_expected`): its names are roles.
     pub(crate) reading_role: Option<crate::roles::Reading>,
-    imported: Vec<(&'s Arc<Block>, Member)>,
     pub(crate) own: Map<&'s str, Own>,
     pub(crate) own_types: Map<Member, Vec<Constructor>>,
     /// Each `type` that nothing binds and mentions no other member of the
@@ -369,10 +366,8 @@ pub(crate) struct Elaboration<'s> {
 
     pub(crate) places: Vec<Place>,
     /// Where each site was written, for what its levels refuse.
-    pub(crate) site_places: Vec<(Site, Place)>,
     /// The mention of the lemma of each rule of computation a comparison
     /// read, by the address of its block and its member.
-    rule_mentions: Map<(usize, Member), Term>,
 
     /// The refinement in force, as the rules last told the walk
     /// (`sync_refinement`).
@@ -479,7 +474,6 @@ impl<'s> Elaboration<'s> {
             statement_index: 0,
             standing_at: At::Node(statement.root()),
             names,
-            imported: Vec::new(),
             own: Map::default(),
             own_types: Map::default(),
             shapes: Vec::new(),
@@ -503,8 +497,6 @@ impl<'s> Elaboration<'s> {
             conditions_asked: Vec::new(),
             cycles: crate::termination::Cycles::default(),
             places: Vec::new(),
-            site_places: Vec::new(),
-            rule_mentions: Map::default(),
             sequences_ended: Vec::new(),
             closed: Vec::new(),
             local_members: Vec::new(),
@@ -850,13 +842,7 @@ impl<'s> Elaboration<'s> {
 
     /// What a mention of a member of another block names.
     pub(crate) fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
-        let target = self.writer.import(block, member);
-        if let Target::Imported(import) = target
-            && import.index() == self.imported.len()
-        {
-            self.imported.push((block, member));
-        }
-        target
+        self.writer.import(block, member)
     }
 
     /// The constructors of a `type`, where the member is one.
@@ -882,26 +868,6 @@ impl<'s> Elaboration<'s> {
             }
         }
         .map(Vec::as_slice)
-    }
-
-    /// The mention of a member of another block that the block states
-    /// it read beside its terms (`Block::rules`), once for each member,
-    /// at a site of its own where that block has levels: it is typed at
-    /// its levels where it is read. No term of a member writes the site,
-    /// so it is no level a mention of this block reads (`luminus_terms`,
-    /// `Levels`).
-    pub(crate) fn stated_read(&mut self, block: &'s Arc<Block>, member: Member) -> Term {
-        let key = (Arc::as_ptr(block) as usize, member);
-        if let Some(mention) = self.rule_mentions.get(&key) {
-            return *mention;
-        }
-        let target = self.import(block, member);
-        let (mention, site) = self.writer.state_read(target, block.has_levels());
-        if let Some(site) = site {
-            self.site_made(site);
-        }
-        self.rule_mentions.insert(key, mention);
-        mention
     }
 
     /// The module of a block, where it is of another file.
@@ -996,14 +962,14 @@ impl<'s> Elaboration<'s> {
 impl<'s> Run<'s> for Elaboration<'s> {
     type Unknown = Unknown;
     /// None before the first place is said.
-    type Root = Writer;
-    type Writing = Writer;
+    type Root = Writer<'s>;
+    type Writing = Writer<'s>;
 
-    fn root(&self) -> &Writer {
+    fn root(&self) -> &Writer<'s> {
         &self.writer
     }
 
-    fn writing(&mut self) -> &mut Writer {
+    fn writing(&mut self) -> &mut Writer<'s> {
         &mut self.writer
     }
 
@@ -1030,18 +996,10 @@ impl<'s> Run<'s> for Elaboration<'s> {
         self.unknowns.get(unknown).and_then(|entry| entry.type_)
     }
 
-    fn site_made(&mut self, site: Site) {
-        self.site_places.push((site, self.place(self.standing_at)));
-    }
-
     fn made(&mut self, unknown: Unknown, type_: Value<Unknown>) {
         let place = self.place(self.standing_at);
         let entry = self.entry(unknown, Some(type_), place, Purpose::Made);
         self.unknowns.push(entry, false);
-    }
-
-    fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
-        self.imported[import.index()]
     }
 
     fn solution(&self, unknown: Unknown) -> Option<Term> {
@@ -1077,17 +1035,13 @@ impl<'s> Run<'s> for Elaboration<'s> {
             .wait_new(on, Waiting::new(Waits::Kind(question), place, refined));
     }
 
-    fn stated(
+    fn stated_member(
         &mut self,
         stating: luminus_terms::Stating,
         named: Option<(&'s Arc<Block>, Member)>,
-    ) -> Option<Term> {
-        // The lemma of a rule names itself; any other read is of the member
-        // of the role the rule asks for. The kernel reads what is stated
-        // and nothing else.
-        if let (luminus_terms::Stating::Rule, Some((block, member))) = (stating, named) {
-            return Some(self.stated_read(block, member));
-        }
+    ) -> Option<(&'s Arc<Block>, Member)> {
+        // The member of the role the rule asks for. The kernel writes its
+        // mention and checks it is stated that role of the member named.
         // The instance of a judgment at a former, from the table of
         // instances at the slot of the judgment's role and the former.
         if let (luminus_terms::Stating::Instance(judgment), Some((block, former))) =
@@ -1100,9 +1054,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
                 (Arc::as_ptr(block) as usize, former),
             );
             return match self.instance(slot) {
-                crate::operators::InTable::Declared(Some(block), member) => {
-                    Some(self.stated_read(block, member))
-                }
+                crate::operators::InTable::Declared(Some(block), member) => Some((block, member)),
                 // An instance whose declaration failed may be the one:
                 // what asks rests on it, as at the table's stage.
                 crate::operators::InTable::RestsOn(name, failure) => {
@@ -1121,15 +1073,12 @@ impl<'s> Run<'s> for Elaboration<'s> {
                 (Arc::as_ptr(block) as usize, former),
             );
             return match self.instance(slot) {
-                crate::operators::InTable::Declared(Some(block), member) => {
-                    Some(self.stated_read(block, member))
-                }
+                crate::operators::InTable::Declared(Some(block), member) => Some((block, member)),
                 _ => None,
             };
         }
         let role = self.stating_role(stating, named)?;
-        let (block, member) = self.role(role)?;
-        Some(self.stated_read(block, member))
+        self.role(role)
     }
 
     fn reserved_decided(&self, reserved: Unknown) -> Option<bool> {
@@ -1218,10 +1167,6 @@ impl<'s> Writes<'s> for Elaboration<'s> {
         value: Value<Unknown>,
     ) -> Result<(), Refusal<Unknown>> {
         crate::unify::fits_or_waits(check, written, value)
-    }
-
-    fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
-        Elaboration::import(self, block, member)
     }
 
     type Trial = Attempt<'s>;

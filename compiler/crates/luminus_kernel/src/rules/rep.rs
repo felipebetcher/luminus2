@@ -10,7 +10,7 @@
 //!   `address_rep(at)` and the cells of an array `rep_cells(cells)`,
 //!   whatever the value: each a definition of the library stated
 //!   `RepWord`, which the block in work states it read
-//!   (`Run::stated`), since the two of `bytes.lus` are of a module the
+//!   (`Check::stated_mention`), since the two of `bytes.lus` are of a module the
 //!   prelude cannot name. What a word gives is compared with the type
 //!   `rep` states before it is given, so a word of another type is no
 //!   answer;

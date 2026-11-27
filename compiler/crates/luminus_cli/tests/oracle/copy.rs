@@ -279,9 +279,9 @@ impl Seen<'_> {
 /// A copy in work.
 pub struct Copy<'b> {
     from: &'b Block,
-    pub builder: TermBuilder,
+    pub builder: TermBuilder<'b>,
     change: Change,
-    others: Others,
+    others: &'b Others,
     sites: Map<Site, Site>,
     names: Map<Name, Name>,
     /// Each binder open in the block, the innermost last.
@@ -334,8 +334,8 @@ pub struct Copy<'b> {
 
 /// Copies a block with one change. Freezing what it gives may fail, where
 /// the change leaves a term that no builder can freeze.
-pub fn copy(from: &Block, change: Change, others: &Others) -> TermBuilder {
-    let mut copy = Copy::new(from, change, others.clone(), None);
+pub fn copy<'b>(from: &'b Block, change: Change, others: &'b Others) -> TermBuilder<'b> {
+    let mut copy = Copy::new(from, change, others, None);
     copy.members();
     copy.builder
 }
@@ -344,12 +344,12 @@ pub fn copy(from: &Block, change: Change, others: &Others) -> TermBuilder {
 /// at its occurrence written again with its change: the builder, and for
 /// each try the term written at the occurrence and the term written for
 /// the try, both in the builder, in the order of the tries.
-pub fn copy_trying(
-    from: &Block,
-    others: &Others,
+pub fn copy_trying<'b>(
+    from: &'b Block,
+    others: &'b Others,
     tries: &[(usize, Change)],
-) -> (TermBuilder, Vec<(Term, Term)>) {
-    let mut copy = Copy::new(from, Change::Nothing, others.clone(), None);
+) -> (TermBuilder<'b>, Vec<(Term, Term)>) {
+    let mut copy = Copy::new(from, Change::Nothing, others, None);
     for (index, (at, change)) in tries.iter().enumerate() {
         copy.tries
             .entry(*at)
@@ -367,8 +367,8 @@ pub fn copy_trying(
 }
 
 /// Walks a block as `copy` does, and shows each occurrence.
-pub fn walk<'b>(from: &'b Block, others: &Others, seen: &'b mut dyn FnMut(Seen<'b>)) {
-    let mut copy = Copy::new(from, Change::Nothing, others.clone(), Some(seen));
+pub fn walk<'b>(from: &'b Block, others: &'b Others, seen: &'b mut dyn FnMut(Seen<'b>)) {
+    let mut copy = Copy::new(from, Change::Nothing, others, Some(seen));
     copy.members();
 }
 
@@ -387,7 +387,7 @@ impl<'b> Copy<'b> {
     fn new(
         from: &'b Block,
         change: Change,
-        others: Others,
+        others: &'b Others,
         seen: Option<&'b mut dyn FnMut(Seen<'b>)>,
     ) -> Self {
         Self {
@@ -679,23 +679,22 @@ impl<'b> Copy<'b> {
             Target::Own(member) => Target::Own(member),
             Target::Imported(import) => {
                 let (block, member) = self.from.imported(import);
-                let block = Arc::clone(block);
-                self.builder.import(&block, member)
+                self.builder.import(block, member)
             }
         }
     }
 
-    fn mention_of(&mut self, (block, member): (Arc<Block>, Member)) -> Term {
-        let target = self.builder.import(&block, member);
+    fn mention_of(&mut self, (block, member): &'b (Arc<Block>, Member)) -> Term {
+        let target = self.builder.import(block, *member);
         let site = block.has_levels().then(|| self.builder.site());
         self.builder.mention(target, site)
     }
 
     fn other(&mut self, other: Other) -> Term {
         let member = match other {
-            Other::PoisonType => self.others.poison_type.clone(),
-            Other::Once => self.others.once.clone(),
-            Other::Grow => self.others.grow.clone(),
+            Other::PoisonType => &self.others.poison_type,
+            Other::Once => &self.others.once,
+            Other::Grow => &self.others.grow,
         };
         self.mention_of(member)
     }
@@ -856,7 +855,7 @@ impl<'b> Copy<'b> {
         }
         let edit = self.edit_here(at);
         match &edit {
-            Some(Edit::Poison) => return self.mention_of(self.others.poison.clone()),
+            Some(Edit::Poison) => return self.mention_of(&self.others.poison),
             Some(Edit::Other(other)) => return self.other(*other),
             Some(Edit::Own(member)) => return self.builder.mention(Target::Own(*member), None),
             Some(Edit::Lambda) => {
@@ -1048,7 +1047,7 @@ impl<'b> Copy<'b> {
                 let respects = match (respects, &edit) {
                     (None, Some(Edit::SurplusRespects)) => {
                         let names: Vec<_> = (0..3).map(|_| (self.builder.bind(), None)).collect();
-                        let body = self.mention_of(self.others.poison.clone());
+                        let body = self.mention_of(&self.others.poison);
                         Some(self.builder.branch_with(&names, &[], body))
                     }
                     (respects, _) => respects,
@@ -1486,7 +1485,7 @@ impl<'b> Copy<'b> {
         for (position, type_) in form.hypotheses.iter().enumerate() {
             let written = self.typed(|copy| copy.term(type_));
             let written = match (&self.others.unit, unit && position == 0) {
-                (Some(unit), true) => self.mention_of(unit.clone()),
+                (Some(unit), true) => self.mention_of(unit),
                 _ => written,
             };
             hypotheses.push(written);

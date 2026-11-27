@@ -757,8 +757,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   rule asks for by the member the role names (`Known::stating`) is one
   the block in work states it read beside its terms (`Block::rules`),
   and so is the lemma of a rule of computation: one key, the kind of
-  the role (`Stating`) and the member it names, asked through one hook
-  (`Run::stated`) and checked to be stated so (`Check::stated_mention`).
+  the role (`Stating`) and the member it names. The frozen block states
+  the mention (`Check::reading_stated`); for the block in work whoever
+  writes it names the member of any role but a rule's, whose lemma names
+  itself (`Run::stated_member`), and the check writes the mention, once
+  a member, at a site of its own. Either way the mention is checked to
+  be stated so (`Check::stated_mention`).
   A rule that writes a member of the library into a term adds a
   variant of `Stating`, and no map and no hook.
 - `numbers.rs` is numbers in binary. A value has one more kind of node,

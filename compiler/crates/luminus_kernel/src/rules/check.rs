@@ -47,6 +47,16 @@ pub struct Check<'s, R: Run<'s>> {
     /// statement reserved in front, turns out an action: a call of it
     /// where nothing runs, in the order the rules told it (`lean`).
     pub(crate) leans_at: Vec<(crate::rules::action::Leaned<R::Unknown>, Spot)>,
+    /// The spot the driver stands at (`Check::at`): where a walk taken
+    /// up stands, which is not the spot its count blames.
+    pub(crate) standing: Spot,
+    /// Each site of the block in work the rules made, with the spot the
+    /// driver stood at, in the order made (`new_site`).
+    pub(crate) sites_made: Vec<(luminus_terms::Site, Spot)>,
+    /// What the frozen block states it read beside its terms, by the
+    /// role a rule asks and the member it names, for a run that reads
+    /// it (`Check::stated_mention`).
+    pub(crate) stated_reads: Option<&'s crate::rules::known::StatedReads>,
     /// The facts about levels the rules ask, where the check keeps them:
     /// the kernel's walk keeps each, an elaborator's none (`facts.rs`).
     /// Given when the check is made, and only there.
@@ -91,6 +101,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             comparing: None,
             in_force: crate::rules::rules_in_force::InForce::default(),
             leans_at: Vec::new(),
+            standing: Spot::default(),
+            sites_made: Vec::new(),
+            stated_reads: None,
             keeping: None,
             tries: None,
         }
@@ -185,6 +198,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // The driver gives it, between its attempts.
             in_force: _,
             leans_at,
+            // The driver says where it stands, and a site made stays in
+            // the builder, given up or not.
+            standing: _,
+            sites_made: _,
+            // The block states them, and the check is given them once.
+            stated_reads: _,
             keeping,
             tries: _,
         } = self;
@@ -270,6 +289,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// leaned on, in the order they were noted (`lean`).
     pub fn take_leans(&mut self) -> Vec<(crate::rules::action::Leaned<R::Unknown>, Spot)> {
         std::mem::take(&mut self.leans_at)
+    }
+
+    /// Each site of the block in work the rules made, with the spot the
+    /// driver stood at when it was made, in the order made.
+    #[must_use]
+    pub fn sites_made(&self) -> &[(luminus_terms::Site, Spot)] {
+        &self.sites_made
+    }
+
+    /// The sites made, as `sites_made`, taken: what the walk of the block
+    /// in work made once it is done.
+    pub fn take_sites(&mut self) -> Vec<(luminus_terms::Site, Spot)> {
+        std::mem::take(&mut self.sites_made)
     }
 
     /// Keeps what the rules read of other blocks from now on, for

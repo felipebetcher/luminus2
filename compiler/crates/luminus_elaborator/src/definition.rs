@@ -238,6 +238,7 @@ pub fn elaborate<'s>(
     whole &= check.run().logs.diagnostics.len() == errors;
 
     let reads = check.take_reads();
+    let sites_made = check.take_sites();
     let (mut run, region) = check.finish();
     let names_read = run.names_read();
     let roles_read = std::mem::take(&mut run.roles_read);
@@ -313,7 +314,7 @@ pub fn elaborate<'s>(
                         refused,
                         shown.blamed,
                         &run.places,
-                        &run.site_places,
+                        &sites_made,
                         &sites,
                     ));
                 }
@@ -581,7 +582,7 @@ pub(crate) fn kernel_refused(
     refused: Refused,
     blamed: Option<Site>,
     places: &[Place],
-    site_places: &[(Site, Place)],
+    sites_made: &[(Site, luminus_kernel::Spot)],
     sites: &[Option<Site>],
 ) -> Option<Diagnostic<Place>> {
     let place = *match refused.member {
@@ -594,11 +595,12 @@ pub(crate) fn kernel_refused(
             // The site of the block, back to the site the walk wrote.
             let written = blamed.and_then(|site| {
                 let index = sites.iter().position(|copy| *copy == Some(site))?;
-                site_places
+                let (_, spot) = sites_made
                     .iter()
-                    .find(|(written, _)| written.index() == index)
+                    .find(|(written, _)| written.index() == index)?;
+                Place::of_spot(*spot)
             });
-            let place = written.map_or(place, |(_, place)| *place);
+            let place = written.unwrap_or(place);
             Diagnostic::new(Code::UniverseCycle, place, Message::new(""))
         }
         Wrong::Bound(budget) => Diagnostic::new(

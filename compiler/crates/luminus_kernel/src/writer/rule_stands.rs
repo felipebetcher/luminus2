@@ -80,9 +80,7 @@
 
 use std::sync::Arc;
 
-use luminus_terms::{
-    Block, Declaration, Form, Import, Member, Read, Stating, Target, Term, TermBuilder, Unknown,
-};
+use luminus_terms::{Block, Declaration, Form, Member, Read, Term, TermBuilder, Unknown};
 
 use luminus_structures::{GrowingStack, deeper, natural};
 
@@ -165,8 +163,6 @@ pub fn rule_stands(
     let with = scope.with(Arc::clone(&rule));
     let run = Proposal {
         writer: Writer::new(),
-        imported: Vec::new(),
-        mentions: Map::default(),
     };
     let mut check = Check::new(run, Region::new(), limits);
     check.rules_in_force(InForce::new(&with, Some(beyond)));
@@ -246,53 +242,24 @@ pub fn rule_stands(
 /// rules in force are those of the file, the one asked about among
 /// them, and those of the other modules.
 struct Proposal<'s> {
-    writer: Writer,
-    imported: Vec<(&'s Arc<Block>, Member)>,
-    mentions: Map<Symbol, Term>,
+    writer: Writer<'s>,
 }
 
 impl<'s> Run<'s> for Proposal<'s> {
     type Unknown = Unknown;
-    type Root = TermBuilder;
-    type Writing = Writer;
+    type Root = TermBuilder<'s>;
+    type Writing = Writer<'s>;
 
-    fn root(&self) -> &TermBuilder {
+    fn root(&self) -> &TermBuilder<'s> {
         &self.writer.builder
     }
 
-    fn writing(&mut self) -> &mut Writer {
+    fn writing(&mut self) -> &mut Writer<'s> {
         &mut self.writer
-    }
-
-    fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
-        self.imported[import.index()]
     }
 
     fn solution(&self, unknown: Unknown) -> Option<Term> {
         self.writer.builder.solution(unknown)
-    }
-
-    fn stated(
-        &mut self,
-        stating: Stating,
-        named: Option<(&'s Arc<Block>, Member)>,
-    ) -> Option<Term> {
-        let (Stating::Rule, Some((lemma, member))) = (stating, named) else {
-            return None;
-        };
-        let key = Symbol::of(lemma, member);
-        if let Some(mention) = self.mentions.get(&key) {
-            return Some(*mention);
-        }
-        let target = self.writer.builder.import(lemma, member);
-        if let Target::Imported(import) = target
-            && import.index() == self.imported.len()
-        {
-            self.imported.push((lemma, member));
-        }
-        let mention = self.writer.builder.mention(target, None);
-        self.mentions.insert(key, mention);
-        Some(mention)
     }
 }
 

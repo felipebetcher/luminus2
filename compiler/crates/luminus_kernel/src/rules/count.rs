@@ -1523,8 +1523,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.oblige(Obligation::Unchanged { mark, type_ })
     }
 
+    /// Says where the driver stands: the spot the count blames from
+    /// here on, and where a site made from here on was made.
     pub fn at(&mut self, place: Spot) {
         self.count.place = place;
+        self.standing = place;
     }
 
     /// Announces a part that a rule will be given once it is walked: the

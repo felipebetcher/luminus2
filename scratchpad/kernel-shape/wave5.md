@@ -165,6 +165,8 @@ context holds.
 | step 1 | 21.77 G | 46.1 to 46.3 MB |
 | step 2 | 21.71 to 21.77 G | 45.3 to 46.2 MB |
 | step 3, with step 6 | 21.78 to 21.82 G | 45.2 to 46.3 MB |
+| the imports (of step 7) | 21.82 to 21.85 G | 46.6 to 46.9 MB |
+| the ranks merged, and step 4's stated mentions | 21.61 to 21.64 G | 44.2 to 44.9 MB |
 
 The footprint moves by about a megabyte between two runs of the same
 binary, so step 1 holds nothing new: a `Standing` is twelve bytes in
@@ -370,27 +372,115 @@ and its methods `walks`, `fact`, `one`, `field`, `definable`,
 and `Checkpoint`, and `Check::keeping`. The elaborator's run and the
 run of the kernel's tests did not change.
 
+## The imports
+
+**Done**, a piece of step 7 brought forward. `Run::imported` and
+`Writes::import` are gone, and so are the tables beside the builder's
+in the elaborator, in `Proposal` (`rule_stands.rs`) and in the run of
+the kernel's tests.
+
+- The builder's table is the one table of imports: it holds each block
+  as the program shares it, `&'s Arc<Block>` (`TermBuilder<'s>`,
+  `Writer<'s>`), and freezing gives the frozen block a hold of its own,
+  as it did. An import goes through the writer, the one door, whoever
+  makes it: the elaborator, `Proposal`, quote.
+- Whoever reads the block in work reads its slots: `Run::Root` is
+  `Read + Imports<'s>` (`luminus_terms`, `form.rs`), which a frozen block
+  shared for `'s` (`&'s Block`), a builder, a writer and the oracle's
+  tries each answer from their one table. So the plain admission's root
+  is `&'s Block`, read through a reference (`Read for &R`), and
+  `Admission` holds no block beside its reader.
+
+**What it settled that this file had not.** "One table the check holds"
+is the builder's, read through the block in work: the frozen block is
+its own table, so a second one held by the check would be a copy. The
+check holds it once step 7 makes the block in work the check's `Work`.
+The cost is the lifetime on the builder: a test that writes a block by
+hand holds the blocks it imports as long as its builder, and a closure
+that writes into such a builder is given its type by a function
+(`writing`, `known_as`), since a closure's own annotation would make it
+hold for every lifetime.
+
+**Costs.** Nothing a run of one binary does not move: a slot holds a
+reference where it held an `Arc`, and the elaborator's table of
+references is gone.
+
+## Step 4
+
+**In work: the kernel writes every stated mention, and every site is
+the check's.** `Run::site_made` is gone, and `Run::stated` is
+`Run::stated_member`: whoever writes the block names the member of a
+role a rule asks for, and nothing more.
+
+- The check reads or writes the mention itself (`known.rs`,
+  `stated_read`). A frozen block states it, and the admission gives
+  the check the table of its statements (`Check::reading_stated`,
+  `StatedReads`), so `Admission` answers nothing of it. A run that
+  writes is asked the member, but for the lemma of a rule, which names
+  itself and is asked of no one; the check writes its mention through
+  the writer, once a member, at a new site where its block has levels.
+  The writing side is `Importing<'s>` (`typed.rs`), the twin of
+  `Imports<'s>`: the writer imports, keeps the index from a slot to its
+  stated mention, and `Reads` does neither. `Proposal` and the
+  elaborator keep no table of mentions (`rule_mentions` is gone).
+- Each site the rules make is kept on the check with the spot the
+  driver stands at (`new_site`, `sites_made`, `take_sites`). That spot
+  is `Check::standing`, set by `Check::at` with the count's and not
+  swapped by `resume`, so it is where the elaborator stood
+  (`standing_at`) when it placed a site itself. A refusal of levels
+  reads its place from it (`kernel_refused`, `Place::of_spot`). A site
+  made in an attempt given up stays in the builder, so the list keeps
+  it, as `site_places` did; the checkpoint names both fields.
+
+**What it showed.** `content_of` and `cells_of` are not the companions
+the role `Array` states (`Known::Former`, `cells`), which the kernel's
+own run reads: tried, `Content` read under the reading of the array's
+mention shares the levels of that mention, and 17 programs then say
+LUS2006 at `array_length` (`memory/valid.lus`, `tokens/heads.lus`
+among them). The elaborator's mention of the role has a site of its
+own, which is the general case. So they stay the members of the roles
+`Content` and `List`, applied, and become data with the rest.
+
+**Costs.** After the merge of the ranks and this piece together:
+21.61 to 21.64 G instructions and 44.2 to 44.9 MB. Not measured apart.
+
 ## What the next step needs
 
-**Step 4, roles and instances, and the sites made.** Not begun, and it
-needs one piece of step 7 first.
+**The rest of step 4: the member is data.** What is left is
+`Run::stated_member` and `Run::content_of` and `Run::cells_of`, each a
+lookup the elaborator makes over its names. What the code showed of
+the lookup, beyond the notes below:
 
-- *The imports go first.* Made data, a stated member and a role
-  applied (`content_of`, `cells_of`) are members of other blocks that
-  the kernel itself must write a mention of, which imports them into
-  the block in work. Today every import is written twice: in the
-  builder's table and in a table of `&'s` references beside it that
-  `Run::imported` reads (`Elaboration::import`, `imported`; the same in
-  `rule_stands.rs`, `Proposal`). A rule of the kernel that imports
-  through the writer leaves the second table short, and one that
-  imports through `Run` is a call up. So the import through the check,
-  one table the check holds and `Run::imported` gone (of step 7), comes
-  before step 4. The kernel's own run has no writer: where it is given
-  a member it reads the mention its block states (`Stated::mentions`),
-  and its `cells_of` reads the companions the role `Array` states.
+- A row of a role is `(Stating, named)`, and the member that answers it
+  is the member that states it: `Names::add` maps the row to the role
+  the member plays (`names.stated`), and the role to that same member
+  (`names.roles`). Each role has one declaration in the run, so a row
+  answers one member wherever it is read, and only whether the file
+  sees it changes: its own rows, and those of each module of roles it
+  is above (`reaches_roles_of`). So each module can keep a persistent
+  map from a row to its member, made where `names.stated` is, and the
+  check be given the file's own and those of the modules of roles below
+  it, as `InForce` holds the rules: no copy, and a lookup O(the modules
+  of roles), as `stating_role` is now.
+- A row of an instance is `(Instance(judgment) or View, former)`. Its
+  slot needs the trait, the member of the role of the judgment, which
+  is itself a role read. The slot is read in the file, the module of
+  the former and the module of the trait (a module of roles, since the
+  trait plays one). Keyed by the row instead of the slot, a module's
+  table needs the role its trait plays where the instance is added.
+- Told, not read: an instance whose declaration failed makes the
+  asking rest on it (`resolve::untyped`, the first of the statement);
+  and each role read from a module of roles (`roles_read`). The second
+  may need no list: the block states every member it read so
+  (`Block::rules`), and the role each plays is `played_by`.
+- `content_of` and `cells_of`: the members of the roles `Content` and
+  `List`, given with the rest, applied by the kernel through the
+  writer, as `role_applied` does through `unify::applied`.
 
-- `stated` answers the mention of a member the block states it read,
-  in the role `Stating` of a member: the lemma of a rule names itself;
+The notes the session before wrote, for the parts still open:
+
+- `stated_member` answers the member the block may state it read, in
+  the role `Stating` of a member:
   the instance of a judgment at a former and the instance of `View` at
   a former come from the table of instances, by the slot of the role
   and the former (`Program::instance`, through the module of the trait
@@ -399,14 +489,6 @@ needs one piece of step 7 first.
   An instance whose declaration failed answers that the asking rests
   on that failure (`resolve::untyped`): what a rule tells, kept by the
   check.
-- The kernel's run answers from the mentions its block states
-  (`Stated::mentions`); the elaborator writes the mention
-  (`stated_read`, `Writer::state_read`, once a member) and makes a site
-  where the block has levels. As data, the check is given the member
-  each row names, and writes or reads the mention itself: the writer's
-  or the frozen block's, the `Work` of step 7.
-- `content_of` and `cells_of` apply the members of the roles `Content`
-  and `List` (`role_applied`): the same data, applied by the kernel.
 - What the lookups read moves while the block is written, so the data
   is a version the driver gives again where it moves, as `stand_at`:
   the roles of the file so far (`Names::roles`) and of the modules of
@@ -418,9 +500,3 @@ needs one piece of step 7 first.
   block keeps beside its reads), and an instance whose declaration
   failed (`InTable::RestsOn`). The first is a read of the one door of
   step 3; the second the asking's own refusal.
-- `site_made`: once the kernel writes the stated mention, the sites
-  made are one list on the check, each at the spot the driver stands.
-  The elaborator reads a site at where it stands (`standing_at`), which
-  `resume` does not move, while the count's spot (`count.place`) is
-  swapped by `resume`. So the check needs the spot the driver stands at
-  beside the one the count blames.

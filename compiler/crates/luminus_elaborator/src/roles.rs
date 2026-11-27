@@ -849,7 +849,7 @@ impl<'s> Elaboration<'s> {
     }
 
     /// The role a member plays that a rule asks for by the member it
-    /// names (`Known::stating`, `Run::stated`): of the file's own blocks,
+    /// names (`Known::stating`, `Run::stated_member`): of the file's own blocks,
     /// or of a module of roles below the file. O(the modules of roles).
     pub(crate) fn stating_role(
         &self,

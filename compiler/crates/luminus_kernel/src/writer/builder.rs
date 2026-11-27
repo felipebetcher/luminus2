@@ -16,12 +16,15 @@ use crate::rules::value::Environment;
 /// and the environment of the scope the next node stands in. Whoever
 /// runs the rules holds it and reaches through it what writes no term:
 /// names, imports, what a block states, and the frozen block.
-pub struct Writer {
-    pub(crate) builder: TermBuilder,
+pub struct Writer<'s> {
+    pub(crate) builder: TermBuilder<'s>,
     environment: Environment,
+    /// The mention the block states it read of each member it imports
+    /// so, by its slot: an index of what the builder states.
+    stated: luminus_structures::Map<Target, Term>,
 }
 
-impl sealed::Sealed for Writer {}
+impl sealed::Sealed for Writer<'_> {}
 
 /// The node of a rule run by a writer: one to write, where it stands now
 /// (`Fresh::NEW`), or one the kernel's driver read again.
@@ -33,7 +36,7 @@ impl Fresh {
     pub const NEW: Self = Self(None);
 }
 
-impl Writing for Writer {
+impl Writing for Writer<'_> {
     type Unknown = Unknown;
     type Node = Fresh;
     const WRITES: bool = true;
@@ -54,7 +57,7 @@ impl Writing for Writer {
         Fresh(Some((term, environment)))
     }
 
-    fn write(&mut self, node: Fresh, make: impl FnOnce(&mut TermBuilder) -> Term) -> Term {
+    fn write(&mut self, node: Fresh, make: impl FnOnce(&mut TermBuilder<'_>) -> Term) -> Term {
         match node.0 {
             Some((term, _)) => term,
             None => make(&mut self.builder),
@@ -117,28 +120,26 @@ impl Writing for Writer {
     }
 }
 
-impl Default for Writer {
+impl Default for Writer<'_> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Writer {
+impl<'s> Writer<'s> {
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            builder: TermBuilder::new(),
-            environment: Environment::EMPTY,
-        }
+        Self::over(TermBuilder::new())
     }
 
     /// The writer of a block written by hand, as the kernel's tests
     /// write one.
     #[must_use]
-    pub fn over(builder: TermBuilder) -> Self {
+    pub fn over(builder: TermBuilder<'s>) -> Self {
         Self {
             builder,
             environment: Environment::EMPTY,
+            stated: luminus_structures::Map::default(),
         }
     }
 
@@ -196,12 +197,12 @@ impl Writer {
         self.builder.reserve()
     }
 
-    pub fn import(&mut self, block: &Arc<Block>, member: Member) -> Target {
+    pub fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
         self.builder.import(block, member)
     }
 
     #[must_use]
-    pub fn imported(&self, import: Import) -> (&Arc<Block>, Member) {
+    pub fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
         self.builder.imported(import)
     }
 
@@ -306,18 +307,6 @@ impl Writer {
         self.builder.assume(member);
     }
 
-    /// States that the block reads a member it need not mention, the
-    /// lemma of a rule of computation or the member that reads a number:
-    /// a mention of it, at a site of its own where its block has levels.
-    /// The answer is the mention and its site, which the kernel reads
-    /// where the block states it.
-    pub fn state_read(&mut self, target: Target, has_levels: bool) -> (Term, Option<Site>) {
-        let site = has_levels.then(|| self.builder.site());
-        let mention = self.builder.mention(target, site);
-        self.builder.state_rule(mention);
-        (mention, site)
-    }
-
     #[must_use]
     pub fn clock(&self) -> u32 {
         self.builder.clock()
@@ -387,7 +376,38 @@ impl Writer {
     }
 }
 
-impl Read for Writer {
+impl<'s> luminus_terms::Imports<'s> for Writer<'s> {
+    fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
+        self.builder.imported(import)
+    }
+}
+
+impl<'s> crate::rules::typed::Importing<'s> for Writer<'s> {
+    fn stated_read(&self, block: &'s Arc<Block>, member: Member) -> Option<Term> {
+        let target = self.builder.slot(block, member)?;
+        self.stated.get(&target).copied()
+    }
+
+    /// The lemma of a rule of computation, or a member of a role a rule
+    /// asks for, as a mention at a site of its own where its block has
+    /// levels: the kernel reads it where the block states it.
+    fn state_read(
+        &mut self,
+        block: &'s Arc<Block>,
+        member: Member,
+        site: Option<Site>,
+    ) -> Option<Term> {
+        let target = self.builder.import(block, member);
+        let mention = *self.stated.entry(target).or_insert_with(|| {
+            let mention = self.builder.mention(target, site);
+            self.builder.state_rule(mention);
+            mention
+        });
+        Some(mention)
+    }
+}
+
+impl Read for Writer<'_> {
     type Unknown = Unknown;
 
     fn form(&self, term: Term) -> Form<'_, Unknown> {

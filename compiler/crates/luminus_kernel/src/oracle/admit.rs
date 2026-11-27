@@ -46,7 +46,7 @@
 use std::sync::{Arc, Mutex};
 
 use luminus_terms::{
-    Block, Class, Declaration, Form, Import, Known, Levels, Member, Never, Read, Shape, Site,
+    Block, Class, Declaration, Form, Imports, Known, Levels, Member, Never, Read, Shape, Site,
     Stating, Tag, Target, Term,
 };
 
@@ -536,7 +536,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 /// itself, or the block with tries (`tries.rs`), which the check is then
 /// given to try where its driver first walks a term.
 pub(crate) trait Reading<'s>: Copy {
-    type Root: Read<Unknown = Never>;
+    type Root: Read<Unknown = Never> + Imports<'s>;
 
     fn root(&self) -> &Self::Root;
 
@@ -545,9 +545,9 @@ pub(crate) trait Reading<'s>: Copy {
 }
 
 impl<'s> Reading<'s> for &'s Block {
-    type Root = Block;
+    type Root = &'s Block;
 
-    fn root(&self) -> &Block {
+    fn root(&self) -> &&'s Block {
         self
     }
 
@@ -569,12 +569,9 @@ impl<'s> Reading<'s> for &'s Trying<'s> {
 }
 
 /// The kernel's run of the rules: over a frozen block, with no unknown.
-pub(crate) struct Admission<'s, T = &'s Block> {
-    block: &'s Block,
-    /// Who reads its terms.
+pub(crate) struct Admission<T> {
+    /// Who reads its terms and the slots of its imports.
     reading: T,
-    /// The rules of computation the block states it reads.
-    stated: Option<&'s Stated>,
     /// It writes nothing.
     reads: Reads,
 }
@@ -585,7 +582,7 @@ pub(crate) struct Admission<'s, T = &'s Block> {
 /// lemma of a rule naming itself.
 pub(crate) struct Stated {
     rules: Rules,
-    mentions: Map<(Stating, Option<Symbol>), Term>,
+    mentions: crate::rules::known::StatedReads,
 }
 
 impl Stated {
@@ -631,24 +628,16 @@ impl Stated {
     }
 }
 
-impl<'s, T: Reading<'s>> Admission<'s, T> {
-    fn new(block: &'s Block, reading: T) -> Self {
+impl<T> Admission<T> {
+    fn new(reading: T) -> Self {
         Self {
-            block,
             reading,
-            stated: None,
             reads: Reads,
         }
     }
-
-    /// The same run, reading the rules the block states.
-    pub(crate) fn reading(mut self, stated: &'s Stated) -> Self {
-        self.stated = Some(stated);
-        self
-    }
 }
 
-impl<'s, T: Reading<'s>> Run<'s> for Admission<'s, T> {
+impl<'s, T: Reading<'s>> Run<'s> for Admission<T> {
     type Unknown = Never;
     type Root = T::Root;
     type Writing = Reads;
@@ -661,22 +650,8 @@ impl<'s, T: Reading<'s>> Run<'s> for Admission<'s, T> {
         &mut self.reads
     }
 
-    fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
-        self.block.imported(import)
-    }
-
     fn solution(&self, unknown: Never) -> Option<Term> {
         match unknown {}
-    }
-
-    fn stated(
-        &mut self,
-        stating: Stating,
-        named: Option<(&'s Arc<Block>, Member)>,
-    ) -> Option<Term> {
-        let stated = self.stated?;
-        let named = named.map(|(block, member)| Symbol::of(block, member));
-        stated.mentions.get(&(stating, named)).copied()
     }
 }
 
@@ -978,12 +953,14 @@ impl Kernel {
         keeping: Keeping<'s>,
     ) -> (Result<(), Refused>, Keeping<'s>) {
         let tries = reading.tries();
-        let run = Admission::new(block, reading).reading(stated);
+        let run = Admission::new(reading);
         let region = std::mem::take(&mut self.region);
         let (walked, _, region, keeping) =
             Check::keeping(run, region, self.limits, keeping, tries, |check| {
-                // The rules the block states, on every head it reads.
+                // The rules the block states, on every head it reads, and
+                // the members of roles it states it read.
                 check.rules_in_force(InForce::new(&stated.rules, None));
+                check.reading_stated(&stated.mentions);
                 // Before the first member, where the block was begun.
                 check.stand_at(0, 0);
                 Self::check_members(check, block)
@@ -1039,7 +1016,7 @@ impl Kernel {
 
     /// Types every member of a block, by the rules of a declaration.
     pub(crate) fn check_members<'s, T: Reading<'s>>(
-        check: &mut Check<'s, Admission<'s, T>>,
+        check: &mut Check<'s, Admission<T>>,
         block: &Block,
     ) -> Result<(), Refused> {
         let refused = |member| {
@@ -1051,7 +1028,7 @@ impl Kernel {
                 }
             }
         };
-        let settle = |check: &mut Check<'s, Admission<'s, T>>, member| {
+        let settle = |check: &mut Check<'s, Admission<T>>, member| {
             let faults = check.settle().map_err(|reason| Refused {
                 member: Some(member),
                 reason,
@@ -1075,7 +1052,7 @@ impl Kernel {
         // Each member is checked within the budgets of the run, or `n`
         // times each where the block states `budget(n)` on it.
         let run = check.limits();
-        let within = |check: &mut Check<'s, Admission<'s, T>>, member| {
+        let within = |check: &mut Check<'s, Admission<T>>, member| {
             check.within(run.times(block.budget(member)));
         };
         check.declaring(true);

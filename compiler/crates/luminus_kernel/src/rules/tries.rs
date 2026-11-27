@@ -194,6 +194,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 }
 
+impl<'s> luminus_terms::Imports<'s> for Trying<'s> {
+    fn imported(&self, import: luminus_terms::Import) -> (&'s std::sync::Arc<Block>, Member) {
+        let block: &'s Block = self.block;
+        block.imported(import)
+    }
+}
+
 impl Read for Trying<'_> {
     type Unknown = Never;
 

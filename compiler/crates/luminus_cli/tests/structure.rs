@@ -1791,10 +1791,6 @@ const TABLES: &[(&str, &str)] = &[
         "no answer: the chain of goals the table of instances gave, by the unknown of each premise, which a goal that repeats an ancestor reads (`operators.rs`, `from_table`); an unknown is made once in a block, and one an attempt gave up is dead and never asked again",
     ),
     (
-        "luminus_elaborator/src/elaboration.rs Elaboration rule_mentions",
-        "no answer: the mention of the lemma of each rule of computation a comparison read, written once into the block",
-    ),
-    (
         "luminus_elaborator/src/elaboration.rs OfStatement ends_at",
         "no answer: the part in work each block, `match` or loop ends, by its node",
     ),

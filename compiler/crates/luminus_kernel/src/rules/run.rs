@@ -6,7 +6,7 @@ use std::hash::Hash;
 
 use std::sync::Arc;
 
-use luminus_terms::{Block, Import, Member, Read, Site, Stating, Term};
+use luminus_terms::{Block, Imports, Member, Read, Stating, Term};
 
 use crate::rules::check::Check;
 use crate::rules::convert::No;
@@ -23,14 +23,16 @@ pub trait Run<'s>: Sized {
     /// What an unknown is. The kernel's has no value.
     type Unknown: Copy + Eq + Ord + Hash + Debug;
 
-    /// Where the terms of the block in work are read.
-    type Root: Read<Unknown = Self::Unknown>;
+    /// Where the terms of the block in work are read, and the slots of
+    /// its imports, each from the one table of the block or of its
+    /// builder.
+    type Root: Read<Unknown = Self::Unknown> + Imports<'s>;
 
     fn root(&self) -> &Self::Root;
 
     /// Who writes the node of each rule: the builder of the block in
     /// work, or `Reads` for a run over a finished block (`typed.rs`).
-    type Writing: Writing<Unknown = Self::Unknown>;
+    type Writing: Writing<Unknown = Self::Unknown> + crate::rules::typed::Importing<'s>;
 
     fn writing(&mut self) -> &mut Self::Writing;
 
@@ -71,17 +73,9 @@ pub trait Run<'s>: Sized {
         None
     }
 
-    /// Told of a site the writer made for a sort or a mention, where it
-    /// stands in the source.
-    fn site_made(&mut self, _site: Site) {}
-
     /// Told of an unknown the writer made to stand for a term written
     /// under fewer binders, solved to it already (`Writing::raise`).
     fn made(&mut self, _unknown: Self::Unknown, _type_: Value<Self::Unknown>) {}
-
-    /// The block and the member a slot of the imports of the block in work
-    /// names.
-    fn imported(&self, import: Import) -> (&'s Arc<Block>, Member);
 
     /// The term an unknown was solved to, of the block in work, under the
     /// binders the unknown was made under.
@@ -118,22 +112,22 @@ pub trait Run<'s>: Sized {
     /// solved.
     fn kind_waits(&mut self, _question: KindQuestion<Self::Unknown>, _on: Self::Unknown) {}
 
-    /// Asked for the mention, in the block in work, of the member it
-    /// states it read beside its terms (`Block::rules`) in the role
-    /// `stating` of the member `member` of `block`: the lemma of a rule
-    /// of computation about to read a call, whose two sides are read
-    /// under that mention; what reads the number of an integer of a
-    /// fixed type (`equality.rs`); `from_bits` (`floats.rs`); a word of
-    /// `rep` (`rep.rs`); a fraction type and its laws (`reading.rs`);
-    /// `layout`, which names no member (`named` none, `copies.rs`). The
-    /// rule checks what it is given (`Check::stated`). None where the
-    /// block states no such mention, and the rule that asked then reads
-    /// less.
-    fn stated(
+    /// The member the block in work may state it read beside its terms
+    /// (`Block::rules`) in the role `stating` of the member `member` of
+    /// `block`, for a run that writes it: what reads the number of an
+    /// integer of a fixed type (`equality.rs`); `from_bits`
+    /// (`floats.rs`); a word of `rep` (`rep.rs`); a fraction type and
+    /// its laws (`reading.rs`); the instance of a judgment or of `View`
+    /// at a former; `layout`, which names no member (`named` none,
+    /// `copies.rs`). The check writes the mention and checks what it is
+    /// given (`Check::stated_mention`); the lemma of a rule names itself
+    /// and is not asked. None where there is no such member, and the
+    /// rule that asked then reads less.
+    fn stated_member(
         &mut self,
         _stating: Stating,
         _named: Option<(&'s Arc<Block>, Member)>,
-    ) -> Option<Term> {
+    ) -> Option<(&'s Arc<Block>, Member)> {
         None
     }
 

@@ -243,7 +243,7 @@ impl<'s> Unknowns<'s> {
     /// so stays so, since only an attempt given up takes a solution back:
     /// each is looked at until it is, O(1) for each beside the first
     /// still open.
-    pub(crate) fn solved_so_far(&mut self, writer: &Writer) -> bool {
+    pub(crate) fn solved_so_far(&mut self, writer: &Writer<'_>) -> bool {
         if self.attempts > 0 {
             return false;
         }
@@ -356,7 +356,7 @@ impl<'s> Unknowns<'s> {
     /// what it stood for.
     pub(crate) fn kind_stands(
         &mut self,
-        writer: &mut Writer,
+        writer: &mut Writer<'_>,
         unknown: Unknown,
         kind: Kind,
         last: bool,
@@ -526,7 +526,7 @@ impl<'s> Unknowns<'s> {
     /// Takes back what was done since a mark: the unknowns solved, the
     /// kinds found, the lists woken and linked, and the steps answered;
     /// the unknowns made are dead, and what was appended is dropped.
-    pub(crate) fn give_up(&mut self, writer: &mut Writer, mark: Mark) {
+    pub(crate) fn give_up(&mut self, writer: &mut Writer<'_>, mark: Mark) {
         for undo in self.trail.drain(mark.trail..).rev() {
             match undo {
                 Undo::Solved(unknown) => {

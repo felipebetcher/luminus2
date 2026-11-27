@@ -2224,3 +2224,101 @@ pub trait Read {
     /// none.
     fn defined(&self, site: Site) -> Option<&[crate::levels::Atom]>;
 }
+
+/// A reader read through a reference reads as the reader.
+impl<R: Read + ?Sized> Read for &R {
+    type Unknown = R::Unknown;
+
+    fn form(&self, term: Term) -> Form<'_, Self::Unknown> {
+        (**self).form(term)
+    }
+
+    fn branch_form(&self, branch: Branch) -> BranchForm<'_> {
+        (**self).branch_form(branch)
+    }
+
+    fn text(&self, name: Name) -> &str {
+        (**self).text(name)
+    }
+
+    fn free_range(&self, term: Term) -> u32 {
+        (**self).free_range(term)
+    }
+
+    fn tag(&self, term: Term) -> crate::store::Tag {
+        (**self).tag(term)
+    }
+
+    fn declaration(&self, member: Member) -> Option<Declaration> {
+        (**self).declaration(member)
+    }
+
+    fn constructors(&self, former: Member) -> &[Member] {
+        (**self).constructors(former)
+    }
+
+    fn height(&self, member: Member) -> u32 {
+        (**self).height(member)
+    }
+
+    fn stated(&self, member: Member) -> Option<&Stated> {
+        (**self).stated(member)
+    }
+
+    fn acts(&self, member: Member) -> Option<Acts> {
+        (**self).acts(member)
+    }
+
+    fn termination(&self, member: Member) -> Option<&Termination> {
+        (**self).termination(member)
+    }
+
+    fn written(&self, member: Member) -> Option<Written> {
+        (**self).written(member)
+    }
+
+    fn gives_proof(&self, member: Member) -> bool {
+        (**self).gives_proof(member)
+    }
+
+    fn budget(&self, member: Member) -> u64 {
+        (**self).budget(member)
+    }
+
+    fn only_when_closed(&self, member: Member) -> bool {
+        (**self).only_when_closed(member)
+    }
+
+    fn known(&self, member: Member) -> Option<Known> {
+        (**self).known(member)
+    }
+
+    fn of_site(&self, site: Site) -> OfSite {
+        (**self).of_site(site)
+    }
+
+    fn defined(&self, site: Site) -> Option<&[crate::levels::Atom]> {
+        (**self).defined(site)
+    }
+}
+
+/// Where the slots of a block's imports are read for as long as the
+/// blocks it imports are held (`'s`): a block shared that long, or a
+/// builder, whose one table holds each block so. O(1) a slot.
+pub trait Imports<'s> {
+    /// The block and the member a slot of the imports names.
+    fn imported(&self, import: crate::Import) -> (&'s std::sync::Arc<crate::Block>, Member);
+}
+
+impl<'s> Imports<'s> for &'s crate::Block {
+    fn imported(&self, import: crate::Import) -> (&'s std::sync::Arc<crate::Block>, Member) {
+        let block: &'s crate::Block = self;
+        block.imported(import)
+    }
+}
+
+impl<'s> Imports<'s> for crate::TermBuilder<'s> {
+    fn imported(&self, import: crate::Import) -> (&'s std::sync::Arc<crate::Block>, Member) {
+        crate::TermBuilder::imported(self, import)
+    }
+}

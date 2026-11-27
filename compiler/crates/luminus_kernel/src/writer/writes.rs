@@ -6,9 +6,8 @@
 //! Time: each is O(1) beside the quote of the value it writes back.
 
 use crate::rules::action::Leaned;
-use std::sync::Arc;
 
-use luminus_terms::{Block, Bound, Member, Target as Import, Term, Unknown};
+use luminus_terms::{Bound, Target as Import, Term, Unknown};
 
 use crate::rules::action::Verdict;
 use crate::rules::check::Check;
@@ -33,7 +32,7 @@ pub struct ConstructorAt {
 /// written back as a term reads of the scope (`quote.rs`), and what it is
 /// told of what the writer made. `Kernel::admit`'s run is none, so it has
 /// no quote and no unknown, by type.
-pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer> {
+pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer<'s>> {
     /// The environment an unknown's scope reads.
     fn home(&self, unknown: Unknown) -> Environment;
 
@@ -67,9 +66,6 @@ pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer> {
         written: Value<Unknown>,
         value: Value<Unknown>,
     ) -> Result<(), Refusal<Unknown>>;
-
-    /// The slot of the imports that names a member of another block.
-    fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Import;
 
     /// What the check and whoever runs the rules did from here on, to
     /// keep or to give up as one: writing a value back may solve
@@ -418,7 +414,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let Import::Imported(import) = target else {
             return Ok(None);
         };
-        let (block, _) = self.run.imported(import);
+        let (block, _) = luminus_terms::Imports::imported(self.run.root(), import);
         if !block.has_levels() {
             return Ok(None);
         }
