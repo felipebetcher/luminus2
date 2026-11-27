@@ -23,6 +23,12 @@
 //!   module (`CLAUDE.md`, The cost follows what is written or read).
 //!   `COSTLESS` lists each module that states none, with why it holds no
 //!   algorithm. A module added with no cost fails here.
+//! - A diagnostic names the one section of its rule (`language/errors.md`).
+//!   A maker that writes a code of several sections, `Code::Name` as the
+//!   first argument of `Diagnostic::new` or of `error`, names its section
+//!   in the same expression (`found_by`, `error_found_by`). One that names
+//!   none fails here in the commit that writes it, whether or not a
+//!   program reaches it.
 //! - A limit only refuses (`CLAUDE.md`). `CONSTANTS` lists each integer
 //!   constant of the sources, with whether it is a bound and what it
 //!   refuses, or why it changes no answer. A constant that would stand
@@ -2183,5 +2189,47 @@ fn every_table_of_the_elaborator_is_listed() {
     assert!(
         unlisted.is_empty() && gone.is_empty(),
         "a table of values not listed: {unlisted:#?}\nlisted and not found: {gone:#?}"
+    );
+}
+
+/// Each maker of a diagnostic whose code, written where it is made, has
+/// several sections names the one its error was found by: `Diagnostic::new`
+/// followed by `.found_by(`, and never `error(`, the maker of a code of
+/// one section. The top of the module says what is scanned.
+#[test]
+fn a_maker_of_a_code_of_several_sections_names_one() {
+    let several: Vec<String> = luminus_diagnostics::Code::all()
+        .filter(|code| code.rules().len() > 1)
+        .map(|code| format!("{code:?}"))
+        .collect();
+    let mut found = Vec::new();
+    for file in sources() {
+        let name = name_of(&file);
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        let bytes = text.as_bytes();
+        for maker in ["Diagnostic::new(", ".error("] {
+            let mut from = 0;
+            while let Some(at) = text[from..].find(maker) {
+                let open = from + at + maker.len() - 1;
+                from = open + 1;
+                let close = closing(bytes, open);
+                let first = text[open + 1..close - 1].split(',').next().unwrap_or("");
+                let Some(code) = first.trim().strip_prefix("Code::") else {
+                    continue;
+                };
+                if !several.iter().any(|name| name == code) {
+                    continue;
+                }
+                let named = maker == "Diagnostic::new("
+                    && text[close..].trim_start().starts_with(".found_by(");
+                if !named {
+                    found.push(format!("{name}: {maker}Code::{code}"));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "a code of several sections made with none named: {found:?}"
     );
 }

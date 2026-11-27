@@ -247,8 +247,7 @@ pub fn elaborate<'s>(
     let positive = positivity(&mut check);
     whole &= judged(&mut check, positive);
     // The copies the block demands owe what each is given.
-    let copied = crate::copies::settle(&mut check);
-    whole &= judged(&mut check, copied);
+    whole &= crate::copies::settle(&mut check);
     let errors = check.elaboration.logs.diagnostics.len();
     crate::actions::settle(&mut check);
     let acts = check.elaboration.logs.diagnostics.len() == errors;
@@ -574,10 +573,12 @@ pub(crate) fn shape_key(own_types: &Map<Member, Vec<Constructor>>, former: Membe
 }
 
 /// What a judgement the kernel makes again on its own walk answered of a
-/// block whose statements are written: positivity, the copies and the
-/// actions; the count of uses notes each fault the term shows
-/// (`usage.rs`, `report`). Where it refused, the block is noted refused
-/// for a rule (`Elaborated::refused_for_a_rule`). O(1).
+/// block whose statements are written: positivity and the actions. The
+/// count of uses notes each fault the term shows (`usage.rs`, `report`),
+/// and the copies each copy that stopped (`copies.rs`, `settle`), but not
+/// how a declared function crosses to C, which is the run's to judge.
+/// Where one refused, the block is noted refused for a rule
+/// (`Elaborated::refused_for_a_rule`). O(1).
 fn judged(check: &mut Ck<'_, '_>, stood: bool) -> bool {
     check.elaboration.refused_for_a_rule |= !stood;
     stood

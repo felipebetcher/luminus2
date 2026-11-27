@@ -587,8 +587,9 @@ pub(crate) fn vector(
                 None => match crate::unify::converted(check, length, counted)? {
                     luminus_kernel::Conversion::Equal => None,
                     _ => {
-                        return Err(check.elaboration.error(
+                        return Err(check.elaboration.error_found_by(
                             Code::TypeMismatch,
+                            "memory.md#vectors",
                             at_node(count),
                             Message::new(
                                 "the count of `[e; n]` where a vector is expected is the count of its lanes, a closed number or `count(lanes)`",
@@ -677,8 +678,9 @@ pub(crate) fn vector(
 
 /// LUS2001: a vector literal of a count no lanes have.
 fn no_lanes(check: &mut Ck<'_, '_>, node: Node, count: &[u32]) -> Stop {
-    check.elaboration.error(
+    check.elaboration.error_found_by(
         Code::TypeMismatch,
+        "memory.md#vectors",
         at_node(node),
         Message::new(
             "no vector has {count} lanes: a vector literal has as many items as its lanes",
