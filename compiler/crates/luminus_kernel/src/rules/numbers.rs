@@ -204,13 +204,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// A member alone as a value, mentioned by a rule (`by_rule`).
     pub(crate) fn bare(&mut self, global: Global) -> Result<Rigid, Wrong> {
         let mention = self.by_rule(global)?;
-        let Value::Rigid(rigid) = self.region.rigid(RigidNode {
-            mention,
-            arguments: None,
-        }) else {
-            unreachable!("a rigid is made")
-        };
-        Ok(rigid)
+        Ok(self.rigid_member(mention))
     }
 
     /// A definition alone as a value, mentioned by a rule (`by_rule`).
@@ -331,13 +325,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         if self.known(run, former.global()) != Some(Known::Natural) {
             return None;
         }
-        let Value::Rigid(of) = self.region.rigid(RigidNode {
-            mention: former,
-            arguments: None,
-        }) else {
-            unreachable!("a rigid is made")
-        };
-        Some((number, of))
+        Some((number, self.rigid_member(former)))
     }
 
     /// A value whose head is opened, read as a number one layer deep. A

@@ -293,6 +293,12 @@ impl Mention {
     pub(crate) fn reading(self) -> Instance {
         self.reading
     }
+
+    /// What tells two mentions apart: the reading, the block and the
+    /// member.
+    pub(crate) fn key(self) -> (Instance, u32, Member) {
+        (self.reading, self.global.source.0, self.global.member)
+    }
 }
 
 impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug>
@@ -935,14 +941,14 @@ pub struct Region<U> {
     /// the weak head of what it eliminates (`evaluate.rs`, `Weak`), where
     /// no cell keeps it: it read what a refinement gave, or is a neutral.
     pub(crate) through: Answers<Neutral<U>, Value<U>, U, Stable>,
-    /// The value of each member mentioned, by the instance and the site
-    /// of the mention, the block and the member: a member mentioned
-    /// twice under one reading is one value, a neutral for a definition,
-    /// whose body is then opened once and held once, and a rigid for any
-    /// other member, which every answer kept of it serves (`evaluate.rs`,
-    /// `mention`). No answer: a cell is taken back by the trail, and
-    /// whether the member unfolds is read at each mention.
-    pub(crate) mentions: Memo<(Instance, u32, u32, Member), Value<U>>,
+    /// The value of each member mentioned, by its mention: a member
+    /// mentioned twice under one reading, at two sites or by a rule, is
+    /// one value, a neutral for a definition, whose body is then opened
+    /// once and held once, and a rigid for any other member, which every
+    /// answer kept of it serves (`evaluate.rs`, `member`). No answer: a
+    /// cell is taken back by the trail, and whether the member unfolds is
+    /// read at each mention.
+    pub(crate) mentions: Memo<(Instance, u32, Member), Value<U>>,
     /// The suspension of each term read as an argument, by the instance,
     /// the term and its environment: a term written twice in one
     /// environment, as `self(w1) + self(w1)`, is one suspension, forced

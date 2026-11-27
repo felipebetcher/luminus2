@@ -479,10 +479,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         at: Instance,
     ) -> Result<Value<R::Unknown>, Wrong> {
         let mention = self.state.unsited(global, at)?;
-        Ok(self.state.region.rigid(RigidNode {
-            mention,
-            arguments: None,
-        }))
+        Ok(Value::Rigid(self.state.rigid_member(mention)))
     }
 
     /// Checks that a member of the block in work has the shape of the

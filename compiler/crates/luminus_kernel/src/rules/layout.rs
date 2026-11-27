@@ -332,10 +332,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         words: Words,
         type_: Value<R::Unknown>,
     ) -> Result<Value<R::Unknown>, Wrong> {
-        let function = self.state.region.rigid(RigidNode {
-            mention: words.call.mention,
-            arguments: None,
-        });
+        let function = Value::Rigid(self.state.rigid_member(words.call.mention));
         let arguments = self.state.run_of(&[type_]);
         self.state
             .eliminate_value(&self.run, function, Elimination::Apply(arguments))

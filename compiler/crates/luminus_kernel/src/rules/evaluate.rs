@@ -91,7 +91,7 @@ use crate::rules::run::{Collection, Limits, Part, Run, Shortcuts, Wrong};
 use crate::rules::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
     Global, Head, Instance, InstanceNode, LiteralNode, Mention, Neutral, ReadingStart, Region,
-    RigidNode, Since, Source, Suspended, SuspensionNode, Value,
+    Rigid, RigidNode, Since, Source, Suspended, SuspensionNode, Value,
 };
 use luminus_structures::Set;
 
@@ -2435,42 +2435,64 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         target: Target,
         site: Option<Site>,
     ) -> Result<Value<U>, Wrong> {
-        let global = self.resolve(run, at, target);
+        let mention = self.mention_of(run, at, target, site)?;
+        self.member(run, mention)
+    }
+
+    /// The one value of a member as a mention reads it, wherever the
+    /// mention is written or a rule mentions it: a neutral for a
+    /// definition, whose body is then opened once and held once, and a
+    /// rigid for any other member, which every answer kept of it serves.
+    /// O(1) expected.
+    pub(crate) fn member<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        mention: Mention,
+    ) -> Result<Value<U>, Wrong> {
         // Whether it unfolds is read at each mention: a member of the
         // block in work declared ahead is a definition, or no member
         // that unfolds, only from where it is written.
         let unfolds = matches!(
-            self.declaration(run, global, Part::Kind)
+            self.declaration(run, mention.global(), Part::Kind)
                 .ok_or(Wrong::Undeclared)?,
             Declaration::Definition { .. } | Declaration::Declared { .. }
         );
-        let key = (
-            at,
-            site.map_or(0, |site| site.index() as u32 + 1),
-            global.source.0,
-            global.member,
-        );
+        if !unfolds {
+            return Ok(Value::Rigid(self.rigid_member(mention)));
+        }
+        let key = mention.key();
         let shared = self.shortcuts.mentions;
-        if shared
-            && let Some(value) = self.region.mentions.get(key)
-            && matches!(value, Value::Neutral(_)) == unfolds
-        {
+        if shared && let Some(value @ Value::Neutral(_)) = self.region.mentions.get(key) {
             return Ok(value);
         }
-        let mention = self.mention_of(run, at, target, site)?;
-        let value = if unfolds {
-            self.region.neutral(Head::Definition(mention), None, None)
-        } else {
-            self.region.rigid(RigidNode {
-                mention,
-                arguments: None,
-            })
-        };
+        let value = self.region.neutral(Head::Definition(mention), None, None);
         if shared {
-            // Over a value of the other kind, kept before the member was written.
+            // Over a rigid kept before the member was written.
             self.region.mentions.insert_since(key, value, usize::MAX);
         }
         Ok(value)
+    }
+
+    /// The one value of a member that never unfolds as a mention reads
+    /// it, a former, a constructor or a member with no body, for a rule
+    /// that knows the member is one (`member`). O(1) expected.
+    pub(crate) fn rigid_member(&mut self, mention: Mention) -> Rigid {
+        let key = mention.key();
+        let shared = self.shortcuts.mentions;
+        if shared && let Some(Value::Rigid(rigid)) = self.region.mentions.get(key) {
+            return rigid;
+        }
+        let rigid = Rigid(self.region.rigids.push(RigidNode {
+            mention,
+            arguments: None,
+        }));
+        if shared {
+            // Over a neutral kept before the member was written.
+            self.region
+                .mentions
+                .insert_since(key, Value::Rigid(rigid), usize::MAX);
+        }
+        rigid
     }
 
     /// The neutral that eliminates a value whose head does not reduce.
