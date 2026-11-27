@@ -48,6 +48,7 @@ pub(crate) mod rules_in_force;
 pub(crate) mod run;
 pub(crate) mod shape;
 pub(crate) mod spine;
+pub(crate) mod stated;
 pub(crate) mod termination;
 pub(crate) mod tries;
 pub(crate) mod typed;

@@ -227,9 +227,14 @@ its place and a binder with a default by its name
 (`expression.rs`, `call_with_defaults`), so the names of a role's
 binders with a default are compared there and those of its written
 binders are the declaration's. A rule of the kernel that asks for a member
-by the member its role names (`Run::stated_member`) is answered from the index
-of each module's roles by that member (`Names::stated`,
-`Elaboration::stating_role`).
+by the member its role names, an instance it reads, or `Content` and
+`List`, reads it by its row in the data the check is given
+(`luminus_kernel`, `stated.rs`): the members of each module by row
+(`Names::rows`), of the module of each block (`Program::rows`) and of
+the modules of roles below (`Below::rows`). The rows it asked are told
+back, and what each rests on, a role read or an instance whose
+declaration failed, is read where the statement ends (`roles.rs`,
+`rows_told`).
 
 ## Tests
 

@@ -416,9 +416,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the role `stating` of the member `member` of `block`, and its
     /// mention evaluated, checked to be stated that role of that member,
     /// so whoever gave it is taken on trust in nothing. A frozen block
-    /// states the mention (`stated_reads`); a run that writes is asked
-    /// the member of any role but a rule's, whose lemma names itself
-    /// (`Run::stated_member`), and the check writes the mention, once a
+    /// states the mention (`stated_reads`); a run that writes reads the
+    /// member of any role but a rule's, whose lemma names itself, by its
+    /// row (`stated.rs`), and the check writes the mention, once a
     /// member, at a site of its own where its block has levels. None
     /// where there is no such mention. O(1) past evaluating the
     /// mention.
@@ -499,7 +499,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let member = match (stating, named) {
             (Stating::Rule, named) => named,
-            _ => self.run.stated_member(stating, named),
+            _ => self.stated_row(crate::rules::stated::StatedRow::stating(stating, named)),
         };
         let Some((block, member)) = member else {
             return Ok(None);
@@ -519,6 +519,48 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             member,
             site,
         ))
+    }
+
+    /// The member a row answers, a known name alone, applied to values,
+    /// for a run that writes: `Content(held)` and `List(content)`, the
+    /// type of the cells of an array of an unknown, which the run writes
+    /// into terms, so the mention has a site of its own where its block
+    /// has levels. The member is checked to be stated `known`. None for
+    /// a run that reads, and where no member answers. The binders these
+    /// take are types, so the application is the raw one, as the rules
+    /// apply what they built. O(the values), past evaluating the mention.
+    ///
+    /// # Errors
+    ///
+    /// `NoRule` where the member answers the row and is not stated
+    /// `known`, and the bound of the check.
+    pub(crate) fn library_applied(
+        &mut self,
+        row: crate::rules::stated::StatedRow,
+        known: Known,
+        values: &[Value<R::Unknown>],
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        if !<R::Writing as crate::rules::typed::Writing>::WRITES {
+            return Ok(None);
+        }
+        let Some((block, member)) = self.stated_row(row) else {
+            return Ok(None);
+        };
+        if block.known(member) != Some(known) {
+            return Err(Wrong::NoRule);
+        }
+        let site = match block.has_levels() {
+            true => Some(self.new_site()?),
+            false => None,
+        };
+        let Some(target) =
+            crate::rules::typed::Importing::import_at(self.run.writing(), block, member, site)
+        else {
+            return Ok(None);
+        };
+        let root = self.state.root;
+        let mention = self.state.mention(&self.run, root, target, site)?;
+        Ok(Some(self.applied_to(mention, values)?))
     }
 
     /// Gives a check that reads a frozen block what the block states it

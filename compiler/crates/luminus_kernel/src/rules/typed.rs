@@ -93,6 +93,16 @@ pub trait Importing<'s> {
         member: luminus_terms::Member,
         site: Option<Site>,
     ) -> Option<Term>;
+
+    /// Imports a member of another block for a mention a rule reads at
+    /// `site`, where its block has levels, and notes that site: the
+    /// target. None for a run that reads.
+    fn import_at(
+        &mut self,
+        block: &'s std::sync::Arc<luminus_terms::Block>,
+        member: luminus_terms::Member,
+        site: Option<Site>,
+    ) -> Option<luminus_terms::Target>;
 }
 
 impl<'s> Importing<'s> for Reads {
@@ -110,6 +120,15 @@ impl<'s> Importing<'s> for Reads {
         _: luminus_terms::Member,
         _: Option<Site>,
     ) -> Option<Term> {
+        None
+    }
+
+    fn import_at(
+        &mut self,
+        _: &'s std::sync::Arc<luminus_terms::Block>,
+        _: luminus_terms::Member,
+        _: Option<Site>,
+    ) -> Option<luminus_terms::Target> {
         None
     }
 }

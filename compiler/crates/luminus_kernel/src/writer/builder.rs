@@ -405,6 +405,19 @@ impl<'s> crate::rules::typed::Importing<'s> for Writer<'s> {
         });
         Some(mention)
     }
+
+    fn import_at(
+        &mut self,
+        block: &'s Arc<Block>,
+        member: Member,
+        site: Option<Site>,
+    ) -> Option<Target> {
+        let target = self.builder.import(block, member);
+        if let (Target::Imported(import), Some(site)) = (target, site) {
+            self.builder.mention_read_at(site, import);
+        }
+        Some(target)
+    }
 }
 
 impl Read for Writer<'_> {

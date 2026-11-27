@@ -1035,91 +1035,12 @@ impl<'s> Run<'s> for Elaboration<'s> {
             .wait_new(on, Waiting::new(Waits::Kind(question), place, refined));
     }
 
-    fn stated_member(
-        &mut self,
-        stating: luminus_terms::Stating,
-        named: Option<(&'s Arc<Block>, Member)>,
-    ) -> Option<(&'s Arc<Block>, Member)> {
-        // The member of the role the rule asks for. The kernel writes its
-        // mention and checks it is stated that role of the member named.
-        // The instance of a judgment at a former, from the table of
-        // instances at the slot of the judgment's role and the former.
-        if let (luminus_terms::Stating::Instance(judgment), Some((block, former))) =
-            (stating, named)
-        {
-            let role = crate::roles::Role::of_judgment(judgment)?;
-            let (trait_block, trait_member) = self.role(role)?;
-            let slot = (
-                (Arc::as_ptr(trait_block) as usize, trait_member),
-                (Arc::as_ptr(block) as usize, former),
-            );
-            return match self.instance(slot) {
-                crate::operators::InTable::Declared(Some(block), member) => Some((block, member)),
-                // An instance whose declaration failed may be the one:
-                // what asks rests on it, as at the table's stage.
-                crate::operators::InTable::RestsOn(name, failure) => {
-                    crate::resolve::untyped(self, name, failure);
-                    None
-                }
-                _ => None,
-            };
-        }
-        // The instance of `View` at a former, from the table at the slot
-        // of the role `View` and the former.
-        if let (luminus_terms::Stating::View, Some((block, former))) = (stating, named) {
-            let (trait_block, trait_member) = self.role(crate::roles::Role::View)?;
-            let slot = (
-                (Arc::as_ptr(trait_block) as usize, trait_member),
-                (Arc::as_ptr(block) as usize, former),
-            );
-            return match self.instance(slot) {
-                crate::operators::InTable::Declared(Some(block), member) => Some((block, member)),
-                _ => None,
-            };
-        }
-        let role = self.stating_role(stating, named)?;
-        self.role(role)
-    }
-
     fn reserved_decided(&self, reserved: Unknown) -> Option<bool> {
         crate::front::decided(
             self.logs.reserved.map(),
             crate::front::Leaned::Reserved(reserved),
             |member| self.writer.acts(member).map(Acts::is_action),
         )
-    }
-
-    fn content_of(
-        check: &mut Ck<'s>,
-        held: Value<Unknown>,
-    ) -> Result<Option<Value<Unknown>>, Wrong> {
-        role_applied(check, crate::roles::Role::Content, &[held])
-    }
-
-    fn cells_of(check: &mut Ck<'s>, held: Value<Unknown>) -> Result<Option<Value<Unknown>>, Wrong> {
-        let Some(content) = Self::content_of(check, held)? else {
-            return Ok(None);
-        };
-        role_applied(check, crate::roles::Role::List, &[content])
-    }
-}
-
-/// The member that plays a role applied to values by the rule of a call,
-/// for a rule that asks the run for it; none where the run plays no such
-/// role. The binders these roles take are types, so nothing waits there.
-fn role_applied(
-    check: &mut Ck<'_>,
-    role: crate::roles::Role,
-    values: &[Value<Unknown>],
-) -> Result<Option<Value<Unknown>>, Wrong> {
-    let Some((block, member)) = check.run_mut().role(role) else {
-        return Ok(None);
-    };
-    let target = check.run_mut().import(block, member);
-    match crate::unify::applied(check, luminus_kernel::Callee::Member(target), values) {
-        Ok((value, _)) => Ok(Some(value)),
-        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
-        Err(Refusal::Stuck(_)) => Err(Wrong::Malformed),
     }
 }
 

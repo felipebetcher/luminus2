@@ -62,6 +62,7 @@ pub use rules::shape::{
     EliminationShape, GoalHead, HeadShape, LiteralShape, Mentioned, NeutralShape, SequenceReader,
     Shape, Shaped, Sign, StatementShape, Step,
 };
+pub use rules::stated::{RowsByBlock, RowsInForce, StatedRow, StatedRows};
 pub use rules::termination::{CycleMention, Handed, Passed, goes_down};
 pub use rules::tries::Tried;
 pub use rules::typed::{

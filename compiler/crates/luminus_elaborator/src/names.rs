@@ -46,10 +46,10 @@ use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::Diagnostic;
-use luminus_kernel::{Part, Rules, RulesByBlock, Spot};
+use luminus_kernel::{Part, RowsByBlock, Rules, RulesByBlock, Spot, StatedRow, StatedRows};
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
-use luminus_terms::{Block, Known, Member, Read as _, Stating, Target};
+use luminus_terms::{Block, Known, Member, Read as _, Target};
 
 use crate::roles::{Role, Roles};
 use luminus_structures::{Map, Set};
@@ -326,14 +326,26 @@ pub struct Below {
     rules: bool,
     /// The modules of roles below, as a set of their numbers.
     roles: Vec<u64>,
+    /// The members of each module of roles below by the row a rule asks
+    /// them by (`luminus_kernel`, `stated.rs`), each module once, and
+    /// the number of each.
+    rows: Vec<Arc<StatedRows>>,
+    rows_of: Vec<u32>,
 }
 
 impl Below {
     /// What is below a file that reaches these modules. O(the modules,
-    /// and the modules of roles of the run over 64 for each).
+    /// and the modules of roles of the run over 64 for each, and the
+    /// modules of roles below each).
     #[must_use]
     pub fn of(reached: &[Arc<Module>]) -> Self {
         let mut below = Self::default();
+        let rows = |below: &mut Self, number: u32, stated: &Arc<StatedRows>| {
+            if !below.rows_of.contains(&number) {
+                below.rows_of.push(number);
+                below.rows.push(Arc::clone(stated));
+            }
+        };
         for module in reached {
             let header = &module.names.header;
             below.rules |= header.below.rules || !module.names.rules.is_empty();
@@ -343,12 +355,16 @@ impl Below {
             for (word, theirs) in below.roles.iter_mut().zip(&header.below.roles) {
                 *word |= theirs;
             }
+            for (number, stated) in header.below.rows_of.iter().zip(&header.below.rows) {
+                rows(&mut below, *number, stated);
+            }
             if let Some(number) = header.role_module {
                 let word = number as usize / 64;
                 if below.roles.len() <= word {
                     below.roles.resize(word + 1, 0);
                 }
                 below.roles[word] |= 1 << (number % 64);
+                rows(&mut below, number, &module.names.rows);
             }
         }
         below
@@ -359,6 +375,12 @@ impl Below {
         self.roles
             .get(module as usize / 64)
             .is_some_and(|word| word & (1 << (module % 64)) != 0)
+    }
+
+    /// The members of each module of roles below by the row a rule asks
+    /// them by.
+    pub(crate) fn rows(&self) -> &[Arc<StatedRows>] {
+        &self.rows
     }
 }
 
@@ -384,11 +406,11 @@ pub struct Names {
     /// The role each member that plays one plays, by the address of its
     /// block: the other way of `roles`, for what prints a member.
     played: Map<(usize, Member), Role>,
-    /// The role of each member that plays one a rule asks for by the
-    /// member it names (`Known::stating`), by that kind and the address
-    /// of the block and the member named: how the run answers
-    /// `Run::stated_member` (`elaboration.rs`).
-    pub(crate) stated: Map<(Stating, Option<(usize, Member)>), Role>,
+    /// The members of the blocks added by the row a rule asks them by
+    /// (`luminus_kernel`, `stated.rs`): each that plays a role a rule
+    /// asks by the member it names (`Known::stating`), or that is stated
+    /// `Content` or `List`, and each instance the kernel reads.
+    pub(crate) rows: Arc<StatedRows>,
     /// The symbol of each declared function of the blocks added, by the
     /// address of its block and its member, for a copy that calls it
     /// (`copies.rs`).
@@ -428,6 +450,24 @@ pub(crate) enum Reach {
     Behind,
 }
 
+/// The row a rule asks a member of a block by, where it asks for it by
+/// one: what its known name states of the member it names, or the known
+/// name alone for `Content` and `List`. O(1).
+fn stated_row(block: &Arc<Block>, member: Member) -> Option<StatedRow> {
+    let known = block.known(member)?;
+    match known {
+        Known::Content => return Some(StatedRow::Content),
+        Known::List => return Some(StatedRow::List),
+        _ => {}
+    }
+    let (stating, named) = known.stating()?;
+    let named = named.map(|named| match named {
+        Target::Own(named) => (block, named),
+        Target::Imported(import) => block.imported(import),
+    });
+    Some(StatedRow::stating(stating, named))
+}
+
 impl Stands {
     /// The module, where it stands for one.
     pub(crate) fn module(&self) -> &Arc<Module> {
@@ -448,7 +488,7 @@ impl Names {
             rules: Rules::new(),
             roles: Map::default(),
             played: Map::default(),
-            stated: Map::default(),
+            rows: Arc::default(),
             external_symbols: Map::default(),
             instances: Map::default(),
             instances_failed: Vec::new(),
@@ -555,15 +595,16 @@ impl Names {
                 self.roles.insert(*role, (Arc::clone(block), *member));
                 self.played
                     .insert((Arc::as_ptr(block) as usize, *member), *role);
-                if let Some((stating, named)) = block.known(*member).and_then(Known::stating) {
-                    let named = named.map(|named| {
-                        let (of, named) = match named {
-                            Target::Own(named) => (block, named),
-                            Target::Imported(import) => block.imported(import),
-                        };
-                        (Arc::as_ptr(of) as usize, named)
-                    });
-                    self.stated.insert((stating, named), *role);
+            }
+            let instances = elaborated.instances.iter().map(|(_, member)| member);
+            for member in elaborated
+                .roles
+                .iter()
+                .map(|(_, member)| member)
+                .chain(instances)
+            {
+                if let Some(row) = stated_row(block, *member) {
+                    Arc::make_mut(&mut self.rows).insert(row, (Arc::clone(block), *member));
                 }
             }
         }
@@ -748,6 +789,10 @@ pub struct Program {
     /// rule, by the address of the block: what the rules read on a head
     /// of another file (`luminus_kernel`, `InForce`).
     rules: RulesByBlock,
+    /// The members of the module of each block of a module that has any
+    /// a rule asks by row, by the address of the block (`luminus_kernel`,
+    /// `RowsInForce`).
+    rows: RowsByBlock,
     /// A module that writes each shape, by the address of its block: one
     /// that holds the names of its constructors, the same in each.
     shapes: PersistentMap<usize, Arc<Module>>,
@@ -795,6 +840,9 @@ impl Program {
             if !rules.is_empty() {
                 self.rules = self.rules.with(address, rules.clone());
             }
+            if !module.names.rows.is_empty() {
+                self.rows = self.rows.with(address, Arc::clone(&module.names.rows));
+            }
         }
         for address in module.names.shapes.keys() {
             self.shapes = self.shapes.with(*address, Arc::clone(&module));
@@ -834,6 +882,12 @@ impl Program {
             module.names.instances.get(&slot),
             &module.names.instances_failed,
         ))
+    }
+
+    /// The members of the module of each block of another file by the row
+    /// a rule asks them by, by the address of the block.
+    pub(crate) fn rows(&self) -> &RowsByBlock {
+        &self.rows
     }
 
     /// The rules of the module of each block of another file that states

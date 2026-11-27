@@ -759,9 +759,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   and so is the lemma of a rule of computation: one key, the kind of
   the role (`Stating`) and the member it names. The frozen block states
   the mention (`Check::reading_stated`); for the block in work whoever
-  writes it names the member of any role but a rule's, whose lemma names
-  itself (`Run::stated_member`), and the check writes the mention, once
-  a member, at a site of its own. Either way the mention is checked to
+  writes it the check reads the member of any role but a rule's, whose
+  lemma names itself, by its row in the data its driver gives
+  (`stated.rs`, `RowsInForce`), and writes the mention, once a member,
+  at a site of its own. Either way the mention is checked to
   be stated so (`Check::stated_mention`).
   A rule that writes a member of the library into a term adds a
   variant of `Stating`, and no map and no hook.
@@ -977,7 +978,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`Known::Former`, `cells`), so the one reader of the type a `match`
   or a statement that takes a value apart takes it at
   (`Check::matched_type`) reads an `Array(T, n)` as `List(Content(T))`,
-  written by whoever writes terms from its library (`Run::cells_of`):
+  which a run that writes writes from the `Content` and the `List` its
+  driver gives by row, each mention at a site of its own
+  (`Check::library_applied`):
   conversion of two `match`es, the walk, positivity, copies, rule 4,
   `shape.rs` and the elaborator's proof by cases ask it. The
   other way is `Form::Sized`, a list seen as an array with the proof of

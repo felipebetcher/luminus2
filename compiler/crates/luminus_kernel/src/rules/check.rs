@@ -57,6 +57,12 @@ pub struct Check<'s, R: Run<'s>> {
     /// role a rule asks and the member it names, for a run that reads
     /// it (`Check::stated_mention`).
     pub(crate) stated_reads: Option<&'s crate::rules::known::StatedReads>,
+    /// The members the library answers rows with, for a run that writes
+    /// the block in work (`stated.rs`): given by the driver.
+    pub(crate) stated: crate::rules::stated::RowsInForce<'s>,
+    /// Each row a rule asked since the driver last took them, once, in
+    /// the order asked (`take_rows_asked`).
+    pub(crate) rows_asked: luminus_structures::Set<crate::rules::stated::StatedRow>,
     /// The facts about levels the rules ask, where the check keeps them:
     /// the kernel's walk keeps each, an elaborator's none (`facts.rs`).
     /// Given when the check is made, and only there.
@@ -104,6 +110,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             standing: Spot::default(),
             sites_made: Vec::new(),
             stated_reads: None,
+            stated: crate::rules::stated::RowsInForce::default(),
+            rows_asked: luminus_structures::Set::new(),
             keeping: None,
             tries: None,
         }
@@ -204,6 +212,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             sites_made: _,
             // The block states them, and the check is given them once.
             stated_reads: _,
+            // The driver gives them, between its attempts.
+            stated: _,
+            // Told whatever came of the attempt, as what was read.
+            rows_asked: _,
             keeping,
             tries: _,
         } = self;
@@ -327,6 +339,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// which a check reads from then on. A check has none until given.
     pub fn rules_in_force(&mut self, in_force: crate::rules::rules_in_force::InForce<'s>) {
         self.in_force = in_force;
+    }
+
+    /// Gives the members the library answers rows with, which a check
+    /// reads from then on. A check has none until given.
+    pub fn rows_in_force(&mut self, stated: crate::rules::stated::RowsInForce<'s>) {
+        self.stated = stated;
+    }
+
+    /// The member that answers a row, told to the driver
+    /// (`take_rows_asked`). O(1) expected.
+    pub(crate) fn stated_row(
+        &mut self,
+        row: crate::rules::stated::StatedRow,
+    ) -> Option<(
+        &'s std::sync::Arc<luminus_terms::Block>,
+        luminus_terms::Member,
+    )> {
+        self.rows_asked.insert(row);
+        self.stated.member(row)
+    }
+
+    /// The rows the rules asked since this was last asked, each once, in
+    /// the order first asked: whoever drives says what they rest on.
+    pub fn take_rows_asked(&mut self) -> Vec<crate::rules::stated::StatedRow> {
+        self.rows_asked.drain().collect()
     }
 
     /// Says which `type` of the block in work has its constructors being

@@ -4,9 +4,7 @@ use luminus_structures::Stacks;
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use std::sync::Arc;
-
-use luminus_terms::{Block, Imports, Member, Read, Stating, Term};
+use luminus_terms::{Imports, Read, Term};
 
 use crate::rules::check::Check;
 use crate::rules::convert::No;
@@ -111,57 +109,6 @@ pub trait Run<'s>: Sized {
     /// question is asked again (`Check::kind_asked`) once that one is
     /// solved.
     fn kind_waits(&mut self, _question: KindQuestion<Self::Unknown>, _on: Self::Unknown) {}
-
-    /// The member the block in work may state it read beside its terms
-    /// (`Block::rules`) in the role `stating` of the member `member` of
-    /// `block`, for a run that writes it: what reads the number of an
-    /// integer of a fixed type (`equality.rs`); `from_bits`
-    /// (`floats.rs`); a word of `rep` (`rep.rs`); a fraction type and
-    /// its laws (`reading.rs`); the instance of a judgment or of `View`
-    /// at a former; `layout`, which names no member (`named` none,
-    /// `copies.rs`). The check writes the mention and checks what it is
-    /// given (`Check::stated_mention`); the lemma of a rule names itself
-    /// and is not asked. None where there is no such member, and the
-    /// rule that asked then reads less.
-    fn stated_member(
-        &mut self,
-        _stating: Stating,
-        _named: Option<(&'s Arc<Block>, Member)>,
-    ) -> Option<(&'s Arc<Block>, Member)> {
-        None
-    }
-
-    /// Asked for `Content(held)`, where an `Array(held, n)` is to fit a
-    /// `List` of a type that is an unsolved unknown: whoever has
-    /// unknowns writes it from the `Content` of its library. None where
-    /// it has none, and the fit is then not shown. The kernel's own run
-    /// meets no unknown and never asks.
-    ///
-    /// # Errors
-    ///
-    /// What making the value refuses.
-    fn content_of(
-        _check: &mut Check<'s, Self>,
-        _held: Value<Self::Unknown>,
-    ) -> Result<Option<Value<Self::Unknown>>, Wrong> {
-        Ok(None)
-    }
-
-    /// `List(Content(held))`, the type a `match` takes an array of `held`
-    /// at (`Check::matched_type`), as whoever writes terms writes it from
-    /// its library, so a term written over it states its levels at its
-    /// own sites. None where the run writes no term: the kernel's own run
-    /// reads it off the companions the role `Array` states.
-    ///
-    /// # Errors
-    ///
-    /// What making the value refuses.
-    fn cells_of(
-        _check: &mut Check<'s, Self>,
-        _held: Value<Self::Unknown>,
-    ) -> Result<Option<Value<Self::Unknown>>, Wrong> {
-        Ok(None)
-    }
 }
 
 /// What a rule reads of a member of another block.

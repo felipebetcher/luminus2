@@ -88,6 +88,8 @@ pub(crate) fn statement_ends(
     declared: usize,
 ) -> bool {
     let mut whole = true;
+    // What the rows the statement asked rest on is its own.
+    crate::roles::rows_told(check);
     check.declaring(false);
     state_budget(check, declared);
     if outcome.is_ok() {
@@ -200,6 +202,13 @@ pub fn elaborate<'s>(
         &names.rules,
         names.rules_below().then(|| program.rules()),
     ));
+    // The members of the file, of the modules of the blocks it reads
+    // and of the modules of roles below by the row a rule asks them by.
+    check.rows_in_force(luminus_kernel::RowsInForce::new(
+        &names.rows,
+        program.rows(),
+        names.header.below.rows(),
+    ));
     let mut exports = Vec::new();
     let mut whole = true;
     for &index in &source.statements {
@@ -237,6 +246,7 @@ pub fn elaborate<'s>(
     crate::actions::settle(&mut check);
     whole &= check.run().logs.diagnostics.len() == errors;
 
+    crate::roles::rows_told(&mut check);
     let reads = check.take_reads();
     let sites_made = check.take_sites();
     let (mut run, region) = check.finish();
@@ -1699,6 +1709,7 @@ fn state_role(check: &mut Ck<'_>, role: Option<(Role, Node)>, member: Option<Mem
 
 /// Lists a definition that failed for a name with no type as not checked.
 fn untyped(check: &mut Ck<'_>, name: &str, outcome: Elab<()>) -> Elab<()> {
+    crate::roles::rows_told(check);
     let run = check.run_mut();
     if let (Err(_), Some((mentions, failure))) = (&outcome, &run.of_statement.mentions_untyped) {
         run.logs.not_checked.push(NotChecked {

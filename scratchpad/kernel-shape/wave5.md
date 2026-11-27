@@ -133,6 +133,7 @@ commit or a few.
 3. **What a rule tells is kept by the check.** `read`, `leans`,
    `site_made`, `fitted`; `Place` becomes the driver's number.
 4. **Roles and instances are data.** `stated`, `content_of`, `cells_of`.
+   Done; see "Step 4".
 5. **The open entry beside the unknown.** The table of entries in the
    kernel, `give` and its refusals, freezing that refuses an entry
    open, with tests of the kernel for each refusal. Removes the methods
@@ -167,6 +168,7 @@ context holds.
 | step 3, with step 6 | 21.78 to 21.82 G | 45.2 to 46.3 MB |
 | the imports (of step 7) | 21.82 to 21.85 G | 46.6 to 46.9 MB |
 | the ranks merged, and step 4's stated mentions | 21.61 to 21.64 G | 44.2 to 44.9 MB |
+| step 4 | 21.60 to 21.65 G | 42.5 to 46.1 MB |
 
 The footprint moves by about a megabyte between two runs of the same
 binary, so step 1 holds nothing new: a `Standing` is twelve bytes in
@@ -407,8 +409,8 @@ references is gone.
 
 ## Step 4
 
-**In work: the kernel writes every stated mention, and every site is
-the check's.** `Run::site_made` is gone, and `Run::stated` is
+**Done.** First half: the kernel writes every stated mention, and every
+site is the check's. `Run::site_made` is gone, and `Run::stated` is
 `Run::stated_member`: whoever writes the block names the member of a
 role a rule asks for, and nothing more.
 
@@ -444,59 +446,74 @@ own, which is the general case. So they stay the members of the roles
 **Costs.** After the merge of the ranks and this piece together:
 21.61 to 21.64 G instructions and 44.2 to 44.9 MB. Not measured apart.
 
+**Second half: the member is data.** `Run::stated_member`,
+`Run::content_of` and `Run::cells_of` are gone.
+
+- A row is what a rule asks a member of the library by
+  (`luminus_kernel`, `stated.rs`, `StatedRow`): a `Stating` and the
+  member it names, the instance of a judgment or of `View` at a former
+  among them, or `Content` or `List`. Each module keeps the members of
+  its blocks by row (`Names::rows`, an `Arc<StatedRows>`), made where
+  `Names::add` reads what each member that plays a role or is an
+  instance is stated (`stated_row`). The check is given three
+  references (`RowsInForce`, `Check::rows_in_force`, as `InForce`): the
+  rows of the file, the program's persistent map from the address of
+  each block of a module that has rows to that module's
+  (`Program::rows`, as `RulesByBlock`), and the rows of the modules of
+  roles below the file, each once (`Below::rows`, made with the set of
+  their numbers). A row that names a member is read in the file, the
+  module of the member named and the modules of roles below: the
+  instance is in the module of its trait (a module of roles) or of its
+  former, and a role in a module of roles. O(1) expected a table.
+- What it gives is trusted for nothing: the stated mention is checked
+  as before, and `Content` and `List` are checked to be stated
+  `Known::Content` and `Known::List`. The kernel applies them itself
+  (`Check::library_applied`): it imports the member through the writer
+  with a site of its own where its block has levels
+  (`Importing::import_at`), and applies the mention by the raw
+  application, as a rule applies what it built.
+- What a rule tells is the rows it asked, each once between two takes,
+  in order (`Check::take_rows_asked`), not taken back by a checkpoint,
+  as the reads are not. The elaborator reads them where a statement
+  ends, where a definition's outcome is judged and where the block
+  ends (`roles::rows_told`): each role a row read of a module of roles
+  below is a role read (`roles_read`), and an instance row that rests on
+  a declaration that failed makes the statement rest on it
+  (`resolve::untyped`). `Names::stated`, `Elaboration::stating_role`,
+  `Roles::count` and the elaborator's `role_applied` are gone.
+
+**What it settled that this file had not.**
+
+- *The trait of an instance row is read where the row is told.* The
+  elaborator read the role of the trait (`role`, which notes the role
+  read) before it looked the slot up; that read is now made by
+  `rows_told` from the row, so `roles_read` holds the same roles, and a
+  role read is noted where the statement ends rather than where the
+  rule asked: `roles_read` is a set, read as one by `check.rs`.
+- *An instance whose declaration failed* was made the statement's rest
+  at the moment the rule asked; now at the end of the definition or of
+  the statement. Where a statement both names a failed definition
+  directly and asks a row that rests on a failed instance, the first is
+  now the one named. No program changed what it says.
+- *A row of the block in work is none.* An instance of the block in
+  work answered no stated member before either (`InTable::Declared` of
+  no block), and no module of the run can declare a slot the block in
+  work declares, since only the module of the trait or of the former
+  may and the other cannot name it.
+- *`Content(held)` is applied raw.* The elaborator applied it through
+  the rule of a call over values, which typed the mention and fitted
+  `held` to its binder, a type; the kernel's check of an elaborator
+  keeps no fact, so the fit decided nothing, and the type of `Content`
+  is no longer read (`Part::Type` of it leaves `reads`).
+
+**Shared lines.** `Elaborated` does not change. `Check::take_reads` no
+longer holds the type of `Content` where the kernel applied it. The
+check has three fields more (`stated`, `rows_asked`, and none for the
+frozen block); the checkpoint names them.
+
+**Costs.** 21.60 to 21.65 G instructions, 42.5 to 46.1 MB: nothing a
+run of one binary does not move.
+
 ## What the next step needs
 
-**The rest of step 4: the member is data.** What is left is
-`Run::stated_member` and `Run::content_of` and `Run::cells_of`, each a
-lookup the elaborator makes over its names. What the code showed of
-the lookup, beyond the notes below:
-
-- A row of a role is `(Stating, named)`, and the member that answers it
-  is the member that states it: `Names::add` maps the row to the role
-  the member plays (`names.stated`), and the role to that same member
-  (`names.roles`). Each role has one declaration in the run, so a row
-  answers one member wherever it is read, and only whether the file
-  sees it changes: its own rows, and those of each module of roles it
-  is above (`reaches_roles_of`). So each module can keep a persistent
-  map from a row to its member, made where `names.stated` is, and the
-  check be given the file's own and those of the modules of roles below
-  it, as `InForce` holds the rules: no copy, and a lookup O(the modules
-  of roles), as `stating_role` is now.
-- A row of an instance is `(Instance(judgment) or View, former)`. Its
-  slot needs the trait, the member of the role of the judgment, which
-  is itself a role read. The slot is read in the file, the module of
-  the former and the module of the trait (a module of roles, since the
-  trait plays one). Keyed by the row instead of the slot, a module's
-  table needs the role its trait plays where the instance is added.
-- Told, not read: an instance whose declaration failed makes the
-  asking rest on it (`resolve::untyped`, the first of the statement);
-  and each role read from a module of roles (`roles_read`). The second
-  may need no list: the block states every member it read so
-  (`Block::rules`), and the role each plays is `played_by`.
-- `content_of` and `cells_of`: the members of the roles `Content` and
-  `List`, given with the rest, applied by the kernel through the
-  writer, as `role_applied` does through `unify::applied`.
-
-The notes the session before wrote, for the parts still open:
-
-- `stated_member` answers the member the block may state it read, in
-  the role `Stating` of a member:
-  the instance of a judgment at a former and the instance of `View` at
-  a former come from the table of instances, by the slot of the role
-  and the former (`Program::instance`, through the module of the trait
-  or of the former); every other from the role that `Names::stated`
-  maps the kind and the member named to, and the run's table of roles.
-  An instance whose declaration failed answers that the asking rests
-  on that failure (`resolve::untyped`): what a rule tells, kept by the
-  check.
-- What the lookups read moves while the block is written, so the data
-  is a version the driver gives again where it moves, as `stand_at`:
-  the roles of the file so far (`Names::roles`) and of the modules of
-  roles below it (`Below::reaches_roles_of`, `Program::roles`); the
-  instances of the file so far, of the block in work
-  (`instances_in_work`, a member of the block in work, not yet an
-  import), and of the modules of the trait and of the former. Two are
-  told, not read: each role read (`roles_read`, which the record of the
-  block keeps beside its reads), and an instance whose declaration
-  failed (`InTable::RestsOn`). The first is a read of the one door of
-  step 3; the second the asking's own refusal.
+Step 4 is done. Step 5 is next.
