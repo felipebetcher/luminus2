@@ -1364,9 +1364,9 @@ public external leak: tracked function (
 );
 
 // By part, as an access is: an Allocation is split into two of the same allocation
-// whose parts sum to its part, and two are joined into one. They are moves of
-// the checker, as `split_part` and `join_part` below are. An Allocation holds
-// nothing, so there is nothing to ask of T.
+// whose parts sum to its part, and two are joined into one, the moves of its
+// instance of `Fractional` below, as `split_part` and `join_part` are of an
+// access. An Allocation holds nothing, so there is nothing to ask of T.
 public external split_allocation: tracked function (
     T: Type = _,
     at: Pointer(T),
@@ -1687,8 +1687,9 @@ public external alloca: function (T: linear Type, count: u64)
 // ---- The moves of the checker ----------------------------------------------
 // The checker cuts a token that covers what a request asks, and mends the
 // pieces that together cover it (lang.md 4.6). Each thing it does to a token is
-// a call that it writes of one of the tracked functions below, so what the
-// library assumes of memory is in their types. None is code, and a program has
+// a call through the instance of a trait at the token's former, `Fractional`,
+// `Forgettable` and `Freezable`, whose fields are the tracked functions below
+// at an access, so what the library assumes of memory is in their types. None is code, and a program has
 // no need to call one. The address of a field and the cut of a record by field,
 // which gives its Shell, are built into the checker, and are no declaration.
 

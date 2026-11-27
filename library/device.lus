@@ -51,10 +51,10 @@ public external write: function (T: free Type = _, at: Pointer(T), part: Part = 
     -> (device);
 
 // By part, as an access is: a Device is split into two of the same register
-// whose parts sum to its part, and two are joined into one. They are moves of
-// the checker, as `split_allocation` and `join_allocation` of memory.lus are: it writes
-// them where a request takes a part of a Device, or asks more than one of the
-// parts in scope has (lang.md 4.6). A Device holds nothing, so there is
+// whose parts sum to its part, and two are joined into one. The checker moves
+// a Device by part through its instance of `Fractional` below, where a request
+// takes a part of it, or asks more than one of the parts in scope has (lang.md
+// 4.6). A Device holds nothing, so there is
 // nothing to ask of T, and nothing to carry from the one taken apart to the
 // ones made.
 public split_device = tracked function (
