@@ -52,6 +52,7 @@ pub use rules::typing::Statements;
 pub use rules::typing::{
     Argument, BinderPart, Binding, Binds, DefaultPart, Fields, Parameter, Sequence, Telescope,
 };
+pub use rules::undecided::{Blocked, Comparison, Undecided, Unequal};
 pub use rules::unify::Equation;
 pub use rules::value::{
     Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, ReadUnder, ReadingStart,

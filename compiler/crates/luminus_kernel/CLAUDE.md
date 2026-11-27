@@ -46,10 +46,26 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - The rules are the methods of `Check<R>`, where `R: Run` is who runs
   them: evaluation (`evaluate.rs`), conversion (`convert.rs`), typing and
   the telescope (`typing.rs`), and the rules of a declaration (`admit.rs`).
-  Each is written once. `Run` gives the terms of the block in work, the
-  solution of an unknown, and what to do where a comparison meets an
-  unsolved one, and is told each read of another block. What a later rule
+  Each is written once. `Run` gives the terms of the block in work and
+  the solution of an unknown, is handed what conversion left blocked
+  where a rule needs the answer (`Run::undecided`), and is told each
+  read of another block. What a later rule
   needs of whoever runs it, as a fact about levels, is a method of `Run`.
+- Conversion answers equal, apart, or blocked, and calls no one
+  (`convert.rs`, `undecided.rs`). Blocked is the pairs it could not
+  decide, each with the unknown it waits on and how it was asked; the
+  two values convert exactly where every pair does, and conversion goes
+  on past a blocked pair, so a pair apart decides in any order. Apart
+  keeps the pairs met unsolved on the way (`Unequal`), which no answer
+  rests on and whoever solves solves as it meets them. A rule
+  that needs the answer asks `Check::convert`, `fits` or `has_type`,
+  which hand a blocked answer to the run from one place
+  (`Run::undecided`); conversion alone (`Check::conversion`) is for a
+  question that solves nothing, as the unification of indices and a walk
+  that asks whether it met a type again. A question that answers yes,
+  no or waits inside a comparison, as the marks of two binders, comes
+  back as the pair of the turn blocked on what it waits on
+  (`answer_of`).
 - A rule of typing owns the order of its steps and its checks, and is
   given the type of each part by whoever drives it: `call`, `function`,
   `function_type`, `eliminate`, `is_sort`, and for sequences, tuples and
@@ -81,12 +97,13 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   A rule writes its node through the `Writing` of its run: `Writer`, the
   builder of a block being written, or `Reads`, the node of a finished
   term. `Check::checked` is the rule of a part found where a type is
-  asked, and the only one: where its comparison meets an unknown, the
-  run says what it does (`Run::comparison_stuck`), so an elaborator
-  keeps it to ask again and no run that can wait has a rule that
-  refuses there; `part_at`, a part a rule asks at a type, keeps it the
-  same way, and so does `fits_kept`, for a rule that states a type and
-  asks the type expected to fit it (`take_statement`, `label_begins`).
+  asked, and the only one: where its comparison is blocked, it hands
+  the comparison to the run with what it waits on (`Run::undecided`,
+  `Comparison`), so an elaborator keeps it to ask again and no run that
+  can wait has a rule that refuses there; `part_at`, a part a rule asks
+  at a type, keeps it the same way (`has_type_kept`), and so does
+  `fits_kept`, for a rule that states a type and asks the type expected
+  to fit it (`take_statement`, `label_begins`).
   A part of another type is given back (`Mismatched`) for whoever casts.
   `Check::fits` tells its run the two types it refuses (`Run::fitted`,
   `Differ`), since `Wrong::Mismatch` carries none: a run that writes
@@ -1142,11 +1159,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   ends with `rests_on`, or `read_under`, the deepest refinement in force
   it read, where what it found holds; nested readings save nothing. That two values differ whatever is solved later is made
   by one function (`convert.rs`, `different_after`, the only maker of
-  `No`), from the reading of the turn of conversion in work: stuck where
-  it met an unknown not solved yet. A probe of a turn that only accepts,
-  and a comparison tried first and passed over, take back what they read
-  (`Region::unmet`), since the answer comes of what follows; one that
-  forgets leaves the difference stuck, never wrong.
+  `No`), from the reading of the turn of conversion in work: the pair of
+  the turn, blocked, where it met an unknown not solved yet. A probe of a
+  turn that only accepts, and a comparison tried first and passed over,
+  take back what they read (`Region::unmet`), since the answer comes of
+  what follows; one that forgets leaves the difference blocked, never
+  wrong.
 - A rule refuses with a `Wrong`, and never panics on a term: a term that
   cannot be typed is `Malformed`, and the bounds of a check give `Bound`.
 

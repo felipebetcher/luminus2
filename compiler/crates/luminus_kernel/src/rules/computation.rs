@@ -546,8 +546,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .evaluate(&self.run, instance, rule.lhs, environment)?;
         match self.calls_one(call.call, left)? {
             Conversion::Equal => {}
-            Conversion::Different(_) => return Ok(Reading::None),
-            Conversion::Stuck(unknown) => return Ok(Reading::Waits(unknown)),
+            Conversion::Apart(_) => return Ok(Reading::None),
+            Conversion::Blocked(blocked) => {
+                let Some(unknown) = self.first_waits_on(blocked) else {
+                    return Err(Wrong::Malformed);
+                };
+                return Ok(Reading::Waits(unknown));
+            }
         }
         let mut value = self
             .state
@@ -566,6 +571,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         right: Value<R::Unknown>,
     ) -> Result<Conversion<R::Unknown>, Wrong> {
         let start = self.reading_starts();
+        let different = |check: &mut Self| check.different_since(start, left, right);
         match (left, right) {
             (Value::Neutral(_), Value::Neutral(_)) => self.written_one(left, right, Mode::Lazy),
             (Value::Rigid(left), Value::Rigid(right)) => {
@@ -575,10 +581,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 );
                 let (Some(left_given), Some(right_given)) = (left.arguments, right.arguments)
                 else {
-                    return Ok(self.different_since(start));
+                    return Ok(different(self));
                 };
                 if !self.state.same_global(left.global(), right.global()) {
-                    return Ok(self.different_since(start));
+                    return Ok(different(self));
                 }
                 let answer = self.compare_arguments(
                     left_given,
@@ -587,12 +593,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     Mode::Lazy,
                     None,
                 )?;
-                if answer == Conversion::Equal && !self.rigids_one(left, right, false)? {
-                    return Ok(self.different_since(start));
+                if answer.is_equal() && !self.rigids_one(left, right, false)? {
+                    return Ok(different(self));
                 }
                 Ok(answer)
             }
-            _ => Ok(self.different_since(start)),
+            _ => Ok(different(self)),
         }
     }
 

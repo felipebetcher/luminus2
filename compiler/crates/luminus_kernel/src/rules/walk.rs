@@ -75,7 +75,7 @@ use crate::rules::check::Check;
 use crate::rules::class::TypeClass;
 use crate::rules::evaluate::Arm;
 use crate::rules::mentions::{Met, Walk as MentionsWalk};
-use crate::rules::run::{Conversion, Part as Read, Refusal, Run, Wrong};
+use crate::rules::run::{Part as Read, Refusal, Run, Wrong};
 use crate::rules::value::{
     Arguments, Closure, ClosureNode, Elimination, Global, Local, Neutral, RigidNode, Value,
 };
@@ -934,7 +934,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 argument(self, before, position)?,
                 argument(self, now, position)?,
             );
-            if self.convert(above, below)? != Conversion::Equal {
+            if !self.conversion(above, below)?.is_equal() {
                 differ.push((above, below));
             }
             if within && !self.occurs_within(below, above)? {
@@ -1040,7 +1040,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     return Ok(false);
                 };
                 let earlier_type = self.state.region.locals[earlier.0].type_;
-                if self.convert(type_, earlier_type)? != Conversion::Equal {
+                if !self.conversion(type_, earlier_type)?.is_equal() {
                     return Ok(false);
                 }
             }
@@ -1085,7 +1085,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut work = vec![whole];
         while let Some(at) = work.pop() {
             self.state.step()?;
-            if self.convert(part, at)? == Conversion::Equal {
+            if self.conversion(part, at)?.is_equal() {
                 return Ok(true);
             }
             match self.weak_head(at)? {

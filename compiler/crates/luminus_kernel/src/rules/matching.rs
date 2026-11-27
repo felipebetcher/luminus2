@@ -845,7 +845,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Err(Wrong::HypothesisType.into());
             };
             let (stated, own) = (self.parameter(&telescope)?, self.parameter(fields)?);
-            answer = answer.and(self.levels_aside(|check| check.convert(stated, own))?);
+            let next = self.levels_aside(|check| check.convert(stated, own))?;
+            answer = self.and(answer, next);
             let variable = self.bind(&mut telescope)?;
             self.give(fields, variable)?;
             variables.push(variable);
@@ -872,14 +873,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let mut bound = Vec::with_capacity(indices.len());
                 for _ in 0..indices.len() {
                     let (stated, own) = (self.parameter(&tuple)?, self.parameter(&family)?);
-                    answer = answer.and(self.levels_aside(|check| check.convert(stated, own))?);
+                    let next = self.levels_aside(|check| check.convert(stated, own))?;
+                    answer = self.and(answer, next);
                     let variable = self.bind(&mut tuple)?;
                     self.give(&mut family, variable)?;
                     bound.push(variable);
                 }
                 let stated = self.parameter(&tuple)?;
                 let own = self.excluded_family(exclusion, &bound)?;
-                answer = answer.and(self.levels_aside(|check| check.convert(stated, own))?);
+                let next = self.levels_aside(|check| check.convert(stated, own))?;
+                answer = self.and(answer, next);
                 let mut left = indices;
                 left.push(exclusion.scrutinee);
                 let mut right = self.excluded_indices(exclusion, &variables)?;
@@ -898,7 +901,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (equality.left, sides[1]),
             (equality.right, sides[2]),
         ] {
-            answer = answer.and(self.levels_aside(|check| check.convert(stated, of))?);
+            let next = self.levels_aside(|check| check.convert(stated, of))?;
+            answer = self.and(answer, next);
         }
         self.bind(&mut telescope)?;
         let result = self.result(&telescope)?;
@@ -912,7 +916,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         match answer {
             Conversion::Equal if empty => Ok(()),
-            Conversion::Stuck(unknown) => Err(Refusal::Stuck(unknown)),
+            Conversion::Blocked(blocked) => Err(self.refusal_of(blocked)),
             _ => Err(Wrong::HypothesisType.into()),
         }
     }
@@ -1288,12 +1292,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (equality.left, equation.left),
             (equality.right, equation.right),
         ] {
-            answer = answer.and(self.levels_aside(|check| check.convert(stated, of))?);
+            let next = self.levels_aside(|check| check.convert(stated, of))?;
+            answer = self.and(answer, next);
         }
         match answer {
             Conversion::Equal => Ok(()),
-            Conversion::Stuck(unknown) => Err(Refusal::Stuck(unknown)),
-            Conversion::Different(_) => Err(Wrong::HypothesisType.into()),
+            Conversion::Blocked(blocked) => Err(self.refusal_of(blocked)),
+            Conversion::Apart(_) => Err(Wrong::HypothesisType.into()),
         }
     }
 

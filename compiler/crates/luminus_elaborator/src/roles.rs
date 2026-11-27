@@ -723,7 +723,7 @@ fn compared(
         }
     };
     let answer = compare(check)?;
-    if matches!(answer, Conversion::Different(_)) {
+    if answer.differs() {
         return Ok(false);
     }
     // What waited on a hole the comparison filled is taken up, and the
@@ -749,27 +749,26 @@ fn by_binders(
         return Ok(check.convert_at_last(expected, declared)?);
     };
     let start = check.reading_starts();
+    let (expected_type, declared_type) = (expected, declared);
     let mut expected = check.telescope(expected)?;
     let mut declared = check.telescope(declared)?;
     if expected.count() != declared.count() {
-        return Ok(check.different_since(start));
+        return Ok(check.different_since(start, expected_type, declared_type));
     }
     let mut answer = Conversion::Equal;
     for _ in 0..expected.count() {
         let (one, other) = (check.parameter(&expected)?, check.parameter(&declared)?);
         match check.convert_at_last(one, other)? {
-            different @ Conversion::Different(_) => return Ok(different),
+            different @ Conversion::Apart(_) => return Ok(different),
             Conversion::Equal => {}
-            waits => answer = waits,
+            waits => answer = check.and(answer, waits),
         }
         let variable = check.bind(&mut declared)?;
         check.give_fitted(&mut expected, variable)?;
     }
     let (one, other) = (check.result(&expected)?, check.result(&declared)?);
-    Ok(match check.convert_at_last(one, other)? {
-        Conversion::Equal => answer,
-        other => other,
-    })
+    let next = check.convert_at_last(one, other)?;
+    Ok(check.and(answer, next))
 }
 
 /// Whether two function types have binders of one mark each, written or

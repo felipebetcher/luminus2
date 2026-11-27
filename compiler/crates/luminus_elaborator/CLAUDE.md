@@ -144,9 +144,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   (`address.rs`), the mend (`mend.rs`), a `Frozen` thawed (`frozen.rs`),
   the moves written (`moves.rs`) and the errors (`report.rs`).
 - `tuples`: a tuple type and a tuple value.
-- `unify`: what the rules call where a comparison meets an unknown (an
-  unknown alone, applied to variables, or inverted), the end of a
-  statement and the end of a definition.
+- `unify`: going on from what conversion left blocked (an unknown
+  alone, applied to variables, or inverted, and the pairs asked again),
+  the end of a statement and the end of a definition.
 - `unknowns`: the unknowns of the block in work, what waits on each, and
   the trail an attempt is given up by.
 - `usage`: what the classes and the count of uses refuse of a statement,

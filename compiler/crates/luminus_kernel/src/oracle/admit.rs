@@ -58,7 +58,7 @@ use crate::rules::class::{Answer, Held};
 use crate::rules::count::{FaultKind, Obligation};
 use crate::rules::level::{Level, check_table};
 use crate::rules::rules_in_force::{Rule, Rules, Symbol};
-use crate::rules::run::{Conversion, Limits, Refusal, Run, Wrong};
+use crate::rules::run::{Limits, Refusal, Run, Wrong};
 use crate::rules::typed::Typed;
 use crate::rules::typed::{Expected, Reads};
 use crate::rules::value::{Environment, Global, Instance, Region, Value};
@@ -843,15 +843,6 @@ impl<'s, T: Reading<'s>> Run<'s> for Admission<'s, T> {
 
     fn facts_undo(&mut self, mark: usize) {
         self.levels.undo(&mut *self.ranks, mark);
-    }
-
-    fn flexible(
-        _check: &mut Check<'s, Self>,
-        unknown: Never,
-        _flexible: Value<Never>,
-        _other: Value<Never>,
-    ) -> Result<Conversion<Never>, Wrong> {
-        match unknown {}
     }
 }
 

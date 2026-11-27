@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use luminus_kernel::{
-    Check, Conversion, Environment, Facts, Fresh, Kernel, LeastRanks, Limits, Node, Ranks, Refusal,
-    Refused, Region, Run, Shown, Value, Writer, Wrong,
+    Blocked, Check, Comparison, Conversion, Environment, Facts, Fresh, Kernel, LeastRanks, Limits,
+    Node, Ranks, Refusal, Refused, Region, Run, Shown, Value, Writer, Wrong,
 };
 use luminus_structures::Map;
 use luminus_terms::{
@@ -524,20 +524,24 @@ impl<'s> Run<'s> for Trial<'s> {
         self.writer.termination(member).is_some()
     }
 
-    fn flexible(
+    fn undecided(
         check: &mut Check<'s, Self>,
-        unknown: Unknown,
-        flexible: Value<Unknown>,
-        other: Value<Unknown>,
+        blocked: Blocked<Unknown>,
+        _kept: Option<Comparison<Unknown>>,
     ) -> Result<Conversion<Unknown>, Wrong> {
-        let solution = check.run().terms.get(&other).copied();
-        match (flexible, solution) {
-            (Value::Unknown(_), Some(solution)) => {
-                check.run_mut().writer.solve(unknown, solution);
-                Ok(Conversion::Equal)
+        let mut left = Vec::new();
+        for pair in check.blocked_pairs(blocked) {
+            let solution = pair
+                .headed()
+                .and_then(|(_, _, other)| check.run().terms.get(&other).copied());
+            match (pair.headed(), solution) {
+                (Some((unknown, Value::Unknown(_), _)), Some(solution)) => {
+                    check.run_mut().writer.solve(unknown, solution);
+                }
+                _ => left.push(pair),
             }
-            _ => Ok(Conversion::Stuck(unknown)),
         }
+        Ok(check.of_pairs(left))
     }
 }
 
@@ -571,7 +575,20 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
         (value(unknown_term), value(zero), value(one), value(sum));
 
     // `add(?, 0)` against `0` waits on the unknown the `match` looks at.
-    assert_eq!(check.convert(sum, zero), Ok(Conversion::Stuck(unknown)));
+    let Ok(Conversion::Blocked(blocked)) = check.convert(sum, zero) else {
+        panic!("the sum does not wait");
+    };
+    assert_eq!(check.first_waits_on(blocked), Some(unknown));
+
+    // Conversion alone solves nothing: the unknown against `0` is a pair
+    // it gives back.
+    let Ok(Conversion::Blocked(blocked)) = check.conversion(unknown_value, zero) else {
+        panic!("the unknown against a number does not wait");
+    };
+    let pairs = check.blocked_pairs(blocked);
+    assert_eq!(pairs.len(), 1);
+    assert_eq!(pairs[0].sides(), (unknown_value, zero));
+    assert!(check.run().writer.solution(unknown).is_none());
 
     // With the unknown solved to `0`, the sum is `0`.
     let checkpoint = check.checkpoint();
@@ -583,10 +600,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     check.rollback(checkpoint);
     check.run_mut().writer.unsolve(unknown);
     assert_eq!(check.convert(unknown_value, one), Ok(Conversion::Equal));
-    assert!(matches!(
-        check.convert(sum, zero),
-        Ok(Conversion::Different(_))
-    ));
+    assert!(matches!(check.convert(sum, zero), Ok(Conversion::Apart(_))));
     assert_eq!(check.convert(sum, one), Ok(Conversion::Equal));
 }
 

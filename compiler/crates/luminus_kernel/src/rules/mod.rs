@@ -46,6 +46,7 @@ pub(crate) mod spine;
 pub(crate) mod termination;
 pub(crate) mod typed;
 pub(crate) mod typing;
+pub(crate) mod undecided;
 pub(crate) mod unify;
 pub(crate) mod value;
 pub(crate) mod walk;

@@ -59,9 +59,23 @@ rank or message reads which module that is.
 The rules are the methods of `Check<R>` in `luminus_kernel`, and `R: Run`
 is who runs them. The kernel's `R` reads a frozen block and its type of
 unknowns has no value. An elaborator's `R` reads the builder of the block
-it is writing, answers for its unknowns, and is called where a comparison
-meets an unsolved one. Both go through the same evaluation, conversion and
-telescope, over terms of the builder and of frozen blocks alike.
+it is writing and answers for its unknowns. Both go through the same
+evaluation, conversion and telescope, over terms of the builder and of
+frozen blocks alike.
+
+Conversion calls no one. It answers equal, apart, or blocked
+(`luminus_kernel`, `undecided.rs`): blocked holds the pairs it could not
+decide, each a value headed by an unsolved unknown against the other
+value, or a pair whose difference read one, with the unknown it waits
+on. The two values convert exactly where every pair does, and apart is
+given only where nothing read waits on an unknown, so a later solution
+never turns a no into a yes. Conversion goes on past a pair it cannot
+decide, so a pair apart decides whatever the order of the pairs; apart
+keeps the pairs met unsolved on the way, which whoever solves solves as
+it meets them, for what is asked next, as a cast. A rule
+that needs the answer to go on hands a blocked one to its run
+(`Run::undecided`), from one place: the elaborator solves from the
+pairs and asks the rest again, never the two values whole.
 
 Typing is shared in full. A rule of typing owns its steps and its checks
 and is given each part by its driver. The kernel's driver walks a
@@ -829,7 +843,10 @@ other side is written with each such variable named as its binder.
 
 What waits on an unknown hangs on a list of that unknown, and solving it
 wakes that list and nothing else. A comparison that waits is asked
-again. A step of the walk that reads a type not known yet, a lambda
+again. Conversion solves none: an unknown is solved from a pair a
+blocked answer holds (`unify.rs`, `undecided`), alone, applied to
+variables, or inverted, only where one value fits, and a pair is asked
+again once what it waits on is solved. A step of the walk that reads a type not known yet, a lambda
 against the type expected of it, a field of a value, is kept with the
 parts it has walked and with where it stood, and an unknown stands for
 its term; when it wakes it goes on from that step, in its own scope,

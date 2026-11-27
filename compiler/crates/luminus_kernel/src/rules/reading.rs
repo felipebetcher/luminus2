@@ -899,7 +899,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         Ok(match (compared, extent) {
             (Conversion::Equal, _) => Atoms::One,
-            (Conversion::Stuck(_), Extent::Whole) => Atoms::Waits,
+            (Conversion::Blocked(_), Extent::Whole) => Atoms::Waits,
             _ => Atoms::Two,
         })
     }

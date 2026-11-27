@@ -964,11 +964,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.next_binder(&right)?.mark,
             );
             let (one, other) = (self.parameter(&left)?, self.parameter(&right)?);
-            answer = answer.and(compare(self, one, other)?);
+            let next = compare(self, one, other)?;
+            answer = self.and(answer, next);
             if answer.differs() {
                 return Ok(answer);
             }
-            answer = answer.and(self.marks_one(marks.0, marks.1, one)?);
+            let held = self.marks_one(marks.0, marks.1, one);
+            let next = self.answer_of(held)?;
+            answer = self.and(answer, next);
             if answer.differs() {
                 return Ok(answer);
             }
@@ -978,7 +981,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         if results {
             let (one, other) = (self.result(&left)?, self.result(&right)?);
-            answer = answer.and(compare(self, one, other)?);
+            let next = compare(self, one, other)?;
+            answer = self.and(answer, next);
         }
         Ok(answer)
     }
@@ -1254,12 +1258,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         for (one, other) in [(left, right), (right, left)] {
             let mut answer = Conversion::Equal;
             for (stated, side) in [(equality.left, one), (equality.right, other)] {
-                answer = answer.and(self.levels_aside(|check| check.convert(stated, side))?);
+                let next = self.levels_aside(|check| check.convert(stated, side))?;
+                answer = self.and(answer, next);
             }
             match answer {
                 Conversion::Equal => return Ok(()),
-                Conversion::Stuck(unknown) => first = first.or(Some(unknown)),
-                Conversion::Different(_) => {}
+                Conversion::Blocked(blocked) => first = first.or(self.first_waits_on(blocked)),
+                Conversion::Apart(_) => {}
             }
         }
         match first {
