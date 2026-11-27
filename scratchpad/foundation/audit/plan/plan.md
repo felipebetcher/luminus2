@@ -93,6 +93,10 @@ repeat the library, units 32 and 48 remove the rest.
      no bound of steps catches a walk repeated at each level, and only
      the time of the tests of depth shows it. A step for each level
      would, and moves every count of steps.
+   - A recursion opened one call at a time keeps every argument until
+     the opening ends: halving 2 to the 4,000 holds about 2 MB, the
+     square of the bits. `halving.md` beside `units.md` has what keeps
+     them, what was tried and what to do next.
    - One value of a term costs about 400 instructions an evaluation
      against the run of the machine it saves: with it off the base takes
      0.3 G fewer instructions and 0.55 M more steps.
@@ -194,7 +198,7 @@ Stage 1, the defects and the structures their fixes need, is done.
 - **Rows.** Each `fractional_of_*` a definition over the moves it pairs,
   its row gone from `model/README.md` or naming only what the moves
   owe; a program whose own former states an instance by a definition.
-- **Needs.** Unit 40.
+- **Needs.** Nothing.
 - **Size.** M.
 
 #### 34. Arrays by range and by cell
@@ -311,23 +315,6 @@ Stage 1, the defects and the structures their fixes need, is done.
 - **Library and model.** None.
 - **Needs.** Units 32, 33 and 37.
 - **Size.** L, about 3,500 lines (phases 24e).
-
-#### 40. Functions and lambdas
-
-Open: its rows pass on `main` (a1.3, a2.1 to a2.5, a5.31, the two
-programs of the library, the four waits of `inductive/unbound.lus`).
-What is left is the item from unit 9b; `scratchpad/foundation/unit-40.md`
-says where it stands.
-
-- **From unit 9b.** A local function whose binder type holds a block, a
-  `match`, a loop, a lambda or a `type` is not read ahead, so one with a
-  binder chosen at compile time is LUS2018 where it should be lifted
-  (`function (T: { Type }, x: u64) -> u64 { x }` in a body). A
-  signature is read twice, once for the lifted path and once for the
-  closure (`functions.rs`, `local.rs`, `chooses_at_compile_time`); read
-  once, it serves both.
-- **Needs.** Nothing.
-- **Size.** M.
 
 #### 41b. Join points as the kernel holds them
 
@@ -482,7 +469,10 @@ says where it stands.
   - The model's rows and lemmas of each new `external`, and the
     `external` of the visibility of stores.
 - **Needs.**
-  - Units 20, 40 (`spawn`'s environment) and 43.
+  - Units 20 and 43. `spawn` takes the environment of a lambda as
+    `once` does (`luminus_elaborator`, `environment.rs`); a call whose
+    environment is left open is a statement of its own, since a binding
+    by a pattern opens its value before the lambda is read.
   - The sentence of the rule in `language/concurrency.md`, Waits, which
     #959 is writing. Until it lands, the text still says the signal
     counts as owed for the rest of the turn.
@@ -661,39 +651,11 @@ says where it stands.
 
 ### Stage 3: fast checking with the cache
 
-Unit 52 runs among the units that run alone (What may run side by
-side). Units 54 and 55 come after 51, and the next stage after them.
+Units 54 and 55 come after 51, and the next stage after them.
 
 These units close no row of the maps. `cache.md` is the user's ask, and
 phases 31 and 32 hold what was measured. The design stays a hypothesis
 each unit researches before it builds.
-
-#### 52. Conversion as one run of the machine
-
-- **Subject.** Phases 32, last items:
-  - conversion is not a work list, so a value nested through a field
-    that is not its last costs a frame of the thread per level;
-  - a recursion opened one call at a time keeps each argument until the
-    check ends. Halving 2 to the 4,000 holds more than a megabyte.
-
-  Conversion answers equal, apart or blocked, goes on past a pair it
-  cannot decide, makes a difference in one place (`Check::different`),
-  and is the same comparison as the question of where two types differ
-  (`blocked_beside`, `undecided.rs`, `Difference`). A pair found equal
-  is an answer the region keeps with what it read (`answers.rs`). A work
-  list keeps all of that; how is to be designed again on it. Today a
-  walk that nests grows its own stack (`luminus_structures`,
-  `GrowingStack`), bounded by `Limits::stack`. What a pair read needs
-  no frame: a reading is a place in what the region notes
-  (`ReadingStart`), and a pair read what was noted between its first
-  turn and its answer. The frame "the answer of this pair goes to key
-  k" takes the place of `first` in `compare_pairs`.
-- **Rows.**
-  - A value nested 100,000 deep through its first field, compared with
-    itself.
-  - The halving, in bounded memory.
-- **Needs.** Nothing.
-- **Size.** M, about 2,500 lines. No review measured it.
 
 #### 54. The records of a block: what is left
 
@@ -943,7 +905,7 @@ the kernel calls is whoever finds the ranks of levels
 | A constant as the root of a place (`places::Root::Constant`, `At::Constant`); every read takes its equation apart in one place (`places::known_read`); the field of a record in a cell (`cells::field`: `Field::Cell` or `Field::Content`) | elab `places.rs`, `cells.rs` | 14 (done) | 36, 38, 46, 47 |
 | A `Frozen` at or above the address asked answers a request (`tokens::thawed`, through `addresses::relation`) | elab `tokens/frozen.rs` | 14 (done) | 16, 26, 33, 34 |
 | `outer` typed as the record's address (`Known::Outer`, `Wrong::NotAFieldAddress`); `pack` and `unpack` known to the kernel (`Known::Packing`, its mention stated as `Stating::Packing`); the frame of `Unaligned(R)`; the value form `AddressAtOffset` | kernel `known.rs`, `cells.rs` | 14 (done) | 23, 47, 48 |
-| What the checker computes and where: `Known::StaticAddress`, `Check::compiled_here`, `Check::computed_here`, the walk's `HoldsChosen`; a path the checker cannot decide is `StuckAt::Path`, read where a constant is computed (`stuck_at`); what is chosen at compile time is one rule, `Check::chooses_at_compile_time`, which the elaborator asks of a signature | kernel `known.rs`, `count.rs`, `walk.rs`, `constant.rs` | 9, 9b | 10, 40, 46 |
+| What the checker computes and where: `Known::StaticAddress`, `Check::compiled_here`, `Check::computed_here`, the walk's `HoldsChosen`; a path the checker cannot decide is `StuckAt::Path`, read where a constant is computed (`stuck_at`); what is chosen at compile time is one rule, `Check::chooses_at_compile_time`, which the elaborator asks of the one reading of a local function's signature (`functions.rs`, `Signature`), written back as the type of the member of its own over the locals it closes over (`Check::written_over_locals`) | kernel `known.rs`, `count.rs`, `walk.rs`, `constant.rs`, `writer/quote.rs`; elab `local.rs`, `functions.rs` | 9, 9b, 40 | 10, 40, 46 |
 | `Place { root, steps }`: a field, an index or `.dereference`, each step decided by its kind and the type it reaches; three consumers (read, write, `.pointer`) | elab `places.rs` | 13 (done) | 14, 26 (forgetting at an index), 36, 37, 38, 46 (a static root), 47 (bytes) |
 | Which binders get a cell: decided once for every kind (statement locals, pattern and branch fields, function and lambda parameters), from the scoped walk of `blocks.rs` and the binder's type | elab `blocks.rs`, `places.rs` | 13 (done) | 14, 36, 37, 38, 46 |
 | The walk over an expression, split by subject | elab `expression.rs` (operands), `statements.rs`, `functions.rs`, `signatures.rs`, `tuples.rs`, `constructors.rs`, `casts.rs` | 13 (done) | every unit that adds a form |
@@ -977,7 +939,7 @@ the kernel calls is whoever finds the ranks of levels
 | The table of instances: each module's `Names` holds them by (trait, former), filled as blocks are admitted. `Elaboration::instance(slot) -> InTable::{Declared(block or none, member), RestsOn(name, Failure), Absent}`, with `operators::slot_of(type)` and `operators::applied(target, at)`; every place that decides a hole asks the table first. Kernel: the instance's member states `Known::Instance { judgment, former }`, checked at admission; `Check::instance_at(judgment, former_block, former_member) -> Option<Value>`; the mention keyed by `Stating::Instance(judgment)`. `Judgment` is in `luminus_terms`: a unit that adds a judgment adds its variant there. | elab `names.rs`, `operators.rs`; kernel `run.rs`, `known.rs`; `luminus_terms` | 25 (done) | 19, 20, 26 (instances of judgments), 34, 47 |
 | The leaf of a judgment at a declared former of class `ghost` or `tracked`: the instance the table holds, its premises walked (`Check::instance_premises(judgment, node)`, called from `judgment.rs` `declared`; `Judgment::of_declared(class)` says which judgment's instance decides); `Known::Instance` checked to be the former's binders in order, each given to it as itself, then premises each a judgment at a type; the row `Stating::Instance` is answered from the table the driver gives (`StatedRows`). `#[depth(binder)]` on `Declaration::External` (`depth`), read by `Check::depth_binder` | kernel `known.rs`, `judgment.rs`, `stated.rs`, `oracle/admit.rs`; elab `roles.rs`; `luminus_terms` | 19 (done) | 20, 26 (`Splits` reads instances of `Splits` until 26 reads `Fractional`), 29 |
 | What a lambda captures: the count's stack of open lambdas (`Count::lambdas`, pushed by `function_begins` for a function that is no join point), the type positions (`Check::enter_type`), `Check::captured` at the rule of a variable, judged in `settle` (`replay/captured.rs`, LUS4028); the same rule asked by the search (`Check::made_outside_lambda`); a tracked function's body counted wherever it stands | kernel `count.rs`, `replay/captured.rs` | 19, 40 (done) | 44 |
-| The environment of a lambda (1.15): a binder of the type expected of an unknown `tracked` sort left open where the statement ends; the tokens of the scope around read through it (`Step::Kept`), its type solved to their tuple where the body ends; a lambda that waits for its statement (`Check::open_binder`, `walk::chooses`); a token request of an open type waits, and the stages run again after a walk that chose | elab `environment.rs`, `functions.rs`, `walk.rs`, `unify.rs` | 40 (done) | 41 (a loop's parts as unknowns its body fixes), 44 (`spawn` takes the shape) |
+| The environment of a lambda (1.15): a binder of the type expected of an unknown `tracked` sort left open where the statement ends; the tokens of the scope around read through it (`Step::Kept`), its type solved to their tuple where the body ends; a lambda that waits for its statement (`Check::open_binder`), and what a part that waits chooses at an end, a value walked by the rule of its form, which cannot wait again (`walk::chooses`, `Chosen`); a token request of an open type waits, and the stages run again after a walk that chose | elab `environment.rs`, `functions.rs`, `walk.rs`, `unify.rs` | 40 (done) | 41 (a loop's parts as unknowns its body fixes), 44 (`spawn` takes the shape) |
 | A function beside a constant standing, not its whole value, runs in the checker: what its body owes as code is owed where the standing ends, only where its type holds a code address (`language/values.md`, What runs) | kernel `replay.rs` (`Frame::beside`), `replay/compiled.rs` | 40 (done) | 46 |
 | Moves of a token as calls through the instance of a trait of `memory.lus` at its former (`Fractional`, `Forgettable`, `Freezable`): `split`, `joined`, `forgotten`, `thawed`, each through `moved_through(check, node, &Instance, field, operands, count)`, the instance found by `instance_of` (the table, or a field of the key a spine projects from); `Splits` is the instance of `Fractional` (`Known::Fractional`, `is_instance`); the roles `tokens/` names are listed (`TOKEN_ROLES`) | elab `tokens/moves.rs`, `tokens/frozen.rs`; kernel `known.rs`, `cells.rs` (`part_position`), `convert.rs` (`family_head`) | 26 (done) | 26b, 26c, 33, 34, 35, 47 |
 | The one meeting of a part with its type expected, which casts where the two are one function at arguments proved equal: `expression::checked` (`fit_or_cast` is gone); a value read as a function at its arguments, `Check::application`, and a path through applications, `Step` (`Unfold`, `Function`, `Argument`) for `Check::at_path` and `Check::replaced` | elab `expression.rs`, `casts.rs`; kernel `shape.rs` | 27 (done) | every unit that adds a form (`checked`), 16 (`cast_where_equal`, `replaced`) |
@@ -1054,7 +1016,7 @@ that change the same mechanism or the same large file:
 | 26c a request waits | the moves (26), the index of the search (16b) | 33, 34 (`tokens/`) |
 | 27 casts | deciders (18) | 28 (`equality.rs`); `casts.rs` |
 | 28 shared equalities | deciders, numbers (23) | 27 (`equality.rs`); 18, 30 (`unify.rs`) |
-| 29 views | numbers (23), the attribute table | 5, 52 (`convert.rs`) |
+| 29 views | numbers (23), the attribute table | 5 (`convert.rs`) |
 | 30 literals at keys | numbers, cases (24) | 28 (`unify.rs`); 9 (`literals.rs`) |
 | 31 rules with conditions | roles, cases (24) | 32 (`contents.rs`) |
 | 32 `Full`, `Filled` | rules (31), deciders | 31, 48 |
@@ -1064,18 +1026,16 @@ that change the same mechanism or the same large file:
 | 37 records by branch | places (13), rule 5 (4): `Check::built` | 4, 38 (`rows.rs`) |
 | 38 a variant in a cell | places, steps, `needs_tag`, `Full` (32), the fields of a value by its constructor and the cut of an index record (37) | 36, 37 (`rows.rs`, `places.rs`) |
 | 39 niches | the walk (3), copies (10), `Check::constructors_built` (4) | 4, 10, 36 (`layout.rs`) |
-| 40 functions and lambdas | entries (8), the search (16b), judgments (19), the engine over each finished statement (21 and the round), `Given::tracked_binder` (5) | `functions.rs`; 19, 21, 37 (`count.rs`) |
 | 41 loops carry types | meetings (15), the search, `Logs` (11), open entries (`entries.rs`), join points as rules (`join.rs`, 41b) | 12, 15 (`loops.rs`); 42 |
 | 42 logs and the trace | meetings (15), the attribute table | 41 |
 | 43 measures | views (29), `Limits` (2) | 44, 45 (`termination.rs`) |
-| 44 waits I | the walk's property (20), measures (43), lambdas (40) | 43, 45 |
+| 44 waits I | the walk's property (20), measures (43), a lambda's environment (`environment.rs`) | 43, 45 |
 | 45 waits II | logs (42), waits I (44) | 44 |
 | 46 static memory | places (13), roles (17) | 14 (`places.rs`) |
 | 47 bytes | moves (26), steps (33), rules (31) | 34, 35 (`tokens/`); 48 |
 | 48 the rest of `Valid` | the layout decoder (39), `Full` (32), bytes (47) | 47 |
 | 65 a `match` on a known name | the rows (`rows.rs`), the meetings of ends (`meetings.rs`), `occurs_as` | none |
 | 51 the library as root | everything | everything |
-| 52 conversion | conversion with three answers (`undecided.rs`), the answers the region keeps (`answers.rs`), `GrowingStack` | 2 (`compare_equalities`), 5, 29 (`convert.rs`) |
 | 54, 55 the cache | the records and the store (`luminus_records`, `luminus_cache`), the copies (10), the table of shapes (6), `Kernel::admit_shape` | each other |
 | 56 to 61 code | copies (10), the layout decoder (39), the C prototype (7), instances (25) | each the next |
 
@@ -1086,11 +1046,11 @@ at most one of each. Within a lane a unit starts when the one before it
 has landed and its needs, named in brackets, have landed. Done, and so
 out of the lanes: units with no section left.
 
-1. **Tokens and memory:** 26b, 26c, 26d [40], 34, 35 [34], 36, 38, 47
-   and 48 [47], one at a time.
-2. **Functions, loops and waits:** 40 → 41b → 41 → 42 → 44 [40] →
-   45 [42, 44] → 46 [45].
-3. **Alone:** 65 and 52, one at a time.
+1. **Tokens and memory:** 26b, 26c, 26d, 34, 35 [34], 36, 38, 47 and
+   48 [47], one at a time.
+2. **Functions, loops and waits:** 41b → 41 → 42 → 44 → 45 [42, 44] →
+   46 [45].
+3. **Alone:** 65.
 
 Then 51 alone, and the language is whole. Then 54 and 55, and the code
 (56 to 61) in sequence.
@@ -1134,7 +1094,6 @@ unit not yet done. These are starting points, not answers.
 | 36 | Rust's unsized types and fat pointers. Σ-types and existential packages (Agda; Cyclone's existential types). |
 | 38 | rustc MIR's `Downcast` projection and `SetDiscriminant`. RefinedC on tagged unions. |
 | 39 | rustc's layout of niches (`rustc_abi`, `Scalar` valid ranges). |
-| 40 | Closure conversion with an explicit environment. Rust's closure capture analysis and `FnOnce`. |
 | 41 | Liquid Types (Rondon, Kawaguchi and Jhala, PLDI 2008). Kildall's dataflow (`s3 f5`). |
 | 42 | Anti-unification modulo associativity and unit (Cerna and Kutsia 2020). |
 | 43 | Lean's `GuessLex`. Size-change termination (Lee, Jones and Ben-Amram). |
@@ -1142,7 +1101,6 @@ unit not yet done. These are starting points, not answers.
 | 46 | The global universe-constraint graphs of Rocq and Lean, checked by lookup. |
 | 47, 48 | CompCert's memory model (Leroy and Blazy). The validity invariants of RustBelt and Miri. RefinedC. |
 | 65 | Agda's and Lean's elaboration of a `match` on a term that is no variable: the term generalized in the goal (`generalizing`), and Coq's `match ... as ... return`. |
-| 52 | Grégoire and Leroy, *A compiled implementation of strong reduction* (ICFP 2002). The Krivine machine. Lean 4's kernel `whnf`. |
 | 54, 55 | salsa and rustc's red-green. *Build systems à la carte* (Mokhov, Mitchell and Peyton Jones). Hashing modulo alpha (Maziarz et al., PLDI 2021); `cache.md`. |
 | 56 to 61 | Cranelift and `rustc_codegen_llvm`. The LLVM LangRef. The System V AMD64 and AAPCS64 calling conventions. The mapping of C11 atomics to hardware (Batty et al.). |
 
@@ -1197,7 +1155,7 @@ Every row of the maps is placed. Four groups need a word.
   - 24g: units 15 and 41;
   - 25: units 3, 4, 42, 46 and 50;
   - 27: units 9, 10 and 56;
-  - 31 and 32: units 46 and 52 to 55;
+  - 31 and 32: units 46, 54 and 55;
   - 33: units 22 and 50;
   - block 8: unit 51.
 - **From #965, the library as the root**
@@ -1313,18 +1271,19 @@ but none of these builds the compiler.
 
 ## 4. The total, and where the estimate is weakest
 
-A unit lands once, when its rows pass, in about 15 to 20 minutes. 26 units
-are left, about 71 hours of sessions by their sizes: stage 2, 17 units,
-about 45 and unit 51; the cache, 3 units, about 8; the code, 6 units,
-about 18. A third of each is builds and tests. The lanes bring stage 2
-to about 23 hours, the length of the longest lane, and 51, if the lanes
-stay full.
+The measure of what is left is the rows of the maps the units hold, not
+the units: 79 rows in 27 entries, of which the tokens lane has
+ten entries, the functions lane seven, 65 alone, 51, the cache two and
+the code six. A unit that cannot finish in one session stays open and
+is continued (`units.md`, A unit makes no unit), so an entry is more
+than one session where it is large. A third of a session is builds and
+tests.
 
 **Where the estimate is weakest, most uncertain first.**
 1. **Code generation (units 56 to 61).** Nothing exists, no session has
    built a backend here, and the choice of how code is emitted is still
    open. Each size is a guess at the scale of a phase.
-2. **The cache (units 52, 54 and 55).** The design of 52 and 55 is a
+2. **The cache (units 54 and 55).** The design of 55 is a
    hypothesis to be researched. Unit 55 could turn out to be two.
 3. **The library as the root (unit 51).** It is whatever remains, which
    is unknown until stage 2 is done.

@@ -111,8 +111,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   are walked there.
 - `front`: a part that gives a new value, bound in front of its
   statement.
-- `functions`: a function and a lambda, and the one driver of the rule
-  of a function (`driven`).
+- `functions`: a function and a lambda, the one reading of a signature
+  (`Signature`), which serves a function in a body and a member of its
+  own alike, and the one driver of the rule of a function (`driven`).
 - `kept`: what an answer kept across steps of the walk read, the
   deepest refinement its reading read (`Stamp`), and where it still
   holds; nothing kept is read again where the run takes no shortcut.
@@ -216,7 +217,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   through it: ranges, equations and differences of numbers, and a goal
   `a == b` read as one of numbers.
 - `walk`: a step of the walk that reads a type not known yet, kept on the
-  unknown it waits on.
+  unknown it waits on, and what one chooses for itself where its
+  statement or its definition ends (`Chosen`), walked by the rule of its
+  form, which cannot wait again.
 
 ## Across modules
 

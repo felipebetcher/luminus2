@@ -534,9 +534,9 @@ the stages around them were not made one.
   `Paths::never_returns`. **[report]**
 - Unit 27: a part met its expected type through `checked` and
   `fit_or_cast`; now one. **[report]**
-- Open, unit 40: a local function's signature is read twice, for the
-  lifted path and for the closure (`functions.rs`, `local.rs`).
-  **[report]**
+- Unit 40: a local function's signature was read twice, for the
+  lifted path and for the closure; now once (`functions.rs`,
+  `Signature`). **[report]**
 - Unit 20 (`c1995a56`): the table of instances read the head of a goal
   by its own walk, and unfolded a judgment defined as a function type
   (`Plain`), filing the instance under the wrong slot and writing it as

@@ -50,6 +50,14 @@
 //! A walk is taken up only between comparisons, never inside one that may
 //! be given up, so nothing undoes a walk.
 //!
+//! Where its statement ends a part that waits may choose for itself: a
+//! tuple makes its own type, and a lambda whose type is known at its head
+//! takes its binders with what is left open; where its definition ends a
+//! number is decided. What it chose is a value (`Chosen`), made once of
+//! the walk and walked by the rule of its form, which has no way to wait
+//! again on what it waited on: taken up so, a part never waits again, and
+//! the loop over the walks of a statement ends.
+//!
 //! Time: O(1) to keep a walk, O(1) to wake it, and to take it up the
 //! binders between the scope it stood in and the scope it is taken up
 //! from (`Elaboration::move_to`), nothing where it stood in a scope still
@@ -199,18 +207,48 @@ pub(crate) fn postpone<'s>(
     Ok(typed)
 }
 
-/// Takes up a walk that was woken: its step goes on where it stood, and
-/// its term solves the unknown that stood for it, and then what that
-/// wakes (`unify::drain`). `forced` says the end of its statement came,
-/// and a step that can choose for itself does.
-pub(crate) fn take_up(check: &mut Elaborator<'_>, kept: u32, forced: bool) -> Elab<()> {
-    take_up_alone(check, kept, forced)?;
+/// What a part that waits does for itself where its statement or its
+/// definition ends, decided once, by `chooses` or `decided`, of the walk
+/// it names, and taken up with that decision (`take_up_chosen`). Each
+/// choice is walked by the rule of its form itself, never by
+/// `check_against`, whose form may wait again: so a part taken up at an
+/// end cannot wait again on what it waited on, and the loop of the end of
+/// a statement, which takes up every walk that chooses, ends.
+pub(crate) struct Chosen {
+    kept: u32,
+    choice: Choice,
+}
+
+#[derive(Clone, Copy)]
+enum Choice {
+    /// A tuple whose type nothing gave makes its own.
+    OwnTuple,
+    /// A lambda whose type is known at its head by then: its binders are
+    /// of what is left open (`functions.rs`).
+    Lambda,
+    /// A number whose type nothing gave, where its definition ends.
+    Number,
+    /// A comparison of operands whose type nothing gave, where its
+    /// definition ends: they are numbers.
+    Compare,
+}
+
+/// Takes up a walk that chose for itself at an end, and then what that
+/// wakes (`unify::drain`).
+pub(crate) fn take_up_chosen(check: &mut Elaborator<'_>, chosen: Chosen) -> Elab<()> {
+    take_up_alone(check, chosen.kept, Some(chosen.choice))?;
     crate::unify::drain(check)
 }
 
-/// Takes up a walk that was woken, as `take_up`, and leaves what it woke
-/// to whoever drains: the loop of `unify::drain_since` goes on from it.
-pub(crate) fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, forced: bool) -> Elab<()> {
+/// Takes up a walk that was woken, and leaves what it woke to whoever
+/// drains: the loop of `unify::drain_since` goes on from it.
+pub(crate) fn take_up_woken(check: &mut Elaborator<'_>, kept: u32) -> Elab<()> {
+    take_up_alone(check, kept, None)
+}
+
+/// Takes up a walk: its step goes on where it stood, or what it chose at
+/// an end is walked, and its term solves the unknown that stood for it.
+fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) -> Elab<()> {
     let standing_of =
         |check: &mut Elaborator<'_>, unknown| crate::elaboration::standing_of(check, unknown);
     let waiting = crate::elaboration::unknowns(check).step_mut(kept);
@@ -238,8 +276,11 @@ pub(crate) fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, forced: bool)
         let under = crate::elaboration::stand_under(check, refined);
         let resumed = check.resume(&walk.later, walk.step, |check, step| {
             let around = check.raised();
-            let outcome = crate::front::closed(check, |check| step.go_on(check, forced))
-                .map(|typed| check.taken_up(typed));
+            let outcome = crate::front::closed(check, |check| match chosen {
+                None => step.go_on(check),
+                Some(choice) => step.chosen(check, choice),
+            })
+            .map(|typed| check.taken_up(typed));
             let members = check.undecided_since(around).to_vec();
             (outcome, members)
         });
@@ -337,35 +378,61 @@ fn solved_meanwhile(
 }
 
 impl<'s> Step<'s> {
+    /// Walks what the step chose at an end (`Chosen`): the rule of its
+    /// form, which does not wait on the type it waited on.
+    fn chosen(self, check: &mut Elaborator<'s>, choice: Choice) -> Elab<Typed> {
+        let statement = check.elaboration.statement;
+        match (self, choice) {
+            (Self::Check { node, expected }, Choice::OwnTuple) => {
+                let Expression::Tuple { entries } = statement.expression(node) else {
+                    return Err(luminus_kernel::Wrong::Malformed.into());
+                };
+                let typed = tuple_of_its_fields(check, node, entries)?;
+                checked(check, node, typed, expected)
+            }
+            (Self::Check { node, expected }, Choice::Lambda) => {
+                let Expression::Lambda { parameters, body } = statement.expression(node) else {
+                    return Err(luminus_kernel::Wrong::Malformed.into());
+                };
+                crate::expression::walked_lambda(check, node, parameters, body, expected)
+            }
+            (Self::Check { node, expected }, Choice::Number) => {
+                let Expression::Number(token) = statement.expression(node) else {
+                    return Err(luminus_kernel::Wrong::Malformed.into());
+                };
+                crate::literals::number(check, node, token, Some(expected), true)
+            }
+            (
+                Self::Compare {
+                    node,
+                    relation,
+                    spelling,
+                    operands,
+                    proposition,
+                    expected,
+                },
+                Choice::Compare,
+            ) => {
+                let typed = crate::operators::compared(
+                    check,
+                    node,
+                    relation,
+                    spelling,
+                    operands,
+                    proposition,
+                    true,
+                )?;
+                checked(check, node, typed, expected)
+            }
+            _ => Err(luminus_kernel::Wrong::Malformed.into()),
+        }
+    }
+
     /// Goes on with the step: its part, of the type it finds where it
     /// was given none.
-    fn go_on(self, check: &mut Elaborator<'s>, forced: bool) -> Elab<Typed> {
+    fn go_on(self, check: &mut Elaborator<'s>) -> Elab<Typed> {
         match self {
-            Self::Check { node, expected } => {
-                let statement = check.elaboration.statement;
-                if let (true, Expression::Tuple { entries }) = (forced, statement.expression(node))
-                    && check.waits_on(expected.type_())?.is_some()
-                {
-                    // A tuple with no type to take makes its own.
-                    let typed = tuple_of_its_fields(check, node, entries)?;
-                    return checked(check, node, typed, expected);
-                }
-                // A lambda that waited for its statement is walked at its
-                // end with what is left open (`functions.rs`).
-                if let (true, Expression::Lambda { parameters, body }) =
-                    (forced, statement.expression(node))
-                    && check.waits_on(expected.type_())?.is_none()
-                {
-                    return crate::expression::walked_lambda(
-                        check, node, parameters, body, expected,
-                    );
-                }
-                if let (true, Expression::Number(token)) = (forced, statement.expression(node)) {
-                    // A number whose type nothing gave is decided.
-                    return crate::literals::number(check, node, token, Some(expected), true);
-                }
-                check_against(check, node, expected)
-            }
+            Self::Check { node, expected } => check_against(check, node, expected),
             Self::Project {
                 value,
                 subject,
@@ -411,37 +478,10 @@ impl<'s> Step<'s> {
                     spelling,
                     operands,
                     proposition,
-                    forced,
+                    false,
                 )?;
                 checked(check, node, typed, expected)
             }
-        }
-    }
-
-    /// The part a step walks against the type expected of it, where it is
-    /// one.
-    pub(crate) fn checked_part(&self) -> Option<(Node, Expected)> {
-        match self {
-            Self::Check { node, expected } => Some((*node, *expected)),
-            _ => None,
-        }
-    }
-}
-
-impl<'s> Step<'s> {
-    /// Whether the step is a number that waits on the type expected of
-    /// it: it is decided when its definition ends
-    /// (`language/values.md`, Literals).
-    pub(crate) fn is_number(&self, check: &Elaborator<'s>) -> bool {
-        match self {
-            Self::Check { node, .. } => matches!(
-                check.elaboration.statement.expression(*node),
-                Expression::Number(_)
-            ),
-            // A comparison of operands whose type nothing gave compares
-            // numbers.
-            Self::Compare { .. } => true,
-            _ => false,
         }
     }
 }
@@ -452,17 +492,42 @@ impl<'s> Walk<'s> {
     }
 }
 
-/// Whether a part that waits chooses for itself where the end of its
-/// statement comes: a tuple, which makes its own type, and a lambda whose
-/// type is a function type by then, whose binders are of what is left
-/// open (`functions.rs`).
-pub(crate) fn chooses(
-    check: &mut Elaborator<'_>,
-    (node, expected): (Node, Expected),
-) -> Elab<bool> {
-    Ok(match check.elaboration.statement.expression(node) {
-        Expression::Tuple { .. } => true,
-        Expression::Lambda { .. } => check.waits_on(expected.type_())?.is_none(),
-        _ => false,
-    })
+/// What a part that waits chooses for itself where the end of its
+/// statement comes: a tuple whose type nothing gave makes its own, and a
+/// lambda whose type is known at its head by then, a function type,
+/// takes its binders from it with what is left open (`functions.rs`).
+/// Any other waits on.
+pub(crate) fn chooses(check: &mut Elaborator<'_>, kept: u32) -> Elab<Option<Chosen>> {
+    let Waits::Walk(walk) = &crate::elaboration::step(check, kept).what else {
+        return Ok(None);
+    };
+    let Step::Check { node, expected } = *walk.step() else {
+        return Ok(None);
+    };
+    let waits = check.waits_on(expected.type_())?.is_some();
+    let choice = match check.elaboration.statement.expression(node) {
+        Expression::Tuple { .. } if waits => Choice::OwnTuple,
+        Expression::Lambda { .. } if !waits => Choice::Lambda,
+        _ => return Ok(None),
+    };
+    Ok(Some(Chosen { kept, choice }))
+}
+
+/// What a part that waits chooses for itself where its definition ends: a
+/// number whose type nothing gave is decided, and so is a comparison of
+/// operands whose type nothing gave, which compares numbers
+/// (`language/values.md`, Literals).
+pub(crate) fn decided(check: &Elaborator<'_>, kept: u32) -> Option<Chosen> {
+    let Waits::Walk(walk) = &crate::elaboration::step(check, kept).what else {
+        return None;
+    };
+    let choice = match walk.step() {
+        Step::Check { node, .. } => match check.elaboration.statement.expression(*node) {
+            Expression::Number(_) => Choice::Number,
+            _ => return None,
+        },
+        Step::Compare { .. } => Choice::Compare,
+        _ => return None,
+    };
+    Some(Chosen { kept, choice })
 }

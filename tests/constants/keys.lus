@@ -71,3 +71,10 @@ value_written = function (x: Flag) -> Flag {
     f(.No);
     x
 };
+
+// A local function whose binder of a sort is written with a block is a
+// member of its own as any other.
+local_block_type = function (n: u64) -> u64 {
+    pick = function (T: { Type }, x: u64) -> u64 { x };
+    pick(T = u64, x = n)
+};

@@ -18,7 +18,8 @@ use crate::rules::typing::Sequence;
 use crate::rules::undecided::Fitted;
 use crate::rules::value::{Environment, Value};
 use crate::writer::quote::{
-    Escape, Renaming, Target, quote, quote_closed, quote_naming, quote_renamed, quote_within,
+    ClosedBinder, Escape, Renaming, Target, quote, quote_closed, quote_naming, quote_over_locals,
+    quote_renamed, quote_within,
 };
 
 /// A constructor of a `type` at its arguments: the types of its fields
@@ -640,6 +641,36 @@ impl<'s> Check<'s> {
         let environment = self.work.environment_now();
         // The values were made by rules that compared their parts: what
         // stays blocked here is handed back (`Check::reading_back`).
+        let reading = std::mem::replace(&mut self.reading_back, true);
+        let read = self.read_at(term, environment, None);
+        self.reading_back = reading;
+        read
+    }
+
+    /// A function type written back with a binder before its own for each
+    /// local of `closed`, each local written as its binder, and typed by
+    /// the rules over the term written, as `written_typed` is: the type of
+    /// a function read where it is written, as the declared type of a
+    /// member of its own over the locals it closes over
+    /// (`quote_over_locals`). O(the term written).
+    ///
+    /// # Errors
+    ///
+    /// `Stuck` where the type holds an unknown not solved, `Malformed`
+    /// where it mentions a local out of the scope that is not among
+    /// `closed`, and what the rules refuse of the term written.
+    pub fn written_over_locals(
+        &mut self,
+        type_: Value,
+        closed: &[ClosedBinder],
+    ) -> Result<Typed, Refusal> {
+        let term = match quote_over_locals(self, type_, closed) {
+            Ok(term) => term,
+            Err(Escape::Waits(on)) => return Err(Refusal::Stuck(on)),
+            Err(Escape::Wrong(wrong)) => return Err(wrong.into()),
+            Err(Escape::OutOfScope | Escape::Occurs) => return Err(Wrong::Malformed.into()),
+        };
+        let environment = self.work.environment_now();
         let reading = std::mem::replace(&mut self.reading_back, true);
         let read = self.read_at(term, environment, None);
         self.reading_back = reading;

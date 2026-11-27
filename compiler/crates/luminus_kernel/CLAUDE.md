@@ -228,7 +228,11 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   and the openings one inside another stop at `Limits::unfoldings`
   with `Bound`. The solution of an unknown applied to distinct variables out of its
   scope is the function of them (`solve_to_spine`, `quote_over_spine`),
-  each variable written as the binder at its place. A `match` that waited where it was made and computes where it is
+  each variable written as the binder at its place. A function type
+  read where a function is written is written as the declared type of a
+  member of its own over the locals it closes over, a binder before its
+  own for each, each local written as its binder (`written_over_locals`,
+  `quote_over_locals`). A `match` that waited where it was made and computes where it is
   written is written as what it computes to. A message's term
   (`quote_settled`) writes each neutral that computes to a variable or a
   number of the `Natural` as that, a number by its layers with what it
@@ -493,8 +497,11 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   chosen at compile time, on a function that runs and is not the whole
   value of a definition (`at_value_of_definition`), a key on a field, or
   one whose type names a binder before it that runs. The elaborator asks
-  the same rule of a signature (`type_chooses_at_compile_time`) to decide
-  that a local function is a member of its own. The
+  the same rule of the one reading of a signature
+  (`type_chooses_at_compile_time`) to decide that a local function is a
+  member of its own. The rule of a function takes the signature as a
+  part (`function_of`), so its walk stands where the function does,
+  wherever the elaborator read it. The
   kernel is shown the part as written and computes it again.
 - A function the checker runs (`Kind::Checked`, a result `constant U`)
   gives a value the checker computes at each call (`callee_verdict`):

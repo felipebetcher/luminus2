@@ -6,7 +6,11 @@
 //! value of its keys, so it is a definition of the block of its own,
 //! made where the block binds it: its first binders are the locals of
 //! the scope it names, and those their types name, in the order of the
-//! scope, a key staying a key and any other an erased binder. It is
+//! scope, a key staying a key and any other an erased binder. Its
+//! signature is read once, where it is written, and that reading decides
+//! (`read`): the member's declared type is it written back with those
+//! binders before its own (`Signature::over_locals`), whatever its types
+//! hold, a block or a `match` among them. It is
 //! lambda lifting (Johnsson, "Lambda lifting: transforming programs to
 //! recursive equations", 1985; recalled, not read). Lean's auxiliary
 //! definitions do the same (`Lean.Meta.Closure`, read through an agent),
@@ -47,19 +51,21 @@
 //!
 //! Time: the names the function mentions, and for the locals its types
 //! name, each mentioned local's type asked of each local in scope; the
+//! signature once, and once more as a term where it is lifted; the
 //! function once. A `type` that nothing binds adds the freeze of its
 //! members and a lookup of their words. Space: one entry for each local
 //! closed over.
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Fresh, Local, Subject, Typed, Value};
-use luminus_syntax::{BinderForm, Children, Expression, Node, Token};
+use luminus_syntax::{Children, Expression, Node, Token};
 use luminus_terms::Member;
 
 use crate::elaboration::{
     Elab, Elaborator, Parts, Stop, Surroundings, elsewhere, node as at_node, token as at_token,
 };
 use crate::expression::{Operand, call_with, own};
+use crate::functions::Signature;
 use crate::names::At;
 
 /// A local of the scope a member closes over, which is a binder of the
@@ -77,6 +83,21 @@ pub(crate) struct Closed<'s> {
     pub(crate) of_former: bool,
 }
 
+impl Closed<'_> {
+    /// How the binder that stands for the local holds it: a key a key and
+    /// any other erased, but in a `type`, whose parameters are only that.
+    /// The mark, and whether it is a key.
+    pub(crate) fn binder(&self) -> (Option<luminus_terms::Class>, bool) {
+        match self.of_former {
+            true => (None, false),
+            false => (
+                (!self.constant).then_some(luminus_terms::Class::Ghost),
+                self.constant,
+            ),
+        }
+    }
+}
+
 /// A member a block bound by name: the depth of the scope where its name
 /// came in, the member, and the locals it closes over.
 pub(crate) struct LocalMember<'s> {
@@ -89,87 +110,31 @@ pub(crate) struct LocalMember<'s> {
     pub(crate) former: bool,
 }
 
-/// Whether a function written in a body is a member of its own: what it
+/// A function a block binds by name, its signature read once where it
+/// is written (`functions::signature`): a member of its own, or a
+/// function in the body.
+pub(crate) enum Function {
+    Member(Signature),
+    InBody(Signature),
+}
+
+/// Reads the signature of a function a block binds by name where code
+/// runs, and says whether the function is a member of its own: what it
 /// has is chosen at compile time, a result `constant U`, a key, or a
 /// binder whose type is a sort or a family of types (`language/values.md`,
 /// What is chosen at compile time). The kernel's rule says which binder
-/// is chosen (`Check::type_chooses_at_compile_time`), so the binders are
-/// read in an attempt that is given up, and read again where the
-/// function is written. A log shrinks at the end of a block, which no
-/// attempt spans (`logs.rs`), so a binder whose type holds a block is
-/// not read ahead: the function is then no member, and a binder chosen
-/// there is LUS2018. A function type is a type, and no member. O(the
-/// binders).
-pub(crate) fn chooses_at_compile_time(check: &mut Elaborator<'_>, node: Node) -> Elab<bool> {
-    let statement = check.elaboration.statement;
-    let Expression::Function {
-        binders,
-        body: Some(_),
-        ..
-    } = statement.expression(node)
-    else {
-        return Ok(false);
-    };
-    let binders: Vec<Node> = binders.collect();
-    let written = binders
-        .iter()
-        .any(|&binder| match statement.binder(binder) {
-            BinderForm::Binder { declared_type, .. } => {
-                crate::constructors::marked_type(check, declared_type).1
-            }
-            _ => false,
-        });
-    if runs_in_checker(check, node) || written {
-        return Ok(true);
-    }
-    if binders
-        .iter()
-        .any(|&binder| holds_a_block(statement, binder))
-    {
-        return Ok(false);
-    }
-    let items = crate::signatures::of_signature(check, &binders);
-    let depth = check.elaboration.scope.len();
-    let tried = crate::elaboration::attempt(check, |check| {
-        let chooses = (|| -> Elab<bool> {
-            let (signature, _) = crate::signatures::binders_to(
-                check,
-                Some(luminus_terms::Kind::Runs),
-                None,
-                &items,
-                |check| crate::statements::unit_typed(check, node),
-            )?;
-            let type_ = check.value(&signature)?;
-            Ok(check.type_chooses_at_compile_time(type_)?)
-        })();
-        check.elaboration.leave(depth);
-        Ok(crate::elaboration::Tried::<(), _>::GivenUp(chooses))
-    })?;
-    // A binder that does not stand is said where the function is written.
-    Ok(match tried {
-        crate::elaboration::Tried::GivenUp(chooses) => chooses.unwrap_or(false),
-        crate::elaboration::Tried::Kept(()) => false,
+/// is chosen (`Check::type_chooses_at_compile_time`), asked of the
+/// signature once what it leaves open is filled. A function type is a
+/// type, and no member. O(the binders), beside the walk of the signature.
+pub(crate) fn read(check: &mut Elaborator<'_>, node: Node) -> Elab<Function> {
+    let mut signature = crate::functions::signature(check, node, None)?;
+    signature.settle(check)?;
+    let chooses =
+        runs_in_checker(check, node) || check.type_chooses_at_compile_time(signature.type_())?;
+    Ok(match chooses {
+        true => Function::Member(signature),
+        false => Function::InBody(signature),
     })
-}
-
-/// Whether a part of the source holds a block, a `match`, a loop, a
-/// lambda or a `type`, whose end shrinks the logs.
-fn holds_a_block(statement: luminus_syntax::Statement<'_>, node: Node) -> bool {
-    let mut work = vec![node];
-    while let Some(node) = work.pop() {
-        if matches!(
-            statement.kind(node),
-            luminus_syntax::NodeKind::Block
-                | luminus_syntax::NodeKind::Match
-                | luminus_syntax::NodeKind::Loop
-                | luminus_syntax::NodeKind::Lambda
-                | luminus_syntax::NodeKind::Type
-        ) {
-            return true;
-        }
-        work.extend(statement.children(node));
-    }
-    false
 }
 
 /// Whether a function is one the checker runs: its result is written
@@ -313,9 +278,15 @@ fn closed_local<'s>(check: &mut Elaborator<'s>, name: &'s str, local: Local) -> 
 }
 
 /// A function a block binds by name, `name = function ...`, that is a
-/// member of its own (`chooses_at_compile_time`): written at the top of the block, over
-/// the locals it closes over, and its name the member's from here on.
-pub(crate) fn function(check: &mut Elaborator<'_>, name: Token, node: Node) -> Elab<()> {
+/// member of its own (`read`): written at the top of the block, over the
+/// locals it closes over, its signature the one read where it is
+/// written, and its name the member's from here on.
+pub(crate) fn function(
+    check: &mut Elaborator<'_>,
+    name: Token,
+    node: Node,
+    signature: Signature,
+) -> Elab<()> {
     if runs_in_checker(check, node)
         && let Some(local) = names_a_local(check, node)
     {
@@ -349,7 +320,7 @@ pub(crate) fn function(check: &mut Elaborator<'_>, name: Token, node: Node) -> E
             ),
             run.of_statement.self_value_closed.replace(prefix.clone()),
         );
-        let written = function_member(check, member, node, prefix);
+        let written = function_member(check, member, node, prefix, signature);
         let run = &mut check.elaboration;
         (
             run.of_statement.self_value,
@@ -368,6 +339,7 @@ fn function_member<'s>(
     member: Member,
     node: Node,
     prefix: Vec<crate::signatures::Item>,
+    signature: Signature,
 ) -> Elab<Member> {
     check.member_begins(member);
     check.caller_begins(member, true);
@@ -383,7 +355,13 @@ fn function_member<'s>(
         Ok(())
     };
     let written = check.definition_walked(|check| {
-        crate::functions::function_over(check, node, prefix, &mut declare)
+        let signature = signature.over_locals(check, prefix)?;
+        crate::functions::function_read(
+            check,
+            node,
+            crate::functions::Before::Settled(&mut declare),
+            signature,
+        )
     });
     check.caller_ends();
     check.member_ends();

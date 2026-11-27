@@ -359,6 +359,55 @@ pub fn quote_over_spine<'s>(
     term
 }
 
+/// A local a function type is written over (`quote_over_locals`): the
+/// binder that stands for it has no name, the mark and whether it is a
+/// key.
+#[derive(Clone, Copy)]
+pub struct ClosedBinder {
+    pub local: Local,
+    pub mark: Option<luminus_terms::Class>,
+    pub constant: bool,
+}
+
+/// Writes a function type in the scope as it is now, with a binder
+/// before its own for each local of `closed`, in order, and each of those
+/// locals written as its binder: in the type of each binder after it,
+/// and in the binders and the result of the function type. It is lambda
+/// lifting for a signature: the type of a function read where it is
+/// written, as the type of a member of its own over the locals it closes
+/// over. O(the locals, their types and the function type as terms).
+///
+/// # Errors
+///
+/// What writing the type refuses: a local out of the scope that is not
+/// among `closed`, and an unknown not solved.
+pub fn quote_over_locals<'s>(
+    check: &mut Check<'s>,
+    type_: Value,
+    closed: &[ClosedBinder],
+) -> Result<Term, Escape> {
+    let mut state = Quote {
+        target: Target::Here,
+        hidden: Vec::new(),
+        read: None,
+        bound: Vec::new(),
+        naming: 0,
+        named: Vec::new(),
+        abstracted: None,
+        defines: false,
+        in_place: false,
+        escaped: Set::default(),
+        unfolding: 0,
+        settled: false,
+    };
+    let depth = Quote::builder(check).depth();
+    let term = state.binders_after(check, type_, Binders::FunctionType, closed);
+    if term.is_err() {
+        Quote::builder(check).abandon(depth);
+    }
+    term
+}
+
 /// Writes a type as the motive of a `match`, in the scope as it is now:
 /// each value in it that converts with the scrutinee, which waits, is
 /// written as the binder of the motive, at `level`
@@ -567,9 +616,39 @@ impl Quote {
         value: Value,
         of: Binders,
     ) -> Result<Term, Escape> {
+        self.binders_after(check, value, of, &[])
+    }
+
+    /// The binders of a value, after a binder for each local of `closed`,
+    /// whose type is the local's written over the binders before it:
+    /// the value written over those locals (`quote_over_locals`).
+    fn binders_after<'s>(
+        &mut self,
+        check: &mut Check<'s>,
+        value: Value,
+        of: Binders,
+        closed: &[ClosedBinder],
+    ) -> Result<Term, Escape> {
         let mut telescope = check.open(value)?;
         let bound = self.bound.len();
-        let mut binders = Vec::with_capacity(telescope.count() as usize);
+        let mut binders = Vec::with_capacity(closed.len() + telescope.count() as usize);
+        for closed in closed {
+            let type_ = check.local_type(closed.local);
+            let type_ = self.value(check, type_)?;
+            let builder = Self::builder(check);
+            let variable = builder.bind();
+            self.bound.push((closed.local, builder.depth() - 1));
+            binders.push((
+                variable,
+                Binder {
+                    type_,
+                    name: None,
+                    mark: closed.mark,
+                    constant: closed.constant,
+                    default: Default::Written,
+                },
+            ));
+        }
         for _ in 0..telescope.count() {
             let shape = check.binder_shape(&telescope)?;
             let type_ = check.parameter(&telescope)?;
