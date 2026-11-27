@@ -8,15 +8,6 @@ stage 2 closes.
 
 ## Open
 
-- **An `Elaborated` is admitted by who makes it, not by its type.** Its
-  fields are public, so a block reaches the names of a file through
-  `Names::add` whether or not the kernel admitted it. `elaborate`
-  admits before it gives a block that stands, and `take` admits before
-  it gives anything, but a hand-built `Elaborated` would pass. The type
-  would carry it if an `Elaborated` that stands held the kernel's
-  `Admitted` and took its block from it (a block that does not stand,
-  or a statement with no member, holds none). That is a change of the
-  elaborator's type, for after wave 5.
 - **A block that did not stand, or said anything, has no record**, so
   every check that has it elaborates it again: its messages name what
   the source names where they stand. It is most of what records leave

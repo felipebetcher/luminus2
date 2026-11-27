@@ -31,7 +31,7 @@ use std::sync::Arc;
 use luminus_elaborator::{
     At, Constructor, Elaborated, Export, ExternalSymbol, Gives, Place, Role, Stands, shape_key_of,
 };
-use luminus_kernel::{Kernel, LeastRanks};
+use luminus_kernel::{Admitted, Kernel, LeastRanks};
 use luminus_structures::Map;
 use luminus_syntax::{Node, Token};
 use luminus_terms::{Block, Member};
@@ -173,7 +173,7 @@ pub(crate) fn write(
     outside: &mut Outside,
 ) -> Result<Vec<u8>, Refused> {
     let place_of = |statement: u32| keyed.place_of(statement).ok_or(Refused::Elsewhere);
-    let Some(block) = elaborated.block.as_ref().filter(|_| elaborated.whole) else {
+    let Some(block) = elaborated.admitted().map(Admitted::block) else {
         return Err(Refused::NotWhole);
     };
     if !elaborated.not_checked.is_empty() || !elaborated.instances_failed.is_empty() {
@@ -459,11 +459,11 @@ pub(crate) fn take(
             .map(|(block, member)| (Arc::clone(block), *member))
     })
     .map_err(|_| Miss::Unreadable)?;
-    let shown = kernel.admit(proposed, LeastRanks::new(limits));
-    if let Err(refused) = shown.admitted {
-        return Err(Miss::Refused(refused));
-    }
-    let block = shown.block;
+    let admitted = kernel
+        .admit(proposed, LeastRanks::new(limits))
+        .admitted
+        .map_err(Miss::Refused)?;
+    let block = Arc::clone(admitted.block());
     let own = |number: u32| block.member(number).ok_or(Miss::Unreadable);
     let named = |from: &mut In<'_>| -> Result<(Arc<Block>, Member), Miss> {
         match from.word()? {
@@ -582,24 +582,13 @@ pub(crate) fn take(
             place,
         });
     }
-    Ok(Elaborated {
-        block: Some(block),
-        whole: true,
-        exports,
-        types,
-        shapes: taken_shapes,
-        places,
-        diagnostics: Vec::new(),
-        not_checked: Vec::new(),
-        reads: None,
-        names_read: Vec::new(),
-        asked: Vec::new(),
-        steps: 0,
-        rules: Vec::new(),
-        roles,
-        roles_read: Vec::new(),
-        instances,
-        instances_failed: Vec::new(),
-        symbols,
-    })
+    let mut taken = Elaborated::admitted_as(admitted);
+    taken.exports = exports;
+    taken.types = types;
+    taken.shapes = taken_shapes;
+    taken.places = places;
+    taken.roles = roles;
+    taken.instances = instances;
+    taken.symbols = symbols;
+    Ok(taken)
 }

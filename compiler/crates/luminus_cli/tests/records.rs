@@ -121,7 +121,7 @@ fn round_trip(seen: &Elaborating<'_>, naming: &mut Naming, tally: &mut Tally) {
     }
     tally.record_bytes += bytes.len();
     tally.steps += seen.elaborated.steps;
-    if let Some(block) = &seen.elaborated.block {
+    if let Some(block) = seen.elaborated.block() {
         tally.block_bytes += block.to_bytes(|_, _| 0).len();
     }
     let mut kernel = seen.kernel.beside();
@@ -143,7 +143,7 @@ fn round_trip(seen: &Elaborating<'_>, naming: &mut Naming, tally: &mut Tally) {
     let number = *tally.blocks.entry(module.clone()).or_insert(0);
     *tally.blocks.entry(module.clone()).or_insert(0) += 1;
     // Each part hashes alike in the block and in its copy read back.
-    let (Some(block), Some(again)) = (&seen.elaborated.block, &taken.block) else {
+    let (Some(block), Some(again)) = (seen.elaborated.block(), taken.block()) else {
         return;
     };
     for member in block.members() {
@@ -169,7 +169,7 @@ fn round_trip(seen: &Elaborating<'_>, naming: &mut Naming, tally: &mut Tally) {
 /// Where a block taken from its record gives otherwise than the block
 /// elaborated, the first difference.
 fn differs(elaborated: &Elaborated, taken: &Elaborated) -> Option<String> {
-    let (Some(block), Some(again)) = (&elaborated.block, &taken.block) else {
+    let (Some(block), Some(again)) = (elaborated.block(), taken.block()) else {
         return Some("no block".to_owned());
     };
     if block.shape() != again.shape() {

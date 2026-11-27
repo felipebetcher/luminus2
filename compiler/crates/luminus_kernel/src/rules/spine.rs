@@ -28,13 +28,51 @@
 //! variable or an unknown (`State::waits_on_its_head`): a step added that
 //! does takes that function with it.
 //!
+//! **Whole.** A neutral is whole where nothing opens it: evaluation
+//! leaves it waiting, no step here opens it, and no rule of computation
+//! reads it (`computation.rs`). The question is asked of a neutral at
+//! each level of a spine, since two spines are compared level by level,
+//! and answering it at each by its own walk costs the square of the
+//! depth. It is answered once for the spine: every level holds the head,
+//! the call at the bottom and the `match` nearest the head, which is all
+//! a step reads, and a rule reads the call at the bottom whatever
+//! eliminates it (`head_call`), so where the neutral asked is whole,
+//! every level under it is, and one pass marks them, down to a level
+//! marked already (`Check::waits_whole`). A cast at the head computes
+//! with what eliminates it, so there only the neutral asked is marked.
+//!
+//! What decides whether a rule reads the neutral is the rules in force on
+//! its head (`InForce::on`), never whether the run has any. Each caller
+//! asks it of the neutral before it marks: conversion of the call at its
+//! head (`Check::rule_step_where_stuck`), `Check::weak_head` on the way
+//! to it from where the reading began (`read_on_the_way`); where that
+//! way ended before it, it is whole where no rule is in force on its head
+//! (`Check::rules_on_head`).
+//!
+//! The mark is a waiting answer of the region (`Region::stuck`,
+//! `answers.rs`), kept with what its reading read. It hangs on each
+//! unknown the reading met, and solving one drops it. It is not read
+//! under a refinement that came in after it, which may give the head, or
+//! an argument a rule matches, a value. It is dropped where a refinement
+//! it read ends or the position moves where it read a member of the block
+//! in work. The rules in force do not change while a check runs: they
+//! are given before a rule runs (`Check::rules_in_force`) and the region
+//! is cleared between checks, so no rule comes into force under a mark. A
+//! rule with a condition is read by the decided procedures alone, which
+//! read no mark.
+//!
 //! Time: the levels of the spine, once, then each step's own, and one
-//! elimination for each node above the one a step gives. Space: the
-//! nodes.
+//! elimination for each node above the one a step gives. Marking a spine
+//! whole is O(the levels marked), each level once while its mark holds,
+//! and a level marked is told so in O(1): two spines compared level by
+//! level cost their depth, with a rule in force on the head or none.
+//! Space: the nodes, and an answer for each level marked.
 
 use crate::rules::check::Check;
 use crate::rules::run::{Run, Wrong};
-use crate::rules::value::{Arguments, Elimination, Head, Mention, Neutral, Since, Value};
+use crate::rules::value::{
+    Arguments, Elimination, Head, Mention, Neutral, ReadingStart, Since, Value,
+};
 
 /// The nodes of the spine of a neutral, from the lowest, which holds the
 /// head, to the neutral itself, and where the steps over it began to
@@ -185,6 +223,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         Ok(None)
+    }
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// Keeps that a neutral is whole, with what was read since `start`
+    /// (the top of the module): its caller found no step that opens it
+    /// and asked the rules of it. Every level under it is whole with it
+    /// but under a cast at the head, and is marked down to a level marked
+    /// already. O(the levels marked).
+    pub(crate) fn waits_whole(&mut self, neutral: Neutral<R::Unknown>, start: ReadingStart) {
+        let whole = !matches!(self.state.region.neutrals[neutral.0].head, Head::Cast(_));
+        let mut at = Some(neutral);
+        while let Some(here) = at {
+            if here != neutral && self.state.waits(&self.work, here, true) {
+                break;
+            }
+            self.state.keep_waiting(&self.work, here, start, true);
+            at = self.state.region.neutrals[here.0].of.filter(|_| whole);
+        }
     }
 }
 

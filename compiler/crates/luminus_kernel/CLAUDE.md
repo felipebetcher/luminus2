@@ -1194,8 +1194,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   or an unknown not solved waits on its head, which every level holds,
   and no rule opens it (`State::waits_on_its_head`); any other neutral
   that nothing opens is kept as waiting while what it read holds
-  (`Region::stuck`), its levels below marked with it, so a spine that
-  waits is walked to its head once and not once a level.
+  (`Region::stuck`), its levels below marked with it whatever rules are
+  in force on its head (`spine.rs`, Whole), so a spine that waits is
+  walked to its head once and not once a level.
   A rule that computes a new form adds a case to `enter`, and where the
   form waits for a value, a variant of `Pending` with its case in
   `resume`; it never calls `evaluate` or `force` from inside the machine.

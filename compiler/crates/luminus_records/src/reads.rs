@@ -611,7 +611,7 @@ pub(crate) fn questions(
         let number = outside.member(&read.block, read.member, naming, scope);
         questions.push(Question::Part(number, read.part));
     }
-    if let Some(block) = &elaborated.block {
+    if let Some(block) = elaborated.block() {
         let mut asked = luminus_structures::Set::default();
         for imported in block.imports() {
             let number = outside.block(imported, naming, scope);

@@ -48,7 +48,9 @@ use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::Diagnostic;
-use luminus_kernel::{Part, RowsByBlock, Rules, RulesByBlock, Spot, StatedRow, StatedRows};
+use luminus_kernel::{
+    Admitted, Part, RowsByBlock, Rules, RulesByBlock, Spot, StatedRow, StatedRows,
+};
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{Block, Known, Member, Read as _, Target};
@@ -230,14 +232,12 @@ pub enum Reads {
     Unkept,
 }
 
-/// What elaborating a block gives.
+/// What elaborating a block gives. Its block is read through whether
+/// it stood (`Standing`), which no caller writes: a block that stood is
+/// one the kernel admitted, and only `elaborate` and `admitted_as`,
+/// which takes the kernel's `Admitted`, make one.
 pub struct Elaborated {
-    /// The block proposed; none where no member has a type.
-    pub block: Option<Arc<Block>>,
-    /// Whether every statement was elaborated, so that the kernel is
-    /// asked. A block that is not whole still gives its names, with the
-    /// types they kept, to what mentions them.
-    pub whole: bool,
+    pub(crate) standing: Standing,
     pub exports: Vec<Export>,
     /// The constructors of each `type` of the block, by the block and the
     /// member of its former: one a name exports, one a block binds, and
@@ -282,6 +282,71 @@ pub struct Elaborated {
     pub instances_failed: Vec<(String, u32)>,
     /// The externals that cross to C, in the order they are written.
     pub symbols: Vec<ExternalSymbol>,
+}
+
+/// Whether a block stood, with its block.
+pub(crate) enum Standing {
+    /// Every statement stood, and the kernel admitted the block, where
+    /// one has a member: the block is the one it admitted.
+    Stands(Option<Admitted>),
+    /// A statement did not stand. The block frozen, where one was, still
+    /// gives its names, with the types they kept, to what mentions them,
+    /// and no record is made of it.
+    Failed(Option<Arc<Block>>),
+}
+
+impl Elaborated {
+    /// A block the kernel admitted, which stood, with nothing beside it:
+    /// whoever takes it from its record fills the rest (`luminus_records`,
+    /// `take`).
+    #[must_use]
+    pub fn admitted_as(admitted: Admitted) -> Self {
+        Self {
+            standing: Standing::Stands(Some(admitted)),
+            exports: Vec::new(),
+            types: Vec::new(),
+            shapes: Vec::new(),
+            places: Vec::new(),
+            diagnostics: Vec::new(),
+            not_checked: Vec::new(),
+            reads: None,
+            names_read: Vec::new(),
+            asked: Vec::new(),
+            steps: 0,
+            rules: Vec::new(),
+            roles: Vec::new(),
+            roles_read: Vec::new(),
+            instances: Vec::new(),
+            instances_failed: Vec::new(),
+            symbols: Vec::new(),
+        }
+    }
+
+    /// Whether every statement stood, and the kernel admitted the block
+    /// where there is one.
+    #[must_use]
+    pub fn stands(&self) -> bool {
+        matches!(self.standing, Standing::Stands(_))
+    }
+
+    /// The kernel's admission of the block, where it stood and has a
+    /// member.
+    #[must_use]
+    pub fn admitted(&self) -> Option<&Admitted> {
+        match &self.standing {
+            Standing::Stands(admitted) => admitted.as_ref(),
+            Standing::Failed(_) => None,
+        }
+    }
+
+    /// The block, admitted or not: none where no member has a type.
+    #[must_use]
+    pub fn block(&self) -> Option<&Arc<Block>> {
+        match &self.standing {
+            Standing::Stands(admitted) => admitted.as_ref().map(Admitted::block),
+            Standing::Failed(block) => block.as_ref(),
+        }
+    }
 }
 
 /// An `external` that crosses to C: its symbol, its C type and where it
@@ -627,7 +692,7 @@ impl Names {
     /// what it stood for.
     pub fn add(&mut self, elaborated: &Elaborated) {
         self.written = OnceLock::new();
-        if let Some(block) = &elaborated.block {
+        if let Some(block) = elaborated.block() {
             let place = self.order.len() as u32;
             self.order.insert(Arc::as_ptr(block) as usize, place);
             self.blocks.push(Arc::clone(block));
@@ -657,7 +722,7 @@ impl Names {
                 self.rules = self.rules.ordered(Arc::clone(order));
             }
         }
-        if let Some(block) = &elaborated.block {
+        if let Some(block) = elaborated.block() {
             for symbol in &elaborated.symbols {
                 if let Some(member) = symbol.member {
                     self.external_symbols
@@ -681,7 +746,7 @@ impl Names {
                 }
             }
         }
-        if let Some(block) = &elaborated.block {
+        if let Some(block) = elaborated.block() {
             let address = Arc::as_ptr(block) as usize;
             for ((trait_, former), member) in &elaborated.instances {
                 let own = |(at, member): Key| (if at == 0 { address } else { at }, member);
@@ -697,7 +762,7 @@ impl Names {
             self.instances_failed.push((name.clone(), failure));
         }
         for export in &elaborated.exports {
-            let stands = match (&export.gives, &elaborated.block) {
+            let stands = match (&export.gives, elaborated.block()) {
                 (Gives::Own(Some(member)), Some(block)) => {
                     Stands::Member(Arc::clone(block), *member)
                 }

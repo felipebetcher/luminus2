@@ -86,6 +86,7 @@ use crate::rules::call::CallStep;
 use crate::rules::cells::{CutPart, MendPart, SizedPart};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
+use crate::rules::computation::OnTheWay;
 use crate::rules::count::{Given, Obligation, Raised, Subject, SubjectKind};
 use crate::rules::equality::{ApPart, CastPart};
 use crate::rules::evaluate::Arm;
@@ -760,15 +761,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn weak_head(&mut self, value: Value<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
         let mut from = value;
         loop {
+            // What the neutral is found whole by rests on all that is read
+            // from here (`spine.rs`, Whole).
+            let start = self.reading_starts();
             let mut value = self.state.weak_head(&self.work, from)?;
             // A call opened on the way that a rule reads
-            // (`computation.rs`).
-            if self.in_force.any()
-                && self.is_stuck(value)
-                && let Some(read) = self.nested(|check| check.read_on_the_way(from, value))?
-            {
-                from = read;
-                continue;
+            // (`computation.rs`), and whether the rules were asked of the
+            // value it waits as.
+            let mut asked = true;
+            if self.in_force.any() && self.is_stuck(value) {
+                match self.nested(|check| check.read_on_the_way(from, value))? {
+                    OnTheWay::Read(read) => {
+                        from = read;
+                        continue;
+                    }
+                    OnTheWay::Reached => {}
+                    OnTheWay::Ended(_) => asked = false,
+                }
             }
             // A cast at the head, a `match` on a proof and a call of a
             // declared function whose result names its value are opened
@@ -793,12 +802,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             {
                 return Ok(value);
             }
-            let start = self.reading_starts();
             let stepped = self.compared_step(neutral)?;
             match stepped {
                 Some(stepped) => from = stepped,
                 None => {
-                    if !self.in_force.any() {
+                    // Nothing opens it where the rules were asked of it,
+                    // or none is in force on its head.
+                    if asked || !self.rules_on_head(neutral) {
                         self.waits_whole(neutral, start);
                     }
                     value = Value::Neutral(neutral);

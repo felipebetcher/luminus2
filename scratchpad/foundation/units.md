@@ -13,8 +13,9 @@ needs built first. `audit/` holds what the plan cites:
 - `s1` to `s3`: the reviews of the compiler's structure;
 - `owed.md`: what the phases before the plan owed.
 
-Session #494 coordinates: it starts the sessions, reads their plans, and
-reads the diff of what they land.
+The coordinator is the session that sends a unit its brief. It starts
+the units, reads their plans, reads the diff of what each hands back,
+and lands it.
 
 ## How a unit runs
 
@@ -79,7 +80,7 @@ hook refuses without them (`model/CLAUDE.md`).
 
 A second way to do what the compiler already does is a defect, and two
 units that each build the same thing do not combine. So your plan names,
-with their paths, the mechanisms on `main` it stands on, and each
+with their paths, the mechanisms on its branch it stands on, and each
 mechanism it adds that another unit will call, with the shape it is
 called by. What exists is in `compiler/architecture.md` and in the
 `CLAUDE.md` of each crate, a line per module; where the one that exists
@@ -89,7 +90,7 @@ it: the right change at its cause, in the kernel or in another unit's
 module, is the work. No one's leave is needed. What you add for others
 gets its line in those documents in the commit that lands it.
 
-Send your plan to the coordinator (#494) when it is written, and go on
+Send your plan to the coordinator when it is written, and go on
 building: it reads the plan, and writes only where something in it is
 unclear or seems off course; it does not decide for you. The decisions
 are yours, including which programs the language accepts: research,
@@ -102,24 +103,19 @@ the unit closes, what is still true moves next to the code or the rule
 it is about, and the file is deleted. Every file here says what is true
 now: what was done, moved or tried is in git.
 
-One piece of work runs at a time, on the Mac, in the worktree
-`/Users/me/dev/luminus2-wt/work`, which keeps its build from one piece
-to the next. Cut a branch there from `main` and commit as you go:
-
-    cd /Users/me/dev/luminus2-wt/work
-    git switch -c <name> main
+Up to three units run at once, never two of one lane (`plan.md`, What
+may run side by side). A unit works in the worktree its brief gives, on
+a branch cut there from the branch the brief names. Commit as you go
+and push the branch.
 
 While you iterate, run the one test a change concerns. When the work is
 whole, run `compiler/check.sh`, about two minutes, and then the closing
 run (`tests/CLAUDE.md`), seven to ten, each once and one at a time, in
-the background. With both passing on the commit that is to land, and
-the tree clean, land it:
-
-    git -C /Users/me/dev/luminus2 merge --ff-only <name>
-    git -C /Users/me/dev/luminus2 push origin main
-
-Then report. A commit on `main` by hand of a path a test reads is
-refused by the hook: `main` moves only by this merge.
+the background. A unit does not land itself. With both passing on the
+tip of its branch, the tree clean and the branch pushed, it hands back
+and reports. The coordinator lands it on the branch it was cut from,
+by a merge that is fast-forward. A commit on `main` by hand of a path a test reads is
+refused by the hook: `main` moves only by such a merge.
 
 A change that fixes a defect lands with what refuses it (above), in the
 same commit. A list every piece adds to (`DECIDERS` and its like, a
@@ -129,8 +125,8 @@ The report is read by someone who saw none of your work: what exists
 now, what you decided and why, what the plan has to change, and the
 defects you met with what in the structure let them be written.
 
-- The Mac has 10 cores, and other sessions share them: run one build or
-  test at a time. `cargo` is in `~/.cargo/bin`. A build from nothing
-  takes under a minute.
+- The Mac has 10 cores, and other units share them: run one build or
+  test of your own at a time. `cargo` is in `~/.cargo/bin`. A build
+  from nothing takes under a minute.
 - Research goes to in-process agents, not to other sessions: a session
   that starts sessions of its own pays two hand-offs for one question.

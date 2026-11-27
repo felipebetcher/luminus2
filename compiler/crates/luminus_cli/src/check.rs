@@ -995,18 +995,15 @@ fn check_file(
                 .with("parted", Value::Text(parted)),
             ));
         }
-        if !elaborated.whole {
+        if !elaborated.stands() {
             let (name, at) = named(block.statements[0]);
             found.failed.push(Failed {
-                block: elaborated
-                    .block
-                    .as_ref()
-                    .map(|block| Arc::as_ptr(block) as usize),
+                block: elaborated.block().map(|block| Arc::as_ptr(block) as usize),
                 statements: block.statements.clone(),
                 said: said..found.diagnostics.len(),
                 mentions: elaborated
-                    .block
-                    .iter()
+                    .block()
+                    .into_iter()
                     .flat_map(|block| block.imports())
                     .map(|block| Arc::as_ptr(block) as usize)
                     .collect(),
@@ -1023,8 +1020,8 @@ fn check_file(
                     }))
                     .collect(),
                 heads: elaborated
-                    .block
-                    .iter()
+                    .block()
+                    .into_iter()
                     .flat_map(|block| {
                         block
                             .members()

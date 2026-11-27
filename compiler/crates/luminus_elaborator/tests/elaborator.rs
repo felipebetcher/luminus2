@@ -44,7 +44,7 @@ fn elaborated_within(text: &str, limits: Limits) -> Vec<Elaborated> {
         let written = |all: &[Elaborated]| -> Vec<_> {
             all.iter()
                 .map(|found| {
-                    let block = found.block.as_ref();
+                    let block = found.block();
                     block.map(|block| (block.structures(), block.sites(), block.members().count()))
                 })
                 .collect()
@@ -79,7 +79,7 @@ fn elaborated_with_region(
     let checked = checked(text, limits);
     for found in &checked.0 {
         assert!(
-            found.diagnostics.is_empty() && found.whole,
+            found.diagnostics.is_empty() && found.stands(),
             "{:?}",
             found.diagnostics
         );
@@ -229,7 +229,7 @@ finish = function (n) { match n { .Zero { .Zero } .Successor(p) { start(p) } } }
 ",
     );
     let orders = |found: &Elaborated| -> Vec<Vec<luminus_terms::Measure>> {
-        let block = found.block.as_ref().unwrap();
+        let block = found.block().unwrap();
         block
             .members()
             .map(|member| block.termination(member).unwrap().order.to_vec())
@@ -242,7 +242,7 @@ finish = function (n) { match n { .Zero { .Zero } .Successor(p) { start(p) } } }
         [vec![Parameter(0), Rank(0)], vec![Parameter(0), Rank(1)]]
     );
     // The two are closed together, after both bodies.
-    let cycle = all[2].block.as_ref().unwrap();
+    let cycle = all[2].block().unwrap();
     let closed: Vec<u32> = cycle
         .members()
         .map(|member| cycle.termination(member).unwrap().closed)
@@ -263,7 +263,7 @@ fn what_a_block_read_of_another_is_told_by_its_part() {
     let mentions = format!("{NATURALS}alias: function (a: Natural, b: Natural) -> Natural = add;");
     let body_read = |text: &str| {
         let all = elaborated(text);
-        let add = all[1].block.clone().unwrap();
+        let add = all[1].block().cloned().unwrap();
         let last = all.last().unwrap();
         let read = |part| {
             last.reads
@@ -290,7 +290,7 @@ identity = function (T: Type, value: T) -> T {{ value }};
 same = identity(T = _, value = word);"
     );
     let all = elaborated(&text);
-    let block = all.last().unwrap().block.clone().unwrap();
+    let block = all.last().unwrap().block().cloned().unwrap();
     let member = block.members().next().unwrap();
     let Some(Declaration::Definition { type_, .. }) = block.declaration(member) else {
         panic!("`same` is a definition");
@@ -367,7 +367,7 @@ long = function (start: Natural) -> (count: Natural, made: Sized(count)) {
     )
     .unwrap();
     let all = elaborated(&text);
-    let block = all[2].block.as_ref().unwrap();
+    let block = all[2].block().unwrap();
     let member = all[2].exports[0].member().unwrap();
     let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
         panic!("`long` is a definition");
@@ -393,7 +393,7 @@ pair = function (n: Natural) -> Pair { .(low = n, high = n) };
 held = Holds(function (n) { m = Natural.Successor(n); .(low, high) = pair(m); high }).Held;
 ";
     let all = elaborated(text);
-    let block = all[4].block.as_ref().unwrap();
+    let block = all[4].block().unwrap();
     let member = all[4].exports[0].member().unwrap();
     let Some(Declaration::Definition { type_, .. }) = block.declaration(member) else {
         panic!("`held` is a definition");
@@ -469,7 +469,7 @@ fn a_match_over_thousands_of_constructors_costs_its_rows() {
     }
     let all = elaborated(&text);
     let last = all.last().unwrap();
-    let block = last.block.as_ref().unwrap();
+    let block = last.block().unwrap();
     let member = last.exports[0].member().unwrap();
     let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
         panic!("a definition");
@@ -512,7 +512,7 @@ long = function (option: Option(Color)) -> Color {
     }
     writeln!(text, "    x{statements}\n}};").unwrap();
     let all = elaborated(&text);
-    let block = all[2].block.as_ref().unwrap();
+    let block = all[2].block().unwrap();
     let member = all[2].exports[0].member().unwrap();
     let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
         panic!("`long` is a definition");
@@ -626,7 +626,7 @@ step0: function (word: Word, count: Count) -> Word;
     )
     .unwrap();
     let all = elaborated(&text);
-    let cycle = all.last().unwrap().block.clone().unwrap();
+    let cycle = all.last().unwrap().block().cloned().unwrap();
     let ranks: Vec<u32> = cycle
         .members()
         .map(|member| match cycle.acts(member).unwrap_or_default() {
@@ -1015,7 +1015,7 @@ fn stated(text: &str) -> (Stated, std::time::Duration) {
     let spent = start.elapsed();
     let mut stated = Stated::default();
     for elaborated in &all {
-        let block = elaborated.block.as_ref().unwrap();
+        let block = elaborated.block().unwrap();
         let levels = block.levels();
         let (nodes, targets) = mentions(block);
         stated.sites += block.sites() as usize;
@@ -1144,7 +1144,7 @@ external Grid: function (n: Natural, m: Natural) -> free Type;
                 .iter()
                 .find_map(|found| {
                     let export = found.exports.iter().find(|export| export.name == name)?;
-                    Some((found.block.as_ref()?, export.member()?))
+                    Some((found.block()?, export.member()?))
                 })
                 .unwrap()
         };
@@ -1322,7 +1322,7 @@ left_out = function (layout: Layout, none: Equal(has(layout), .No)) -> Natural {
     );
     let all = elaborated(&text);
     let last = all.last().unwrap();
-    let block = last.block.as_ref().unwrap();
+    let block = last.block().unwrap();
     let member = last.exports[0].member().unwrap();
     let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
         panic!("`left_out` is a definition");
@@ -1452,7 +1452,7 @@ fn a_kind_that_rises_is_found_in_place() {
     );
     let all = elaborated(&text);
     let holder = all.last().unwrap();
-    let block = holder.block.as_ref().unwrap();
+    let block = holder.block().unwrap();
     let kinds: Vec<Kind> = block
         .members()
         .filter_map(|member| match block.declaration(member) {
@@ -1667,7 +1667,7 @@ fn a_list_of_a_million_items_is_one_literal() {
         }
         text.push_str("];\n");
         let (all, _) = elaborated_under(&text, fixed(length));
-        let block = all.last().unwrap().block.as_ref().unwrap();
+        let block = all.last().unwrap().block().unwrap();
         // One structure an item, and the few of the type and the node.
         assert!(block.structures() < length + 16);
     }

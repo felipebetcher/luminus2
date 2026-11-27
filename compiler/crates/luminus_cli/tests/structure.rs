@@ -1047,6 +1047,18 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
+    // A block that stood holds the kernel's `Admitted`, which only the
+    // kernel makes (`luminus_elaborator`, `Elaborated`). That a statement
+    // with no member stood, so that there is no block to admit, is what
+    // the type cannot say: one place says it.
+    (
+        "Standing::Stands(None)",
+        "luminus_",
+        &[(
+            "luminus_elaborator/src/definition.rs free elaborate",
+            "the block of no member, whose every statement stood",
+        )],
+    ),
 ];
 
 /// The integer constants of the sources, by file, each group with
