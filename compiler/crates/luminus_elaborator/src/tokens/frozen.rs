@@ -1,5 +1,10 @@
 //! A `Frozen` that answers a request that only reads, by `thaw`, and the
 //! access frozen again after the statement.
+//!
+//! Time: a thaw is a request at the address or above it and a cut down,
+//! O(the steps between the two addresses); freezing again is one call for
+//! each access thawed since the mark. Space: the addresses thawed since
+//! the mark.
 
 use super::*;
 

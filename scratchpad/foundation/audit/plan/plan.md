@@ -51,26 +51,18 @@ instances.
      more CPU for 5% more programs. No cause found yet.
    - `cargo test` runs its binaries one after another, and one long
      test holds a binary on one thread.
-4. **One decision in one place, enforced** (causes 2 and 3, and the
-   table of principles in the review, "What refuses each kind"). Known
-   today: three answers to "this value is closed" in the kernel
+4. **One decision in one place, enforced** (causes 2 and 3 of
+   `audit/s4/review.md`). What is left is in the count of uses and its
+   replay, and waits for `refactor/front-opened-first`, which changes
+   them: three answers to "this value is closed" in the kernel
    (`constant.rs` `is_constant`; `replay/closed.rs`; `replay.rs`
-   `closed_by_origin`); the stages of the end of a statement written
-   three times in `unify.rs`, one driver since unit 62; the
-   places of `refusals.rs` numbered by hand; how a part is held inside
-   the value it is given to, decided while the walk logs
-   (`count.rs`, `held_inside`) and again by the replay (`replay.rs`,
-   `held_position`, whose text says it "reads the same"), with the name
-   and the binder told apart in both (`enter_held` erases a `ghost`
-   binder, `held_position` makes a `ghost` name `Unheld`); the layout of
-   a binder that runs, asked by the kernel only where the block states
-   it read `layout` (`replay/compiled.rs`, `layout()`), so a block that
-   states no such read is admitted with a binder that has none: on
-   `main` before structure 2, `tests/inductive/unbound.lus`, `two`
-   under `bound-local+called-function`, was admitted so, and no operator
-   of the oracle drops a stated read. Each principle of
-   `CLAUDE.md` with nothing that fails when it is broken gets a type, a
-   lint or a row, or the reason none can be written.
+   `closed_by_origin`); and how a part is held inside the value it is
+   given to, decided while the walk logs (`count.rs`, `held_inside`) and
+   again by the replay (`replay.rs`, `held_position`, whose text says it
+   "reads the same"), with the name and the binder told apart in both
+   (`enter_held` erases a `ghost` binder, `held_position` makes a
+   `ghost` name `Unheld`). What refuses each principle of `CLAUDE.md`
+   broken, or why nothing can, is in `compiler/CLAUDE.md`.
 5. **Tables of the compiler that repeat the library** (cause 4).
 
 ## 1. The units, in order

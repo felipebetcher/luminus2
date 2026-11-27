@@ -8,6 +8,10 @@
 //! elaborator keeps a place that does not move when the text before a
 //! statement changes, and `map_places` turns it into a `Location`, the
 //! bytes of a file, when the diagnostic is written.
+//!
+//! Time: making a diagnostic is O(the values it names); writing its
+//! message is O(what is written). Space: the values it names, its notes
+//! and its edits.
 
 use std::fmt::Write;
 

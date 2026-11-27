@@ -1,5 +1,9 @@
 //! An access mended from the pieces of its cut where its shell is at the
 //! address asked (`language/memory.md`, The mend).
+//!
+//! Time: O(the pieces of the cut) at each level of shells mended, each
+//! piece found at its own address as a request is; the levels are the
+//! nesting of the cell type as written. Space: the pieces found.
 
 use super::*;
 

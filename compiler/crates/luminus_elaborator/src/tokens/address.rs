@@ -1,5 +1,11 @@
 //! A request answered by its address: the candidates at the address, a
 //! token above it cut down to it, and a token cast to it along a proof.
+//!
+//! Time: for a request by its address, O(the tokens of its former in
+//! scope) comparisons of two addresses, each a decided goal only where
+//! conversion does not answer; a cut down or a cast O(the steps between
+//! the two addresses), each a piece read or a proof cast in front. Space:
+//! the candidates compared.
 
 use super::*;
 

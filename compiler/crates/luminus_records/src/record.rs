@@ -432,7 +432,8 @@ pub(crate) fn take(
             None => {
                 let block = Block::from_bytes(bytes, |import| resolve(&found, import))
                     .map_err(|_| Miss::Unfound)?;
-                let shown = kernel.admit_shape(block, key.to_vec(), LeastRanks::new(limits));
+                let rows = scope.names.rows_in_force(scope.program);
+                let shown = kernel.admit_shape(block, key.to_vec(), rows, LeastRanks::new(limits));
                 if let Err(refused) = shown.admitted {
                     return Err(Miss::Refused(refused));
                 }
@@ -460,7 +461,11 @@ pub(crate) fn take(
     })
     .map_err(|_| Miss::Unreadable)?;
     let admitted = kernel
-        .admit(proposed, LeastRanks::new(limits))
+        .admit(
+            proposed,
+            scope.names.rows_in_force(scope.program),
+            LeastRanks::new(limits),
+        )
         .admitted
         .map_err(Miss::Refused)?;
     let block = Arc::clone(admitted.block());

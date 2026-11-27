@@ -1,6 +1,8 @@
-//! The members a rule asks of the library by a row, for a run that
-//! writes the block in work: data its driver gives before a rule runs
-//! and does not change while one does, as the rules in force are.
+//! The members a rule asks of the library by a row: data the driver
+//! gives before a rule runs and does not change while one does, as the
+//! rules in force are. The elaborator's check and the kernel's admission
+//! of a block are given the rows of the scope of the block alike
+//! (`Kernel::admit`).
 //!
 //! A row is what a rule asks for: a member the block in work may state
 //! it read beside its terms (`Block::rules`) in a role `Stating` of the
@@ -17,9 +19,10 @@
 //! member that plays a role in a module of roles. Nothing is merged for
 //! a file that reaches many modules.
 //!
-//! What it gives is trusted for nothing: the check writes the mention
-//! and checks the member is stated what the row asks
-//! (`Check::stated_mention`, `Check::library_applied`). Each row asked
+//! What it gives is trusted for which member answers a row, and that
+//! none does, as the scope of a block is, and for nothing else: the
+//! check writes or reads the mention and checks the member is stated
+//! what the row asks (`Check::stated_mention`, `Check::library_applied`). Each row asked
 //! is told to the driver, once between two times it takes them, in the
 //! order asked (`Check::take_rows_asked`): what the block in work read
 //! of the modules of roles, and a row none answers, which may rest on a
@@ -67,8 +70,7 @@ pub type StatedRows = Map<StatedRow, (Arc<Block>, Member)>;
 pub type RowsByBlock = PersistentMap<usize, Arc<StatedRows>>;
 
 /// The rows a check may read, given before a rule reads one
-/// (`Check::rows_in_force`): none for a check that reads a frozen
-/// block, which states what it read.
+/// (`Check::rows_in_force`); none answers a row of a check given none.
 #[derive(Clone, Copy, Default)]
 pub struct RowsInForce<'s> {
     own: Option<&'s StatedRows>,

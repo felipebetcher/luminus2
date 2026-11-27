@@ -7,6 +7,7 @@ mod writer;
 pub use luminus_structures::Stacks;
 pub use oracle::admit::{
     Admitted, AdmittedBlocks, Declared, DeclaringType, DefiningBody, Kernel, Refused, Shown,
+    rows_stated,
 };
 pub use rules::action::{Leaned, Ran, Reason, Verdict};
 pub use rules::binders::{

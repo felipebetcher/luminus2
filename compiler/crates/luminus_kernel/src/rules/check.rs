@@ -1,4 +1,9 @@
 //! One check: who runs the rules, and the state the rules work in.
+//!
+//! Time: a check is made in O(1); a checkpoint costs the depth of the
+//! walk and the region's checkpoint, a rollback O(1) for each cell,
+//! answer and value made since, and a commit O(1). Space: the state of
+//! the walk and the region (`value.rs`).
 
 use luminus_structures::deeper;
 use luminus_terms::Term;
@@ -64,8 +69,8 @@ pub struct Check<'s, R: Run<'s>> {
     /// role a rule asks and the member it names, for a run that reads
     /// it (`Check::stated_mention`).
     pub(crate) stated_reads: Option<&'s crate::rules::known::StatedReads>,
-    /// The members the library answers rows with, for a run that writes
-    /// the block in work (`stated.rs`): given by the driver.
+    /// The members the library answers rows with (`stated.rs`): given by
+    /// the driver.
     pub(crate) stated: crate::rules::stated::RowsInForce<'s>,
     /// Each row a rule asked since the driver last took them, once, in
     /// the order asked (`take_rows_asked`).

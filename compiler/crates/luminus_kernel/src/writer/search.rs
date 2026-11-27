@@ -2,6 +2,10 @@
 //! asks: whether a constructor fits a value before a split is written
 //! (`probe`). Only a run that writes a block reaches it, by type: the
 //! kernel's own run searches nothing.
+//!
+//! Time: O(1) to stand where a search stood; O(the uses of a local, each
+//! with the fields read of it) to tell what a path used. Space: none
+//! beside the log of the count.
 
 use crate::rules::check::Check;
 use crate::rules::run::Run;

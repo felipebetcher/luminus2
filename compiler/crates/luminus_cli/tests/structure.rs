@@ -19,6 +19,10 @@
 //!   part added to a form does not compile there until the driver hands
 //!   it to a rule, and a form read only with `..` fails here in the
 //!   commit that writes it.
+//! - Every algorithm states its time and its space at the top of its
+//!   module (`CLAUDE.md`, The cost follows what is written or read).
+//!   `COSTLESS` lists each module that states none, with why it holds no
+//!   algorithm. A module added with no cost fails here.
 //! - A limit only refuses (`CLAUDE.md`). `CONSTANTS` lists each integer
 //!   constant of the sources, with whether it is a bound and what it
 //!   refuses, or why it changes no answer. A constant that would stand
@@ -1459,6 +1463,94 @@ fn the_driver_names_every_part_of_a_form() {
 }
 
 /// The `.rs` files under the `src` of every crate, in order.
+/// Each module that states no cost at its top, with why it holds no
+/// algorithm. Every other module states its time and its space there,
+/// in the measure natural to it (`CLAUDE.md`, The cost follows what is
+/// written or read).
+const COSTLESS: &[(&str, &str)] = &[
+    (
+        "luminus_backend/src/lib.rs",
+        "no code yet: what the backend decides for the target",
+    ),
+    ("luminus_cache/src/lib.rs", "the modules of the crate"),
+    ("luminus_cache/src/tests.rs", "the tests of the store"),
+    ("luminus_cli/src/lib.rs", "the modules of the crate"),
+    ("luminus_cli/src/main.rs", "the program, which calls `run`"),
+    ("luminus_decide/src/lib.rs", "the modules of the crate"),
+    ("luminus_diagnostics/src/lib.rs", "the modules of the crate"),
+    (
+        "luminus_diagnostics/src/source.rs",
+        "a trait: what a writer reads of the files",
+    ),
+    (
+        "luminus_elaborator/src/lib.rs",
+        "the modules of the crate and what it exports",
+    ),
+    (
+        "luminus_kernel/src/lib.rs",
+        "the modules of the crate and what it exports",
+    ),
+    (
+        "luminus_kernel/src/oracle/mod.rs",
+        "the modules of the admission",
+    ),
+    (
+        "luminus_kernel/src/rules/mod.rs",
+        "the modules of the rules",
+    ),
+    (
+        "luminus_kernel/src/rules/run.rs",
+        "types: what a rule answers and the limits of a check",
+    ),
+    (
+        "luminus_kernel/src/writer/mod.rs",
+        "the modules of the writer",
+    ),
+    ("luminus_structures/src/lib.rs", "the modules of the crate"),
+    ("luminus_syntax/src/lib.rs", "the modules of the crate"),
+    (
+        "luminus_terms/src/form.rs",
+        "types: the forms of a term as a reader sees them, each read states its cost",
+    ),
+    ("luminus_terms/src/lib.rs", "the modules of the crate"),
+];
+
+/// Every algorithm states its time and its space at the top of its
+/// module: a module whose inner documentation says no cost fails here
+/// until it does, or is listed in `COSTLESS` with why it holds none.
+#[test]
+fn every_module_states_its_cost() {
+    let mut found = Vec::new();
+    for file in sources() {
+        let text = std::fs::read_to_string(&file).expect("a source is read");
+        let states = text
+            .lines()
+            .filter(|line| line.starts_with("//!"))
+            .any(|line| {
+                line.contains("O(") || line.contains("Time") || line.starts_with("//! Cost")
+            });
+        if !states {
+            found.push(name_of(&file));
+        }
+    }
+    let listed: Vec<String> = COSTLESS
+        .iter()
+        .map(|(module, _)| (*module).to_owned())
+        .collect();
+    let unlisted: Vec<&String> = found
+        .iter()
+        .filter(|module| !listed.contains(module))
+        .collect();
+    let gone: Vec<&String> = listed
+        .iter()
+        .filter(|module| !found.contains(module))
+        .collect();
+    assert!(
+        unlisted.is_empty() && gone.is_empty(),
+        "a module that states no cost: {unlisted:#?}\nlisted and stating one: {gone:#?}"
+    );
+}
+
 fn sources() -> Vec<PathBuf> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut files = Vec::new();

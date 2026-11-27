@@ -1,6 +1,11 @@
 //! The moves the search writes: each a call of a `tracked function` of
 //! `memory.lus`, bound in front of the statement, and what a request
 //! takes of a token by part and by content.
+//!
+//! Time: a move is one call of a member of `memory.lus`, bound in front
+//! of the statement; a part taken asks two decided goals at most, a
+//! content one; the arithmetic of two closed parts is O(the words of
+//! their numbers). Space: the arguments of the call.
 
 use super::*;
 

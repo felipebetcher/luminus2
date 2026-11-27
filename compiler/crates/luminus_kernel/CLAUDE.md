@@ -801,13 +801,23 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   rule asks for by the member the role names (`Known::stating`) is one
   the block in work states it read beside its terms (`Block::rules`),
   and so is the lemma of a rule of computation: one key, the kind of
-  the role (`Stating`) and the member it names. The frozen block states
-  the mention (`Check::reading_stated`); for the block in work whoever
-  writes it the check reads the member of any role but a rule's, whose
-  lemma names itself, by its row in the data its driver gives
-  (`stated.rs`, `RowsInForce`), and writes the mention, once a member,
-  at a site of its own. Either way the mention is checked to
-  be stated so (`Check::stated_mention`).
+  the role (`Stating`) and the member it names. The member of any role
+  but a rule's, whose lemma names itself, is the one its row answers in
+  the data the driver gives (`stated.rs`, `RowsInForce`), whatever the
+  block states: the elaborator's check and the admission are given the
+  rows of the scope of the block alike. For the block in work the check
+  writes the mention, once a member, at a site of its own. A frozen
+  block states it (`Check::reading_stated`), and the admission refuses
+  one that states another member than a row its walk asked answers, or
+  one where none answers, an attempt given up included
+  (`NotStatedAsRead`). Which rows a walk asks follows the order in which
+  conversion unfolds, which is no rule, so a block may state none where
+  a member answers: the kernel reads none there where that only refuses
+  more, and the member the scope answers, at no site, where it would
+  skip a check, as `layout` would (`known.rs`, `absent`). The admission
+  keeps of what a block states in a role only what its walk asked
+  (`Block::keep_rules`), as it writes the levels. Either way the
+  mention is checked to be stated so (`Check::stated_mention`).
   A rule that writes a member of the library into a term adds a
   variant of `Stating`, and no map and no hook.
 - `numbers.rs` is numbers in binary. A value has one more kind of node,

@@ -106,6 +106,14 @@ impl Block {
         &self.store.rules
     }
 
+    /// Keeps of the mentions the block states it read those `read`
+    /// answers yes for, in their order. The kernel does once its walk
+    /// ends, before the block is shared, so that a block states what its
+    /// rules read and no more. O(the mentions).
+    pub fn keep_rules(&mut self, mut read: impl FnMut(Term) -> bool) {
+        self.store.rules.retain(|&rule| read(rule));
+    }
+
     /// What the block states of its levels.
     #[must_use]
     pub fn levels(&self) -> &Levels {

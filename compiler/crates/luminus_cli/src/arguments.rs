@@ -1,4 +1,6 @@
 //! The arguments of the command, read by hand.
+//!
+//! Time and space: O(the arguments).
 
 use std::path::PathBuf;
 
