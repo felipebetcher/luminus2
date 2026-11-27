@@ -481,10 +481,11 @@ fn one_token(check: &mut Elaborator<'_>, parameter: &Parameter) -> Elab<bool> {
     if parameter.erased {
         return Ok(false);
     }
-    match check.class_of(parameter.expected.type_()) {
-        Ok(class) => Ok(class.token
-            && class.in_program == luminus_kernel::Answer::No
-            && class.used_once == luminus_kernel::Answer::Yes),
+    let type_ = parameter.expected.type_();
+    match check.class_of(type_) {
+        Ok(class) => Ok(class.in_program == luminus_kernel::Answer::No
+            && class.used_once == luminus_kernel::Answer::Yes
+            && check.one_value_type(type_)?),
         Err(Refusal::Stuck(_)) => Ok(false),
         Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong.into()),
     }

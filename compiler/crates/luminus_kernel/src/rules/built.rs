@@ -60,7 +60,7 @@ impl<'s> Property<'s> for CanBeBuilt {
         Built::Yes
     }
 
-    fn cycle(&self) -> Built {
+    fn cycle(&self, _: &mut Check<'s>, _: RigidNode) -> Built {
         Built::Never
     }
 
@@ -112,7 +112,7 @@ impl<'s> Property<'s> for CanBeBuilt {
         Some(Kept::Built(answer))
     }
 
-    fn unkept(&self, kept: Kept) -> Option<Built> {
+    fn unkept(&self, kept: Kept, _: Value) -> Option<Built> {
         match kept {
             Kept::Built(answer) => Some(answer),
             Kept::Holds(_) | Kept::Class(_) => None,

@@ -1,7 +1,7 @@
 // A record in a cell (`language/memory.md`): each field in the program
 // has a cell, at the address of the record plus the offset of the field.
 
-(Pointer, Access, Allocation, Part) = std.memory;
+(Pointer, Access, Allocation, Part, Fractional) = std.memory;
 
 Pair = type { (left: u64, right: u64) };
 Nested = type { (head: u64, pair: Pair) };
@@ -67,6 +67,9 @@ local_fields = function () -> u64 {
 external Key: tracked Type;
 #[instance]
 external no_mask_of_key: NoMask(Key);
+// Every `Key` is one value, so the one the mend takes is the one the cut gave.
+#[instance]
+external one_value_of_key: OneValue(Key);
 external turned: function (key: Key = _) -> (key: Key);
 Locked = type { (count: u64, key: Key) };
 unlocked = function (at: Pointer(Locked), value: ghost Locked, held: Access(at, value)) -> (held: Access(at, value)) {
@@ -76,7 +79,7 @@ unlocked = function (at: Pointer(Locked), value: ghost Locked, held: Access(at, 
 
 // A path to a `tracked` field is a projection of the content: the token
 // the cut takes out, never a load. A new token goes back at the mend, and
-// since every `Key` is one, the content is as it was.
+// since `Key` states one value, the content is as it was.
 by_path = function (at: Pointer(Locked), value: ghost Locked, held: Access(at, value)) -> (held: Access(at, value)) {
     turned(key = at.key);
     (held = _)
@@ -137,6 +140,19 @@ sealed = function (at: Pointer(Sealed), value: ghost Sealed, held: Access(at, va
 // instance keeps the record to part 1 as one with no part does.
 Owner = type { (count: u64, at: Pointer(u64), allocation: Allocation(at)) };
 owned = function (at: Pointer(Owner), value: ghost Owner, held: Access(at, value, part = _))
+    -> (got: u64, held = _) {
+    (got = at.count)
+};
+// One of the program's own with an instance of `Fractional` and none of
+// `OneValue` comes out scaled too, and the shell names it at its piece's
+// type.
+external Lease: function (at: Pointer(u64), part: Part) -> tracked Type;
+#[instance]
+external no_mask_of_lease: function (at: Pointer(u64), part: Part) -> NoMask(Lease(at, part));
+#[instance]
+external fractional_of_lease: tracked function (at: Pointer(u64)) -> Fractional(function (part) { Lease(at, part) });
+Leased = type { (count: u64, at: Pointer(u64), lease: Lease(at, 1)) };
+leased = function (at: Pointer(Leased), value: ghost Leased, held: Access(at, value, part = _))
     -> (got: u64, held = _) {
     (got = at.count)
 };

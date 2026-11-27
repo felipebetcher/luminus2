@@ -85,7 +85,7 @@ use luminus_kernel::{BinderPart, DefaultPart, Expected, Fresh, Shape, Typed, Val
 use luminus_syntax::Node;
 use luminus_terms::Unknown;
 
-use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
+use crate::elaboration::{Elab, Elaborator, Stop, Tried, node as at_node};
 use crate::tokens::Held;
 
 /// A `match` whose ends meet, in work or decided.
@@ -120,6 +120,10 @@ pub(crate) struct Meeting<'s> {
     /// end, in the order walked, the number of the constructor the
     /// variable is there, none where the end knows of none.
     over: Option<(luminus_kernel::Local, Vec<Option<u32>>)>,
+    /// Whether the rows read its value over a scrutinee they abstract
+    /// (`decided_if_read`): an end then reads it at the motive at the
+    /// constructor of its branch, which no refinement gives.
+    abstracted: bool,
 }
 
 /// The result of a loop's join point, read under its binders.
@@ -197,6 +201,7 @@ pub(crate) fn begin<'s>(
         inner: Vec::new(),
         node,
         over: None,
+        abstracted: false,
     });
     Ok((run.meetings.len() - 1, result))
 }
@@ -218,14 +223,15 @@ pub(crate) fn end<'s>(
         .get::<crate::loops::Ends>(ends)
         .meeting()
         .ok_or(luminus_kernel::Wrong::Malformed)?;
-    let asked = value_asked(check, ends, meeting)?;
     // A meeting decided before its ends were walked gives each end's
-    // value, or its tuple, as any part does.
+    // value, or its tuple, as any part does, at the type its branch is
+    // checked at (`decided_asked`).
     if let Some(tuple) = check.elaboration.meetings[meeting]
         .decided
         .as_ref()
         .map(|decided| decided.tuple)
     {
+        let asked = decided_asked(check, (ends, meeting), tuple, expected)?;
         let named = Some(named_value(check, node, value, asked)?);
         crate::cells::ended_at(check, node, depth, false)?;
         return match (tuple, named) {
@@ -244,6 +250,7 @@ pub(crate) fn end<'s>(
             (false, _) => crate::statements::block_value(check, node, None, Some(expected)),
         };
     }
+    let asked = value_asked(check, ends, meeting)?;
     let cells = crate::cells::ending(check, depth, value);
     // The value is made first. It is a statement where a cell it reads
     // ends after it, or where a token is live: what the value asks of the
@@ -285,6 +292,48 @@ fn value_asked(check: &mut Elaborator<'_>, ends: usize, meeting: usize) -> Elab<
     }
     let typed = check.written_typed(here)?;
     Ok(check.as_expected(&typed)?)
+}
+
+/// The type an end's value is asked at once its meeting is decided: its
+/// place in what the end gives at the type expected there, which is the
+/// result of the `match` with the scrutinee read as the constructor of the
+/// branch, by the kernel's refinement where the scrutinee is a variable
+/// and by the motive where the rows abstract it (`rows.rs`). Where the end
+/// gives the value alone, that is the type expected. Where it gives the
+/// tuple, a refinement reads the value of the meeting so where the end
+/// stands (`value_asked`); over an abstracted scrutinee it is the field
+/// `value` of the tuple type expected, after the names written at their
+/// values there, where they fit it: where one does not, the rule of the
+/// tuple says so (`loops.rs`, `exit`). O(the names written).
+fn decided_asked(
+    check: &mut Elaborator<'_>,
+    (ends, meeting): (usize, usize),
+    tuple: bool,
+    expected: Expected,
+) -> Elab<Expected> {
+    if !tuple {
+        return Ok(expected);
+    }
+    let asked = value_asked(check, ends, meeting)?;
+    if !check.elaboration.meetings[meeting].abstracted {
+        return Ok(asked);
+    }
+    let written = check.elaboration.meetings[meeting].written.clone();
+    let tried = crate::elaboration::attempt(check, |check| {
+        let weak = check.weak_head(expected.type_())?;
+        let mut telescope = check.open(weak)?;
+        for name in written {
+            let local = crate::loops::current_local(check, name)?;
+            if crate::unify::give_fitted(check, &mut telescope, Value::Local(local)).is_err() {
+                return Ok(Tried::GivenUp(()));
+            }
+        }
+        Ok(Tried::Kept(check.parameter_expected(&telescope)?))
+    })?;
+    Ok(match tried {
+        Tried::Kept(field) => field,
+        Tried::GivenUp(()) => asked,
+    })
 }
 
 /// Whether an end of a meeting gives what is made of its value inside a
@@ -1373,16 +1422,12 @@ pub(crate) fn decided_if_read(
         return Ok(());
     };
     let value = check.elaboration.meetings[meeting].value.type_();
-    // The abstracted scrutinee is written as the innermost binder: the
-    // two writings differ only where the scrutinee stands.
-    let Some(level) = check.writer().depth().checked_sub(1) else {
-        return Ok(());
-    };
-    let written = luminus_kernel::quote(check, value, luminus_kernel::QuoteTarget::Here);
-    let family = luminus_kernel::quote_abstracting(check, value, scrutinee, level);
-    match (family, written) {
-        (Ok(family), Ok(written)) if family != written => decided_before(check, node, Some(ends)),
-        _ => Ok(()),
+    match check.occurs_in(value, scrutinee) {
+        Ok(true) => {
+            check.elaboration.meetings[meeting].abstracted = true;
+            decided_before(check, node, Some(ends))
+        }
+        Ok(false) | Err(_) => Ok(()),
     }
 }
 

@@ -1,4 +1,5 @@
-// Two proofs of one proposition convert, and so do two tokens of one type.
+// Two proofs of one proposition convert, and so do two tokens of a type of
+// one value.
 
 Natural = type {
     Zero,
@@ -12,6 +13,8 @@ Holds = proposition type (n: Natural) {
 external Box: function (n: Natural, proof: Holds(n)) -> ghost Type;
 external Any: function (T: Type, value: T) -> ghost Type;
 external Access: function (at: Natural) -> tracked Type;
+#[instance]
+external one_value_of_access: function (at: Natural) -> OneValue(Access(at));
 
 // An argument declared of a proposition is skipped.
 by_position = function (n: Natural, p: Holds(n), q: Holds(n), box: Box(n, p)) -> Box(n, q) { box };
@@ -49,5 +52,5 @@ by_fields = function (
 // A type variable of the sort of propositions.
 by_sort = function (P: proposition Type, p: P, q: P, any: Any(P, p)) -> Any(P, q) { any };
 
-// Two tokens of one type convert.
+// Two tokens of a former that states one value convert.
 by_tokens = function (n: Natural, a: ghost Access(n), b: ghost Access(n), any: Any(Access(n), a)) -> Any(Access(n), b) { any };

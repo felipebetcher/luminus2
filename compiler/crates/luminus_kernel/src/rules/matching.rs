@@ -35,8 +35,12 @@
 //!
 //! **A branch for a constructor that does not fit** is accepted and is
 //! no code: it is checked as a branch where code runs, with its fields as
-//! variables and nothing refined, and it never returns, since no value
-//! reaches it. So a call that is no term stands in it as in any branch,
+//! variables and nothing refined, against the motive at the constructor,
+//! or at the scrutinee where the constructor is of another type, and it
+//! never returns, since no value reaches it. So the type of a branch is
+//! the motive at its constructor whether or not a value reaches it, as in
+//! Rocq (`check_branch_types`) and Lean's `casesOn`: a `match` on a name of
+//! known value types its branches as a `match` on a variable does. So a call that is no term stands in it as in any branch,
 //! a value used once is used at most once in it, and what it leaves owes
 //! nothing and joins no other branch (`language/syntax.md`, Match).
 //!
@@ -625,6 +629,12 @@ impl<'s> Check<'s> {
                 left_type: scrutinee_type,
                 right_type: constructed.type_,
             });
+            // It is checked at the motive at its constructor, as a branch
+            // that fits is: the scrutinee is its constructor in the
+            // branch, whether or not a value reaches it. Where the
+            // constructor is of another type than the scrutinee, the
+            // motive is asked at the scrutinee itself.
+            let typed = self.converts_as_it_stands(constructed.type_, scrutinee_type)?;
             self.unreached_branch_begins();
             let entering = Entering {
                 arm,
@@ -632,7 +642,7 @@ impl<'s> Check<'s> {
                 fields: constructed.fields.iter().map(|field| field.0).collect(),
                 hypotheses: Vec::new(),
                 inside: constructed.inside,
-                at: scrutinee,
+                at: if typed { constructed.value } else { scrutinee },
                 dead: true,
             };
             return Ok(Entry::Branch(entering, equations));

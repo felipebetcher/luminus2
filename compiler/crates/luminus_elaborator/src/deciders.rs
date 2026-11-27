@@ -517,6 +517,7 @@ const TABLE: &[(Role, Decider)] = &[
     (Role::NoSize, crate::judgment::judged),
     (Role::Plain, crate::judgment::judged),
     (Role::NoMask, crate::judgment::judged),
+    (Role::OneValue, crate::judgment::judged),
     (Role::Full, crate::contents::full),
     (Role::Filled, crate::contents::filled_goal),
     (Role::FilledCells, crate::contents::filled_cells),
