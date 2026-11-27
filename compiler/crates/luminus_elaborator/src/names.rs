@@ -16,9 +16,11 @@
 //!
 //! `Program` is the modules of a run as a file sees them: the roots, what
 //! each path reaches, and the module of each block, a value a file is
-//! given when it is taken, which holds the modules it reaches. What a file
-//! reads of the modules below it besides their names, the modules of
-//! roles below and whether one states a rule, is `Below`, in its `Header`:
+//! given when it is taken, which holds the modules it reaches and those
+//! of the run checked by then, read only through a path, a name or a
+//! block the file reaches. What a file reads of the modules below it
+//! besides their names, the modules of roles below, whether one states a
+//! rule and a module that writes each shape, is `Below`, in its `Header`:
 //! a file reads nothing of a module of its run it does not reach, so its
 //! module is a fact of its text, its name and the modules below it. The
 //! `Header` also says whether the file is under the root `std`, whose
@@ -347,15 +349,40 @@ pub struct Below {
     /// the number of each.
     rows: Vec<Arc<StatedRows>>,
     rows_of: Vec<u32>,
+    /// A module below that writes each shape, by the address of its
+    /// block: one that holds the names of its constructors, the same in
+    /// each. The kernel keeps one block of a shape for the whole run
+    /// (`Kernel::admit_shape`), so the block of a shape a file writes may
+    /// be first written by a module it does not reach, which it never
+    /// reads.
+    shapes: PersistentMap<usize, Arc<Module>>,
 }
 
 impl Below {
     /// What is below a file that reaches these modules. O(the modules,
-    /// and the modules of roles of the run over 64 for each, and the
-    /// modules of roles below each).
+    /// and the modules of roles of the run over 64 for each, the modules
+    /// of roles below each, and the shapes below each but the first that
+    /// another holds as well).
     #[must_use]
     pub fn of(reached: &[Arc<Module>]) -> Self {
         let mut below = Self::default();
+        for module in reached {
+            let theirs = &module.names.header.below.shapes;
+            if below.shapes.is_empty() {
+                below.shapes = theirs.clone();
+            } else if !below.shapes.same(theirs) {
+                for (address, writer) in theirs.entries() {
+                    if below.shapes.get(address).is_none() {
+                        below.shapes = below.shapes.with(*address, Arc::clone(writer));
+                    }
+                }
+            }
+            for address in module.names.shapes.keys() {
+                if below.shapes.get(address).is_none() {
+                    below.shapes = below.shapes.with(*address, Arc::clone(module));
+                }
+            }
+        }
         let rows = |below: &mut Self, number: u32, stated: &Arc<StatedRows>| {
             if !below.rows_of.contains(&number) {
                 below.rows_of.push(number);
@@ -384,6 +411,12 @@ impl Below {
             }
         }
         below
+    }
+
+    /// A module below that writes the shape of this block. O(log32 of
+    /// the shapes below).
+    pub(crate) fn shape(&self, block: usize) -> Option<&Arc<Module>> {
+        self.shapes.get(&block)
     }
 
     /// Whether the module of roles of this number is below.
@@ -454,7 +487,7 @@ pub struct Names {
     first_names: Map<String, u32>,
     /// The blocks of the shapes of the `type`s that nothing binds the file
     /// writes, which belong to no module: their constructors are read
-    /// through any module that writes them (`Program::add`).
+    /// through any module below that writes them (`Below`).
     shapes: Map<usize, Arc<Block>>,
     /// How the file writes each member a name of it reaches, made the
     /// first time a message asks and forgotten when a block is added
@@ -902,9 +935,6 @@ pub struct Program {
     /// a rule asks by row, by the address of the block (`luminus_kernel`,
     /// `RowsInForce`).
     rows: RowsByBlock,
-    /// A module that writes each shape, by the address of its block: one
-    /// that holds the names of its constructors, the same in each.
-    shapes: PersistentMap<usize, Arc<Module>>,
     /// The one declaration of each role (`roles.rs`).
     pub(crate) roles: Arc<Roles>,
 }
@@ -953,19 +983,10 @@ impl Program {
                 self.rows = self.rows.with(address, Arc::clone(&module.names.rows));
             }
         }
-        for address in module.names.shapes.keys() {
-            self.shapes = self.shapes.with(*address, Arc::clone(&module));
-        }
         self.named = self
             .named
             .with(module.name().to_owned(), Arc::clone(&module));
         self.modules = self.modules.with(file, Stands::Module(module));
-    }
-
-    /// A module that writes the shape a block is, which holds the names
-    /// of its constructors.
-    pub(crate) fn shape(&self, block: usize) -> Option<&Arc<Module>> {
-        self.shapes.get(&block)
     }
 
     pub(crate) fn is_root(&self, name: &str) -> bool {
@@ -996,14 +1017,6 @@ impl Program {
     #[must_use]
     pub fn module_named(&self, name: &str) -> Option<&Arc<Module>> {
         self.named.get(&name.to_owned())
-    }
-
-    /// A module of the run that writes the shape a block is, where it
-    /// is one: it holds the names of its constructors. O(log32 of the
-    /// shapes).
-    #[must_use]
-    pub fn writer_of_shape(&self, block: &Arc<Block>) -> Option<&Arc<Module>> {
-        self.shape(Arc::as_ptr(block) as usize)
     }
 
     /// The instance a module of the run declares at a slot, and the names
