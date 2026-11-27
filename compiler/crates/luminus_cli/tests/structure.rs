@@ -681,7 +681,7 @@ const DECIDERS: &[Decider] = &[
                 "closed by the origin alone; a field and a name are followed by their events (`closed.rs`)",
             ),
             (
-                "luminus_kernel/src/rules/replay.rs method replay",
+                "luminus_kernel/src/rules/replay.rs method bound_held",
                 "a mention of a key is made again, and counts no use",
             ),
             (
@@ -1102,6 +1102,11 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "luminus_kernel/src/rules/count.rs",
         &["NONE"],
         "a mark: no event, at the end or the start of a record of the log",
+    ),
+    (
+        "luminus_kernel/src/rules/replay.rs",
+        &["USES"],
+        "the place of the count of uses among the analyses, the one a reading ahead runs",
     ),
     (
         "luminus_kernel/src/rules/layout.rs",

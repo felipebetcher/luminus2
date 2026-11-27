@@ -76,27 +76,30 @@
 //! the positions open, one binder for each local bound, and the
 //! analyses' own.
 
+mod ahead;
 mod captured;
 mod closed;
 mod compiled;
 mod region;
 mod runs;
+mod trail;
 mod uses;
 
 use luminus_terms::{Class, Kind};
 
 use crate::rules::check::Check;
 use crate::rules::class::Held;
-use crate::rules::count::Spot;
 use crate::rules::count::{Computes, Event, FaultKind, Faults, Framed, Given, SubjectKind};
+use crate::rules::count::{Count, Spot};
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::value::{Holding, Local, Origin, Refinement, Value};
 
+pub(crate) use ahead::{Ahead, Until};
 use closed::Closed;
 use compiled::Compiled;
-use luminus_structures::{Map, Set};
 use region::Region;
 use runs::Runs;
+use trail::{Trailed, TrailedMap};
 use uses::Uses;
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
@@ -140,6 +143,18 @@ enum At<U> {
     /// local bound before the outermost constant standing is used only
     /// where it is closed.
     Checked,
+    /// Where the engine reads ahead (`ahead.rs`), a position whose
+    /// class waits on an unknown, or that stands inside one that may be
+    /// erased: what is inside it is read, and what reads more of it, the
+    /// count of a use of a value used once there among them, asks its
+    /// class again, and waits where it still waits. It is never computed
+    /// by the checker, and is erased only where `erasable`: a name or a
+    /// result is erased by no class. `tracked` is whether a tracked
+    /// function stood around it.
+    Waits {
+        tracked: bool,
+        erasable: bool,
+    },
 }
 
 /// A position the replay stands in: where a use stands, and the event
@@ -151,9 +166,15 @@ struct Entered<U> {
 }
 
 /// A local bound on the path, by the order it was bound in.
+#[derive(Clone)]
 struct Binder<U> {
     local: Local<U>,
     held: Held,
+    /// Where the engine reads ahead, a binder whose class waits: its mark,
+    /// how what it is bound inside is held, and whether the checker
+    /// computes where it is bound. It is held `ghost` until a use asks
+    /// its class again (`Check::settle_binder`).
+    waits: Option<(Option<Class>, Held, bool)>,
     /// Whether it ended the path it was bound on: its type has no
     /// constructor that can be built, and it is the one value the end of
     /// that path does not excuse.
@@ -164,6 +185,7 @@ struct Binder<U> {
 }
 
 /// A function around the point of the replay.
+#[derive(Clone)]
 struct Frame {
     tracked: bool,
     /// Whether the checker runs it: what its body runs makes nothing
@@ -181,12 +203,15 @@ struct Frame {
 }
 
 /// A `match` whose branches the replay walks.
+#[derive(Clone)]
 struct Match<U> {
     number: u32,
     /// Whether control never reached the `match`.
     never_returns: bool,
     /// The branches that return, so far.
     returning: u32,
+    /// How many branches began: the one in work is the last.
+    branches: u32,
     /// The refinement in force where the branch in work began.
     refined: Option<Refinement<U>>,
 }
@@ -199,55 +224,126 @@ struct Computing {
     first: u32,
 }
 
-/// Where the replay stands on the paths.
+/// Where the replay stands on the paths. Each structure keeps its
+/// changes while the engine reads ahead (`trail.rs`), and the values
+/// alone are in a mark (`PathsMark`).
 struct Paths<U> {
-    positions: Vec<Entered<U>>,
+    positions: Trailed<Entered<U>>,
     /// For each statement bound in front being replayed, the positions
     /// it stands outside of, given back at its end.
-    fronts: Vec<Vec<Entered<U>>>,
+    fronts: Trailed<Vec<Entered<U>>>,
     /// How many positions stood where each statement began, by the event
     /// that marks it.
-    begun: Map<u32, u32>,
-    binders: Vec<Binder<U>>,
-    of_local: Map<Local<U>, u32>,
-    functions: Vec<Frame>,
+    begun: TrailedMap<u32, u32>,
+    binders: Trailed<Binder<U>>,
+    of_local: TrailedMap<Local<U>, u32>,
+    functions: Trailed<Frame>,
     /// The position among `functions` of each that is no join point,
     /// innermost last: a value the program holds is not read inside one.
-    closures: Vec<u32>,
-    matches: Vec<Match<U>>,
+    closures: Trailed<u32>,
+    matches: Trailed<Match<U>>,
     match_number: u32,
     /// Whether control never gets past this point of the path.
     never_returns: bool,
     /// Whether no path of the function that ended last got to its end.
     function_never_returned: bool,
     /// The join points no path of whose function gets to its end.
-    never_ending: Set<Local<U>>,
+    never_ending: TrailedMap<Local<U>, ()>,
     constant: Option<Computing>,
     /// How each subject taken apart or opened is held, by its event: as
     /// the local taken is held where one is, else by the class of its
     /// type, and then where it stands, which its fields are bound
-    /// inside (`Check::subject_held`).
-    subjects: Map<u32, (Held, Held)>,
+    /// inside.
+    subjects: TrailedMap<u32, (Held, Held)>,
+}
+
+/// Where the structures of `Paths` stood, and its values.
+#[derive(Clone, Copy)]
+struct PathsMark {
+    positions: usize,
+    fronts: usize,
+    begun: usize,
+    binders: usize,
+    of_local: usize,
+    functions: usize,
+    closures: usize,
+    matches: usize,
+    never_ending: usize,
+    subjects: usize,
+    match_number: u32,
+    never_returns: bool,
+    function_never_returned: bool,
+    constant: Option<Computing>,
 }
 
 impl<U: Copy + Eq + std::hash::Hash> Paths<U> {
     fn new() -> Self {
         Self {
-            positions: Vec::new(),
-            fronts: Vec::new(),
-            begun: Map::default(),
-            binders: Vec::new(),
-            of_local: Map::default(),
-            functions: Vec::new(),
-            closures: Vec::new(),
-            matches: Vec::new(),
+            positions: Trailed::new(),
+            fronts: Trailed::new(),
+            begun: TrailedMap::new(),
+            binders: Trailed::new(),
+            of_local: TrailedMap::new(),
+            functions: Trailed::new(),
+            closures: Trailed::new(),
+            matches: Trailed::new(),
             match_number: 0,
             never_returns: false,
             function_never_returned: false,
-            never_ending: Set::default(),
+            never_ending: TrailedMap::new(),
             constant: None,
-            subjects: Map::default(),
+            subjects: TrailedMap::new(),
         }
+    }
+
+    /// Keeps each change from here on, or no more.
+    fn keep(&mut self, keeping: bool) {
+        self.positions.keep(keeping);
+        self.fronts.keep(keeping);
+        self.begun.keep(keeping);
+        self.binders.keep(keeping);
+        self.of_local.keep(keeping);
+        self.functions.keep(keeping);
+        self.closures.keep(keeping);
+        self.matches.keep(keeping);
+        self.never_ending.keep(keeping);
+        self.subjects.keep(keeping);
+    }
+
+    fn mark(&self) -> PathsMark {
+        PathsMark {
+            positions: self.positions.mark(),
+            fronts: self.fronts.mark(),
+            begun: self.begun.mark(),
+            binders: self.binders.mark(),
+            of_local: self.of_local.mark(),
+            functions: self.functions.mark(),
+            closures: self.closures.mark(),
+            matches: self.matches.mark(),
+            never_ending: self.never_ending.mark(),
+            subjects: self.subjects.mark(),
+            match_number: self.match_number,
+            never_returns: self.never_returns,
+            function_never_returned: self.function_never_returned,
+            constant: self.constant,
+        }
+    }
+
+    fn back(&mut self, mark: PathsMark) {
+        self.positions.back(mark.positions);
+        self.fronts.back(mark.fronts);
+        self.begun.back(mark.begun);
+        self.binders.back(mark.binders);
+        self.of_local.back(mark.of_local);
+        self.functions.back(mark.functions);
+        self.closures.back(mark.closures);
+        self.matches.back(mark.matches);
+        self.never_ending.back(mark.never_ending);
+        self.subjects.back(mark.subjects);
+        self.match_number = mark.match_number;
+        self.never_returns = mark.never_returns;
+        self.function_never_returned = mark.function_never_returned;
+        self.constant = mark.constant;
     }
 
     /// The position a value flows to: the innermost that is no reading of
@@ -290,12 +386,15 @@ impl<U: Copy + Eq + std::hash::Hash> Paths<U> {
     /// nothing runs: where nothing is counted or the checker computes,
     /// and, where a value nothing keeps flows, for a value out of the
     /// program alone. A call still runs there, and so does a `match` on
-    /// a value in the program.
-    fn runs_nothing_taking(&self, own: Held) -> bool {
+    /// a value in the program. None where that waits on the class of
+    /// where it stands.
+    fn runs_nothing_taking(&self, own: Held) -> Option<bool> {
         match self.flow() {
-            At::Erased | At::Checked => true,
-            At::Unheld => own == Held::Ghost,
-            _ => false,
+            At::Erased | At::Checked => Some(true),
+            At::Unheld => Some(own == Held::Ghost),
+            At::Waits { erasable: true, .. } => None,
+            At::Waits { .. } if own == Held::Ghost => None,
+            _ => Some(false),
         }
     }
 
@@ -438,7 +537,14 @@ struct Replay<U> {
     uses: Uses,
     region: Region<U>,
     compiled: Compiled,
+    /// Whether it reads ahead for a search: the count of uses alone
+    /// runs, and nothing the walk owes is judged.
+    ahead: bool,
 }
+
+/// The place of the count of uses among the analyses: the one a reading
+/// ahead runs.
+const USES: usize = 2;
 
 /// The engine, its analyses, and where it stands in the log, kept
 /// between its runs: each statement is read once, where it is finished
@@ -446,6 +552,39 @@ struct Replay<U> {
 /// (`Check::settle`).
 pub(crate) struct Engine<U> {
     replay: Replay<U>,
+    /// Where it stopped.
+    at: Cursor<U>,
+    /// Whether it stopped for good: at a refusal, which `outcome` holds,
+    /// or at a class that waits, said as a fault.
+    ended: bool,
+    outcome: Result<(), Wrong>,
+    /// What it read ahead of where it stopped, for a search
+    /// (`ahead.rs`).
+    pub(crate) ahead: Option<Ahead<U>>,
+}
+
+impl<U: Copy + Eq + std::hash::Hash> Engine<U> {
+    pub(crate) fn new() -> Self {
+        Self {
+            replay: Replay {
+                paths: Paths::new(),
+                closed: Closed::new(),
+                runs: Runs::new(),
+                uses: Uses::new(),
+                region: Region::new(),
+                compiled: Compiled::new(),
+                ahead: false,
+            },
+            at: Cursor::new(),
+            ended: false,
+            outcome: Ok(()),
+            ahead: None,
+        }
+    }
+}
+
+/// Where an engine stands in the records of the log.
+struct Cursor<U> {
     /// The record it reads, and the event it read last there: none yet
     /// where it is `u32::MAX`.
     record: u32,
@@ -455,34 +594,90 @@ pub(crate) struct Engine<U> {
     /// Where it goes on after each record it is inside: the record, the
     /// `Part` that placed the inner one, and whether it read for what is
     /// owed alone.
-    returns: Vec<(u32, u32, bool)>,
-    /// The refinement it stood under where it stopped.
+    returns: Trailed<(u32, u32, bool)>,
+    /// The refinement it stands under.
     refined: Option<Refinement<U>>,
-    /// Whether it stopped for good: at a refusal, which `outcome` holds,
-    /// or at a class that waits, said as a fault.
-    ended: bool,
-    outcome: Result<(), Wrong>,
 }
 
-impl<U: Copy + Eq + std::hash::Hash> Engine<U> {
+/// What a cursor comes to next.
+#[derive(Clone, Copy)]
+enum Step {
+    /// The event at this index, which it stands on now.
+    Event(usize),
+    /// A `Part` at this index that places that record: the cursor
+    /// stands on it, and goes into the record where it is told to.
+    Part { at: u32, record: u32, erased: bool },
+    /// The end of a record whose walk is in work, or waits to be taken
+    /// up: what comes to it later is read from here.
+    Open(u32),
+    /// The end of the member's record.
+    End,
+}
+
+impl<U: Copy> Cursor<U> {
     fn new() -> Self {
         Self {
-            replay: Replay {
-                paths: Paths::new(),
-                closed: Closed::new(),
-                runs: Runs::new(),
-                uses: Uses::new(),
-                region: Region::new(),
-                compiled: Compiled::new(),
-            },
             record: 0,
             last: u32::MAX,
             owed_only: false,
-            returns: Vec::new(),
+            returns: Trailed::new(),
             refined: None,
-            ended: false,
-            outcome: Ok(()),
         }
+    }
+
+    /// Where it stands, as a cursor of its own.
+    fn copy(&self) -> Self {
+        Self {
+            returns: self.returns.copied(),
+            ..*self
+        }
+    }
+
+    /// The next event, in the order the replay reads the records: a
+    /// record is read where its `Part` stands. A record still open is
+    /// gone out of only where the member is `whole`. O(1), and the
+    /// records it goes out of.
+    fn step(&mut self, count: &Count<U>, events: &[Event<U>], whole: bool) -> Step {
+        loop {
+            let at = match self.last {
+                u32::MAX => count.records[self.record as usize].first,
+                last => count.next[last as usize],
+            };
+            if at == u32::MAX {
+                if !whole && count.records[self.record as usize].open {
+                    return Step::Open(self.record);
+                }
+                match self.returns.pop() {
+                    Some((record, last, owed)) => {
+                        (self.record, self.last, self.owed_only) = (record, last, owed);
+                    }
+                    None => return Step::End,
+                }
+                continue;
+            }
+            self.last = at;
+            return match events[at as usize] {
+                Event::Part { record, erased } => Step::Part { at, record, erased },
+                _ => Step::Event(at as usize),
+            };
+        }
+    }
+
+    /// Goes out of the record it stands in, as if it ended there.
+    fn leave(&mut self) {
+        if let Some((record, last, owed)) = self.returns.pop() {
+            (self.record, self.last, self.owed_only) = (record, last, owed);
+        }
+    }
+
+    /// Goes into a record from the event `at` of the one it stands in:
+    /// its `Part`, or, where nothing placed it yet, the event it is read
+    /// after (`ahead.rs`).
+    fn enter(&mut self, at: u32, record: u32, erased: bool) {
+        self.returns.push((self.record, at, self.owed_only));
+        self.record = record;
+        self.last = u32::MAX;
+        self.owed_only |= erased;
     }
 }
 
@@ -496,10 +691,13 @@ macro_rules! each {
             uses,
             region,
             compiled,
+            ahead,
         } = &mut *$replay;
         let analyses: [&mut dyn Analysis<'s, R>; 5] = [closed, runs, uses, region, compiled];
-        for analysis in analyses {
-            analysis.$hook(paths $(, $argument)*);
+        for (at, analysis) in analyses.into_iter().enumerate() {
+            if !*ahead || at == USES {
+                analysis.$hook(paths $(, $argument)*);
+            }
         }
     }};
 }
@@ -515,10 +713,14 @@ macro_rules! each_checked {
             uses,
             region,
             compiled,
+            ahead,
         } = &mut *$replay;
         let analyses: [&mut dyn Analysis<'s, R>; 5] = [closed, runs, uses, region, compiled];
         let mut outcome = Ok(());
-        for analysis in analyses {
+        for (at, analysis) in analyses.into_iter().enumerate() {
+            if *ahead && at != USES {
+                continue;
+            }
             outcome = analysis.$hook($check, paths $(, $argument)*);
             if outcome.is_err() {
                 break;
@@ -542,6 +744,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         if self.count.placed_early_elsewhere {
             return Err(Wrong::Misplaced);
+        }
+        if let Some(engine) = &mut self.count.engine {
+            engine.drop_ahead();
         }
         let captures = std::mem::take(&mut self.count.captures);
         self.count.restart();
@@ -576,7 +781,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// reads is as it was: where the rules blame, and the refinements in
     /// force, which the engine keeps its own of. O(the events read).
     pub fn count_finished(&mut self, solved: bool) {
-        if !solved || self.attempts > 0 || !self.count.place_early() {
+        if !solved || self.attempts > 0 {
+            return;
+        }
+        // What was read ahead for a search is read again, for every
+        // analysis.
+        if let Some(engine) = &mut self.count.engine {
+            engine.drop_ahead();
+        }
+        if !self.count.place_early() {
             return;
         }
         let mut engine = self
@@ -599,48 +812,35 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let events = std::mem::take(&mut self.count.events);
         let place = self.count.place;
         let refined = self.state.region.refined();
-        self.state.region.restore(engine.refined);
-        // The records are read from the member's, each where its `Part`
-        // stands: `returns` holds where to go on after each, and whether
-        // what is read there is read for what it owes alone.
+        self.state.region.restore(engine.at.refined);
         loop {
-            let at = match engine.last {
-                u32::MAX => self.count.records[engine.record as usize].first,
-                last => self.count.next[last as usize],
-            };
-            if at == u32::MAX {
-                if !whole && self.count.records[engine.record as usize].open {
+            let index = match engine.at.step(&self.count, &events, whole) {
+                Step::End | Step::Open(_) => break,
+                // A subject no rule took yet: where what follows it stands
+                // is said by the rule that takes it (`take_subject`), as
+                // the value of a definition whose type is found from it
+                // stands where nothing runs. The statements finished are
+                // read up to it, and the rest once it is taken or the
+                // member is whole.
+                // The cursor stands before it, as the event before it in its
+                // record, which is the one the cursor stands in.
+                Step::Event(index) if !whole && matches!(events[index], Event::Nothing) => {
+                    engine.at.last = self.count.before[index];
                     break;
                 }
-                match engine.returns.pop() {
-                    Some((record, last, owed)) => {
-                        (engine.record, engine.last, engine.owed_only) = (record, last, owed);
+                Step::Part { at, record, erased } => {
+                    if !engine.at.owed_only {
+                        engine.replay.closed.visits(at as usize);
                     }
-                    None => break,
+                    engine.at.enter(at, record, erased);
+                    continue;
                 }
-                continue;
-            }
-            let index = at as usize;
-            // A subject no rule took yet: where what follows it stands is
-            // said by the rule that takes it (`take_subject`), as the value
-            // of a definition whose type is found from it stands where
-            // nothing runs. The statements finished are read up to it, and
-            // the rest once it is taken or the member is whole.
-            if !whole && matches!(events[index], Event::Nothing) {
-                break;
-            }
-            engine.last = at;
-            if !engine.owed_only {
+                Step::Event(index) => index,
+            };
+            if !engine.at.owed_only {
                 engine.replay.closed.visits(index);
             }
-            if let Event::Part { record, erased } = events[index] {
-                engine.returns.push((engine.record, at, engine.owed_only));
-                engine.record = record;
-                engine.last = u32::MAX;
-                engine.owed_only |= erased;
-                continue;
-            }
-            if engine.owed_only && !matches!(events[index], Event::Oblige(..)) {
+            if engine.at.owed_only && !matches!(events[index], Event::Oblige(..)) {
                 continue;
             }
             match self.replay(&mut engine.replay, &events, index) {
@@ -658,7 +858,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         debug_assert!(self.count.events.is_empty(), "the replay logs no event");
-        engine.refined = self.state.region.refined();
+        engine.at.refined = self.state.region.refined();
         self.state.region.restore(refined);
         self.count.place = place;
         self.count.events = events;
@@ -673,87 +873,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Rule<'s, (), R> {
         match events[index] {
             Event::Nothing => {}
-            Event::EnterHeld { type_, mark, to } => {
-                let at = self.held_position(&replay.paths, type_, mark, to)?;
-                replay.paths.enter(at, index);
-                each_checked!(replay, self, entered(index))?;
-            }
-            Event::EnterConstant {
-                type_,
-                computes,
-                place,
-                ..
-            } => {
-                self.count.place = place;
-                let at = match computes {
-                    _ if replay.paths.erased() => At::Erased,
-                    Computes::WhereFree if self.held(None, type_, Held::Linear)? == Held::Ghost => {
-                        At::Unheld
-                    }
-                    Computes::Always | Computes::WhereFree => At::Checked,
-                };
+            Event::EnterHeld { .. }
+            | Event::EnterConstant { .. }
+            | Event::EnterResult { .. }
+            | Event::EnterSubject { .. } => {
+                if let Event::EnterConstant { place, .. } | Event::EnterSubject { place, .. } =
+                    events[index]
+                {
+                    self.count.place = place;
+                }
+                // What is entered here reads the class of where it stands.
+                let reads_flow = matches!(
+                    (replay.paths.flow(), events[index]),
+                    (
+                        At::Waits { erasable: true, .. },
+                        Event::EnterConstant {
+                            computes: Computes::WhereFree,
+                            ..
+                        } | Event::EnterSubject {
+                            kind: SubjectKind::Computed { .. },
+                            ..
+                        },
+                    )
+                );
+                if reads_flow {
+                    self.settle_waiting(&mut replay.paths, events)?;
+                }
+                let (flow, tracked) = (replay.paths.flow(), replay.paths.tracked());
+                let at = self.position_at(events[index], index, flow, tracked, replay.ahead)?;
                 if let At::Checked = at {
                     self.computing(&mut replay.paths, index);
                 }
-                replay.paths.enter(at, index);
-                each_checked!(replay, self, entered(index))?;
-            }
-            Event::EnterResult { type_ } => {
-                // The result of a tracked function is held as the field
-                // of a value held `tracked`: nothing is counted of a
-                // `free` one.
-                let inside = if replay.paths.tracked() {
-                    Held::Tracked
-                } else {
-                    Held::Linear
-                };
-                let at = if replay.paths.erased() {
-                    At::Erased
-                } else if self.held(None, type_, inside)? == Held::Ghost {
-                    At::Unheld
-                } else {
-                    At::Result
-                };
-                replay.paths.enter(at, index);
-                each_checked!(replay, self, entered(index))?;
-            }
-            Event::EnterSubject { kind, place, .. } => {
-                self.count.place = place;
-                let at = match kind {
-                    // Nothing is counted of a subject in an erased
-                    // position.
-                    _ if replay.paths.erased() => At::Erased,
-                    SubjectKind::Held { type_, mark } => {
-                        self.held_position(&replay.paths, type_, mark, Given::Name)?
-                    }
-                    SubjectKind::Computed { type_, .. } => {
-                        if self.held(None, type_, Held::Linear)? == Held::Ghost {
-                            At::Unheld
-                        } else {
-                            self.computing(&mut replay.paths, index);
-                            At::Checked
-                        }
-                    }
-                    SubjectKind::Callee => At::Callee,
-                    SubjectKind::Project {
-                        whole,
-                        field,
-                        type_,
-                        mark,
-                    } => At::Project {
-                        whole,
-                        field,
-                        type_,
-                        mark,
-                        named: false,
-                    },
-                    SubjectKind::Taken { .. } => At::Taken {
-                        event: index as u32,
-                    },
-                    SubjectKind::Opened { .. } => At::Opened {
-                        event: index as u32,
-                    },
-                };
                 replay.paths.enter(at, index);
                 each_checked!(replay, self, entered(index))?;
             }
@@ -787,20 +937,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if replay.paths.tracked() && inside != Held::Ghost {
                     inside = Held::Tracked;
                 }
-                let origin = self.state.region.locals[local.0].origin;
-                let held = if replay.paths.erased() {
-                    Held::Ghost
+                let checked = matches!(replay.paths.flow(), At::Checked);
+                let (held, waits) = if replay.paths.erased() {
+                    (Held::Ghost, None)
                 } else {
-                    let type_ = self.state.region.locals[local.0].type_;
-                    match (origin, self.held(mark, type_, inside)?) {
-                        // A constant is made again at each mention
-                        // (`language/values.md`, In code that runs).
-                        (Origin::Constant, Held::Ghost) => Held::Ghost,
-                        (Origin::Constant, _) => Held::Free,
-                        // What the checker computes counts nothing.
-                        (_, Held::Ghost) => Held::Ghost,
-                        (_, _) if matches!(replay.paths.flow(), At::Checked) => Held::Free,
-                        (_, held) => held,
+                    match self.bound_held(local, (mark, inside, checked)) {
+                        Err(Refusal::Stuck(_)) if replay.ahead => {
+                            (Held::Ghost, Some((mark, inside, checked)))
+                        }
+                        held => (held?, None),
                     }
                 };
                 // A path that holds a value of a type no constructor of
@@ -816,6 +961,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 paths.binders.push(Binder {
                     local,
                     held,
+                    waits,
                     ends,
                     depth: paths.functions.len() as u32,
                     place,
@@ -825,9 +971,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Event::Use { local, place } => {
                 self.count.place = place;
-                if let Some(using) = self.resolve(&mut replay.paths, local, place)? {
-                    // How the local taken apart or opened is held is how
-                    // the subject is.
+                if let Some(using) = self.resolve(&mut replay.paths, events, local, place)? {
                     if let At::Taken { event } | At::Opened { event } = using.base
                         && !replay.paths.before_constant(using.binder)
                     {
@@ -863,9 +1007,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 paths.positions.extend(inside);
             }
             Event::Function { kind, framed } => {
+                let at = self.position_at(
+                    events[index],
+                    index,
+                    replay.paths.flow(),
+                    replay.paths.tracked(),
+                    replay.ahead,
+                )?;
                 let kind = self.kind_value(kind)?;
                 let paths = &mut replay.paths;
-                let erased = kind == Kind::Erased || paths.erased();
                 if framed == Framed::Function {
                     paths.closures.push(paths.functions.len() as u32);
                 }
@@ -880,7 +1030,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     constant: paths.constant.take(),
                 });
                 paths.never_returns = false;
-                paths.enter(if erased { At::Erased } else { At::Result }, index);
+                paths.enter(at, index);
                 each!(replay, function_begins());
             }
             Event::EndFunction { place } => {
@@ -904,6 +1054,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     number: paths.match_number,
                     never_returns: paths.never_returns,
                     returning: 0,
+                    branches: 0,
                     refined: None,
                 });
                 let events: &[Event<R::Unknown>] = events;
@@ -912,21 +1063,28 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Event::Branch => {
                 let refined = self.state.region.refined();
                 let paths = &mut replay.paths;
-                let branches = paths.matches.last_mut().ok_or(Wrong::Malformed)?;
-                paths.never_returns = branches.never_returns;
-                branches.refined = refined;
+                let mut never_returns = false;
+                let open = paths.matches.update_last(|branches| {
+                    never_returns = branches.never_returns;
+                    branches.branches += 1;
+                    branches.refined = refined;
+                });
+                if !open {
+                    return Err(Wrong::Malformed.into());
+                }
+                paths.never_returns = never_returns;
                 each!(replay, branch_begins());
             }
             Event::Unreached => replay.paths.never_returns = true,
             Event::JoinEnds { local } => {
                 let paths = &mut replay.paths;
                 if paths.function_never_returned {
-                    paths.never_ending.insert(local);
+                    paths.never_ending.insert(local, ());
                 }
             }
             Event::JoinCalled { local } => {
                 let paths = &mut replay.paths;
-                if paths.never_ending.contains(&local) {
+                if paths.never_ending.contains_key(&local) {
                     paths.never_returns = true;
                 }
             }
@@ -936,11 +1094,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Event::EndBranch { place } => {
                 let paths = &mut replay.paths;
                 let returns = !paths.never_returns;
-                let branches = paths.matches.last_mut().ok_or(Wrong::Malformed)?;
-                if returns {
-                    branches.returning += 1;
+                let mut refined = None;
+                let open = paths.matches.update_last(|branches| {
+                    if returns {
+                        branches.returning += 1;
+                    }
+                    refined = branches.refined;
+                });
+                if !open {
+                    return Err(Wrong::Malformed.into());
                 }
-                let refined = branches.refined;
                 let ended = each_checked!(replay, self, branch_ends(place));
                 self.state.region.restore(refined);
                 ended?;
@@ -997,7 +1160,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(&(own, _)) => own,
             None => self.held(None, type_, Held::Linear)?,
         };
-        let held = if paths.runs_nothing_taking(own) {
+        // One out of the program is held `ghost` wherever it stands.
+        let held = if own == Held::Ghost || paths.runs_nothing_taking(own) == Some(true) {
             Held::Ghost
         } else {
             own
@@ -1017,36 +1181,179 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// Where a part given to a binder of a type and a mark stands.
-    fn held_position(
+    /// Where the part entered at the event `index` stands, inside the
+    /// position `flow`, with a tracked function around it or not. Where
+    /// the engine reads ahead, a part whose class waits, and one inside a
+    /// part that may be erased, stands in a position that waits
+    /// (`At::Waits`).
+    fn position_at(
         &mut self,
-        paths: &Paths<R::Unknown>,
-        type_: Value<R::Unknown>,
-        mark: Option<Class>,
-        to: Given,
+        event: Event<R::Unknown>,
+        index: usize,
+        flow: At<R::Unknown>,
+        tracked: bool,
+        ahead: bool,
     ) -> Rule<'s, At<R::Unknown>, R> {
-        let flow = paths.flow();
+        let undecided = At::Waits {
+            tracked,
+            erasable: true,
+        };
+        let erased = matches!(flow, At::Erased);
+        let maybe_erased = matches!(flow, At::Waits { erasable: true, .. });
+        Ok(match event {
+            Event::EnterHeld { type_, mark, to } => {
+                self.held_at(flow, tracked, (type_, mark, to), ahead)?
+            }
+            Event::EnterConstant {
+                type_, computes, ..
+            } => match computes {
+                _ if erased => At::Erased,
+                // Erased or computed by the checker, nothing inside it is
+                // counted, so the count reads it the same either way; what
+                // else reads it does not read ahead.
+                Computes::Always if maybe_erased => At::Erased,
+                Computes::WhereFree if self.held(None, type_, Held::Linear)? == Held::Ghost => {
+                    At::Unheld
+                }
+                Computes::Always | Computes::WhereFree => At::Checked,
+            },
+            // The result of a tracked function is held as the field of a
+            // value held `tracked`: nothing is counted of a `free` one.
+            Event::EnterResult { type_ } => {
+                if erased {
+                    return Ok(At::Erased);
+                }
+                if maybe_erased {
+                    return Ok(undecided);
+                }
+                let inside = if tracked { Held::Tracked } else { Held::Linear };
+                match self.held(None, type_, inside) {
+                    Err(Refusal::Stuck(_)) if ahead => At::Waits {
+                        tracked,
+                        erasable: false,
+                    },
+                    held if held? == Held::Ghost => At::Unheld,
+                    _ => At::Result,
+                }
+            }
+            Event::EnterSubject { kind, .. } => match kind {
+                // Nothing is counted of a subject in an erased position.
+                _ if erased => At::Erased,
+                _ if maybe_erased => undecided,
+                SubjectKind::Held { type_, mark } => {
+                    self.held_at(flow, tracked, (type_, mark, Given::Name), ahead)?
+                }
+                SubjectKind::Computed { type_, .. } => {
+                    if self.held(None, type_, Held::Linear)? == Held::Ghost {
+                        At::Unheld
+                    } else {
+                        At::Checked
+                    }
+                }
+                SubjectKind::Callee => At::Callee,
+                SubjectKind::Project {
+                    whole,
+                    field,
+                    type_,
+                    mark,
+                } => At::Project {
+                    whole,
+                    field,
+                    type_,
+                    mark,
+                    named: false,
+                },
+                SubjectKind::Taken { .. } => At::Taken {
+                    event: index as u32,
+                },
+                SubjectKind::Opened { .. } => At::Opened {
+                    event: index as u32,
+                },
+            },
+            Event::Function { kind, .. } => {
+                if erased || self.kind_value(kind)? == Kind::Erased {
+                    At::Erased
+                } else if maybe_erased {
+                    At::Waits {
+                        tracked: self.kind_value(kind)? == Kind::Tracked,
+                        erasable: true,
+                    }
+                } else {
+                    At::Result
+                }
+            }
+            _ => return Err(Wrong::Malformed.into()),
+        })
+    }
+
+    /// Where a part given to a binder of a type and a mark stands, inside
+    /// the position `flow`, with a tracked function around it or not.
+    /// Where the engine reads ahead, a name whose class waits is a
+    /// position that waits, and so is any part inside a position that
+    /// may be erased.
+    fn held_at(
+        &mut self,
+        flow: At<R::Unknown>,
+        tracked: bool,
+        (type_, mark, to): (Value<R::Unknown>, Option<Class>, Given),
+        ahead: bool,
+    ) -> Rule<'s, At<R::Unknown>, R> {
         match flow {
             At::Erased => return Ok(At::Erased),
             At::Checked => return Ok(At::Checked),
             // A value built where it is not held has parts that are not
             // held either: what it is built of flows nowhere it runs.
             At::Unheld if matches!(to, Given::Built | Given::Field) => return Ok(At::Unheld),
+            // Inside a position that may be erased, so may this.
+            At::Waits { erasable: true, .. } => {
+                return Ok(At::Waits {
+                    tracked,
+                    erasable: true,
+                });
+            }
+            // A value built where the class waits has the type of where
+            // it stands, and a part of it that is not erased makes it not
+            // erased: the part stands as its own class says, which is
+            // all the count of uses reads of it (a copy, or a use once,
+            // tracked or not, fills a slot the same). One its class
+            // erases may stand where nothing is held.
+            At::Waits { .. } if matches!(to, Given::Built | Given::Field) => {
+                let inside = if tracked { Held::Tracked } else { Held::Linear };
+                return Ok(match self.held(mark, type_, inside) {
+                    Ok(Held::Free) => At::Copied,
+                    Ok(Held::Linear) => At::Once { tracked: false },
+                    Ok(Held::Tracked) => At::Once { tracked: true },
+                    Ok(Held::Ghost) | Err(Refusal::Stuck(_)) => At::Waits {
+                        tracked,
+                        erasable: true,
+                    },
+                    Err(wrong) => return Err(wrong),
+                });
+            }
             _ => {}
         }
         // A part a value is built of is held inside it (`held_inside`),
         // and so is a binder of a tracked function and a field of the
         // result of one.
         let inside = match flow {
-            _ if to == Given::TrackedBinder || (paths.tracked() && to != Given::Binder) => {
-                Held::Tracked
-            }
+            _ if to == Given::TrackedBinder || (tracked && to != Given::Binder) => Held::Tracked,
             At::Once { tracked: true } if matches!(to, Given::Built | Given::Field) => {
                 Held::Tracked
             }
             _ => Held::Linear,
         };
-        Ok(match self.held(mark, type_, inside)? {
+        let held = match self.held(mark, type_, inside) {
+            Err(Refusal::Stuck(_)) if ahead => {
+                // A name not written `ghost` is erased by no class.
+                let name = to == Given::Name && mark != Some(Class::Ghost);
+                return Ok(At::Waits {
+                    tracked,
+                    erasable: !name,
+                });
+            }
+            held => held?,
+        };
+        Ok(match held {
             Held::Ghost if to == Given::Name && mark != Some(Class::Ghost) => At::Unheld,
             Held::Ghost => At::Erased,
             Held::Free if to == Given::Field && matches!(flow, At::Result) => {
@@ -1058,6 +1365,72 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
+    /// How a local bound by a statement or a pattern is held, by its
+    /// mark, how what it is bound inside is held, and whether the checker
+    /// computes where it is bound.
+    fn bound_held(
+        &mut self,
+        local: Local<R::Unknown>,
+        (mark, inside, checked): (Option<Class>, Held, bool),
+    ) -> Rule<'s, Held, R> {
+        let origin = self.state.region.locals[local.0].origin;
+        let type_ = self.state.region.locals[local.0].type_;
+        Ok(match (origin, self.held(mark, type_, inside)?) {
+            // A constant is made again at each mention
+            // (`language/values.md`, In code that runs).
+            (Origin::Constant, Held::Ghost) => Held::Ghost,
+            (Origin::Constant, _) => Held::Free,
+            // What the checker computes counts nothing.
+            (_, Held::Ghost) => Held::Ghost,
+            (_, _) if checked => Held::Free,
+            (_, held) => held,
+        })
+    }
+
+    /// Asks again the class of a binder whose class waited where it was
+    /// bound, where a use of it is counted: it is then held as its class
+    /// says, and one whose class still waits stops what reads it.
+    fn settle_binder(&mut self, paths: &mut Paths<R::Unknown>, binder: u32) -> Rule<'s, (), R> {
+        let Some(waits) = paths.binders[binder as usize].waits else {
+            return Ok(());
+        };
+        let local = paths.binders[binder as usize].local;
+        let held = self.bound_held(local, waits)?;
+        let mut settled = paths.binders[binder as usize].clone();
+        (settled.held, settled.waits) = (held, None);
+        paths.binders.set(binder as usize, settled);
+        Ok(())
+    }
+
+    /// Asks again the class of each position that waits, from the
+    /// outermost: each is then what its class says, and one whose class
+    /// still waits stops what reads it. O(the positions).
+    fn settle_waiting(
+        &mut self,
+        paths: &mut Paths<R::Unknown>,
+        events: &[Event<R::Unknown>],
+    ) -> Rule<'s, (), R> {
+        for top in 0..paths.positions.len() {
+            let Entered {
+                at: At::Waits { tracked, .. },
+                event,
+            } = paths.positions[top]
+            else {
+                continue;
+            };
+            let flow = paths.positions[..top]
+                .iter()
+                .rev()
+                .map(|entered| entered.at)
+                .find(|at| !matches!(at, At::Project { .. }))
+                .unwrap_or(At::Once { tracked: false });
+            let at =
+                self.position_at(events[event as usize], event as usize, flow, tracked, false)?;
+            paths.positions.set(top, Entered { at, event });
+        }
+        Ok(())
+    }
+
     /// A use of a local where the replay stands: the fields read of it,
     /// the position below them, and the binder it fills. None where it
     /// stands where nothing is counted, or no binder of the path is
@@ -1065,38 +1438,62 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn resolve(
         &mut self,
         paths: &mut Paths<R::Unknown>,
+        events: &[Event<R::Unknown>],
         local: Local<R::Unknown>,
         place: Spot,
     ) -> Rule<'s, Option<Use<'s, R>>, R> {
         // The fields read of it, the first read first.
         let mut parts = Vec::new();
         let mut below = paths.positions.len();
-        while let Some(At::Project {
-            field,
-            type_,
-            mark,
-            named,
-            ..
-        }) = below
-            .checked_sub(1)
-            .and_then(|top| paths.positions.get_mut(top))
-            .map(|entered| &mut entered.at)
-        {
-            *named = true;
+        while let Some(top) = below.checked_sub(1) {
+            let mut entered = paths.positions[top];
+            let At::Project {
+                field,
+                type_,
+                mark,
+                named,
+                ..
+            } = &mut entered.at
+            else {
+                break;
+            };
             parts.push((*field, *type_, *mark));
+            if !*named {
+                *named = true;
+                paths.positions.set(top, entered);
+            }
             below -= 1;
         }
-        let base = match below.checked_sub(1) {
+        let mut base = match below.checked_sub(1) {
             Some(top) => paths.positions[top].at,
             None => At::Once { tracked: false },
         };
+        let resolved = |check: &mut Self, paths: &Paths<R::Unknown>| {
+            let fields: Vec<u32> = parts.iter().map(|part| part.0).collect();
+            let (local, taken) = check.refined_through(local, &fields)?;
+            Ok::<_, Refusal<R::Unknown>>((local, taken, paths.of_local.get(&local).copied()))
+        };
+        // A use of a value used once counts by the class of where it
+        // stands; one used freely or erased fills no slot wherever it
+        // does.
+        if let At::Waits { .. } = base
+            && let (_, _, Some(binder)) = resolved(self, paths)?
+        {
+            self.settle_binder(paths, binder)?;
+            if paths.binders[binder as usize].held.once() {
+                self.settle_waiting(paths, events)?;
+                base = paths.positions[below - 1].at;
+            }
+        }
         if let At::Erased | At::Unheld = base {
             return Ok(None);
         }
-        let (local, parts) = self.through_refined(local, parts)?;
-        let Some(&binder) = paths.of_local.get(&local) else {
+        let (local, taken, binder) = resolved(self, paths)?;
+        parts.drain(..taken);
+        let Some(binder) = binder else {
             return Ok(None);
         };
+        self.settle_binder(paths, binder)?;
         Ok(Some(Using {
             local,
             binder,
@@ -1111,22 +1508,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// applied, its field is what the branch bound there, and a path
     /// through it is a path from that local (`language/memory.md`,
     /// Records: in the branch `.C` of a `match` on `v`, the paths of `v`
-    /// are counted in that branch). O(the fields of the path).
-    #[allow(clippy::type_complexity)]
-    fn through_refined(
+    /// are counted in that branch). The answer is that local, and how
+    /// many fields of the path it took. O(the fields of the path).
+    pub(super) fn refined_through(
         &mut self,
         mut local: Local<R::Unknown>,
-        parts: Vec<(u32, Value<R::Unknown>, Option<Class>)>,
-    ) -> Rule<
-        's,
-        (
-            Local<R::Unknown>,
-            Vec<(u32, Value<R::Unknown>, Option<Class>)>,
-        ),
-        R,
-    > {
+        path: &[u32],
+    ) -> Rule<'s, (Local<R::Unknown>, usize), R> {
         let mut taken = 0;
-        while let Some(&(field, _, _)) = parts.get(taken) {
+        while let Some(&field) = path.get(taken) {
             let node = self.state.region.locals[local.0];
             let (true, Some(value)) = (node.refined, node.value) else {
                 break;
@@ -1151,9 +1541,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             local = inner;
             taken += 1;
         }
-        let mut parts = parts;
-        parts.drain(..taken);
-        Ok((local, parts))
+        Ok((local, taken))
     }
 }
 

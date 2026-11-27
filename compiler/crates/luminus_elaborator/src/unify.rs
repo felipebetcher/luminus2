@@ -2125,7 +2125,7 @@ pub(crate) fn live_tokens(
         if live.last().is_some_and(|&(_, last)| last == local)
             || !innermost
             || check.local_value(local).is_some()
-            || check.spent(local, &path).is_some()
+            || check.spent_compared(local, &path).is_some()
         {
             continue;
         }
@@ -2205,7 +2205,7 @@ pub(crate) fn spent_whole(
     path: &[u32],
     type_: Value<Unknown>,
 ) -> Elab<Option<Option<crate::names::Place>>> {
-    if let Some(place) = check.spent(local, path) {
+    if let Some(place) = check.spent_compared(local, path) {
         return Ok(Some(crate::names::Place::of_spot(place)));
     }
     // A record a statement opened into names holds its fields there.

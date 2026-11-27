@@ -30,11 +30,89 @@ when the wave closes.
   the engine's (`Paths::subjects`, `subject_held`) and the count's own,
   no more fields of `EnterSubject` that two analyses wrote and the
   engine read back.
-- **What the search reads is not landed.** `Check::spent` and its index
-  are as they were, and so are `answer_last`, `OthersWalked`,
-  `AsksAgain`, `given_last` and the brackets. A reading of the count
-  ahead of the engine is on `wip/search-reads-the-count-ahead`, and the
-  next section says how far it goes and what stops it.
+- **What the search reads is compared, not landed.** The reading of the
+  count ahead is on `refactor/front-opened-first` (`replay/ahead.rs`,
+  `trail.rs`), and the search still answers by the index
+  (`Check::spent`). Where a build has assertions, the search asks the
+  reading beside the index and the two must agree
+  (`Check::spent_compared`). `answer_last`, `OthersWalked`, `AsksAgain`,
+  `given_last` and the brackets are as they were. The next section says
+  where it stands.
+
+## Where the piece of the front stands
+
+On `refactor/front-opened-first`, from `refactor/kernel-shape` at
+`ee30a56b`. The closing run of `ee30a56b` fails the 156 checks of
+`meetings.md` and nothing else.
+
+**The reading carried over.** `00685dc0` was carried onto the tip by
+hand: the engine's cursor (`Cursor`, `Step`) is the wip's, and the stop
+before a subject no rule took yet, which the tip added, is kept in
+`run_engine`. Two changes to it:
+
+- *It asks the index's question.* The wip read `Uses::refuses`, whether
+  a use of the slot would be refused, which a use of a part of it
+  answers yes. The index answers whether the path or a whole it is part
+  of was used, and a caller asks the parts itself (`spent_whole`). The
+  reading now asks that (`Uses::used_on_the_way`). With `refuses`, 554
+  checks of meetings differed (`usage/paths`, `usage/erased`,
+  `usage/record_of_no_field`, ...): a record whose two fields an end
+  used, asked whole.
+- *A part a waiting step holds is read where the step stands*
+  (`held_by`). The value of the end of a branch whose ends meet is
+  walked where its rule asked it and held by `Step::Meet` until the
+  meeting is decided; nothing placed it, and the reading went past the
+  end and read the end of a `take_statement` of the branch without its
+  start, refused, and stopped short (`memory/constants` under
+  `under-waiting-match`, `under-default`, `binding-with-else`: a read
+  through a `Frozen` in a branch).
+
+**What the comparison says.** Over every program of `tests/` as
+written, 18,070 questions, the two agree and the reading never waits.
+The meetings with every pair fail 10 checks beyond the 156, each on the
+assertion, in two shapes:
+
+- `memory/constants` and `tokens/parts` under `bound-local` with
+  `under-waiting-match`, `under-default` or `binding-with-else`: the index
+  finds a use the reading does not. In
+  `match meeting_where() { .Here { { meeting: u64 = { answer.pointer.dereference }; meeting } } .There { ... } }`
+  the use is in a part walked where its rule asked it and done, inside
+  the record of the block of `meeting`, which is walked apart
+  (`loops.rs`, `writing_part`: a block is a meeting of one path); no
+  rule took it yet. Reading every such part at the end of the record it
+  was opened inside, as `place_early` would, makes 57 checks differ
+  the other way: such a part is often taken elsewhere. This is the
+  piece itself: the part has no place until its statement in front
+  has one.
+- `matching/match_ended` under `under-or-pattern` with `bound-local`,
+  `through-loop`, `tuple-field` or `tuple-pattern`: not read yet.
+
+**The statement opened first is not done.** What the code showed:
+
+- In `writing_part` the part is bound in front only where the meeting
+  decides a tuple (`meetings::decide` answers it); otherwise it stays
+  where it stands (`expression::checked`). So opening its statement
+  before the walk means binding it in front whatever the meeting
+  decides: a change of the term where nothing crosses.
+- `front::bind` opens a front of its own (`in_front`). Opened before
+  the walk and again at the bind, the second `Front` is logged between
+  the walk and the take, which a part placed early refuses
+  (`Misplaced`): the bind needs a form that writes into a front already
+  open, the first step of turning `in_front` into a mark.
+- The scrutinee of a `match` and the value of a binding by a pattern are
+  bound in front only where they give a new value, which the verdict
+  says after the walk (`front::named`). Opening first means a statement
+  for every such part that is not a variable, a name the rows then take,
+  and a `match` on a name refines the name and not the value: that has
+  to be shown to move no answer.
+
+**Next.** Open the statement of a writing part first (always bound,
+its type the meeting's unknown, `bind` into the front already open),
+and run the comparison on the meetings again: the first shape should
+go. Then the second shape, then the reading answers, then the index
+goes (`spent_through_field`, `opened_into_names`, `fields_out_of`;
+`spent_whole` asks the slots of the parts through the reading). The
+programs owed below are still owed.
 
 ## The audit of parts read and never taken
 

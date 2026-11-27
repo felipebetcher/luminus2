@@ -392,7 +392,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   on the way is told from a use of it whole (`spent_through_field`). A
   field a pattern bound out of a local is spent too by a use of the
   local through that field since (`fields_out_of`), as the replay sends
-  such a use to the field (`through_refined`).
+  such a use to the field (`through_refined`). The engine read ahead of
+  where it stopped answers the same question off the count
+  (`replay/ahead.rs`, `Check::spent_ahead`); a build with assertions asks
+  it beside the index, which it is to replace (`spent_compared`).
 - `replay.rs` is the replay of that log: one engine that walks the
   paths once (positions, statements in front, the scope with how each
   binder is held, functions, `match`es, where control never gets, the

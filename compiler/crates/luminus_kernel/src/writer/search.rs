@@ -127,6 +127,49 @@ impl<'s, R: Run<'s, Unknown = Unknown>> Check<'s, R> {
         self.spent_reading(local, path, true)
     }
 
+    /// As `spent`, read off the count: the engine reads on to where the
+    /// search stands, and the slot of the path says what a use there
+    /// would come after (`replay/ahead.rs`).
+    ///
+    /// # Errors
+    ///
+    /// The unknown the count waits on there.
+    pub fn spent_ahead(
+        &mut self,
+        local: Local<R::Unknown>,
+        path: &[u32],
+    ) -> Result<Option<Spot>, Refusal<R::Unknown>> {
+        let until = match self.count.reading_at {
+            Some((splice, _)) => match self.count.events[splice as usize] {
+                Event::Part { record, .. } => crate::rules::replay::Until::Later(record),
+                _ => crate::rules::replay::Until::Here,
+            },
+            None => crate::rules::replay::Until::Here,
+        };
+        self.used_ahead(until, local, path)
+    }
+
+    /// `spent`, with the reading of the count asked beside it in a build
+    /// with assertions, which must agree with the index where it does
+    /// not wait: so the tests compare the two on every question before
+    /// the index goes.
+    pub fn spent_compared(&mut self, local: Local<R::Unknown>, path: &[u32]) -> Option<Spot> {
+        let indexed = self.spent(local, path);
+        if cfg!(debug_assertions)
+            && let Ok(read) = self.spent_ahead(local, path)
+        {
+            // The count reads the opening of a record into names as a use
+            // of it whole, which the index answers apart.
+            let opened = path.is_empty() && self.opened_into_names(local);
+            assert_eq!(
+                read.is_some(),
+                indexed.is_some() || opened,
+                "the reading of the count and the index of uses differ on whether a path used a local"
+            );
+        }
+        indexed
+    }
+
     /// As `spent`, of a use that read a field of the local on the way:
     /// the field at `path` of a record a statement opened is the name it
     /// gave the field, and a use of the record whole is the opening's.

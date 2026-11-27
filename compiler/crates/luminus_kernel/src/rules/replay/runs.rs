@@ -230,9 +230,10 @@ impl Runs {
             SubjectKind::Opened { type_ } => (type_, 1, None),
             _ => return Err(Wrong::Malformed.into()),
         };
-        // How the engine found it held (`Check::subject_held`).
+        // How the engine found it held (`Check::subject_held`): where
+        // nothing runs, the second is `ghost`.
         let &(own, held) = paths.subjects.get(&event).ok_or(Wrong::Malformed)?;
-        let erased = paths.runs_nothing_taking(own);
+        let erased = paths.runs_nothing_taking(own).ok_or(Wrong::Malformed)?;
         // The constructors that fit counted, and those a default branch
         // stood for: where the answer matters, each is asked whether it
         // fits and can be built, once.

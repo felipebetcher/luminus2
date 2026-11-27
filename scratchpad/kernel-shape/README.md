@@ -117,10 +117,11 @@ statement in front is written only after its part is walked: the
 statements its own walk binds in front come before it, and its type is
 its meeting's result. So that part is in no place the count can read,
 and the search reads an index of its own (`Check::spent`,
-`writer/search.rs`). Reading the count ahead is built and unlanded
-(`wip/search-reads-the-count-ahead`): it agrees with the index on every
-program as written and differs on ten rewrites of the meetings net, all
-inside such parts. With a statement in front opened first, its type an
+`writer/search.rs`). Reading the count ahead is carried onto the stage
+on `refactor/front-opened-first` and asked beside the index wherever a
+build has assertions: it agrees on every program as written and differs
+on ten checks of the meetings net with every pair, inside such parts
+(`wave4.md`, Where the piece of the front stands). With a statement in front opened first, its type an
 unknown its meeting solves, the reading lands, the index goes, a token
 left out is given in its turn (`answer_last`, `OthersWalked`,
 `AsksAgain`, `given_last` go), and the brackets that are left go or
