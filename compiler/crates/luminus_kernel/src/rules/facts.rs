@@ -27,16 +27,23 @@
 //! walk and is never trusted: a fact answered yes is kept, one answered
 //! no is not, and a walk that goes another way asks other facts. The
 //! ranks given at the end are checked against every fact kept, by
-//! lookups (`level.rs`, `check_table`). Who finds the ranks is not only
-//! a reader: it names the levels it reaches through the blocks read
-//! (`Facts::node`) and ties each level it raises (`Facts::tie`), which
-//! keeps the facts the tie gives, so the edges a block states hold those
-//! ties where the ranks raised a level.
+//! lookups (`level.rs`, `check_table`). Who finds the ranks reads the
+//! facts and writes none: it is handed them by a shared reference, each
+//! level by its path, with the edges that leave a path (`Facts::kept`,
+//! `linked`, `read`) and the rank the blocks read give it
+//! (`Facts::read_rank`). Whatever levels its search reaches, it names in
+//! its own state. So the facts a block states are those its rules asked,
+//! whoever found the ranks, and two proposers that answer alike leave the
+//! same facts.
 //!
 //! **Two mentions made one** hold a family of facts, one for each level
-//! under them that is not irrelevant. It is kept as a link between the
-//! two mentions, and each level named under one is tied to the same path
-//! under the other when it is first named.
+//! under them that is not irrelevant: the same path under the other, by
+//! variance. It is kept once, as a link between the two mentions, and
+//! read where a level under one is read (`Facts::linked`), as the check
+//! of the table and a block that reads this one read it (`level.rs`,
+//! `leaving`). No fact of the family is kept a level at a time: it would
+//! be a second copy of the link, and the levels it is kept at would be
+//! those someone happened to name.
 //!
 //! **The sort of a `type`** is no level of its own: it is defined as the
 //! `max` of what is at most it, the level of each field, each kept as
@@ -45,49 +52,64 @@
 //! the table is written, of each level the sort comes to: elimination,
 //! which is exact for facts of this form (Fourier and Motzkin).
 //!
-//! Time: O(1) for a fact, beside what the ranks cost, and for a level
-//! first named one fact for each mention above it that is one with
-//! another. Space: the levels named and the facts kept.
+//! Time: O(depth) for a fact or two mentions made one, to name the paths
+//! a rule names, and what the ranks cost; nothing is read of the blocks
+//! read but where the ranks read it. Space: the levels the rules named,
+//! the facts and the links kept.
 
-use luminus_terms::{Atom, Block, Edge, Levels, Member, One, OneKind, Site};
+use luminus_terms::{Atom, Block, Edge as StatedEdge, Levels, Member, One, OneKind, Site};
 
 use crate::rules::level::{
-    Relation, block_at, places, raised_under, rank_at, read_whole, relation, up, variance,
+    Relation, block_at, leaving, places, raised_under, rank_at, read_whole, relation, up, variance,
 };
 use crate::rules::run::{Limits, Wrong};
 use luminus_structures::Map;
 use luminus_structures::{GrowingStack, deeper};
 
-/// A level, or a mention on the way to one, by its path.
-pub type Node = u32;
+/// A level, or a mention on the way to one, named by a rule.
+type Node = u32;
+
+/// What is given each edge that leaves a level: the path it goes to,
+/// none for the lowest level, and its steps.
+pub type Edge<'e> = dyn FnMut(Option<Vec<Site>>, u32) -> Result<(), Wrong> + 'e;
 
 /// Who finds the ranks that show the facts of a block stand together.
 /// Whoever proposes a block hands one to `Kernel::admit`. It is asked as
-/// the facts come, and what it answers is checked when the walk ends.
+/// the facts come, reads them and writes none, and what it answers is
+/// checked when the walk ends.
 pub trait Ranks {
     /// Asked whether `lower + steps <= upper`, which the facts hold
     /// already, can stand with the facts before it; an end that is none
-    /// is the lowest level. It reads the edges that leave a level
-    /// (`Facts::leaving`) and ties each level it raises (`Facts::tie`).
+    /// is the lowest level.
     ///
     /// # Errors
     ///
     /// What reading a block refuses, and `Bound`.
     fn holds(
         &mut self,
-        facts: &mut Facts<'_>,
-        lower: Option<Node>,
+        facts: &Facts<'_>,
+        lower: Option<&[Site]>,
         steps: u32,
-        upper: Option<Node>,
+        upper: Option<&[Site]>,
     ) -> Result<bool, Wrong>;
+
+    /// Asked whether two mentions made one, which the facts hold already
+    /// as a link, can stand with the facts before them: each level under
+    /// one at most the same path under the other, by variance
+    /// (`Facts::linked`).
+    ///
+    /// # Errors
+    ///
+    /// What reading a block refuses, and `Bound`.
+    fn linked(&mut self, facts: &Facts<'_>, left: &[Site], right: &[Site]) -> Result<bool, Wrong>;
 
     /// A mark of what was found so far, and the way back to it.
     fn mark(&self) -> usize;
 
     fn undo(&mut self, mark: usize);
 
-    /// The rank of each level that has one, in any order.
-    fn ranks(&self) -> Vec<(Node, u32)>;
+    /// The rank of each level that has one, by its path, in any order.
+    fn ranks(&self) -> Vec<(Vec<Site>, u32)>;
 }
 
 struct NodeOf<'s> {
@@ -102,16 +124,11 @@ struct NodeOf<'s> {
     /// The mentions that are one with this one: the other, how, of which
     /// member, and whether this is the left one.
     ones: Vec<(Node, OneKind, Member, bool)>,
-    children: Vec<Node>,
-    /// Whether the level is tied to the same path under each mention that
-    /// is one with a mention above it.
-    tied: bool,
     definable: bool,
 }
 
 enum Undo {
     Fact(Option<Node>, Option<Node>, Option<u32>),
-    Tied(Node),
     /// What the ranks had found before a fact was asked of them.
     Ranks(usize),
     One(Node),
@@ -235,8 +252,7 @@ pub struct Facts<'s> {
     blamed: Option<Site>,
     /// How many levels of other blocks reading a sort whole may read.
     budget: u64,
-    /// The stack the walks of the solver that nest run on: a tie that
-    /// asks a fact which ties again, and a sort defined through another.
+    /// The stack the walk of a sort defined through another runs on.
     stack: GrowingStack,
 }
 
@@ -268,8 +284,8 @@ impl<'s> Facts<'s> {
         }
     }
 
-    /// The node of a path, named where it has none.
-    pub fn node(&mut self, sites: &[Site]) -> Node {
+    /// The node of a path a rule names, named where it has none.
+    fn node(&mut self, sites: &[Site]) -> Node {
         let mut parent = None;
         for site in sites {
             let key = (parent, *site);
@@ -283,13 +299,8 @@ impl<'s> Facts<'s> {
                         block: None,
                         leaving: Vec::new(),
                         ones: Vec::new(),
-                        children: Vec::new(),
-                        tied: false,
                         definable: false,
                     });
-                    if let Some(parent) = parent {
-                        self.nodes[parent as usize].children.push(node);
-                    }
                     self.named.insert(key, node);
                     node
                 }
@@ -299,9 +310,17 @@ impl<'s> Facts<'s> {
         parent.expect("a path has a site")
     }
 
+    /// The node of a path, where a rule named it. O(depth).
+    fn found(&self, sites: &[Site]) -> Option<Node> {
+        let mut parent = None;
+        for site in sites {
+            parent = Some(*self.named.get(&(parent, *site))?);
+        }
+        parent
+    }
+
     /// The path of a node.
-    #[must_use]
-    pub fn sites(&self, mut node: Node) -> Vec<Site> {
+    fn sites(&self, mut node: Node) -> Vec<Site> {
         let mut sites = vec![self.nodes[node as usize].site];
         while let Some(parent) = self.nodes[node as usize].parent {
             sites.push(self.nodes[parent as usize].site);
@@ -335,11 +354,7 @@ impl<'s> Facts<'s> {
 
     /// The first mention of the path of a node, and the path below it;
     /// none for a sort of the block in work.
-    ///
-    /// # Errors
-    ///
-    /// What reading the block at a site refuses.
-    pub fn below(&mut self, node: Node) -> Result<Option<(&'s Block, Vec<Site>)>, Wrong> {
+    fn below(&mut self, node: Node) -> Result<Option<(&'s Block, Vec<Site>)>, Wrong> {
         let sites = self.sites(node);
         if sites.len() < 2 {
             return Ok(None);
@@ -348,11 +363,163 @@ impl<'s> Facts<'s> {
         Ok(Some((self.block(first)?, sites[1..].to_vec())))
     }
 
-    /// The facts kept that leave a level: the upper end, none being the
-    /// lowest level, and the steps.
-    #[must_use]
-    pub fn leaving(&self, level: Node) -> &[(Option<Node>, u32)] {
-        &self.nodes[level as usize].leaving
+    /// The block a path of mentions reads, from the block in work.
+    /// O(depth) lookups.
+    fn read_under(&self, mentions: &[Site]) -> Result<&'s Block, Wrong> {
+        let mut read = self.root;
+        for site in mentions {
+            read = block_at(read, *site)?.0.as_ref();
+        }
+        Ok(read)
+    }
+
+    /// The rank the blocks read give a path: zero for a sort of the block
+    /// in work, and for a path under a mention the rank of the rest in
+    /// the block the mention reads (`level.rs`, `rank_at`). O(depth)
+    /// lookups for each block on the way.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where a site on the way is of no mention.
+    pub fn read_rank(&self, sites: &[Site]) -> Result<u32, Wrong> {
+        match sites {
+            [] => Err(Wrong::Malformed),
+            [_] => Ok(0),
+            [first, rest @ ..] => rank_at(block_at(self.root, *first)?.0, rest),
+        }
+    }
+
+    /// Gives each fact kept that leaves a path: the path it goes to, none
+    /// for the lowest level, and its steps. With the links (`linked`) and
+    /// the edges of the blocks read (`read`), these are every edge the
+    /// check of the table reads from the path once the block states its
+    /// levels (`level.rs`, `leaving`). O(depth) lookups, and O(1) for each
+    /// edge.
+    ///
+    /// # Errors
+    ///
+    /// What `edge` refuses.
+    pub fn kept(&self, sites: &[Site], edge: &mut Edge<'_>) -> Result<(), Wrong> {
+        let Some(node) = self.found(sites) else {
+            return Ok(());
+        };
+        for &(upper, steps) in &self.nodes[node as usize].leaving {
+            edge(upper.map(|upper| self.sites(upper)), steps)?;
+        }
+        Ok(())
+    }
+
+    /// Gives the same path under each mention made one with a mention on
+    /// the path, where its level is at most that one by variance: a link
+    /// of two mentions is one fact for every level under them, read where
+    /// a level is read and never kept a level at a time.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where a site on the way is of no mention, and what
+    /// `edge` refuses.
+    pub fn linked(&self, sites: &[Site], edge: &mut Edge<'_>) -> Result<(), Wrong> {
+        for split in 1..sites.len() {
+            let Some(mention) = self.found(&sites[..split]) else {
+                break;
+            };
+            self.through(sites, split, mention, None, edge)?;
+        }
+        Ok(())
+    }
+
+    /// Gives the same path under `other` of a level under `mention`, the
+    /// first sites of its path, where the link of the two leaves the level
+    /// that way: the one edge two mentions made one add from it. O(depth
+    /// squared) lookups for the variance.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where a site on the way is of no mention, and what
+    /// `edge` refuses.
+    pub fn twin(
+        &self,
+        sites: &[Site],
+        mention: &[Site],
+        other: &[Site],
+        edge: &mut Edge<'_>,
+    ) -> Result<(), Wrong> {
+        if !sites.starts_with(mention) || sites.len() == mention.len() {
+            return Err(Wrong::Malformed);
+        }
+        let (Some(from), Some(to)) = (self.found(mention), self.found(other)) else {
+            return Ok(());
+        };
+        self.through(sites, mention.len(), from, Some(to), edge)
+    }
+
+    /// Gives the same path under each mention linked to the mention that
+    /// is the first `split` sites of the path, or under `only`, where the
+    /// link leaves the level that way by variance.
+    fn through(
+        &self,
+        sites: &[Site],
+        split: usize,
+        mention: Node,
+        only: Option<Node>,
+        edge: &mut Edge<'_>,
+    ) -> Result<(), Wrong> {
+        let ones = &self.nodes[mention as usize].ones;
+        let asked = |other: Node| only.is_none_or(|only| only == other);
+        if !ones.iter().any(|one| asked(one.0)) {
+            return Ok(());
+        }
+        let below = &sites[split..];
+        let variance = variance(self.read_under(&sites[..split])?, below)?;
+        for &(other, kind, member, forward) in ones {
+            let leaves = match relation(kind, member, variance) {
+                Relation::Unrelated => false,
+                Relation::Equal => true,
+                Relation::AtMost => forward,
+            };
+            if leaves && asked(other) {
+                let mut twin = self.sites(other);
+                twin.extend(below);
+                edge(Some(twin), 0)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Gives each edge that leaves the rest of a path in the blocks read
+    /// under its first site (`level.rs`, `leaving`).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where a site on the way is of no mention, and what
+    /// `edge` refuses.
+    pub fn read(&self, sites: &[Site], edge: &mut Edge<'_>) -> Result<(), Wrong> {
+        let [first, rest @ ..] = sites else {
+            return Err(Wrong::Malformed);
+        };
+        if rest.is_empty() {
+            return Ok(());
+        }
+        let block = block_at(self.root, *first)?.0;
+        leaving(block, rest, &mut |upper, steps| {
+            let upper = upper.map(|below| std::iter::once(*first).chain(below).collect());
+            edge(upper, steps)
+        })
+    }
+
+    /// The levels under a mention that a block on the way to it raised,
+    /// each by its path (`level.rs`, `raised_under`): where two mentions
+    /// read through other blocks, the ranks of the same path under each
+    /// may differ though no rank of the block in work raised either.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where a site on the way is of no mention.
+    pub fn raised_under(&self, mention: &[Site]) -> Result<Vec<Vec<Site>>, Wrong> {
+        Ok(raised_under(self.root, mention)?
+            .into_iter()
+            .map(|(_, below)| mention.iter().chain(&below).copied().collect())
+            .collect())
     }
 
     fn mark(&self) -> usize {
@@ -372,7 +539,6 @@ impl<'s> Facts<'s> {
                         self.nodes[lower as usize].leaving.pop();
                     }
                 }
-                Undo::Tied(node) => self.nodes[node as usize].tied = false,
                 Undo::One(node) => {
                     self.nodes[node as usize].ones.pop();
                 }
@@ -436,11 +602,6 @@ impl<'s> Facts<'s> {
         steps: u32,
         upper: Option<Node>,
     ) -> Result<bool, Wrong> {
-        for end in [lower, upper].into_iter().flatten() {
-            if !self.tie(ranks, end)? {
-                return Ok(false);
-            }
-        }
         let before = self.facts.get(&(lower, upper)).copied();
         if before.is_some_and(|kept| kept >= steps) {
             return Ok(true);
@@ -451,155 +612,46 @@ impl<'s> Facts<'s> {
         }
         self.trail.push(Undo::Fact(lower, upper, before));
         self.trail.push(Undo::Ranks(ranks.mark()));
-        ranks.holds(self, lower, steps, upper)
+        let lower = lower.map(|node| self.sites(node));
+        let upper = upper.map(|node| self.sites(node));
+        ranks.holds(self, lower.as_deref(), steps, upper.as_deref())
     }
 
-    /// Ties a level to the same path under each mention that is one with
-    /// a mention above it. Done once for a level. No where a fact the
-    /// tie keeps cannot stand.
-    ///
-    /// # Errors
-    ///
-    /// What reading a block refuses, and `Bound`.
-    pub fn tie(&mut self, ranks: &mut dyn Ranks, level: Node) -> Result<bool, Wrong> {
-        if self.nodes[level as usize].tied {
-            return Ok(true);
-        }
-        self.nodes[level as usize].tied = true;
-        self.trail.push(Undo::Tied(level));
-        let sites = self.sites(level);
-        let mut mention = self.nodes[level as usize].parent;
-        let mut depth = sites.len() - 1;
-        while let Some(above) = mention {
-            for (other, kind, member, left) in self.nodes[above as usize].ones.clone() {
-                if !self.tie_under(
-                    ranks,
-                    level,
-                    &sites[depth..],
-                    above,
-                    other,
-                    kind,
-                    member,
-                    left,
-                )? {
-                    return Ok(false);
-                }
-            }
-            mention = self.nodes[above as usize].parent;
-            depth -= 1;
-        }
-        Ok(true)
-    }
-
-    /// Keeps what two mentions that are one say of one level under the
-    /// first: `below` is its path under `mention`.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a level and the pair it is under"
-    )]
-    fn tie_under(
-        &mut self,
-        ranks: &mut dyn Ranks,
-        level: Node,
-        below: &[Site],
-        mention: Node,
-        other: Node,
-        kind: OneKind,
-        member: Member,
-        left: bool,
-    ) -> Result<bool, Wrong> {
-        let block = self.block(mention)?;
-        let related = relation(kind, member, variance(block, below)?);
-        if related == Relation::Unrelated {
-            return Ok(true);
-        }
-        let mut sites = self.sites(other);
-        sites.extend(below);
-        let twin = self.node(&sites);
-        let (lower, upper) = if left { (level, twin) } else { (twin, level) };
-        // A fact kept ties its ends, which may come back here: one level
-        // for each level tied through another.
-        let keep = |facts: &mut Self, ranks: &mut dyn Ranks, lower, upper| {
-            deeper(
-                facts,
-                |facts| &mut facts.stack,
-                |facts| facts.keep(ranks, Some(lower), 0, Some(upper)),
-            )
-            .unwrap_or(Err(Wrong::Bound(crate::Budget::Stack)))
-        };
-        if !keep(self, ranks, lower, upper)? {
-            return Ok(false);
-        }
-        if related == Relation::Equal {
-            return keep(self, ranks, upper, lower);
-        }
-        Ok(true)
-    }
-
-    /// Makes two mentions of a member one. No where the levels under them
-    /// cannot be equal: nothing is kept.
+    /// Makes two mentions of a member one: a link, read from either
+    /// mention as the same path under the other (`linked`). No where the
+    /// levels under them cannot be so: nothing is kept. O(depth), the
+    /// links of the left mention, and what the ranks cost.
     fn one(
         &mut self,
         ranks: &mut dyn Ranks,
-        left: &[Site],
-        right: &[Site],
+        left_sites: &[Site],
+        right_sites: &[Site],
         kind: OneKind,
         member: Member,
     ) -> Result<bool, Wrong> {
         let mark = self.mark();
-        let (left, right) = (self.node(left), self.node(right));
-        if self.pairs.contains(&(left, right, kind, member)) {
+        let (left, right) = (self.node(left_sites), self.node(right_sites));
+        if self.nodes[left as usize]
+            .ones
+            .contains(&(right, kind, member, true))
+        {
             return Ok(true);
         }
         self.pairs.push((left, right, kind, member));
         self.trail.push(Undo::Pair);
-        // One that fits another is tied one way; two that are one, both.
-        let mut links = vec![(left, right, true), (right, left, false)];
-        if kind != OneKind::Fits {
-            links.extend([(right, left, true), (left, right, false)]);
-        }
-        for (from, to, is_left) in links {
-            self.nodes[from as usize]
-                .ones
-                .push((to, kind, member, is_left));
-            self.trail.push(Undo::One(from));
-            // The levels a block on the way to the mention raised under
-            // it are named now: each has a rank the same path under the
-            // other mention is to have.
-            let mention = self.sites(from);
-            for (_, below) in raised_under(self.root, &mention)? {
-                let path: Vec<Site> = mention.iter().chain(&below).copied().collect();
-                let level = self.node(&path);
-                if !self.tie(ranks, level)? {
-                    self.undo(ranks, mark);
-                    self.blamed = Some(mention[0]);
-                    return Ok(false);
-                }
-            }
-            // The levels named under the mention so far.
-            let depth = self.sites(from).len();
-            let mut work = self.nodes[from as usize].children.clone();
-            while let Some(node) = work.pop() {
-                work.extend(&self.nodes[node as usize].children);
-                if !self.nodes[node as usize].tied {
-                    continue;
-                }
-                let sites = self.sites(node);
-                if !self.tie_under(
-                    ranks,
-                    node,
-                    &sites[depth..],
-                    from,
-                    to,
-                    kind,
-                    member,
-                    is_left,
-                )? {
-                    self.undo(ranks, mark);
-                    self.blamed = Some(sites[0]);
-                    return Ok(false);
-                }
-            }
+        self.nodes[left as usize]
+            .ones
+            .push((right, kind, member, true));
+        self.trail.push(Undo::One(left));
+        self.nodes[right as usize]
+            .ones
+            .push((left, kind, member, false));
+        self.trail.push(Undo::One(right));
+        self.trail.push(Undo::Ranks(ranks.mark()));
+        if !ranks.linked(self, left_sites, right_sites)? {
+            self.undo(ranks, mark);
+            self.blamed = Some(left_sites[0]);
+            return Ok(false);
         }
         Ok(true)
     }
@@ -749,13 +801,9 @@ impl<'s> Facts<'s> {
         }
         // A rank is stated where it is above what the block read gives.
         let mut raised = Vec::new();
-        for (node, rank) in ranks.ranks() {
-            let read = match self.below(node).map_err(|wrong| (wrong, None))? {
-                None => 0,
-                Some((block, below)) => rank_at(block, &below).map_err(|wrong| (wrong, None))?,
-            };
-            if rank > read {
-                raised.push((self.sites(node), rank));
+        for (sites, rank) in ranks.ranks() {
+            if rank > self.read_rank(&sites).map_err(|wrong| (wrong, None))? {
+                raised.push((sites, rank));
             }
         }
         raised.sort_unstable();
@@ -789,7 +837,7 @@ impl Recorded {
             |block: &mut Block, sites: Option<Vec<Site>>| sites.map(|sites| name(block, &sites));
         let mut edges = Vec::with_capacity(recorded.edges.len());
         for (lower, steps, upper) in recorded.edges {
-            edges.push(Edge {
+            edges.push(StatedEdge {
                 lower: end(block, lower),
                 upper: end(block, upper),
                 steps,

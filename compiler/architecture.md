@@ -892,11 +892,16 @@ fact comes whether it can stand, since a rule needs the answer where it
 asks: two calls of one definition whose
 arguments are one are one mention only where their levels can be equal,
 and unfold otherwise. The answer steers the walk and is trusted for
-nothing. When the walk ends the kernel checks the ranks against every
-fact it kept, and each path the block raised against each edge that
-leaves it in the block it reads; each is a lookup (`level.rs`,
-`check_table`). So the kernel keeps no graph and makes no search, and no
-step of it passes by construction.
+nothing. Who finds the ranks reads the facts and writes none, and names
+in its own state the levels its search reaches, so the facts a block
+states are its rules' whoever found the ranks. Two mentions made one are
+one link, kept once and read wherever a level under one is read as the
+same path under the other; no fact is kept for it a level at a time.
+When the walk ends the kernel checks the ranks against every fact it
+kept, and each path the block raised against each edge and link that
+leaves it; each is a lookup (`level.rs`, `check_table`, whose top says
+why that misses no cycle). So the kernel keeps no graph and makes no
+search, and no step of it passes by construction.
 
 The elaborator's walk keeps no level and asks none: its check is made
 keeping no fact, and each it is asked holds. It writes a site on

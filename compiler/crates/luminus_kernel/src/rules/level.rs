@@ -30,12 +30,39 @@
 //! around no cycle: the feasible potential of a system of difference
 //! constraints (Cormen, Leiserson, Rivest and Stein, *Introduction to
 //! Algorithms*, section 24.4; Cotton and Maler, "Fast and flexible
-//! difference constraint propagation for DPLL(T)", SAT 2006). A path the
-//! block did not raise has the rank the block it reads gave it, and a
-//! path it raised is checked against each edge that leaves it in the
-//! block it reads (`leaving`). That is enough: an edge that leaves a path
-//! that was not raised holds because the block read is admitted and a
-//! rank is only ever raised.
+//! difference constraint propagation for DPLL(T)", SAT 2006).
+//!
+//! **Why the check misses no cycle.** What the typing of a block needs,
+//! at every path, is: the edges it states; the edges of each block it
+//! reads, at the same paths under the mention; and for two mentions made
+//! one, each level under one at most the same path under the other, by
+//! variance. That last is one link for the whole family (`Levels::links`),
+//! stated once, and no edge for any level of it. The rank of a path is
+//! the one the block gave it where it raised it, and otherwise the one
+//! the block read under its first site gives the rest (`rank_at`). The
+//! ranks are a model of all of it, each part for its own reason:
+//!
+//! - An edge the block states is checked, one lookup each.
+//! - Whatever leaves a path the block raised is checked: `leaving` gives
+//!   every edge that leaves it, the edges stated from it, the same path
+//!   under each mention made one with a mention on it, in the block and
+//!   in each block on the way, and the edges of those blocks.
+//! - An edge or a link of a block read, from a path the block did not
+//!   raise: the path has the rank that block's own ranks give it, which
+//!   its check made a model of them, and the other end has at least that,
+//!   since a rank is only ever raised.
+//! - A link of the block, from a path it did not raise: the two mentions
+//!   are of one member, so the two paths read one block and have one rank
+//!   where no block on the way to either raised it; where one did,
+//!   `raised_under` names the path and the link is compared there. The
+//!   other way round, the path the block raised, is the second case.
+//!
+//! So the check reads every link from every level that could break it,
+//! and no fact a level at a time is needed for a link: whoever finds the
+//! ranks may raise a level under a mention made one and keep nothing for
+//! it, and a cycle through the link is refused all the same. The oracle
+//! shows the kernel every mutant refused for its levels with ranks found
+//! through no link (`LeastRanks::through_no_link`), and each is refused.
 //!
 //! Time: a fact is O(depth) lookups, the depth being that of the path.
 //! The check of a table is one lookup for each edge, and for each rank
@@ -1013,10 +1040,12 @@ pub fn up(steps: u32, more: u32) -> Result<u32, Wrong> {
 }
 
 /// Checks what a block states of its levels, with no graph and no search:
-/// every edge holds under the ranks, and every level the block raised is
-/// at least what the block it reads gave it and satisfies every edge that
-/// leaves it there. So the ranks are a model of the edges of the block
-/// and of every block it reads, at every path.
+/// every edge holds under the ranks, every level the block raised is at
+/// least what the block it reads gave it and satisfies every edge and
+/// link that leaves it, and every link holds at each level a block on
+/// the way raised. So the ranks are a model of the edges and the links
+/// of the block and of every block it reads, at every path (the top of
+/// the module says why).
 ///
 /// Time: O(depth) lookups for each edge, and for each rank the edges that
 /// leave its level. Space: O(depth).
@@ -1057,9 +1086,9 @@ pub fn check_table(block: &Block) -> Result<(), Wrong> {
     }
     // Two mentions that are one, read through other blocks: a level one
     // of those blocks raised under the mention has the rank of the same
-    // path under the other mention, by its variance. A level raised by
-    // this block was compared above, and one raised by none has one rank
-    // under both.
+    // path under the other mention, by its variance. A level this block
+    // raised was compared with its twin above, through the link `leaving`
+    // reads from it, and one raised by none has one rank under both.
     for link in levels.links() {
         let (from, to) = (sites_of(block, link.from)?, sites_of(block, link.to)?);
         for (read, below) in raised_under(block, &from)? {

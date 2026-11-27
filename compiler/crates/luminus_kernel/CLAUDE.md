@@ -604,7 +604,13 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   proposer hands in (`Ranks`), which is asked as each fact comes whether
   it can stand, since a rule needs the answer where it asks. An answer
   steers the walk and is trusted for nothing: the ranks given at the
-  end are checked against every fact kept.
+  end are checked against every fact kept. `Ranks` is handed the facts
+  by a shared reference, each level by its path, and writes none: it
+  reads the edges that leave a path (`Facts::kept`, `linked`, `read`)
+  and names the levels its search reaches in its own state, so a block
+  states the same levels whoever proposed it. Two mentions made one are
+  a link, kept once and read where a level under one is read
+  (`Facts::linked`, `level.rs`, `leaving`), never kept a level at a time.
 - `tries.rs` is `Kernel::admit_trying`: a block admitted with
   alternatives of its terms tried where the driver first walks each,
   data its check is given when it is made (`Check::keeping`,
@@ -615,8 +621,13 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   the kernel the mutants of a block in one walk of it; the admission of
   every other block reads the block itself (`Reading`).
 - `ranks.rs` is the `Ranks` a proposer uses, `LeastRanks`: the least
-  rank of each level, raised as the facts come, with the fact that
-  closes a cycle answered no. `Kernel::admit` never makes one.
+  rank of each level, raised as the facts come along every edge and link
+  that leaves a level raised, with the fact that closes a cycle answered
+  no; two mentions made one ask the link of each level under them whose
+  rank may differ from its twin's. `Kernel::admit` never makes one.
+  `LeastRanks::through_no_link` reads through no link: the oracle shows
+  with it that the check of the table refuses a cycle through a link
+  whatever the ranks tied.
 - Fit is a direction of conversion (`convert_fit`): a sort at a level at
   most the other's, a function type by its result, a `type` by its
   covariant levels. `fit_or_waits` and `has_type_or_waits` ask it;

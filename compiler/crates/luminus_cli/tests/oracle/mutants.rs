@@ -389,6 +389,15 @@ pub enum Operator {
     /// no level can be: no ranks make it stand, so the check of the
     /// table refuses it, a step above the highest rank included.
     Agreeing,
+    /// Every mutant refused for a fact about levels, shown with the least
+    /// ranks found along the facts kept and the edges of the blocks read
+    /// and through no link of two mentions made one, so that they tie no
+    /// level under one to the same path under the other. The mutant
+    /// closes a cycle of levels or asks what no level can be, and the
+    /// check of the table reads the links from every level the ranks
+    /// raised (`level.rs`, `check_table`): it refuses the mutant whatever
+    /// the ranks tied.
+    Untied,
 }
 
 /// Whether a binder of the type of a member is a key.
