@@ -64,8 +64,9 @@
 //!
 //! **A repeated list.** `[e; n]` at an array where code runs, with `n`
 //! closed as it stands, is one node of `e` and `n` (`repeated`), never
-//! `n` items (with `n` a key it is a value nothing opens until a copy
-//! closes it, `evaluate.rs`, `array`): it
+//! `n` items (with `n` a key it is a value evaluation does not open,
+//! which a copy closes and a rule that compares opens to `replicate`,
+//! `evaluate.rs`, `array_at`): it
 //! is read as `.Prepend` of `e` and of the same list one fewer time, so
 //! a `match` unfolds one copy at a time, and two repeats of one count are
 //! equal where their items are (`convert.rs`). Where nothing runs it is

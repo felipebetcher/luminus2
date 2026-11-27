@@ -615,6 +615,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Known::List => self.is_list(global)?,
             Known::Content => self.is_content(global)?,
             Known::ArrayLength => self.is_array_length(global)?,
+            Known::Replicate => self.is_replicate(global)?,
             Known::Frame => self.is_frame(global)?,
             Known::EndCell => self.is_end_cell(global)?,
             Known::Held => matches!(
@@ -1196,6 +1197,62 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(equal.len() == 3
             && self.known_head(equal[0])? == Some(Known::Natural)
             && self.same(equal[2], own[1])?)
+    }
+
+    /// `replicate`: a definition of a type, a `Natural` and a `T`, to a
+    /// `List(T)`, that is the list of `count` copies of the item: at
+    /// `.Zero` the empty list, and at `.Successor(a)` the item before the
+    /// copies at `a`, each compared on variables by conversion. An array
+    /// that repeats an item a count that is no closed number is that list
+    /// (`convert.rs`, `repeated_step`), so the equations are what makes it
+    /// one.
+    fn is_replicate(&mut self, global: Global) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Body),
+            Some(Declaration::Definition { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Some((types, own, result)) = self.opened_binders(type_, 3)? else {
+            return Ok(false);
+        };
+        if !matches!(self.weak_head(types[0])?, Value::Sort(..))
+            || self.known_head(types[1])? != Some(Known::Natural)
+            || !self.same(types[2], own[0])?
+        {
+            return Ok(false);
+        }
+        let (Value::Rigid(natural), Value::Rigid(list)) =
+            (self.weak_head(types[1])?, self.weak_head(result)?)
+        else {
+            return Ok(false);
+        };
+        let Some((Known::List, of)) = self.known_applied(result)? else {
+            return Ok(false);
+        };
+        if !(of.len() == 1 && self.same(of[0], own[0])?) {
+            return Ok(false);
+        }
+        let (element, item) = (own[0], own[2]);
+        let count = self.state.region.local(types[1]);
+        let function = self.state.defined(global)?;
+        let at = |check: &mut Self, values: &[Value<R::Unknown>]| {
+            let arguments = check.state.run_of(values);
+            check.state.applied(&check.run, function, arguments)
+        };
+        let built = |check: &mut Self, of, number, values: &[Value<R::Unknown>]| {
+            let arguments = check.state.run_of(values);
+            check.state.constructed(&check.run, of, number, arguments)
+        };
+        let zero = built(self, natural, 0, &[])?;
+        let after = built(self, natural, 1, &[count])?;
+        let none = at(self, &[element, zero, item])?;
+        let empty = built(self, list, 0, &[element])?;
+        let more = at(self, &[element, after, item])?;
+        let fewer = at(self, &[element, count, item])?;
+        let prepended = built(self, list, 1, &[element, item, fewer])?;
+        Ok(self.same(none, empty)? && self.same(more, prepended)?)
     }
 
     /// `Frame`: a declared former of a type and an address of it to the
