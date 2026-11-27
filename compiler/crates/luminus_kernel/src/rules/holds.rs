@@ -151,7 +151,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                     ),
                 },
                 Some(block) => {
-                    self.read_of(block, global.member, crate::rules::run::Part::Kind);
+                    self.read_of(block, global, crate::rules::run::Part::Kind);
                     match block.termination(global.member) {
                         Some(termination) => (termination.holds.to_vec(), Some(termination.closed)),
                         None => (Vec::new(), None),
@@ -176,7 +176,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                             let earlier = match self.block_of(next) {
                                 None => run.root().termination(next.member),
                                 Some(block) => {
-                                    self.read_of(block, next.member, crate::rules::run::Part::Kind);
+                                    self.read_of(block, next, crate::rules::run::Part::Kind);
                                     block.termination(next.member)
                                 }
                             }

@@ -99,6 +99,16 @@ impl<'b> In<'b> {
         std::str::from_utf8(self.bytes()?).map_err(|_| Unreadable)
     }
 
+    /// Where the reader stands, in bytes from the start.
+    pub(crate) fn at(&self) -> usize {
+        self.at
+    }
+
+    /// The reader of the bytes from where another stood.
+    pub(crate) fn from(bytes: &'b [u8], at: usize) -> Self {
+        Self { bytes, at }
+    }
+
     /// Whether every word was read.
     pub(crate) fn ended(&self) -> bool {
         self.at == self.bytes.len()

@@ -136,6 +136,7 @@ dependencies = [
 name = "luminus_cli"
 version = "0.0.0"
 dependencies = [
+ "luminus_cache",
  "luminus_decide",
  "luminus_diagnostics",
  "luminus_elaborator",

@@ -49,13 +49,13 @@ use luminus_kernel::Part;
 use luminus_terms::{Block, Digest, Judgment, LawKind, Member, RepWord, Stating};
 
 use crate::hashes::Hashes;
-use crate::naming::{Naming, Scope};
+use crate::naming::{BlockName, Naming, Scope};
 use crate::record::{Outside, Refused};
 use crate::words::{In, Out, Unreadable};
 
 /// A question a record asks again, its members by their numbers in the
 /// record's table (`Outside`).
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Question {
     Part(u32, Part),
     RulesInForce,
@@ -64,6 +64,8 @@ pub(crate) enum Question {
         module: String,
         name: String,
     },
+    /// A name of the file, as the statement at this place among the
+    /// statements of the block sees it.
     Name {
         name: String,
         before: u32,
@@ -130,11 +132,13 @@ const PARTS: [Part; 6] = [
 ];
 
 /// What answers a read now: the scope, the names of blocks, the hashes
-/// of parts, and each block the record names, found where first asked.
+/// of parts, where the statements of the block stand in its file, and
+/// each block the record names, found where first asked.
 pub(crate) struct Answering<'a, 'r> {
     pub(crate) naming: &'r mut Naming,
     pub(crate) scope: Scope<'a>,
     pub(crate) hashes: &'r mut Hashes,
+    pub(crate) statements: &'r [u32],
 }
 
 /// A member of another block named by an answer, written as its name.
@@ -232,7 +236,8 @@ impl Answering<'_, '_> {
             }
             Question::Name { name, before } => {
                 out.text("name");
-                stands(&mut out, naming, scope, answers::name(names, name, *before))?;
+                let before = crate::key::statement_at(self.statements, *before)?;
+                stands(&mut out, naming, scope, answers::name(names, name, before))?;
             }
             Question::Path(path) => {
                 out.text("path");
@@ -353,6 +358,51 @@ impl Answering<'_, '_> {
 }
 
 impl Question {
+    /// The read in words, each member it names by its block's name and
+    /// its number there, for a failure to name it.
+    pub(crate) fn describe(&self, blocks: &[BlockName], members: &[(u32, u32)]) -> String {
+        let member = |number: u32| -> String {
+            match members.get(number as usize) {
+                Some(&(block, member)) => match blocks.get(block as usize) {
+                    Some(name) => format!("member {member} of {name}"),
+                    None => format!("member {member} of no block"),
+                },
+                None => "no member".to_owned(),
+            }
+        };
+        match self {
+            Self::Part(of, part) => format!("the part {part:?} of {}", member(*of)),
+            Self::RulesInForce => self.kind().to_owned(),
+            Self::Levels(block) => match blocks.get(*block as usize) {
+                Some(name) => format!("whether {name} has levels"),
+                None => "whether no block has levels".to_owned(),
+            },
+            Self::Field { module, name } => format!("the name `{name}` of `{module}`"),
+            Self::Name { name, before } => {
+                format!("the name `{name}` of the file before statement {before} of the block")
+            }
+            Self::Path(path) => format!("the path `{path}`"),
+            Self::Root(root) => format!("the root `{root}`"),
+            Self::Role(role) => format!("the role `{role}`"),
+            Self::Row(row, of) => match of {
+                Some(of) => format!("row {row} of the library at {}", member(*of)),
+                None => format!("row {row} of the library"),
+            },
+            Self::Instance(keys) => {
+                let key = |(own, number): (bool, u32)| {
+                    if own {
+                        format!("member {number} of the block")
+                    } else {
+                        member(number)
+                    }
+                };
+                format!("the instance at {} and {}", key(keys[0]), key(keys[1]))
+            }
+            Self::Constructors(of) => format!("the names of the constructors of {}", member(*of)),
+            Self::Symbol(of) => format!("the symbol of {}", member(*of)),
+        }
+    }
+
     /// The kind of the read, for counting.
     pub(crate) fn kind(&self) -> &'static str {
         match self {
@@ -484,6 +534,7 @@ impl Question {
 /// Where a member it names has no name (`Refused::Unnamed`).
 pub(crate) fn questions(
     elaborated: &Elaborated,
+    keyed: &crate::key::Keyed,
     naming: &mut Naming,
     scope: Scope<'_>,
     outside: &mut Outside,
@@ -502,7 +553,7 @@ pub(crate) fn questions(
         questions.push(match asked {
             Asked::Name { name, before } => Question::Name {
                 name: name.clone(),
-                before: *before,
+                before: keyed.place_of(*before).ok_or(Refused::Elsewhere)?,
             },
             Asked::Path(path) => Question::Path(path.clone()),
             Asked::Root(name) => Question::Root(name.clone()),
@@ -531,7 +582,12 @@ pub(crate) fn questions(
         });
     }
     questions.push(Question::RulesInForce);
-    for read in &elaborated.reads {
+    // An elaboration that kept no reads has no record: it would hold
+    // wherever its block is.
+    let Some(reads) = &elaborated.reads else {
+        return Err(Refused::Unread);
+    };
+    for read in reads {
         let number = outside.member(&read.block, read.member, naming, scope);
         questions.push(Question::Part(number, read.part));
     }

@@ -8,15 +8,20 @@ use luminus_kernel::{Budget, Limits};
 /// more line here and one more variant of `Command`.
 pub const USAGE: &str = "\
 usage: luminus check [--root NAME=DIRECTORY]... [--budget NAME=N]...
-                     [--format text|json] [--deny-warnings] PATH...
-       luminus dump core [--root NAME=DIRECTORY]... [--budget NAME=N]... PATH...
+                     [--records DIRECTORY] [--format text|json]
+                     [--deny-warnings] PATH...
+       luminus dump core [--root NAME=DIRECTORY]... [--budget NAME=N]...
+                         [--records DIRECTORY] PATH...
        luminus codes
 
 check   reports the errors and the warnings of the files; a PATH that is a
         directory names every .lus file under it, and a root names a
         directory whose files a path NAME.folder.file reaches; a budget
         of the run is set to N, NAME one of steps, stack, space,
-        unfoldings, operations, merges and splits, and passing one is LUS9002
+        unfoldings, operations, merges and splits, and passing one is LUS9002;
+        with records, the run keeps a record of each block it checks in
+        that directory, and takes a block from its record where what the
+        block read is the same: what the run reports is the same
 dump core
         checks the files as `check` does, and writes each definition of
         the files the paths name as the core holds it: every call by its
@@ -42,6 +47,8 @@ pub struct Check {
     pub roots: Vec<(String, PathBuf)>,
     /// The budgets of the run: the default of each, but those given.
     pub limits: Limits,
+    /// Where the run keeps its records, if anywhere.
+    pub records: Option<PathBuf>,
     pub paths: Vec<PathBuf>,
 }
 
@@ -82,6 +89,7 @@ fn checked(rest: &[String]) -> Result<Check, WrongUse> {
         deny_warnings: false,
         roots: Vec::new(),
         limits: Limits::default(),
+        records: None,
         paths: Vec::new(),
     };
     let mut rest = rest.iter();
@@ -117,6 +125,10 @@ fn checked(rest: &[String]) -> Result<Check, WrongUse> {
                     }
                 }
             }
+            "--records" => match rest.next() {
+                Some(directory) => check.records = Some(PathBuf::from(directory)),
+                None => return wrong("`--records` takes `DIRECTORY`".to_owned()),
+            },
             "--format" => {
                 check.format = match rest.next().map(String::as_str) {
                     Some("text") => Format::Text,

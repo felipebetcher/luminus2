@@ -625,6 +625,12 @@ pub struct Shortcuts {
     /// A neutral found to open no further is not opened again while
     /// nothing it read changed (`Region::stuck`).
     pub stuck: bool,
+    /// A block whose record a run keeps and whose reads hold is taken
+    /// from its record (`luminus_cli`, `records.rs`). Off, it is
+    /// elaborated, and the record of what that gives must be the record
+    /// kept. No rule reads it: a record is the shortcut of a whole
+    /// elaboration, and its switch is here with the others.
+    pub records: bool,
 }
 
 impl Shortcuts {
@@ -641,6 +647,7 @@ impl Shortcuts {
         computing: true,
         single: true,
         stuck: true,
+        records: true,
     };
     /// None taken.
     pub const NONE: Self = Self {
@@ -655,6 +662,7 @@ impl Shortcuts {
         computing: false,
         single: false,
         stuck: false,
+        records: false,
     };
 }
 

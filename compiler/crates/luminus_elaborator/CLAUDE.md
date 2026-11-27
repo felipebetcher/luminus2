@@ -83,7 +83,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   walk stands, so no decider asks one. A hole a part leaves to the
   stages says the part's error where it fails (`Failing`).
 - `definition`: `elaborate`, the statements of a block into a frozen
-  block that the kernel admits, and the drivers of the rules of a
+  block that the kernel admits, with what the rules read of other
+  blocks where its caller asks (`Reads`), and the drivers of the rules of a
   declared type and of the body of a definition (`declared_driven`,
   `body_driven`).
 - `disjunction`: the decider of a goal whose constructors hold only

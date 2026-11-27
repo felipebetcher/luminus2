@@ -1063,6 +1063,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "the exit statuses of the program",
     ),
     (
+        "luminus_cli/src/records.rs",
+        &["LIMIT"],
+        "a limit of the store of a run, which only drops: a value let go is a miss later, \
+         and the block is elaborated",
+    ),
+    (
         "luminus_cache/src/store.rs",
         &["FORMAT", "APPLICATION"],
         "a mark: the format of the store and the id of its file",

@@ -70,7 +70,7 @@ use crate::functions::function;
 use crate::marks::{Marking, marking};
 use crate::names::{
     At, Constructor, Elaborated, Export, Failure, Found, Gives, Names, NotChecked, Place, Program,
-    ReadOf, Stands,
+    ReadOf, Reads, Stands,
 };
 use crate::resolve::{no_field, stands_for};
 use crate::roles::Role;
@@ -180,8 +180,13 @@ pub(crate) fn statement_ends(
 /// hold every module the file reaches. A block that stands is shown to
 /// the kernel before it is shared, and states what the kernel's walk
 /// kept of its levels. It answers with the region of its check, for the
-/// next block.
+/// next block. Where `reads` asks, it keeps what the rules read of other
+/// blocks, which a record of the block holds by.
 #[must_use]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "what a block is elaborated in, and whether its reads are kept"
+)]
 pub fn elaborate<'s>(
     statements: &[Statement<'s>],
     source: &BlockSource,
@@ -190,12 +195,15 @@ pub fn elaborate<'s>(
     region: Region<Unknown>,
     limits: Limits,
     kernel: &'s mut Kernel,
+    reads: Reads,
 ) -> (Elaborated, Region<Unknown>) {
     let first = statements[source.statements[0] as usize];
     let elaboration = Elaboration::new(first, (names, program), kernel);
     let mut check = Check::new(elaboration, region, limits);
-    // What the block read of the others is the record it holds by.
-    check.keep_reads();
+    // Each read is noted where a run keeps records, and nowhere else.
+    if reads == Reads::Kept {
+        check.keep_reads();
+    }
     // The rules of the lemmas of the blocks of the file before this one,
     // and of the modules below that state one.
     check.rules_in_force(names.rules_in_force(program));
@@ -251,7 +259,7 @@ pub fn elaborate<'s>(
             check.run_mut().error(Code::CompilerFault, at, message);
         }
     }
-    let reads = check.take_reads();
+    let check_reads = check.take_reads();
     let steps = check.steps_taken();
     let sites_made = check.take_sites();
     let (mut run, region) = check.finish();
@@ -263,7 +271,7 @@ pub fn elaborate<'s>(
         .into_iter()
         .map(|(name, statement)| (name.to_owned(), statement))
         .collect();
-    let mut reads: Vec<ReadOf> = reads
+    let mut read: Vec<ReadOf> = check_reads
         .into_iter()
         .map(|(block, member, part)| ReadOf {
             block: Arc::clone(block),
@@ -271,7 +279,7 @@ pub fn elaborate<'s>(
             part,
         })
         .collect();
-    reads.extend(run.parts_read.take());
+    read.extend(run.parts_read.take());
     let asked = crate::outside::Asking::take(&run.asked);
     // A row of a `match` reached on several paths is walked on each, and
     // says there what it says once.
@@ -473,7 +481,7 @@ pub fn elaborate<'s>(
                 ..symbol
             })
             .collect(),
-        reads,
+        reads: (reads == Reads::Kept).then_some(read),
         names_read,
         asked,
         steps,

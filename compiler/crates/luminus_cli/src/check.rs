@@ -43,10 +43,11 @@
 //! (`language/errors.md`, What a run reports).
 //!
 //! A block is given the names and the rules of every block before it in
-//! its file, so the blocks of a file are elaborated in their order. A
-//! record taken in place of an elaboration enters at the call of
-//! `elaborate`: what a block read of other modules is
-//! `Elaborated::names_read` and `Elaborated::reads`.
+//! its file, so the blocks of a file are elaborated in their order. Where
+//! the caller gives records (`records.rs`), a block whose record holds is
+//! taken from it in place of its elaboration, at the same point of the
+//! same thread, and gives the file what elaborating it would; a block
+//! elaborated gets a record.
 //!
 //! An elaboration and the kernel's check run on a thread nothing sized: a
 //! walk that nests grows its own stack (`luminus_kernel`, `Limits`).
@@ -59,8 +60,8 @@
 
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, Value};
 use luminus_elaborator::{
-    Below, Elaborated, Failure, Gives, Header, Module, Names, Program, Stands, blocks, elaborate,
-    written,
+    Below, Elaborated, Failure, Gives, Header, Module, Names, Program, Reads, Stands, blocks,
+    elaborate, written,
 };
 use luminus_kernel::{AdmittedBlocks, Kernel, Limits, Prototype, Region, Rule};
 use std::ops::Range;
@@ -68,7 +69,9 @@ use std::sync::Arc;
 
 use crate::order::{Order, order};
 use crate::parallel::in_order;
+use crate::records::{Keeping, Looked, Memos, Records};
 use crate::{Sources, available_threads};
+use luminus_records::Scope;
 use luminus_structures::{Map, Set};
 
 /// What could not be checked: a definition, behind the name of its
@@ -227,7 +230,7 @@ pub fn check(sources: &Sources) -> Report {
 /// Checks the files, each check within the bounds given.
 #[must_use]
 pub fn check_within(sources: &Sources, limits: Limits) -> Report {
-    Base::none(limits).check(sources)
+    Base::none(limits, None).check(sources)
 }
 
 /// Checks the files, each block admitted by a kernel beside the one
@@ -242,8 +245,8 @@ pub fn check_with(sources: &Sources, kernel: &Kernel, base: &Base) -> Report {
 
 /// What a run shows of each block it elaborates, where it is asked to:
 /// the block's names and program, as it was elaborated under them, what
-/// it gave, and the kernel it was admitted by. A test reads it; no stage
-/// does.
+/// it gave with what it read, and the kernel it was admitted by. A test
+/// reads it; no stage does.
 pub struct Elaborating<'a> {
     pub statements: &'a [luminus_syntax::Statement<'a>],
     pub source: &'a luminus_elaborator::BlockSource,
@@ -277,11 +280,14 @@ pub fn check_observed(
 /// module by the identity of those below it, as a build system keys an
 /// action by its inputs. Each module is checked within the bounds of
 /// the base, and its blocks are admitted beneath every run over it.
+/// Where its caller gives records, every run over it takes and writes
+/// them, its own check among them.
 pub struct Base {
     limits: Limits,
     admitted: AdmittedBlocks,
     /// Each module, by its name.
     modules: Map<String, Kept>,
+    records: Option<Arc<Records>>,
 }
 
 /// A module of a base and what it was checked from.
@@ -296,21 +302,23 @@ struct Kept {
 }
 
 impl Base {
-    /// No module, and checks within these bounds.
+    /// No module, and checks within these bounds, with the records
+    /// given.
     #[must_use]
-    pub fn none(limits: Limits) -> Self {
+    pub fn none(limits: Limits, records: Option<Arc<Records>>) -> Self {
         Self {
             limits,
             admitted: AdmittedBlocks::default(),
             modules: Map::default(),
+            records,
         }
     }
 
     /// Checks the files and keeps every module checked, with what the
     /// check of the files reports.
     #[must_use]
-    pub fn new(sources: &Sources, limits: Limits) -> (Self, Report) {
-        Self::observed(sources, limits, None)
+    pub fn new(sources: &Sources, limits: Limits, records: Option<Arc<Records>>) -> (Self, Report) {
+        Self::observed(sources, limits, records, None)
     }
 
     /// Checks the files as `new` does, and shows the observer each block
@@ -319,9 +327,10 @@ impl Base {
     pub fn observed(
         sources: &Sources,
         limits: Limits,
+        records: Option<Arc<Records>>,
         observer: Option<Observer<'_>>,
     ) -> (Self, Report) {
-        let none = Self::none(limits);
+        let none = Self::none(limits, records);
         let kernel = none.kernel();
         let run = run(sources, &kernel, &none, observer);
         let mut modules = Map::default();
@@ -353,6 +362,7 @@ impl Base {
             limits,
             admitted: kernel.finish(),
             modules,
+            records: none.records,
         };
         (base, run.report(sources))
     }
@@ -586,6 +596,8 @@ struct Taken {
 
 fn run(sources: &Sources, kernel: &Kernel, base: &Base, observer: Option<Observer<'_>>) -> Run {
     let limits = kernel.limits();
+    let records = base.records.as_deref();
+    let memos = Memos::default();
     let base = (kernel.beneath().same(&base.admitted) && limits == base.limits).then_some(base);
     let order = order(sources);
     let count = sources.files().len();
@@ -684,8 +696,8 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base, observer: Option<Observe
                     taken.file,
                     taken.header,
                     &taken.program,
-                    limits,
                     kernel,
+                    records.map(|records| Keeping::new(records, &memos)),
                     observer,
                 );
                 (found, module, false)
@@ -727,8 +739,12 @@ fn run(sources: &Sources, kernel: &Kernel, base: &Base, observer: Option<Observe
 /// the run names written as the core holds it (`language/errors.md`,
 /// Terms), in the order of the run, each after a line with its module.
 #[must_use]
-pub fn dump_core(sources: &Sources, limits: Limits) -> (Report, String) {
-    let base = Base::none(limits);
+pub fn dump_core(
+    sources: &Sources,
+    limits: Limits,
+    records: Option<Arc<Records>>,
+) -> (Report, String) {
+    let base = Base::none(limits, records);
     let run = run(sources, &base.kernel(), &base, None);
     let mut out = String::new();
     for file in &run.order.files {
@@ -879,10 +895,11 @@ fn check_file(
     file: File,
     header: Header,
     program: &Program,
-    limits: Limits,
     kernel: &Kernel,
+    mut keeping: Option<Keeping<'_>>,
     observer: Option<Observer<'_>>,
 ) -> (Found, Arc<Module>) {
+    let limits = kernel.limits();
     let tree = sources.tree(file);
     let at = |bytes: std::ops::Range<u32>| Location {
         file,
@@ -896,26 +913,52 @@ fn check_file(
     let mut region = Region::new();
     let mut kernel = kernel.beside();
     for block in blocks(&statements) {
-        let (elaborated, used) = elaborate(
-            &statements,
-            &block,
-            &names,
+        let scope = Scope {
+            names: &names,
             program,
-            region,
-            limits,
-            &mut kernel,
-        );
-        region = used;
-        if let Some(observer) = observer {
-            observer(Elaborating {
-                statements: &statements,
-                source: &block,
-                names: &names,
-                program,
-                elaborated: &elaborated,
-                kernel: &kernel,
-            });
-        }
+        };
+        let looked = keeping
+            .as_mut()
+            .map(|keeping| keeping.look(&statements, &block, scope, limits, &mut kernel));
+        let (elaborated, parted) = match looked {
+            Some(Looked::Taken(taken)) => (*taken, None),
+            looked => {
+                let (elaborated, used) = elaborate(
+                    &statements,
+                    &block,
+                    &names,
+                    program,
+                    region,
+                    limits,
+                    &mut kernel,
+                    // A block is noted what it read where a record of it may
+                    // be written: by the run, or by whoever it is shown to.
+                    if keeping.is_some() || observer.is_some() {
+                        Reads::Kept
+                    } else {
+                        Reads::Unkept
+                    },
+                );
+                region = used;
+                if let Some(observer) = observer {
+                    observer(Elaborating {
+                        statements: &statements,
+                        source: &block,
+                        names: &names,
+                        program,
+                        elaborated: &elaborated,
+                        kernel: &kernel,
+                    });
+                }
+                let parted = match (looked, keeping.as_mut()) {
+                    (Some(Looked::Missed(missed)), Some(keeping)) => {
+                        keeping.keep(&elaborated, missed, scope)
+                    }
+                    _ => None,
+                };
+                (elaborated, parted)
+            }
+        };
         let place = |place: luminus_elaborator::Place| {
             at(place.bytes(statements[place.statement as usize]))
         };
@@ -937,6 +980,21 @@ fn check_file(
                 }
             }
         };
+        // A record held where the elaboration gives another record: the
+        // record missed a read.
+        if let Some(parted) = parted {
+            let (name, at) = named(block.statements[0]);
+            found.diagnostics.push(Diagnostic::new(
+                Code::CompilerFault,
+                at,
+                Message::new(
+                    "the record of the block of `{name}` holds, and elaborating the block \
+                     gives another record: {parted}",
+                )
+                .with("name", Value::Text(name))
+                .with("parted", Value::Text(parted)),
+            ));
+        }
         if !elaborated.whole {
             let (name, at) = named(block.statements[0]);
             found.failed.push(Failed {

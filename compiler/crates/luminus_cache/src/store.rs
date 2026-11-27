@@ -91,7 +91,7 @@ INSERT INTO clock VALUES (0);
 ";
 
 pub(crate) const READ: &str =
-    "SELECT rowid, key, content, bytes FROM value WHERE key = ?1 ORDER BY worth DESC, rowid";
+    "SELECT rowid, key, content, cost, bytes FROM value WHERE key = ?1 ORDER BY worth DESC, rowid";
 const HELD: &str = "SELECT rowid FROM value WHERE key = ?1 AND content = ?2";
 const TAKEN: &str =
     "SELECT rowid, cost, hits, length(bytes) FROM value WHERE key = ?1 AND content = ?2";
@@ -255,7 +255,8 @@ impl Store {
                     row.get::<_, i64>(0)?,
                     row.get::<_, Vec<u8>>(1)?,
                     row.get::<_, Vec<u8>>(2)?,
-                    row.get::<_, Vec<u8>>(3)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, Vec<u8>>(4)?,
                 ))
             })?;
             rows.collect::<rusqlite::Result<Vec<_>>>()
@@ -265,11 +266,12 @@ impl Store {
         };
         let mut values = Vec::with_capacity(rows.len());
         let mut damaged = false;
-        for (row, read_key, content, bytes) in rows {
+        for (row, read_key, content, cost, bytes) in rows {
             let digest = <[u8; 32]>::try_from(content.as_slice()).map(Content);
             let value = match (Key::read(&read_key), digest) {
                 (Some(read_key), Ok(digest)) if read_key == *key => {
-                    Value::verified(*key, digest, bytes.into_boxed_slice())
+                    let cost = Steps::new(cost.max(0).unsigned_abs());
+                    Value::verified(*key, digest, cost, bytes.into_boxed_slice())
                 }
                 _ => None,
             };

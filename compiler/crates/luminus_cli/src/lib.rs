@@ -6,6 +6,7 @@ mod check;
 mod command;
 mod order;
 mod parallel;
+mod records;
 mod sources;
 
 pub use check::{
@@ -14,4 +15,5 @@ pub use check::{
 };
 pub use command::run;
 pub use parallel::{available_threads, in_order, in_parallel};
+pub use records::{Counts, Records, Unopened};
 pub use sources::{ReadError, Sources};

@@ -219,6 +219,15 @@ pub type Slot = (Key, Key);
 /// instances whose type failed.
 pub(crate) type InModule<'a> = (Option<&'a (Arc<Block>, Member)>, &'a [(String, Failure)]);
 
+/// Whether an elaboration keeps what the rules read of other blocks
+/// (`Elaborated::reads`): whoever writes a record of the block asks it,
+/// and a run that keeps no record notes no read.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reads {
+    Kept,
+    Unkept,
+}
+
 /// What elaborating a block gives.
 pub struct Elaborated {
     /// The block proposed; none where no member has a type.
@@ -241,8 +250,9 @@ pub struct Elaborated {
     pub diagnostics: Vec<Diagnostic<Place>>,
     pub not_checked: Vec<NotChecked>,
     /// What the rules read of other blocks, each part once, in the order
-    /// first read.
-    pub reads: Vec<ReadOf>,
+    /// first read; none where the elaboration was not asked to keep them
+    /// (`Reads`), so no record is written of what it read.
+    pub reads: Option<Vec<ReadOf>>,
     /// The names looked up in other modules, each once, in the order
     /// first looked up. With `reads`, this is all the block depended on
     /// outside its file: a name at a module, and a part of a member.

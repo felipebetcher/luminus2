@@ -9,7 +9,9 @@
 //! member of another block it names, in a term or beside one, is a
 //! number into one table of the record, a block by its name
 //! (`naming.rs`) and the member's number there; the bytes depend on no
-//! address and no order of a map.
+//! address and no order of a map. A statement, where a member or a name
+//! is written, is its place among the statements of the block, read back
+//! through the block where it stands now (`Keyed`).
 //!
 //! What a record cannot hold is refused where it is made
 //! (`Refused`): a block that did not stand, a block that said anything,
@@ -35,13 +37,14 @@ use luminus_syntax::{Node, Token};
 use luminus_terms::{Block, Member};
 
 use crate::c_types::{read_prototype, write_prototype};
+use crate::key::{Keyed, statement_at};
 use crate::naming::{BlockName, Naming, Scope};
 use crate::words::{In, Out, Unreadable};
 
 /// The format of a record. It changes whenever what a record holds, or
 /// how it is written, changes; the format of a block is written beside
 /// it (`luminus_terms::FORMAT`).
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 3;
 
 /// Why a block has no record.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -56,6 +59,10 @@ pub enum Refused {
     StatesRules,
     /// It names a member of a block that no name finds again.
     Unnamed,
+    /// It writes a place or a name at a statement of another block.
+    Elsewhere,
+    /// Its elaboration kept no reads (`luminus_elaborator::Reads`).
+    Unread,
 }
 
 /// Why a record is not taken.
@@ -160,10 +167,12 @@ fn write_named(
 /// Where the block has no record (`Refused`).
 pub(crate) fn write(
     elaborated: &Elaborated,
+    keyed: &Keyed,
     naming: &mut Naming,
     scope: Scope<'_>,
     outside: &mut Outside,
 ) -> Result<Vec<u8>, Refused> {
+    let place_of = |statement: u32| keyed.place_of(statement).ok_or(Refused::Elsewhere);
     let Some(block) = elaborated.block.as_ref().filter(|_| elaborated.whole) else {
         return Err(Refused::NotWhole);
     };
@@ -202,13 +211,17 @@ pub(crate) fn write(
     let block_bytes =
         block.to_bytes(|imported, member| outside.member(imported, member, naming, scope));
     let mut out = Out::default();
+    // Where each part ends, in the order of `PARTS`.
+    let mut ends = Vec::with_capacity(PARTS.len());
     out.count(shape_bytes.len());
     for (number, bytes, key) in &shape_bytes {
         out.word(*number);
         out.bytes(bytes);
         out.bytes(key);
     }
+    ends.push(out.0.len());
     out.bytes(&block_bytes);
+    ends.push(out.0.len());
     out.count(elaborated.exports.len());
     for Export {
         name,
@@ -218,7 +231,7 @@ pub(crate) fn write(
     } in &elaborated.exports
     {
         out.text(name);
-        out.word(*statement);
+        out.word(place_of(*statement)?);
         out.flag(*public);
         match gives {
             Gives::Own(None) => out.word(0),
@@ -237,6 +250,7 @@ pub(crate) fn write(
             Gives::Alias(Stands::Failed(_)) => return Err(Refused::NotWhole),
         }
     }
+    ends.push(out.0.len());
     out.count(elaborated.types.len());
     for (of, former, constructors) in &elaborated.types {
         if Arc::ptr_eq(of, block) {
@@ -267,15 +281,18 @@ pub(crate) fn write(
             out.flag(*public);
         }
     }
+    ends.push(out.0.len());
     out.count(elaborated.places.len());
     for place in &elaborated.places {
-        write_place(&mut out, *place);
+        write_place(&mut out, *place, place_of(place.statement)?);
     }
+    ends.push(out.0.len());
     out.count(elaborated.roles.len());
     for (role, member) in &elaborated.roles {
         out.text(role.name());
         out.word(member.index() as u32);
     }
+    ends.push(out.0.len());
     out.count(elaborated.instances.len());
     for (slot, member) in &elaborated.instances {
         for (address, of) in [slot.0, slot.1] {
@@ -297,6 +314,7 @@ pub(crate) fn write(
         }
         out.word(member.index() as u32);
     }
+    ends.push(out.0.len());
     out.count(elaborated.symbols.len());
     for ExternalSymbol {
         symbol,
@@ -317,16 +335,44 @@ pub(crate) fn write(
             None => out.word(0),
             Some(member) => out.count(member.index() + 1),
         }
-        write_place(&mut out, *place);
+        write_place(&mut out, *place, place_of(place.statement)?);
     }
+    ends.push(out.0.len());
     if outside.unnamed {
         return Err(Refused::Unnamed);
     }
-    Ok(out.0)
+    // Each part framed on its own, so that two records are compared a
+    // part at a time (`parting`).
+    let mut framed = Out::default();
+    let mut start = 0;
+    for end in ends {
+        framed.bytes(&out.0[start..end]);
+        start = end;
+    }
+    Ok(framed.0)
 }
 
-fn write_place(out: &mut Out, place: Place) {
-    out.word(place.statement);
+/// The parts of what a record gives, in the order written, each framed
+/// on its own.
+pub(crate) const PARTS: [&str; 8] = [
+    "the shapes set apart",
+    "the block",
+    "the exports",
+    "the constructors of its types",
+    "the places",
+    "the roles",
+    "the instances",
+    "the externals",
+];
+
+/// The parts of what a record gives, each as its bytes.
+pub(crate) fn parts<'b>(from: &mut In<'b>) -> Result<Vec<&'b [u8]>, Unreadable> {
+    PARTS.iter().map(|_| from.bytes()).collect()
+}
+
+/// A place, its statement written as its place in the block.
+fn write_place(out: &mut Out, place: Place, statement: u32) {
+    out.word(statement);
     match place.at {
         At::Token(token) => {
             out.word(0);
@@ -339,8 +385,8 @@ fn write_place(out: &mut Out, place: Place) {
     }
 }
 
-fn read_place(from: &mut In<'_>) -> Result<Place, Miss> {
-    let statement = from.word()?;
+fn read_place(from: &mut In<'_>, statements: &[u32]) -> Result<Place, Miss> {
+    let statement = statement_at(statements, from.word()?).ok_or(Miss::Unreadable)?;
     let at = match (from.word()?, from.word()?) {
         (0, word) => At::Token(Token::from_word(word).ok_or(Miss::Unreadable)?),
         (1, word) => At::Node(Node::from_word(word).ok_or(Miss::Unreadable)?),
@@ -349,10 +395,11 @@ fn read_place(from: &mut In<'_>) -> Result<Place, Miss> {
     Ok(Place { statement, at })
 }
 
-/// Reads what `write` wrote, finds each block it names in the scope, and
-/// shows the kernel the block read back.
+/// Reads what `write` wrote, its parts joined again, finds each block it
+/// names in the scope, and shows the kernel the block read back.
 pub(crate) fn take(
     from: &mut In<'_>,
+    statements: &[u32],
     blocks: &[BlockName],
     members: &[(u32, u32)],
     naming: &mut Naming,
@@ -432,7 +479,7 @@ pub(crate) fn take(
     let mut exports = Vec::with_capacity(count);
     for _ in 0..count {
         let name = from.text()?.to_owned();
-        let statement = from.word()?;
+        let statement = statement_at(statements, from.word()?).ok_or(Miss::Unreadable)?;
         let public = from.flag()?;
         let gives = match from.word()? {
             0 => Gives::Own(None),
@@ -491,7 +538,7 @@ pub(crate) fn take(
     let count = from.count()?;
     let mut places = Vec::with_capacity(count);
     for _ in 0..count {
-        places.push(read_place(from)?);
+        places.push(read_place(from, statements)?);
     }
     let count = from.count()?;
     let mut roles = Vec::with_capacity(count);
@@ -527,7 +574,7 @@ pub(crate) fn take(
             0 => None,
             number => Some(own(number - 1)?),
         };
-        let place = read_place(from)?;
+        let place = read_place(from, statements)?;
         symbols.push(ExternalSymbol {
             symbol,
             prototype,
@@ -544,7 +591,7 @@ pub(crate) fn take(
         places,
         diagnostics: Vec::new(),
         not_checked: Vec::new(),
-        reads: Vec::new(),
+        reads: None,
         names_read: Vec::new(),
         asked: Vec::new(),
         steps: 0,

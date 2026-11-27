@@ -178,7 +178,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         match self.block_of(global) {
             None => run.root().known(global.member),
             Some(block) => {
-                self.read_of(block, global.member, crate::rules::run::Part::Kind);
+                self.read_of(block, global, crate::rules::run::Part::Kind);
                 block.known(global.member)
             }
         }
