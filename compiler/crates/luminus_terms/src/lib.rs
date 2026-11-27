@@ -15,7 +15,7 @@ pub use form::{
     Declaration, Default, Ending, Ends, Form, FractionLaw, Holds, Import, Instruction, Judgment,
     Kind, Kinded, Known, LawKind, Measure, Member, Memory, Never, NumberOf, OfSite, Operation,
     Polarities, Polarity, Read, RepWord, SequenceStatement, Site, Stated, StatementCursor,
-    Statements, Stating, Table, Target, Term, Termination, Terms, Unknown, Written,
+    Statements, Stating, Table, TagWidth, Target, Term, Termination, Terms, Unknown, Written,
 };
 pub use levels::{Atom, Edge, Levels, Link, One, OneKind, Place, Variance};
 pub use luminus_structures::Name;

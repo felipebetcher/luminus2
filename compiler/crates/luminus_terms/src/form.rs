@@ -1123,6 +1123,29 @@ impl NumberOf {
 }
 
 /// What a member of a block is. Each term is closed.
+/// The width of a tag `#[tag(W)]` fixes: one of the four unsigned
+/// integers.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum TagWidth {
+    U8,
+    U16,
+    U32,
+    U64,
+}
+
+impl TagWidth {
+    /// Its bytes.
+    #[must_use]
+    pub const fn bytes(self) -> u8 {
+        match self {
+            Self::U8 => 1,
+            Self::U16 => 2,
+            Self::U32 => 4,
+            Self::U64 => 8,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Declaration {
     /// A definition whose body is not written yet: it is mentioned by its
@@ -1158,12 +1181,12 @@ pub enum Declaration {
     },
     /// A `type`. The first `parameters` binders of its type are its
     /// parameters, the same variables in the result of every
-    /// constructor; the rest are its indices. `tag` is the bytes of the
+    /// constructor; the rest are its indices. `tag` is the width of the
     /// tag `#[tag(W)]` fixes (`language/syntax.md`, Attributes).
     Former {
         type_: Term,
         parameters: u32,
-        tag: Option<u8>,
+        tag: Option<TagWidth>,
     },
     /// The constructor `number` of `former`, counted from zero.
     Constructor {

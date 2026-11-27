@@ -759,7 +759,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Err(Refusal::Wrong(wrong)) => return Err(wrong),
         };
         let tag = match self.state.declaration(&self.run, global, Part::Kind) {
-            Some(Declaration::Former { tag, .. }) => tag,
+            Some(Declaration::Former { tag, .. }) => tag.map(luminus_terms::TagWidth::bytes),
             _ => None,
         };
         self.laid_choices(words, &records, needs_tag, tag)
@@ -856,7 +856,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let tag: u32 = match (stated, last) {
             // A stated tag that does not hold the last constructor lays
             // nothing out.
-            (Some(bytes), _) if last >> (8 * u32::from(bytes)).min(127) != 0 => return Ok(None),
+            (Some(bytes), _) if last >> (8 * u32::from(bytes)) != 0 => return Ok(None),
             (Some(bytes), _) => u32::from(bytes),
             (None, 0..=0xff) => 1,
             (None, 0x100..=0xffff) => 2,

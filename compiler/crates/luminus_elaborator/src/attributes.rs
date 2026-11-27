@@ -52,7 +52,7 @@ use std::num::NonZeroU64;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::Declared;
 use luminus_syntax::{Children, Expression, Node, Statement, Token};
-use luminus_terms::{Kind, Polarities, Polarity};
+use luminus_terms::{Kind, Polarities, Polarity, TagWidth};
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
 use crate::marks::{Marking, marking};
@@ -246,8 +246,8 @@ impl Target {
 /// What the attributes of a statement say, read against the table.
 #[derive(Default)]
 pub(crate) struct Attributes {
-    /// The bytes of the tag `tag(W)` fixes, and where it is written.
-    pub(crate) tag: Option<(u8, Node)>,
+    /// The width of the tag `tag(W)` fixes, and where it is written.
+    pub(crate) tag: Option<(TagWidth, Node)>,
     /// The attribute that asks a function that runs.
     runs: Option<Node>,
     /// `polarity(...)`, and each binder it names with the polarity it
@@ -331,13 +331,13 @@ pub(crate) fn read(
             }
             Reading::OnlyWhenClosed => check.run_mut().of_statement.only_when_closed = true,
             Reading::Tag => {
-                let bytes = match argument {
-                    Argument::Name("u8") => 1,
-                    Argument::Name("u16") => 2,
-                    Argument::Name("u32") => 4,
-                    _ => 8,
+                let width = match argument {
+                    Argument::Name("u8") => TagWidth::U8,
+                    Argument::Name("u16") => TagWidth::U16,
+                    Argument::Name("u32") => TagWidth::U32,
+                    _ => TagWidth::U64,
                 };
-                read.tag = Some((bytes, node));
+                read.tag = Some((width, node));
             }
             Reading::Role => {
                 let Argument::Name(text) = argument else {

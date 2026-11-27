@@ -58,7 +58,7 @@ use luminus_kernel::{
 use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
 use luminus_terms::{
     Block, Declaration, FreezeError, Instruction, Kind, Known, Member, NumberOf, Operation, Read,
-    Site, Unknown,
+    Site, TagWidth, Unknown,
 };
 
 use crate::blocks::BlockSource;
@@ -1986,13 +1986,12 @@ fn type_definition(
         Token,
         Option<luminus_terms::Class>,
         Node,
-        Option<(u8, Node)>,
+        Option<(TagWidth, Node)>,
     ),
     first: usize,
     constructors: &mut Vec<Constructor>,
     ahead: Option<Member>,
 ) -> Elab<()> {
-    let bytes = tag.map(|(bytes, _)| bytes);
     type_over(
         check,
         (at_token(name), class, node),
@@ -2000,11 +1999,12 @@ fn type_definition(
         constructors,
         ahead,
         (&[], false),
-        bytes,
+        tag.map(|(width, _)| width),
     )?;
     // `tag(W)` stands before a `type` that needs a tag, not `ghost` or
     // `tracked`, whose last constructor `W` holds.
-    if let Some((bytes, at)) = tag {
+    if let Some((width, at)) = tag {
+        let bytes = width.bytes();
         let Some(former) = check.run().of_statement.self_type else {
             return Ok(());
         };
@@ -2059,7 +2059,7 @@ fn type_over(
     constructors: &mut Vec<Constructor>,
     ahead: Option<Member>,
     closed: (&[crate::signatures::Item], bool),
-    tag: Option<u8>,
+    tag: Option<TagWidth>,
 ) -> Elab<()> {
     let labelled = |check: &Ck<'_>| {
         check
@@ -2083,7 +2083,7 @@ fn type_labelled(
     constructors: &mut Vec<Constructor>,
     ahead: Option<Member>,
     (closed, unbound): (&[crate::signatures::Item], bool),
-    tag: Option<u8>,
+    tag: Option<TagWidth>,
 ) -> Elab<()> {
     let statement = check.run().statement;
     let Expression::Type {

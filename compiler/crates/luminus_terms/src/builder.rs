@@ -292,8 +292,14 @@ impl TermBuilder {
 
     /// Declares a type or a type former, whose first `parameters`
     /// binders are its parameters and the rest its indices, with the
-    /// bytes of the tag an attribute fixes.
-    pub fn former(&mut self, member: Member, type_: Term, parameters: u32, tag: Option<u8>) {
+    /// width of the tag an attribute fixes.
+    pub fn former(
+        &mut self,
+        member: Member,
+        type_: Term,
+        parameters: u32,
+        tag: Option<crate::form::TagWidth>,
+    ) {
         self.declare(
             member,
             Declaration::Former {

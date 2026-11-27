@@ -28,7 +28,8 @@ only way to make one, and the block a finished one is frozen into.
   of its sequence under the names before it. A `match`
   on a class of a quotient may hold the proof that its branch gives one
   value for related values, a branch under three names.
-  A former states how many of its binders are parameters. A tuple type holds its
+  A former states how many of its binders are parameters, and the
+  width of the tag `tag(W)` fixes, one of four (`TagWidth`). A tuple type holds its
   fields as binders, a tuple is its fields, and a projection is a value
   and the number of a field.
 - A binder of a function or of a function type, and a statement that
@@ -169,8 +170,9 @@ only way to make one, and the block a finished one is frozen into.
   `lower + steps <= upper` between its sites, a rank for each level it
   raised, the pairs of mentions that are one, the sort of each `type`
   defined as a `max`, and where each site a term of a member writes
-  stands. Whoever proposes the block writes the table after freezing and
-  before sharing the block; the kernel checks it. A mention of a member
+  stands. The kernel writes the table when its walk of the block ends,
+  before the block is shared: what the walk derived, and the ranks a
+  proposer found, which it then checks. A mention of a member
   reads a level only where a term of a member writes a site that is no
   constant (`Block::has_levels`): a site only the check writes beside
   the terms is the block's own.

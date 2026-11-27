@@ -291,7 +291,7 @@ impl Writer {
         member: Member,
         type_: &Typed<Unknown>,
         parameters: u32,
-        tag: Option<u8>,
+        tag: Option<luminus_terms::TagWidth>,
     ) {
         self.builder.former(member, type_.term, parameters, tag);
     }
