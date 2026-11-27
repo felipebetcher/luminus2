@@ -92,6 +92,9 @@ enum TypeAtHand {
 pub(crate) enum FieldsOf {
     /// The binder at a level of the scope around the term.
     Local(u32),
+    /// The record the `Pointer` a binder at a level of the scope holds
+    /// points to, whose field an address of a field names.
+    Pointed(u32),
     /// The result of the function a member is declared to be.
     Result(Target),
     /// A `type` of one constructor, at any arguments.
@@ -397,15 +400,16 @@ impl<R: Read> Printer<'_, R> {
                 primitive, parts, ..
             } => match primitive {
                 Primitive::FieldAddress(field) => {
+                    let name = self.pointed_field_name(parts.get(0), field);
                     then.push(Work::Term(parts.get(0), Around::Given));
-                    then.push(Work::Owned(format!(".{field}.pointer")));
+                    then.push(Work::Owned(format!(".{name}.pointer")));
                 }
-                Primitive::Cut => {
+                Primitive::Cut { .. } => {
                     then.push(Work::Text("cut("));
                     then.push(Work::Term(parts.get(0), Around::Given));
                     then.push(Work::Text(")"));
                 }
-                Primitive::Mend => {
+                Primitive::Mend { .. } => {
                     then.push(Work::Text("mend("));
                     self.list(parts.iter(), then);
                     then.push(Work::Text(")"));
@@ -510,6 +514,34 @@ impl<R: Read> Printer<'_, R> {
             Some(TypeAtHand::Written(type_)) => self.fields_of_type(type_),
             Some(TypeAtHand::Read(of)) => self.naming.fields(of),
             None => None,
+        };
+        fields
+            .and_then(|fields| fields.get(field as usize).cloned().flatten())
+            .unwrap_or_else(|| field.to_string())
+    }
+
+    /// The name of a field of the record an address points to, by its
+    /// number where the record is not at hand: of a binder of the scope,
+    /// or of a field address, whose type is written.
+    fn pointed_field_name(&self, at: Term, field: u32) -> String {
+        let fields = match self.terms.form(at) {
+            Form::Variable(index) if (index as usize) >= self.names.len() => {
+                let out = index - self.names.len() as u32;
+                self.outside
+                    .checked_sub(out + 1)
+                    .and_then(|level| self.naming.fields(FieldsOf::Pointed(level)))
+            }
+            Form::Primitive {
+                primitive: Primitive::FieldAddress(_),
+                type_,
+                ..
+            } => match self.terms.form(type_) {
+                Form::Application { arguments, .. } if arguments.len() == 1 => {
+                    self.fields_of_type(arguments.get(0))
+                }
+                _ => None,
+            },
+            _ => None,
         };
         fields
             .and_then(|fields| fields.get(field as usize).cloned().flatten())
@@ -817,6 +849,8 @@ pub(crate) struct Spelling<'r, 's> {
 struct LocalNames {
     fields: Option<Vec<Option<String>>>,
     constructors: Option<Vec<Option<String>>>,
+    /// The fields of the record its `Pointer` points to.
+    pointed: Option<Vec<Option<String>>>,
 }
 
 /// Where the terms of a member are read: the block in work or another.
@@ -1101,6 +1135,11 @@ impl Naming for Spelling<'_, '_> {
                 .iter()
                 .find(|(at, _)| *at == level)
                 .and_then(|(_, names)| names.fields.clone()),
+            FieldsOf::Pointed(level) => self
+                .locals
+                .iter()
+                .find(|(at, _)| *at == level)
+                .and_then(|(_, names)| names.pointed.clone()),
             FieldsOf::Former(target) => {
                 let (reader, former) = work.target(target);
                 reader.fields_of_former(former)
@@ -1122,6 +1161,7 @@ impl Naming for Spelling<'_, '_> {
                     .find(|(at, _)| *at == level)
                     .and_then(|(_, names)| names.constructors.clone());
             }
+            FieldsOf::Pointed(_) => return None,
             FieldsOf::Former(target) => work.target(target),
             FieldsOf::Result(target) => {
                 let (reader, member) = work.target(target);
@@ -1160,6 +1200,11 @@ fn local_names(check: &mut Elaborator<'_>, term: Term) -> Vec<(u32, LocalNames)>
         let read = match form {
             Form::Projection { value, .. } => Some(value),
             Form::Match { scrutinee, .. } => Some(scrutinee),
+            Form::Primitive {
+                primitive: Primitive::FieldAddress(_),
+                parts,
+                ..
+            } => Some(parts.get(0)),
             _ => None,
         };
         if let Some(read) = read
@@ -1202,11 +1247,19 @@ fn local_names(check: &mut Elaborator<'_>, term: Term) -> Vec<(u32, LocalNames)>
             }
             _ => None,
         };
+        let pointed = match check.pointed(type_) {
+            Ok(Some(of)) => match crate::expression::field_signs(check, of) {
+                Ok(Some((_, signs))) => Some(signs.into_iter().map(|sign| sign.name).collect()),
+                _ => None,
+            },
+            _ => None,
+        };
         found.push((
             level,
             LocalNames {
                 fields,
                 constructors,
+                pointed,
             },
         ));
     }
@@ -1559,7 +1612,7 @@ impl Naming for Dumped<'_> {
 
     fn fields(&self, of: FieldsOf) -> Option<Vec<Option<String>>> {
         let (target, result) = match of {
-            FieldsOf::Local(_) => return None,
+            FieldsOf::Local(_) | FieldsOf::Pointed(_) => return None,
             FieldsOf::Former(target) => (target, false),
             FieldsOf::Result(target) => (target, true),
         };
@@ -1573,7 +1626,7 @@ impl Naming for Dumped<'_> {
 
     fn constructors(&self, of: FieldsOf) -> Option<Vec<Option<String>>> {
         let (block, former) = match of {
-            FieldsOf::Local(_) => return None,
+            FieldsOf::Local(_) | FieldsOf::Pointed(_) => return None,
             FieldsOf::Former(target) => self.resolve(target),
             FieldsOf::Result(target) => {
                 let (block, member) = self.resolve(target);
