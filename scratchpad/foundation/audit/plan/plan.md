@@ -93,6 +93,10 @@ repeat the library, units 32 and 48 remove the rest.
      no bound of steps catches a walk repeated at each level, and only
      the time of the tests of depth shows it. A step for each level
      would, and moves every count of steps.
+   - A recursion opened one call at a time keeps every argument until
+     the opening ends: halving 2 to the 4,000 holds about 2 MB, the
+     square of the bits. `halving.md` beside `units.md` has what keeps
+     them, what was tried and what to do next.
    - One value of a term costs about 400 instructions an evaluation
      against the run of the machine it saves: with it off the base takes
      0.3 G fewer instructions and 0.55 M more steps.
@@ -663,39 +667,11 @@ Stage 1, the defects and the structures their fixes need, is done.
 
 ### Stage 3: fast checking with the cache
 
-Unit 52 runs among the units that run alone (What may run side by
-side). Units 54 and 55 come after 51, and the next stage after them.
+Units 54 and 55 come after 51, and the next stage after them.
 
 These units close no row of the maps. `cache.md` is the user's ask, and
 phases 31 and 32 hold what was measured. The design stays a hypothesis
 each unit researches before it builds.
-
-#### 52. Conversion as one run of the machine
-
-- **Subject.** Phases 32, last items:
-  - conversion is not a work list, so a value nested through a field
-    that is not its last costs a frame of the thread per level;
-  - a recursion opened one call at a time keeps each argument until the
-    check ends. Halving 2 to the 4,000 holds more than a megabyte.
-
-  Conversion answers equal, apart or blocked, goes on past a pair it
-  cannot decide, makes a difference in one place (`Check::different`),
-  and is the same comparison as the question of where two types differ
-  (`blocked_beside`, `undecided.rs`, `Difference`). A pair found equal
-  is an answer the region keeps with what it read (`answers.rs`). A work
-  list keeps all of that; how is to be designed again on it. Today a
-  walk that nests grows its own stack (`luminus_structures`,
-  `GrowingStack`), bounded by `Limits::stack`. What a pair read needs
-  no frame: a reading is a place in what the region notes
-  (`ReadingStart`), and a pair read what was noted between its first
-  turn and its answer. The frame "the answer of this pair goes to key
-  k" takes the place of `first` in `compare_pairs`.
-- **Rows.**
-  - A value nested 100,000 deep through its first field, compared with
-    itself.
-  - The halving, in bounded memory.
-- **Needs.** Nothing.
-- **Size.** M, about 2,500 lines. No review measured it.
 
 #### 54. The records of a block: what is left
 
@@ -1056,7 +1032,7 @@ that change the same mechanism or the same large file:
 | 26c a request waits | the moves (26), the index of the search (16b) | 33, 34 (`tokens/`) |
 | 27 casts | deciders (18) | 28 (`equality.rs`); `casts.rs` |
 | 28 shared equalities | deciders, numbers (23) | 27 (`equality.rs`); 18, 30 (`unify.rs`) |
-| 29 views | numbers (23), the attribute table | 5, 52 (`convert.rs`) |
+| 29 views | numbers (23), the attribute table | 5 (`convert.rs`) |
 | 30 literals at keys | numbers, cases (24) | 28 (`unify.rs`); 9 (`literals.rs`) |
 | 31 rules with conditions | roles, cases (24) | 32 (`contents.rs`) |
 | 32 `Full`, `Filled` | rules (31), deciders | 31, 48 |
@@ -1077,7 +1053,6 @@ that change the same mechanism or the same large file:
 | 48 the rest of `Valid` | the layout decoder (39), `Full` (32), bytes (47) | 47 |
 | 65 a `match` on a known name | the rows (`rows.rs`), the meetings of ends (`meetings.rs`), `occurs_as` | none |
 | 51 the library as root | everything | everything |
-| 52 conversion | conversion with three answers (`undecided.rs`), the answers the region keeps (`answers.rs`), `GrowingStack` | 2 (`compare_equalities`), 5, 29 (`convert.rs`) |
 | 54, 55 the cache | the records and the store (`luminus_records`, `luminus_cache`), the copies (10), the table of shapes (6), `Kernel::admit_shape` | each other |
 | 56 to 61 code | copies (10), the layout decoder (39), the C prototype (7), instances (25) | each the next |
 
@@ -1092,7 +1067,7 @@ out of the lanes: units with no section left.
    36 [33], 38 [33], 47 [33] and 48 [47], one at a time.
 2. **Functions, loops and waits:** 41b → 41 → 42 → 44 → 45 [42, 44] →
    46 [45].
-3. **Alone:** 65 and 52, one at a time.
+3. **Alone:** 65.
 
 Then 51 alone, and the language is whole. Then 54 and 55, and the code
 (56 to 61) in sequence.
@@ -1143,7 +1118,6 @@ unit not yet done. These are starting points, not answers.
 | 46 | The global universe-constraint graphs of Rocq and Lean, checked by lookup. |
 | 47, 48 | CompCert's memory model (Leroy and Blazy). The validity invariants of RustBelt and Miri. RefinedC. |
 | 65 | Agda's and Lean's elaboration of a `match` on a term that is no variable: the term generalized in the goal (`generalizing`), and Coq's `match ... as ... return`. |
-| 52 | Grégoire and Leroy, *A compiled implementation of strong reduction* (ICFP 2002). The Krivine machine. Lean 4's kernel `whnf`. |
 | 54, 55 | salsa and rustc's red-green. *Build systems à la carte* (Mokhov, Mitchell and Peyton Jones). Hashing modulo alpha (Maziarz et al., PLDI 2021); `cache.md`. |
 | 56 to 61 | Cranelift and `rustc_codegen_llvm`. The LLVM LangRef. The System V AMD64 and AAPCS64 calling conventions. The mapping of C11 atomics to hardware (Batty et al.). |
 
@@ -1199,7 +1173,7 @@ Every row of the maps is placed. Four groups need a word.
   - 24g: units 15 and 41;
   - 25: units 3, 4, 42, 46 and 50;
   - 27: units 9, 10 and 56;
-  - 31 and 32: units 46 and 52 to 55;
+  - 31 and 32: units 46, 54 and 55;
   - 33: units 22 and 50;
   - block 8: unit 51.
 - **From #965, the library as the root**
@@ -1315,18 +1289,19 @@ but none of these builds the compiler.
 
 ## 4. The total, and where the estimate is weakest
 
-A unit lands once, when its rows pass, in about 15 to 20 minutes. 26 units
-are left, about 71 hours of sessions by their sizes: stage 2, 17 units,
-about 45 and unit 51; the cache, 3 units, about 8; the code, 6 units,
-about 18. A third of each is builds and tests. The lanes bring stage 2
-to about 23 hours, the length of the longest lane, and 51, if the lanes
-stay full.
+The measure of what is left is the rows of the maps the units hold, not
+the units: 79 rows in 27 entries, of which the tokens lane has
+ten entries, the functions lane seven, 65 alone, 51, the cache two and
+the code six. A unit that cannot finish in one session stays open and
+is continued (`units.md`, A unit makes no unit), so an entry is more
+than one session where it is large. A third of a session is builds and
+tests.
 
 **Where the estimate is weakest, most uncertain first.**
 1. **Code generation (units 56 to 61).** Nothing exists, no session has
    built a backend here, and the choice of how code is emitted is still
    open. Each size is a guess at the scale of a phase.
-2. **The cache (units 52, 54 and 55).** The design of 52 and 55 is a
+2. **The cache (units 54 and 55).** The design of 55 is a
    hypothesis to be researched. Unit 55 could turn out to be two.
 3. **The library as the root (unit 51).** It is whatever remains, which
    is unknown until stage 2 is done.
