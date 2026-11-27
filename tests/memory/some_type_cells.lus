@@ -33,3 +33,27 @@ size = function (
 Kept = function (T: Type = _, vector: Pointer(Box(T = T)), n: Natural) -> ghost Type {
     Equal(n, n)
 };
+
+// memory.md, A local with an address: `x.pointer` is a `Pointer` of its
+// type with the positional value parameters left out, but one its layout
+// reads; a read by name, where code runs or not, is the value.
+local = function (c: Measured(3)) -> Pointer(Measured) {
+    x: Measured(3) = c;
+    x.pointer
+};
+known = function (c: Measured(3)) -> (got: u64, same: got == c.value) {
+    x: Measured(3) = c;
+    p = x.pointer;
+    mutable x = c;
+    (got = x.value, same = .Reflexivity)
+};
+erased = function (c: Measured(3)) -> Pointer(Measured) {
+    x: Measured(3) = c;
+    same: ghost Equal(x, c) = .Reflexivity;
+    x.pointer
+};
+Sized = type (n: Natural) { (items: Array(u64, n)) };
+read = function (s: Sized(2)) -> Pointer(Sized(2)) {
+    x: Sized(2) = s;
+    x.pointer
+};

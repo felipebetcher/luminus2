@@ -22,6 +22,11 @@
 //! what it gives back, so the access is a local of its own, which a loop
 //! carries as it is.
 //!
+//! A local of a `type` applied is held at the some-type that leaves out
+//! its positional value parameters, but those its layout reads
+//! (`some::of_cell`), its value packed: `x.pointer` is a `Pointer` of
+//! that some-type, and a read goes through to the value.
+//!
 //! The address of a field of the record in a cell is `field_address`,
 //! read off the record of the frame of the cell.
 //!
@@ -91,6 +96,12 @@ fn made<'s>(
     (initial, held): (Value, Value),
     of_statement: bool,
 ) -> Elab<Local> {
+    // A `type` applied is held at the some-type that leaves out its
+    // positional value parameters, its value packed.
+    let (held, packed) = match crate::some::of_cell(check, held)? {
+        Some((some, _)) => (some, true),
+        None => (held, false),
+    };
     let cell = role(check, node, Role::FrameCell)?;
     let write = role(check, node, Role::Write)?;
     let cell_call = move |check: &mut Elaborator<'s>| {
@@ -106,7 +117,14 @@ fn made<'s>(
     let write_call = move |check: &mut Elaborator<'s>, at: Local| {
         let write = write.clone_walked(check)?;
         let address = check.walked_apart(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, at)?))?;
-        let given = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(initial)?))?;
+        let given = check.walked_apart(|check| {
+            let given = check.written_typed(initial)?;
+            if packed {
+                let expected = check.as_type(held)?;
+                return crate::some::packed(check, node, given, expected);
+            }
+            Ok::<_, Stop>(given)
+        })?;
         call_written(
             check,
             node,
@@ -227,9 +245,13 @@ pub(crate) fn read(
                 Message::new("the cell of this local holds no value here: write it first"),
             ));
         };
+        // A cell of a some-type holds the value packed.
+        let value = match crate::some::fields(check, cell.held)? {
+            Some(count) => check.field_of(value, count as u32 - 1)?,
+            None => value,
+        };
         return Ok(check.written_typed(value)?);
     }
-    let _ = cell;
     let address = check.variable(Fresh::NEW, at)?;
     crate::places::read_cell(check, node, address)
 }

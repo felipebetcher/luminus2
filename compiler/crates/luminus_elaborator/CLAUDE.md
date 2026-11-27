@@ -185,7 +185,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   them, the holes in the place of their arguments, and the one driver
   of a telescope of binders, of a function type and of a tuple type
   (`function_type_driven`, `tuple_type_driven`).
-- `some`: some value of a type, which is a tuple type to the kernel.
+- `some`: some value of a type, which is a tuple type to the kernel,
+  told by its shape (`Check::some_type`): where one is formed, packed and
+  gone through, and the some-type a local's cell is at (`of_cell`).
 - `statements`: a block and its statements, written as one sequence.
 - `termination`: which cycles of calls of a block are whole, and the list
   each definition goes down by.
