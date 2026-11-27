@@ -26,7 +26,7 @@
 //! seen as an array.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Expected, Fresh, Shape, Standing, Typed, Value, Walked};
+use luminus_kernel::{Expected, Fresh, Shape, SizedPart, Standing, Typed, Value, Walked};
 use luminus_structures::natural;
 use luminus_syntax::{Children, Node};
 use luminus_terms::{Known, Table, Unknown};
@@ -217,7 +217,10 @@ pub(crate) fn repeated(
                 let typed = check_against(check, item, asked)?;
                 crate::front::named(check, item, &began, typed)
             };
-            let typed = check.array(Fresh::NEW, asked, cells, 1, true, walk)?;
+            let step = check.array(Fresh::NEW, asked, cells, 1, true)?;
+            let typed = crate::parts::driven(check, step, |check, position, expected| {
+                walk(check, position, crate::parts::asked(expected)?)
+            })?;
             return crate::expression::checked(check, node, typed, expected).map(Some);
         }
         return Err(check.run_mut().error(
@@ -246,7 +249,7 @@ fn literal<'s>(
     expected: Expected<Unknown>,
     count: &[u32],
     repeated: bool,
-    walk: impl FnMut(&mut Ck<'s>, usize, Expected<Unknown>) -> Elab<Typed<Unknown>> + Send + Clone,
+    mut walk: impl FnMut(&mut Ck<'s>, usize, Expected<Unknown>) -> Elab<Typed<Unknown>> + Send,
 ) -> Elab<Typed<Unknown>> {
     let at_count = match check.closed_natural(array.length)? {
         Some(length) if length == count => None,
@@ -264,11 +267,19 @@ fn literal<'s>(
     let cells = cells_type(check, node, array.held)?;
     let typed = if erased_here(check) && !repeated {
         let list = expected_of(check, cells)?;
-        let walked = check.walked_apart(|check| check.list(Fresh::NEW, list, items, walk))?;
+        let walked = check.walked_apart(|check| {
+            let step = check.list(Fresh::NEW, list, items)?;
+            crate::parts::driven(check, step, |check, position, expected| {
+                walk(check, position, crate::parts::asked(expected)?)
+            })
+        })?;
         let array = array_type(check, asked.type_())?.ok_or(luminus_kernel::Wrong::Malformed)?;
         sized(check, node, walked, array)?
     } else {
-        check.array(Fresh::NEW, asked, cells, items, repeated, walk)?
+        let step = check.array(Fresh::NEW, asked, cells, items, repeated)?;
+        crate::parts::driven(check, step, |check, position, expected| {
+            walk(check, position, crate::parts::asked(expected)?)
+        })?
     };
     if at_count.is_none() {
         return Ok(typed);
@@ -293,13 +304,17 @@ pub(crate) fn sized(
         ));
     };
     let at = at_node(node);
-    check.sized(
-        Fresh::NEW,
-        |check| Ok::<_, Stop>(check.written_typed(array.type_)?),
-        |check| crate::resolve::member(check, block, member),
-        |_| Ok(cells.part()),
-        |check, asked| Ok(unknown_at(check, asked, at, Purpose::Hole { owed: None })?.1),
-    )
+    let mut cells = Some(cells);
+    let step = check.sized(Fresh::NEW);
+    crate::parts::driven(check, step, |check, part, expected| match part {
+        SizedPart::Type => Ok(check.written_typed(array.type_)?),
+        SizedPart::Statement => crate::resolve::member(check, block, member),
+        SizedPart::Cells => Ok(cells.take().ok_or(luminus_kernel::Wrong::Malformed)?.part()),
+        SizedPart::Length => {
+            let asked = crate::parts::asked(expected)?;
+            Ok(unknown_at(check, asked, at, Purpose::Hole { owed: None })?.1)
+        }
+    })
 }
 
 /// A list of cells where an array is expected: the list seen as the

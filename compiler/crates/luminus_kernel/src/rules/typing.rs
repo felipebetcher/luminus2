@@ -80,6 +80,7 @@ use luminus_terms::{
 use crate::rules::action::Verdict;
 use crate::rules::asked::Asked;
 use crate::rules::call::CallStep;
+use crate::rules::cells::{CutPart, MendPart, SizedPart};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::{Given, Obligation, Raised, Subject, SubjectKind};
@@ -2889,14 +2890,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     return Err(Wrong::Malformed.into());
                 }
                 let expected = self.expected(type_);
-                self.list(
-                    Self::read_node(term, environment),
-                    expected,
-                    items.len(),
-                    |check, position, expected| {
-                        check.check(items[position], environment, expected.type_())
-                    },
-                )
+                let step = self.list(Self::read_node(term, environment), expected, items.len())?;
+                self.parts_driven(step, |check, position, expected| {
+                    check.part_of(items[position], environment, expected)
+                })
             }
         }
     }
@@ -2932,14 +2929,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.leave();
         walked?;
         let expected = self.expected(stated[0]);
-        self.array(
-            Self::read_node(term, environment),
-            expected,
-            stated[1],
-            items.len(),
-            repeated,
-            |check, position, expected| check.check(items[position], environment, expected.type_()),
-        )
+        let node = Self::read_node(term, environment);
+        let step = self.array(node, expected, stated[1], items.len(), repeated)?;
+        self.parts_driven(step, |check, position, expected| {
+            check.part_of(items[position], environment, expected)
+        })
     }
 
     /// The type of a list of cells seen as an array, of a finished term.
@@ -2958,13 +2952,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Err(Wrong::Malformed.into());
         };
-        self.sized(
-            Self::read_node(term, environment),
-            |check| check.infer(type_, environment),
-            |check| check.infer(statement, environment),
-            |check| check.infer(cells, environment),
-            |check, expected| check.check(length, environment, expected.type_()),
-        )
+        let step = self.sized(Self::read_node(term, environment));
+        self.parts_driven(step, |check, part, expected| {
+            let term = match part {
+                SizedPart::Type => type_,
+                SizedPart::Statement => statement,
+                SizedPart::Cells => cells,
+                SizedPart::Length => length,
+            };
+            check.part_of(term, environment, expected)
+        })
     }
 
     /// The type of a tuple type of a finished term. Each form that holds
@@ -3070,9 +3067,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::Malformed.into());
         };
         let at = self.infer(at, environment)?;
-        self.field_address(Self::read_node(term, environment), at, field, |check| {
-            check.infer(type_, environment)
-        })
+        let step = self.field_address(Self::read_node(term, environment), at, field)?;
+        self.parts_driven(step, |check, _, _| check.infer(type_, environment))
     }
 
     /// The type of a cut of a finished term.
@@ -3085,11 +3081,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Form::Cut { access, pieces } = self.run.root().form(term) else {
             return Err(Wrong::Malformed.into());
         };
-        self.cut(
-            Self::read_node(term, environment),
-            |check| check.infer(pieces, environment),
-            |check| check.infer(access, environment),
-        )
+        let step = self.cut(Self::read_node(term, environment));
+        self.parts_driven(step, |check, part, _| {
+            let term = match part {
+                CutPart::Pieces => pieces,
+                CutPart::Access => access,
+            };
+            check.infer(term, environment)
+        })
     }
 
     /// The type of a mend of a finished term.
@@ -3108,13 +3107,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::Malformed.into());
         };
         let pieces: Vec<Term> = pieces.iter().collect();
-        self.mend(
-            Self::read_node(term, environment),
-            |check| check.infer(type_, environment),
-            |check| check.infer(shell, environment),
-            pieces.len(),
-            |check, position| check.infer(pieces[position], environment),
-        )
+        let step = self.mend(Self::read_node(term, environment), pieces.len());
+        self.parts_driven(step, |check, part, _| {
+            let term = match part {
+                MendPart::Type => type_,
+                MendPart::Shell => shell,
+                MendPart::Piece(position) => *pieces.get(position).ok_or(Wrong::Malformed)?,
+            };
+            check.infer(term, environment)
+        })
     }
 
     /// The type of a call of a finished term.

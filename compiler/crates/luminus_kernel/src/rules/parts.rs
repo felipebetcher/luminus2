@@ -173,3 +173,25 @@ impl<'s, R: Run<'s>, P: Parts<'s, R>> crate::rules::undecided::sealed::Sealed
     for PartWaits<'s, R, P>
 {
 }
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// Refuses unless a type fits another, by conversion alone: what a
+    /// rule whose premises are parts checks of a type it read off a part
+    /// against what it derives (the top of this module), which solves
+    /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// `Mismatch`, `Level` where the levels refuse, and the unknown the
+    /// comparison waits on, where it is blocked.
+    pub(crate) fn fits_alone(
+        &mut self,
+        found: Value<R::Unknown>,
+        expected: Value<R::Unknown>,
+    ) -> Rule<'s, (), R> {
+        match self.fit_or_waits(found, expected)? {
+            Compared::Holds => Ok(()),
+            Compared::Waits(blocked, _) => Err(self.refusal_of(blocked)),
+        }
+    }
+}
