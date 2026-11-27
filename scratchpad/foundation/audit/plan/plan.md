@@ -285,6 +285,19 @@ Stage 1, the defects and the structures their fixes need, is done.
   content. The rule on erased paths lets a projection of an access's
   content through, since it reads no memory. `cells::content_field`
   already has that branch, and nothing reaches it today.
+- **From unit 33.** The cut by field with a shell of a former other than
+  `Access` whose token holds the content of its cell (`language/tokens.md`,
+  The moves; decision 1.3). Its program, `a5/m2/shell_other_former.lus`: a
+  program's own `Mine(at, content, part)` lends one field and is mended
+  whole, the erased field kept by the shell. `Divisible` cannot give it:
+  its family has no content, and its mend has nothing to rebuild an erased
+  field from. What it asks: a trait of `memory.lus` over the token as a
+  function of the cell's type, address, content and part, whose instance is
+  an `external`; the cut and the mend of a field step taking that instance
+  in the shell's place as they take `Divisible`'s (`divided.rs` of each
+  crate); and a shell that names the family it was cut from, since
+  `Shell(at, content, part, taken, kept)` gives an access back. It is this
+  unit's, since this unit reworks the shell (`kept`).
 - **Library and model.** None.
 - **Needs.** Units 32, 33 and 37.
 - **Size.** L, about 3,500 lines (phases 24e).

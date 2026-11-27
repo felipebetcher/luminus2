@@ -213,8 +213,13 @@ scope. There is one trait for each kind of move:
   for every record: so the trait has no field, the checker writes the cut and
   the mend as it does for an access, and an instance is the assumption that
   its former is so cut. Only `memory.lus` writes its constructor, so an
-  instance elsewhere is an `external`. The cut of an `Access` by field, and
-  its mend with the shell, are built into the checker
+  instance elsewhere is an `external`.
+- The cut by field with a shell, and its mend, of a former other than
+  `Access` whose token holds the content of its cell: the shell keeps what
+  no field gives, the erased fields of the content, so the mend gives the
+  content back whole, as an access's does. A token with no content leaves
+  nothing for a shell, and its cut is `Divisible`'s. The cut of an `Access`
+  by field, and its mend with the shell, are built into the checker
   ([What is built in](memory.md#what-is-built-in)).
 - The cut of an array by range and by cell, and its mend.
 

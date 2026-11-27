@@ -164,34 +164,43 @@ check comes first:
   (`-- net=meetings pairs=all PROGRAM`, under a minute), never by
   running the whole again. `check.sh` stops at its first failure: fix
   it, rerun what failed, go through the rest of what `check.sh` runs
-  by hand, each part once, and run `check.sh` whole once more only
-  before landing.
+  by hand, each part once; `check.sh` whole is run again by the
+  landing.
 - A change in how rules meet (the count, the search, a `match`, a
   meeting of paths) is checked on the meetings with every pair before
   it is built upon, `-- net=meetings pairs=all`, about 4 minutes in the
   background: five such changes each broke a meeting that `check.sh`
   does not hold, and finding them later took a session two hours of
   halving.
-- Merge `origin/main` before the whole runs, never after them: a result
-  on a tip without `main` does not carry over, and five sessions paid
-  both runs twice for it.
+- The whole runs are run by `./land.sh`, once, on the commit that
+  lands (below). A whole run on a tip without `main` does not carry
+  over, and five sessions paid both runs twice for it.
 - A long run goes in the background, and you work meanwhile on what
   does not need its answer: the documents, the plan file, the report.
   No loop that sleeps and looks; the harness tells you when it ends.
 - The shell is zsh: quote a pattern (`grep --include='*.rs'`), and there
   is no `timeout`.
 
-**A unit lands itself.** With `origin/main` merged in, `check.sh` and
-the closing run passing on that commit, and the tree clean:
+**A unit lands itself, in its turn.** With your work committed and the
+tree clean, run `./land.sh` from the root of your worktree, in the
+background. It waits for its turn among the sessions on this machine,
+merges `origin/main`, runs `compiler/check.sh` and the closing run once
+on that commit, and moves `main` forward to it; it ends by saying where
+`main` is, or what failed. One landing runs at a time, so no session
+runs the whole tests on a `main` that moves under it, and no two whole
+runs slow each other.
 
-    git push origin HEAD:main
+So the whole runs are the script's, and you do not run them before it.
+Before it you run what is cheap, above: the tests your changes concern,
+the structure test, the net over every program for what every program
+passes through, the meetings with every pair for a change in how rules
+meet. While it runs, write the report. Where it fails, look at the
+failure on its one program, fix, commit, and run it again. Where
+`origin/main` does not merge, merge it by hand first: that is the one
+time you meet another unit's change, and it is read with care.
 
-If the push is refused, `main` moved: merge it, run both again, push
-again. Where what moved is only what no test reads (`scratchpad/`),
-check that `compiler/`, `tests/`, `library/`, `language/` and `model/`
-are the same as on the commit both runs passed on, and push without
-running again. `main` moves only so, forward, on a commit both runs passed.
-The closing run is run at every landing, since `check.sh` checks each
+`main` moves only so, forward, on a commit both runs passed. The
+closing run is part of every landing because `check.sh` checks each
 kind of meeting once, on the smallest program that has it, and on the
 round on the kernel's shape five pieces each broke a meeting that
 showed only on a larger program. Then report, and delete your plan
