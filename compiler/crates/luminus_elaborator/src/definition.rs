@@ -327,7 +327,8 @@ pub fn elaborate<'s>(
             // block states of its levels, with the ranks found
             // here, and admits it or says why not.
             let (block, admitted) = if whole {
-                let shown = run.kernel.admit(block, LeastRanks::new(limits));
+                let rows = names.rows_in_force(program);
+                let shown = run.kernel.admit(block, rows, LeastRanks::new(limits));
                 match shown.admitted {
                     Ok(admitted) => (shown.block, Some(admitted)),
                     Err(refused) => {

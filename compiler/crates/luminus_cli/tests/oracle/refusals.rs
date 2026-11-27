@@ -133,6 +133,7 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
             ),
         ),
         Wrong::NoRule => (32, Mutant),
+        Wrong::NotStatedAsRead => (94, Mutant),
         Wrong::ActionNotStated => (33, Mutant),
         Wrong::ActionNotWitnessed => (34, Mutant),
         Wrong::NewValueInsideExpression => (35, Mutant),
@@ -389,6 +390,7 @@ pub fn reasons() -> Vec<Wrong> {
         ]
         .map(Wrong::Given),
     );
+    reasons.push(Wrong::NotStatedAsRead);
     reasons
 }
 

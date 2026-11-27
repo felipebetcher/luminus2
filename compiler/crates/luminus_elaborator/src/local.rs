@@ -455,9 +455,10 @@ fn shaped<'s>(check: &mut Ck<'s>, former: Member) -> Elab<Typed<Unknown>> {
     };
     let key = crate::definition::shape_key(&run.own_types, former);
     let limits = run.kernel.limits();
+    let rows = run.rows_in_force();
     let shown = run
         .kernel
-        .admit_shape(block, key, luminus_kernel::LeastRanks::new(limits));
+        .admit_shape(block, key, rows, luminus_kernel::LeastRanks::new(limits));
     if let Err(refused) = shown.admitted {
         let places: Vec<crate::names::Place> = group
             .iter()

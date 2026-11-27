@@ -33,9 +33,12 @@ pub type KnownApplied<U> = (Known, Vec<Value<U>>);
 
 /// The mention a frozen block states it read beside its terms, by the
 /// role a rule asks for and the member that role names
-/// (`Known::stating`), the lemma of a rule naming itself.
-pub(crate) type StatedReads =
-    luminus_structures::Map<(Stating, Option<crate::rules::rules_in_force::Symbol>), Term>;
+/// (`Known::stating`), the lemma of a rule naming itself: the mention,
+/// and the member it mentions.
+pub(crate) type StatedReads = luminus_structures::Map<
+    (Stating, Option<crate::rules::rules_in_force::Symbol>),
+    (Term, crate::rules::rules_in_force::Symbol),
+>;
 use crate::rules::run::{Part, Refusal, Run, Wrong};
 use crate::rules::value::{
     Arguments, Environment, Global, Head, Instance, NeutralNode, RigidNode, Value,
@@ -417,11 +420,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the role `stating` of the member `member` of `block`, and its
     /// mention evaluated, checked to be stated that role of that member,
     /// so whoever gave it is taken on trust in nothing. A frozen block
-    /// states the mention (`stated_reads`); a run that writes reads the
-    /// member of any role but a rule's, whose lemma names itself, by its
-    /// row (`stated.rs`), and the check writes the mention, once a
-    /// member, at a site of its own where its block has levels. None
-    /// where there is no such mention. O(1) past evaluating the
+    /// states the mention (`stated_reads`); a run that writes writes it.
+    /// None where there is no such mention. O(1) past evaluating the
     /// mention.
     ///
     /// # Errors
@@ -483,25 +483,41 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The mention the block in work states it read in the role
-    /// `stating` of `named`: read off the frozen block, or written by a
-    /// run that writes. O(1) expected.
+    /// `stating` of `named`. The member is the one its row answers
+    /// (`stated.rs`), from the rows the driver gives, whatever the block
+    /// states; a rule's lemma names itself. A run that writes writes the
+    /// mention, once a member, at a site of its own where its block has
+    /// levels. A frozen block states it: a mention of another member is
+    /// none here, and the admission refuses a block that states
+    /// otherwise than a row it asked answers (`Kernel::admit`). A lemma
+    /// it does not state is no rule in force, which only refuses more.
+    /// O(1) expected.
     fn stated_read(
         &mut self,
         stating: Stating,
         named: Option<(&'s Arc<Block>, Member)>,
     ) -> Result<Option<Term>, Wrong> {
-        if let Some(stated) = self.stated_reads {
-            let named = named
-                .map(|(block, member)| crate::rules::rules_in_force::Symbol::of(block, member));
-            return Ok(stated.get(&(stating, named)).copied());
-        }
-        if !Check::<'s, R>::WRITES {
-            return Ok(None);
-        }
         let member = match (stating, named) {
             (Stating::Rule, named) => named,
             _ => self.stated_row(crate::rules::stated::StatedRow::stating(stating, named)),
         };
+        if let Some(stated) = self.stated_reads {
+            let named = named
+                .map(|(block, member)| crate::rules::rules_in_force::Symbol::of(block, member));
+            let mention = stated.get(&(stating, named)).copied();
+            return Ok(match (stating, member, mention) {
+                (Stating::Rule, _, mention) => mention.map(|(mention, _)| mention),
+                (_, Some((block, member)), Some((mention, mentions)))
+                    if mentions == crate::rules::rules_in_force::Symbol::of(block, member) =>
+                {
+                    Some(mention)
+                }
+                _ => None,
+            });
+        }
+        if !Check::<'s, R>::WRITES {
+            return Ok(None);
+        }
         let Some((block, member)) = member else {
             return Ok(None);
         };

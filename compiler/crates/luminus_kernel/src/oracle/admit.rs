@@ -58,6 +58,7 @@ use crate::rules::facts::{Keeping, Ranks};
 use crate::rules::level::check_table;
 use crate::rules::rules_in_force::{InForce, Rule, Rules, Symbol};
 use crate::rules::run::{Limits, Refusal, Run, Wrong};
+use crate::rules::stated::{RowsInForce, StatedRow, StatedRows};
 use crate::rules::tries::{Tried, Trying};
 use crate::rules::typed::Typed;
 use crate::rules::typed::{Expected, Frozen};
@@ -553,16 +554,13 @@ impl Stated {
             mentions: Map::default(),
         };
         for &mention in block.rules() {
-            let Form::Mention(Target::Imported(import), _) = block.form(mention) else {
+            let Some((lemma, member)) = stated_member(block, mention) else {
                 return Err(Wrong::NoRule);
             };
-            let (lemma, member) = block.imported(import);
-            if let Some((stating, named)) = lemma.known(member).and_then(Known::stating) {
-                let named = named.map(|named| {
-                    let (of, named) = crate::rules::rules_in_force::named(lemma, named);
-                    Symbol::of(of, named)
-                });
-                stated.mentions.insert((stating, named), mention);
+            if let Some(row) = role_of(lemma, member) {
+                stated
+                    .mentions
+                    .insert(row, (mention, Symbol::of(lemma, member)));
                 continue;
             }
             let rule = Rule::read(lemma, member).ok_or(Wrong::NoRule)?;
@@ -572,12 +570,81 @@ impl Stated {
                 return Err(Wrong::NoRule);
             }
             stated.rules = stated.rules.with(Arc::new(rule));
+            let symbol = Symbol::of(lemma, member);
             stated
                 .mentions
-                .insert((Stating::Rule, Some(Symbol::of(lemma, member))), mention);
+                .insert((Stating::Rule, Some(symbol)), (mention, symbol));
         }
         Ok(stated)
     }
+
+    /// Refuses a block that states otherwise than the rows its rules
+    /// asked answer: no mention where a member answers, one of another
+    /// member, or one where none answers. Every row asked is in `asked`,
+    /// an attempt given up included, so no rule can answer this for the
+    /// block by what it does with a refusal. O(the rows asked).
+    fn as_read(&self, rows: RowsInForce<'_>, asked: &[StatedRow]) -> Result<(), Refused> {
+        for &row in asked {
+            let StatedRow::Stating(stating, named) = row else {
+                continue;
+            };
+            let answered = rows
+                .member(row)
+                .map(|(block, member)| Symbol::of(block, member));
+            let stated = self
+                .mentions
+                .get(&(stating, named))
+                .map(|&(_, member)| member);
+            if answered != stated {
+                return Err(Refused {
+                    member: None,
+                    reason: Wrong::NotStatedAsRead,
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The member a mention a block states it read names: one of another
+/// block, or none.
+fn stated_member(block: &Block, mention: Term) -> Option<(&Arc<Block>, Member)> {
+    let Form::Mention(Target::Imported(import), _) = block.form(mention) else {
+        return None;
+    };
+    Some(block.imported(import))
+}
+
+/// The role a member is stated in that a rule asks it by, and the member
+/// that role names (`Known::stating`); none for a lemma of a rule.
+fn role_of(lemma: &Arc<Block>, member: Member) -> Option<(Stating, Option<Symbol>)> {
+    let (stating, named) = lemma.known(member).and_then(Known::stating)?;
+    let named = named.map(|named| {
+        let (of, named) = crate::rules::rules_in_force::named(lemma, named);
+        Symbol::of(of, named)
+    });
+    Some((stating, named))
+}
+
+/// The rows a block the kernel admitted read, each with the member that
+/// answered it: the members it states it read in a role. Admitted, it
+/// states exactly what the rows of its scope answered for every row
+/// its rules asked (`Kernel::admit`), so a copy of it is shown again
+/// with these and no scope. O(the mentions it states).
+#[must_use]
+pub fn rows_stated(block: &Block) -> StatedRows {
+    let mut rows = StatedRows::default();
+    for &mention in block.rules() {
+        if let Some((lemma, member)) = stated_member(block, mention)
+            && let Some((stating, named)) = role_of(lemma, member)
+        {
+            rows.insert(
+                StatedRow::Stating(stating, named),
+                (Arc::clone(lemma), member),
+            );
+        }
+    }
+    rows
 }
 
 impl Run<'_> for Admission {
@@ -749,10 +816,21 @@ impl Kernel {
     /// checked against them. Nothing stands between the walk and the
     /// check: a block is admitted here or not at all.
     ///
+    /// `rows` are the members of the library the scope of the block
+    /// answers rows with (`stated.rs`): the same its elaboration was
+    /// given. A rule that asks a row reads the member there, and the
+    /// block must state the mention of that member, and none where no
+    /// member answers (`NotStatedAsRead`).
+    ///
     /// Time: the typing of the terms, what the ranks cost, and O(depth)
     /// lookups for each fact kept.
-    pub fn admit(&mut self, block: Block, ranks: impl Ranks + 'static) -> Shown {
-        self.admit_reading(block, ranks, &[]).0
+    pub fn admit(
+        &mut self,
+        block: Block,
+        rows: RowsInForce<'_>,
+        ranks: impl Ranks + 'static,
+    ) -> Shown {
+        self.admit_reading(block, rows, ranks, &[]).0
     }
 
     /// Admits a block as `admit` does, and tries each pair of a term of
@@ -766,10 +844,11 @@ impl Kernel {
     pub fn admit_trying(
         &mut self,
         block: Block,
+        rows: RowsInForce<'_>,
         ranks: impl Ranks + 'static,
         tries: &[(Term, Term)],
     ) -> (Shown, Vec<Tried>) {
-        let (shown, answers) = self.admit_reading(block, ranks, tries);
+        let (shown, answers) = self.admit_reading(block, rows, ranks, tries);
         (
             shown,
             answers.unwrap_or_else(|| vec![Tried::NotWalked; tries.len()]),
@@ -781,6 +860,7 @@ impl Kernel {
     fn admit_reading(
         &mut self,
         mut block: Block,
+        rows: RowsInForce<'_>,
         ranks: impl Ranks + 'static,
         tries: &[(Term, Term)],
     ) -> (Shown, Option<Vec<Tried>>) {
@@ -809,7 +889,7 @@ impl Kernel {
         // walk reads the `max` of a sort of the block in work from the
         // block, so a table stated before it would be read unchecked.
         block.forget_levels();
-        let (walked, recorded, blamed, given) = {
+        let (walked, asked, recorded, blamed, given) = {
             let stated = match Stated::of(&block) {
                 Ok(stated) => stated,
                 Err(reason) => {
@@ -825,19 +905,37 @@ impl Kernel {
             };
             let keeping = Keeping::new(&block, self.limits, Box::new(ranks));
             if tries.is_empty() {
-                let (walked, keeping) = self.walk(&block, Frozen::new(&block), &stated, keeping);
+                let (walked, asked, keeping) =
+                    self.walk(&block, Frozen::new(&block), &stated, rows, keeping);
                 let blamed = keeping.blamed();
                 let recorded = keeping.finish();
-                (walked, recorded, blamed, Vec::new())
+                (walked, asked, recorded, blamed, Vec::new())
             } else {
                 let trying = Trying::new(tries);
                 let work = Frozen::trying(&block, &trying);
-                let (walked, keeping) = self.walk(&block, work, &stated, keeping);
+                let (walked, asked, keeping) = self.walk(&block, work, &stated, rows, keeping);
                 let blamed = keeping.blamed();
                 let recorded = keeping.finish();
-                (walked, recorded, blamed, trying.answers())
+                (walked, asked, recorded, blamed, trying.answers())
             }
         };
+        // What the block states it read in a role is the walk's to keep
+        // too: the rows its rules asked, so that the block states what it
+        // read and no more. A lemma of a rule stays as stated.
+        let asked: luminus_structures::Set<StatedRow> = asked.into_iter().collect();
+        let read: Vec<bool> = block
+            .rules()
+            .iter()
+            .map(|&mention| {
+                stated_member(&block, mention)
+                    .and_then(|(lemma, member)| role_of(lemma, member))
+                    .is_none_or(|(stating, named)| {
+                        asked.contains(&StatedRow::Stating(stating, named))
+                    })
+            })
+            .collect();
+        let mut read = read.into_iter();
+        block.keep_rules(|_| read.next().unwrap_or(true));
         let (stated, blamed) = match recorded {
             Ok(recorded) => {
                 recorded.state(&mut block);
@@ -880,21 +978,26 @@ impl Kernel {
         block: &'s Block,
         work: Frozen<'s>,
         stated: &'s Stated,
+        rows: RowsInForce<'s>,
         keeping: Keeping<'s>,
-    ) -> (Result<(), Refused>, Keeping<'s>) {
+    ) -> (Result<(), Refused>, Vec<StatedRow>, Keeping<'s>) {
         let region = std::mem::take(&mut self.region);
-        let (walked, _, region, keeping) =
+        let ((walked, asked), _, region, keeping) =
             Check::keeping(Admission, work, region, self.limits, keeping, |check| {
                 // The rules the block states, on every head it reads, and
                 // the members of roles it states it read.
                 check.rules_in_force(InForce::new(&stated.rules, None));
                 check.reading_stated(&stated.mentions);
+                check.rows_in_force(rows);
                 // Before the first member, where the block was begun.
                 check.stand_at(0, 0);
-                Self::check_members(check, block)
+                let walked = Self::check_members(check, block);
+                let asked = check.take_rows_asked();
+                let walked = walked.and_then(|()| stated.as_read(rows, &asked));
+                (walked, asked)
             });
         self.region = region;
-        (walked, keeping)
+        (walked, asked, keeping)
     }
 
     /// Admits a block that is its shape (a `type` that nothing binds,
@@ -913,6 +1016,7 @@ impl Kernel {
         &mut self,
         block: Block,
         extra: Vec<u8>,
+        rows: RowsInForce<'_>,
         ranks: impl Ranks + 'static,
     ) -> Shown {
         let key = (block.shape(), extra);
@@ -929,7 +1033,7 @@ impl Kernel {
         if let Some(block) = self.shapes.lock().expect("no admission panics").get(&key) {
             return found(block);
         }
-        let shown = self.admit(block, ranks);
+        let shown = self.admit(block, rows, ranks);
         if shown.admitted.is_err() {
             return shown;
         }

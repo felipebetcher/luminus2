@@ -57,7 +57,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use luminus_kernel::{
-    Collection, Facts, Kernel, LeastRanks, Limits, Ranks, Shortcuts, Stacks, Tried, Tuning, Wrong,
+    Collection, Facts, Kernel, LeastRanks, Limits, Ranks, RowsByBlock, RowsInForce, Shortcuts,
+    Stacks, Tried, Tuning, Wrong, rows_stated,
 };
 use luminus_terms::{Block, Class, Read, Site, Target, Term, TermBuilder};
 
@@ -382,6 +383,7 @@ pub fn poison(kernel: &mut Kernel) -> Arc<Block> {
     builder.external(grow, grows);
     let shown = kernel.admit(
         builder.freeze().expect("poison freezes"),
+        RowsInForce::default(),
         LeastRanks::new(Limits::default()),
     );
     shown.admitted.expect("poison is admitted");
@@ -820,7 +822,9 @@ fn try_in_place(
         .map_err(|error| format!("does not freeze ({error:?})"))?;
     let pairs: Vec<(Term, Term)> = kept.chunks(2).map(|pair| (pair[0], pair[1])).collect();
     let mut beside = kernel.beside_within(limits);
-    let (shown, answers) = beside.admit_trying(frozen, LeastRanks::new(limits), &pairs);
+    let (own, by_block) = (rows_stated(block), RowsByBlock::default());
+    let rows = RowsInForce::new(&own, &by_block, &[]);
+    let (shown, answers) = beside.admit_trying(frozen, rows, LeastRanks::new(limits), &pairs);
     match shown.admitted {
         Ok(_) => Ok(answers),
         Err(refused) => Err(format!("is refused ({:?})", refused.reason)),
@@ -886,17 +890,21 @@ fn shown(
     let frozen = builder.freeze().map_err(|_| Wrong::Malformed)?;
     let mut beside = kernel.beside_within(limits);
     let ranks = LeastRanks::new(limits);
+    // The rows its scope answered, as the block states them.
+    let (own, by_block) = (rows_stated(block), RowsByBlock::default());
+    let rows = RowsInForce::new(&own, &by_block, &[]);
     let shown = match proposer {
-        Proposer::Least => beside.admit(frozen, ranks),
+        Proposer::Least => beside.admit(frozen, rows, ranks),
         Proposer::Lowered(lowered) => beside.admit(
             frozen,
+            rows,
             Lowered {
                 ranks,
                 lowered: Arc::clone(lowered),
             },
         ),
-        Proposer::Agreeing => beside.admit(frozen, Agreeing::default()),
-        Proposer::Untied => beside.admit(frozen, LeastRanks::through_no_link(limits)),
+        Proposer::Agreeing => beside.admit(frozen, rows, Agreeing::default()),
+        Proposer::Untied => beside.admit(frozen, rows, LeastRanks::through_no_link(limits)),
     };
     shown.admitted.map(|_| ()).map_err(|refused| refused.reason)
 }

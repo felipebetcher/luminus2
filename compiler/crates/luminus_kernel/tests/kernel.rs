@@ -20,7 +20,11 @@ fn frozen(builder: TermBuilder) -> Block {
 /// What the kernel answers of a block, shown with the ranks a proposer
 /// finds.
 fn shown(kernel: &mut Kernel, block: Block) -> Shown {
-    kernel.admit(block, LeastRanks::new(Limits::default()))
+    kernel.admit(
+        block,
+        luminus_kernel::RowsInForce::default(),
+        LeastRanks::new(Limits::default()),
+    )
 }
 
 /// The block of a builder, admitted.
@@ -1665,7 +1669,13 @@ fn the_ranks_a_block_is_shown_with_are_checked() {
     // No rank given: the fact the walk kept does not hold under the
     // ranks, and the kernel refuses for all the yes it was answered.
     let (block, _) = kind_block();
-    let refusal = kernel.admit(block, told(Some(true), false)).admitted;
+    let refusal = kernel
+        .admit(
+            block,
+            luminus_kernel::RowsInForce::default(),
+            told(Some(true), false),
+        )
+        .admitted;
     let refusal = refusal.map(|_| ()).unwrap_err();
     assert_eq!((refusal.member, refusal.reason), (None, Wrong::Level));
     // Every fact answered no: the rule that asked is refused where it
@@ -1673,7 +1683,11 @@ fn the_ranks_a_block_is_shown_with_are_checked() {
     let (block, member) = kind_block();
     assert_eq!(
         kernel
-            .admit(block, told(Some(false), true))
+            .admit(
+                block,
+                luminus_kernel::RowsInForce::default(),
+                told(Some(false), true)
+            )
             .admitted
             .map(|_| ()),
         refused(member, Wrong::Level)
@@ -1701,7 +1715,11 @@ fn the_ranks_a_block_is_shown_with_are_checked() {
     // No rank given for the path raised: the kernel reads what the block
     // of `kind` puts above it, and refuses.
     let refusal = kernel
-        .admit(inside_block(), told(Some(true), false))
+        .admit(
+            inside_block(),
+            luminus_kernel::RowsInForce::default(),
+            told(Some(true), false),
+        )
         .admitted;
     let refusal = refusal.map(|_| ()).unwrap_err();
     assert_eq!((refusal.member, refusal.reason), (None, Wrong::Level));
@@ -1752,7 +1770,11 @@ fn levels_that_go_up_around_a_cycle_are_refused() {
         answer: Some(true),
         gives_ranks: true,
     };
-    let refusal = kernel.admit(block, lying).admitted.map(|_| ()).unwrap_err();
+    let refusal = kernel
+        .admit(block, luminus_kernel::RowsInForce::default(), lying)
+        .admitted
+        .map(|_| ())
+        .unwrap_err();
     assert_eq!(refusal.reason, Wrong::Level);
 }
 

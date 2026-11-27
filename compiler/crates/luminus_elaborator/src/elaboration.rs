@@ -1296,6 +1296,7 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             | Wrong::HypothesisType
             | Wrong::KnownShape
             | Wrong::NoRule
+            | Wrong::NotStatedAsRead
             | Wrong::ProofNotShown
             | Wrong::ActionNotStated
             | Wrong::ActionNotWitnessed

@@ -1229,9 +1229,11 @@ external Grid: function (n: Natural, m: Natural) -> free Type;
     }
     let admitted = |written: Written| -> Result<(), Wrong> {
         let block = block(&prelude, written);
-        let shown = kernel
-            .beside()
-            .admit(block, LeastRanks::new(Limits::default()));
+        let shown = kernel.beside().admit(
+            block,
+            luminus_kernel::RowsInForce::default(),
+            LeastRanks::new(Limits::default()),
+        );
         shown.admitted.map(|_| ()).map_err(|refused| refused.reason)
     };
     assert_eq!(admitted(Written::Right), Ok(()));

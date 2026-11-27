@@ -14,6 +14,7 @@ use luminus_terms::{
 fn admit(kernel: &mut Kernel, builder: TermBuilder) -> Result<Arc<Block>, Refused> {
     let shown = kernel.admit(
         builder.freeze().unwrap(),
+        luminus_kernel::RowsInForce::default(),
         LeastRanks::new(Limits::default()),
     );
     shown.admitted.map(|_| shown.block)
