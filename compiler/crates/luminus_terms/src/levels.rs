@@ -31,7 +31,8 @@
 //! Tabareau, "Universe polymorphism in Coq", ITP 2014): checked once with
 //! the constant, and no part of its instance.
 //!
-//! Whoever proposes a block writes the table and the kernel checks it. A
+//! The kernel writes the table when its walk of a block ends: what the
+//! walk derived, and the ranks a proposer found, which it then checks. A
 //! lookup is O(log) of the entries of its kind; the space is the entries.
 
 use crate::form::{Member, Site};

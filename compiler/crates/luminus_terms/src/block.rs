@@ -108,8 +108,9 @@ impl Block {
         &self.levels
     }
 
-    /// States the levels of the block. Only whoever proposes the block
-    /// does, before the block is shared; the kernel checks what is stated.
+    /// States the levels of the block. The kernel does, when its walk of
+    /// the block ends, before the block is shared: what its walk kept,
+    /// with the ranks a proposer found, which it then checks.
     pub fn set_levels(&mut self, levels: Levels) {
         self.levels = levels;
     }
