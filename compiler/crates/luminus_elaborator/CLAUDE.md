@@ -69,7 +69,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   contradiction, cases and the failure. A failure is built only there
   (`Failure::refuted`), and the driver takes it as one only where nothing
   its reading met waits on an unknown not solved yet; otherwise it
-  waits, asked quietly too (`Quietly::Blocked`). The budget of a
+  waits, asked quietly too (`Quietly::Blocked`). A failure keeps what
+  its message is made from (`Said`), made where it is reported or
+  before the walk leaves where its values print as they did; a quiet
+  asker keeps of it only what it reads, by its type. The budget of a
   search is the question's, made once (`searching`) and spent through
   the goal (`budget`); a goal asked quietly reads the scope where the
   walk stands, so no decider asks one. A hole a part leaves to the

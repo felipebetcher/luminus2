@@ -1371,7 +1371,7 @@ impl<A: Leaves, B: Leaves> Leaves for (A, B) {}
 impl<U: Leaves> Leaves for Conversion<U> {}
 impl Leaves for crate::deciders::GivenUp {}
 impl Leaves for crate::deciders::Unproved {}
-impl Leaves for crate::deciders::Unanswered {}
+impl<R: Leaves> Leaves for crate::deciders::Unanswered<R> {}
 impl Leaves for crate::measure::Down {}
 impl Leaves for crate::measure::Step {}
 impl Leaves for Stop {}

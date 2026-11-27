@@ -36,7 +36,7 @@ const JUDGED: [Judgment; 6] = [
 ];
 use luminus_terms::Unknown;
 
-use crate::deciders::{Answer, Failure, Goal, Proof};
+use crate::deciders::{Answer, Failure, Goal, Proof, Said};
 use crate::elaboration::{Ck, Elab, Stop, blame};
 
 use crate::unify::Fact;
@@ -115,7 +115,7 @@ pub(crate) fn judged(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
                 Proof::decided(type_, (values, types), Vec::new(), locals).placed(&mut steps);
             Ok(Answer::Proved(Proof { steps, result }))
         }
-        Ok(Some(failing)) => Ok(Answer::Fails(fails(check, judgment, (part, failing)))),
+        Ok(Some(failing)) => Ok(Answer::Fails(fails(judgment, (part, failing)))),
         Err(Refusal::Stuck(on)) if on != goal.hole() => Ok(Answer::Waits(on)),
         Err(Refusal::Stuck(_)) => Ok(Answer::NotMine),
         Err(refusal) => Err(blame(check, Stop::Refusal(refusal), goal.at())),
@@ -216,12 +216,44 @@ fn instance(
 /// The error of a judgment that does not hold, naming the type judged
 /// and the part of it that fails (`language/proofs.md`, Objective,
 /// Splits, Depth).
-fn fails(
-    check: &mut Ck<'_>,
-    judgment: Judgment,
-    (judged, failing): (Value<Unknown>, Value<Unknown>),
-) -> Failure {
-    let (code, message) = match judgment {
+fn fails(judgment: Judgment, (judged, failing): (Value<Unknown>, Value<Unknown>)) -> Failure {
+    let (code, template) = said(judgment);
+    Failure::refuted_by(
+        code,
+        Said::Judged(Judged {
+            template,
+            judged,
+            failing,
+        }),
+        Vec::new(),
+        Vec::new(),
+    )
+}
+
+/// What the message of a judgment that does not hold is made from
+/// (`deciders::Said`): its template, the type judged and the part that
+/// fails, printed only when the message is made.
+pub(crate) struct Judged {
+    template: &'static str,
+    judged: Value<Unknown>,
+    failing: Value<Unknown>,
+}
+
+impl Judged {
+    /// The message, the type and the part printed where the walk stands.
+    pub(crate) fn message(&self, check: &mut Ck<'_>) -> Message {
+        let type_ = crate::printer::printed(check, self.judged);
+        let part = crate::printer::printed(check, self.failing);
+        Message::new(self.template)
+            .with("type", luminus_diagnostics::Value::Text(type_))
+            .with("part", luminus_diagnostics::Value::Text(part))
+    }
+}
+
+/// The code and the template of the error of a judgment that does not
+/// hold.
+fn said(judgment: Judgment) -> (Code, &'static str) {
+    match judgment {
         Judgment::Objective => (
             Code::ObjectiveFails,
             "`{part}`, a part of `{type}`, depends on what a thread has seen, as an `Access`, or nothing in scope says it is objective: put it under `At`, or take a fact `Objective` of it",
@@ -250,15 +282,7 @@ fn fails(
             Code::OfItsThreadStored,
             "`{part}`, a part of `{type}`, is of its thread, as a `Mask` or an `Opened` is, or nothing in scope says it is not",
         ),
-    };
-    let type_ = crate::printer::printed(check, judged);
-    let part = crate::printer::printed(check, failing);
-    Failure::refuted(
-        code,
-        Message::new(message)
-            .with("type", luminus_diagnostics::Value::Text(type_))
-            .with("part", luminus_diagnostics::Value::Text(part)),
-    )
+    }
 }
 
 /// The facts of function type of the scope that bound the `depth` of a

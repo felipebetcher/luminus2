@@ -212,10 +212,8 @@ pub(crate) enum Failure {
 /// yet (`proved`, `blocked`): a "no" of what is still open is a wait.
 pub(crate) struct Refutation {
     code: Code,
-    message: Message,
-    /// The values under which it fails, as a clause of a message shows
-    /// them, where it has some.
-    values: String,
+    /// What its message is made from (`Said`).
+    said: Said,
     /// The values the decider read that wait on what it cannot see
     /// into, as the atoms of a reading: where a proof by cases looks
     /// first (`cases.rs`). Empty where it reports none.
@@ -225,20 +223,73 @@ pub(crate) struct Refutation {
     splits: Vec<Split>,
 }
 
+/// What the message of a refutation is made from. A question asked
+/// quietly fails far more often than a hole is reported, and its asker
+/// reads no message (`quietly`), so a decider keeps the values its
+/// message names and writes none of them. The message is made where the
+/// failure is reported (`reported`), or where a reader asks for it, and
+/// before the walk leaves the place where those values print as the
+/// decider saw them: an attempt given up (`Failure::given_up`), a probe
+/// taken back (`Answer::said_here`). O(1) to keep; making it prints the
+/// values it names.
+pub(crate) enum Said {
+    /// The message made, and the values it fails under as a clause of a
+    /// message shows them, where it has some.
+    Made(Message, String),
+    /// A counterexample of arithmetic (`decided.rs`).
+    Counterexample(Box<crate::decided::Counterexample>),
+    /// Two terms the equations in scope do not prove equal
+    /// (`equality.rs`).
+    NotEqual(crate::equality::NotEqual),
+    /// A part of a type of which a judgment does not hold
+    /// (`judgment.rs`).
+    Judged(crate::judgment::Judged),
+}
+
+impl Said {
+    /// The message, and the values it fails under as a clause.
+    fn made(self, check: &mut Ck<'_>) -> (Message, String) {
+        match self {
+            Said::Made(message, values) => (message, values),
+            Said::Counterexample(counterexample) => counterexample.made(check),
+            Said::NotEqual(not_equal) => (not_equal.message(check), String::new()),
+            Said::Judged(judged) => (judged.message(check), String::new()),
+        }
+    }
+}
+
 impl Refutation {
-    /// The values under which it fails, as a clause of a message.
-    pub(crate) fn values(&self) -> &str {
-        &self.values
+    /// The values under which it fails, as a clause of a message, and
+    /// nothing of the rest of its message.
+    pub(crate) fn values(&self, check: &mut Ck<'_>) -> String {
+        match &self.said {
+            Said::Made(_, values) => values.clone(),
+            Said::Counterexample(counterexample) => counterexample.values(check),
+            Said::NotEqual(_) | Said::Judged(_) => String::new(),
+        }
+    }
+
+    /// Its message made where the walk stands (`Said`).
+    fn made(self, check: &mut Ck<'_>) -> Self {
+        let (message, values) = self.said.made(check);
+        Self {
+            said: Said::Made(message, values),
+            ..self
+        }
     }
 
     /// This refutation with its message and the values it fails under
-    /// as `said` gives them from its own: what it read and the splits
-    /// it named stay.
-    pub(crate) fn said(self, said: impl FnOnce(Message, String) -> (Message, String)) -> Self {
-        let (message, values) = said(self.message, self.values);
+    /// as `said` gives them from its own, made where the walk stands:
+    /// what it read and the splits it named stay.
+    pub(crate) fn said(
+        self,
+        check: &mut Ck<'_>,
+        said: impl FnOnce(Message, String) -> (Message, String),
+    ) -> Self {
+        let (message, values) = self.said.made(check);
+        let (message, values) = said(message, values);
         Self {
-            message,
-            values,
+            said: Said::Made(message, values),
             ..self
         }
     }
@@ -257,8 +308,9 @@ impl Refutation {
     }
 }
 
-/// A failure out of an attempt given up: what it says, and nothing it
-/// read or named, which may be values the attempt made.
+/// A failure out of an attempt given up: what it says, made before the
+/// attempt is given up, and nothing it read or named, which may be values
+/// the attempt made.
 pub(crate) enum GivenUp {
     Refuted {
         code: Code,
@@ -277,8 +329,7 @@ impl From<GivenUp> for Failure {
                 values,
             } => Self::Refuted(Refutation {
                 code,
-                message,
-                values,
+                said: Said::Made(message, values),
                 read: Vec::new(),
                 splits: Vec::new(),
             }),
@@ -297,11 +348,42 @@ pub(crate) enum Unproved {
 
 impl Answer {
     /// What of the answer leaves an attempt given up (`Unproved`).
-    pub(crate) fn unproved(self) -> Unproved {
+    pub(crate) fn unproved(self, check: &mut Ck<'_>) -> Unproved {
         match self {
             Answer::Proved(_) | Answer::NotMine => Unproved::NotMine,
             Answer::Waits(on) => Unproved::Waits(on),
-            Answer::Fails(failure) => Unproved::Fails(failure.given_up()),
+            Answer::Fails(failure) => Unproved::Fails(failure.given_up(check)),
+        }
+    }
+
+    /// The answer with the message of a refutation made where the walk
+    /// stands: before a probe it was found under is taken back, where
+    /// the values it names print otherwise (`Said`).
+    pub(crate) fn said_here(self, check: &mut Ck<'_>) -> Self {
+        match self {
+            Answer::Fails(Failure::Refuted(refutation)) => {
+                Answer::Fails(Failure::Refuted(refutation.made(check)))
+            }
+            other => other,
+        }
+    }
+
+    /// What a branch of a proof by cases answers the split, before the
+    /// probe of its case is taken back (`cases.rs`). A branch refuted
+    /// where it read no atom refuted closed numbers: a counterexample
+    /// whatever the search, which the driver says where the head's
+    /// reading only did not prove the goal (`proved_from`), so its
+    /// message is made here. A branch refuted at atoms is a reading
+    /// again, which how a term unfolds may change: the driver says the
+    /// head's failure, and the split answers nothing of its own, so
+    /// nothing of what the branch says is made.
+    pub(crate) fn of_branch(self, check: &mut Ck<'_>) -> Self {
+        match self {
+            Answer::Fails(Failure::Refuted(refutation)) if refutation.read.is_empty() => {
+                Answer::Fails(Failure::Refuted(refutation.made(check)))
+            }
+            Answer::Fails(Failure::Refuted(_)) => Answer::NotMine,
+            other => other,
         }
     }
 }
@@ -317,40 +399,43 @@ impl From<Unproved> for Answer {
 }
 
 impl Failure {
-    /// What the failure says, out of an attempt given up (`GivenUp`).
-    pub(crate) fn given_up(self) -> GivenUp {
+    /// What the failure says, out of an attempt given up (`GivenUp`),
+    /// its message made before the attempt is.
+    pub(crate) fn given_up(self, check: &mut Ck<'_>) -> GivenUp {
         match self {
-            Self::Refuted(Refutation {
-                code,
-                message,
-                values,
-                ..
-            }) => GivenUp::Refuted {
-                code,
-                message,
-                values,
-            },
+            Self::Refuted(Refutation { code, said, .. }) => {
+                let (message, values) = said.made(check);
+                GivenUp::Refuted {
+                    code,
+                    message,
+                    values,
+                }
+            }
             Self::Stopped(budget) => GivenUp::Stopped(budget),
         }
     }
 
+    /// A refutation whose message is made already.
     pub(crate) fn refuted(code: Code, message: Message) -> Self {
-        Self::refuted_by(code, message, String::new(), Vec::new(), Vec::new())
+        Self::refuted_by(
+            code,
+            Said::Made(message, String::new()),
+            Vec::new(),
+            Vec::new(),
+        )
     }
 
-    /// A refutation with the values it fails under, the values it read
-    /// that wait, and the splits it names.
+    /// A refutation with what its message is made from, the values it
+    /// read that wait, and the splits it names.
     pub(crate) fn refuted_by(
         code: Code,
-        message: Message,
-        values: String,
+        said: Said,
         read: Vec<Value<Unknown>>,
         splits: Vec<Split>,
     ) -> Self {
         Self::Refuted(Refutation {
             code,
-            message,
-            values,
+            said,
             read,
             splits,
         })
@@ -797,12 +882,16 @@ pub(crate) fn decide(
     })
 }
 
-/// What a goal asked quietly gave: its proof, `P`, or why there is none.
-pub(crate) enum Quietly<P = Value<Unknown>> {
+/// What a goal asked quietly gave: its proof, `P`, or why there is none,
+/// a refutation as its asker keeps it, `R`. An asker that keeps nothing
+/// of it, `()`, has no message made (`Said`).
+pub(crate) enum Quietly<P = Value<Unknown>, R = ()> {
     /// Its proof.
     Proved(P),
-    /// It fails, or the search spent its budget.
-    Failed(Failure),
+    /// It does not hold, as far as the deciders read.
+    Refuted(R),
+    /// The search spent this budget: nothing is known of the goal.
+    Stopped(Budget),
     /// What it read waits on that unknown, not solved yet: no answer yet,
     /// which may be one once it is solved. Whoever asked says what it
     /// does meanwhile, and never takes it for a failure.
@@ -812,9 +901,10 @@ pub(crate) enum Quietly<P = Value<Unknown>> {
 }
 
 /// What a goal asked quietly and not proved gives back out of its
-/// attempt (`quietly`).
-pub(crate) enum Unanswered {
-    Failed(GivenUp),
+/// attempt (`quietly`): of a refutation, what its asker keeps.
+pub(crate) enum Unanswered<R> {
+    Refuted(R),
+    Stopped(Budget),
     Blocked(Unknown),
     NoAnswer,
 }
@@ -824,14 +914,19 @@ pub(crate) enum Unanswered {
 /// neither proved nor blocked is given up. One that is blocked is the
 /// caller's: it leaves it to the stages, which decide it once what it
 /// read is solved, as any hole (`unify.rs`, `stages`), or gives it up.
-/// What deciding did is kept either way: the caller makes the attempt.
+/// What deciding did is kept either way: the caller makes the attempt,
+/// and makes what it reads of a refutation while the walk stands here.
 /// It reads the hypotheses where the walk stands, so a decider never asks
 /// it: inside one a question is a part of its goal (`Goal::part`).
 pub(crate) fn hole_quietly(
     check: &mut Ck<'_>,
     goal: Value<Unknown>,
     at: At,
-) -> Elab<(Quietly<()>, Unknown, luminus_kernel::Typed<Unknown>)> {
+) -> Elab<(
+    Quietly<(), Refutation>,
+    Unknown,
+    luminus_kernel::Typed<Unknown>,
+)> {
     if check.run().searching.is_some() {
         return Err(luminus_kernel::Wrong::Malformed.into());
     }
@@ -847,11 +942,12 @@ pub(crate) fn hole_quietly(
     })?;
     let answer = match outcome {
         Outcome::Solved => Quietly::Proved(()),
-        Outcome::Failed(failure) => Quietly::Failed(failure),
+        Outcome::Failed(Failure::Refuted(refutation)) => Quietly::Refuted(refutation),
+        Outcome::Failed(Failure::Stopped(budget)) => Quietly::Stopped(budget),
         Outcome::Open(Some(on)) => Quietly::Blocked(on),
         Outcome::Open(None) => Quietly::NoAnswer,
     };
-    if matches!(answer, Quietly::Failed(_) | Quietly::NoAnswer) {
+    if matches!(answer, Quietly::Refuted(_) | Quietly::NoAnswer) {
         check.run_mut().unknowns.entry_mut(hole).dead = true;
     }
     Ok((answer, hole, typed))
@@ -861,13 +957,15 @@ pub(crate) fn hole_quietly(
 /// there: its proof, or why there is none. `at` is where it is asked, the
 /// place of the hole where none is given; `given` are the hypotheses, or
 /// those of the scope where none are. What deciding did is given up where
-/// it is not proved.
-pub(crate) fn quietly(
+/// it is not proved; of a refutation, what `kept` takes of it leaves, made
+/// before (`Said`).
+pub(crate) fn quietly<R: crate::elaboration::Leaves>(
     check: &mut Ck<'_>,
     goal: Value<Unknown>,
     at: Option<At>,
     given: Option<&[(Value<Unknown>, Value<Unknown>)]>,
-) -> Elab<Quietly> {
+    kept: fn(&mut Ck<'_>, Refutation) -> R,
+) -> Elab<Quietly<Value<Unknown>, R>> {
     // A goal with no hypotheses given reads those where the walk stands,
     // so a decider never asks one: inside one a question is a part of its
     // goal (`Goal::part`).
@@ -893,8 +991,11 @@ pub(crate) fn quietly(
                 Ok(value) => Tried::Kept(value),
                 Err(_) => Tried::GivenUp(Unanswered::NoAnswer),
             },
-            Ok((Outcome::Failed(failure), _)) => {
-                Tried::GivenUp(Unanswered::Failed(failure.given_up()))
+            Ok((Outcome::Failed(Failure::Refuted(refutation)), _)) => {
+                Tried::GivenUp(Unanswered::Refuted(kept(check, refutation)))
+            }
+            Ok((Outcome::Failed(Failure::Stopped(budget)), _)) => {
+                Tried::GivenUp(Unanswered::Stopped(budget))
             }
             Ok((Outcome::Open(Some(on)), _)) if on.index() < older => {
                 Tried::GivenUp(Unanswered::Blocked(on))
@@ -907,7 +1008,8 @@ pub(crate) fn quietly(
     })?;
     Ok(match tried {
         Tried::Kept(value) => Quietly::Proved(value),
-        Tried::GivenUp(Unanswered::Failed(given_up)) => Quietly::Failed(given_up.into()),
+        Tried::GivenUp(Unanswered::Refuted(kept)) => Quietly::Refuted(kept),
+        Tried::GivenUp(Unanswered::Stopped(budget)) => Quietly::Stopped(budget),
         Tried::GivenUp(Unanswered::Blocked(on)) => Quietly::Blocked(on),
         Tried::GivenUp(Unanswered::NoAnswer) => Quietly::NoAnswer,
     })
@@ -1134,13 +1236,11 @@ fn proved_from(
                 answer: stopped,
                 of_head: None,
             },
-            // A branch not proved fails the goal, in the case it names.
-            // Where it read no atom it refuted closed numbers: a
-            // counterexample whatever the search, where the head's reading
-            // only did not prove the goal. A branch refuted at atoms is a
-            // reading again, which how a term unfolds may change, so the
-            // head's is said.
-            Some(Answer::Fails(Failure::Refuted(branch))) if branch.read.is_empty() => Asked {
+            // A branch not proved fails the goal, in the case it names: a
+            // split answers only a branch refuted at closed numbers
+            // (`Answer::of_branch`), and any other answer it gives is no
+            // answer, where the head's is said.
+            Some(Answer::Fails(Failure::Refuted(branch))) => Asked {
                 answer: Answer::Fails(Failure::Refuted(branch)),
                 of_head: None,
             },
@@ -1375,7 +1475,7 @@ fn one_constructor(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
         match crate::elaboration::attempt(check, |check| {
             Ok(match one_constructor_built(check, goal, type_, former)? {
                 Ok(proof) => Tried::Kept(proof),
-                Err(answer) => Tried::GivenUp(answer.unproved()),
+                Err(answer) => Tried::GivenUp(answer.unproved(check)),
             })
         })? {
             Tried::Kept(proof) => Answer::Proved(proof),
@@ -1706,7 +1806,7 @@ fn reported(
     failure: Failure,
 ) -> crate::elaboration::Stop {
     let (code, message) = match failure {
-        Failure::Refuted(Refutation { code, message, .. }) => (code, message),
+        Failure::Refuted(Refutation { code, said, .. }) => (code, said.made(check).0),
         Failure::Stopped(budget) => (
             Code::BudgetPassed,
             crate::elaboration::passed("the search for this goal", budget),

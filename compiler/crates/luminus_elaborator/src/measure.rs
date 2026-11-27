@@ -83,7 +83,7 @@ use luminus_kernel::{
 };
 use luminus_terms::{Member, Unknown};
 
-use crate::deciders::{Failure, Quietly};
+use crate::deciders::Quietly;
 use crate::elaboration::{Ck, Elab, Elaboration};
 use crate::names::{At, Place};
 use crate::roles::Role;
@@ -1094,15 +1094,15 @@ fn below(check: &mut Ck<'_>, binder: Local<Unknown>, call: &Call) -> Elab<Result
     let (answer, hole, typed) = crate::deciders::hole_quietly(check, goal, call.at)?;
     match answer {
         Quietly::Proved(()) => {}
-        Quietly::Failed(Failure::Refuted(refutation)) => {
-            return Ok(Err(NotBelow::Fails(refutation.values().to_owned())));
+        Quietly::Refuted(refutation) => {
+            return Ok(Err(NotBelow::Fails(refutation.values(check))));
         }
         Quietly::Blocked(on) => {
             check.run_mut().unknowns.entry_mut(hole).dead = true;
             return Ok(Err(NotBelow::Waits(on)));
         }
         Quietly::NoAnswer => return Ok(Err(NotBelow::Fails(String::new()))),
-        Quietly::Failed(Failure::Stopped(budget)) => return Ok(Err(NotBelow::Stopped(budget))),
+        Quietly::Stopped(budget) => return Ok(Err(NotBelow::Stopped(budget))),
     }
     let smaller = check.value(&typed)?;
     let passed = check
@@ -1327,7 +1327,7 @@ fn step_at(
             check.run_mut().unknowns.entry_mut(hole).dead = true;
             Step::Other
         }
-        (Quietly::Failed(_) | Quietly::NoAnswer, _, _) => Step::Other,
+        (Quietly::Refuted(_) | Quietly::Stopped(_) | Quietly::NoAnswer, _, _) => Step::Other,
     })
 }
 
@@ -1435,7 +1435,7 @@ fn nested_fuel(
         let (answer, hole, typed) = crate::deciders::hole_quietly(check, goal, place.at)?;
         match answer {
             Quietly::Proved(()) => {}
-            Quietly::Blocked(_) | Quietly::Failed(_) | Quietly::NoAnswer => {
+            Quietly::Blocked(_) | Quietly::Refuted(_) | Quietly::Stopped(_) | Quietly::NoAnswer => {
                 check.run_mut().unknowns.entry_mut(hole).dead = true;
                 return Ok(None);
             }

@@ -209,7 +209,7 @@ fn fields_proved(
                 Ok::<_, crate::elaboration::Stop>(Ok(Proof { steps, result }))
             })()? {
                 Ok(proof) => Tried::Kept(proof),
-                Err(answer) => Tried::GivenUp(answer.unproved()),
+                Err(answer) => Tried::GivenUp(answer.unproved(check)),
             },
         )
     })?;
@@ -270,6 +270,11 @@ fn chain(
                 more.push((Value::Local(field), check.local_type(field)));
                 check.nested(|check| chain(check, goal, type_, rest, last, more))
             }
+        };
+        // A failure says the case as the probe refined it.
+        let branch = match branch {
+            Ok(Err(answer)) => Ok(Err(answer.said_here(check))),
+            other => other,
         };
         check.unprobe(probe);
         match branch? {

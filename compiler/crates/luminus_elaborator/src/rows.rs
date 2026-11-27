@@ -2278,7 +2278,9 @@ fn respected(
             check.run_mut().logs.hole_fails.insert(hole, failing);
             return Ok(typed);
         }
-        crate::deciders::Quietly::Failed(_) | crate::deciders::Quietly::NoAnswer => {}
+        crate::deciders::Quietly::Refuted(_)
+        | crate::deciders::Quietly::Stopped(_)
+        | crate::deciders::Quietly::NoAnswer => {}
     }
     Err(check
         .run_mut()

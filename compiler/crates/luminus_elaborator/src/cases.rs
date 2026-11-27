@@ -585,10 +585,11 @@ fn split_variable(
                 deciders::proved(check, &branch, decider, when)?.answer,
             )
         });
+        let answer = answer.map(|answer| answer.of_branch(check));
         // A branch that fails says the case it fails in: the variable as
         // the branch refined it.
         let case = match &answer {
-            Ok(Answer::Fails(Failure::Refuted { .. })) => {
+            Ok(Answer::Fails(Failure::Refuted(_))) => {
                 let refined = check.weak_head(Value::Local(variable))?;
                 Some(crate::printer::printed(check, refined))
             }
@@ -602,11 +603,12 @@ fn split_variable(
                 steps: proof.steps,
                 result: proof.result,
             }),
-            other => {
+            Answer::Fails(Failure::Refuted(refutation)) => {
                 let name = crate::printer::printed(check, Value::Local(variable));
                 let asked = crate::printer::printed(check, motive);
-                return Ok(in_case(other, (name, case), asked));
+                return Ok(in_case(check, refutation, (name, case), asked));
             }
+            other => return Ok(other),
         }
     }
     Ok(Answer::Proved(Proof {
@@ -623,31 +625,39 @@ fn split_variable(
 /// `asked`, with its case first among the values it fails at
 /// (`decided.rs`, `counterexample`): the variable and the constructor the
 /// branch refined it to, or a proposition and whether it holds. Splits
-/// one inside another each add theirs, the outermost first. Any other
-/// answer as it is.
-fn in_case(answer: Answer, (name, case): (String, Option<String>), asked: String) -> Answer {
+/// one inside another each add theirs, the outermost first. A
+/// refutation with no case as it is.
+fn in_case(
+    check: &mut Ck<'_>,
+    refutation: deciders::Refutation,
+    (name, case): (String, Option<String>),
+    asked: String,
+) -> Answer {
     use luminus_diagnostics::Value as Named;
-    match (answer, case) {
-        (Answer::Fails(Failure::Refuted(refutation)), Some(case)) => {
-            Answer::Fails(Failure::Refuted(refutation.said(|message, values| {
-                // As `decided.rs`, `shown`, writes the values.
-                let shown = format!(
-                    ", where `{name}` = {case}{}",
-                    values.replacen(", where ", ", ", 1)
-                );
-                let message = message
-                    .replaced("values", |values| {
-                        let mut record = vec![(name, Named::Text(case))];
-                        if let Some(Named::Record(more)) = values {
-                            record.extend(more);
-                        }
-                        Named::Record(record)
-                    })
-                    .replaced("goal", |_| Named::Text(asked));
-                (message, shown)
-            })))
+    match case {
+        Some(case) => {
+            Answer::Fails(Failure::Refuted(refutation.said(
+                check,
+                |message, values| {
+                    // As `decided.rs`, `shown`, writes the values.
+                    let shown = format!(
+                        ", where `{name}` = {case}{}",
+                        values.replacen(", where ", ", ", 1)
+                    );
+                    let message = message
+                        .replaced("values", |values| {
+                            let mut record = vec![(name, Named::Text(case))];
+                            if let Some(Named::Record(more)) = values {
+                                record.extend(more);
+                            }
+                            Named::Record(record)
+                        })
+                        .replaced("goal", |_| Named::Text(asked));
+                    (message, shown)
+                },
+            )))
         }
-        (answer, _) => answer,
+        None => Answer::Fails(Failure::Refuted(refutation)),
     }
 }
 
@@ -721,6 +731,7 @@ fn split_decision(
                 deciders::proved(check, &branch, decider, when)?.answer,
             )
         });
+        let answer = answer.map(|answer| answer.of_branch(check));
         check.unprobe(probe);
         match answer? {
             Answer::Proved(proof) => branches.push(ProofCase {
@@ -729,13 +740,14 @@ fn split_decision(
                 steps: proof.steps,
                 result: proof.result,
             }),
-            other => {
+            Answer::Fails(Failure::Refuted(refutation)) => {
                 // The case is whether the proposition holds.
                 let name = crate::printer::printed(check, proposition);
                 let case = ["holds", "does not hold"][number as usize].to_owned();
                 let asked = crate::printer::printed(check, goal.type_());
-                return Ok(Some(in_case(other, (name, Some(case)), asked)));
+                return Ok(Some(in_case(check, refutation, (name, Some(case)), asked)));
             }
+            other => return Ok(Some(other)),
         }
     }
     let cases = ProofPart::Cases {

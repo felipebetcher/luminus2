@@ -698,14 +698,14 @@ pub(crate) enum Proved {
 /// Decides a goal quietly, from the hypotheses where the search stands:
 /// its proof, or what was found against it.
 pub(crate) fn prove(check: &mut Ck<'_>, node: Node, goal: Value<Unknown>) -> Elab<Proved> {
-    use crate::deciders::{Failure, Quietly};
+    use crate::deciders::Quietly;
+    let values =
+        |check: &mut Ck<'_>, refutation: crate::deciders::Refutation| refutation.values(check);
     Ok(
-        match crate::deciders::quietly(check, goal, Some(at_node(node)), None)? {
+        match crate::deciders::quietly(check, goal, Some(at_node(node)), None, values)? {
             Quietly::Proved(proof) => Proved::Yes(proof),
-            Quietly::Failed(Failure::Stopped(budget)) => Proved::Stopped(budget),
-            Quietly::Failed(Failure::Refuted(refutation)) => {
-                Proved::No(refutation.values().to_owned())
-            }
+            Quietly::Stopped(budget) => Proved::Stopped(budget),
+            Quietly::Refuted(values) => Proved::No(values),
             Quietly::Blocked(on) => Proved::Waits(on),
             Quietly::NoAnswer => Proved::No(String::new()),
         },
