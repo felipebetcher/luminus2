@@ -1118,8 +1118,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         while telescope.given() < telescope.count() {
             let binder = self.next_binder(&telescope)?;
             let type_ = self.parameter(&telescope)?;
-            let class_type = match declared {
-                Some(declared) => self.parameter(&declared)?,
+            let class_type = match &declared {
+                Some(declared) => self.parameter(declared)?,
                 None => type_,
             };
             if declared.is_some() && self.holds_in_work(class_type, in_work)? {

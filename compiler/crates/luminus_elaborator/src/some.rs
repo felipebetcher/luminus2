@@ -124,7 +124,7 @@ pub(crate) fn formed<'s>(
     };
     // The binders left out that are value parameters, by the type each
     // has under variables for those before it.
-    let mut probe = telescope;
+    let mut probe = check.telescope_anew(&telescope)?;
     let mut left = Vec::new();
     for (position, sign) in signs.iter().enumerate() {
         let binder = check.parameter(&probe)?;

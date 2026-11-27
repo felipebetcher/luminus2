@@ -110,7 +110,7 @@ enum Written {
 }
 
 /// The binders of a function type, or of a function, some given.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub struct Telescope {
     closure: Closure,
     outside: Environment,
@@ -663,7 +663,7 @@ impl<'s, R: Run<'s>> GoesOn<'s, R> for SequenceEnds<'s, R> {
 impl<'s, R: Run<'s>> crate::rules::undecided::sealed::Sealed for SequenceEnds<'s, R> {}
 
 /// The fields of a record type, for whoever reads their names.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub struct Fields {
     pub count: usize,
     /// The binders of the tuple type, or of the constructor with the
@@ -679,7 +679,7 @@ pub struct Fields {
 
 /// The fields of a record type: a tuple type, or a `type` of one
 /// constructor at its parameters.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub(crate) struct Record {
     /// The binders of the constructor or of the tuple type, the
     /// parameters given; none for a constructor with no binder.
@@ -694,6 +694,7 @@ pub(crate) struct Record {
 impl Record {
     pub(crate) fn fields(&self) -> u32 {
         self.telescope
+            .as_ref()
             .map_or(0, |telescope| telescope.count - self.parameters)
     }
 }
@@ -1071,7 +1072,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     .ok_or(Wrong::Malformed)?;
                 let telescope = self.fields_of(node, constructor)?.0;
                 let telescope = telescope.ok_or(Wrong::Malformed)?;
-                Ok((telescope, telescope.given))
+                let given = telescope.given;
+                Ok((telescope, given))
             }
             _ => Err(Wrong::Malformed),
         }
@@ -1166,13 +1168,33 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A telescope over the binders of another, with a frame of its own,
-    /// given what the other was given when it began.
-    pub(crate) fn telescope_anew(&mut self, began: &Telescope) -> Result<Telescope, Wrong> {
-        let mut again = *began;
-        again.frame = self.state.region.frame(began.outside, began.count as usize);
-        again.given = 0;
-        let from = self.state.region.frames[began.frame.0].start;
-        for at in 0..began.given {
+    /// given what the other was given.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where a value the other was given is gone.
+    pub fn telescope_anew(&mut self, other: &Telescope) -> Result<Telescope, Wrong> {
+        self.telescope_from(other, other.given)
+    }
+
+    /// A telescope over the binders of another, with a frame of its own,
+    /// given the first `given` values the other was given. A frame is
+    /// given each value once, so a value read in an environment of it is
+    /// the one value of its term there (`Region::suspended`): a walk over
+    /// the binders of a telescope walks a telescope of its own, and none
+    /// is copied.
+    pub(crate) fn telescope_from(
+        &mut self,
+        other: &Telescope,
+        given: u32,
+    ) -> Result<Telescope, Wrong> {
+        let mut again = Telescope {
+            frame: self.state.region.frame(other.outside, other.count as usize),
+            given: 0,
+            ..*other
+        };
+        let from = self.state.region.frames[other.frame.0].start;
+        for at in 0..given.min(other.given) {
             let value = self.state.region.value(from + at).ok_or(Wrong::Malformed)?;
             self.give(&mut again, value)?;
         }
@@ -1573,7 +1595,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let weak = self.weak_head(value_type)?;
             return Err(self.refuse(weak, Wrong::NotARecord));
         };
-        let (Some(mut telescope), true) = (record.telescope, field < record.fields()) else {
+        let fields = record.fields();
+        let (Some(mut telescope), true) = (record.telescope, field < fields) else {
             return Err(Wrong::FieldCount.into());
         };
         for before in 0..field {

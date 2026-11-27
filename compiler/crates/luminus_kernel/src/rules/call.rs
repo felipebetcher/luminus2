@@ -212,9 +212,6 @@ pub struct Call<'s, R: Run<'s>> {
     node: Over<'s, R>,
     ends: Ends<'s, R>,
     telescope: Telescope,
-    /// The telescope as it began, to ask the types again under what is
-    /// given last.
-    began: Telescope,
     /// Whether every argument stands erased: the callee is.
     erased: bool,
     builds: Option<Builds>,
@@ -242,7 +239,6 @@ pub struct Call<'s, R: Run<'s>> {
 type GivenTo<U> = (Option<Typed<U>>, Value<U>);
 
 /// Where the rule of a call stands.
-#[derive(Clone, Copy)]
 enum At {
     /// The binder of that position is asked next, in its turn.
     InTurn(usize),
@@ -461,7 +457,9 @@ impl<'s, R: Run<'s>> OthersWalked<'s, R> {
     /// What the class of a binder waits on, and a comparison refused.
     pub fn go_on(self, check: &mut Check<'s, R>) -> Rule<'s, CallStep<'s, R>, R> {
         let mut call = self.call;
-        let real = check.telescope_anew(&call.began)?;
+        // The types are asked again under what is given last, over a
+        // telescope given what the call's was given when it began.
+        let real = check.telescope_from(&call.telescope, call.first as u32)?;
         call.at = At::Again {
             real,
             position: 0,
@@ -585,13 +583,12 @@ impl<'s, R: Run<'s>> Call<'s, R> {
         Box::new(Self {
             node,
             ends,
-            telescope,
-            began: telescope,
             erased,
             builds,
             to,
             count,
             first: telescope.given() as usize,
+            telescope,
             parameters,
             frame_binder,
             arguments: Vec::with_capacity(count),
@@ -631,7 +628,7 @@ impl<'s, R: Run<'s>> Call<'s, R> {
             mut real,
             mut position,
             asked,
-        } = self.at
+        } = std::mem::replace(&mut self.at, At::InTurn(0))
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -1274,7 +1271,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The position of the binder of a `Frame` where the callee is stated
-    /// `end_cell`, which alone takes the mark of a cell in the frame.
+    /// `end_cell`, which alone takes the mark of a cell in the frame. The
+    /// binders are walked over a frame of their own: the call gives its
+    /// arguments to the frame of its telescope.
     fn mark_binder(
         &mut self,
         function: Value<R::Unknown>,
@@ -1287,7 +1286,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if self.known_name(global) != Some(Known::EndCell) {
             return Ok(None);
         }
-        let mut telescope = *telescope;
+        let mut telescope = self.telescope_anew(telescope)?;
         while telescope.given() < telescope.count() {
             let position = telescope.given() as usize;
             let binder = self.parameter(&telescope)?;
