@@ -58,32 +58,61 @@
 //!   (`parts.rs`): its state is an enum of where it stands, each variant
 //!   holding the parts given before it, which says which part it asks
 //!   and takes it.
-//! - A rule that always begins by one question answers it as a struct,
-//!   not a variant (`AskingMotive`). Two rules whose steps are the same
+//! - A question that always comes at one place, first or after one
+//!   answer, is a struct the method before it answers, not a variant:
+//!   `AskingMotive` first, and the default of a binder after its type
+//!   (`AskingDefault`, `binders.rs`). Two rules whose steps are the same
 //!   share them through a type parameter that names the rule, which says
-//!   what differs and what the rule ends with (`SplitKind`: a `match` and
-//!   a statement that takes a value apart, `matching.rs`).
+//!   what differs and what the rule ends with (`SplitKind`: a `match`
+//!   and a statement that takes a value apart, `matching.rs`; `Closing`:
+//!   a function type, which asks its result, and a tuple type).
+//! - A step that takes its part in more than one form has a method for
+//!   each (`Asking::answer` and `answer_last`; a binder of a function
+//!   `answer_written` or `answer_stated`). A rule whose parts are given where it begins
+//!   asks none of them (`function_of` takes its binders from the term of
+//!   its type).
 //! - What a rule puts in force for a part, as the refinement of a
 //!   branch, the step that asks the part holds while the driver walks
 //!   it, and the answer ends: a part is given only under what its own
-//!   step put in force, and nothing outlives its step.
+//!   step put in force, and nothing outlives its step. So does a binder
+//!   the writer opens: it stays open in the rule across the driver's
+//!   walk of what stands under it, and closes in the rule's last step.
+//! - A step that asks a part carries what the rule bound since the step
+//!   before (`AskingBinder::bound`, `AskingFunctionBinder::entered`),
+//!   which the driver brings into its scope before it walks the part;
+//!   what is bound after the last part asked is told to no one.
 //! - A structure of the driver that a rule writes into, as a sequence,
-//!   is an argument of each step that writes it; the rule holds none.
+//!   is an argument of each step that writes it; the rule holds none. The
+//!   comparison of a part comes in the step before the one that writes
+//!   it (`Binding::answer`, then `Valued::bound`), so a step that waits
+//!   holds none of it, and a sequence stays a loop over one frame.
 //! - A refusal carries what the driver says of it, as the constructor
 //!   that has no branch (`Wrong::MissingBranch`).
 //! - A step waits where it compares the type of a part with what it
 //!   asks of it (`has_type_or_waits`, or a type that is to fit the
-//!   part's). What a rule checks of a type it read off a part against
-//!   what it derives of its own values (a hypothesis a branch states, the
-//!   equality a proof is of, the cell of a field) is conversion alone
-//!   (`Check::fits_alone`): such a type is written from what the rule
-//!   gives, so the check solves nothing, and where it is blocked the rule
-//!   cannot go on (`Refusal::Stuck`).
+//!   part's, `fit_or_waits`). A step that compares one part answers
+//!   `Next`, the step after it or that it waits; a rule of several steps
+//!   has a variant that waits among them. What a comparison refused once
+//!   the driver answered comes to is the rule's (`GoesOn::refused`): the
+//!   refusal, as where conversion refuses at once, but the part given
+//!   back for whoever casts where it was found where a type is asked
+//!   (`Check::checked`), and what the rule holds open ended first
+//!   (`sequence_ends`). What a rule checks of a type it read off a part
+//!   against what it derives of its own values (a hypothesis a branch
+//!   states, the equality a proof is of, the cell of a field) is
+//!   conversion alone (`Check::fits_alone`): such a type is written from
+//!   what the rule gives, so the check solves nothing, and where it is
+//!   blocked the rule cannot go on (`Refusal::Stuck`).
 //! - A part that stands where nothing is counted and is asked more than
 //!   once, as the family of a cast, the driver holds and gives again
 //!   (`Check::again`).
+//! - A question asked before a rule that needs what only the driver
+//!   knows walks once and asks it as a step (`GivenLast`: which binders
+//!   left out the driver searches for).
 //! - A step dropped after a refusal leaves what it entered: whoever goes
-//!   on after a refusal gives the attempt up to its checkpoint.
+//!   on after a refusal gives the attempt up to its checkpoint, which
+//!   takes back where the writer stood too (`luminus_elaborator`,
+//!   `give_up`), and a statement that failed leaves nothing past itself.
 //!
 //! **The rule of a call.** The type of the function is a function type
 //! of `count` binders, each argument has the type of its binder under the

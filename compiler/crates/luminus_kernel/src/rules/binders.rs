@@ -37,12 +37,12 @@
 //!
 //! - `Binder`: a binder, at the mark and the type of the binder of the
 //!   type, under one variable for both. The driver answers the binder
-//!   the source writes (`AskingFunctionBinder::written`, whose default is
-//!   asked next, at the type written, which must fit the type of the
-//!   binder of the type), or that it states none and takes the type's
-//!   (`AskingFunctionBinder::stated`). A function against the type its
-//!   signature writes (`Check::function_of`) takes each binder from that
-//!   type, and its driver is asked none.
+//!   the source writes (`AskingFunctionBinder::answer_written`, whose
+//!   default is asked next, at the type written, which must fit the type
+//!   of the binder of the type), or that it states none and takes the
+//!   type's (`AskingFunctionBinder::answer_stated`). A function against
+//!   the type its signature writes (`Check::function_of`) takes each
+//!   binder from that type, and its driver is asked none.
 //! - `Body`: the body, under every binder, at the result type.
 //! - `Waits`: a comparison is blocked: a default given with its binder's
 //!   type, a type written with the type's, or the body with the result.
@@ -883,7 +883,7 @@ impl<'s, R: Run<'s>> AskingFunctionBinder<'s, R> {
     /// # Errors
     ///
     /// `KeyOutOfPlace`, and what writing the type back refuses.
-    pub fn stated(
+    pub fn answer_stated(
         self,
         check: &mut Check<'s, R>,
         name: Option<Name>,
@@ -911,7 +911,7 @@ impl<'s, R: Run<'s>> AskingFunctionBinder<'s, R> {
     /// # Errors
     ///
     /// `Misplaced`, `NotAType`.
-    pub fn written(
+    pub fn answer_written(
         self,
         check: &mut Check<'s, R>,
         part: BinderPart<R::Unknown>,

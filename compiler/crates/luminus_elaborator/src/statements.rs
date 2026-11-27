@@ -159,7 +159,7 @@ impl<'s> Writing<'s> {
         let written_type = check.written_typed(type_)?;
         let binding = declaring.answer(check, Some(written_type))?;
         let value = value(check)?;
-        let valued = binding.value(check, value)?;
+        let valued = binding.answer(check, value)?;
         let valued = crate::unify::next(check, valued)?;
         let name = written.map(|written| check.run_mut().writer.name(written));
         Ok(valued.bound(check, &mut self.sequence, name)?)
@@ -1031,7 +1031,7 @@ fn bind_with<'s>(
     writing.reserve(check, 1);
     let named = writing.written(check, name).and_then(|written| {
         let name = written.map(|written| check.run_mut().writer.name(written));
-        let valued = binding.value(check, typed)?;
+        let valued = binding.answer(check, typed)?;
         let valued = crate::unify::next(check, valued)?;
         let binding = valued.bound(check, &mut writing.sequence, name)?;
         Ok((writing.entered(check, written, binding), binding))

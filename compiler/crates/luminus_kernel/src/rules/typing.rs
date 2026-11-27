@@ -5,16 +5,18 @@
 //! argument, of a binder, of a branch. So a rule is written once and has
 //! two drivers. The kernel's, `infer` and `check` below, walks a finished
 //! term. An elaborator's walks the source, and writes the term as each
-//! part is typed. The rule of a call and of a tuple is a value its driver
-//! advances, a step at a time (`call.rs`); the others take their driver
-//! as a function, which they call for each part. The rules are
-//! `is_sort`, `function` and `function_type`; `call` and `tuple` in
-//! `call.rs`; `eliminate` and `take_statement` in `matching.rs`; the
-//! rules of a declaration in `admit.rs`; and, for sequences, tuples and
-//! records, `sequence` with `bind_statement` and `open_statement`,
-//! `tuple_type` and `projection`. Whether a call is a
-//! term, and what a definition runs, are the rules of `action.rs`, which
-//! `call`, `mention_type` and `function` ask.
+//! part is typed. A rule with parts is a value its driver advances, a
+//! step at a time (`call.rs`, whose top says the pattern). Here are
+//! `is_sort`, `projection` and `mention`, which answer at once, and the
+//! rules of a sequence: `sequence`, `read_type`, `bind_type` with
+//! `Binding::answer` and `Valued::bound`, `open_statement` and
+//! `sequence_ends`. Elsewhere are `call` and `tuple` (`call.rs`),
+//! `function_type`, `tuple_type`, `function` and `function_of`
+//! (`binders.rs`), `eliminate` and `take_statement` (`matching.rs`), the
+//! rules whose every premise is a part (`parts.rs`), the join point and
+//! the label (`join.rs`), and the rules of a declaration (`admit.rs`).
+//! Whether a call is a term, and what a definition runs, are the rules
+//! of `action.rs`, which `call`, `mention_type` and `function` ask.
 //!
 //! A sort holds the level it stands at (`level.rs`): the type of a sort
 //! is a sort one level up, a function type and a tuple type stand at the
@@ -265,7 +267,7 @@ impl<U: Copy> Sequence<U> {
 pub(crate) struct StatementAt(u32);
 
 /// A statement that binds one name, between its type and its value
-/// (`Check::bind_type`, `Check::bind_value`).
+/// (`DeclaringBinding::answer`, `Binding::answer`).
 #[derive(Debug)]
 #[must_use]
 pub struct Binding<U> {
@@ -307,7 +309,7 @@ impl<U: Copy + PartialEq> Binding<U> {
     /// # Errors
     ///
     /// `Mismatch`, and the unknown the comparison waits on.
-    pub fn value<'s, R: Run<'s, Unknown = U>>(
+    pub fn answer<'s, R: Run<'s, Unknown = U>>(
         self,
         check: &mut Check<'s, R>,
         value: Typed<U>,
@@ -1287,7 +1289,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Refuses unless a type found fits the type expected: it is that
     /// type at levels as low or lower, a function type by its result
-    /// (`language/theory.md`, Universes).
+    /// (`language/theory.md`, Universes). A question whose asker, the
+    /// elaborator, takes its answer at once: where the comparison is
+    /// blocked it is handed to the run (`Run::undecided`). A rule compares
+    /// by `fit_or_waits` and answers its driver that it waits.
     ///
     /// # Errors
     ///
@@ -1351,10 +1356,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Refuses unless a value of a type found stands where a type is
-    /// expected, for a rule that takes its driver as a closure: where the
-    /// comparison is blocked it is handed to the run and kept to be asked
-    /// again, as `fits_kept` keeps one (`has_type_or_waits` says how the
-    /// two are compared).
+    /// expected, for the proposer's application of values (`applied.rs`),
+    /// whose asker takes its answer at once: where the comparison is
+    /// blocked it is handed to the run and kept to be asked again
+    /// (`has_type_or_waits` says how the two are compared).
     ///
     /// # Errors
     ///
@@ -1790,7 +1795,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// steps: the type, where the statement writes one, walked in the
     /// position `bind_type` entered (`DeclaringBinding::answer`); the
     /// value, walked in the position of the name and compared with the
-    /// type (`Binding::value`); then the name bound in the sequence
+    /// type (`Binding::answer`); then the name bound in the sequence
     /// (`Valued::bound`). So a driver may bind other names of the
     /// sequence in front of this statement while it walks the value, and
     /// only the last step reads the sequence, which the driver holds.
@@ -3170,7 +3175,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let declared = binding.declared().ok_or(Wrong::Malformed)?;
                     let inside = sequence.inside();
                     let value = self.check(value, inside, declared)?;
-                    let valued = binding.value(self, value)?;
+                    let valued = binding.answer(self, value)?;
                     let valued = self.went_on(valued)?;
                     valued.bound(self, &mut sequence, None)?;
                 }
@@ -3351,7 +3356,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 FunctionStep::Binder(asking) => {
                     let binder = binders[asking.position()];
                     let part = self.binder(binder, asking.inside())?;
-                    let asking = asking.written(self, part)?;
+                    let asking = asking.answer_written(self, part)?;
                     let default = self.default(binder, asking.inside(), asking.expected())?;
                     asking.answer(self, default)?
                 }

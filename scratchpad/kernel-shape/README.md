@@ -51,17 +51,24 @@ of a decider keeps what its message is made from. The counts are in
 `reference/notes/09-counts.md`: the waves are done for the structure,
 since moving the analyses out of the typing walk saves almost no time.
 
-Wave 2 is on `refactor/call-as-a-value`. The rule of a call and of a
-tuple is a value its driver advances (`luminus_kernel`, `call.rs`, whose
-top says the pattern), and it hands nothing to its run. `wave3.md` lists
-the rules left, in two groups, with what each needs that the call did
-not.
+Wave 2 is landed. The rule of a call and of a tuple is a value its
+driver advances (`luminus_kernel`, `call.rs`, whose top says the
+pattern), and it hands nothing to its run.
+
+Wave 3 is on `refactor/binders-as-values`, both groups merged. Every
+rule of typing with parts is a value: the telescopes and the function
+(`binders.rs`), the statements of a sequence, the join point and the
+label, the rules of a declaration and `checked`, the `match` and the
+statement that takes a value apart, the rules whose premises are parts
+(`parts.rs`). No rule calls the elaborator. `wave3.md` lists what is
+left for the wave after: the brackets of the count, and the questions
+that hand a blocked answer to the run.
 
 ## Open
 
 - `Run::undecided` is the one call up left from a comparison, for the
-  rules that take a closure (`wave3.md` lists who reaches it). It goes
-  once they are values, which give the blocked answer to their driver.
+  questions whose asker takes the answer at once (`wave3.md` lists
+  them).
 - A comparison kept to wait (`Waits::Comparison`) holds the two types
   whole and is asked whole when woken. Its pairs would be enough.
 - The places a cast goes along come from the cast's own walk of the two

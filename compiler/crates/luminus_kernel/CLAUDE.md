@@ -46,11 +46,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - The rules are the methods of `Check<R>`, where `R: Run` is who runs
   them: evaluation (`evaluate.rs`), conversion (`convert.rs`), typing and
   the telescope (`typing.rs`), the rule of a call and of a tuple
-  (`call.rs`), and the rules of a declaration (`admit.rs`).
-  Each is written once. `Run` gives the terms of the block in work and
-  the solution of an unknown, is handed what conversion left blocked
-  where a rule that takes a closure needs the answer (`Run::undecided`),
-  and is told each read of another block. What a later rule
+  (`call.rs`), the rules that bind binders (`binders.rs`), and the rules
+  of a declaration (`admit.rs`). Each is written once. `Run` gives the
+  terms of the block in work and the solution of an unknown, is handed
+  what conversion left blocked where a question the elaborator takes
+  the answer of at once needs it (`Run::undecided`), and is told each
+  read of another block. What a later rule
   needs of whoever runs it, as a fact about levels, is a method of `Run`.
 - Conversion answers equal, apart, or blocked, and calls no one
   (`convert.rs`, `undecided.rs`). Blocked is the pairs it could not
@@ -72,40 +73,43 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   type by `has_type_or_waits`, which gives a blocked comparison back as
   its pairs and the two types (`Compared`), and the rule answers its
   driver that it waits (`Waiting`); the driver's answer is told the run
-  and refused from the one place a fit refuses (`fitted_after`). A rule
-  that takes a closure and needs the answer asks `Check::convert`,
-  `fits` or `has_type`, which hand a blocked answer to the run from one
-  place (`handed_on`, `Run::undecided`); conversion alone
-  (`Check::conversion`) is for a
+  and refused from the one place a fit refuses (`fitted_after`). A
+  question that is no rule and whose answer its asker takes at once,
+  the elaborator's `Check::convert`, `convert_at_last` and `fits`,
+  whether a lemma states a rule (`rule_stands.rs`), and the proposer's
+  application of values (`applied.rs`, through `has_type_kept`), hands a
+  blocked answer to the run from one place (`handed_on`,
+  `Run::undecided`); conversion alone (`Check::conversion`) is for a
   question that solves nothing, as the unification of indices, a walk
-  that asks whether it met a type again, and what a rule that is a value
-  checks of a type it read off a part against what it derives of its own
-  values (`fits_alone`, `call.rs`). A question that answers yes,
+  that asks whether it met a type again, the lookup of a copy walked
+  before, and what a rule checks of a type it read off a part against
+  what it derives of its own values (`fits_alone`, `call.rs`). A question that answers yes,
   no or waits inside a comparison, as the marks of two binders, comes
   back as the pair of the turn blocked on what it waits on
   (`answer_of`).
 - A rule of typing owns the order of its steps and its checks, and is
-  given the type of each part by whoever drives it: `call`, `function`,
-  `function_type`, `eliminate`, `is_sort`, and for sequences, tuples and
-  records `sequence` with `bind_statement`, `open_statement` and
-  `take_statement`, `tuple_type`, `tuple` and `projection`, and `cast`
-  and `ap`. The kernel's driver, `infer`
+  given each part by whoever drives it. The kernel's driver, `infer`
   and `check`, walks a finished term. An elaborator's walks the source.
-  A rule whose premises depend on the premises before it is a value its
-  driver advances, as `call` and `tuple` are (`call.rs`, whose top says
-  the pattern), the rules whose every premise is a part (`parts.rs`:
-  `cast`, `ap`, `decided`, and of `cells.rs` the address of a field, the
-  cut, the mend, a list, an array and `sized`), and `eliminate` and
-  `take_statement` (`matching.rs`): the rule's method gives its first step, an enum of what
-  it asks next, each a value whose method takes it and gives the next
-  step, and the last step is the part typed. A step enters the position
-  of the part it asks for the count before it is answered, takes the
-  part only once its type is the one asked, holds the part where a
-  comparison waits (`Waiting`, with the rule's `GoesOn`), and calls
-  nothing of its driver. Where a step holds the rule whole, the rule is
-  one box, so a step moves an address. A new rule is written this way,
-  so that it has both drivers from the start; the others take their
-  driver as a closure.
+  Every rule whose premises are parts is a value its driver advances
+  (`call.rs`, whose top says the pattern): `call` and `tuple`; the rules
+  whose every premise is a part (`parts.rs`: `cast`, `ap`, `decided`,
+  and of `cells.rs` the address of a field, the cut, the mend, a list,
+  an array and `sized`); `eliminate` and `take_statement`
+  (`matching.rs`); `function_type`, `tuple_type`, `function` and
+  `function_of` (`binders.rs`); for sequences `read_type`, `bind_type`
+  with `Binding::answer` and `Valued::bound`, `open_statement` and
+  `sequence_ends` (`typing.rs`), and `join_begins` and `label_begins`
+  (`join.rs`); `declared_type` and `body_of` (`admit.rs`); and
+  `checked` (`typed.rs`). The rule's method gives its first step, an
+  enum of what it asks next or the one struct it always asks first,
+  each a value whose method takes it and gives the next step, and the
+  last step is the part typed. A step enters the position of the part
+  it asks for the count before it is answered, takes the part only once
+  its type is the one asked, holds the part where a comparison waits
+  (`Waiting`, with the rule's `GoesOn`), and calls nothing of its
+  driver. Where a step holds the rule whole, the rule is one box, so a
+  step moves an address. `is_sort`, `projection`, `mention` and the
+  rules with no part are a method that answers at once.
 - `typed.rs` is what crosses between a rule and its driver. A part is a
   `Typed`, which only a rule makes: its term, its type, the environment
   and the binders it was made under, and where it was walked; a rule
@@ -117,27 +121,25 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   that no `Splice` or `Nowhere` places, or that two do
   (`replay.rs`, `walks_placed`, `Unplaced`), at the statement whose
   walk dropped it. A part and a `Subject` are
-  not `Send`, and a closure a rule calls to get a part is: so no such
-  closure holds a part made before the rule entered its position, or a
-  subject asked outside the region it writes in. A part that must cross
-  a closure is a `Walked`, which is `Send`: walked apart, walked where
-  nothing is counted, or kept (`Typed::kept`), still taken where it was
-  made, by those `structure.rs` lists. A statement in front takes its
+  not `Send`, and the closure of a bracket of the count (`in_front`,
+  `resume`, `apart`, `aside`, `computed`, `definition_walked`,
+  `walked_apart`, `found_at`) is: so no such closure holds a part made
+  before the bracket entered its position, or a subject asked outside
+  the region it writes in. A part that must cross one is a `Walked`,
+  which is `Send`: walked apart, walked where nothing is counted, or
+  kept (`Typed::kept`, `again_kept`), still taken where it was made, by
+  those `structure.rs` lists. A statement in front takes its
   part through `in_front`, and a walk taken up later through `resume`,
   each as an argument. The type a rule asks a part at is an `Expected`.
   A rule writes its node through the `Writing` of its run: `Writer`, the
   builder of a block being written, or `Reads`, the node of a finished
   term. `Check::checked` is the rule of a part found where a type is
-  asked, and the only one: where its comparison is blocked, it hands
-  the comparison to the run with what it waits on (`Run::undecided`,
-  `Comparison`), so an elaborator keeps it to ask again and no run that
-  can wait has a rule that refuses there; `part_at`, a part a rule that
-  takes a closure asks at a type, keeps it the same way
-  (`has_type_kept`), and so does `fits_kept`, for a rule that states a
-  type and asks the type expected to fit it (`label_begins`). A rule
-  that is a value hands the same comparison to its driver instead
-  (`Waiting`).
-  A part of another type is given back (`Mismatched`) for whoever casts.
+  asked, and the only one, of one step: where its comparison is
+  blocked, it answers that it waits (`Next`), and the driver keeps the
+  comparison to ask again, so no run that can wait has a rule that
+  refuses there. A part of another type is given back (`Mismatched`)
+  for whoever casts, where the two are apart at once or once the driver
+  answered (`GoesOn::refused`).
   `Check::fits` tells its run the two types it refuses (`Run::fitted`,
   `Differ`), since `Wrong::Mismatch` carries none: a run that writes
   errors names them where it blames the refusal.
@@ -179,7 +181,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   holds to values (`Check::applied`, `Callee`), builds a tuple at its
   tuple type (`tuple_at`) and gives a binder a value (`give_fitted`):
   each value's type is read off it (`type_of_value`) and asked to belong
-  to its binder's type as a part a rule takes (`has_type`), and a value
+  to its binder's type as a part a rule takes (`has_type_kept`), and a value
   whose type is not on its head, a function, is checked against the
   binder as the kernel checks it. A value of another type is
   `Wrong::Unfitted`, the run told both types. `as_type` is a value asked
@@ -220,8 +222,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   its own, and asks each binder given in its turn at its type again.
   `Check::given_last` says which a driver gives last: the tokens
   of one value left out, or of a type that may be one once the call
-  fixes it, and those whose type the driver searches for (a
-  fact of the elaborator), the binders left out their types read and
+  fixes it, and those whose type the driver searches for (a fact of the
+  elaborator, which it answers as a step, `GivenLast`), the binders
+  left out their types read and
   those left out whose types read them, but none the call computes (a
   key of a call that is compiled, `computed_binder`), which has no
   variable to stand for it, and none a binder given in its turn reads.
@@ -589,11 +592,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   closes a cycle answered no. `Kernel::admit` never makes one.
 - Fit is a direction of conversion (`convert_fit`): a sort at a level at
   most the other's, a function type by its result, a `type` by its
-  covariant levels. `fits` and `has_type` ask it; `convert` makes two
+  covariant levels. `fit_or_waits` and `has_type_or_waits` ask it; `convert` makes two
   sorts one level.
 - The rule of a statement that binds a name is `bind_type`, the walk of
-  the value, then `bind_value`, so that a driver may bind other names of
-  the sequence in front of it while it walks the value (`bind_in_front`).
+  the value, then `Binding::answer` and `Valued::bound`, so that a driver
+  may bind other names of the sequence in front of it while it walks the
+  value (`bind_in_front`).
   A type a driver reads for its value alone, as `decide(P)` reads `P`, is
   walked in an erased position by `read_type`, and its term stands
   nowhere in the block.

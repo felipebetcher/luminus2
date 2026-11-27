@@ -80,7 +80,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   walk stands, so no decider asks one. A hole a part leaves to the
   stages says the part's error where it fails (`Failing`).
 - `definition`: `elaborate`, the statements of a block into a frozen
-  block that the kernel admits.
+  block that the kernel admits, and the drivers of the rules of a
+  declared type and of the body of a definition (`declared_driven`,
+  `body_driven`).
 - `disjunction`: the decider of a goal whose constructors hold only
   goals, as `Or` and `Lexicographic`.
 - `elaboration`: who runs the rules: the builder, the scope as a tree,
@@ -88,11 +90,13 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `equality`: decided equality, and its explanation written as a proof;
   the equalities it and the arithmetic share until nothing is new.
 - `expression`: the walk over an expression, each form asking the
-  kernel's rule for it; the forms of a module of their own are walked
-  there.
+  kernel's rule for it, and the one driver of the rule of a part found
+  where a type is asked (`by_rule`); the forms of a module of their own
+  are walked there.
 - `front`: a part that gives a new value, bound in front of its
   statement.
-- `functions`: a function and a lambda.
+- `functions`: a function and a lambda, and the one driver of the rule
+  of a function (`driven`).
 - `kept`: what an answer kept across steps of the walk read, the
   deepest refinement its reading read (`Stamp`), and where it still
   holds; nothing kept is read again where the run takes no shortcut.
@@ -108,7 +112,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `logs`: what the elaboration of a block appends, held in one value so
   that an attempt given up drops all of it.
 - `loops`: a write to a local, a `loop`, a function in a body that calls
-  itself, and the ends and labels of parts that write or jump.
+  itself, and the ends and labels of parts that write or jump, with the
+  drivers of the end of a join point and of a label (`join_ended`,
+  `label_bound`, `label_ended`).
 - `marks`: what the prefixes at the head of a node say, read in one
   place.
 - `measure`: the measure the checker finds where a part calls itself
@@ -143,7 +149,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the one level of constructors the core sees, and the driver of the
   kernel's rule of each split they write (`split_driven`).
 - `signatures`: the binders of a function type as the source writes
-  them, and the holes in the place of their arguments.
+  them, the holes in the place of their arguments, and the one driver
+  of a telescope of binders, of a function type and of a tuple type
+  (`function_type_driven`, `tuple_type_driven`).
 - `some`: some value of a type, which is a tuple type to the kernel.
 - `statements`: a block and its statements, written as one sequence.
 - `termination`: which cycles of calls of a block are whole, and the list
@@ -156,7 +164,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `tuples`: a tuple type and a tuple value.
 - `unify`: going on from what conversion left blocked (an unknown
   alone, applied to variables, or inverted, and the pairs asked again),
-  the end of a statement and the end of a definition.
+  the one answer every driver gives a rule that waits (`went_on`,
+  `answered`), the end of a statement and the end of a definition.
 - `unknowns`: the unknowns of the block in work, what waits on each, and
   the trail an attempt is given up by.
 - `usage`: what the classes and the count of uses refuse of a statement,
@@ -183,8 +192,9 @@ and the closure read the rules with a condition through one matcher
 (`conditional`). A stage
 decides an unknown only in the scope it was made in. An attempt takes no step woken and no
 unknown left open below its mark (`unknowns.rs`, `Floor`). An attempt that is given up takes back the
-kernel's checkpoint, the unknowns and the logs together
-(`elaboration.rs`). An attempt is a closure (`attempt`, `Tried`): what
+kernel's checkpoint, the unknowns, the logs and where the writer stood
+together (`elaboration.rs`), so a rule a driver dropped between two
+steps leaves nothing open past it. An attempt is a closure (`attempt`, `Tried`): what
 it keeps comes out as it is, and of one given up only what is `Leaves`,
 a type that holds no value of the region, so nothing the attempt made is
 read after it is gone.

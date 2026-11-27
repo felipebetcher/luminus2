@@ -709,20 +709,11 @@ const DECIDERS: &[Decider] = &[
     (
         ".checked(",
         "luminus_elaborator/",
-        &[
-            (
-                "luminus_elaborator/src/expression.rs free met",
-                "the one meeting, under `checked`, which takes up what it woke",
-            ),
-            (
-                "luminus_elaborator/src/arrays.rs free cells_where_array",
-                "a step of the meeting: a list of cells seen as the array expected",
-            ),
-            (
-                "luminus_elaborator/src/casts.rs free family_of",
-                "a step of the meeting: the family of a cast, written at the type it states",
-            ),
-        ],
+        &[(
+            "luminus_elaborator/src/expression.rs free by_rule",
+            "the one driver of the rule, which the meeting under `checked` reaches, and \
+             its steps: a list of cells seen as the array expected, the family of a cast",
+        )],
     ),
     (
         ".resume(",
@@ -799,10 +790,10 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
-    (".has_type(", "luminus_elaborator/", &[]),
     (".convert_fit(", "luminus_elaborator/", &[]),
     // Conversion calls no one: what it leaves blocked is handed to whoever
-    // runs the rules from one place, where a rule needs the answer.
+    // runs the rules from one place, where a question whose asker takes
+    // the answer at once needs it. A rule answers its driver instead.
     (
         "R::undecided(",
         "luminus_",

@@ -40,19 +40,23 @@
 //! the answer pays nothing for the question, since which of the two a
 //! comparison is is fixed where it is compiled.
 //!
-//! **Who goes on from a blocked answer.** A rule that is a value
-//! (`call.rs`) answers its driver that a step waits (`Waiting`): the
-//! pairs and the two types it compared, with what it was given held and
-//! not taken. The driver solves what it can from the pairs, keeps what
-//! still waits to ask again, and answers what came of it; the rule then
-//! goes on from that step, and the answer is refused or told the run
-//! from the one place a fit is (`Check::fitted_after`). A rule that takes
-//! its driver as a closure cannot give a blocked answer back and be
-//! taken up after, so it asks `convert` or `convert_at_last` here, or a
-//! fit, which hand what conversion left blocked to whoever runs the
-//! rules from one place (`handed_on`, `Run::undecided`), with the
-//! comparison where the rule asks a part at a type (`Comparison`), so
-//! that a run that can wait keeps it and the rule goes on.
+//! **Who goes on from a blocked answer.** A rule (`call.rs`) answers its
+//! driver that a step waits (`Waiting`): the pairs and the two types it
+//! compared, with what it was given held and not taken. A step that
+//! compares one part answers `Next`, the step after it or that it waits;
+//! a rule of several steps has a variant that waits among its steps. The
+//! driver solves what it can from the pairs, keeps what still waits to
+//! ask again, and answers what came of it; the rule then goes on from
+//! that step (`GoesOn::go_on`), and the answer is refused or told the run
+//! from the one place a fit is (`Check::fitted_after`). Where the
+//! answer is refused, the rule says what it comes to (`GoesOn::refused`):
+//! the refusal, or, for the rule of a part found where a type is asked,
+//! the part given back for whoever casts. A question that is no rule and
+//! whose asker takes its answer at once, `convert`, `convert_at_last` and
+//! `fits`, hands what conversion left blocked to whoever runs the rules
+//! from one place (`handed_on`, `Run::undecided`), with the comparison
+//! where it asks a value at a type (`Comparison`), so that a run that can
+//! wait keeps it.
 //!
 //! The pairs hold values of the check, so they are kept in its region
 //! (`Region::blocked`), a pair or two lists joined in each node, and a

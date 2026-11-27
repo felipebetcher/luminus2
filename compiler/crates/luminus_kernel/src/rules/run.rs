@@ -329,14 +329,14 @@ pub trait Run<'s>: Sized {
         Ok(None)
     }
 
-    /// What conversion left blocked, where a rule that takes its driver
-    /// as a closure needs the answer to go on (`undecided.rs`): whoever
-    /// has unknowns solves what it can from the pairs and asks the rest
-    /// again, and where the rule hands the comparison (`kept`), keeps what
-    /// still waits to ask it again once its unknown is solved, and answers
-    /// equal for now. A run that cannot solve answers what it was given;
-    /// the kernel's run has no unknown and is never asked. A rule that is
-    /// a value hands the same to its driver instead (`Waiting`).
+    /// What conversion left blocked, where a question whose asker takes
+    /// its answer at once needs it (`undecided.rs`): whoever has unknowns
+    /// solves what it can from the pairs and asks the rest again, and
+    /// where the question hands the comparison (`kept`), keeps what still
+    /// waits to ask it again once its unknown is solved, and answers equal
+    /// for now. A run that cannot solve answers what it was given; the
+    /// kernel's run has no unknown and is never asked. A rule hands the
+    /// same to its driver instead (`Waiting`).
     ///
     /// # Errors
     ///

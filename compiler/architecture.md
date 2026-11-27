@@ -72,11 +72,14 @@ given only where nothing read waits on an unknown, so a later solution
 never turns a no into a yes. Conversion goes on past a pair it cannot
 decide, so a pair apart decides whatever the order of the pairs. Apart
 says only that the two differ: it holds no pair, and a comparison that
-answers it has caused nothing to be solved. A rule that is a value
-answers a blocked comparison to its driver as a step (below); a rule
-that takes a closure hands it to its run (`Run::undecided`), from one
-place. Either way the elaborator solves from the pairs and asks the
-rest again, never the two values whole. Whoever
+answers it has caused nothing to be solved. A rule answers a blocked
+comparison to its driver as a step (below). A question the elaborator
+asks the kernel and takes the answer of at once, a fit, a conversion,
+or a value applied by the proposer, hands it to the run
+(`Run::undecided`), from one place. Either way the elaborator solves
+from the pairs and asks the rest again, never the two values whole. A
+check a rule makes of what it derives itself, or a lookup, solves
+nothing and is conversion alone. Whoever
 needs more than the answer asks for it: where two types differ is the
 same comparison, going on past every pair apart, which gives the pairs
 blocked beside them (`Check::blocked_beside`). What an answer that two
@@ -94,7 +97,11 @@ of a cell; `matching.rs`: a `match` and a statement that takes a value
 apart). Its first step says what it asks next; the
 driver walks that part its own way and answers the step with it; the
 rule checks the part and answers its next step, and the last answers
-the whole typed. Each value is taken by the method that advances it,
+the whole typed. Every rule of typing is such a value (`binders.rs`: a
+function type, a tuple type and a function; `typing.rs`, `join.rs`:
+the statements of a sequence, the join point and the label;
+`admit.rs`: a declared type and the body of a definition; `typed.rs`:
+a part found where a type is asked). Each value is taken by the method that advances it,
 so a driver gives a part only where a step asks it, and once, and has
 the result only from the last step. A step whose comparison conversion
 leaves blocked answers that it waits, with the pairs and the two types,
@@ -103,9 +110,14 @@ keeps them to ask again, answers what came of it, and the rule goes on
 from that step, with nothing walked again. The rule calls nothing of
 its driver, which holds it between two steps. What the rule puts in
 force for a part, as the refinement of a branch, the step that asks the
-part holds while the driver walks it, and the answer ends. The other
-rules take their driver as a closure, which they call for each part. A
-rule writes its own
+part holds while the driver walks it, and the answer ends; so does a
+binder the writer opened, which stays open in the rule across the
+driver's walk of what stands under it and closes in its last step, and
+each step that asks a part carries what was bound since the step
+before. A driver that stops between two steps drops the rule: an
+attempt given up takes back the check, the unknowns, the logs and where
+the writer stood, and a statement that failed leaves nothing past
+itself. A rule writes its own
 node, through the `Writing` of its run: the elaborator's `Writer`, which
 holds the builder of the block and gives no one else a term of it, or
 the kernel's `Reads`, which reads the node that is there. So the
@@ -117,12 +129,13 @@ and where it was walked, which no driver can write. A rule takes a part
 only where it was walked, or where a walk apart says its uses stand, and
 a part stands twice only where nothing is counted (`Check::again`). A
 part walked apart is taken once or given up, which the replay of the
-count checks (`Unplaced`). A
-part is not `Send` and a closure a rule calls is, so a part walked
-before the rule entered its position cannot be handed in by a closure;
-the few that cross one are a `Walked`, named where they do. A rule that
-is a value enters the position of a part before the step that asks it,
-and takes the part where it is given. The
+count checks (`Unplaced`). A rule enters the position of a part before
+the step that asks it, and takes the part where it is given, so a part
+walked anywhere else is refused there (`Misplaced`). A bracket of the
+count that lets its driver walk inside a position, as `in_front` and
+`resume`, still takes a closure: a part is not `Send` and that closure
+is, so a part walked before the bracket cannot be handed in by it; the
+few that cross one are a `Walked`, named where they do. The
 type a rule asks a part at is an `Expected`, which only a rule makes. A
 value written back as a term is quote, which is in the kernel behind
 what the elaborator answers for its unknowns (`Writes`); its answer is

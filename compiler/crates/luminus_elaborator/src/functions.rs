@@ -273,7 +273,7 @@ pub(crate) fn driven<'s>(
                     entered(check, position, local, mark);
                 }
                 let named = name(check, asking.position());
-                asking.stated(check, named)?
+                asking.answer_stated(check, named)?
             }
             FunctionStep::Body(asking) => {
                 for &(position, local, mark) in asking.entered() {
