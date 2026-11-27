@@ -804,8 +804,11 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   table lays out or the rules of a cell read (`Former`),
   `layout` (`Layout`), `rep` (`Rep`) and the words of the library it
   gives (`RepWord`), a static address (`StaticAddress`, whose call at
-  value forms is one), an address at a constant offset from another
-  (`AddressAtOffset`), `pack` and `unpack` (`Packing`), through which
+  value forms is one), a range of an array and an address at another
+  type (`AtOffset`, `Retype`, each checked of the count of binders the
+  step of an address reads by place), `Divisible`, whose instance a cut
+  by field takes in the place of the shell (`divided.rs`), `pack` and
+  `unpack` (`Packing`), through which
   the frame of a cell of `Unaligned` of a record reads its fields
   (`cells.rs`), `outer` (`Outer`), whose
   call the rule of a call types as the address of the record whose
@@ -1125,6 +1128,20 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   arguments of a `tracked function` are (`token_given`). A move is a new
   value, which nothing opens (`Head::Unopened`). `Known::Former` states which
   former of `memory.lus` is `Pointer`, `Access` and `Shell` (`Memory`).
+  `Check::address_step` is the one reader of a step of an address: the
+  address of a field, a range of an array (`at_offset`), and `retype` of
+  a range of one cell to its element, that cell; the search reads an
+  address through it (`luminus_elaborator`, `addresses.rs`), and a step
+  added (the bytes of a cell, a cell at a constructor) is a variant of
+  `AddressStep` there.
+- `divided.rs` is the cut by field of a token of another former than
+  `Access` through its instance of `Divisible`, and its mend: the same
+  rules as an access's (`Primitive::Cut` and `Mend`, `through`), the
+  instance in the place of the shell. The family of the instance says
+  where the cell type, the address and the part stand among the
+  former's arguments, so the rule reads them off the token and each
+  piece and builds nothing: each piece is the family at a field in the
+  program, at the part of the whole.
 - `layout.rs` is `layout(T)` (`Known::Layout`): the layout of a type as
   a value of `Layout`, read where a rule that compares opens the call,
   as the equation of an external is (`equation.rs`, `called_value`).

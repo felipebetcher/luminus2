@@ -73,7 +73,8 @@ only way to make one, and the block a finished one is frozen into.
   (`ArrayLength`), `replicate` (`Replicate`), `layout` (`Layout`), `rep`
   and the words of the library it gives (`Rep`, `RepWord`), an
   allocator (`Allocates`), a static address (`StaticAddress`), an address at a constant
-  offset from another (`AddressAtOffset`), `outer` (`Outer`), `pack` and
+  range of an array and one at another type (`AtOffset`, `Retype`), the
+  trait of a cut by field with no shell (`Divisible`), `outer` (`Outer`), `pack` and
   `unpack` (`Packing`), `from_bits` (`FromBits`), `lane` (`Lane`),
   `splat` and `insert` (`VectorLiteral`), `Part`, a fraction type
   with its laws (`Fraction`, `FractionLaw`), an operation of a number
@@ -122,7 +123,9 @@ only way to make one, and the block a finished one is frozen into.
   field of the record in the cell at an address, of the type `Pointer`
   of the cell of the field; `Cut` the cut of an access to a record, of
   the tuple type of its pieces; `Mend` the mend, of the type of the
-  access it gives, from its shell and its pieces; `Array` the values of
+  access it gives, from its shell and its pieces; each `through` an
+  instance of `Divisible`, which stands in the place of the shell, is
+  the cut and the mend of a token of another former; `Array` the values of
   an array where code runs, with the type of its cells, one item
   `repeated` or each; `Sized` a list of cells seen as an array, with the
   proof of its length and the mention of `array_length` that states it.

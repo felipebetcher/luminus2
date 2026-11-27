@@ -24,8 +24,11 @@ it is for, the rule it runs, its cost and what it does not read yet.
 
 - `actions`: which definitions of a block are actions, found once for the
   block from the reasons the rules logged.
-- `addresses`: an address as a root and its steps, the one place where
-  the search tells two addresses apart.
+- `addresses`: an address as a root and its steps (a field, a cell, a
+  range, as the kernel reads them), the one place where the search tells
+  two addresses apart: two steps by number or by decided arithmetic, the
+  same, inside, covering, apart, overlapping or in doubt; and where each
+  kind of step is cut and mended.
 - `arrays`: a list written where an array is expected, and a list of
   cells seen as an array.
 - `attributes`: the attributes of a top-level statement, read against
@@ -189,7 +192,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the order they are answered in (`mod.rs`), what a request is and which
   candidates answer it (`request.rs`), what the path used, read from
   an index of the kernel's log of its own (`index.rs`), the answer by an address
-  (`address.rs`), the mend (`mend.rs`), a fact thawed (`frozen.rs`),
+  (`address.rs`), the mend (`mend.rs`), the cut and the mend of a token
+  of another former than `Access` through its instance of `Divisible`
+  (`divided.rs`), a fact thawed (`frozen.rs`),
   the moves written, each a call through the instance of a trait of
   `memory.lus` at the token's former (`moves.rs`: `split`, `joined`,
   `forgotten`, `moved_through`), and the errors (`report.rs`).
