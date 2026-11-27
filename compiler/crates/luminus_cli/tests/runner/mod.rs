@@ -547,6 +547,7 @@ pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
             Shortcuts {
                 kept: _,
                 mentions: _,
+                values: _,
                 pairs: _,
                 types: _,
                 neutral_types: _,

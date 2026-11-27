@@ -949,10 +949,11 @@ pub struct Region<U> {
     /// cell is taken back by the trail, and whether the member unfolds is
     /// read at each mention.
     pub(crate) mentions: Memo<(Instance, u32, Member), Value<U>>,
-    /// The suspension of each term read as an argument, by the instance,
-    /// the term and its environment: a term written twice in one
-    /// environment, as `self(w1) + self(w1)`, is one suspension, forced
-    /// once (`evaluate.rs`, `argument`). What a run made is forgotten at
+    /// The one value of a term in an environment, by the instance, the
+    /// term and the environment: a suspension, forced once. A term
+    /// written twice in one environment, as `self(w1) + self(w1)`, is one
+    /// suspension (`evaluate.rs`, `argument`), and so is a term a rule
+    /// asks twice (`State::evaluate`). What a run made is forgotten at
     /// each collection, which moves it; no answer, so forgetting changes
     /// nothing but the work.
     pub(crate) suspended: Memo<(Instance, Term, Environment), Suspended<U>>,
@@ -1657,9 +1658,24 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.wrote(Cell::Unfolded(neutral), neutral.0.index());
     }
 
-    pub(crate) fn force(&mut self, suspended: Suspended<U>, value: Value<U>) {
-        self.suspensions[suspended.0].forced = Some(value);
-        self.wrote(Cell::Forced(suspended), suspended.0.index());
+    /// Keeps the value of a suspension, found since `since`, where
+    /// nothing read since rests on a refinement or the position: the
+    /// suspension is the one value of its term in its environment
+    /// wherever it is read (`suspended`), which may be under no
+    /// refinement and at another position. Whether it was kept. The one
+    /// way evaluation writes a forced cell.
+    pub(crate) fn keep_forced(
+        &mut self,
+        suspended: Suspended<U>,
+        value: Value<U>,
+        since: Since,
+    ) -> bool {
+        let keeps = self.keeps(since);
+        if keeps {
+            self.suspensions[suspended.0].forced = Some(value);
+            self.wrote(Cell::Forced(suspended), suspended.0.index());
+        }
+        keeps
     }
 
     pub(crate) fn solve(&mut self, flexible: Flexible<U>, value: Value<U>) {

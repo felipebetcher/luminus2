@@ -769,7 +769,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `arithmetic.rs`, `Extent::Whole`): one text that the
   elaborator runs to search and the kernel runs to check, so both read
   one problem with its unknowns numbered alike. A value met again is
-  read once, and a term written twice in one environment is one value
+  read once, and a term in one environment is one value
   (`Region::suspended`), so a shared term costs its one reading.
   `Check::is_number_operation` says whether a value is a call of an
   operation it reads by its role, which decided equality takes as one
@@ -1111,6 +1111,19 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `resume`; it never calls `evaluate` or `force` from inside the machine.
   What waits and what a neutral eliminates are one thing: a variant that
   can meet a value which waits has an `Elimination`.
+- A term in an environment has one value in a check, its suspension
+  (`Region::suspended`; `evaluate.rs`, One value of a term). A part
+  holds it (`Typed`, `Check::value`); a term a rule evaluates outside
+  the machine is forced through it (`State::evaluate`); the machine
+  reads it at the subject of a projection, the function of a call and
+  the scrutinee of a `match`, and makes none there. A forced value is
+  kept only where nothing read rests on a refinement or the position
+  (`Region::keep_forced`), and one headed by an unknown only while the
+  unknown has no solution. So an environment must fix its values: a
+  frame is given each value once, and `Telescope` is neither `Copy` nor
+  `Clone`; a walk over binders that binds walks a telescope of its own
+  (`Check::telescope_anew`). A member is one value under its mention,
+  wherever it is mentioned (`State::member`, `rigid_member`).
 - Every other walk that nests once for each level of what it reads
   goes through `Check::nested` or `State::nested`, which run the level
   on a stack that grows (`luminus_structures`, `GrowingStack`).

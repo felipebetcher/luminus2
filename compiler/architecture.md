@@ -271,7 +271,11 @@ gave, has that value for its cell; the steps were a shortcut for
 conversion, which makes a step again where it wants one, and what a
 rule of computation reads of a value that still waits. A member
 mentioned under one reading is one value, so the body of a definition is
-held once.
+held once, and a term in an environment is one value, its suspension,
+which a part holds, a rule that asks the term again reads, and the
+machine reads where it meets the term at a subject (`luminus_kernel`,
+`evaluate.rs`, One value of a term). So a value found once is the value
+an answer kept of it is keyed by, wherever it is asked again.
 
 A check keeps answers to read again: the pairs conversion found one,
 the types it found, what an elimination gives through a spine, that a

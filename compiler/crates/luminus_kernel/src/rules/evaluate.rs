@@ -12,6 +12,39 @@
 //! most once; a proof handed to a function that never looks at it is never
 //! run. Any other argument is cheap and evaluated at once.
 //!
+//! **One value of a term.** A term in an environment has one value in a
+//! check: its suspension (`Region::suspended`), made once for the
+//! instance, the term and the environment, and forced once. An argument
+//! is that suspension. A term a rule asks outside a run of the machine is
+//! forced through it (`evaluate`), so the declared type of a mention, the
+//! type of a binder that each rule reading it asks, and a body asked twice
+//! are evaluated once and are one value, which every answer kept by value
+//! serves. Inside a run the machine reads it where a part or a rule made
+//! it, at a term whose value it reads at once, the subject of a
+//! projection, the function of a call, the scrutinee of a `match`, and
+//! makes none there (`held_or_entered`): a chain `s.f(1).f(1)...f(1)`
+//! whose every level a rule typed is evaluated once, and not once a
+//! level. A variable, a sort and a mention are their value wherever they
+//! are read and are suspended nowhere; a member is one value under its
+//! mention (`member`). A frame is given each value once (`Telescope`), so
+//! an environment fixes its values. Lean's kernel keys what it found by
+//! the expression, whose free variables are unique
+//! (`src/kernel/type_checker.cpp`, `m_whnf_core`, `m_whnf`,
+//! `m_infer_type`); Rocq types through a table of terms hash-consed in
+//! their context (`kernel/hConstr.mli`, `typeops.ml`, `execute`) and
+//! updates a cell once (`kernel/cClosure.ml`, `Zupdate`). Rocq keeps a
+//! type only for a subterm that occurs twice, which a pass over the whole
+//! term tells it; a rule here asks one term at a time, so each term asked
+//! costs a suspension and an entry. Values are not hash-consed by their
+//! shape: beta makes new values no table shares (smalltt, `README.md`,
+//! On hash consing). A forced value is kept only where its forcing read
+//! no refinement and not the position, as a cell of a neutral is
+//! (`Region::keep_forced`), and one whose head is an unknown is read only
+//! while the unknown has no solution. O(1) expected for each term asked,
+//! and a suspension and an entry for each term a rule asks in an
+//! environment, which go with the check, with a rollback, or, for what a
+//! run made, at a collection.
+//!
 //! One evaluator reads the terms of the block in work, a builder or a
 //! frozen block, and those of every block it reaches: a closure names its
 //! instance, and the instance its block.
@@ -58,11 +91,12 @@
 //! began at holds that value (`Pending::Opening`), and the steps
 //! between are held by nothing: a collection drops them (`collect.rs`).
 //! A comparison that wants the step makes it again (`stepped`). A
-//! member mentioned under one reading is one value: a definition one
-//! neutral, so its body is opened once and its value held once (Rocq
-//! keeps one value for each constant of a conversion,
-//! `kernel/cClosure.ml`, `Table`), and a member that never unfolds one
-//! rigid, so an answer kept of it serves every mention (`mention`).
+//! member mentioned under one reading is one value, wherever it is
+//! mentioned: a definition one neutral, so its body is opened once and
+//! its value held once (Rocq keeps one value for each constant of a
+//! conversion, `kernel/cClosure.ml`, `Table`), and a member that never
+//! unfolds one rigid, so an answer kept of it serves every mention
+//! (`member`).
 //!
 //! Time: O(1) for each step, and for a variable one step for each frame
 //! between it and its binder; a collection costs what it keeps, and
@@ -236,8 +270,12 @@ enum Pending<U> {
         slots: u32,
         reads: bool,
     },
-    /// Keeps the value in the cell of a suspension.
-    Forced(Suspended<U>),
+    /// Keeps the value in the cell of a suspension, where nothing read
+    /// since `since` rests on a refinement or the position.
+    Forced {
+        suspended: Suspended<U>,
+        since: Since,
+    },
     /// Keeps the value in the cell of an unknown, as its solution there.
     Solved(Flexible<U>),
     /// The value is what the neutral eliminates, with its head opened:
@@ -293,6 +331,12 @@ enum Pending<U> {
 
 const _: () = assert!(size_of::<Pending<luminus_terms::Unknown>>() <= 40);
 
+/// Whether evaluating a term makes a node: anything but a variable, a
+/// mention and a sort, whose value is one wherever it is read.
+fn makes_a_node<U>(form: Form<'_, U>) -> bool {
+    !matches!(form, Form::Variable(_) | Form::Mention(..) | Form::Sort(..))
+}
+
 /// Whether a value is the weak head of whatever opens to it under every
 /// refinement: no neutral, no variable and no unknown, which may go on
 /// once a variable is defined or an unknown solved.
@@ -329,7 +373,7 @@ impl<U> Pending<U> {
                 closure.each(visitor);
                 visitor.names(names, *slots);
             }
-            Self::Forced(suspended) => visitor.suspended(suspended),
+            Self::Forced { suspended, .. } => visitor.suspended(suspended),
             Self::Solved(flexible) => visitor.flexible(flexible),
             Self::Opened { neutral, .. }
             | Self::Unfolded { neutral, .. }
@@ -356,7 +400,7 @@ impl<U> Pending<U> {
         match self {
             Self::Eliminate(_) | Self::Match(_) | Self::Opening { .. } | Self::Forcing => true,
             Self::Statement { reads, .. } => *reads,
-            Self::Forced(_)
+            Self::Forced { .. }
             | Self::Solved(_)
             | Self::Opened { .. }
             | Self::Weak { .. }
@@ -1306,7 +1350,68 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             term,
             environment,
         };
-        self.machine(run, None, Control::Enter(closure))
+        // A rule that asks a term outside a run reads its one value, as
+        // an argument is read: forced once, and given back from its cell
+        // after (`Region::suspended`).
+        if self.running || !self.shortcuts.values || !makes_a_node(self.form(run, instance, term)) {
+            return self.machine(run, None, Control::Enter(closure));
+        }
+        let suspended = self.suspension(closure);
+        let node = self.region.suspensions[suspended.0];
+        // A value whose head is an unknown read that the unknown had no
+        // solution, and holds only while it has none: a term evaluated
+        // once it is solved is the solution there.
+        if let Some(forced) = node.forced
+            && self
+                .flexible(forced)
+                .is_none_or(|unknown| run.solution(unknown).is_none())
+        {
+            return Ok(forced);
+        }
+        let forced = Pending::Forced {
+            suspended,
+            since: self.region.since(),
+        };
+        self.machine(run, Some(forced), Control::Enter(closure))
+    }
+
+    /// The one suspension of a term in an environment, made where there
+    /// is none. O(1) expected.
+    fn suspension(&mut self, closure: ClosureNode) -> Suspended<U> {
+        let key = (closure.instance, closure.term, closure.environment);
+        if let Some(suspended) = self.region.suspended.get(key) {
+            return suspended;
+        }
+        let suspended = Suspended(self.region.suspensions.push(SuspensionNode {
+            closure,
+            forced: None,
+        }));
+        self.region.suspended.insert(key, suspended);
+        suspended
+    }
+
+    /// A term that stands where its value is read at once, the subject
+    /// of a projection, the function of a call, the scrutinee of a
+    /// `match`: the suspension that a part or a rule made of it in the
+    /// same environment, where there is one, and otherwise the term to
+    /// enter. A chain `s.f(1).f(1)...` whose every level a rule typed is
+    /// so evaluated once, not once a level. Nothing is made here, so a
+    /// run costs one lookup for such a term and holds nothing more.
+    fn held_or_entered<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        closure: ClosureNode,
+    ) -> Control<U> {
+        if self.shortcuts.values
+            && makes_a_node(self.form(run, closure.instance, closure.term))
+            && let Some(suspended) =
+                self.region
+                    .suspended
+                    .get((closure.instance, closure.term, closure.environment))
+        {
+            return Control::Return(Value::Suspended(suspended));
+        }
+        Control::Enter(closure)
     }
 
     /// Runs the machine from one control until what it pushed is gone,
@@ -1483,7 +1588,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             Form::Projection { value, field } => {
                 self.pending
                     .push(Pending::Eliminate(Elimination::Project(field)));
-                return Ok(Control::Enter(inside(value)));
+                return Ok(self.held_or_entered(run, inside(value)));
             }
             Form::Field { at, type_, field } => {
                 let type_ = self.region.closure(inside(type_));
@@ -1653,11 +1758,11 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 }
                 self.pending
                     .push(Pending::Eliminate(Elimination::Apply(given)));
-                return Ok(Control::Enter(inside(function)));
+                return Ok(self.held_or_entered(run, inside(function)));
             }
             Form::Match { scrutinee, .. } => {
                 self.pending.push(Pending::Match(closure));
-                return Ok(Control::Enter(inside(scrutinee)));
+                return Ok(self.held_or_entered(run, inside(scrutinee)));
             }
         };
         Ok(Control::Return(value))
@@ -1690,7 +1795,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 match node.forced {
                     Some(forced) => Control::Return(forced),
                     None => {
-                        self.pending.push(Pending::Forced(suspended));
+                        self.pending.push(Pending::Forced {
+                            suspended,
+                            since: self.region.since(),
+                        });
                         Control::Enter(node.closure)
                     }
                 }
@@ -1773,8 +1881,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 cursor,
                 ..
             } => self.sequence_from(run, closure, names, given, Some(cursor), Some(value))?,
-            Pending::Forced(suspended) => {
-                self.region.force(suspended, value);
+            Pending::Forced { suspended, since } => {
+                self.region.keep_forced(suspended, value, since);
                 Control::Return(value)
             }
             Pending::Solved(flexible) => {
@@ -2400,20 +2508,12 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             | Form::Cast { .. }
             | Form::Ap { .. }
             | Form::Sequence { .. } => {
-                let key = (instance, term, environment);
-                if let Some(suspended) = self.region.suspended.get(key) {
-                    return Ok(Value::Suspended(suspended));
-                }
-                let suspended = Suspended(self.region.suspensions.push(SuspensionNode {
-                    closure: ClosureNode {
-                        instance,
-                        term,
-                        environment,
-                    },
-                    forced: None,
-                }));
-                self.region.suspended.insert(key, suspended);
-                Ok(Value::Suspended(suspended))
+                let closure = ClosureNode {
+                    instance,
+                    term,
+                    environment,
+                };
+                Ok(Value::Suspended(self.suspension(closure)))
             }
             // A list of cells seen as an array is its node at once: a
             // suspension forced towards a weak head would keep the list
