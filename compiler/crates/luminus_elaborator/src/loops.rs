@@ -814,7 +814,7 @@ fn searched(check: &mut Ck<'_>, handed: Handed<'_>) -> Elab<bool> {
         return Ok(handed.cell);
     }
     let local = standing(check, handed)?;
-    Ok(crate::unify::spent(check, local, &[])?.is_some())
+    Ok(crate::tokens::index::spent(check, local, &[]).is_some())
 }
 
 /// What a jump is: a call of a loop in work, `name(...)`, or its

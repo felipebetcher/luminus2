@@ -136,6 +136,7 @@ use crate::unknowns::Purpose;
 mod address;
 mod facts;
 mod frozen;
+pub(crate) mod index;
 mod mend;
 mod moves;
 mod report;
@@ -777,7 +778,7 @@ pub(crate) fn answered_last(
             crate::statements::block_value(check, node, None, Some(parameter.expected)).map(Some)
         }
         Some((_, Answer::Waits)) => {
-            let later = check.later();
+            let later = index::later(check);
             Ok(Some(
                 crate::expression::unknown_at(
                     check,

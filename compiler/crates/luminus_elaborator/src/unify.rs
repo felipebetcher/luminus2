@@ -1278,9 +1278,10 @@ fn token(check: &mut Ck<'_>, open: &Open) -> Elab<bool> {
             return Ok::<_, crate::elaboration::Stop>(false);
         };
         // The search reads the path to where the request stood.
-        let Some(settled) =
-            check.as_at(later, |check| crate::tokens::settled(check, node, type_))?
-        else {
+        let stood = crate::tokens::index::stand_at(check, Some(later));
+        let settled = crate::tokens::settled(check, node, type_);
+        crate::tokens::index::stand_back(check, stood);
+        let Some(settled) = settled? else {
             return Ok(false);
         };
         let (value, path) = match settled {
@@ -1317,7 +1318,7 @@ fn token(check: &mut Ck<'_>, open: &Open) -> Elab<bool> {
         let Some((local, path)) = path else {
             return Ok(true);
         };
-        let _used = check.found_at(later, |check| {
+        let (used, _) = check.resume(later, (), |check, ()| {
             let subjects: Vec<luminus_kernel::Subject> =
                 path.iter().map(|_| check.subject()).collect();
             let mut part = check.variable(luminus_kernel::Fresh::NEW, local)?;
@@ -1325,7 +1326,8 @@ fn token(check: &mut Ck<'_>, open: &Open) -> Elab<bool> {
                 part = check.projection(luminus_kernel::Fresh::NEW, part, &subject, field)?;
             }
             Ok::<_, crate::elaboration::Stop>(part)
-        })?;
+        });
+        let _used = used?;
         Ok(true)
     });
     stand_under(check, from);
@@ -2102,13 +2104,6 @@ pub(crate) fn facts_here(
 pub(crate) fn live_tokens(
     check: &mut Ck<'_>,
 ) -> Elab<Vec<(usize, luminus_kernel::Local<Unknown>)>> {
-    compared(check, live_tokens_by, Clone::clone)
-}
-
-fn live_tokens_by(
-    check: &mut Ck<'_>,
-    reading: &mut Reading,
-) -> Elab<Vec<(usize, luminus_kernel::Local<Unknown>)>> {
     enter_scope(check)?;
     let run = check.run();
     let indexed = &run.logs.hypotheses.indexed;
@@ -2132,7 +2127,7 @@ fn live_tokens_by(
         if live.last().is_some_and(|&(_, last)| last == local)
             || !innermost
             || check.local_value(local).is_some()
-            || reading.spent(check, local, &path).is_some()
+            || crate::tokens::index::spent(check, local, &path).is_some()
         {
             continue;
         }
@@ -2141,113 +2136,11 @@ fn live_tokens_by(
     Ok(live)
 }
 
-/// Which account of what the path to here used a question reads: the
-/// search's index of the statement in work (`Check::spent`), or the
-/// count read ahead to where the walk stands (`Check::spent_ahead`),
-/// which is to replace it, and whether the count waited.
-pub(crate) struct Reading {
-    pub(crate) count: bool,
-    waited: bool,
-}
-
-impl Reading {
-    /// Where the path to here used `local` at `path`, or a whole it is a
-    /// part of. A count that waits answers none, and says it waited.
-    pub(crate) fn spent(
-        &mut self,
-        check: &mut Ck<'_>,
-        local: luminus_kernel::Local<Unknown>,
-        path: &[u32],
-    ) -> Option<luminus_kernel::Spot> {
-        if !self.count {
-            return check.spent(local, path);
-        }
-        check.spent_ahead(local, path).unwrap_or_else(|_| {
-            self.waited = true;
-            None
-        })
-    }
-
-    /// Of the count alone: how far along `path` of `local` the first
-    /// record a pattern opened into names stands (`Check::opened_ahead_at`).
-    pub(crate) fn opened(
-        &mut self,
-        check: &mut Ck<'_>,
-        local: luminus_kernel::Local<Unknown>,
-        path: &[u32],
-    ) -> Option<usize> {
-        check.opened_ahead_at(local, path).unwrap_or_else(|_| {
-            self.waited = true;
-            None
-        })
-    }
-}
-
-/// What a caller concludes from what the path to here used, read off the
-/// index; where the environment names `LUMINUS_SPENT_COMPARED`, in a
-/// build with assertions, read off the count too, and the two must agree
-/// by `key` where the count does not wait. Where a token was spent is
-/// not compared: after a `match` whose branches each used it, the index
-/// names the last use and the count the use its join keeps. The
-/// comparison of the piece
-/// that replaces the index (`scratchpad/kernel-shape/wave4.md`).
-pub(crate) fn compared<'s, T, K: PartialEq + std::fmt::Debug>(
-    check: &mut Ck<'s>,
-    conclude: impl Fn(&mut Ck<'s>, &mut Reading) -> Elab<T>,
-    key: impl Fn(&T) -> K,
-) -> Elab<T> {
-    let mut index = Reading {
-        count: false,
-        waited: false,
-    };
-    let indexed = conclude(check, &mut index)?;
-    if cfg!(debug_assertions) && std::env::var_os("LUMINUS_SPENT_COMPARED").is_some() {
-        let mut count = Reading {
-            count: true,
-            waited: false,
-        };
-        let read = conclude(check, &mut count)?;
-        if !count.waited {
-            assert_eq!(
-                key(&read),
-                key(&indexed),
-                "the reading of the count and the index of uses differ on what the path used"
-            );
-        }
-    }
-    Ok(indexed)
-}
-
-/// Where the path to here used `local` at `path`, or a whole it is a
-/// part of.
-pub(crate) fn spent(
-    check: &mut Ck<'_>,
-    local: luminus_kernel::Local<Unknown>,
-    path: &[u32],
-) -> Elab<Option<luminus_kernel::Spot>> {
-    compared(
-        check,
-        |check, reading| Ok(reading.spent(check, local, path)),
-        Option::is_some,
-    )
-}
-
 /// Every token of the scope where the walk stands that no use on the path
 /// to here spent, each a local or a field at any depth of one, with its
 /// place in the scope, in the order of the scope: what a path leaves
 /// where paths meet (`meetings.rs`). O(the tokens of the scope).
 pub(crate) fn live_held(check: &mut Ck<'_>) -> Elab<Vec<(usize, crate::tokens::Held)>> {
-    compared(check, live_held_by, |live| {
-        live.iter()
-            .map(|(position, held)| (*position, held.local, held.path.clone()))
-            .collect::<Vec<_>>()
-    })
-}
-
-fn live_held_by(
-    check: &mut Ck<'_>,
-    reading: &mut Reading,
-) -> Elab<Vec<(usize, crate::tokens::Held)>> {
     enter_scope(check)?;
     let run = check.run();
     let indexed = &run.logs.hypotheses.indexed;
@@ -2272,26 +2165,10 @@ fn live_held_by(
         if !innermost {
             continue;
         }
-        // A token of a record opened into names on the way is held by
-        // those names, which the count gives the fields' slots: a
-        // variable defined as the record of its names, or a value a
-        // pattern opened.
-        if reading.count
-            && (named_field(check, token.local, &token.path)?.is_some()
-                || reading
-                    .opened(check, token.local, &token.path)
-                    .is_some_and(|at| at < token.path.len()))
-        {
-            continue;
-        }
         // A field of a record a statement opened is the name the
         // statement gave it, used by that name or by the path.
-        if !reading.count
-            && let Some(field) = named_field(check, token.local, &token.path)?
-        {
-            if check
-                .spent_through_field(token.local, &token.path)
-                .is_some()
+        if let Some(field) = named_field(check, token.local, &token.path)? {
+            if crate::tokens::index::spent_through_field(check, token.local, &token.path).is_some()
             {
                 by_path.push(field);
             }
@@ -2299,10 +2176,10 @@ fn live_held_by(
         }
         // A record opened into names that its value does not name is
         // read through those names.
-        if !reading.count && !token.path.is_empty() && check.opened_into_names(token.local) {
+        if !token.path.is_empty() && crate::tokens::index::opened_into_names(check, token.local) {
             continue;
         }
-        if spent_whole_by(check, reading, token.local, &token.path, token.type_)?.is_some() {
+        if spent_whole(check, token.local, &token.path, token.type_)?.is_some() {
             continue;
         }
         live.push((
@@ -2322,22 +2199,17 @@ fn live_held_by(
 /// of it on the way; of a record, a use of each field used once, or a
 /// statement that opened it into names, which hold its fields.
 /// O(the uses of the local, and the fields of a record).
-pub(crate) fn spent_whole_by(
+pub(crate) fn spent_whole(
     check: &mut Ck<'_>,
-    reading: &mut Reading,
     local: luminus_kernel::Local<Unknown>,
     path: &[u32],
     type_: Value<Unknown>,
 ) -> Elab<Option<Option<crate::names::Place>>> {
-    if let Some(place) = reading.spent(check, local, path) {
+    if let Some(place) = crate::tokens::index::spent(check, local, path) {
         return Ok(Some(crate::names::Place::of_spot(place)));
     }
     // A record a statement opened into names holds its fields there.
-    let opened = match reading.count {
-        true => reading.opened(check, local, path) == Some(path.len()),
-        false => path.is_empty() && check.opened_into_names(local),
-    };
-    if opened {
+    if path.is_empty() && crate::tokens::index::opened_into_names(check, local) {
         return Ok(Some(None));
     }
     let Some(fields) = check.fields(type_)? else {
@@ -2363,9 +2235,7 @@ pub(crate) fn spent_whole_by(
         ) {
             let mut deeper = path.to_vec();
             deeper.push(field);
-            match check
-                .nested(|check| spent_whole_by(check, reading, local, &deeper, field_type))?
-            {
+            match check.nested(|check| spent_whole(check, local, &deeper, field_type))? {
                 Some(place) => last = Some(place),
                 None => return Ok(None),
             }

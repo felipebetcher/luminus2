@@ -39,8 +39,9 @@ check keeps and the tries of its driver; `oracle/` is `Kernel::admit`;
 unknowns reaches: the `Writer`, the rules of a check whose unknowns are
 the writer's, quote,
 and what a proposer searches for, the ranks of levels (`ranks.rs`),
-whether a lemma states a rule (`rule_stands.rs`), and what a search asks
-of the count's log and of a `match` before it is written (`search.rs`). The block in
+whether a lemma states a rule (`rule_stands.rs`), the log of the count
+as a reader outside the kernel reads it (`logged.rs`), and what a search
+asks of a `match` before it is written (`search.rs`). The block in
 work is the check's (`Check::work`), and the kind of unknown names it
 (`Unknowns::Work`): the unknowns of `Kernel::admit` are `Never` and its
 work is `Frozen`, so it cannot
@@ -390,21 +391,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   taken. A driver that
   walks a part later than where it stands marks the place
   (`Check::later`) and walks it inside `Check::resume`: its events are
-  replayed where the part stands. Whether the path to what is walked now
-  used a local, or a field of it, is answered from an index of its uses
-  in the log and the `match`es open (`Check::spent`, `writer/search.rs`),
-  for a driver that searches what is left: as the path stood where a part walked later was
-  marked, inside `Check::as_at`, for a search answered after its
-  statement went on. A record a statement opened into names holds its
-  fields there (`opened_into_names`), and a use that read a field of it
-  on the way is told from a use of it whole (`spent_through_field`). A
-  field a pattern bound out of a local is spent too by a use of the
-  local through that field since (`fields_out_of`), as the replay sends
-  such a use to the field (`through_refined`). The engine read ahead of
-  where it stopped answers the same question off the count
-  (`replay/ahead.rs`, `Check::spent_ahead`); a build with assertions can
-  ask it beside the index, which it is to replace (`luminus_elaborator`,
-  `unify.rs`, `compared`).
+  replayed where the part stands. The kernel keeps nothing of a search:
+  whoever searches what a path has left reads the log through a view
+  that writes nothing (`writer/logged.rs`), and each event has a stamp
+  given once, never taken back, so a reader finds by itself how much of
+  what it read a checkpoint left (`log_kept_through`).
 - `replay.rs` is the replay of that log: one engine that walks the
   paths once (positions, statements in front, the scope with how each
   binder is held, functions, `match`es, where control never gets, the

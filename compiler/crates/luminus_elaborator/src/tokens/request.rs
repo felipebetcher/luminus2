@@ -466,28 +466,6 @@ pub(super) fn sorted(
     check: &mut Ck<'_>,
     tokens: Vec<crate::unify::Token>,
 ) -> Elab<(Vec<Held>, Vec<Spent>)> {
-    crate::unify::compared(
-        check,
-        |check, reading| sorted_by(check, reading, tokens.clone()),
-        |(live, spent)| {
-            let live: Vec<_> = live
-                .iter()
-                .map(|held| (held.local, held.path.clone()))
-                .collect();
-            let spent: Vec<_> = spent
-                .iter()
-                .map(|(held, _)| (held.local, held.path.clone()))
-                .collect();
-            (live, spent)
-        },
-    )
-}
-
-fn sorted_by(
-    check: &mut Ck<'_>,
-    reading: &mut crate::unify::Reading,
-    tokens: Vec<crate::unify::Token>,
-) -> Elab<(Vec<Held>, Vec<Spent>)> {
     let (mut live, mut spent) = (Vec::new(), Vec::new());
     let mut by_path = Vec::new();
     for token in tokens {
@@ -501,31 +479,19 @@ fn sorted_by(
         if !innermost {
             continue;
         }
-        // A token of a record opened into names on the way is held by
-        // those names, which the count gives the fields' slots: a
-        // variable defined as the record of its names, or a value a
-        // pattern opened.
-        if reading.count
-            && (crate::unify::named_field(check, token.local, &token.path)?.is_some()
-                || reading
-                    .opened(check, token.local, &token.path)
-                    .is_some_and(|at| at < token.path.len()))
-        {
-            continue;
-        }
         // A field of a record a statement opened is the name the
         // statement gave it, used by that name or by the path.
-        if !reading.count
-            && let Some(field) = crate::unify::named_field(check, token.local, &token.path)?
-        {
-            if let Some(place) = check.spent_through_field(token.local, &token.path) {
+        if let Some(field) = crate::unify::named_field(check, token.local, &token.path)? {
+            if let Some(place) =
+                crate::tokens::index::spent_through_field(check, token.local, &token.path)
+            {
                 by_path.push((field, place));
             }
             continue;
         }
         // A record opened into names that its value does not name is
         // read through those names.
-        if !reading.count && !token.path.is_empty() && check.opened_into_names(token.local) {
+        if !token.path.is_empty() && crate::tokens::index::opened_into_names(check, token.local) {
             continue;
         }
         let held = Held {
@@ -533,7 +499,7 @@ fn sorted_by(
             path: token.path,
             type_: token.type_,
         };
-        match crate::unify::spent_whole_by(check, reading, held.local, &held.path, held.type_)? {
+        match crate::unify::spent_whole(check, held.local, &held.path, held.type_)? {
             Some(place) => spent.push((held, place)),
             None => live.push(held),
         }

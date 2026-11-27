@@ -581,6 +581,16 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
+    // A part walked later is marked through the search's index, which
+    // keeps the `match`es open there for a search answered there.
+    (
+        "check.later()",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/tokens/index.rs free later",
+            "the one mark, which the index reads the log at",
+        )],
+    ),
     (
         "write_in_front(",
         "luminus_elaborator/",
@@ -681,7 +691,7 @@ const DECIDERS: &[Decider] = &[
                 "closed by the origin alone; a field and a name are followed by their events (`closed.rs`)",
             ),
             (
-                "luminus_kernel/src/rules/replay.rs method bound_held",
+                "luminus_kernel/src/rules/replay.rs method replay",
                 "a mention of a key is made again, and counts no use",
             ),
             (
@@ -710,10 +720,16 @@ const DECIDERS: &[Decider] = &[
     (
         ".resume(",
         "luminus_elaborator/",
-        &[(
-            "luminus_elaborator/src/walk.rs free take_up",
-            "a step kept with the place it stood in, taken up there",
-        )],
+        &[
+            (
+                "luminus_elaborator/src/walk.rs free take_up",
+                "a step kept with the place it stood in, taken up there",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free token",
+                "a token the search found for a binder a call left out, used where the binder was marked",
+            ),
+        ],
     ),
     // A statement is written in one place, its terms taken where its
     // sequence says it stands (`Check::statement_part`).
@@ -1102,11 +1118,6 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "luminus_kernel/src/rules/count.rs",
         &["NONE"],
         "a mark: no event, at the end or the start of a record of the log",
-    ),
-    (
-        "luminus_kernel/src/rules/replay.rs",
-        &["USES"],
-        "the place of the count of uses among the analyses, the one a reading ahead runs",
     ),
     (
         "luminus_kernel/src/rules/layout.rs",

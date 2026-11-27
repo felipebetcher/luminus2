@@ -1369,6 +1369,35 @@ fn the_count_of_uses_is_the_kernels_own() {
         admit(&mut kernel, builder),
         refused(function, Wrong::Fault(FaultKind::NeverUsed))
     );
+    // function (first) -> (Token, Token) { (first, first) }: `first` is
+    // used twice, as by a search whose index answered that a token spent
+    // was still there (`luminus_elaborator`, `tokens/index.rs`).
+    let mut builder = TermBuilder::new();
+    let (token, function) = (builder.reserve(), builder.reserve());
+    let site = builder.site();
+    let tracked = builder.sort(Some(Class::Tracked), Some(site));
+    builder.external(token, tracked);
+    let token = builder.mention(Target::Own(token), None);
+    let pair = {
+        let fields = [
+            (builder.bind(), binder(token)),
+            (builder.bind(), binder(token)),
+        ];
+        builder.tuple_type(&fields)
+    };
+    let type_ = {
+        let binders = [(builder.bind(), binder(token))];
+        builder.function_type(Kind::Runs, &binders, pair)
+    };
+    let first = builder.bind();
+    let (used, again) = (builder.variable(first), builder.variable(first));
+    let value = builder.tuple(&[used, again]);
+    let written = builder.function(Kind::Runs, &[(first, binder(token))], value);
+    builder.define(function, type_, written);
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(function, Wrong::Fault(FaultKind::UsedTwice))
+    );
 }
 
 /// The kind a function type holds is stated. A type that says it runs,

@@ -224,7 +224,7 @@ pub(super) fn named_tokens(check: &mut Ck<'_>, taken: Value<Unknown>) -> Elab<Ve
     let mut tokens = Vec::with_capacity(named.len());
     for (_, token) in named {
         tokens.push(match check.read_through(token)? {
-            Value::Local(local) if crate::unify::spent(check, local, &[])?.is_none() => {
+            Value::Local(local) if crate::tokens::index::spent(check, local, &[]).is_none() => {
                 Some(held_local(check, local)?)
             }
             _ => None,

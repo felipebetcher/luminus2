@@ -98,7 +98,7 @@ use crate::rules::typed::{Typed, Work as _};
 use crate::rules::typing::Telescope;
 use crate::rules::value::ClosureNode;
 use crate::rules::value::{Holding, Local, Origin, Value};
-use luminus_structures::{Map, Set};
+use luminus_structures::Set;
 
 /// Why the classes or the count refuse.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -385,10 +385,15 @@ pub struct Later<U> {
     serial: u32,
     standing: Standing<U>,
     place: Spot,
-    /// The `match`es whose branches were being walked where it stood, by
-    /// its place among `Count::paths`: the path to it, which a search
-    /// answered later reads (`Check::as_at`).
-    pub(crate) path: u32,
+}
+
+impl<U> Later<U> {
+    /// The `Part` event that stands for the part in the log, none where
+    /// it is erased: what the path to it read is the log before it.
+    #[must_use]
+    pub fn stands_at(&self) -> Option<u32> {
+        self.splice.map(|(part, _)| part)
+    }
 }
 
 impl<U> Later<U> {
@@ -850,6 +855,12 @@ impl Logged {
 /// The log of the count of one member, as the rules write it.
 pub(crate) struct Count<U> {
     pub(crate) events: Vec<Event<U>>,
+    /// The stamp of each event, and the last stamp given: a stamp is
+    /// given once, so the events whose stamps are at most one a reader
+    /// kept are the part of the log it read that is still there, whatever
+    /// a checkpoint took back since (`logged.rs`).
+    pub(crate) stamps: Vec<u32>,
+    stamped: u32,
     /// How many positions known to be erased stand around what is typed
     /// now. Nothing is logged inside one.
     pub(crate) erased: u32,
@@ -916,14 +927,6 @@ pub(crate) struct Count<U> {
     /// What a rule owes of a class that read a `type` that lacked
     /// constructors, asked again when the block ends.
     pub(crate) owed: Vec<(Obligation<U>, Spot)>,
-    /// Each use logged, by its local: the event of the use and the event
-    /// it stands at, which differ for a part walked later (`resume`), for
-    /// whoever asks whether a path used a value (`Check::spent`).
-    pub(crate) uses: Map<Local<U>, Vec<(u32, u32)>>,
-    /// Each field a pattern bound out of a local: the local, the field and
-    /// the event of the binding, for whoever asks whether a use of the
-    /// local through the field since used it (`Check::spent`).
-    pub(crate) fields_out_of: Map<Local<U>, (Local<U>, u32, u32)>,
     /// For each event, the next of its record, the one before it there
     /// (`NONE` for the first), and its record. The events are numbered
     /// in the order they were logged; a record is in the order the
@@ -954,22 +957,6 @@ pub(crate) struct Count<U> {
     /// finished so far (`Check::count_finished`). It runs only where no
     /// attempt is open, so an attempt given up leaves it as it was.
     pub(crate) engine: Option<Box<crate::rules::replay::Engine<U>>>,
-    /// How many times the engine read ahead (`replay/ahead.rs`): an
-    /// attempt given up after one takes the reading back, which may
-    /// stand under a refinement the attempt made.
-    pub(crate) readings: u32,
-    /// Where a part walked later stands while it is walked: the uses
-    /// logged then stand there.
-    standing_at: Option<u32>,
-    /// The `match`es whose branches are being walked, outermost first:
-    /// the event that began each, and that of each of its branches.
-    pub(crate) open_branches: Vec<(u32, Vec<u32>)>,
-    /// The `match`es open where each part walked later stood, as
-    /// `open_branches` was there (`Later::path`).
-    pub(crate) paths: Vec<Vec<(u32, Vec<u32>)>>,
-    /// Where a search answered later stands: the event before which its
-    /// path ends, and the `match`es open there (`Check::as_at`).
-    pub(crate) reading_at: Option<(u32, u32)>,
     /// The copies the replays of the block demanded, each with the
     /// member in work and the place of its call, walked when the block
     /// ends (`copies.rs`).
@@ -1049,11 +1036,6 @@ pub(crate) struct CountMark<U> {
     declaring: bool,
     owed_kinds: usize,
     owed: usize,
-    standing_at: Option<u32>,
-    readings: u32,
-    open_branches: Vec<(u32, Vec<u32>)>,
-    paths: usize,
-    reading_at: Option<(u32, u32)>,
     demanded: usize,
     lambdas: Vec<Lambda<U>>,
     types: Option<u32>,
@@ -1075,6 +1057,8 @@ impl<U> Count<U> {
     pub(crate) fn new() -> Self {
         Self {
             events: Vec::new(),
+            stamps: Vec::new(),
+            stamped: 0,
             erased: 0,
             place: Spot::default(),
             faults: Vec::new(),
@@ -1096,8 +1080,6 @@ impl<U> Count<U> {
             declaring: false,
             owed_kinds: Vec::new(),
             owed: Vec::new(),
-            uses: Map::default(),
-            fields_out_of: Map::default(),
             next: Vec::new(),
             before: Vec::new(),
             owner: Vec::new(),
@@ -1108,11 +1090,6 @@ impl<U> Count<U> {
             placed_early_elsewhere: false,
             taken_early: Vec::new(),
             engine: None,
-            readings: 0,
-            standing_at: None,
-            open_branches: Vec::new(),
-            paths: Vec::new(),
-            reading_at: None,
             demanded: Vec::new(),
             lambdas: Vec::new(),
             types: None,
@@ -1164,6 +1141,8 @@ impl<U> Count<U> {
     fn push_into(&mut self, record: u32, event: Event<U>) -> u32 {
         let index = self.events.len() as u32;
         self.events.push(event);
+        self.stamped += 1;
+        self.stamps.push(self.stamped);
         let last = self.records[record as usize].last;
         self.next.push(NONE);
         self.before.push(last);
@@ -1232,6 +1211,7 @@ impl<U> Count<U> {
     /// Forgets the log: its events and its records. O(1).
     pub(crate) fn clear_log(&mut self) {
         self.events.clear();
+        self.stamps.clear();
         self.next.clear();
         self.before.clear();
         self.owner.clear();
@@ -1250,9 +1230,6 @@ impl<U> Count<U> {
     /// bound are the walk's.
     pub(crate) fn restart(&mut self) {
         self.flows.clear();
-        self.uses.clear();
-        self.fields_out_of.clear();
-        self.open_branches.clear();
         self.erased = 0;
         self.new_values = 0;
         self.undecided.clear();
@@ -1292,8 +1269,9 @@ impl<U> Count<U> {
             declaring,
             owed_kinds,
             owed,
-            uses: _,
-            fields_out_of: _,
+            stamps: _,
+            // Never taken back, so a stamp names one event.
+            stamped: _,
             next: _,
             before: _,
             owner: _,
@@ -1305,11 +1283,6 @@ impl<U> Count<U> {
             taken_early,
             // It runs only where no attempt is open (`count_finished`).
             engine: _,
-            readings,
-            standing_at,
-            open_branches,
-            paths,
-            reading_at,
             demanded,
             lambdas,
             types,
@@ -1345,11 +1318,6 @@ impl<U> Count<U> {
             declaring: *declaring,
             owed_kinds: owed_kinds.len(),
             owed: owed.len(),
-            standing_at: *standing_at,
-            readings: *readings,
-            open_branches: open_branches.clone(),
-            paths: paths.len(),
-            reading_at: *reading_at,
             demanded: demanded.len(),
             lambdas: lambdas.clone(),
             types: *types,
@@ -1365,27 +1333,6 @@ impl<U> Count<U> {
         U: Copy + Eq + std::hash::Hash,
     {
         let written = mark.events as u32;
-        // What the engine read ahead since the mark is taken back.
-        if let Some(engine) = &mut self.engine
-            && self.readings != mark.readings
-        {
-            engine.drop_ahead();
-        }
-        // The uses logged since are named by the events since.
-        for event in &self.events[mark.events..] {
-            if let Event::Use { local, .. } = event
-                && let Some(uses) = self.uses.get_mut(local)
-            {
-                while uses.last().is_some_and(|&(event, _)| event >= written) {
-                    uses.pop();
-                }
-                if uses.is_empty() {
-                    self.uses.remove(local);
-                }
-            }
-        }
-        self.fields_out_of
-            .retain(|_, &mut (_, _, bound)| bound < written);
         self.captures.retain(|capture| capture.written < written);
         self.records.truncate(mark.records);
         // A record older than the mark that was said since is open again:
@@ -1438,6 +1385,7 @@ impl<U> Count<U> {
                 }
             }
         }
+        self.stamps.truncate(mark.events);
         self.next.truncate(mark.events);
         self.before.truncate(mark.events);
         self.owner.truncate(mark.events);
@@ -1471,11 +1419,6 @@ impl<U> Count<U> {
             declaring,
             owed_kinds,
             owed,
-            standing_at,
-            readings: _,
-            open_branches,
-            paths,
-            reading_at,
             demanded,
             lambdas,
             types,
@@ -1503,10 +1446,6 @@ impl<U> Count<U> {
         self.declaring = declaring;
         self.owed_kinds.truncate(owed_kinds);
         self.owed.truncate(owed);
-        self.standing_at = standing_at;
-        self.open_branches = open_branches;
-        self.paths.truncate(paths);
-        self.reading_at = reading_at;
         self.demanded.truncate(demanded);
         self.lambdas = lambdas;
         self.types = types;
@@ -2176,14 +2115,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let record = self.count.new_record(true);
             (self.count.place(record, false), record)
         });
-        self.count.paths.push(self.count.open_branches.clone());
         Later {
             splice,
             erased: self.count.erased,
             serial: self.count.flows.last().map_or(0, |(_, serial)| *serial),
             standing: self.standing(),
             place: self.count.place,
-            path: self.count.paths.len() as u32 - 1,
         }
     }
 
@@ -2207,13 +2144,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Some((_, record)) = later.splice {
             self.count.writing.push(record);
         }
-        let stands = later
-            .splice
-            .map(|(part, _)| part)
-            .or(self.count.standing_at);
-        let standing = std::mem::replace(&mut self.count.standing_at, stands);
         let answer = walk(self, kept);
-        self.count.standing_at = standing;
         if let Some((_, record)) = later.splice {
             self.count.writing.pop();
             self.count.close(record);
@@ -2262,8 +2193,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Says that a part walked stands here: its record is read here, for
     /// what it owes alone where nothing is counted (`Event::Part`). A
     /// record is placed once: a part a rule takes twice, as a subject and
-    /// as a value, stands where it was first taken. O(1), and where
-    /// nothing is counted the locals it used and their uses.
+    /// as a value, stands where it was first taken. O(1).
     pub(crate) fn stands(&mut self, logged: Logged) {
         if self.count.records[logged.record as usize].early {
             self.taken_where_placed_early(logged.record);
@@ -2273,15 +2203,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return;
         }
         let erased = self.count.erased > 0;
-        if erased {
-            self.spent_nowhere(logged);
-        }
         self.count.place(logged.record, erased);
     }
 
-    /// Says that the events of a part walked stand nowhere, and that the
-    /// uses it logged are none on any path (`spent`). O(the locals it
-    /// used and their uses).
+    /// Says that the events of a part walked stand nowhere: the uses it
+    /// logged are none on any path. O(1).
     pub(crate) fn placed_nowhere(&mut self, logged: Logged) {
         if self.count.records[logged.record as usize].early {
             // The engine read it where it was walked.
@@ -2293,7 +2219,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         self.count.records[logged.record as usize].stands = Stands::Nowhere;
         self.count.nowhere.push(logged.record);
-        self.spent_nowhere(logged);
     }
 
     /// The first take of a part the engine placed early: it stands there
@@ -2311,18 +2236,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         self.count.records[record as usize].early = false;
         self.count.taken_early.push(record);
-    }
-
-    /// Says that the uses a part walked logged are none on any path
-    /// (`spent`). O(the locals it used and their uses).
-    fn spent_nowhere(&mut self, logged: Logged) {
-        for event in &self.count.events[logged.start as usize..logged.end as usize] {
-            if let Event::Use { local, .. } = event
-                && let Some(uses) = self.count.uses.get_mut(local)
-            {
-                uses.retain(|&(event, _)| event < logged.start || event >= logged.end);
-            }
-        }
     }
 
     /// Says that what was just written holds a call that is no term:
@@ -2546,12 +2459,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Some(from) => Origin::Field { holding, from },
                 None => Origin::Bound(holding),
             };
-            if let Some(Value::Local(of)) = from
-                && self.count.erased == 0
-            {
-                let bound = self.count.events.len() as u32;
-                self.count.fields_out_of.insert(local, (of, field, bound));
-            }
             self.log(Event::Bind {
                 local,
                 mark,
@@ -2642,15 +2549,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// used where it stands.
     pub(crate) fn mention_local(&mut self, local: Local<R::Unknown>) -> Value<R::Unknown> {
         let place = self.count.place;
-        if self.count.erased == 0 {
-            let event = self.count.events.len() as u32;
-            let stands = self.count.standing_at.unwrap_or(event);
-            self.count
-                .uses
-                .entry(local)
-                .or_default()
-                .push((event, stands));
-        }
         self.log(Event::Use { local, place });
         self.state.region.locals[local.0].type_
     }
@@ -2872,26 +2770,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The branches of a `match` begin.
     pub(crate) fn branches_begin(&mut self) {
-        if self.count.erased == 0 {
-            let event = self.count.events.len() as u32;
-            self.count.open_branches.push((event, Vec::new()));
-        }
         self.log(Event::Branches);
     }
 
     pub(crate) fn branch_begins(&mut self) {
-        self.branch_opens();
         self.log(Event::Branch);
-    }
-
-    /// Notes that a branch of the innermost `match` begins here.
-    fn branch_opens(&mut self) {
-        if self.count.erased == 0 {
-            let event = self.count.events.len() as u32;
-            if let Some((_, branches)) = self.count.open_branches.last_mut() {
-                branches.push(event);
-            }
-        }
     }
 
     /// The function of the join point `local` ended.
@@ -2916,7 +2799,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A branch no value reaches: of a constructor that does not fit or
     /// is never built, or a default that stands for none.
     pub(crate) fn unreached_branch_begins(&mut self) {
-        self.branch_opens();
         self.log(Event::Branch);
         self.log(Event::Unreached);
     }
@@ -2956,9 +2838,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     pub(crate) fn branches_end(&mut self) {
-        if self.count.erased == 0 {
-            self.count.open_branches.pop();
-        }
         self.log(Event::EndBranches);
     }
 
@@ -3324,9 +3203,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn discard_count(&mut self) {
         self.count.declaring = false;
         self.count.clear_log();
-        self.count.uses.clear();
-        self.count.open_branches.clear();
-        self.count.standing_at = None;
         self.count.faults.clear();
         self.count.flows.clear();
         self.count.held.clear();
