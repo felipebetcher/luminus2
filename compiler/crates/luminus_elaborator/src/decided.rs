@@ -76,7 +76,7 @@ use crate::names::At;
 /// it (`deciders.rs`): the goal and its hypotheses read, the problem
 /// searched, and the `decided` term of the hypotheses its certificate
 /// names.
-pub(crate) fn arithmetic(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn arithmetic(check: &mut Ck<'_, '_>, goal: &Goal<'_>) -> Elab<Answer> {
     let hypotheses = goal.hypotheses(check)?;
     let answer = from_hypotheses(check, goal, hypotheses)?;
     // An equation of a type with a view the reading does not read is
@@ -91,9 +91,9 @@ pub(crate) fn arithmetic(check: &mut Ck<'_>, goal: &Goal<'_>) -> Elab<Answer> {
 
 /// The arithmetic of a goal, from hypotheses, each a value and its type.
 fn from_hypotheses(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
-    hypotheses: Vec<(Value<Unknown>, Value<Unknown>)>,
+    hypotheses: Vec<(Value, Value)>,
 ) -> Elab<Answer> {
     let hole = goal.hole();
     let type_ = goal.type_();
@@ -102,7 +102,7 @@ fn from_hypotheses(
     let mut hypotheses = hypotheses;
     let of_values = through_views(check, &hypotheses)?;
     hypotheses.extend(of_values);
-    let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
+    let types: Vec<Value> = hypotheses.iter().map(|(_, type_)| *type_).collect();
     let Some(reading) = check.read_hole(&types, type_)? else {
         // A goal read nothing of where it meets an unknown: it is read
         // once the unknown is solved.
@@ -142,7 +142,7 @@ fn from_hypotheses(
             break;
         }
         hypotheses.append(&mut made);
-        let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
+        let types: Vec<Value> = hypotheses.iter().map(|(_, type_)| *type_).collect();
         reading = match check.read_hole(&types, type_)? {
             Some(reading) => reading,
             None => return Ok(Answer::NotMine),
@@ -154,7 +154,7 @@ fn from_hypotheses(
     // the problem is not refuted without it: it only adds facts, so it is
     // asked where it can change the answer (`equality.rs`, `of_atoms`).
     if !matches!(answer, Searched::Refuted(_)) {
-        let atoms: Vec<(Value<Unknown>, bool)> = reading
+        let atoms: Vec<(Value, bool)> = reading
             .unknowns
             .iter()
             .filter_map(|stands| match stands {
@@ -163,7 +163,7 @@ fn from_hypotheses(
                 _ => None,
             })
             .collect();
-        let fractions: Vec<Value<Unknown>> = reading
+        let fractions: Vec<Value> = reading
             .unknowns
             .iter()
             .filter_map(|stands| match stands {
@@ -176,7 +176,7 @@ fn from_hypotheses(
         splits = named;
         if !of_closure.is_empty() {
             hypotheses.extend(of_closure);
-            let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
+            let types: Vec<Value> = hypotheses.iter().map(|(_, type_)| *type_).collect();
             if let Some(again) = check.read_hole(&types, type_)? {
                 answer = searched(check, goal, &again.problem)?;
                 reading = again;
@@ -193,13 +193,13 @@ fn from_hypotheses(
             let Ok(read) = luminus_kernel::refutes(&reading.problem, &certificate) else {
                 return Err(fault(check, goal.at()));
             };
-            let mut used: Vec<(Value<Unknown>, Value<Unknown>)> = reading
+            let mut used: Vec<(Value, Value)> = reading
                 .named(&read)
                 .into_iter()
                 .map(|place| hypotheses[place])
                 .collect();
             let words = loop {
-                let types: Vec<Value<Unknown>> = used.iter().map(|&(_, type_)| type_).collect();
+                let types: Vec<Value> = used.iter().map(|&(_, type_)| type_).collect();
                 let Some(alone) = check.read_hole(&types, type_)? else {
                     return Err(fault(check, goal.at()));
                 };
@@ -215,9 +215,8 @@ fn from_hypotheses(
                 }
                 used = named.into_iter().map(|place| used[place]).collect();
             };
-            let (values, types): (Vec<Value<Unknown>>, Vec<Value<Unknown>>) =
-                used.into_iter().unzip();
-            let named: Vec<luminus_kernel::Local<Unknown>> =
+            let (values, types): (Vec<Value>, Vec<Value>) = used.into_iter().unzip();
+            let named: Vec<luminus_kernel::Local> =
                 conditions.iter().filter_map(|step| step.names).collect();
             let locals = read_locals(check, goal, &types, &named)?;
             // The proofs of the conditions the hypotheses made rest on,
@@ -281,7 +280,7 @@ fn from_hypotheses(
 }
 
 /// The atoms a reading read.
-fn atoms_read(reading: &Reading<Unknown>) -> Vec<Value<Unknown>> {
+fn atoms_read(reading: &Reading) -> Vec<Value> {
     reading
         .unknowns
         .iter()
@@ -298,7 +297,7 @@ fn atoms_read(reading: &Reading<Unknown>) -> Vec<Value<Unknown>> {
 /// A problem searched within the operations the question in work has left,
 /// which it spends (`deciders::budget`).
 fn searched(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     goal: &Goal<'_>,
     problem: &luminus_terms::arithmetic::Problem,
 ) -> Elab<Searched> {
@@ -311,9 +310,9 @@ fn searched(
 /// Decides a goal of arithmetic from hypotheses, quietly: what the
 /// closure of decided equality asks of two numbers (`equality.rs`).
 pub(crate) fn from_given(
-    check: &mut Ck<'_>,
-    goal: Value<Unknown>,
-    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+    check: &mut Ck<'_, '_>,
+    goal: Value,
+    hypotheses: &[(Value, Value)],
 ) -> Elab<crate::deciders::Quietly> {
     // The closure keeps only a proof: no message is made of a failure.
     crate::deciders::quietly(check, goal, None, Some(hypotheses), |_, _| ())
@@ -323,10 +322,7 @@ pub(crate) fn from_given(
 /// (`language/proofs.md`, Decided arithmetic, Terms; `views.rs`,
 /// `range_of`): `in_range` of the view at the value the atom is called on,
 /// a hypothesis whose proof is that call. O(the atoms).
-fn ranges(
-    check: &mut Ck<'_>,
-    reading: &Reading<Unknown>,
-) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
+fn ranges(check: &mut Ck<'_, '_>, reading: &Reading) -> Elab<Vec<(Value, Value)>> {
     let mut made = Vec::new();
     for stands in &reading.unknowns {
         let (StandsFor::Natural(atom) | StandsFor::Above(atom)) = stands else {
@@ -346,9 +342,9 @@ fn ranges(
 /// not differ, which the reading takes as the equation. Each is a call of
 /// a lemma of the prelude over the view (`views.rs`). O(the hypotheses).
 fn through_views(
-    check: &mut Ck<'_>,
-    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
-) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
+    check: &mut Ck<'_, '_>,
+    hypotheses: &[(Value, Value)],
+) -> Elab<Vec<(Value, Value)>> {
     use crate::roles::Role;
     use luminus_kernel::Relation;
     let mut made = Vec::new();
@@ -390,16 +386,16 @@ fn through_views(
 /// O(what is read times the scope), and for the order O(the binders
 /// times what their types read through values).
 pub(crate) fn read_locals(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     of: &Goal<'_>,
-    types: &[Value<Unknown>],
-    before: &[luminus_kernel::Local<Unknown>],
-) -> Elab<Vec<luminus_kernel::Local<Unknown>>> {
+    types: &[Value],
+    before: &[luminus_kernel::Local],
+) -> Elab<Vec<luminus_kernel::Local>> {
     let goal = of.type_();
     // The locals of the scope, then the binders the goal opened, then
     // those of the branches of a proof by cases it stands in.
-    let mut scope: Vec<luminus_kernel::Local<Unknown>> = check
-        .run()
+    let mut scope: Vec<luminus_kernel::Local> = check
+        .elaboration
         .scope
         .iter()
         .filter_map(|entry| match entry.local {
@@ -433,18 +429,16 @@ pub(crate) fn read_locals(
     // value, and what its value names is not read.
     let mut proofs = Vec::new();
     for &local in &scope {
-        if check.local_value(local).is_some()
-            && matches!(check.is_proposition(check.local_type(local)), Ok(true))
-        {
+        let type_ = check.local_type(local);
+        if check.local_value(local).is_some() && matches!(check.is_proposition(type_), Ok(true)) {
             proofs.push(local);
         }
     }
     // What a local taken reads: its type, and its value where it is
     // written as that value.
-    let mut written: Vec<Option<Value<Unknown>>> = vec![None; scope.len()];
+    let mut written: Vec<Option<Value>> = vec![None; scope.len()];
     let mut taken = vec![false; scope.len()];
-    let mut work: Vec<Value<Unknown>> =
-        std::iter::once(goal).chain(types.iter().copied()).collect();
+    let mut work: Vec<Value> = std::iter::once(goal).chain(types.iter().copied()).collect();
     while let Some(value) = work.pop() {
         for position in 0..scope.len() {
             if taken[position] || !check.names_any_through(value, &[scope[position]], &proofs)? {
@@ -508,7 +502,7 @@ pub(crate) fn read_locals(
 
 /// Whether values give a product of unknowns another value than the
 /// product of its factors.
-fn products_broken(reading: &Reading<Unknown>, values: &[Rational]) -> bool {
+fn products_broken(reading: &Reading, values: &[Rational]) -> bool {
     reading
         .unknowns
         .iter()
@@ -574,10 +568,10 @@ impl Template {
 pub(crate) struct Counterexample {
     template: Template,
     hole: Unknown,
-    goal: Value<Unknown>,
-    unknowns: Vec<StandsFor<Unknown>>,
+    goal: Value,
+    unknowns: Vec<StandsFor>,
     values: Vec<Rational>,
-    hypotheses: Vec<Value<Unknown>>,
+    hypotheses: Vec<Value>,
 }
 
 impl Counterexample {
@@ -587,7 +581,7 @@ impl Counterexample {
     /// first product the values break, in its template; and the values
     /// as a clause shows them (`values`). O(the atoms and the hypotheses
     /// read, each as a term).
-    pub(crate) fn made(&self, check: &mut Ck<'_>) -> (Message, String) {
+    pub(crate) fn made(&self, check: &mut Ck<'_, '_>) -> (Message, String) {
         let goal = crate::printer::printed(check, self.goal);
         let asked = asked_by(check, self.hole);
         let atoms = self.atoms(check);
@@ -622,7 +616,7 @@ impl Counterexample {
     /// The values of the atoms, as a message that says it in a clause
     /// shows them: `, where a = 3 and b = 0`, or nothing. O(the atoms,
     /// each as a term).
-    pub(crate) fn values(&self, check: &mut Ck<'_>) -> String {
+    pub(crate) fn values(&self, check: &mut Ck<'_, '_>) -> String {
         let atoms = self.atoms(check);
         shown(&atoms)
     }
@@ -631,7 +625,7 @@ impl Counterexample {
     /// stands, with its value in the solution: a number, `m/n` at the
     /// rational sort. A product is not an atom. O(the atoms, and each as
     /// a term).
-    fn atoms(&self, check: &mut Ck<'_>) -> Vec<(String, String)> {
+    fn atoms(&self, check: &mut Ck<'_, '_>) -> Vec<(String, String)> {
         let values = &self.values;
         let mut atoms = Vec::new();
         for (unknown, stands) in self.unknowns.iter().enumerate() {
@@ -690,11 +684,11 @@ fn shown(atoms: &[(String, String)]) -> String {
 
 /// What asked for a hole, in words (`language/errors.md`): the `_` the
 /// program wrote, a binder a call leaves out, or what an operator owes.
-fn asked_by(check: &mut Ck<'_>, unknown: Unknown) -> String {
+fn asked_by(check: &mut Ck<'_, '_>, unknown: Unknown) -> String {
     let Some(entry) = crate::elaboration::unknowns(check).get(unknown).cloned() else {
         return "the checker".to_owned();
     };
-    let run = check.run();
+    let run = &*check.elaboration;
     let operator = match entry.place.at {
         crate::names::At::Node(node) => matches!(
             run.statement.expression(node),
@@ -720,8 +714,8 @@ fn asked_by(check: &mut Ck<'_>, unknown: Unknown) -> String {
 
 /// The search refuted the problem of every hypothesis but not that of
 /// those its certificate named: a fault of the compiler.
-fn fault(check: &mut Ck<'_>, at: At) -> Stop {
-    check.run_mut().error(
+fn fault(check: &mut Ck<'_, '_>, at: At) -> Stop {
+    check.elaboration.error(
         Code::CompilerFault,
         at,
         Message::new("the hypotheses a decided goal used do not decide it alone"),

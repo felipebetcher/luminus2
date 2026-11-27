@@ -79,19 +79,22 @@ environment has one value. The search for a token keeps its own
 account of the statement in work: an index of the kernel's log, outside
 the kernel, which the count of the finished statement judges (below).
 
-Wave 5 is in work on `refactor/no-run`: an unknown as an entry of the
-context, and the kernel no longer generic. Steps 1 to 6 are landed: an
-open entry is a row of the kernel's table, its scope is the environment
-it holds, and the entries a check made are a list the elaborator reads
-through one door. Step 7 is landed: the block in work is the check's,
-the writer leaves it only frozen, and of `Run` only the type of
-unknowns is left. `wave5.md` has the design, the order of the steps
-and where each stands.
+Wave 5 is in work: an unknown as an entry of the context, and the
+kernel no longer generic. Steps 1 to 7 are landed: an open entry is a
+row of the kernel's table, its scope is the environment it holds, the
+entries a check made are a list the elaborator reads through one door,
+and the block in work is the check's, which the writer leaves only
+frozen. Step 8 is done on `refactor/kernel-not-generic`: no `Run`, no
+parameter on `Check` or on a value, the block in work an enum of a
+frozen block and the writer, and the kernel runs no code of whoever
+drives it but what `HANDED_CODE` lists, each bracket a mark the driver
+closes with what its code answered. The elaborator holds the check and
+its own state side by side (`Ck`). `wave5.md` has the design, the order
+of the steps and where each stands.
 
-What is left is steps 8 and 9 of wave 5, one session at a time. Of the
-brackets of the count, `resume`, `computed`, `definition_walked` and
-`aside` are left for step 8 to make steps or marks; `in_front` is a mark
-already.
+What is left of wave 5 is the walk of a judgment as a value its driver
+advances, so the kernel asks its driver nothing but the ranks
+(`wave5.md`, Step 8, What is left).
 
 ## The closing run
 

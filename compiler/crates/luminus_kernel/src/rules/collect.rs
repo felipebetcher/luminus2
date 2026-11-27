@@ -100,7 +100,7 @@ pub(crate) struct Young {
 
 impl Young {
     /// Where the table of the node of a cell stood.
-    pub(crate) fn of<U>(&self, cell: &Cell<U>) -> usize {
+    pub(crate) fn of(&self, cell: &Cell) -> usize {
         match cell {
             Cell::Unfolded(_) => self.neutrals,
             Cell::Forced(_) => self.suspensions,
@@ -111,44 +111,44 @@ impl Young {
 
 /// What a run wrote into a value older than itself.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Written<U> {
-    Cell(Cell<U>),
+pub(crate) enum Written {
+    Cell(Cell),
     /// A slot of the values of the region.
     Slot(u32),
 }
 
 /// Who is shown each name of a value that a node or a root holds, and
 /// may write another in its place.
-pub(crate) trait Visitor<U> {
-    fn value(&mut self, value: &mut Value<U>);
+pub(crate) trait Visitor {
+    fn value(&mut self, value: &mut Value);
     fn closure(&mut self, closure: &mut Closure);
     fn rigid(&mut self, rigid: &mut Rigid);
-    fn local(&mut self, local: &mut Local<U>);
-    fn neutral(&mut self, neutral: &mut Neutral<U>);
-    fn suspended(&mut self, suspended: &mut Suspended<U>);
-    fn flexible(&mut self, flexible: &mut Flexible<U>);
-    fn cast(&mut self, cast: &mut Cast<U>);
-    fn ap(&mut self, ap: &mut Ap<U>);
+    fn local(&mut self, local: &mut Local);
+    fn neutral(&mut self, neutral: &mut Neutral);
+    fn suspended(&mut self, suspended: &mut Suspended);
+    fn flexible(&mut self, flexible: &mut Flexible);
+    fn cast(&mut self, cast: &mut Cast);
+    fn ap(&mut self, ap: &mut Ap);
     fn arguments(&mut self, arguments: &mut Arguments);
     fn environment(&mut self, environment: &mut Environment);
     /// A frame that is being filled, all `slots` of which are held.
     fn names(&mut self, frame: &mut Frame, slots: u32);
 }
 
-fn optional<U, V: Visitor<U> + ?Sized>(value: &mut Option<Value<U>>, visitor: &mut V) {
+fn optional<V: Visitor + ?Sized>(value: &mut Option<Value>, visitor: &mut V) {
     if let Some(value) = value {
         visitor.value(value);
     }
 }
 
 impl ClosureNode {
-    pub(crate) fn each<U, V: Visitor<U> + ?Sized>(&mut self, visitor: &mut V) {
+    pub(crate) fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         visitor.environment(&mut self.environment);
     }
 }
 
 impl RigidNode {
-    fn each<U, V: Visitor<U> + ?Sized>(&mut self, visitor: &mut V) {
+    fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         if let Some(arguments) = &mut self.arguments {
             visitor.arguments(arguments);
         }
@@ -156,13 +156,13 @@ impl RigidNode {
 }
 
 impl TupleNode {
-    fn each<U, V: Visitor<U> + ?Sized>(&mut self, visitor: &mut V) {
+    fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         visitor.arguments(&mut self.fields);
     }
 }
 
-impl<U> LiteralNode<U> {
-    fn each<V: Visitor<U> + ?Sized>(&mut self, visitor: &mut V) {
+impl LiteralNode {
+    fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         match self {
             Self::Natural { of, .. } => visitor.rigid(of),
             Self::Offset { of, rest, .. } => {
@@ -187,8 +187,8 @@ impl<U> LiteralNode<U> {
     }
 }
 
-impl<U> LocalNode<U> {
-    fn each<V: Visitor<U> + ?Sized>(&mut self, visitor: &mut V) {
+impl LocalNode {
+    fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         visitor.value(&mut self.type_);
         optional(&mut self.value, visitor);
         if let Origin::Field { from, .. } = &mut self.origin {
@@ -198,7 +198,7 @@ impl<U> LocalNode<U> {
 }
 
 impl Elimination {
-    pub(crate) fn each<U, V: Visitor<U> + ?Sized>(&mut self, visitor: &mut V) {
+    pub(crate) fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         match self {
             Self::Apply(arguments) => visitor.arguments(arguments),
             Self::Match(closure) | Self::Take(closure, _) | Self::Address(closure, _) => {
@@ -209,8 +209,8 @@ impl Elimination {
     }
 }
 
-impl<U> NeutralNode<U> {
-    fn each<V: Visitor<U> + ?Sized>(&mut self, visitor: &mut V) {
+impl NeutralNode {
+    fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         match &mut self.head {
             Head::Local(local) => visitor.local(local),
             Head::Unknown(flexible) => visitor.flexible(flexible),
@@ -232,22 +232,22 @@ impl<U> NeutralNode<U> {
     }
 }
 
-impl<U> SuspensionNode<U> {
-    fn each<V: Visitor<U> + ?Sized>(&mut self, visitor: &mut V) {
+impl SuspensionNode {
+    fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         self.closure.each(visitor);
         optional(&mut self.forced, visitor);
     }
 }
 
-impl<U> FlexibleNode<U> {
-    fn each<V: Visitor<U> + ?Sized>(&mut self, visitor: &mut V) {
+impl FlexibleNode {
+    fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         visitor.environment(&mut self.environment);
         optional(&mut self.solved, visitor);
     }
 }
 
-impl<U> CastNode<U> {
-    fn each<V: Visitor<U> + ?Sized>(&mut self, visitor: &mut V) {
+impl CastNode {
+    fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         visitor.value(&mut self.from);
         visitor.value(&mut self.to);
         visitor.value(&mut self.value);
@@ -258,8 +258,8 @@ impl<U> CastNode<U> {
     }
 }
 
-impl<U> ApNode<U> {
-    fn each<V: Visitor<U> + ?Sized>(&mut self, visitor: &mut V) {
+impl ApNode {
+    fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         visitor.value(&mut self.family);
         visitor.value(&mut self.left);
         visitor.value(&mut self.right);
@@ -307,20 +307,20 @@ impl Default for Marked {
 /// collection to the next: a collection allocates nothing once the
 /// tables stop growing. Allocated afresh, it was about a fifth of the
 /// time of a check with a collection at every turn.
-pub(crate) struct Collecting<U> {
+pub(crate) struct Collecting {
     marked: Marked,
-    work: Vec<Work<U>>,
+    work: Vec<Work>,
     seen: Vec<u32>,
     followed: Marks,
     followed_older: Set<u32>,
-    way: Vec<Neutral<U>>,
+    way: Vec<Neutral>,
     /// The values of the members mentioned in the run.
-    mentioned: Vec<Value<U>>,
+    mentioned: Vec<Value>,
     /// The answers kept through older neutrals.
-    older: Vec<Value<U>>,
+    older: Vec<Value>,
 }
 
-impl<U> Default for Collecting<U> {
+impl Default for Collecting {
     fn default() -> Self {
         Self {
             marked: Marked::default(),
@@ -357,17 +357,17 @@ impl Marked {
 }
 
 /// A young node that is kept and whose fields are still to be read.
-enum Work<U> {
+enum Work {
     Closure(Closure),
     Rigid(Rigid),
     Tuple(crate::rules::value::Tuple),
-    Literal(Literal<U>),
-    Local(Local<U>),
-    Neutral(Neutral<U>),
-    Suspended(Suspended<U>),
-    Flexible(Flexible<U>),
-    Cast(Cast<U>),
-    Ap(Ap<U>),
+    Literal(Literal),
+    Local(Local),
+    Neutral(Neutral),
+    Suspended(Suspended),
+    Flexible(Flexible),
+    Cast(Cast),
+    Ap(Ap),
     Frame(Frame),
     Slot(u32),
 }
@@ -375,10 +375,10 @@ enum Work<U> {
 /// The walk that keeps: it marks what the roots reach, writes the value
 /// of a forced suspension in its place, and gives a neutral whose steps
 /// end at a value that value for its cell.
-struct Marker<'r, U> {
-    region: &'r mut Region<U>,
+struct Marker<'r> {
+    region: &'r mut Region,
     marked: Marked,
-    work: Vec<Work<U>>,
+    work: Vec<Work>,
     /// How many slots of each young frame are kept so far.
     seen: Vec<u32>,
     /// The young neutrals whose steps were followed already.
@@ -386,7 +386,7 @@ struct Marker<'r, U> {
     /// The older ones.
     followed_older: Set<u32>,
     /// The neutrals on the way of the steps being followed.
-    way: Vec<Neutral<U>>,
+    way: Vec<Neutral>,
     /// Whether an answer was kept through a neutral during the run.
     through: bool,
 }
@@ -399,9 +399,9 @@ macro_rules! keep {
     };
 }
 
-impl<U: Copy + Eq + std::hash::Hash> Marker<'_, U> {
+impl Marker<'_> {
     /// The value a value stands for: what a forced suspension came to.
-    fn forced(&self, mut value: Value<U>) -> Value<U> {
+    fn forced(&self, mut value: Value) -> Value {
         while let Value::Suspended(suspended) = value
             && let Some(forced) = self.region.suspensions[suspended.0].forced
         {
@@ -438,7 +438,7 @@ impl<U: Copy + Eq + std::hash::Hash> Marker<'_, U> {
     /// Follows the steps of a neutral: where they end at a value that
     /// is no neutral, each neutral on the way has that value for its
     /// cell. Each neutral is followed once in a collection.
-    fn follow(&mut self, first: Neutral<U>) {
+    fn follow(&mut self, first: Neutral) {
         self.way.clear();
         let mut at = first;
         let weak = loop {
@@ -542,7 +542,7 @@ impl<U: Copy + Eq + std::hash::Hash> Marker<'_, U> {
 
     /// The fields of a neutral, its cell first given the weak head its
     /// steps end at, and the answer kept through it.
-    fn read_neutral(&mut self, neutral: Neutral<U>) {
+    fn read_neutral(&mut self, neutral: Neutral) {
         self.follow(neutral);
         let mut node = self.region.neutrals[neutral.0];
         node.each(self);
@@ -555,7 +555,7 @@ impl<U: Copy + Eq + std::hash::Hash> Marker<'_, U> {
     }
 
     /// What a run wrote into an older value.
-    fn written(&mut self, written: Written<U>) {
+    fn written(&mut self, written: Written) {
         match written {
             Written::Cell(Cell::Unfolded(neutral)) => self.read_neutral(neutral),
             Written::Cell(Cell::Forced(suspended)) => {
@@ -577,8 +577,8 @@ impl<U: Copy + Eq + std::hash::Hash> Marker<'_, U> {
     }
 }
 
-impl<U: Copy + Eq + std::hash::Hash> Visitor<U> for Marker<'_, U> {
-    fn value(&mut self, value: &mut Value<U>) {
+impl Visitor for Marker<'_> {
+    fn value(&mut self, value: &mut Value) {
         *value = self.forced(*value);
         match *value {
             Value::FunctionType(closure) | Value::Function(closure) | Value::TupleType(closure) => {
@@ -603,27 +603,27 @@ impl<U: Copy + Eq + std::hash::Hash> Visitor<U> for Marker<'_, U> {
         keep!(self, rigids, Rigid, *rigid);
     }
 
-    fn local(&mut self, local: &mut Local<U>) {
+    fn local(&mut self, local: &mut Local) {
         keep!(self, locals, Local, *local);
     }
 
-    fn neutral(&mut self, neutral: &mut Neutral<U>) {
+    fn neutral(&mut self, neutral: &mut Neutral) {
         keep!(self, neutrals, Neutral, *neutral);
     }
 
-    fn suspended(&mut self, suspended: &mut Suspended<U>) {
+    fn suspended(&mut self, suspended: &mut Suspended) {
         keep!(self, suspensions, Suspended, *suspended);
     }
 
-    fn flexible(&mut self, flexible: &mut Flexible<U>) {
+    fn flexible(&mut self, flexible: &mut Flexible) {
         keep!(self, flexibles, Flexible, *flexible);
     }
 
-    fn cast(&mut self, cast: &mut Cast<U>) {
+    fn cast(&mut self, cast: &mut Cast) {
         keep!(self, casts, Cast, *cast);
     }
 
-    fn ap(&mut self, ap: &mut Ap<U>) {
+    fn ap(&mut self, ap: &mut Ap) {
         keep!(self, aps, Ap, *ap);
     }
 
@@ -657,8 +657,8 @@ impl Kept<'_> {
     }
 }
 
-impl<U> Visitor<U> for Kept<'_> {
-    fn value(&mut self, value: &mut Value<U>) {
+impl Visitor for Kept<'_> {
+    fn value(&mut self, value: &mut Value) {
         match value {
             Value::FunctionType(closure) | Value::Function(closure) | Value::TupleType(closure) => {
                 Self::holds(&self.0.closures, closure.0);
@@ -682,27 +682,27 @@ impl<U> Visitor<U> for Kept<'_> {
         Self::holds(&self.0.rigids, rigid.0);
     }
 
-    fn local(&mut self, local: &mut Local<U>) {
+    fn local(&mut self, local: &mut Local) {
         Self::holds(&self.0.locals, local.0);
     }
 
-    fn neutral(&mut self, neutral: &mut Neutral<U>) {
+    fn neutral(&mut self, neutral: &mut Neutral) {
         Self::holds(&self.0.neutrals, neutral.0);
     }
 
-    fn suspended(&mut self, suspended: &mut Suspended<U>) {
+    fn suspended(&mut self, suspended: &mut Suspended) {
         Self::holds(&self.0.suspensions, suspended.0);
     }
 
-    fn flexible(&mut self, flexible: &mut Flexible<U>) {
+    fn flexible(&mut self, flexible: &mut Flexible) {
         Self::holds(&self.0.flexibles, flexible.0);
     }
 
-    fn cast(&mut self, cast: &mut Cast<U>) {
+    fn cast(&mut self, cast: &mut Cast) {
         Self::holds(&self.0.casts, cast.0);
     }
 
-    fn ap(&mut self, ap: &mut Ap<U>) {
+    fn ap(&mut self, ap: &mut Ap) {
         Self::holds(&self.0.aps, ap.0);
     }
 
@@ -734,8 +734,8 @@ fn moved<T>(marks: &Marks, id: &mut Id<T>) {
     *id = Id::from_index(marks.moved(id.index()));
 }
 
-impl<U> Visitor<U> for Mover<'_> {
-    fn value(&mut self, value: &mut Value<U>) {
+impl Visitor for Mover<'_> {
+    fn value(&mut self, value: &mut Value) {
         match value {
             Value::FunctionType(closure) | Value::Function(closure) | Value::TupleType(closure) => {
                 moved(&self.0.closures, &mut closure.0);
@@ -759,27 +759,27 @@ impl<U> Visitor<U> for Mover<'_> {
         moved(&self.0.rigids, &mut rigid.0);
     }
 
-    fn local(&mut self, local: &mut Local<U>) {
+    fn local(&mut self, local: &mut Local) {
         moved(&self.0.locals, &mut local.0);
     }
 
-    fn neutral(&mut self, neutral: &mut Neutral<U>) {
+    fn neutral(&mut self, neutral: &mut Neutral) {
         moved(&self.0.neutrals, &mut neutral.0);
     }
 
-    fn suspended(&mut self, suspended: &mut Suspended<U>) {
+    fn suspended(&mut self, suspended: &mut Suspended) {
         moved(&self.0.suspensions, &mut suspended.0);
     }
 
-    fn flexible(&mut self, flexible: &mut Flexible<U>) {
+    fn flexible(&mut self, flexible: &mut Flexible) {
         moved(&self.0.flexibles, &mut flexible.0);
     }
 
-    fn cast(&mut self, cast: &mut Cast<U>) {
+    fn cast(&mut self, cast: &mut Cast) {
         moved(&self.0.casts, &mut cast.0);
     }
 
-    fn ap(&mut self, ap: &mut Ap<U>) {
+    fn ap(&mut self, ap: &mut Ap) {
         moved(&self.0.aps, &mut ap.0);
     }
 
@@ -799,7 +799,7 @@ impl<U> Visitor<U> for Mover<'_> {
     }
 }
 
-impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
+impl Region {
     /// Says that the outermost run of the machine begins: what is made
     /// from here on is young.
     pub(crate) fn run_begins(&mut self) {
@@ -858,23 +858,23 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
         self.closures.len() * size_of::<ClosureNode>()
             + self.rigids.len() * size_of::<RigidNode>()
             + self.tuples.len() * size_of::<TupleNode>()
-            + self.literals.len() * size_of::<LiteralNode<U>>()
+            + self.literals.len() * size_of::<LiteralNode>()
             + self.words.len() * size_of::<u32>()
-            + self.locals.len() * size_of::<LocalNode<U>>()
-            + self.neutrals.len() * size_of::<NeutralNode<U>>()
-            + self.suspensions.len() * size_of::<SuspensionNode<U>>()
-            + self.flexibles.len() * size_of::<FlexibleNode<U>>()
-            + self.casts.len() * size_of::<CastNode<U>>()
-            + self.aps.len() * size_of::<ApNode<U>>()
+            + self.locals.len() * size_of::<LocalNode>()
+            + self.neutrals.len() * size_of::<NeutralNode>()
+            + self.suspensions.len() * size_of::<SuspensionNode>()
+            + self.flexibles.len() * size_of::<FlexibleNode>()
+            + self.casts.len() * size_of::<CastNode>()
+            + self.aps.len() * size_of::<ApNode>()
             + self.frames.len() * size_of::<FrameNode>()
-            + self.values.len() * size_of::<Option<Value<U>>>()
+            + self.values.len() * size_of::<Option<Value>>()
             + self.instances.len() * size_of::<crate::rules::value::InstanceNode>()
             + (self.through.len() + self.stuck.len()) * 32
     }
 
     /// Asserts what marking leaves: every root, every cell a run wrote
     /// and every kept young node names only values that are kept.
-    fn check_kept(&mut self, marked: &Marked, roots: &mut dyn FnMut(&mut dyn Visitor<U>)) {
+    fn check_kept(&mut self, marked: &Marked, roots: &mut dyn FnMut(&mut dyn Visitor)) {
         let kept = &mut Kept(marked);
         roots(kept);
         for at in 0..self.written.len() {
@@ -896,7 +896,7 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
                 for index in marked.$table.base()..self.$table.len() {
                     if marked.$table.is_marked(index) {
                         let mut node = self.$table[Id::from_index(index)];
-                        node.each::<U, _>(kept);
+                        node.each(kept);
                     }
                 }
             };
@@ -924,7 +924,7 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
         for index in marked.frames.base()..self.frames.len() {
             if marked.frames.is_marked(index) {
                 let mut parent = self.frames[Id::from_index(index)].parent;
-                Visitor::<U>::environment(kept, &mut parent);
+                Visitor::environment(kept, &mut parent);
             }
         }
         for (slot, &value) in self.values.iter().enumerate().skip(marked.values.base()) {
@@ -938,7 +938,7 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
     /// Drops what the run in work made that nothing reaches, and slides
     /// the rest down. `roots` shows a visitor each value the machine
     /// holds, and is asked twice: to keep, then to rename.
-    pub(crate) fn collect(&mut self, roots: &mut dyn FnMut(&mut dyn Visitor<U>)) {
+    pub(crate) fn collect(&mut self, roots: &mut dyn FnMut(&mut dyn Visitor)) {
         let Some(young) = self.young else {
             return;
         };
@@ -1055,7 +1055,7 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
                 {
                     answer = forced;
                 }
-                Visitor::<U>::neutral(mover, &mut neutral);
+                Visitor::neutral(mover, &mut neutral);
                 mover.value(&mut answer);
                 Some((neutral, answer))
             });
@@ -1063,7 +1063,7 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
             if !marked.neutrals.is_marked(neutral.0.index()) {
                 return None;
             }
-            Visitor::<U>::neutral(mover, &mut neutral);
+            Visitor::neutral(mover, &mut neutral);
             Some((neutral, found))
         });
         // A suspension the run made moves or goes: it is made again where
@@ -1078,17 +1078,17 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
         for at in noted..self.trail.len() {
             let cell = match self.trail[at] {
                 Cell::Unfolded(mut neutral) if marked.neutrals.is_marked(neutral.0.index()) => {
-                    Visitor::<U>::neutral(mover, &mut neutral);
+                    Visitor::neutral(mover, &mut neutral);
                     Cell::Unfolded(neutral)
                 }
                 Cell::Forced(mut suspended)
                     if marked.suspensions.is_marked(suspended.0.index()) =>
                 {
-                    Visitor::<U>::suspended(mover, &mut suspended);
+                    Visitor::suspended(mover, &mut suspended);
                     Cell::Forced(suspended)
                 }
                 Cell::Solved(mut flexible) if marked.flexibles.is_marked(flexible.0.index()) => {
-                    Visitor::<U>::flexible(mover, &mut flexible);
+                    Visitor::flexible(mover, &mut flexible);
                     Cell::Solved(flexible)
                 }
                 _ => continue,
@@ -1116,11 +1116,9 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
         roots(mover);
 
         self.closures
-            .keep(&marked.closures, |node| node.each::<U, _>(mover));
-        self.rigids
-            .keep(&marked.rigids, |node| node.each::<U, _>(mover));
-        self.tuples
-            .keep(&marked.tuples, |node| node.each::<U, _>(mover));
+            .keep(&marked.closures, |node| node.each(mover));
+        self.rigids.keep(&marked.rigids, |node| node.each(mover));
+        self.tuples.keep(&marked.tuples, |node| node.each(mover));
         // The words of a young number follow its node: no two nodes
         // share words and each wrote its own after those before it, so
         // the kept ones slide down in the order of their nodes.
@@ -1148,7 +1146,7 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
         self.casts.keep(&marked.casts, |node| node.each(mover));
         self.aps.keep(&marked.aps, |node| node.each(mover));
         self.frames.keep(&marked.frames, |node| {
-            Visitor::<U>::environment(mover, &mut node.parent);
+            Visitor::environment(mover, &mut node.parent);
             // A value kept slides down, so its index fits where it did.
             node.start = marked.values.moved(node.start as usize) as u32;
         });

@@ -22,7 +22,6 @@
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Expected, Fresh, Typed, Value};
 use luminus_syntax::{Expression, Node};
-use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab};
 
@@ -53,8 +52,8 @@ enum Way<'s> {
 impl Way<'_> {
     /// How deep the scope was where what the path leaves began: a cell
     /// bound since ends on the path.
-    fn depth(&self, check: &Ck<'_>) -> usize {
-        let run = check.run();
+    fn depth(&self, check: &Ck<'_, '_>) -> usize {
+        let run = &*check.elaboration;
         match self {
             Way::Jump(jump) if jump.breaks => run
                 .context
@@ -72,12 +71,12 @@ impl Way<'_> {
 /// its own value, and `expected` the type asked of that value, by which
 /// an end of a part in work is told.
 pub(crate) fn leave<'s>(
-    check: &mut Ck<'s>,
+    check: &mut Ck<'_, 's>,
     node: Node,
     value: Option<Node>,
     leaves: Leaves,
-    expected: Option<Expected<Unknown>>,
-) -> Elab<Typed<Unknown>> {
+    expected: Option<Expected>,
+) -> Elab<Typed> {
     // A branch after `else` ends what the block around it ends.
     let ends = match leaves {
         Leaves::Block(_) => crate::loops::ends_at(check, node),
@@ -98,7 +97,7 @@ pub(crate) fn leave<'s>(
             let named = match jump.breaks {
                 true => {
                     let value = crate::loops::break_value(check, node, jump)?;
-                    let run = check.run();
+                    let run = &*check.elaboration;
                     let asked = run
                         .context
                         .get::<crate::loops::Ends>(
@@ -129,7 +128,7 @@ pub(crate) fn leave<'s>(
                 return crate::expression::check_against(check, value, expected);
             }
             if check
-                .run()
+                .elaboration
                 .context
                 .get::<crate::loops::Ends>(ends)
                 .meeting()
@@ -137,7 +136,11 @@ pub(crate) fn leave<'s>(
             {
                 return crate::meetings::end(check, node, (ends, value), depth, expected);
             }
-            let asked = check.run().context.get::<crate::loops::Ends>(ends).value();
+            let asked = check
+                .elaboration
+                .context
+                .get::<crate::loops::Ends>(ends)
+                .value();
             let named = name(check, value, Some(asked))?;
             crate::cells::ended_at(check, node, depth, false)?;
             crate::loops::exit(check, node, ends, named, expected)
@@ -166,8 +169,8 @@ pub(crate) fn leave<'s>(
 /// loop around it, whose exits stand where its jumps do. Any other loop
 /// is a value there, so that what it leaves of the block around it ends
 /// after it.
-fn hands_on(check: &Ck<'_>, value: Node) -> bool {
-    match check.run().statement.expression(value) {
+fn hands_on(check: &Ck<'_, '_>, value: Node) -> bool {
+    match check.elaboration.statement.expression(value) {
         Expression::Block { .. } | Expression::Match { .. } => true,
         Expression::Loop { body, .. } => crate::loops::calls_a_loop(check, body),
         _ => false,
@@ -181,10 +184,10 @@ fn hands_on(check: &Ck<'_>, value: Node) -> bool {
 /// that is no `Unit` is LUS2027, as a block's is (`statements.rs`,
 /// `takes_its_type`).
 fn broken(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     value: Option<Node>,
-    asked: Value<Unknown>,
-) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
+    asked: Value,
+) -> Elab<Option<luminus_kernel::Local>> {
     let Some(node) = value else {
         return Ok(None);
     };
@@ -195,12 +198,10 @@ fn broken(
     }
     let named = name(check, value, None)?;
     if let Some(local) = named
-        && !matches!(
-            check.is_the_unit(check.local_type(local)),
-            Ok(true) | Err(_)
-        )
+        && let type_ = check.local_type(local)
+        && !matches!(check.is_the_unit(type_), Ok(true) | Err(_))
     {
-        return Err(check.run_mut().error_found_by(
+        return Err(check.elaboration.error_found_by(
             Code::BlockHasValue,
             "values.md#loop",
             crate::elaboration::node(node),
@@ -211,10 +212,10 @@ fn broken(
 }
 
 fn name(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     value: Option<Node>,
-    type_: Option<Value<Unknown>>,
-) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
+    type_: Option<Value>,
+) -> Elab<Option<luminus_kernel::Local>> {
     let Some(value) = value else {
         return Ok(None);
     };

@@ -102,59 +102,58 @@ use crate::rules::class::Answer;
 
 use crate::rules::check::Check;
 use crate::rules::known::Premise;
-use crate::rules::run::{Refusal, Run, Wrong};
+use crate::rules::run::{Refusal, Wrong};
 use crate::rules::shape::GoalHead;
 use crate::rules::value::{Arguments, Elimination, Head, RigidNode, Value};
 use crate::rules::walk::{Kept, Part, Property, Shape};
 
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
 pub use luminus_terms::Judgment;
 
 /// A goal of a judgment: the judgment, and the type it is asked of.
-pub type Asked<U> = (Judgment, Value<U>);
+pub type Asked = (Judgment, Value);
 
 /// The facts of whoever runs the walk: whether one holds of a part or of
 /// a premise.
-pub type JudgedFacts<'f, 's, R> =
-    dyn FnMut(&mut Check<'s, R>, FactAsked<<R as Run<'s>>::Unknown>) -> Rule<'s, bool, R> + 'f;
+pub type JudgedFacts<'f, 's> = dyn FnMut(&mut Check<'s>, FactAsked) -> Rule<bool> + 'f;
 
 /// What the walk asks of the facts of whoever runs it.
 #[derive(Clone, Copy, Debug)]
-pub enum FactAsked<U> {
+pub enum FactAsked {
     /// Whether a fact `J(X)` holds at a part: of the judgment, or one that
     /// answers for it (`Judgment::answered_by`), at a type `X` that
     /// converts with the part.
-    Part(Judgment, Value<U>),
+    Part(Judgment, Value),
     /// Whether a fact of a proposition holds: a premise of an instance
     /// that is no judgment, as `0 < size(T)`.
-    Premise(Value<U>),
+    Premise(Value),
 }
 
 /// A bound of a mask a type reaches.
 #[derive(Clone, Copy, Debug)]
-pub enum Bound<U> {
+pub enum Bound {
     /// A `Natural`: the bound of a mask at `.At(b)`, or that of a
     /// `Trade`.
-    Number(Value<U>),
+    Number(Value),
     /// What a part nothing computes reaches: `depth` of that part.
-    Part(Value<U>),
+    Part(Value),
     /// A mask at `.Top`, above every level.
     Top,
 }
 
 /// The judgment of a walk, the facts it reads, and the bounds the reach
 /// found, in the order of the type.
-struct Judging<'a, 'f, 's, R: Run<'s>> {
+struct Judging<'a, 'f, 's> {
     judgment: Judgment,
-    facts: &'a mut JudgedFacts<'f, 's, R>,
-    bounds: Vec<Bound<R::Unknown>>,
+    facts: &'a mut JudgedFacts<'f, 's>,
+    bounds: Vec<Bound>,
     /// Whether a value that waits holds: what a type mentions, read
     /// where it is declared, its variables given at each use.
     open: bool,
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// The judgment of a goal: `J(X)` with `J` a known name of a
     /// judgment, and `X`. None for any other type. The goal is read a
     /// step at a time, so a call of a definition stated a judgment
@@ -164,10 +163,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn judgment_goal(
-        &mut self,
-        goal: Value<R::Unknown>,
-    ) -> Result<Option<Asked<R::Unknown>>, Wrong> {
+    pub fn judgment_goal(&mut self, goal: Value) -> Result<Option<Asked>, Wrong> {
         let read = self.goal_head(goal, &mut |_, _| Ok(None), &mut |check, head| {
             check.judgment_at(head)
         })?;
@@ -184,10 +180,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `Malformed` for a call of no argument.
-    pub fn judgment_at(
-        &mut self,
-        head: Value<R::Unknown>,
-    ) -> Result<Option<Asked<R::Unknown>>, Wrong> {
+    pub fn judgment_at(&mut self, head: Value) -> Result<Option<Asked>, Wrong> {
         match head {
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
@@ -216,7 +209,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         judgment: Judgment,
         arguments: Option<Arguments>,
-    ) -> Result<Option<Asked<R::Unknown>>, Wrong> {
+    ) -> Result<Option<Asked>, Wrong> {
         let Some(arguments) = arguments.filter(|arguments| arguments.count == 1) else {
             return Ok(None);
         };
@@ -238,9 +231,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn judge_type(
         &mut self,
         judgment: Judgment,
-        type_: Value<R::Unknown>,
-        facts: &mut JudgedFacts<'_, 's, R>,
-    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+        type_: Value,
+        facts: &mut JudgedFacts<'_, 's>,
+    ) -> Rule<Option<Value>> {
         let mut judging = Judging {
             judgment,
             facts,
@@ -261,11 +254,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// The unknown a part waits on, `NotAType` for what is no type, and
     /// the bound of the check.
-    pub fn reach(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> Rule<'s, Option<Vec<Bound<R::Unknown>>>, R> {
-        let mut none = |_: &mut Self, _: FactAsked<R::Unknown>| Ok(false);
+    pub fn reach(&mut self, type_: Value) -> Rule<Option<Vec<Bound>>> {
+        let mut none = |_: &mut Self, _: FactAsked| Ok(false);
         let mut judging = Judging {
             judgment: Judgment::Depth,
             facts: &mut none,
@@ -306,8 +296,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// At the bound of the check.
     pub(crate) fn first_answering(
         &mut self,
-        asked: FactAsked<R::Unknown>,
-        types: &[Value<R::Unknown>],
+        asked: FactAsked,
+        types: &[Value],
     ) -> Result<Option<usize>, Wrong> {
         for (place, &type_) in types.iter().enumerate() {
             let answers = match asked {
@@ -334,11 +324,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// The unknown a part waits on, and the bound of the check.
-    pub fn mentions_of_its_thread(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
-        let mut none = |_: &mut Self, _: FactAsked<R::Unknown>| Ok(false);
+    pub fn mentions_of_its_thread(&mut self, type_: Value) -> Rule<Option<Value>> {
+        let mut none = |_: &mut Self, _: FactAsked| Ok(false);
         let mut judging = Judging {
             judgment: Judgment::NoMask,
             facts: &mut none,
@@ -361,10 +348,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// The unknown a field waits on, and the bound of the check.
-    pub fn stored_of_its_thread(
-        &mut self,
-        formers: &[Member],
-    ) -> Rule<'s, Option<(Member, u32)>, R> {
+    pub fn stored_of_its_thread(&mut self, formers: &[Member]) -> Rule<Option<(Member, u32)>> {
         let root = self.state.root;
         for &former in formers {
             let mention = self
@@ -391,7 +375,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Whether a type that waits is of sort `proposition`.
-    fn waiting_proposition(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+    fn waiting_proposition(&mut self, type_: Value) -> Rule<bool> {
         match self.class_of(type_) {
             Ok(class) => Ok(class.proposition),
             Err(Refusal::Stuck(_)) => Ok(false),
@@ -405,11 +389,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What applying the fact refuses.
-    pub fn instance(
-        &mut self,
-        fact: Value<R::Unknown>,
-        values: &[Value<R::Unknown>],
-    ) -> Result<Value<R::Unknown>, Wrong> {
+    pub fn instance(&mut self, fact: Value, values: &[Value]) -> Result<Value, Wrong> {
         let arguments = self.values(values);
         self.state.applied(&self.work, fact, arguments)
     }
@@ -417,25 +397,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
 /// The answer of a judgment of a part: none where it holds, and
 /// otherwise the first part that does not.
-type Judged<U> = Option<Value<U>>;
+type Judged = Option<Value>;
 
-impl<'s, R: Run<'s>> Property<'s, R> for Judging<'_, '_, 's, R> {
-    type Answer = Judged<R::Unknown>;
+impl<'s> Property<'s> for Judging<'_, '_, 's> {
+    type Answer = Judged;
 
     fn asked(&self) -> crate::rules::walk::Asked {
         crate::rules::walk::Asked::Judgment(self.judgment)
     }
 
-    fn assumed(&self) -> Judged<R::Unknown> {
+    fn assumed(&self) -> Judged {
         None
     }
 
-    fn leaf(
-        &mut self,
-        check: &mut Check<'s, R>,
-        type_: Value<R::Unknown>,
-        shape: Shape<R::Unknown>,
-    ) -> Rule<'s, Option<Judged<R::Unknown>>, R> {
+    fn leaf(&mut self, check: &mut Check<'s>, type_: Value, shape: Shape) -> Rule<Option<Judged>> {
         let judgment = self.judgment;
         if let Shape::Unknown(unknown) = shape {
             return Err(Refusal::Stuck(unknown));
@@ -498,7 +473,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for Judging<'_, '_, 's, R> {
         }
     }
 
-    fn enters(&self, part: &Part<R::Unknown>) -> bool {
+    fn enters(&self, part: &Part) -> bool {
         part.of_a_sort
             && match self.judgment {
                 // The reach of an argument of a declared former, and of a
@@ -516,11 +491,7 @@ impl<'s, R: Run<'s>> Property<'s, R> for Judging<'_, '_, 's, R> {
 
     // A field held at `ghost` or `tracked` has no byte, and so is no
     // number; one held at `ghost` holds no token, so nothing of a thread.
-    fn part(
-        &mut self,
-        check: &mut Check<'s, R>,
-        part: &Part<R::Unknown>,
-    ) -> Rule<'s, Judged<R::Unknown>, R> {
+    fn part(&mut self, check: &mut Check<'s>, part: &Part) -> Rule<Judged> {
         let erased = matches!(part.mark, Some(Class::Ghost | Class::Tracked));
         match self.judgment {
             Judgment::NoSize if erased => Ok(None),
@@ -535,9 +506,9 @@ impl<'s, R: Run<'s>> Property<'s, R> for Judging<'_, '_, 's, R> {
     // which its `former` leaf asked for.
     fn constructors_read(
         &mut self,
-        check: &mut Check<'s, R>,
+        check: &mut Check<'s>,
         node: RigidNode,
-    ) -> Rule<'s, Option<Vec<bool>>, R> {
+    ) -> Rule<Option<Vec<bool>>> {
         match self.judgment {
             Judgment::NoSize => Ok(Some(
                 check
@@ -563,26 +534,26 @@ impl<'s, R: Run<'s>> Property<'s, R> for Judging<'_, '_, 's, R> {
         }
     }
 
-    fn join(&self, whole: Judged<R::Unknown>, part: Judged<R::Unknown>) -> Judged<R::Unknown> {
+    fn join(&self, whole: Judged, part: Judged) -> Judged {
         whole.or(part)
     }
 
-    fn settled(&self, answer: Judged<R::Unknown>) -> bool {
+    fn settled(&self, answer: Judged) -> bool {
         answer.is_some()
     }
 
     // The facts differ from one walk to the next.
-    fn kept(&self, _: Judged<R::Unknown>) -> Option<Kept> {
+    fn kept(&self, _: Judged) -> Option<Kept> {
         None
     }
 
-    fn unkept(&self, _: Kept) -> Option<Judged<R::Unknown>> {
+    fn unkept(&self, _: Kept) -> Option<Judged> {
         None
     }
 
     // A reach is read again at other parameters: what it found is its
     // bounds, which its answer does not say.
-    fn by_answer(&self, _: Judged<R::Unknown>) -> bool {
+    fn by_answer(&self, _: Judged) -> bool {
         self.judgment != Judgment::Depth
     }
 
@@ -591,16 +562,12 @@ impl<'s, R: Run<'s>> Property<'s, R> for Judging<'_, '_, 's, R> {
     }
 }
 
-impl<'s, R: Run<'s>> Judging<'_, '_, 's, R> {
+impl<'s> Judging<'_, '_, 's> {
     /// A variable, an application of one, a projection and a call that
     /// does not reduce hold only by a fact, but for `Splits` one whose
     /// sort is `free Type` or `ghost Type`; each reaches `depth` of
     /// itself.
-    fn waiting(
-        &mut self,
-        check: &mut Check<'s, R>,
-        type_: Value<R::Unknown>,
-    ) -> Rule<'s, Option<Judged<R::Unknown>>, R> {
+    fn waiting(&mut self, check: &mut Check<'s>, type_: Value) -> Rule<Option<Judged>> {
         if self.open {
             return Ok(Some(None));
         }
@@ -642,10 +609,10 @@ impl<'s, R: Run<'s>> Judging<'_, '_, 's, R> {
     /// walk enters where it gives data, and otherwise by its class.
     fn declared(
         &mut self,
-        check: &mut Check<'s, R>,
-        type_: Value<R::Unknown>,
+        check: &mut Check<'s>,
+        type_: Value,
         node: RigidNode,
-    ) -> Rule<'s, Option<Judged<R::Unknown>>, R> {
+    ) -> Rule<Option<Judged>> {
         let judgment = self.judgment;
         if judgment == Judgment::Depth {
             return self.reach_of_declared(check, node);
@@ -684,10 +651,10 @@ impl<'s, R: Run<'s>> Judging<'_, '_, 's, R> {
     /// does a type of no value, which no list of numbers is.
     fn former(
         &mut self,
-        check: &mut Check<'s, R>,
-        type_: Value<R::Unknown>,
+        check: &mut Check<'s>,
+        type_: Value,
         node: RigidNode,
-    ) -> Rule<'s, Option<Judged<R::Unknown>>, R> {
+    ) -> Rule<Option<Judged>> {
         let (holds, fails) = (Ok(Some(None)), Ok(Some(Some(type_))));
         match self.judgment {
             Judgment::NoSize => {
@@ -723,9 +690,9 @@ impl<'s, R: Run<'s>> Judging<'_, '_, 's, R> {
     /// and hold no token, so no mask: an `Invariant` reaches nothing.
     fn reach_of_declared(
         &mut self,
-        check: &mut Check<'s, R>,
+        check: &mut Check<'s>,
         node: RigidNode,
-    ) -> Rule<'s, Option<Judged<R::Unknown>>, R> {
+    ) -> Rule<Option<Judged>> {
         let facts = matches!(
             check.stated_class(node)?,
             Some(Class::Ghost | Class::Proposition)
@@ -741,7 +708,7 @@ impl<'s, R: Run<'s>> Judging<'_, '_, 's, R> {
             return Ok(enters);
         };
         let arguments = node.arguments.unwrap_or(Arguments::NONE);
-        let values: Vec<Value<R::Unknown>> = (0..arguments.count)
+        let values: Vec<Value> = (0..arguments.count)
             .map(|position| check.state.region.value(arguments.start + position))
             .collect::<Option<_>>()
             .ok_or(Wrong::Malformed)?;
@@ -784,7 +751,7 @@ pub enum DepthBinder {
     Bound,
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// What the binder at `position` of a former of type `declared` is
     /// of, given the arguments before it, or variables where there are
     /// none (admission). O(the binders before it).
@@ -794,10 +761,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `Malformed` where it is of neither, and the bound of the check.
     pub fn depth_binder(
         &mut self,
-        declared: Value<R::Unknown>,
-        arguments: &[Value<R::Unknown>],
+        declared: Value,
+        arguments: &[Value],
         position: u8,
-    ) -> Rule<'s, DepthBinder, R> {
+    ) -> Rule<DepthBinder> {
         let mut telescope = self.telescope(declared)?;
         for at in 0..usize::from(position) {
             match arguments.get(at) {

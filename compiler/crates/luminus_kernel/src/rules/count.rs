@@ -75,26 +75,27 @@
 //! **Placed early.** The engine reads a statement finished inside parts
 //! still being walked: the value of a definition, the body of the
 //! function it is, a branch of the `match` it is. Each such part was
-//! walked where its rule asked it (`Check::walked`), so the engine places
+//! walked where its rule asked it (`Check::part_begins`), so the engine places
 //! its record at the end of the record it was opened inside
 //! (`Count::place_early`), and the rule takes it there, with nothing
 //! logged between; one taken elsewhere, or given up, is refused
 //! (`Wrong::Misplaced`). A part a later rule places
-//! (`Check::walked_apart`) is never placed early, and no statement inside
+//! (`Check::part_apart_begins`) is never placed early, and no statement inside
 //! it is read before it is taken.
 //!
 //! Time: O(1) for each event logged; a question of the path costs the
 //! uses of its local (`spent`). Space: one event for each part
 //! written in a counted position, and each use by its local.
 
+use luminus_terms::Unknown;
 use luminus_terms::{Class, Instruction, Kind, Kinded, Member};
 
 use crate::rules::action::{FunctionMark, Leaned, Ran, Reason, Verdict};
 use crate::rules::check::Check;
 use crate::rules::class::{Answered, Held};
 use crate::rules::evaluate::Kinding;
-use crate::rules::run::{KindQuestion, Refusal, Run, Wrong};
-use crate::rules::typed::{Typed, Work as _};
+use crate::rules::run::{KindQuestion, Refusal, Wrong};
+use crate::rules::typed::Typed;
 use crate::rules::typing::Telescope;
 use crate::rules::value::ClosureNode;
 use crate::rules::value::{Holding, Local, Origin, Value};
@@ -253,37 +254,37 @@ pub struct Spot(pub u64);
 
 /// One refusal of the classes or of the count.
 #[derive(Clone, Debug)]
-pub struct Fault<U> {
+pub struct Fault {
     pub kind: FaultKind,
     /// The local it is about, where it is about one.
-    pub local: Option<Local<U>>,
+    pub local: Option<Local>,
     /// The fields from the local to the part it is about.
     pub path: Vec<u32>,
     pub place: Spot,
     /// The first use, or where the path ends.
     pub other: Option<Spot>,
     /// What a part the checker computes stopped at, for `Stuck`.
-    pub stuck: Option<StuckAt<U>>,
+    pub stuck: Option<StuckAt>,
     /// The type of the value the fault is about, where the rule had it:
     /// the scrutinee of a `match` that runs on a value out of the program.
-    pub type_: Option<Value<U>>,
+    pub type_: Option<Value>,
 }
 
 /// What stops the computation of a part the checker computes.
 #[derive(Clone, Copy, Debug)]
-pub enum StuckAt<U> {
+pub enum StuckAt {
     /// A variable that is no key of the definition in work.
-    Local(Local<U>),
+    Local(Local),
     /// A call of a member that does not unfold there: a declared one
     /// with no equation, one that may not end or is an action, or one
     /// whose cycle is not whole. It holds the call, for whoever names it.
-    Call(Value<U>),
+    Call(Value),
     /// An unknown that is not solved.
     Unknown,
     /// A branch on a subject the checker does not compute, which it
     /// holds: the constant was written on a path the checker does not
     /// decide (LUS2034).
-    Path(Value<U>),
+    Path(Value),
     /// An address or a token of the checker's memory (LUS2035).
     Allocated,
 }
@@ -294,12 +295,103 @@ pub enum StuckAt<U> {
 #[must_use]
 pub struct Subject(Option<u32>, Raised);
 
+/// What a driver opens around code of its own and owes the close of: a
+/// statement in front, a part walked in a record of its own, a question
+/// aside, and the others below. The kernel runs no code of its driver:
+/// it gives a mark where the bracket opens, and the function the mark is
+/// given back to closes it, taking what the code between answered, so
+/// the path that failed is closed as the one that did not. Brackets
+/// nest. One closed out of turn closes nothing, and one still open where
+/// the member is settled is refused (`Wrong::LeftOpen`): a `?` between
+/// the two ends is a fault of the driver, and no term is wrong. A
+/// checkpoint takes back those opened since, as the rest of the count.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Bracket {
+    /// `front_opens`.
+    Front,
+    /// `part_begins` and `part_apart_begins`.
+    Part,
+    /// `aside_begins`.
+    Aside,
+    /// `computed_begins`.
+    Computed,
+    /// `definition_walk_begins`.
+    Definition,
+    /// `given_to_name_begins`.
+    Name,
+    /// `resume_begins`.
+    Resumed,
+    /// `at_last_begins`.
+    AtLast,
+    /// `as_asked_begins`.
+    AsAsked,
+    /// `answered_begins`.
+    Answered,
+}
+
+/// Where a bracket stands in the stack of those open: what its mark
+/// holds, so that only the innermost closes.
+#[derive(Debug)]
+pub(crate) struct Opened(u32);
+
 /// A statement bound in front of the statement in work, open
 /// (`Check::front_opens`): its `Event::Front`, where something is
 /// counted. Only `Check::front_closes` takes it.
 #[derive(Debug)]
 #[must_use]
-pub struct InFront(Option<u32>);
+pub struct InFront(Option<u32>, Opened);
+
+/// A part walked in a record of its own (`Check::part_begins`). Only
+/// `Check::part_ends` takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct PartWalk(Apart);
+
+/// A question walked aside (`Check::aside_begins`). Only
+/// `Check::aside_ends` takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct Aside(Apart);
+
+/// A part the checker computes, walked (`Check::computed_begins`). Only
+/// `Check::computed_ends` takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct Computing(Apart, Entry, Opened);
+
+/// The value of a definition at the top level, walked
+/// (`Check::definition_walk_begins`). Only `Check::definition_walk_ends`
+/// takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct DefinitionWalk(Option<(usize, u32)>, Opened);
+
+/// A part given to a name, walked (`Check::given_to_name_begins`). Only
+/// `Check::given_to_name_ends` takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct GivenToName(Opened);
+
+/// A walk taken up where `later` marked it (`Check::resume_begins`): what
+/// the count stood at around it. Only `Check::resume_ends` takes it.
+#[derive(Debug)]
+#[must_use]
+pub struct Resuming {
+    erased: u32,
+    flows: Vec<(Standing, u32)>,
+    place: Spot,
+    around: Raised,
+    splice: Option<(u32, u32)>,
+    opened: Opened,
+}
+
+/// A record opened for a part walked apart, and where its events begin.
+#[derive(Debug)]
+pub(crate) struct Apart {
+    record: u32,
+    start: u32,
+    opened: Opened,
+}
 
 /// Where a statement of the sequence in work began: the event that marks
 /// it in the log, where something is counted (`Check::statement_depth`),
@@ -338,12 +430,12 @@ impl Began {
 /// one verdict joined over them, and the members not decided yet it
 /// leans on.
 #[derive(Clone, Debug)]
-pub struct Holds<U> {
+pub struct Holds {
     verdict: Verdict,
-    members: Vec<Leaned<U>>,
+    members: Vec<Leaned>,
 }
 
-impl<U> Default for Holds<U> {
+impl Default for Holds {
     fn default() -> Self {
         Self {
             verdict: Verdict::Term,
@@ -352,9 +444,9 @@ impl<U> Default for Holds<U> {
     }
 }
 
-impl<U: Copy> Holds<U> {
+impl Holds {
     /// Joins what one more part bound in front holds.
-    pub fn join(&mut self, verdict: Verdict, members: &[Leaned<U>]) {
+    pub fn join(&mut self, verdict: Verdict, members: &[Leaned]) {
         self.verdict = self.verdict.max(verdict);
         if verdict == Verdict::Undecided {
             self.members.extend_from_slice(members);
@@ -383,10 +475,10 @@ pub(crate) enum Position {
 /// A part a driver walks later than where it stands: where its events
 /// go in the log, and where it stood. A driver that reads a source asks
 /// for one where a part waits on an unknown, and walks the part inside
-/// `Check::resume` once it can.
+/// `Check::resume_begins` once it can.
 #[derive(Clone, Copy, Debug)]
 #[must_use]
-pub struct Later<U> {
+pub struct Later {
     /// The `Part` event that stands for the part, and the record of its
     /// walk; none where it is erased.
     pub(crate) splice: Option<(u32, u32)>,
@@ -394,11 +486,11 @@ pub struct Later<U> {
     /// The serial of the position it stood in, so that a part kept with
     /// it is taken where it was walked.
     serial: u32,
-    standing: Standing<U>,
+    standing: Standing,
     place: Spot,
 }
 
-impl<U> Later<U> {
+impl Later {
     /// The `Part` event that stands for the part in the log, none where
     /// it is erased: what the path to it read is the log before it.
     #[must_use]
@@ -407,7 +499,7 @@ impl<U> Later<U> {
     }
 }
 
-impl<U> Later<U> {
+impl Later {
     /// Whether the part stands in the log at or after `event`: inside a
     /// part or a statement that began there. A part that is erased stands
     /// nowhere.
@@ -439,15 +531,15 @@ impl StatementDepth {
 
 /// What a subject is, once its rule knows.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum SubjectKind<U> {
+pub(crate) enum SubjectKind {
     /// The function of a call.
     Callee,
     /// A value a field is read of: its type, and the number, the type
     /// and the mark of the field.
     Project {
-        whole: Value<U>,
+        whole: Value,
         field: u32,
-        type_: Value<U>,
+        type_: Value,
         mark: Option<Class>,
     },
     /// A value taken apart by a `match`, of a type of so many
@@ -456,31 +548,25 @@ pub(crate) enum SubjectKind<U> {
     /// asks how many fit and can be built, the replay asks each
     /// constructor there (`fitting`).
     Taken {
-        type_: Value<U>,
+        type_: Value,
         constructors: u32,
         environment: Option<crate::rules::value::Environment>,
     },
     /// A record a pattern opens.
-    Opened { type_: Value<U> },
+    Opened { type_: Value },
     /// A value given to a binder of a type found from the value.
-    Held {
-        type_: Value<U>,
-        mark: Option<Class>,
-    },
+    Held { type_: Value, mark: Option<Class> },
     /// The value of a definition at the top level whose type was found
     /// from it, which the checker computes where it is of class `free`.
-    Computed {
-        type_: Value<U>,
-        value: Option<Value<U>>,
-    },
+    Computed { type_: Value, value: Option<Value> },
 }
 
 /// What a rule owes of a class, asked again at the replay where it waits.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Obligation<U> {
+pub(crate) enum Obligation {
     Fits {
         mark: Class,
-        type_: Value<U>,
+        type_: Value,
     },
     /// A mark inside a type, or at the head of a result, holds a value
     /// as the class of its type does: it changes nothing, and leaves no
@@ -488,10 +574,10 @@ pub(crate) enum Obligation<U> {
     /// written). Only an elaborator owes it.
     Unchanged {
         mark: Class,
-        type_: Value<U>,
+        type_: Value,
     },
     Belongs {
-        type_: Value<U>,
+        type_: Value,
         sort: Class,
     },
     /// A binder in the program of a function type that runs, or its
@@ -499,51 +585,51 @@ pub(crate) enum Obligation<U> {
     /// time (`language/values.md`, What is chosen at compile time).
     Unchosen {
         mark: Option<Class>,
-        type_: Value<U>,
+        type_: Value,
     },
     /// A binder in the program of a function type that runs, or its
     /// result, holds no `Opened` (`language/concurrency.md`, Invariants).
     NoOpened {
         mark: Option<Class>,
-        type_: Value<U>,
+        type_: Value,
     },
     /// A binder written `linear` holds a value that is in the program.
     InProgram {
-        type_: Value<U>,
+        type_: Value,
     },
     /// A binder of a `ghost function` that writes no mark is of no type
     /// known to be used once.
     NotCounted {
-        type_: Value<U>,
+        type_: Value,
     },
     /// A binder that writes a default does not run, and where it gives
     /// one is no token.
     Defaulted {
         mark: Option<Class>,
-        type_: Value<U>,
+        type_: Value,
         given: bool,
     },
     /// What a binder the type of the callee calls through is given holds
     /// no action (`language/values.md`, Keys): asked where the argument
     /// is known, an instance the end of its statement fills among them.
     CalledThrough {
-        value: Value<U>,
+        value: Value,
     },
     /// The same of a field of a constructor that writes a default, where
     /// the type the constructor gives is not `ghost`: the constructor of
     /// a `ghost` type is an erased callee, any binder of which may write
     /// one.
     DefaultedField {
-        result: Value<U>,
+        result: Value,
         mark: Option<Class>,
-        type_: Value<U>,
+        type_: Value,
         given: bool,
     },
 }
 
-impl<U: Copy> Obligation<U> {
+impl Obligation {
     /// The type the obligation is owed of, where it is of one.
-    fn type_(&self) -> Option<Value<U>> {
+    fn type_(&self) -> Option<Value> {
         match *self {
             Self::Fits { type_, .. }
             | Self::Unchanged { type_, .. }
@@ -561,7 +647,7 @@ impl<U: Copy> Obligation<U> {
 
 /// An instruction of the target a call is, with the address a
 /// sequential one is given (`Known::Instruction`).
-pub(crate) type Instructed<U> = (Instruction, Option<Value<U>>);
+pub(crate) type Instructed = (Instruction, Option<Value>);
 
 /// What a part is given to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -590,7 +676,7 @@ pub(crate) enum Given {
 
 /// Where a `_` stands, for whoever makes an unknown of it.
 #[derive(Clone, Copy, Debug)]
-pub enum Standing<U> {
+pub enum Standing {
     /// Where nothing is counted.
     Erased,
     /// Given to a binder, a field or a name of this type and mark,
@@ -598,18 +684,18 @@ pub enum Standing<U> {
     /// held as the value holds it (`language/theory.md`, The class), and
     /// any other is held alone, at `Linear`.
     Held {
-        type_: Value<U>,
+        type_: Value,
         mark: Option<Class>,
         inside: Held,
     },
     /// The result of a function, of this type.
-    Result { type_: Value<U> },
+    Result { type_: Value },
     /// Given to a name whose type is found from the value, so that
     /// nothing says yet how it is held.
     Untyped,
     /// Computed by the checker, of this type: the argument of a key, the
     /// value of a constant, or that of a definition at the top level.
-    Constant { type_: Value<U> },
+    Constant { type_: Value },
 }
 
 /// Which parts the checker computes of a constant standing.
@@ -623,35 +709,35 @@ pub(crate) enum Computes {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Event<U> {
+pub(crate) enum Event {
     /// A subject no rule took, or none yet while its rule is in work:
     /// the replay of the statements finished stops at it.
     Nothing,
     /// The position of a part given to a binder of this type and mark.
     EnterHeld {
-        type_: Value<U>,
+        type_: Value,
         mark: Option<Class>,
         to: Given,
     },
     /// The position of the body of a function, of this result type.
     EnterResult {
-        type_: Value<U>,
+        type_: Value,
     },
     /// A part the checker computes, of this type: what it computes to
     /// is given once the part is walked.
     EnterConstant {
-        type_: Value<U>,
-        value: Option<Value<U>>,
+        type_: Value,
+        value: Option<Value>,
         computes: Computes,
         place: Spot,
     },
     EnterSubject {
-        kind: SubjectKind<U>,
+        kind: SubjectKind,
         place: Spot,
     },
     Leave,
     Bind {
-        local: Local<U>,
+        local: Local,
         mark: Option<Class>,
         /// The subject the local is a field of, and the number of the
         /// field.
@@ -664,7 +750,7 @@ pub(crate) enum Event<U> {
         place: Spot,
     },
     Use {
-        local: Local<U>,
+        local: Local,
         place: Spot,
     },
     /// A statement of a sequence begins here: the replay keeps how many
@@ -689,7 +775,7 @@ pub(crate) enum Event<U> {
     /// binders: the function and its arguments, which the replay reads
     /// as a copy demanded (`copies.rs`).
     Copy {
-        function: Value<U>,
+        function: Value,
         arguments: crate::rules::value::Arguments,
         member: Option<Member>,
         place: Spot,
@@ -707,7 +793,7 @@ pub(crate) enum Event<U> {
         runs: bool,
         /// The instruction of the target the callee is, where it is one,
         /// with the address a sequential one takes.
-        instruction: Option<Instructed<U>>,
+        instruction: Option<Instructed>,
         place: Spot,
     },
     /// A reason the member in work is an action, where this runs.
@@ -724,7 +810,7 @@ pub(crate) enum Event<U> {
         place: Spot,
     },
     Function {
-        kind: Kinded<U>,
+        kind: Kinded<Unknown>,
         framed: Framed,
     },
     EndFunction {
@@ -740,13 +826,13 @@ pub(crate) enum Event<U> {
     /// The function of a join point ended: where no path of its body
     /// got to its end, a call of it never returns.
     JoinEnds {
-        local: Local<U>,
+        local: Local,
     },
     /// A call of a join point, which never returns where its body
     /// never got to its end (`language/values.md`, `loop`, a loop with
     /// no exit).
     JoinCalled {
-        local: Local<U>,
+        local: Local,
     },
     /// The branch in work is the default branch of the `match` on the
     /// subject of that event: it does not take the value apart, so the
@@ -758,14 +844,14 @@ pub(crate) enum Event<U> {
     /// A variable a branch learns the value of: it is defined from here
     /// to the end of the branch (`value.rs`, Refinements).
     Refine {
-        local: Local<U>,
-        value: Value<U>,
+        local: Local,
+        value: Value,
     },
     EndBranch {
         place: Spot,
     },
     EndBranches,
-    Oblige(Obligation<U>, Spot),
+    Oblige(Obligation, Spot),
     /// A part walked apart or later stands here: the replay reads the
     /// events of its record here, and nowhere else. One taken where
     /// nothing is counted is read for what its walk owes alone
@@ -795,10 +881,10 @@ pub(crate) struct Record {
     /// still come to it, so the engine stops at its end.
     pub(crate) open: bool,
     /// Whether its part is walked where the rule that takes it asked it
-    /// (`Check::walked`), so that it stands at the end of `within` as
+    /// (`Check::part_begins`), so that it stands at the end of `within` as
     /// that was when it opened, and the engine may place it there before
     /// it is taken (`placed_early`). One a later rule places
-    /// (`Check::walked_apart`) is read only once taken.
+    /// (`Check::part_apart_begins`) is read only once taken.
     pub(crate) where_asked: bool,
     /// Whether nothing is counted where it was opened.
     pub(crate) erased: bool,
@@ -853,7 +939,7 @@ impl Record {
 #[must_use]
 pub struct Entry(Option<u32>);
 
-/// The events of the walk of a part (`Check::walked`): a record of their
+/// The events of the walk of a part (`Check::part_begins`): a record of their
 /// own, which the rule that takes the part places (`Check::stands`).
 #[derive(Clone, Copy, Debug)]
 pub struct Logged {
@@ -882,8 +968,8 @@ impl Logged {
 }
 
 /// The log of the count of one member, as the rules write it.
-pub(crate) struct Count<U> {
-    pub(crate) events: Vec<Event<U>>,
+pub(crate) struct Count {
+    pub(crate) events: Vec<Event>,
     /// The stamp of each event, and the last stamp given: a stamp is
     /// given once, so the events whose stamps are at most one a reader
     /// kept are the part of the log it read that is still there, whatever
@@ -895,16 +981,19 @@ pub(crate) struct Count<U> {
     pub(crate) erased: u32,
     /// The place the rules blame.
     pub(crate) place: Spot,
-    pub(crate) faults: Vec<Fault<U>>,
+    pub(crate) faults: Vec<Fault>,
     /// The positions entered that are not known to be erased, innermost
     /// last: where a `_` written now would stand, and the serial of each,
     /// which the stamp of a typed term reads (`Position`).
-    flows: Vec<(Standing<U>, u32)>,
+    flows: Vec<(Standing, u32)>,
     /// Each statement bound in front in work, innermost last
     /// (`front_opens`): the event its statement began at, and its own
     /// `Event::Front`. The positions entered between the two are set
     /// aside while it is written.
     fronts: Vec<(u32, u32)>,
+    /// What a driver opened around its own code and owes the close of,
+    /// innermost last (`Bracket`).
+    brackets: Vec<Bracket>,
     /// How many positions were entered: the serial of the next.
     serials: u32,
     /// Where the value of the definition in work stands, while it is
@@ -923,10 +1012,10 @@ pub(crate) struct Count<U> {
     pub(crate) new_values: u32,
     /// The members not decided yet that the calls typed and not bound
     /// lean on.
-    pub(crate) undecided: Vec<Leaned<U>>,
+    pub(crate) undecided: Vec<Leaned>,
     /// The members not decided yet that a call or a mention leaned on,
     /// for the events and the functions that name a range of them.
-    pub(crate) leans: Vec<Leaned<U>>,
+    pub(crate) leans: Vec<Leaned>,
     /// How many reasons that hold whatever is decided were logged.
     pub(crate) acted: u32,
     /// How many tracked functions stand around what is typed now.
@@ -951,11 +1040,11 @@ pub(crate) struct Count<U> {
     /// The function types whose kind was found while a `type` they read
     /// lacked constructors, each with the kind it was written with. They
     /// outlive the statement: the block asks them again when it ends.
-    owed_kinds: Vec<OwedKind<U>>,
+    owed_kinds: Vec<OwedKind>,
     /// The kinds a rule branched on that were the least so far.
     /// What a rule owes of a class that read a `type` that lacked
     /// constructors, asked again when the block ends.
-    pub(crate) owed: Vec<(Obligation<U>, Spot)>,
+    pub(crate) owed: Vec<(Obligation, Spot)>,
     /// For each event, the next of its record, the one before it there
     /// (`NONE` for the first), and its record. The events are numbered
     /// in the order they were logged; a record is in the order the
@@ -985,21 +1074,21 @@ pub(crate) struct Count<U> {
     /// The engine of the replay, where it ran over the statements
     /// finished so far (`Check::count_finished`). It runs only where no
     /// attempt is open, so an attempt given up leaves it as it was.
-    pub(crate) engine: Option<Box<crate::rules::replay::Engine<U>>>,
+    pub(crate) engine: Option<Box<crate::rules::replay::Engine>>,
     /// The copies the replays of the block demanded, each with the
     /// member in work and the place of its call, walked when the block
     /// ends (`copies.rs`).
-    pub(crate) demanded: Vec<crate::rules::copies::Demanded<U>>,
+    pub(crate) demanded: Vec<crate::rules::copies::Demanded>,
     /// The lambdas open around what is typed now, innermost last, erased
     /// or not: what a mention inside one captures (`Check::captured`).
-    lambdas: Vec<Lambda<U>>,
+    lambdas: Vec<Lambda>,
     /// How many erased positions stood where the outermost type position
     /// around what is typed now was entered (`Check::enter_type`); none
     /// outside one. A lambda opens with none.
     types: Option<u32>,
     /// What the lambdas of the member captured, judged when it is whole
     /// (`replay/captured.rs`).
-    pub(crate) captures: Vec<Capture<U>>,
+    pub(crate) captures: Vec<Capture>,
     /// How many reads of a term written back stand around what is typed
     /// now (`writes.rs`, `read_back`): such a read logs mentions, and is
     /// no position of the program a call leans on a member at.
@@ -1011,10 +1100,10 @@ pub(crate) struct Count<U> {
 /// its kind, the type of its body once the rule has it, and the type
 /// position around it, which its body stands outside of.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Lambda<U> {
+pub(crate) struct Lambda {
     locals: usize,
-    kind: Kinded<U>,
-    result: Option<Value<U>>,
+    kind: Kinded<Unknown>,
+    result: Option<Value>,
     types: Option<u32>,
 }
 
@@ -1025,18 +1114,18 @@ pub(crate) struct Lambda<U> {
 /// the kind and the result of the innermost lambda it crosses, and how
 /// long the log was, for an attempt given up.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Capture<U> {
-    pub(crate) local: Local<U>,
+pub(crate) struct Capture {
+    pub(crate) local: Local,
     pub(crate) place: Spot,
     pub(crate) environment: crate::rules::value::Environment,
-    pub(crate) refinement: Option<crate::rules::value::Refinement<U>>,
-    pub(crate) kind: Kinded<U>,
-    pub(crate) result: Option<Value<U>>,
+    pub(crate) refinement: Option<crate::rules::value::Refinement>,
+    pub(crate) kind: Kinded<Unknown>,
+    pub(crate) result: Option<Value>,
     written: u32,
 }
 
 /// What `Count::mark` keeps of the count, to come back to.
-pub(crate) struct CountMark<U> {
+pub(crate) struct CountMark {
     events: usize,
     records: usize,
     nowhere: usize,
@@ -1047,14 +1136,15 @@ pub(crate) struct CountMark<U> {
     erased: u32,
     place: Spot,
     faults: usize,
-    flows: Vec<(Standing<U>, u32)>,
+    flows: Vec<(Standing, u32)>,
     fronts: Vec<(u32, u32)>,
+    brackets: Vec<Bracket>,
     serials: u32,
     definition: Option<(usize, u32)>,
     branch_fields: (u32, u32),
     held: Set<u32>,
     new_values: u32,
-    undecided: Vec<Leaned<U>>,
+    undecided: Vec<Leaned>,
     leans: usize,
     acted: u32,
     tracked: u32,
@@ -1066,7 +1156,7 @@ pub(crate) struct CountMark<U> {
     owed_kinds: usize,
     owed: usize,
     demanded: usize,
-    lambdas: Vec<Lambda<U>>,
+    lambdas: Vec<Lambda>,
     types: Option<u32>,
     read_back: u32,
 }
@@ -1075,14 +1165,14 @@ pub(crate) struct CountMark<U> {
 /// was not whole: the mark and the type of each binder, the result, the
 /// kind it was written with and where it stands.
 #[derive(Clone, Debug)]
-pub(crate) struct OwedKind<U> {
-    question: KindQuestion<U>,
+pub(crate) struct OwedKind {
+    question: KindQuestion,
     /// The kind found so far: the least, and then what each turn of
     /// `kinds_owed` raised it to.
     now: Kind,
 }
 
-impl<U> Count<U> {
+impl Count {
     pub(crate) fn new() -> Self {
         Self {
             events: Vec::new(),
@@ -1093,6 +1183,7 @@ impl<U> Count<U> {
             faults: Vec::new(),
             flows: Vec::new(),
             fronts: Vec::new(),
+            brackets: Vec::new(),
             serials: 0,
             definition: None,
             branch_fields: (0, 0),
@@ -1161,13 +1252,13 @@ impl<U> Count<U> {
     }
 
     /// Logs an event at the end of the record being written: O(1).
-    pub(crate) fn push(&mut self, event: Event<U>) -> u32 {
+    pub(crate) fn push(&mut self, event: Event) -> u32 {
         let record = self.writing.last().copied().unwrap_or(0);
         self.push_into(record, event)
     }
 
     /// Logs an event at the end of a record: O(1).
-    fn push_into(&mut self, record: u32, event: Event<U>) -> u32 {
+    fn push_into(&mut self, record: u32, event: Event) -> u32 {
         let index = self.events.len() as u32;
         self.events.push(event);
         self.stamped += 1;
@@ -1270,9 +1361,8 @@ impl<U> Count<U> {
     /// The state of the count to come back to (`Check::checkpoint`):
     /// what grows with the member by its length, and what nests by a
     /// copy, which is as deep as the walk.
-    pub(crate) fn mark(&self) -> CountMark<U>
+    pub(crate) fn mark(&self) -> CountMark
     where
-        U: Copy,
         Spot: Copy,
     {
         let Self {
@@ -1282,6 +1372,7 @@ impl<U> Count<U> {
             faults,
             flows,
             fronts,
+            brackets,
             serials,
             definition,
             branch_fields,
@@ -1331,6 +1422,7 @@ impl<U> Count<U> {
             faults: faults.len(),
             flows: flows.clone(),
             fronts: fronts.clone(),
+            brackets: brackets.clone(),
             serials: *serials,
             definition: *definition,
             branch_fields: *branch_fields,
@@ -1357,10 +1449,7 @@ impl<U> Count<U> {
     /// Comes back to a mark: O(the events logged since, and the depth
     /// of the walk), whatever ended the walk since, a refusal included,
     /// which leaves what was open as it stood.
-    pub(crate) fn back(&mut self, mark: CountMark<U>)
-    where
-        U: Copy + Eq + std::hash::Hash,
-    {
+    pub(crate) fn back(&mut self, mark: CountMark) {
         let written = mark.events as u32;
         self.captures.retain(|capture| capture.written < written);
         self.records.truncate(mark.records);
@@ -1432,6 +1521,7 @@ impl<U> Count<U> {
             faults,
             flows,
             fronts,
+            brackets,
             serials,
             definition,
             branch_fields,
@@ -1459,6 +1549,7 @@ impl<U> Count<U> {
         self.faults.truncate(faults);
         self.flows = flows;
         self.fronts = fronts;
+        self.brackets = brackets;
         self.serials = serials;
         self.definition = definition;
         self.branch_fields = branch_fields;
@@ -1495,12 +1586,12 @@ pub(crate) enum Framed {
     Label,
 }
 
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
 /// What a replay refuses, for whoever runs the rules.
-pub type Faults<'s, R> = Vec<Fault<<R as Run<'s>>::Unknown>>;
+pub type Faults<'s> = Vec<Fault>;
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Says where what the driver walks next stands in the source: the
     /// place a use, a binder or the end of a path is blamed at.
     /// A mark written inside a type, or at the head of a result, on
@@ -1510,7 +1601,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What the class refuses.
-    pub fn mark_inside(&mut self, mark: Class, type_: Value<R::Unknown>) -> Result<(), Wrong> {
+    pub fn mark_inside(&mut self, mark: Class, type_: Value) -> Result<(), Wrong> {
         self.oblige(Obligation::Unchanged { mark, type_ })
     }
 
@@ -1560,7 +1651,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The members not decided yet that the calls typed since a mark
     /// lean on.
     #[must_use]
-    pub fn undecided_since(&self, mark: Raised) -> &[Leaned<R::Unknown>] {
+    pub fn undecided_since(&self, mark: Raised) -> &[Leaned] {
         &self.count.undecided[mark.undecided as usize..]
     }
 
@@ -1581,18 +1672,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    fn log(&mut self, event: Event<R::Unknown>) {
+    fn log(&mut self, event: Event) {
         if self.count.erased == 0 {
             self.count.push(event);
         }
     }
 
-    pub(crate) fn fault(
-        &mut self,
-        kind: FaultKind,
-        local: Option<Local<R::Unknown>>,
-        other: Option<Spot>,
-    ) {
+    pub(crate) fn fault(&mut self, kind: FaultKind, local: Option<Local>, other: Option<Spot>) {
         let place = self.count.place;
         self.count.faults.push(Fault {
             kind,
@@ -1606,11 +1692,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A fault of an obligation, with the type it was owed of.
-    pub(crate) fn obligation_fault(
-        &mut self,
-        kind: FaultKind,
-        obligation: &Obligation<R::Unknown>,
-    ) {
+    pub(crate) fn obligation_fault(&mut self, kind: FaultKind, obligation: &Obligation) {
         self.fault(kind, None, None);
         if let Some(fault) = self.count.faults.last_mut() {
             fault.type_ = obligation.type_();
@@ -1618,11 +1700,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// What the subject was, said by the rule that was given it.
-    pub(crate) fn take_subject(
-        &mut self,
-        subject: &Subject,
-        kind: SubjectKind<R::Unknown>,
-    ) -> Option<u32> {
+    pub(crate) fn take_subject(&mut self, subject: &Subject, kind: SubjectKind) -> Option<u32> {
         let event = subject.0?;
         if self.count.erased > 0 {
             return None;
@@ -1649,10 +1727,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The value of a definition begins: it stands in a position of its
     /// own, where a function may have keys, and nothing runs at the top
     /// level (`definition_ends`).
-    pub(crate) fn definition_begins(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> DefinitionBegun<R::Unknown> {
+    pub(crate) fn definition_begins(&mut self, type_: Value) -> DefinitionBegun {
         let entry = self.enter_constant(type_, Computes::WhereFree);
         let mark = self.raised();
         let around = self
@@ -1678,8 +1753,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `Misplaced`.
     pub(crate) fn definition_ends(
         &mut self,
-        begun: DefinitionBegun<R::Unknown>,
-        value: &Typed<R::Unknown>,
+        begun: DefinitionBegun,
+        value: &Typed,
     ) -> Result<(), Wrong> {
         let DefinitionBegun {
             entry,
@@ -1699,17 +1774,47 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         taken
     }
 
-    /// Walks the value of a definition at the top level, where a
-    /// function may have keys (`language/values.md`, What is chosen at
-    /// compile time).
-    pub fn definition_walked<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
+    /// Opens the walk of the value of a definition at the top level,
+    /// where a function may have keys (`language/values.md`, What is
+    /// chosen at compile time). O(1).
+    pub fn definition_walk_begins(&mut self) -> DefinitionWalk {
         let around = self
             .count
             .definition
             .replace((self.count.flows.len(), self.count.erased));
-        let walked = walk(self);
-        self.count.definition = around;
-        walked
+        DefinitionWalk(around, self.bracket_opens(Bracket::Definition))
+    }
+
+    /// Closes the walk `definition_walk_begins` opened, with what it
+    /// answered. O(1).
+    pub fn definition_walk_ends<T>(&mut self, walk: DefinitionWalk, answer: T) -> T {
+        if self.bracket_closes(Bracket::Definition, walk.1) {
+            self.count.definition = walk.0;
+        }
+        answer
+    }
+
+    /// Opens a bracket of a driver: where it stands in the stack. O(1).
+    pub(crate) fn bracket_opens(&mut self, bracket: Bracket) -> Opened {
+        self.count.brackets.push(bracket);
+        Opened(self.count.brackets.len() as u32 - 1)
+    }
+
+    /// Closes a bracket, where it is the innermost open: whether it was.
+    /// One that is not stays open, and the member is refused where it is
+    /// settled. O(1).
+    pub(crate) fn bracket_closes(&mut self, bracket: Bracket, opened: Opened) -> bool {
+        let innermost = self.count.brackets.len() == opened.0 as usize + 1
+            && self.count.brackets.last() == Some(&bracket);
+        if innermost {
+            self.count.brackets.pop();
+        }
+        innermost
+    }
+
+    /// Whether a bracket of a driver is still open (`Bracket`). O(1).
+    pub(crate) fn bracket_open(&self) -> bool {
+        !self.count.brackets.is_empty()
     }
 
     /// Whether the part walked now is the whole value of the definition
@@ -1769,8 +1874,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The same rule where the type was found from the value: the driver
-    /// walked the value as `subject`, inside `definition_walked`.
-    pub fn defined(&mut self, subject: &Subject, typed: &Typed<R::Unknown>) -> Result<(), Wrong> {
+    /// walked the value as `subject`, inside `definition_walk_begins`.
+    pub fn defined(&mut self, subject: &Subject, typed: &Typed) -> Result<(), Wrong> {
         self.take_place(typed)?;
         let type_ = typed.type_();
         let value = self.value(typed).ok();
@@ -1789,7 +1894,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What reading the class of its type refuses.
-    pub fn in_hand(&mut self, local: Local<R::Unknown>) -> Result<bool, Refusal<R::Unknown>> {
+    pub fn in_hand(&mut self, local: Local) -> Result<bool, Refusal> {
         let (Origin::Bound(Holding::Held {
             mark,
             tracked: false,
@@ -1825,12 +1930,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What reading the class of a type refuses.
-    pub fn in_hand_value(
-        &mut self,
-        value: Value<R::Unknown>,
-        type_: Value<R::Unknown>,
-    ) -> Result<bool, Refusal<R::Unknown>> {
-        let mut work: ValuesTyped<R::Unknown> = vec![(value, type_)];
+    pub fn in_hand_value(&mut self, value: Value, type_: Value) -> Result<bool, Refusal> {
+        let mut work: ValuesTyped = vec![(value, type_)];
         while let Some((value, type_)) = work.pop() {
             let value = self.state.force(&self.work, value)?;
             match value {
@@ -1915,8 +2016,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         mut telescope: Telescope,
         values: crate::rules::value::Arguments,
-        work: &mut ValuesTyped<R::Unknown>,
-    ) -> Result<(), Refusal<R::Unknown>> {
+        work: &mut ValuesTyped,
+    ) -> Result<(), Refusal> {
         let closure = self.closure_of(&telescope);
         while telescope.given() < telescope.count() {
             let position = telescope.given();
@@ -1939,7 +2040,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     #[must_use]
-    pub fn bound_where_counted(&self, local: Local<R::Unknown>) -> bool {
+    pub fn bound_where_counted(&self, local: Local) -> bool {
         matches!(
             self.state.region.locals[local.0].origin,
             Origin::Bound(Holding::Held { .. })
@@ -1968,11 +2069,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `environment`: where a lambda is open around it, the local was made
     /// before the innermost began, and it stands in no type position, it
     /// is a capture, erased or not, judged when the member is whole.
-    pub(crate) fn captured(
-        &mut self,
-        local: Local<R::Unknown>,
-        environment: crate::rules::value::Environment,
-    ) {
+    pub(crate) fn captured(&mut self, local: Local, environment: crate::rules::value::Environment) {
         let Some(&lambda) = self.count.lambdas.last() else {
             return;
         };
@@ -1991,7 +2088,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The type of the body of the lambda opened last, under its binders.
-    pub(crate) fn lambda_result(&mut self, result: Value<R::Unknown>) {
+    pub(crate) fn lambda_result(&mut self, result: Value) {
         if let Some(lambda) = self.count.lambdas.last_mut() {
             lambda.result = Some(result);
         }
@@ -2000,7 +2097,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Enters the position of a part given to a binder.
     pub(crate) fn enter_held(
         &mut self,
-        type_: Value<R::Unknown>,
+        type_: Value,
         mark: Option<Class>,
         to: Given,
     ) -> Result<(), Wrong> {
@@ -2062,7 +2159,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Enters the position of the body of a function.
-    pub(crate) fn enter_result(&mut self, type_: Value<R::Unknown>) {
+    pub(crate) fn enter_result(&mut self, type_: Value) {
         if self.count.erased == 0 {
             self.count.push(Event::EnterResult { type_ });
             self.flow(Standing::Result { type_ });
@@ -2073,7 +2170,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Where a `_` written now would stand.
     #[must_use]
-    pub fn standing(&self) -> Standing<R::Unknown> {
+    pub fn standing(&self) -> Standing {
         if self.count.erased > 0 {
             return Standing::Erased;
         }
@@ -2100,7 +2197,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Enters a position that is not known to be erased.
-    fn flow(&mut self, standing: Standing<R::Unknown>) {
+    fn flow(&mut self, standing: Standing) {
         self.count.serials += 1;
         let serial = self.count.serials;
         self.count.flows.push((standing, serial));
@@ -2131,27 +2228,30 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// Walks a part given to a name of `type_`: where a driver binds the
-    /// part in front of the statement in work, it stands as the value of
-    /// that statement does (`Check::bind_type`), whatever position the
-    /// statement in work stands in. O(1) beside the walk.
+    /// Opens the walk of a part given to a name of `type_`: where a
+    /// driver binds the part in front of the statement in work, it stands
+    /// as the value of that statement does (`Check::bind_type`), whatever
+    /// position the statement in work stands in. O(1).
     ///
     /// # Errors
     ///
-    /// What the class of the type refuses.
-    pub fn given_to_name<T>(
-        &mut self,
-        type_: Value<R::Unknown>,
-        walk: impl FnOnce(&mut Self) -> T,
-    ) -> Result<T, Wrong> {
+    /// What the class of the type refuses; nothing is open then.
+    pub fn given_to_name_begins(&mut self, type_: Value) -> Result<GivenToName, Wrong> {
         self.enter_held(type_, None, crate::rules::count::Given::Name)?;
-        let walked = walk(self);
-        self.leave();
-        Ok(walked)
+        Ok(GivenToName(self.bracket_opens(Bracket::Name)))
+    }
+
+    /// Closes the walk `given_to_name_begins` opened, with what it
+    /// answered. O(1).
+    pub fn given_to_name_ends<T>(&mut self, walk: GivenToName, answer: T) -> T {
+        if self.bracket_closes(Bracket::Name, walk.0) {
+            self.leave();
+        }
+        answer
     }
 
     /// Marks where a part stands that is walked later. O(1).
-    pub fn later(&mut self) -> Later<R::Unknown> {
+    pub fn later(&mut self) -> Later {
         let splice = (self.count.erased == 0).then(|| {
             let record = self.count.new_record(true);
             (self.count.place(record, false), record)
@@ -2165,19 +2265,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// Walks a part where `later` marked it: the events of the walk are
-    /// replayed there, and the walk stands as the part stood. The answer
-    /// is that of the walk, and whether a call that is no term was typed
-    /// in it, which is not told the statement around this call. O(1)
-    /// beside the walk. What was walked before and kept with `later`
-    /// is handed to the walk as `kept`: it was made in the position
-    /// `later` stands the walk in again.
-    pub fn resume<K, T>(
-        &mut self,
-        later: &Later<R::Unknown>,
-        kept: K,
-        walk: impl FnOnce(&mut Self, K) -> T,
-    ) -> (T, Verdict) {
+    /// Opens the walk of a part where `later` marked it: the events of
+    /// the walk are replayed there, and the walk stands as the part
+    /// stood. What was walked before and kept with `later` was made in
+    /// the position this stands the walk in again. O(1).
+    pub fn resume_begins(&mut self, later: &Later) -> Resuming {
         let erased = std::mem::replace(&mut self.count.erased, later.erased);
         let flows = std::mem::replace(&mut self.count.flows, vec![(later.standing, later.serial)]);
         let place = std::mem::replace(&mut self.count.place, later.place);
@@ -2185,8 +2277,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Some((_, record)) = later.splice {
             self.count.writing.push(record);
         }
-        let answer = walk(self, kept);
-        if let Some((_, record)) = later.splice {
+        Resuming {
+            erased,
+            flows,
+            place,
+            around,
+            splice: later.splice,
+            opened: self.bracket_opens(Bracket::Resumed),
+        }
+    }
+
+    /// Closes the walk `resume_begins` opened: what it answered, and
+    /// whether a call that is no term was typed in it, which is not told
+    /// the statement around. O(1).
+    pub fn resume_ends<T>(&mut self, resuming: Resuming, answer: T) -> (T, Verdict) {
+        let Resuming {
+            erased,
+            flows,
+            place,
+            around,
+            splice,
+            opened,
+        } = resuming;
+        if !self.bracket_closes(Bracket::Resumed, opened) {
+            return (answer, Verdict::Term);
+        }
+        if let Some((_, record)) = splice {
             self.count.writing.pop();
             self.count.close(record);
         }
@@ -2198,37 +2314,104 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         (answer, raised)
     }
 
-    /// Walks a part in a record of its own (`Check::walked`), which is
-    /// read only where `stands` places it, or where the engine places it
-    /// early, for one walked where its rule asked it. O(1) beside the
-    /// walk.
-    pub(crate) fn apart<T>(
-        &mut self,
-        where_asked: bool,
-        walk: impl FnOnce(&mut Self) -> T,
-    ) -> (T, Logged) {
+    /// Opens a record of its own for a part (`Check::part_begins`),
+    /// which is read only where `stands` places it, or where the engine
+    /// places it early, for one walked where its rule asked it. O(1).
+    fn apart_begins(&mut self, where_asked: bool, bracket: Bracket) -> Apart {
         let start = self.count.events.len() as u32;
         let record = self.count.new_record(where_asked);
         self.count.writing.push(record);
-        let answer = walk(self);
-        self.count.writing.pop();
-        self.count.close(record);
-        let logged = Logged {
+        Apart {
             record,
             start,
-            end: self.count.events.len() as u32,
-        };
-        (answer, logged)
+            opened: self.bracket_opens(bracket),
+        }
     }
 
-    /// Walks what stands nowhere: a question a search asks, as whether
-    /// a proof is found, whose events are none of the term written. They
-    /// are placed nowhere at once, and its uses are spent on no path.
-    /// O(1) beside the walk, and the locals it used.
-    pub fn aside<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
-        let (answer, logged) = self.apart(false, walk);
-        self.placed_nowhere(logged);
+    /// Closes the record `apart_begins` opened: the events written in
+    /// it, none where it was closed out of turn. O(1).
+    fn apart_ends(&mut self, apart: Apart, bracket: Bracket) -> Option<Logged> {
+        if !self.bracket_closes(bracket, apart.opened) {
+            return None;
+        }
+        self.count.writing.pop();
+        self.count.close(apart.record);
+        Some(Logged {
+            record: apart.record,
+            start: apart.start,
+            end: self.count.events.len() as u32,
+        })
+    }
+
+    /// Opens the walk of what stands nowhere: a question a search asks,
+    /// as whether a proof is found, whose events are none of the term
+    /// written. O(1).
+    pub fn aside_begins(&mut self) -> Aside {
+        Aside(self.apart_begins(false, Bracket::Aside))
+    }
+
+    /// Closes the walk `aside_begins` opened, with what it answered: its
+    /// events are placed nowhere at once, and its uses are spent on no
+    /// path. O(the locals it used).
+    pub fn aside_ends<T>(&mut self, aside: Aside, answer: T) -> T {
+        if let Some(logged) = self.apart_ends(aside.0, Bracket::Aside) {
+            self.placed_nowhere(logged);
+        }
         answer
+    }
+
+    /// Opens the walk of a part where the rule that takes it asked it, in
+    /// the position the rule entered: the events of its walk are a record
+    /// of their own, which the rule places where it stands
+    /// (`Check::stands`). Each driver walks every part between this or
+    /// `part_apart_begins` and `part_ends`. The engine may read a
+    /// statement finished inside it before the rule takes it
+    /// (`Check::count_finished`), so the rule takes it there, with
+    /// nothing logged between. O(1).
+    pub fn part_begins(&mut self) -> PartWalk {
+        PartWalk(self.apart_begins(true, Bracket::Part))
+    }
+
+    /// Opens the walk of a part whose place a later rule decides, as the
+    /// scrutinee of a `match` that rows take or an operand that is a part
+    /// of the next: as `part_begins`, but nothing inside it is read
+    /// before it is taken, wherever and whenever that is. O(1).
+    pub fn part_apart_begins(&mut self) -> PartWalk {
+        PartWalk(self.apart_begins(false, Bracket::Part))
+    }
+
+    /// Closes the walk `part_begins` opened, with what it answered: the
+    /// part carries the record of the events of its walk, which the rule
+    /// that takes it places where it stands (`Check::stands`). A part the
+    /// walk gives that carries a record of its own stands as the whole of
+    /// this walk: its record is placed at the end of this one. O(1).
+    ///
+    /// # Errors
+    ///
+    /// What the walk refused.
+    pub fn part_ends<E>(&mut self, walk: PartWalk, walked: Result<Typed, E>) -> Result<Typed, E> {
+        let walked = walked.map(|mut typed| {
+            if let Some(inner) = typed.made.logged.take() {
+                self.stands(inner);
+            }
+            typed
+        });
+        let logged = self.apart_ends(walk.0, Bracket::Part);
+        walked.map(|mut typed| {
+            typed.made.logged = logged;
+            typed
+        })
+    }
+
+    /// Walks a part as `part_begins` and `part_ends` do, for the kernel's
+    /// own driver, whose walk is a rule of its own.
+    pub(crate) fn walked<E>(
+        &mut self,
+        walk: impl FnOnce(&mut Self) -> Result<Typed, E>,
+    ) -> Result<Typed, E> {
+        let part = self.part_begins();
+        let walked = walk(self);
+        self.part_ends(part, walked)
     }
 
     /// Says that a part walked stands here: its record is read here, for
@@ -2290,7 +2473,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// part bound in front of a statement of it was counted as bound
     /// there, and the sequence, as a part of what holds it, gives a new
     /// value, or one where a member not decided yet is an action.
-    pub fn gives(&mut self, holds: &Holds<R::Unknown>) {
+    pub fn gives(&mut self, holds: &Holds) {
         match holds.verdict {
             Verdict::NoTerm => self.count.new_values += 1,
             Verdict::Undecided => self.count.undecided.extend_from_slice(&holds.members),
@@ -2315,7 +2498,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// subject it is a field of, and `field` the number of the field.
     pub(crate) fn bound(
         &mut self,
-        local: Value<R::Unknown>,
+        local: Value,
         mark: Option<Class>,
         inside: Option<u32>,
         field: u32,
@@ -2326,12 +2509,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A name a sequence binds to a value, with the mark of its binder:
     /// `entered` is where the position of the value was entered, so that
     /// the name is closed where its value is.
-    pub(crate) fn bound_to(
-        &mut self,
-        local: Value<R::Unknown>,
-        mark: Option<Class>,
-        entered: Entry,
-    ) {
+    pub(crate) fn bound_to(&mut self, local: Value, mark: Option<Class>, entered: Entry) {
         self.bound_from(local, mark, (None, 0), None, entered.0);
     }
 
@@ -2339,7 +2517,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// type is a sort or a family of types of a function that runs, or a
     /// constant of a sequence (`language/values.md`, Constants and
     /// keys). It is closed, and has the class of its type.
-    pub(crate) fn bound_constant(&mut self, local: Value<R::Unknown>) {
+    pub(crate) fn bound_constant(&mut self, local: Value) {
         if let Value::Local(local) = local {
             let place = self.count.place;
             self.state.region.locals[local.0].origin = if self.count.erased > 0 {
@@ -2374,7 +2552,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Enters the position of a part the checker computes, of a type.
     /// Where it stands where code runs, what it computes to is asked at
     /// the replay (`constant.rs`); `constant_ends` gives it.
-    pub(crate) fn enter_constant(&mut self, type_: Value<R::Unknown>, computes: Computes) -> Entry {
+    pub(crate) fn enter_constant(&mut self, type_: Value, computes: Computes) -> Entry {
         if self.count.erased > 0 {
             self.count.erased += 1;
             return Entry(None);
@@ -2391,41 +2569,46 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         entry
     }
 
-    /// Walks a part the checker computes, `constant e` where its type is
-    /// found from it: its value is then bound in front of its statement
-    /// as a constant (`Check::bind_in_front`).
+    /// Opens the walk of a part the checker computes, `constant e` where
+    /// its type is found from it: its value is then bound in front of its
+    /// statement as a constant (`Check::bind_in_front`). A part of its
+    /// own: its events, the standing among them, stand where the
+    /// statement that binds it takes it. O(1).
+    pub fn computed_begins(&mut self) -> Computing {
+        let apart = self.apart_begins(true, Bracket::Part);
+        let entry = self.enter_constant(Value::sort(None), Computes::Always);
+        Computing(apart, entry, self.bracket_opens(Bracket::Computed))
+    }
+
+    /// Closes the walk `computed_begins` opened, with what it answered:
+    /// what the part computes to is what its standing computed. O(1)
+    /// beside reading its value.
     ///
     /// # Errors
     ///
-    /// What `walk` refuses.
-    pub fn computed<E>(
+    /// What the walk refused.
+    pub fn computed_ends<E>(
         &mut self,
-        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
-    ) -> Result<Typed<R::Unknown>, E> {
-        // A part of its own: its events, the standing among them, stand
-        // where the statement that binds it takes it.
-        self.walked(|check| {
-            let entry = check.enter_constant(Value::sort(None), Computes::Always);
-            let walked = walk(check);
-            if let Ok(typed) = &walked {
-                check.stands_inside(typed);
-                if let Ok(value) = check.value(typed) {
-                    check.constant_ends(entry, value, typed.type_());
-                }
+        computing: Computing,
+        walked: Result<Typed, E>,
+    ) -> Result<Typed, E> {
+        let Computing(apart, entry, opened) = computing;
+        if !self.bracket_closes(Bracket::Computed, opened) {
+            return walked;
+        }
+        if let Ok(typed) = &walked {
+            self.stands_inside(typed);
+            if let Ok(value) = self.value(typed) {
+                self.constant_ends(entry, value, typed.type_());
             }
-            check.leave();
-            walked
-        })
+        }
+        self.leave();
+        self.part_ends(PartWalk(apart), walked)
     }
 
     /// What the part of a constant standing computes to, and its type
     /// where it was found from the value.
-    pub(crate) fn constant_ends(
-        &mut self,
-        entry: Entry,
-        value: Value<R::Unknown>,
-        type_: Value<R::Unknown>,
-    ) {
+    pub(crate) fn constant_ends(&mut self, entry: Entry, value: Value, type_: Value) {
         if let Some(event) = entry.0
             && let Some(Event::EnterConstant {
                 value: given,
@@ -2470,20 +2653,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     pub(crate) fn bound_out_of(
         &mut self,
-        local: Value<R::Unknown>,
+        local: Value,
         mark: Option<Class>,
         (inside, field): (Option<u32>, u32),
-        from: Value<R::Unknown>,
+        from: Value,
     ) {
         self.bound_from(local, mark, (inside, field), Some(from), None);
     }
 
     fn bound_from(
         &mut self,
-        local: Value<R::Unknown>,
+        local: Value,
         mark: Option<Class>,
         (inside, field): (Option<u32>, u32),
-        from: Option<Value<R::Unknown>>,
+        from: Option<Value>,
         value: Option<u32>,
     ) {
         if let Value::Local(local) = local {
@@ -2552,7 +2735,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// sequence is one whichever run wrote it. A part walked once the
     /// front is open stands in it where it is walked, and the statement
     /// that binds it is written into it. A front still open where the
-    /// member is settled is refused (`Wrong::FrontOpen`). O(1).
+    /// member is settled is refused (`Wrong::LeftOpen`). O(1).
     pub fn front_opens(&mut self, depth: StatementDepth) -> InFront {
         let front = depth.0.filter(|_| self.count.erased == 0).map(|began| {
             self.count.push(Event::Front { began });
@@ -2560,35 +2743,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.count.fronts.push((began, front));
             front
         });
-        InFront(front)
+        InFront(front, self.bracket_opens(Bracket::Front))
     }
 
     /// Closes the statement in front `front_opens` opened. A mark that
     /// is not the innermost open closes nothing, and the member is then
     /// refused where it is settled. O(1).
-    pub fn front_closes(&mut self, InFront(front): InFront) {
-        let Some(front) = front else {
+    pub fn front_closes(&mut self, InFront(front, opened): InFront) {
+        if !self.bracket_closes(Bracket::Front, opened) {
             return;
-        };
-        if self
-            .count
-            .fronts
-            .last()
-            .is_some_and(|&(_, open)| open == front)
-        {
+        }
+        if front.is_some() {
             self.count.push(Event::EndFront);
             self.count.fronts.pop();
         }
     }
 
-    /// Whether a statement in front is still open (`front_opens`).
-    pub(crate) fn front_open(&self) -> bool {
-        !self.count.fronts.is_empty()
-    }
-
     /// The rule of a variable: it has the type of its binder, and it is
     /// used where it stands.
-    pub(crate) fn mention_local(&mut self, local: Local<R::Unknown>) -> Value<R::Unknown> {
+    pub(crate) fn mention_local(&mut self, local: Local) -> Value {
         let place = self.count.place;
         self.log(Event::Use { local, place });
         self.state.region.locals[local.0].type_
@@ -2598,7 +2771,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// replay asks whether it demands a copy (`copies.rs`).
     pub(crate) fn copy_called(
         &mut self,
-        function: Value<R::Unknown>,
+        function: Value,
         arguments: crate::rules::value::Arguments,
     ) {
         let place = self.count.place;
@@ -2628,9 +2801,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         place: Spot,
         kind: Kind,
         verdict: Verdict,
-        members: &[Leaned<R::Unknown>],
+        members: &[Leaned],
         (runs_action, runs): (bool, bool),
-        instruction: Option<Instructed<R::Unknown>>,
+        instruction: Option<Instructed>,
     ) {
         match verdict {
             Verdict::NoTerm if self.count.erased > 0 => {
@@ -2702,7 +2875,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Tells whoever runs the rules that what stands here is refused
     /// where a member not decided yet is an action.
-    pub(crate) fn lean_here(&mut self, leaned: Leaned<R::Unknown>) {
+    pub(crate) fn lean_here(&mut self, leaned: Leaned) {
         let place = self.count.place;
         self.lean(leaned, place);
     }
@@ -2730,7 +2903,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// read what is around it, but no value used once (`join.rs`).
     pub(crate) fn function_begins(
         &mut self,
-        kind: Kinded<R::Unknown>,
+        kind: Kinded<Unknown>,
         framed: Framed,
     ) -> FunctionMark {
         self.log(Event::Function { kind, framed });
@@ -2763,7 +2936,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The end of a function: what its body ran, for a call through it.
     /// The calls of its body are those of the function, not of what
     /// holds it.
-    pub(crate) fn function_ends(&mut self, kind: Kinded<R::Unknown>, begun: FunctionMark) -> Ran {
+    pub(crate) fn function_ends(&mut self, kind: Kinded<Unknown>, begun: FunctionMark) -> Ran {
         let place = self.count.place;
         self.log(Event::EndFunction { place });
         if begun.lambda
@@ -2793,7 +2966,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The end of the rest of a sequence a label made its body: what it
     /// runs is what the sequence runs, so its calls stay those of the
     /// sequence.
-    pub(crate) fn rest_ends(&mut self, kind: Kinded<R::Unknown>, _begun: FunctionMark) {
+    pub(crate) fn rest_ends(&mut self, kind: Kinded<Unknown>, _begun: FunctionMark) {
         let place = self.count.place;
         self.log(Event::EndFunction { place });
         if kind == Kinded::Is(Kind::Tracked) {
@@ -2805,7 +2978,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The members not decided yet of a range of those leaned on.
-    pub(crate) fn leaned(&self, start: u32, end: u32) -> &[Leaned<R::Unknown>] {
+    pub(crate) fn leaned(&self, start: u32, end: u32) -> &[Leaned] {
         &self.count.leans[start as usize..end as usize]
     }
 
@@ -2819,19 +2992,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The function of the join point `local` ended.
-    pub(crate) fn join_function_ends(&mut self, local: Local<R::Unknown>) {
+    pub(crate) fn join_function_ends(&mut self, local: Local) {
         self.log(Event::JoinEnds { local });
     }
 
     /// A call of the join point `local`.
-    pub(crate) fn join_point_called(&mut self, local: Local<R::Unknown>) {
+    pub(crate) fn join_point_called(&mut self, local: Local) {
         self.log(Event::JoinCalled { local });
     }
 
     /// The end of a path whose value is of a type: where no constructor of
     /// it can be built, control never reaches it (rule 5 of Rules), and
     /// what the path leaves is excused.
-    pub(crate) fn value_ends_path(&mut self, type_: Value<R::Unknown>) {
+    pub(crate) fn value_ends_path(&mut self, type_: Value) {
         if matches!(self.built(type_), Ok(crate::rules::built::Built::Never)) {
             self.log(Event::Unreached);
         }
@@ -2847,7 +3020,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A variable the branch in work learns the value of, which the
     /// rule has defined: the replay defines it again where the branch
     /// stands, since a class may be asked there.
-    pub(crate) fn refined(&mut self, local: Local<R::Unknown>, value: Value<R::Unknown>) {
+    pub(crate) fn refined(&mut self, local: Local, value: Value) {
         self.log(Event::Refine { local, value });
     }
 
@@ -2885,7 +3058,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Asks what a rule owes of a class: now where the class is known, at
     /// the replay where it waits on an unknown, and when the block ends
     /// where it reads a `type` that lacks constructors.
-    pub(crate) fn oblige(&mut self, obligation: Obligation<R::Unknown>) -> Result<(), Wrong> {
+    pub(crate) fn oblige(&mut self, obligation: Obligation) -> Result<(), Wrong> {
         let place = self.count.place;
         if self.count.declaring {
             self.count.push(Event::Oblige(obligation, place));
@@ -2913,15 +3086,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// that lacks constructors, and so is not final.
     pub(crate) fn judge_whole(
         &mut self,
-        obligation: Obligation<R::Unknown>,
-    ) -> Rule<'s, Option<Option<FaultKind>>, R> {
+        obligation: Obligation,
+    ) -> Rule<Option<Option<FaultKind>>> {
         match self.answered(|check| check.judge(obligation)) {
             Answered::Final(judged) => Ok(Some(judged?)),
             Answered::NotFinal(_) => Ok(None),
         }
     }
 
-    fn judge(&mut self, obligation: Obligation<R::Unknown>) -> Rule<'s, Option<FaultKind>, R> {
+    fn judge(&mut self, obligation: Obligation) -> Rule<Option<FaultKind>> {
         Ok(match obligation {
             Obligation::Fits { mark, type_ } => self.class_of(type_)?.refuses(mark),
             Obligation::Unchanged { mark, type_ } => self
@@ -3015,9 +3188,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///   and finding it wakes the rule.
     pub(crate) fn kind_of(
         &mut self,
-        binders: Vec<(Option<Class>, Value<R::Unknown>)>,
-        result: Value<R::Unknown>,
-    ) -> Rule<'s, Kinded<R::Unknown>, R> {
+        binders: Vec<(Option<Class>, Value)>,
+        result: Value,
+    ) -> Rule<Kinded<Unknown>> {
         let (found, unwhole) = self.kind_judged(&binders, result);
         if let (Ok(kind), false) = (&found, unwhole) {
             return Ok(Kinded::Is(*kind));
@@ -3039,9 +3212,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// constructors at the least class, and whether one was read.
     fn kind_judged(
         &mut self,
-        binders: &[(Option<Class>, Value<R::Unknown>)],
-        result: Value<R::Unknown>,
-    ) -> (Rule<'s, Kind, R>, bool) {
+        binders: &[(Option<Class>, Value)],
+        result: Value,
+    ) -> (Rule<Kind>, bool) {
         let least = std::mem::replace(&mut self.class_least, true);
         let found = self.answered(|check| check.kind_found(binders, result));
         self.class_least = least;
@@ -3049,12 +3222,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         (found.value(), unwhole)
     }
 
-    fn kind_kept(
-        &mut self,
-        question: KindQuestion<R::Unknown>,
-        found: Rule<'s, Kind, R>,
-        unwhole: bool,
-    ) -> Rule<'s, (), R> {
+    fn kind_kept(&mut self, question: KindQuestion, found: Rule<Kind>, unwhole: bool) -> Rule<()> {
         match found {
             Err(Refusal::Stuck(on)) => self.kind_waits_on(question, on),
             Err(wrong) => return Err(wrong),
@@ -3075,7 +3243,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What `kind_found` refuses.
-    pub fn kind_asked(&mut self, question: KindQuestion<R::Unknown>) -> Rule<'s, (), R> {
+    pub fn kind_asked(&mut self, question: KindQuestion) -> Rule<()> {
         let (found, unwhole) = self.kind_judged(&question.binders, question.result);
         self.kind_kept(question, found, unwhole)
     }
@@ -3083,7 +3251,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The kind of a function or of a function type, as far as it is
     /// found. This is the one read of a kind: every rule that needs one
     /// comes through it (`kind_read`, `kind_of_class`, `kind_waits`).
-    fn kind_now(&mut self, closure: ClosureNode) -> Result<Kinding<R::Unknown>, Wrong> {
+    fn kind_now(&mut self, closure: ClosureNode) -> Result<Kinding, Wrong> {
         Ok(match self.state.shape(&self.work, closure)?.0 {
             Kinded::Is(kind) => Kinding::Is(kind),
             Kinded::Waits(unknown) => match self.kind_standing(unknown) {
@@ -3097,7 +3265,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The kind of a function or of a function type for a rule that
     /// branches on it: the rule waits where the kind does, and where it
     /// is the least so far, which is no answer yet.
-    pub(crate) fn kind_read(&mut self, closure: ClosureNode) -> Rule<'s, Kind, R> {
+    pub(crate) fn kind_read(&mut self, closure: ClosureNode) -> Rule<Kind> {
         match self.kind_now(closure)? {
             Kinding::Is(kind) => Ok(kind),
             Kinding::Least(_, unknown) | Kinding::Waits(unknown) => Err(Refusal::Stuck(unknown)),
@@ -3106,7 +3274,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The kind of a function type for its class: a class read from a
     /// kind that is the least so far is not final.
-    pub(crate) fn kind_of_class(&mut self, closure: ClosureNode) -> Rule<'s, Kind, R> {
+    pub(crate) fn kind_of_class(&mut self, closure: ClosureNode) -> Rule<Kind> {
         match self.kind_now(closure)? {
             Kinding::Is(kind) => Ok(kind),
             Kinding::Least(kind, _) => {
@@ -3118,7 +3286,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The kind a term holds, for a rule that branches on it.
-    pub(crate) fn kind_value(&mut self, kind: Kinded<R::Unknown>) -> Rule<'s, Kind, R> {
+    pub(crate) fn kind_value(&mut self, kind: Kinded<Unknown>) -> Rule<Kind> {
         let unknown = match kind {
             Kinded::Is(kind) => return Ok(kind),
             Kinded::Waits(unknown) => unknown,
@@ -3136,7 +3304,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// The bound of the check.
-    pub fn kind_waits(&mut self, type_: Value<R::Unknown>) -> Result<Option<R::Unknown>, Wrong> {
+    pub fn kind_waits(&mut self, type_: Value) -> Result<Option<Unknown>, Wrong> {
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -3153,7 +3321,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// For a telescope of no function and no function type.
-    pub fn kind_written(&self, telescope: &Telescope) -> Result<Kinded<R::Unknown>, Wrong> {
+    pub fn kind_written(&self, telescope: &Telescope) -> Result<Kinded<Unknown>, Wrong> {
         match telescope.kind() {
             Some(kind) => Ok(Kinded::Is(kind)),
             None => {
@@ -3169,7 +3337,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// The unknown the kind waits on.
-    pub fn telescope_kind(&mut self, telescope: &Telescope) -> Rule<'s, Kind, R> {
+    pub fn telescope_kind(&mut self, telescope: &Telescope) -> Rule<Kind> {
         match telescope.kind() {
             Some(kind) => Ok(kind),
             None => {
@@ -3189,11 +3357,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What `kind_found` refuses.
-    pub fn kinds_owed(&mut self) -> Rule<'s, (), R> {
+    pub fn kinds_owed(&mut self) -> Rule<()> {
         let mut owed = std::mem::take(&mut self.count.owed_kinds);
         // What the turns read of classes tells nothing to what is read
         // around them.
-        let turns = self.answered(|check| -> Rule<'s, (), R> {
+        let turns = self.answered(|check| -> Rule<()> {
             // A kind only rises, so each turn but the last raises one.
             for _ in 0..=owed.len() {
                 let mut rose = false;
@@ -3225,7 +3393,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// The bound of the check, and a type no typed term has.
-    pub fn settle_owed(&mut self) -> Result<Faults<'s, R>, Wrong> {
+    pub fn settle_owed(&mut self) -> Result<Faults<'s>, Wrong> {
         let place = self.count.place;
         for (obligation, at) in std::mem::take(&mut self.count.owed) {
             self.count.place = at;
@@ -3292,12 +3460,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 /// The value of a definition in work (`Check::definition_begins`): where
 /// its constant standing was entered, the calls since, the definition
 /// around, and its type.
-pub(crate) struct DefinitionBegun<U> {
+pub(crate) struct DefinitionBegun {
     entry: Entry,
     mark: Raised,
     around: Option<(usize, u32)>,
-    type_: Value<U>,
+    type_: Value,
 }
 
 /// Values, each with its type, still to read.
-type ValuesTyped<U> = Vec<(Value<U>, Value<U>)>;
+type ValuesTyped = Vec<(Value, Value)>;

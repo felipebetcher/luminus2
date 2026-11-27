@@ -92,7 +92,7 @@ reasons! {
     Wrong::Undeclared => Mutant,
     Wrong::Misplaced => Never("the kernel's driver takes each part where it walked it"),
     Wrong::PartDropped => Never("the kernel's driver takes or gives up each part it walks"),
-    Wrong::FrontOpen => Never("the kernel's driver opens no statement in front"),
+    Wrong::LeftOpen => Never("the kernel's driver closes each bracket it opens"),
     Wrong::NotAdmitted => Mutant,
     Wrong::Recursion => Mutant,
     Wrong::Position => Never("a builder writes each member at the position its clock gives"),
@@ -117,10 +117,7 @@ reasons! {
     ),
     Wrong::SequenceUnexpected => Mutant,
     Wrong::Positivity => Mutant,
-    Wrong::OfItsThreadStored => Owed(
-        "the type of a field of a `type` replaced by a former of its thread, a `Mask`: \
-        no operator writes the type of a field",
-    ),
+    Wrong::OfItsThreadStored => Mutant,
     Wrong::FieldCount => Mutant,
     Wrong::TupleUnexpected => Mutant,
     Wrong::NotARecord => Mutant,
@@ -193,11 +190,7 @@ reasons! {
     Wrong::Fault(FaultKind::ErasedUsed) => Mutant,
     Wrong::Fault(FaultKind::TokenWhereValueRuns) => Mutant,
     Wrong::Fault(FaultKind::Captured) => Mutant,
-    Wrong::Fault(FaultKind::CaptureOfFactNotObjective) => Owed(
-        "a mention, in a lambda, of a local of `In(v)` outside it, put where the \
-        lambda mentions a local of another type: no operator writes a mention of \
-        another local",
-    ),
+    Wrong::Fault(FaultKind::CaptureOfFactNotObjective) => Mutant,
     Wrong::Fault(FaultKind::ErasedFunctionRuns) => Mutant,
     Wrong::Fault(FaultKind::NothingToLookAt) => Mutant,
     Wrong::Fault(FaultKind::NoTermWhereNothingRuns) => Mutant,
@@ -251,17 +244,9 @@ reasons! {
         "a constant whose value holds an address an allocation gave in the \
         checker's memory: no operator writes a call of an allocator",
     ),
-    Wrong::Fault(FaultKind::StepWhereOpened) => Owed(
-        "a call of a function that runs, moved between the call that gives an \
-        `Opened` of an `.Atomic` invariant and the one that takes it: no operator \
-        moves a statement",
-    ),
+    Wrong::Fault(FaultKind::StepWhereOpened) => Mutant,
     Wrong::Fault(FaultKind::OpenedPassed) => Mutant,
-    Wrong::Fault(FaultKind::InstructionNotAdmitted) => Owed(
-        "the address of a sequential instruction, under a `.Sequential(cells)` \
-        invariant, swapped for another of the same type: no program of `tests/` \
-        holds two",
-    ),
+    Wrong::Fault(FaultKind::InstructionNotAdmitted) => Mutant,
     Wrong::Fault(FaultKind::Stuck) => Owed(
         "a statement that binds a call of a declared function that gives no \
         type, made a constant",

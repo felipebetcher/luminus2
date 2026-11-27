@@ -43,8 +43,8 @@ use crate::names::Place;
 /// States on each definition of the block whether it is an action, from
 /// the reasons its walk found, decides each binding that waited for it,
 /// and asks again each comparison that waited on one.
-pub(crate) fn settle(check: &mut Ck<'_>) {
-    let (run, writer) = check.run_and_writer();
+pub(crate) fn settle(check: &mut Ck<'_, '_>) {
+    let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
     let count = run.places.len();
     let mut rank: Vec<u32> = vec![0; count];
     let mut users: Vec<Vec<u32>> = vec![Vec::new(); count];
@@ -84,19 +84,18 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
     let rank = rank;
     // A statement reserved in front whose part was never walked stands in
     // a statement that failed, which says why.
-    let gives_new_value = |member: Member| acts[member.index()];
     for late in run.logs.late.take() {
         // What waited on the value in its statement was kept apart
         // (`late_comparisons`): its statement's list of waits is gone.
         let unknown = late.unknown();
         crate::elaboration::unknowns(check).forget_waiting(unknown);
-        if let Err(refusal) = check.settle_late(late, gives_new_value) {
+        if let Err(refusal) = check.settle_late(late, &acts) {
             let at = crate::elaboration::unknowns(check).entry(unknown).place.at;
             blame(check, refusal.into(), at);
         }
     }
     crate::unknowns::clear_ready(check);
-    for kept in check.run_mut().logs.late_comparisons.take() {
+    for kept in check.elaboration.logs.late_comparisons.take() {
         let from = stand_under(check, kept.refined);
         let compared = crate::unify::converted_at_last(check, kept.found, kept.expected);
         stand_under(check, from);
@@ -111,10 +110,8 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
 
     let leans = check.take_leans();
     for (leaned, spot) in leans {
-        let gives = check
-            .leaned_decided(leaned, |member| Some(gives_new_value(member)))
-            .unwrap_or(false);
-        let run = check.run_mut();
+        let gives = check.leaned_decided_as(leaned, &acts);
+        let run = &mut *check.elaboration;
         // A lean is told where the driver said a part stands.
         let place = Place::of_spot(spot).unwrap_or_else(|| run.place(run.standing_at));
         if gives {

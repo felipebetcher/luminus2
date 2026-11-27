@@ -59,32 +59,32 @@ use crate::rules::class::Held;
 use crate::rules::count::Spot;
 use crate::rules::count::StuckAt;
 use crate::rules::crossing::Prototype;
-use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
+use crate::rules::run::{Conversion, Part, Refusal, Wrong};
 use crate::rules::value::{ClosureNode, Environment, Head, Instance, Mention, RigidNode, Value};
 use luminus_structures::Map;
 
 /// A copy: a definition that runs, and the value of each of its instance
 /// binders, by position; none for a binder that is not one.
 #[derive(Clone, Debug)]
-pub struct Copy<U> {
+pub struct Copy {
     mention: Mention,
-    values: Vec<Option<Value<U>>>,
+    values: Vec<Option<Value>>,
 }
 
 /// What stops a copy.
 #[derive(Clone, Copy, Debug)]
-pub enum CopyFails<U> {
+pub enum CopyFails {
     /// A part the checker computes is stuck at the copy (LUS2029).
-    Stuck(StuckAt<U>),
+    Stuck(StuckAt),
     /// A binder that runs has a type with no layout at the copy, or a
     /// declared function a binder whose layout is stuck (LUS6002).
-    NoLayout(Value<U>),
+    NoLayout(Value),
     /// The copy erases a binder that a declared function takes in the
     /// program, or that a `match` of several arms looks at (LUS6008).
     Erases,
 }
 
-impl<U> CopyFails<U> {
+impl CopyFails {
     /// What stopped the copy, with no value of the check.
     #[must_use]
     pub fn stopped(&self) -> CopyStopped {
@@ -122,38 +122,32 @@ pub struct Crossed {
 /// stopped, with what stopped it and the member of that copy; and each
 /// declared function they call, as it crosses.
 #[derive(Clone, Debug)]
-pub struct Copied<U> {
-    pub stopped: Option<(CopyFails<U>, luminus_terms::Member)>,
+pub struct Copied {
+    pub stopped: Option<(CopyFails, luminus_terms::Member)>,
     pub crossed: Vec<Crossed>,
 }
 
 /// A copy a call demanded: the copy, the member whose body holds the
 /// call, and the place of the call.
-pub type Demanded<U> = (Copy<U>, Option<luminus_terms::Member>, Spot);
+pub type Demanded = (Copy, Option<luminus_terms::Member>, Spot);
 
 /// What stopped a copy demanded: what, the member whose body demanded
 /// it, and the place of the call.
-pub type Stopped<U> = (CopyFails<U>, Option<luminus_terms::Member>, Spot);
+pub type Stopped = (CopyFails, Option<luminus_terms::Member>, Spot);
 
 /// What the copies a block demanded gave: each that stopped, and each
 /// declared function they call, as it crosses.
-pub struct CopiesWalked<U> {
-    pub stopped: Vec<Stopped<U>>,
+pub struct CopiesWalked {
+    pub stopped: Vec<Stopped>,
     /// Each declared function a copy calls, with the place of the call
     /// that demanded the first copy of its chain.
     pub crossed: Vec<(Crossed, Spot)>,
 }
 
 /// The copies a check walked, each once, with what stopped it.
-#[derive(Debug)]
-pub struct Copies<U> {
-    walked: Vec<(Copy<U>, Option<CopyFails<U>>)>,
-}
-
-impl<U> Default for Copies<U> {
-    fn default() -> Self {
-        Self { walked: Vec::new() }
-    }
+#[derive(Debug, Default)]
+pub struct Copies {
+    walked: Vec<(Copy, Option<CopyFails>)>,
 }
 
 /// A part of a body to walk where it runs, in its environment.
@@ -204,7 +198,7 @@ struct Sequence<'a> {
     result: Term,
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// The copy a call demands: its callee a definition whose function
     /// runs and has instance binders, and each argument of an instance
     /// binder a value form. None for any other call.
@@ -214,9 +208,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// At the bound of the check, and for a value no typed term has.
     pub fn demanded(
         &mut self,
-        function: Value<R::Unknown>,
-        arguments: &[Value<R::Unknown>],
-    ) -> Result<Option<Copy<R::Unknown>>, Wrong> {
+        function: Value,
+        arguments: &[Value],
+    ) -> Result<Option<Copy>, Wrong> {
         let mention = match self.definition_named(function)? {
             Some(mention) => mention,
             // A declared function crosses at the values it is given.
@@ -278,7 +272,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The copies the replays of the block demanded since they were last
     /// taken, each with the member whose body demanded it and the place
     /// of its call.
-    pub fn take_demanded(&mut self) -> Vec<Demanded<R::Unknown>> {
+    pub fn take_demanded(&mut self) -> Vec<Demanded> {
         std::mem::take(&mut self.count.demanded)
     }
 
@@ -291,7 +285,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn copies_demanded(&mut self) -> Result<CopiesWalked<R::Unknown>, Wrong> {
+    pub fn copies_demanded(&mut self) -> Result<CopiesWalked, Wrong> {
         let demanded = self.take_demanded();
         if demanded.is_empty() {
             return Ok(CopiesWalked {
@@ -323,10 +317,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// At the bound of the check, and for a value no typed term has.
     pub fn copied(
         &mut self,
-        layout: Option<Value<R::Unknown>>,
-        copy: Copy<R::Unknown>,
-        copies: &mut Copies<R::Unknown>,
-    ) -> Result<Copied<R::Unknown>, Wrong> {
+        layout: Option<Value>,
+        copy: Copy,
+        copies: &mut Copies,
+    ) -> Result<Copied, Wrong> {
         let layout = match layout {
             Some(layout) => match self.weak_head(layout)? {
                 Value::Rigid(rigid) => Some(RigidNode {
@@ -377,9 +371,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// compared).
     fn walked_before(
         &mut self,
-        copy: &Copy<R::Unknown>,
-        copies: &Copies<R::Unknown>,
-    ) -> Result<Option<Option<CopyFails<R::Unknown>>>, Wrong> {
+        copy: &Copy,
+        copies: &Copies,
+    ) -> Result<Option<Option<CopyFails>>, Wrong> {
         let global = copy.mention.global();
         'copies: for (walked, fails) in &copies.walked {
             let other = walked.mention.global();
@@ -408,7 +402,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The definition a function value names, with no argument given.
-    fn definition_named(&mut self, function: Value<R::Unknown>) -> Result<Option<Mention>, Wrong> {
+    fn definition_named(&mut self, function: Value) -> Result<Option<Mention>, Wrong> {
         // As written: its head opened would be the function it is.
         Ok(match self.state.force(&self.work, function)? {
             Value::Neutral(neutral) => {
@@ -467,11 +461,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub(crate) fn has_layout(
-        &mut self,
-        layout: RigidNode,
-        type_: Value<R::Unknown>,
-    ) -> Result<bool, Wrong> {
+    pub(crate) fn has_layout(&mut self, layout: RigidNode, type_: Value) -> Result<bool, Wrong> {
         let Some(words) = self.layout_words(layout)? else {
             return Ok(true);
         };
@@ -500,7 +490,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// its head is one (a call through a key, a `match` on one), or it is
     /// a call that does not unfold, or a former, and names one. O(the
     /// value).
-    fn waits_on_constant(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
+    fn waits_on_constant(&mut self, value: Value) -> Result<bool, Wrong> {
         Ok(match self.weak_head(value)? {
             Value::Local(local) => self.is_constant(local),
             Value::Neutral(neutral) => {
@@ -523,7 +513,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a value names a constant of the definition in work, which
     /// only a copy of it gives a value.
-    fn names_a_constant(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
+    fn names_a_constant(&mut self, value: Value) -> Result<bool, Wrong> {
         let named = self.locals_named(value)?;
         Ok(named.into_iter().any(|local| self.is_constant(local)))
     }
@@ -534,10 +524,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn walk_copy(
         &mut self,
         layout: Option<RigidNode>,
-        copy: &Copy<R::Unknown>,
-        work: &mut Vec<Copy<R::Unknown>>,
+        copy: &Copy,
+        work: &mut Vec<Copy>,
         crossed: &mut Vec<Crossed>,
-    ) -> Result<Option<CopyFails<R::Unknown>>, Refusal<R::Unknown>> {
+    ) -> Result<Option<CopyFails>, Refusal> {
         let instance = copy.mention.reading();
         // A copy of a declared function is how it crosses there.
         if let Some(Declaration::External { variadic, .. }) =
@@ -614,8 +604,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn laid_out(
         &mut self,
         layout: Option<RigidNode>,
-        type_: Value<R::Unknown>,
-    ) -> Result<Option<CopyFails<R::Unknown>>, Wrong> {
+        type_: Value,
+    ) -> Result<Option<CopyFails>, Wrong> {
         let Some(call) = layout else {
             return Ok(None);
         };
@@ -633,11 +623,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         layout: Option<RigidNode>,
         instance: Instance,
         part: Part2,
-        erased: &[crate::rules::value::Local<R::Unknown>],
+        erased: &[crate::rules::value::Local],
         parts: &mut Vec<Part2>,
-        work: &mut Vec<Copy<R::Unknown>>,
+        work: &mut Vec<Copy>,
         crossed: &mut Vec<Crossed>,
-    ) -> Result<Option<CopyFails<R::Unknown>>, Refusal<R::Unknown>> {
+    ) -> Result<Option<CopyFails>, Refusal> {
         self.state.step()?;
         let Part2 { term, environment } = part;
         let at = |term| Part2 { term, environment };
@@ -774,7 +764,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         instance: Instance,
         part: Part2,
         parts: &mut Vec<Part2>,
-    ) -> Result<Option<CopyFails<R::Unknown>>, Refusal<R::Unknown>> {
+    ) -> Result<Option<CopyFails>, Refusal> {
         let closure = self.state.region.closure(ClosureNode {
             instance,
             term: part.term,
@@ -816,9 +806,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function: Term,
         arguments: &[Term],
         parts: &mut Vec<Part2>,
-        work: &mut Vec<Copy<R::Unknown>>,
+        work: &mut Vec<Copy>,
         crossed: &mut Vec<Crossed>,
-    ) -> Result<Option<CopyFails<R::Unknown>>, Refusal<R::Unknown>> {
+    ) -> Result<Option<CopyFails>, Refusal> {
         let at = |term| Part2 { term, environment };
         if !matches!(
             self.state.form(&self.work, instance, function),
@@ -927,10 +917,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         layout: Option<RigidNode>,
         mention: Mention,
-        values: &[Option<Value<R::Unknown>>],
+        values: &[Option<Value>],
         variadic: Option<u32>,
         crossed: &mut Vec<Crossed>,
-    ) -> Result<Option<CopyFails<R::Unknown>>, Refusal<R::Unknown>> {
+    ) -> Result<Option<CopyFails>, Refusal> {
         let type_ = self.state.declared_type(&self.work, mention)?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
@@ -983,9 +973,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         scrutinee: Term,
         arms: &[(u32, luminus_terms::Branch)],
         default: Option<luminus_terms::Branch>,
-        erased: &[crate::rules::value::Local<R::Unknown>],
+        erased: &[crate::rules::value::Local],
         parts: &mut Vec<Part2>,
-    ) -> Result<Option<CopyFails<R::Unknown>>, Refusal<R::Unknown>> {
+    ) -> Result<Option<CopyFails>, Refusal> {
         parts.push(Part2 {
             term: scrutinee,
             environment,
@@ -1053,7 +1043,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         instance: Instance,
         environment: Environment,
         branch: luminus_terms::Branch,
-        scrutinee_type: Option<Value<R::Unknown>>,
+        scrutinee_type: Option<Value>,
         constructor: Option<u32>,
     ) -> Result<Environment, Wrong> {
         let form = self.state.branch_form(&self.work, instance, branch);
@@ -1098,7 +1088,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         environment: Environment,
         sequence: &Sequence<'_>,
         parts: &mut Vec<Part2>,
-    ) -> Result<Option<CopyFails<R::Unknown>>, Refusal<R::Unknown>> {
+    ) -> Result<Option<CopyFails>, Refusal> {
         let frame = self
             .state
             .region

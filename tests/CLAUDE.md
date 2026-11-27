@@ -164,7 +164,12 @@ does. `luminus_cli/tests/oracle/` checks each program, takes every block
 the kernel admitted, and writes it again with one change that makes it
 wrong by construction: a value of a type nothing else has at any place,
 a kind, a mark, a branch, an argument, a use of a value used once, a
-fact the block states, a part of evidence more than its rule reads.
+fact the block states, a part of evidence more than its rule reads, a
+field of a type of one thread, a capture of a type no lambda captures, a
+call that runs where an invariant is open, a value that ends no path.
+The members a change writes are those of one block of the oracle's own
+(`poison`), and a change may write a statement no term of the block
+reads, or change a list wherever the block writes it.
 Each mutant is shown to the kernel and must be
 refused, with every shortcut and with none. Each operator says, in
 `mutants.rs`, why what it writes cannot stand, read off the block alone;

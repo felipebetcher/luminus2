@@ -153,24 +153,24 @@ use crate::rules::class::Held;
 use crate::rules::count::Spot;
 use crate::rules::count::{Computes, Entry, Given, Obligation, Raised, Subject, SubjectKind};
 use crate::rules::holds::Holding;
-use crate::rules::run::{Part, Refusal, Run, Wrong};
+use crate::rules::run::{Part, Refusal, Wrong};
 use crate::rules::shape::DefaultShape;
-use crate::rules::typed::{Expected, Over, Typed};
+use crate::rules::typed::{Expected, Fresh, Typed};
 use crate::rules::typing::{Record, Telescope};
 use crate::rules::undecided::{Compared, GoesOn, Waiting};
 use crate::rules::value::Value;
 
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
 /// A binder of a call, of a constructor or of a tuple, as its rule asks
 /// the driver for its argument.
 #[derive(Clone, Copy, Debug)]
-pub struct Parameter<U> {
+pub struct Parameter {
     /// Its number among the binders the rule asks for.
     pub position: usize,
     /// Its type, under the arguments before it: the type the rule asks
     /// the argument at.
-    pub expected: Expected<U>,
+    pub expected: Expected,
     pub mark: Option<Class>,
     /// Whether the callee is erased, so that every binder is held
     /// `ghost`.
@@ -178,7 +178,7 @@ pub struct Parameter<U> {
     /// What a call that leaves it out gets, a given default as its value
     /// under the arguments before it. A driver that is shown every
     /// argument does not read it.
-    pub default: DefaultShape<U>,
+    pub default: DefaultShape,
     /// Whether the rule asks it again, once every other argument is
     /// walked, where the driver gave it last in its turn.
     pub last: bool,
@@ -188,19 +188,19 @@ pub struct Parameter<U> {
 /// next, or the call typed. Each value is advanced by its own method,
 /// which takes it (the top of this module).
 #[must_use]
-pub enum CallStep<'s, R: Run<'s>> {
+pub enum CallStep {
     /// The argument of a binder, in its turn.
-    Asks(Asking<'s, R>),
+    Asks(Asking),
     /// Each argument given in its turn is walked; those given last are
     /// asked next.
-    OthersWalked(OthersWalked<'s, R>),
+    OthersWalked(OthersWalked),
     /// A binder given last, asked again.
-    AsksAgain(AskingAgain<'s, R>),
+    AsksAgain(AskingAgain),
     /// A comparison of the step is blocked: boxed, since it is rare and
     /// the other steps are moved at each step.
-    Waits(Box<Waiting<R::Unknown, CallWaits<'s, R>>>),
+    Waits(Box<Waiting<CallWaits>>),
     /// The call, typed.
-    Typed(Typed<R::Unknown>),
+    Typed(Typed),
 }
 
 /// The rule of a call or of a tuple in work, between two steps. Only the
@@ -209,9 +209,9 @@ pub enum CallStep<'s, R: Run<'s>> {
 /// some five hundred bytes copied at each step. With the one vector of
 /// its parts and their values, a call allocates two blocks beside what
 /// its callee asks.
-pub struct Call<'s, R: Run<'s>> {
-    node: Over<'s, R>,
-    ends: Ends<'s, R>,
+pub struct Call {
+    node: Fresh,
+    ends: Ends,
     telescope: Telescope,
     /// Whether every argument stands erased: the callee is.
     erased: bool,
@@ -227,17 +227,17 @@ pub struct Call<'s, R: Run<'s>> {
     /// What each binder was given: its part, none for one given last
     /// until it is asked again, and its value, a variable for one given
     /// last.
-    arguments: Vec<GivenTo<R::Unknown>>,
+    arguments: Vec<GivenTo>,
     /// What each field of a value built holds that may not end.
     held: Vec<Option<Box<Holding>>>,
     /// Each binder given last, as it was asked, and whether it stands
     /// erased.
-    last: Vec<(usize, Parameter<R::Unknown>, bool)>,
+    last: Vec<(usize, Parameter, bool)>,
     at: At,
 }
 
 /// What a binder was given: its part, and its value.
-type GivenTo<U> = (Option<Typed<U>>, Value<U>);
+type GivenTo = (Option<Typed>, Value);
 
 /// Where the rule of a call stands.
 enum At {
@@ -255,35 +255,35 @@ enum At {
 
 /// A binder of a call asked of its driver, where its argument stands,
 /// and, for a key, where its constant standing was entered.
-type Begun<U> = (Parameter<U>, Raised, Option<Entry>);
+type Begun = (Parameter, Raised, Option<Entry>);
 
 /// What a call or a tuple ends with.
-enum Ends<'s, R: Run<'s>> {
+enum Ends {
     /// A call: the function, what it holds that may not end, and, for a
     /// call of what builds no value, what its verdict reads.
     Call {
-        function: Typed<R::Unknown>,
+        function: Typed,
         holding: Option<Box<Holding>>,
-        callee: Option<Function<'s, R>>,
+        callee: Option<Function>,
     },
     /// A tuple at the type expected.
-    Tuple { expected: Value<R::Unknown> },
+    Tuple { expected: Value },
 }
 
 /// What the rule of a call of what is no constructor and no former keeps
 /// for its verdict and for the count, from its callee on.
-struct Function<'s, R: Run<'s>> {
+struct Function {
     /// Where the call begins, not where its arguments end.
     place: Spot,
-    called: Value<R::Unknown>,
-    function_type: Value<R::Unknown>,
+    called: Value,
+    function_type: Value,
     in_cycle: Option<usize>,
     kind: Kind,
     verdict: Verdict,
     runs_action: bool,
     /// The members the verdict leans on, of the callee and of the
     /// arguments.
-    members: Vec<Leaned<R::Unknown>>,
+    members: Vec<Leaned>,
     /// The binders the type calls through, and the keys.
     called_through: Vec<u32>,
 }
@@ -300,9 +300,9 @@ pub(crate) enum Builds {
 /// The rule asks the argument of a binder in its turn: the position of
 /// the binder is entered.
 #[must_use]
-pub struct Asking<'s, R: Run<'s>> {
-    call: Box<Call<'s, R>>,
-    parameter: Parameter<R::Unknown>,
+pub struct Asking {
+    call: Box<Call>,
+    parameter: Parameter,
     raised: Raised,
     /// Where the constant standing of a key was entered.
     computed: Option<Entry>,
@@ -312,33 +312,33 @@ pub struct Asking<'s, R: Run<'s>> {
 
 /// The rule asks a binder given last again: its position is entered.
 #[must_use]
-pub struct AskingAgain<'s, R: Run<'s>> {
-    call: Box<Call<'s, R>>,
-    parameter: Parameter<R::Unknown>,
+pub struct AskingAgain {
+    call: Box<Call>,
+    parameter: Parameter,
     raised: Raised,
 }
 
 /// Each argument given in its turn is walked; the rule asks those given
 /// last next.
 #[must_use]
-pub struct OthersWalked<'s, R: Run<'s>> {
-    call: Box<Call<'s, R>>,
+pub struct OthersWalked {
+    call: Box<Call>,
 }
 
 /// Where the rule of a call stopped at a comparison that is blocked.
-pub enum CallWaits<'s, R: Run<'s>> {
+pub enum CallWaits {
     /// The part given in its turn, at the type of its binder.
-    Given(Asking<'s, R>, Typed<R::Unknown>),
+    Given(Asking, Typed),
     /// The part of a binder given last.
-    GivenAgain(AskingAgain<'s, R>, Typed<R::Unknown>),
+    GivenAgain(AskingAgain, Typed),
     /// A part given in its turn at its binder's type under what is given
     /// last.
-    Again(Box<Call<'s, R>>),
+    Again(Box<Call>),
 }
 
-impl<'s, R: Run<'s>> Asking<'s, R> {
+impl<'s> Asking {
     /// The binder it asks for.
-    pub fn parameter(&self) -> Parameter<R::Unknown> {
+    pub fn parameter(&self) -> Parameter {
         self.parameter
     }
 
@@ -349,11 +349,7 @@ impl<'s, R: Run<'s>> Asking<'s, R> {
     ///
     /// `Misplaced`, `Mismatch`, `NewValueInsideExpression`, and what the
     /// class of the binder waits on.
-    pub fn answer(
-        self,
-        check: &mut Check<'s, R>,
-        part: Typed<R::Unknown>,
-    ) -> Rule<'s, CallStep<'s, R>, R> {
+    pub fn answer(self, check: &mut Check<'s>, part: Typed) -> Rule<CallStep> {
         let expected = self.parameter.expected;
         if part.type_() != expected.type_() {
             let compared = check.has_type_or_waits(part.type_(), expected.type_(), |check| {
@@ -377,10 +373,7 @@ impl<'s, R: Run<'s>> Asking<'s, R> {
     ///
     /// `Malformed` for a binder the call computes, and what the class of
     /// the binder waits on.
-    pub fn answer_last(
-        self,
-        check: &mut Check<'s, R>,
-    ) -> Rule<'s, (CallStep<'s, R>, Value<R::Unknown>), R> {
+    pub fn answer_last(self, check: &mut Check<'s>) -> Rule<(CallStep, Value)> {
         let Self {
             mut call,
             parameter,
@@ -407,11 +400,7 @@ impl<'s, R: Run<'s>> Asking<'s, R> {
 
     /// The part, once its type is the binder's: taken where it stands,
     /// and its value given to the binder.
-    fn taken(
-        self,
-        check: &mut Check<'s, R>,
-        mut part: Typed<R::Unknown>,
-    ) -> Rule<'s, CallStep<'s, R>, R> {
+    fn taken(self, check: &mut Check<'s>, mut part: Typed) -> Rule<CallStep> {
         let Self {
             mut call,
             parameter,
@@ -449,14 +438,14 @@ impl<'s, R: Run<'s>> Asking<'s, R> {
     }
 }
 
-impl<'s, R: Run<'s>> OthersWalked<'s, R> {
+impl<'s> OthersWalked {
     /// Goes on to the binders given last, once what must stand before
     /// them is done.
     ///
     /// # Errors
     ///
     /// What the class of a binder waits on, and a comparison refused.
-    pub fn go_on(self, check: &mut Check<'s, R>) -> Rule<'s, CallStep<'s, R>, R> {
+    pub fn go_on(self, check: &mut Check<'s>) -> Rule<CallStep> {
         let mut call = self.call;
         // The types are asked again under what is given last, over a
         // telescope given what the call's was given when it began.
@@ -470,9 +459,9 @@ impl<'s, R: Run<'s>> OthersWalked<'s, R> {
     }
 }
 
-impl<'s, R: Run<'s>> AskingAgain<'s, R> {
+impl<'s> AskingAgain {
     /// The binder it asks for.
-    pub fn parameter(&self) -> Parameter<R::Unknown> {
+    pub fn parameter(&self) -> Parameter {
         self.parameter
     }
 
@@ -482,11 +471,7 @@ impl<'s, R: Run<'s>> AskingAgain<'s, R> {
     /// # Errors
     ///
     /// `Misplaced`, `Mismatch`, `NewValueInsideExpression`.
-    pub fn answer(
-        self,
-        check: &mut Check<'s, R>,
-        part: Typed<R::Unknown>,
-    ) -> Rule<'s, CallStep<'s, R>, R> {
+    pub fn answer(self, check: &mut Check<'s>, part: Typed) -> Rule<CallStep> {
         let expected = self.parameter.expected;
         if part.type_() != expected.type_() {
             let compared = check.has_type_or_waits(part.type_(), expected.type_(), |check| {
@@ -502,11 +487,7 @@ impl<'s, R: Run<'s>> AskingAgain<'s, R> {
         self.taken(check, part)
     }
 
-    fn taken(
-        self,
-        check: &mut Check<'s, R>,
-        part: Typed<R::Unknown>,
-    ) -> Rule<'s, CallStep<'s, R>, R> {
+    fn taken(self, check: &mut Check<'s>, part: Typed) -> Rule<CallStep> {
         let Self {
             mut call, raised, ..
         } = self;
@@ -532,10 +513,10 @@ impl<'s, R: Run<'s>> AskingAgain<'s, R> {
     }
 }
 
-impl<'s, R: Run<'s>> GoesOn<'s, R> for CallWaits<'s, R> {
-    type Step = CallStep<'s, R>;
+impl GoesOn for CallWaits {
+    type Step = CallStep;
 
-    fn go_on(self, check: &mut Check<'s, R>) -> Rule<'s, CallStep<'s, R>, R> {
+    fn go_on<'s>(self, check: &mut Check<'s>) -> Rule<CallStep> {
         match self {
             Self::Given(asking, part) => asking.taken(check, part),
             Self::GivenAgain(asking, part) => asking.taken(check, part),
@@ -560,15 +541,15 @@ impl<'s, R: Run<'s>> GoesOn<'s, R> for CallWaits<'s, R> {
     }
 }
 
-impl<'s, R: Run<'s>> crate::rules::undecided::sealed::Sealed for CallWaits<'s, R> {}
+impl crate::rules::undecided::sealed::Sealed for CallWaits {}
 
-impl<'s, R: Run<'s>> Call<'s, R> {
+impl<'s> Call {
     /// The rule over the binders of a telescope that have no value, from
     /// the first; `erased` says every argument stands erased, `to`
     /// whether the binders are those of a call or the fields of a tuple.
     fn new(
-        node: Over<'s, R>,
-        ends: Ends<'s, R>,
+        node: Fresh,
+        ends: Ends,
         telescope: Telescope,
         (erased, builds): (bool, Option<Builds>),
         to: Given,
@@ -600,7 +581,7 @@ impl<'s, R: Run<'s>> Call<'s, R> {
     }
 
     /// The next binder in its turn, or the step after them.
-    fn next_in_turn(self: Box<Self>, check: &mut Check<'s, R>) -> Rule<'s, CallStep<'s, R>, R> {
+    fn next_in_turn(self: Box<Self>, check: &mut Check<'s>) -> Rule<CallStep> {
         let At::InTurn(position) = self.at else {
             return Err(Wrong::Malformed.into());
         };
@@ -624,7 +605,7 @@ impl<'s, R: Run<'s>> Call<'s, R> {
 
     /// Asks the binders again under what is given last, each given in
     /// its turn at its type there, up to the next given last.
-    fn next_again(mut self: Box<Self>, check: &mut Check<'s, R>) -> Rule<'s, CallStep<'s, R>, R> {
+    fn next_again(mut self: Box<Self>, check: &mut Check<'s>) -> Rule<CallStep> {
         let At::Again {
             mut real,
             mut position,
@@ -644,9 +625,8 @@ impl<'s, R: Run<'s>> Call<'s, R> {
                     && part.type_() != binder
                 {
                     let found = part.type_();
-                    let compared = check.has_type_or_waits(found, binder, |_| {
-                        Ok::<_, Refusal<R::Unknown>>(stood)
-                    })?;
+                    let compared =
+                        check.has_type_or_waits(found, binder, |_| Ok::<_, Refusal>(stood))?;
                     if let Compared::Waits(blocked, comparison) = compared {
                         self.at = At::Again {
                             real,
@@ -697,12 +677,12 @@ impl<'s, R: Run<'s>> Call<'s, R> {
     /// closed, and holds no action.
     fn given_to(
         &mut self,
-        check: &mut Check<'s, R>,
+        check: &mut Check<'s>,
         position: usize,
         mark: Option<Class>,
-        type_: Value<R::Unknown>,
-        value: Value<R::Unknown>,
-    ) -> Rule<'s, (), R> {
+        type_: Value,
+        value: Value,
+    ) -> Rule<()> {
         let Ends::Call {
             callee: Some(function),
             ..
@@ -753,7 +733,7 @@ impl<'s, R: Run<'s>> Call<'s, R> {
 
     /// The end of the rule: the call or the tuple typed, its node
     /// written.
-    fn ends(self, check: &mut Check<'s, R>) -> Rule<'s, CallStep<'s, R>, R> {
+    fn ends(self, check: &mut Check<'s>) -> Rule<CallStep> {
         let Self {
             node,
             ends,
@@ -763,13 +743,13 @@ impl<'s, R: Run<'s>> Call<'s, R> {
             held,
             ..
         } = self;
-        let parts: Vec<Typed<R::Unknown>> = arguments
+        let parts: Vec<Typed> = arguments
             .into_iter()
             .map(|(part, _)| part.ok_or(Wrong::Malformed))
             .collect::<Result<_, _>>()?;
         let typed = match ends {
             Ends::Tuple { expected } => {
-                let holding = Check::<'s, R>::built_holds(
+                let holding = Check::<'s>::built_holds(
                     held.into_iter()
                         .zip(0u32..)
                         .map(|(holding, field)| (field, holding)),
@@ -788,7 +768,7 @@ impl<'s, R: Run<'s>> Call<'s, R> {
                 };
                 let function = check.here(&function);
                 let holding = match builds {
-                    Some(Builds::Constructor { parameters }) => Check::<'s, R>::built_holds(
+                    Some(Builds::Constructor { parameters }) => Check::<'s>::built_holds(
                         held.into_iter()
                             .zip(0u32..)
                             .filter(|(_, position)| *position >= parameters)
@@ -806,15 +786,10 @@ impl<'s, R: Run<'s>> Call<'s, R> {
     }
 }
 
-impl<'s, R: Run<'s>> Function<'s, R> {
+impl<'s> Function {
     /// The end of the rule of a call of a function, once its arguments
     /// are given: what the count logs of the call, and its type.
-    fn ends(
-        self,
-        check: &mut Check<'s, R>,
-        telescope: &Telescope,
-        parts: &[Typed<R::Unknown>],
-    ) -> Rule<'s, Value<R::Unknown>, R> {
+    fn ends(self, check: &mut Check<'s>, telescope: &Telescope, parts: &[Typed]) -> Rule<Value> {
         let Self {
             place,
             called: function,
@@ -883,10 +858,10 @@ impl<'s, R: Run<'s>> Function<'s, R> {
 /// telescope and the driver's answer of which binders left out it
 /// searches for (`Check::given_last`).
 #[must_use]
-pub struct GivenLast<U> {
+pub struct GivenLast {
     left_out: Vec<bool>,
-    locals: Vec<crate::rules::value::Local<U>>,
-    types: Vec<Value<U>>,
+    locals: Vec<crate::rules::value::Local>,
+    types: Vec<Value>,
     /// Each binder given last by its class, so far.
     last: Vec<bool>,
     /// The binders left out whose type the driver says it searches for.
@@ -894,12 +869,12 @@ pub struct GivenLast<U> {
     computed: Vec<bool>,
 }
 
-impl<U: Copy + Eq + std::hash::Hash> GivenLast<U> {
+impl GivenLast {
     /// The binders left out that are no token by their class, each with
     /// its type under the binders before it: the driver says which it
     /// searches for.
     #[must_use]
-    pub fn asked(&self) -> Vec<(usize, Value<U>)> {
+    pub fn asked(&self) -> Vec<(usize, Value)> {
         self.asked
             .iter()
             .map(|&position| (position, self.types[position]))
@@ -913,9 +888,9 @@ impl<U: Copy + Eq + std::hash::Hash> GivenLast<U> {
     ///
     /// `Malformed` for a binder searched that was not asked, and the
     /// bound of the check.
-    pub fn answer<'s, R: Run<'s, Unknown = U>>(
+    pub fn answer<'s>(
         self,
-        check: &mut Check<'s, R>,
+        check: &mut Check<'s>,
         searched: &[usize],
     ) -> Result<Option<Vec<bool>>, Wrong> {
         let mut last = self.last;
@@ -980,7 +955,7 @@ impl<U: Copy + Eq + std::hash::Hash> GivenLast<U> {
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// The rule of a call (the top of this module): its first step.
     /// `function` is the function, which the driver walked as `subject`,
     /// and `count` the arguments the driver has for it.
@@ -991,11 +966,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// waits on.
     pub fn call(
         &mut self,
-        node: Over<'s, R>,
-        function: Typed<R::Unknown>,
+        node: Fresh,
+        function: Typed,
         subject: &Subject,
         count: usize,
-    ) -> Rule<'s, CallStep<'s, R>, R> {
+    ) -> Rule<CallStep> {
         // The call stands where it begins, not where its arguments end.
         let place = self.count.place;
         let holding = self.take_passing(&function)?;
@@ -1073,12 +1048,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `TupleUnexpected`, `FieldCount`, and the unknown the type waits
     /// on.
-    pub fn tuple(
-        &mut self,
-        node: Over<'s, R>,
-        expected: Expected<R::Unknown>,
-        count: usize,
-    ) -> Rule<'s, CallStep<'s, R>, R> {
+    pub fn tuple(&mut self, node: Fresh, expected: Expected, count: usize) -> Rule<CallStep> {
         let telescope = match self.weak_head(expected.type_())? {
             Value::TupleType(closure) => self.telescope_of(closure)?,
             // A proof of an equality that stands for a tuple of them.
@@ -1109,11 +1079,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// builds a value.
     fn callee(
         &mut self,
-        function: Value<R::Unknown>,
-        function_type: Value<R::Unknown>,
+        function: Value,
+        function_type: Value,
         subject: &Subject,
         count: usize,
-    ) -> Rule<'s, (Telescope, Option<usize>, Option<Builds>), R> {
+    ) -> Rule<(Telescope, Option<usize>, Option<Builds>)> {
         let in_cycle = self.callee_in_cycle(function)?;
         let telescope = self.telescope(function_type)?;
         self.names_its_value(subject)?;
@@ -1129,9 +1099,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// types (`language/values.md`, Keys). O(the binders).
     fn instance_arguments(
         &mut self,
-        function_type: Value<R::Unknown>,
+        function_type: Value,
         arguments: crate::rules::value::Arguments,
-    ) -> Result<crate::rules::termination::Instances<R::Unknown>, Wrong> {
+    ) -> Result<crate::rules::termination::Instances, Wrong> {
         let mut telescope = match self.telescope(function_type) {
             Ok(telescope) => telescope,
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
@@ -1165,11 +1135,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `NotAFieldAddress` where `outer` is given no address of a field.
-    pub(crate) fn call_result(
-        &mut self,
-        function: Value<R::Unknown>,
-        telescope: &Telescope,
-    ) -> Rule<'s, Value<R::Unknown>, R> {
+    pub(crate) fn call_result(&mut self, function: Value, telescope: &Telescope) -> Rule<Value> {
         match self.outer_result(function, telescope)? {
             Some(result) => Ok(result),
             None => Ok(self.result(telescope)?),
@@ -1185,11 +1151,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `NotAFieldAddress` where `field` is no address of a field.
-    fn outer_result(
-        &mut self,
-        function: Value<R::Unknown>,
-        telescope: &Telescope,
-    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+    fn outer_result(&mut self, function: Value, telescope: &Telescope) -> Rule<Option<Value>> {
         let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
             return Ok(None);
         };
@@ -1216,7 +1178,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether what is applied is a constructor or a former: its
     /// application is no call.
     /// What a callee builds a value with, where it does.
-    fn builds_a_value(&mut self, function: Value<R::Unknown>) -> Result<Option<Builds>, Wrong> {
+    fn builds_a_value(&mut self, function: Value) -> Result<Option<Builds>, Wrong> {
         let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
             return Ok(None);
         };
@@ -1240,11 +1202,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Refuses a call of the member stated `held` whose value is not one
     /// the program has in hand (`Check::in_hand_value`): only such a
     /// value is filled by it. O(the nodes of the value).
-    fn held_in_hand(
-        &mut self,
-        function: Value<R::Unknown>,
-        telescope: &Telescope,
-    ) -> Result<(), Wrong> {
+    fn held_in_hand(&mut self, function: Value, telescope: &Telescope) -> Result<(), Wrong> {
         let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
             return Ok(());
         };
@@ -1277,7 +1235,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// arguments to the frame of its telescope.
     fn mark_binder(
         &mut self,
-        function: Value<R::Unknown>,
+        function: Value,
         telescope: &Telescope,
     ) -> Result<Option<usize>, Wrong> {
         let Value::Rigid(rigid) = self.state.force(&self.work, function)? else {
@@ -1319,7 +1277,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         telescope: &Telescope,
         left_out: &[bool],
-    ) -> Result<GivenLast<R::Unknown>, Wrong> {
+    ) -> Result<GivenLast, Wrong> {
         let mut walk = self.telescope_anew(telescope)?;
         let mut locals = Vec::new();
         let mut types = Vec::new();
@@ -1371,7 +1329,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         position: usize,
         erased: bool,
         to: Given,
-    ) -> Result<Begun<R::Unknown>, Wrong> {
+    ) -> Result<Begun, Wrong> {
         let binder = self.next_binder(telescope)?;
         let mark = binder.mark;
         let expected = self.parameter(telescope)?;
@@ -1408,7 +1366,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         telescope: &Telescope,
         binder: &Binder,
-        expected: Value<R::Unknown>,
+        expected: Value,
     ) -> Result<bool, Wrong> {
         let checked = telescope.kind() == Some(Kind::Checked)
             && !matches!(binder.mark, Some(Class::Ghost | Class::Tracked));

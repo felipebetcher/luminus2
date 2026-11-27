@@ -29,7 +29,7 @@ use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::Spot;
 use crate::rules::count::{Event, FaultKind, SubjectKind};
-use crate::rules::run::{Run, Wrong};
+use crate::rules::run::Wrong;
 use luminus_structures::Set;
 
 pub(super) struct Runs {
@@ -57,7 +57,7 @@ impl Runs {
     /// Says that what stands here runs: a `match` on a value out of the
     /// program around it, where a value nothing keeps flows, looks at a
     /// value that is not there. The answer is where that `match` stands.
-    fn runs_here<U>(&mut self, paths: &Paths<U>) -> Option<Spot> {
+    fn runs_here(&mut self, paths: &Paths) -> Option<Spot> {
         match self.ghost_match {
             Some((depth, place)) if paths.matches.len() > depth => {
                 self.ghost_match = None;
@@ -68,14 +68,14 @@ impl Runs {
     }
 }
 
-impl<'s, R: Run<'s>> Analysis<'s, R> for Runs {
+impl<'s> Analysis<'s> for Runs {
     fn left(
         &mut self,
-        check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown>,
-        events: &[Event<R::Unknown>],
-        entered: Entered<R::Unknown>,
-    ) -> Rule<'s, (), R> {
+        check: &mut Check<'s>,
+        paths: &Paths,
+        events: &[Event],
+        entered: Entered,
+    ) -> Rule<()> {
         if let At::Taken { event } | At::Opened { event } = entered.at {
             self.taken(check, paths, events, event)?;
         }
@@ -84,11 +84,11 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs {
 
     fn used(
         &mut self,
-        check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown>,
-        _events: &[Event<R::Unknown>],
-        using: &Using<R::Unknown>,
-    ) -> Rule<'s, (), R> {
+        check: &mut Check<'s>,
+        paths: &Paths,
+        _events: &[Event],
+        using: &Using,
+    ) -> Rule<()> {
         // A value used once used here runs.
         if paths.binders[using.binder as usize].held.once()
             && let Some(at) = self.runs_here(paths)
@@ -109,11 +109,11 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs {
 
     fn called(
         &mut self,
-        check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown>,
-        events: &[Event<R::Unknown>],
+        check: &mut Check<'s>,
+        paths: &Paths,
+        events: &[Event],
         index: usize,
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<()> {
         let Event::Call {
             erased,
             checked,
@@ -153,7 +153,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs {
         Ok(())
     }
 
-    fn branches_end(&mut self, paths: &Paths<R::Unknown>, _ended: &Match<R::Unknown>) {
+    fn branches_end(&mut self, paths: &Paths, _ended: &Match) {
         // A `match` on a value out of the program whose branches ran
         // nothing ran nothing.
         if self
@@ -166,11 +166,11 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs {
 
     fn event(
         &mut self,
-        check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown>,
-        events: &[Event<R::Unknown>],
+        check: &mut Check<'s>,
+        paths: &Paths,
+        events: &[Event],
         index: usize,
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<()> {
         match events[index] {
             Event::ErasedMention { place } => {
                 check.count.place = place;
@@ -211,13 +211,13 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs {
 impl Runs {
     /// The end of a subject taken apart: how it is held, for its fields,
     /// and whether a `match` that runs may look at it.
-    fn taken<'s, R: Run<'s>>(
+    fn taken<'s>(
         &mut self,
-        check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown>,
-        events: &[Event<R::Unknown>],
+        check: &mut Check<'s>,
+        paths: &Paths,
+        events: &[Event],
         event: u32,
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<()> {
         let Event::EnterSubject { kind, place, .. } = events[event as usize] else {
             return Err(Wrong::Malformed.into());
         };
@@ -237,7 +237,7 @@ impl Runs {
         // stood for: where the answer matters, each is asked whether it
         // fits and can be built, once.
         let mut counted = false;
-        let mut count = |check: &mut Check<'s, R>, constructors: &mut u32| -> Rule<'s, (), R> {
+        let mut count = |check: &mut Check<'s>, constructors: &mut u32| -> Rule<()> {
             if let (false, true, Some(environment)) = (counted, *constructors > 1, environment) {
                 *constructors = check.fitting(type_, environment)?;
                 counted = true;

@@ -5,12 +5,12 @@ use std::sync::Arc;
 
 use luminus_kernel::{
     Blocked, Check, Conversion, Environment, Facts, Fresh, Given, Kernel, LeastRanks, Limits,
-    NotFrozen, Ranks, Refusal, Refused, Region, Run, Showing, Shown, Value, Writer, Wrong,
+    NotFrozen, Ranks, Refusal, Refused, Region, Showing, Shown, Value, Writer, Wrong,
 };
 use luminus_structures::Map;
 use luminus_terms::{
     Binder, Block, Bound, Declaration, Default, Kind, Known, Measure, Member, Read, Site, Target,
-    Term, TermBuilder, Unknown, Variable,
+    Term, TermBuilder, Variable,
 };
 
 fn frozen(builder: TermBuilder) -> Block {
@@ -621,27 +621,19 @@ fn a_term_nests_as_deep_as_the_stack_may_grow() {
     }
 }
 
-/// Someone who runs the rules with unknowns: it solves an unknown that
-/// stands alone to a term the test gives for the other side, and waits
-/// otherwise.
-struct Trial {
-    /// The term of each value the test may solve an unknown to.
-    terms: Map<Value<Unknown>, Term>,
-}
+/// The term of each value the test may solve an unknown to: the test
+/// drives the rules with unknowns, and holds this beside its check.
+type Terms = Map<Value, Term>;
 
-impl Run<'_> for Trial {
-    type Unknown = Unknown;
-}
-
-/// What conversion left blocked, gone on from as the test's run solves:
-/// a pair whose unknown stands alone against a value the test gave a term
-/// for is solved to it, and the rest is left.
-fn solved<'s>(check: &mut Check<'s, Trial>, blocked: Blocked<Unknown>) -> Conversion<Unknown> {
+/// What conversion left blocked, gone on from as the test solves: a pair
+/// whose unknown stands alone against a value the test gave a term for
+/// is solved to it, and the rest is left.
+fn solved(check: &mut Check<'_>, terms: &Terms, blocked: Blocked) -> Conversion {
     let mut left = Vec::new();
     for pair in check.blocked_pairs(blocked) {
         let solution = pair
             .headed()
-            .and_then(|(_, _, other)| check.run().terms.get(&other).copied());
+            .and_then(|(_, _, other)| terms.get(&other).copied());
         match (pair.headed(), solution) {
             (Some((unknown, Value::Unknown(_), _)), Some(solution)) => {
                 check
@@ -655,14 +647,15 @@ fn solved<'s>(check: &mut Check<'s, Trial>, blocked: Blocked<Unknown>) -> Conver
 }
 
 /// Whether two values convert, what conversion left blocked gone on
-/// from by the test's run (`solved`).
-fn converted<'s>(
-    check: &mut Check<'s, Trial>,
-    left: Value<Unknown>,
-    right: Value<Unknown>,
-) -> Result<Conversion<Unknown>, Wrong> {
+/// from by the test (`solved`).
+fn converted(
+    check: &mut Check<'_>,
+    terms: &Terms,
+    left: Value,
+    right: Value,
+) -> Result<Conversion, Wrong> {
     Ok(match check.conversion(left, right)? {
-        Conversion::Blocked(blocked) => solved(check, blocked),
+        Conversion::Blocked(blocked) => solved(check, terms, blocked),
         answer => answer,
     })
 }
@@ -683,25 +676,23 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     let sum = builder.application(add, &[unknown_term, zero]);
 
     let mut check = Check::new(
-        Trial {
-            terms: Map::default(),
-        },
-        Writer::over(builder),
+        Writer::over(builder).into(),
         Region::new(),
         Limits::default(),
     );
     let natural = value_of(&mut check, natural);
     check.declare_entry(unknown, natural).unwrap();
+    let mut terms = Terms::default();
     let mut value = |term| {
         let value = check.evaluate(term, Environment::EMPTY).unwrap();
-        check.run_mut().terms.insert(value, term);
+        terms.insert(value, term);
         value
     };
     let (unknown_value, zero, one, sum) =
         (value(unknown_term), value(zero), value(one), value(sum));
 
     // `add(?, 0)` against `0` waits on the unknown the `match` looks at.
-    let Ok(Conversion::Blocked(blocked)) = converted(&mut check, sum, zero) else {
+    let Ok(Conversion::Blocked(blocked)) = converted(&mut check, &terms, sum, zero) else {
         panic!("the sum does not wait");
     };
     assert_eq!(check.first_waits_on(blocked), Some(unknown));
@@ -719,10 +710,13 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     // With the unknown given `0`, the sum is `0`.
     let checkpoint = check.checkpoint();
     assert_eq!(
-        converted(&mut check, unknown_value, zero),
+        converted(&mut check, &terms, unknown_value, zero),
         Ok(Conversion::Equal)
     );
-    assert_eq!(converted(&mut check, sum, zero), Ok(Conversion::Equal));
+    assert_eq!(
+        converted(&mut check, &terms, sum, zero),
+        Ok(Conversion::Equal)
+    );
 
     // Given up, which takes the value back, and given `1` instead: the
     // sum is `1`, and nothing the first attempt computed or found equal
@@ -730,14 +724,17 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     check.rollback(checkpoint);
     assert!(check.writer().solution(unknown).is_none());
     assert_eq!(
-        converted(&mut check, unknown_value, one),
+        converted(&mut check, &terms, unknown_value, one),
         Ok(Conversion::Equal)
     );
     assert!(matches!(
-        converted(&mut check, sum, zero),
+        converted(&mut check, &terms, sum, zero),
         Ok(Conversion::Apart(_))
     ));
-    assert_eq!(converted(&mut check, sum, one), Ok(Conversion::Equal));
+    assert_eq!(
+        converted(&mut check, &terms, sum, one),
+        Ok(Conversion::Equal)
+    );
 }
 
 /// What a definition of the block opened to where it unfolds is not read
@@ -757,10 +754,7 @@ fn a_definition_opened_where_it_unfolds_is_shut_where_it_does_not() {
     let closed = builder.clock();
     let mention = builder.mention(Target::Own(member), None);
     let mut check = Check::new(
-        Trial {
-            terms: Map::default(),
-        },
-        Writer::over(builder),
+        Writer::over(builder).into(),
         Region::new(),
         Limits::default(),
     );
@@ -774,18 +768,15 @@ fn a_definition_opened_where_it_unfolds_is_shut_where_it_does_not() {
 }
 
 /// The value of a closed term.
-fn value_of<'s>(check: &mut Check<'s, Trial>, term: Term) -> Value<Unknown> {
+fn value_of<'s>(check: &mut Check<'s>, term: Term) -> Value {
     check.evaluate(term, Environment::EMPTY).unwrap()
 }
 
 /// The check of a block with a member `T`, a `type` with no
 /// constructor, and an unknown, by the test's run.
-fn with_a_type(builder: TermBuilder<'_>) -> Check<'_, Trial> {
+fn with_a_type(builder: TermBuilder<'_>) -> Check<'_> {
     Check::new(
-        Trial {
-            terms: Map::default(),
-        },
-        Writer::over(builder),
+        Writer::over(builder).into(),
         Region::new(),
         Limits::default(),
     )
@@ -827,10 +818,7 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
     let at_successor = builder.branch(&[(p, None)], zero);
     let chosen = builder.match_(called, motive, &[(0, at_zero), (1, at_successor)], None);
     let mut check = Check::new(
-        Trial {
-            terms: Map::default(),
-        },
-        Writer::over(builder),
+        Writer::over(builder).into(),
         Region::new(),
         Limits::default(),
     );
@@ -919,10 +907,7 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     let held_one = builder.tuple(&[one]);
     let natural = naturals.type_(&mut builder);
     let mut check = Check::new(
-        Trial {
-            terms: Map::default(),
-        },
-        Writer::over(builder),
+        Writer::over(builder).into(),
         Region::new(),
         Limits::default(),
     );
@@ -1070,8 +1055,8 @@ fn a_block_with_an_entry_open_does_not_freeze() {
         check.declare_entry(entry, natural).unwrap();
         check
     };
-    let freezes = |check: Check<'_, Trial>| {
-        let (frozen, _, _) = check.freeze(&[], |_, _, _| unreachable!("no group is set apart"));
+    let freezes = |check: Check<'_>| {
+        let (frozen, _) = check.freeze(&[]);
         frozen.map(|_| ())
     };
     assert_eq!(freezes(with_an_entry()), Err(NotFrozen::Open));
@@ -1083,23 +1068,16 @@ fn a_block_with_an_entry_open_does_not_freeze() {
 
 #[test]
 fn a_part_stands_twice_only_where_nothing_is_counted() {
-    let mut check = Check::new(
-        Trial {
-            terms: Map::default(),
-        },
-        Writer::default(),
-        Region::new(),
-        Limits::default(),
-    );
+    let mut check = Check::new(Writer::default().into(), Region::new(), Limits::default());
 
     // Walked where its uses count, a part stands once.
     let counted = check.sort(Fresh::NEW, None, false).unwrap();
     assert!(matches!(check.again(&counted), Err(Wrong::Misplaced)));
 
     // Walked as a part, its events stand where it is taken, once.
-    let apart = check
-        .walked(|check| check.sort(Fresh::NEW, None, false))
-        .unwrap();
+    let part = check.part_begins();
+    let walked = check.sort(Fresh::NEW, None, false);
+    let apart = check.part_ends(part, walked).unwrap();
     assert!(matches!(check.again(&apart), Err(Wrong::Misplaced)));
 
     // Walked where nothing is counted, it has no events, and stands again.
@@ -1114,58 +1092,69 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
 /// which the replay refuses in every build.
 #[test]
 fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
-    let mut check = Check::new(
-        Trial {
-            terms: Map::default(),
-        },
-        Writer::default(),
-        Region::new(),
-        Limits::default(),
-    );
-    let dropped = check
-        .walked(|check| {
-            // An event logged: a subject no rule takes stands as nothing.
-            let _subject = check.subject();
-            check.sort(Fresh::NEW, None, false)
-        })
-        .unwrap();
+    let mut check = Check::new(Writer::default().into(), Region::new(), Limits::default());
+    let part = check.part_begins();
+    // An event logged: a subject no rule takes stands as nothing.
+    let _subject = check.subject();
+    let walked = check.sort(Fresh::NEW, None, false);
+    let dropped = check.part_ends(part, walked).unwrap();
     drop(dropped);
     assert!(matches!(check.settle(), Err(Wrong::PartDropped)));
 }
 
 #[test]
 fn a_part_walked_is_taken_or_given_up() {
-    let mut check = Check::new(
-        Trial {
-            terms: Map::default(),
-        },
-        Writer::default(),
-        Region::new(),
-        Limits::default(),
-    );
+    let mut check = Check::new(Writer::default().into(), Region::new(), Limits::default());
     // Given up, they stand nowhere, said so.
-    let given_up = check
-        .walked(|check| {
-            // An event logged: a subject no rule takes stands as nothing.
-            let _subject = check.subject();
-            check.sort(Fresh::NEW, None, false)
-        })
-        .unwrap();
+    let part = check.part_begins();
+    // An event logged: a subject no rule takes stands as nothing.
+    let _subject = check.subject();
+    let walked = check.sort(Fresh::NEW, None, false);
+    let given_up = check.part_ends(part, walked).unwrap();
     check.given_up(given_up);
     assert!(check.settle().is_ok());
 
     // Walked aside, they stand nowhere at once, and the answer is the
     // walk's alone.
-    let sort = check
-        .aside(|check| {
-            // An event logged: a subject no rule takes stands as nothing.
-            let _subject = check.subject();
-            check
-                .sort(Fresh::NEW, None, false)
-                .map(|typed| typed.type_())
-        })
-        .unwrap();
+    let aside = check.aside_begins();
+    // An event logged: a subject no rule takes stands as nothing.
+    let _subject = check.subject();
+    let walked = check
+        .sort(Fresh::NEW, None, false)
+        .map(|typed| typed.type_());
+    let sort = check.aside_ends(aside, walked).unwrap();
     assert!(matches!(sort, Value::Sort(..)));
+    assert!(check.settle().is_ok());
+}
+
+/// The kernel runs no code of its driver: a driver opens a bracket around
+/// its own code and closes it with what the code answered. One it leaves
+/// open, as a `?` between the two ends would, or closes out of turn, is a
+/// fault of the driver, which the replay refuses in every build.
+#[test]
+fn a_bracket_left_open_is_a_fault_of_the_driver() {
+    let new = || Check::new(Writer::default().into(), Region::new(), Limits::default());
+    // Left open: the walk failed, and the driver went on.
+    let mut check = new();
+    let _part = check.part_begins();
+    assert!(matches!(check.settle(), Err(Wrong::LeftOpen)));
+
+    // Closed out of turn: the outer closes nothing, so the inner stays
+    // open once it is closed in turn.
+    let mut check = new();
+    let outer = check.aside_begins();
+    let inner = check.definition_walk_begins();
+    check.aside_ends(outer, ());
+    check.definition_walk_ends(inner, ());
+    assert!(matches!(check.settle(), Err(Wrong::LeftOpen)));
+
+    // Closed in turn, whatever the code between answered.
+    let mut check = new();
+    let outer = check.aside_begins();
+    let inner = check.at_last_begins();
+    let failed: Result<(), Wrong> = Err(Wrong::Malformed);
+    let failed = check.at_last_ends(inner, failed);
+    let _ = check.aside_ends(outer, failed);
     assert!(check.settle().is_ok());
 }
 

@@ -71,7 +71,7 @@ use crate::rules::crossing::CType;
 use crate::rules::layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, flag};
 use crate::rules::numbers::Numeric;
 use crate::rules::reading::{Relation, StandsFor};
-use crate::rules::run::{Part, Refusal, Run, Wrong};
+use crate::rules::run::{Part, Refusal, Wrong};
 use crate::rules::typing::Telescope;
 use crate::rules::value::{Arguments, Elimination, Global, LiteralNode, Rigid, RigidNode, Value};
 
@@ -94,15 +94,9 @@ pub(crate) struct Words {
 
 /// What a layout stopped at, kept while `has_layout` asks (`copies.rs`):
 /// each value it read that is not known.
-#[derive(Clone)]
-pub(crate) struct Stuck<U> {
-    pub(crate) at: Vec<Value<U>>,
-}
-
-impl<U> Default for Stuck<U> {
-    fn default() -> Self {
-        Self { at: Vec::new() }
-    }
+#[derive(Clone, Default)]
+pub(crate) struct Stuck {
+    pub(crate) at: Vec<Value>,
 }
 
 /// The values the facts among the fields of a record leave an unsigned
@@ -218,8 +212,8 @@ fn saturated(value: &Integer) -> i128 {
 
 /// A layout found: its value, and what a record around it reads of it.
 #[derive(Clone)]
-pub(crate) struct Laid<U> {
-    value: Value<U>,
+pub(crate) struct Laid {
+    value: Value,
     pub(crate) size: u64,
     align: u64,
     niche: Option<Niche>,
@@ -251,7 +245,7 @@ impl Niche {
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// A call of `layout` at one type, computed; none where it is stuck
     /// or is no such call.
     ///
@@ -262,7 +256,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         member: RigidNode,
         runs: &[Arguments],
-    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    ) -> Result<Option<Value>, Wrong> {
         let [run] = runs else {
             return Ok(None);
         };
@@ -312,13 +306,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Whether a type is known to be of class `ghost` or `tracked`.
-    fn erased(&mut self, type_: Value<R::Unknown>) -> Result<bool, Wrong> {
+    fn erased(&mut self, type_: Value) -> Result<bool, Wrong> {
         Ok(self.in_program(type_)? == Some(Answer::No))
     }
 
     /// Whether a value of a type is in the program; none where its class
     /// waits on an unknown, which a comparison that asked waits on.
-    pub(crate) fn in_program(&mut self, type_: Value<R::Unknown>) -> Result<Option<Answer>, Wrong> {
+    pub(crate) fn in_program(&mut self, type_: Value) -> Result<Option<Answer>, Wrong> {
         match self.class_of(type_) {
             Ok(class) => Ok(Some(class.in_program)),
             Err(Refusal::Stuck(_)) => Ok(None),
@@ -327,11 +321,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The call of `layout` at a type, as a value.
-    fn layout_at(
-        &mut self,
-        words: Words,
-        type_: Value<R::Unknown>,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+    fn layout_at(&mut self, words: Words, type_: Value) -> Result<Value, Wrong> {
         let function = Value::Rigid(self.state.rigid_member(words.call.mention));
         let arguments = self.state.run_of(&[type_]);
         self.state
@@ -352,13 +342,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Value::Rigid(layout) = self.weak_head(result)? else {
             return Ok(None);
         };
-        let shapes = LayoutNode::<Value<R::Unknown>>::SHAPES;
+        let shapes = LayoutNode::<Value>::SHAPES;
         let kind = self.field_former(layout, shaped(shapes, LayoutField::Scalar))?;
         let natural = self.field_former(layout, shaped(shapes, LayoutField::Number))?;
         let (Some(kind), Some(natural)) = (kind, natural) else {
             return Ok(None);
         };
-        let shapes = ScalarKind::<Value<R::Unknown>>::SHAPES;
+        let shapes = ScalarKind::<Value>::SHAPES;
         let Some(flag) = self.field_former(kind, shaped(shapes, ScalarField::Flag))? else {
             return Ok(None);
         };
@@ -404,16 +394,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A node of `Layout`.
-    fn laid_node(
-        &mut self,
-        words: Words,
-        node: LayoutNode<Value<R::Unknown>>,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+    fn laid_node(&mut self, words: Words, node: LayoutNode<Value>) -> Result<Value, Wrong> {
         self.layout_value(words.layout, node)
     }
 
     /// A closed `Natural` of this value.
-    fn laid_number(&mut self, words: Words, number: u128) -> Result<Value<R::Unknown>, Wrong> {
+    fn laid_number(&mut self, words: Words, number: u128) -> Result<Value, Wrong> {
         let low = number as u64;
         let high = (number >> 64) as u64;
         let mut digits = natural::from_word(low);
@@ -435,7 +421,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         size: u64,
         niche: Option<Niche>,
         c: CType,
-    ) -> Result<Laid<R::Unknown>, Wrong> {
+    ) -> Result<Laid, Wrong> {
         let kind = match kind {
             ScalarKind::Number { signed } => {
                 let signed = self.state.constructed(
@@ -471,7 +457,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The layout of a record of no byte: what a type of class `ghost` or
     /// `tracked` is, with its one link `.Erased(.End)` or none.
-    fn laid_empty(&mut self, words: Words, erased: bool) -> Result<Laid<R::Unknown>, Wrong> {
+    fn laid_empty(&mut self, words: Words, erased: bool) -> Result<Laid, Wrong> {
         let mut fields = self.laid_node(words, LayoutNode::End {})?;
         if erased {
             fields = self.laid_node(words, LayoutNode::Erased { rest: fields })?;
@@ -501,18 +487,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn laid(
         &mut self,
         words: Words,
-        type_: Value<R::Unknown>,
+        type_: Value,
         in_work: &mut Vec<Global>,
-    ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
+    ) -> Result<Option<Laid>, Wrong> {
         self.nested(|check| check.laid_here(words, type_, in_work))
     }
 
     fn laid_here(
         &mut self,
         words: Words,
-        type_: Value<R::Unknown>,
+        type_: Value,
         in_work: &mut Vec<Global>,
-    ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
+    ) -> Result<Option<Laid>, Wrong> {
         self.state.step()?;
         let type_ = self.weak_head(type_)?;
         if matches!(type_, Value::Sort(..)) {
@@ -547,7 +533,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// A layout stopped at a value that is not known: kept for whoever
     /// asks what it waits on (`copies.rs`, `has_layout`).
-    fn stuck_on(&mut self, value: Value<R::Unknown>) -> Option<Laid<R::Unknown>> {
+    fn stuck_on(&mut self, value: Value) -> Option<Laid> {
         if let Some(stuck) = &mut self.layout_stuck {
             stuck.at.push(value);
         }
@@ -558,10 +544,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn laid_former(
         &mut self,
         words: Words,
-        type_: Value<R::Unknown>,
+        type_: Value,
         rigid: Rigid,
         in_work: &mut Vec<Global>,
-    ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
+    ) -> Result<Option<Laid>, Wrong> {
         let node = self.state.region.rigids[rigid.0];
         let global = node.global();
         let given = node.arguments.unwrap_or(Arguments::NONE);
@@ -703,7 +689,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         words: Words,
         node: RigidNode,
         in_work: &mut Vec<Global>,
-    ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
+    ) -> Result<Option<Laid>, Wrong> {
         let global = node.global();
         let constructors = self.state.constructor_mentions(&self.work, node.mention);
         let declared = self.declared_former(global)?;
@@ -770,10 +756,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn laid_choices(
         &mut self,
         words: Words,
-        records: &[Laid<R::Unknown>],
+        records: &[Laid],
         needs_tag: bool,
         stated: Option<u8>,
-    ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
+    ) -> Result<Option<Laid>, Wrong> {
         let align = records.iter().map(|record| record.align).max().unwrap_or(1);
         let largest = records.iter().map(|record| record.size).max().unwrap_or(0);
         let mut chain = self.laid_node(
@@ -903,11 +889,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// its formers and of the fields of its tuple types, but behind an
     /// address: such a type holds itself and has no size. O(the nodes of
     /// the type read), on a stack of its own.
-    fn holds_in_work(
-        &mut self,
-        type_: Value<R::Unknown>,
-        in_work: &[Global],
-    ) -> Result<bool, Wrong> {
+    fn holds_in_work(&mut self, type_: Value, in_work: &[Global]) -> Result<bool, Wrong> {
         let mut work = vec![type_];
         while let Some(at) = work.pop() {
             self.state.step()?;
@@ -961,11 +943,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the fact meets an unknown of whoever runs the rules.
     fn narrowed(
         &mut self,
-        fact: Value<R::Unknown>,
-        variables: &[Value<R::Unknown>],
+        fact: Value,
+        variables: &[Value],
         values: &mut [Option<Values>],
     ) -> Result<bool, Wrong> {
-        let field_of = |check: &mut Self, side: Value<R::Unknown>| -> Result<_, Wrong> {
+        let field_of = |check: &mut Self, side: Value| -> Result<_, Wrong> {
             let side = check.state.force(&check.work, side)?;
             Ok(variables.iter().position(|&variable| variable == side))
         };
@@ -1043,7 +1025,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The number of a literal of a fixed integer type at or above zero.
-    fn word_number(&mut self, value: Value<R::Unknown>) -> Result<Option<i128>, Wrong> {
+    fn word_number(&mut self, value: Value) -> Result<Option<i128>, Wrong> {
         let Value::Literal(literal) = self.state.force(&self.work, value)? else {
             return Ok(None);
         };
@@ -1086,7 +1068,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         declared: RigidNode,
         number: usize,
         in_work: &mut Vec<Global>,
-    ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
+    ) -> Result<Option<Laid>, Wrong> {
         let constructors = self.state.constructor_mentions(&self.work, node.mention);
         let constructor = *constructors.get(number).ok_or(Wrong::Malformed)?;
         let (Some(telescope), _) = self.fields_of(node, constructor)? else {
@@ -1109,8 +1091,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mut telescope: Telescope,
         mut declared: Option<Telescope>,
         in_work: &mut Vec<Global>,
-    ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
-        let mut fields: Vec<Option<Laid<R::Unknown>>> = Vec::new();
+    ) -> Result<Option<Laid>, Wrong> {
+        let mut fields: Vec<Option<Laid>> = Vec::new();
         // The variable of each field, the types of those with no byte,
         // and the width of each unsigned integer, for the niches its
         // facts leave.
@@ -1256,7 +1238,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 /// How a value of several constructors crosses to C, where `words` asks:
 /// the C struct of its layout, read off the records, the bytes and the
 /// tag that fix it.
-fn variant<U>(words: Words, records: &[Laid<U>], size: u64, align: u64, tag: u32) -> Option<CType> {
+fn variant(words: Words, records: &[Laid], size: u64, align: u64, tag: u32) -> Option<CType> {
     if !words.crossing {
         return None;
     }

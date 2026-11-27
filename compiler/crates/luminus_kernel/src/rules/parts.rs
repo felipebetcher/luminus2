@@ -34,41 +34,41 @@
 //! the rule does with it. Space: the parts given, in the box.
 
 use crate::rules::check::Check;
-use crate::rules::run::{Refusal, Run};
+use crate::rules::run::Refusal;
 use crate::rules::typed::{Expected, Typed};
 use crate::rules::undecided::{Compared, GoesOn, Waiting};
 use crate::rules::value::Value;
 
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
 /// What a rule asks of the type of the part it asks for.
 #[derive(Clone, Copy, Debug)]
-pub enum PartAt<U> {
+pub enum PartAt {
     /// Nothing: the rule reads the type itself.
     Any,
     /// The part has this type: its type is compared with it as a part a
     /// rule asks at a type (`Check::has_type_or_waits`).
-    Type(Expected<U>),
+    Type(Expected),
     /// This type fits the part's.
-    Fits(Value<U>),
+    Fits(Value),
 }
 
 /// What a rule whose premises are parts answers to a step.
 #[must_use]
-pub enum PartStep<'s, R: Run<'s>, P: Parts<'s, R>> {
+pub enum PartStep<P: Parts> {
     /// A part, in its turn.
-    Asks(PartAsking<'s, R, P>),
+    Asks(PartAsking<P>),
     /// The comparison of the part's type is blocked: boxed, since it is
     /// rare.
-    Waits(Box<Waiting<R::Unknown, PartWaits<'s, R, P>>>),
+    Waits(Box<Waiting<PartWaits<P>>>),
     /// The rule's part, typed.
-    Typed(Typed<R::Unknown>),
+    Typed(Typed),
 }
 
 /// The state of a rule whose premises are parts: which part it asks
 /// next, and what it does with the part once its type is the one asked.
 /// Sealed: each such rule has one, in its module.
-pub trait Parts<'s, R: Run<'s>>: crate::rules::undecided::sealed::Sealed + Sized {
+pub trait Parts: crate::rules::undecided::sealed::Sealed + Sized {
     /// Which part the rule asks, for its driver.
     type Part: Copy;
 
@@ -81,47 +81,43 @@ pub trait Parts<'s, R: Run<'s>>: crate::rules::undecided::sealed::Sealed + Sized
     /// # Errors
     ///
     /// What the rule refuses of the part.
-    fn taken(
-        self: Box<Self>,
-        check: &mut Check<'s, R>,
-        part: Typed<R::Unknown>,
-    ) -> Rule<'s, PartStep<'s, R, Self>, R>;
+    fn taken<'s>(self: Box<Self>, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<Self>>;
 }
 
 /// A rule asks a part: the position of the part is entered.
 #[must_use]
-pub struct PartAsking<'s, R: Run<'s>, P: Parts<'s, R>> {
+pub struct PartAsking<P: Parts> {
     rule: Box<P>,
-    at: PartAt<R::Unknown>,
+    at: PartAt,
 }
 
 /// Where a rule whose premises are parts stopped at a blocked
 /// comparison: the step that asked, and the part it was given.
-pub struct PartWaits<'s, R: Run<'s>, P: Parts<'s, R>> {
-    asking: PartAsking<'s, R, P>,
-    part: Typed<R::Unknown>,
+pub struct PartWaits<P: Parts> {
+    asking: PartAsking<P>,
+    part: Typed,
 }
 
-impl<'s, R: Run<'s>, P: Parts<'s, R>> PartStep<'s, R, P> {
+impl<P: Parts> PartStep<P> {
     /// The step that asks the next part of a rule.
-    pub(crate) fn asks(rule: Box<P>, at: PartAt<R::Unknown>) -> Self {
+    pub(crate) fn asks(rule: Box<P>, at: PartAt) -> Self {
         Self::Asks(PartAsking { rule, at })
     }
 }
 
-impl<'s, R: Run<'s>, P: Parts<'s, R>> PartAsking<'s, R, P> {
+impl<'s, P: Parts> PartAsking<P> {
     /// Which part the rule asks.
     pub fn part(&self) -> P::Part {
         self.rule.asked()
     }
 
     /// What the rule asks of the part's type.
-    pub fn at(&self) -> PartAt<R::Unknown> {
+    pub fn at(&self) -> PartAt {
         self.at
     }
 
     /// The type the part is asked at, where it is asked at one.
-    pub fn expected(&self) -> Option<Expected<R::Unknown>> {
+    pub fn expected(&self) -> Option<Expected> {
         match self.at {
             PartAt::Type(expected) => Some(expected),
             PartAt::Any | PartAt::Fits(_) => None,
@@ -135,11 +131,7 @@ impl<'s, R: Run<'s>, P: Parts<'s, R>> PartAsking<'s, R, P> {
     /// # Errors
     ///
     /// `Mismatch`, `Level`, and what the rule refuses of the part.
-    pub fn answer(
-        self,
-        check: &mut Check<'s, R>,
-        part: Typed<R::Unknown>,
-    ) -> Rule<'s, PartStep<'s, R, P>, R> {
+    pub fn answer(self, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<P>> {
         let compared = match self.at {
             PartAt::Any => Compared::Holds,
             PartAt::Type(expected) if part.type_() == expected.type_() => Compared::Holds,
@@ -161,20 +153,17 @@ impl<'s, R: Run<'s>, P: Parts<'s, R>> PartAsking<'s, R, P> {
     }
 }
 
-impl<'s, R: Run<'s>, P: Parts<'s, R>> GoesOn<'s, R> for PartWaits<'s, R, P> {
-    type Step = PartStep<'s, R, P>;
+impl<P: Parts> GoesOn for PartWaits<P> {
+    type Step = PartStep<P>;
 
-    fn go_on(self, check: &mut Check<'s, R>) -> Rule<'s, PartStep<'s, R, P>, R> {
+    fn go_on<'s>(self, check: &mut Check<'s>) -> Rule<PartStep<P>> {
         self.asking.rule.taken(check, self.part)
     }
 }
 
-impl<'s, R: Run<'s>, P: Parts<'s, R>> crate::rules::undecided::sealed::Sealed
-    for PartWaits<'s, R, P>
-{
-}
+impl<P: Parts> crate::rules::undecided::sealed::Sealed for PartWaits<P> {}
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Refuses unless a type fits another, by conversion alone: what a
     /// rule whose premises are parts checks of a type it read off a part
     /// against what it derives (the top of this module), which solves
@@ -184,11 +173,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `Mismatch`, `Level` where the levels refuse, and the unknown the
     /// comparison waits on, where it is blocked.
-    pub(crate) fn fits_alone(
-        &mut self,
-        found: Value<R::Unknown>,
-        expected: Value<R::Unknown>,
-    ) -> Rule<'s, (), R> {
+    pub(crate) fn fits_alone(&mut self, found: Value, expected: Value) -> Rule<()> {
         match self.fit_or_waits(found, expected)? {
             Compared::Holds => Ok(()),
             Compared::Waits(blocked, _) => Err(self.refusal_of(blocked)),

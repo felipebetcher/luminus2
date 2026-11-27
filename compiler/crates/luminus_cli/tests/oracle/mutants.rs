@@ -123,6 +123,10 @@ impl Part {
             | Edit::Own(_)
             | Edit::Kind(_)
             | Edit::ExtraBinder
+            | Edit::GivesUnit
+            | Edit::Captures
+            | Edit::StepBefore { .. }
+            | Edit::NoItems
             | Edit::DropRespects
             | Edit::Swap { .. }
             | Edit::Double { .. }
@@ -238,6 +242,11 @@ pub enum Operator {
     /// A field of a constructor of a proposition is of type `Poison`,
     /// no proposition and not known to be objective.
     FieldNotObjective,
+    /// A field of a constructor, past the parameters of its former, not
+    /// held `ghost` and of a `type` that is no proposition, is of type
+    /// `OfItsThread`, of which no `NoMask` holds: a value of one thread
+    /// stored in a value that may cross to another (LUS4025).
+    FieldOfItsThread,
     /// A constructor of no field, where no type is a function type, is
     /// the body of a function.
     Lambda,
@@ -364,6 +373,28 @@ pub enum Operator {
     /// The block states it reads a rule of computation from one of its
     /// own members, which is no lemma of another block.
     OwnRule,
+    /// A statement that runs a call of a function of no binder stands just
+    /// before a statement, in code that runs, whose value is a call that
+    /// gives an `Opened` of an invariant of a kind written as a
+    /// constructor other than `.Local`: while the invariant is open, a
+    /// call that runs is no instruction it admits (LUS4024).
+    StepWhereOpened,
+    /// The cells of a `.Sequential(cells)` invariant opened in a sequence
+    /// that calls a sequential instruction, written as a list, are the
+    /// list of no cell wherever the block holds them: the one instruction
+    /// of the region stands at an address not among them (LUS4029).
+    EmptyCells,
+    /// A definition no member of its block mentions, whose body holds a
+    /// lambda that runs, takes one binder more, held `ghost`, of type
+    /// `Unshared`, in its type and in its body alike, and the first such
+    /// lambda reads it first: a value of a `ghost` type that no instance
+    /// says `Capturable`, captured (LUS4028).
+    CaptureOfFact,
+    /// A definition that counts a binder of a type used once gives the
+    /// value of `Unit`, in its type and in its body alike: a value of a
+    /// type that can be built ends no path, so nothing excuses the binder
+    /// it leaves unused (`language/syntax.md`, A path that has ended).
+    GivesUnit,
     /// The block is shown in a scope that answers no member for one row it
     /// states it read in a role (`Known::stating`). An admitted block
     /// states only the rows its walk asked, so the kernel asks that row
@@ -483,6 +514,28 @@ pub fn mutants(block: &Block, others: &Others) -> Vec<Mutant> {
         });
     }
     for member in block.members() {
+        if members.lambdas.contains(&member)
+            && !members.mentioned.contains(&member)
+            && matches!(
+                block
+                    .declaration(member)
+                    .map(|declared| block.form(declared.type_())),
+                Some(Form::FunctionType { .. })
+            )
+        {
+            found.push(Mutant {
+                operator: Operator::CaptureOfFact,
+                kind: None,
+                change: Change::CapturesMember(member),
+            });
+        }
+        if others.unit_value.is_some() && leaves_once(block, member) {
+            found.push(Mutant {
+                operator: Operator::GivesUnit,
+                kind: None,
+                change: Change::GivesUnitMember(member),
+            });
+        }
         if let Some(Declaration::Definition { type_, .. }) = block.declaration(member)
             && passes_opened(block, type_)
         {
@@ -540,6 +593,14 @@ struct Members {
     read: BTreeSet<(Member, usize)>,
     /// Members of the block a term mentions.
     mentioned: BTreeSet<Member>,
+    /// Definitions whose bodies hold a lambda that runs, no join point's.
+    lambdas: BTreeSet<Member>,
+    /// The lists of the cells of a `.Sequential(cells)` invariant opened
+    /// in a sequence that calls a sequential instruction.
+    cells: BTreeSet<Term>,
+    /// The occurrence of the declared type of the constructor in work,
+    /// whose binders are the parameters of its former and its fields.
+    constructor_type: Option<usize>,
 }
 
 fn term(found: &mut Vec<Mutant>, block: &Block, operator: Operator, seen: &Seen<'_>, edit: Edit) {
@@ -764,7 +825,44 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
         }
         Form::Sequence { statements, .. } => {
             let mut takes = false;
+            // The cells of a `.Sequential(cells)` invariant opened here,
+            // written as a list, and whether a statement here calls a
+            // sequential instruction.
+            let (mut cells, mut sequential) = (None, false);
             for (statement, form) in statements.iter().enumerate() {
+                let value = match form {
+                    SequenceStatement::Bind { value, .. }
+                    | SequenceStatement::Open { value, .. }
+                    | SequenceStatement::Take { value, .. } => Some(value),
+                    SequenceStatement::Join { .. } => None,
+                };
+                let kind = value.and_then(|value| opened_kind(block, value));
+                if let Some((2, given)) = kind
+                    && let Form::Application { arguments, .. } = block.form(given)
+                    && let Some(list) = arguments.iter().next()
+                    && matches!(block.form(list), Form::List { .. })
+                {
+                    cells = Some(list);
+                }
+                sequential |= value.is_some_and(|value| {
+                    head(block, value).is_some_and(|(other, member)| {
+                        matches!(
+                            other.known(member),
+                            Some(Known::Instruction(
+                                luminus_terms::Instruction::Sequential { .. }
+                            ))
+                        )
+                    })
+                });
+                if seen.runs && kind.is_some_and(|(number, _)| number != 1) {
+                    term(
+                        found,
+                        block,
+                        Operator::StepWhereOpened,
+                        seen,
+                        Edit::StepBefore { statement },
+                    );
+                }
                 match form {
                     SequenceStatement::Take { others, .. } => {
                         takes = true;
@@ -833,6 +931,11 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                         }
                     }
                 }
+            }
+            if let Some(list) = cells
+                && sequential
+            {
+                members.cells.insert(list);
             }
             if takes && !seen.in_type {
                 term(found, block, Operator::Applied, seen, Edit::Applied);
@@ -905,7 +1008,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
         | Form::Ap { .. }
         | Form::Unknown { .. } => {}
     }
-    if seen.binder_type
+    if seen.binder.is_some()
         && let Some(former) = seen.in_field
         && sort_class(block, former) == Some(Class::Proposition)
     {
@@ -916,6 +1019,58 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
             seen,
             Edit::Other(Other::PoisonType),
         );
+    }
+    if let (
+        Form::Function {
+            kind: Kinded::Is(Kind::Runs),
+            ..
+        },
+        Some(member),
+    ) = (seen.form, seen.member)
+        && seen.lambdas >= 1
+        && !seen.join
+    {
+        members.lambdas.insert(member);
+    }
+    if members.cells.contains(&seen.term)
+        && let (Some(member), Some(binders)) = (seen.member, seen.lists.clone())
+    {
+        found.push(Mutant {
+            operator: Operator::EmptyCells,
+            kind: None,
+            change: Change::NoItemsOf { member, binders },
+        });
+    }
+    if seen.root && seen.in_constructor.is_some() {
+        members.constructor_type = Some(seen.at);
+    }
+    if let Some((place, mark)) = seen.binder
+        && let Some(former) = seen.in_field
+        && seen.parent.is_some()
+        && seen.parent == members.constructor_type
+        && place >= parameters_of(block, former)
+        && mark != Some(Class::Ghost)
+        && sort_class(block, former) != Some(Class::Proposition)
+    {
+        term(
+            found,
+            block,
+            Operator::FieldOfItsThread,
+            seen,
+            Edit::Other(Other::OfItsThread),
+        );
+    }
+}
+
+/// How many parameters a former of the block has: the binders of its
+/// declared type.
+fn parameters_of(block: &Block, former: Member) -> usize {
+    let Some(declaration) = block.declaration(former) else {
+        return 0;
+    };
+    match block.form(declaration.type_()) {
+        Form::FunctionType { binders, .. } => binders.len(),
+        _ => 0,
     }
 }
 
@@ -1540,6 +1695,130 @@ fn stated(block: &Block, member: Member, found: &mut Vec<Mutant>) {
     if member.index() == 0 {
         push(found, Operator::OwnRule, Change::OwnRule(member));
     }
+}
+
+/// Whether a definition is a function that counts its binders, one of
+/// which is not held `ghost`, is no key and is of a type stated used
+/// once, and none of which may be of a type no value builds: given the
+/// value of `Unit`, it ends no path, and leaves that binder unused. A
+/// binder of a type no value builds would end every path, and excuse it
+/// (theory.md, rule 5).
+fn leaves_once(block: &Block, member: Member) -> bool {
+    let Some(Declaration::Definition { type_, body }) = block.declaration(member) else {
+        return false;
+    };
+    let (Form::FunctionType { kind, binders, .. }, Form::Function { .. }) =
+        (block.form(type_), block.form(body))
+    else {
+        return false;
+    };
+    matches!(kind, Kinded::Is(Kind::Runs | Kind::Tracked))
+        && (0..binders.len())
+            .all(|index| !may_be_unbuilt(block, binders.get(index).type_, &mut Vec::new()))
+        && (0..binders.len()).any(|index| {
+            let binder = binders.get(index);
+            binder.mark.is_none()
+                && !binder.constant
+                && block.free_range(binder.type_) == 0
+                && stated_once(block, binder.type_)
+        })
+}
+
+/// Where a term is a call that gives an `Opened` (`Known::Opened`) to a
+/// binder of its callee, and the kind of the invariant the `Opened`
+/// states is an argument of the call written as a constructor of its
+/// kind: the number of that constructor, `.Local` the second and
+/// `.Sequential(cells)` the third, and the argument. The invariant is
+/// open until the call (`language/concurrency.md`, Invariants).
+fn opened_kind(block: &Block, value: Term) -> Option<(usize, Term)> {
+    let Form::Application {
+        function,
+        arguments,
+    } = block.form(value)
+    else {
+        return None;
+    };
+    let Form::Mention(target, _) = block.form(function) else {
+        return None;
+    };
+    let (callee, member) = resolve(block, target)?;
+    let declaration = callee.declaration(member)?;
+    let Form::FunctionType { binders, .. } = callee.form(declaration.type_()) else {
+        return None;
+    };
+    (0..binders.len()).find_map(|position| {
+        let type_ = binders.get(position).type_;
+        let Form::Application {
+            function: former,
+            arguments: stated,
+        } = callee.form(type_)
+        else {
+            return None;
+        };
+        let Form::Mention(opened, _) = callee.form(former) else {
+            return None;
+        };
+        if !resolve(callee, opened)
+            .is_some_and(|(other, member)| other.known(member) == Some(Known::Opened))
+        {
+            return None;
+        }
+        // The kind is a binder of the callee before this one, given by the
+        // call.
+        let Some(Form::Variable(index)) = stated.iter().nth(1).map(|kind| callee.form(kind)) else {
+            return None;
+        };
+        let given = (position as u32)
+            .checked_sub(index + 1)
+            .and_then(|at| arguments.iter().nth(at as usize))?;
+        let (of, constructor) = head(block, given)?;
+        let Some(Declaration::Constructor { former, .. }) = of.declaration(constructor) else {
+            return None;
+        };
+        let number = of
+            .constructors(former)
+            .iter()
+            .position(|&each| each == constructor)?;
+        Some((number, given))
+    })
+}
+
+/// Whether a type may be one no value builds: a `type` each of whose
+/// constructors has a field of such a type (theory.md, rule 5), read
+/// through the head of each type, and a `type` met again on the way.
+/// Every other type is one a value builds. It may say yes where the
+/// kernel builds one, never no where it builds none.
+fn may_be_unbuilt(block: &Block, type_: Term, seen: &mut Vec<(*const Block, Member)>) -> bool {
+    let Some((other, former)) = head(block, type_) else {
+        return false;
+    };
+    let Some(Declaration::Former {
+        type_: declared, ..
+    }) = other.declaration(former)
+    else {
+        return false;
+    };
+    let key = (std::ptr::from_ref(other), former);
+    if seen.contains(&key) {
+        return true;
+    }
+    seen.push(key);
+    let parameters = match other.form(declared) {
+        Form::FunctionType { binders, .. } => binders.len(),
+        _ => 0,
+    };
+    let unbuilt = other.constructors(former).iter().all(|&constructor| {
+        let Some(declaration) = other.declaration(constructor) else {
+            return false;
+        };
+        let Form::FunctionType { binders, .. } = other.form(declaration.type_()) else {
+            return false;
+        };
+        (parameters..binders.len())
+            .any(|field| may_be_unbuilt(other, binders.get(field).type_, seen))
+    });
+    seen.pop();
+    unbuilt
 }
 
 /// Whether the result of a type, past every binder, is the `Natural`.

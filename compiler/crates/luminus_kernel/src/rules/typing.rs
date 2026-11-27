@@ -74,6 +74,7 @@
 //! itself is O(1) for each part it is given, beside the class of the type
 //! of a binder.
 
+use luminus_terms::Unknown;
 use luminus_terms::{
     Binder, Bound, Class, Declaration, Default, Form, Kind, Kinded, Known, Name, Read,
     SequenceStatement, Site, StatementCursor, Target, Term, Variable,
@@ -97,8 +98,8 @@ use crate::rules::matching::{
 };
 use crate::rules::numbers::Numeric;
 use crate::rules::parts::{PartStep, Parts};
-use crate::rules::run::{Conversion, Differ, Part, Refusal, Run, Wrong};
-use crate::rules::typed::{Expected, Over, Typed, Work};
+use crate::rules::run::{Conversion, Differ, Part, Refusal, Wrong};
+use crate::rules::typed::{Expected, Fresh, Typed};
 use crate::rules::undecided::{Compared, Comparison, Fitted, GoesOn, Next, Waiting};
 use crate::rules::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
 
@@ -182,11 +183,11 @@ impl Names {
 /// the statements written, and the statements that took a value apart,
 /// which end with it. Only the rules make one and add to it.
 #[derive(Debug)]
-pub struct Sequence<U> {
+pub struct Sequence {
     /// The environment it stands in.
     outside: Environment,
     pub(crate) names: Names,
-    expected: Option<Expected<U>>,
+    expected: Option<Expected>,
     owes: bool,
     /// Whether its rules write its statements: its node is to write.
     pub(crate) writes: bool,
@@ -196,20 +197,20 @@ pub struct Sequence<U> {
     /// What its statements left open to its end, in the order they
     /// opened it: what a statement that took a value apart learned, and
     /// the rest of the sequence a label made its body.
-    pub(crate) opened: Vec<Opened<U>>,
+    pub(crate) opened: Vec<Opened>,
 }
 
 /// What a statement of a sequence leaves open to the end of the sequence.
 #[derive(Debug)]
-pub(crate) enum Opened<U> {
-    Taking(Taking<U>),
+pub(crate) enum Opened {
+    Taking(Taking),
     Label(crate::rules::join::LabelFrame),
     /// A variable a statement opened, defined as the constructor of its
     /// names to the end of the sequence: the refinement before it.
-    Refined(Option<crate::rules::value::Refinement<U>>),
+    Refined(Option<crate::rules::value::Refinement>),
 }
 
-impl<U: Copy> Sequence<U> {
+impl Sequence {
     /// The environment of the names bound so far.
     #[must_use]
     pub fn inside(&self) -> Environment {
@@ -218,7 +219,7 @@ impl<U: Copy> Sequence<U> {
 
     /// The type expected of it, where one is known.
     #[must_use]
-    pub fn expected(&self) -> Option<Expected<U>> {
+    pub fn expected(&self) -> Option<Expected> {
         self.expected
     }
 
@@ -232,7 +233,7 @@ impl<U: Copy> Sequence<U> {
         &mut self.names
     }
 
-    pub(crate) fn set_expected(&mut self, expected: Expected<U>) {
+    pub(crate) fn set_expected(&mut self, expected: Expected) {
         self.expected = Some(expected);
     }
 
@@ -262,50 +263,46 @@ pub(crate) struct StatementAt(u32);
 /// (`DeclaringBinding::answer`, `Binding::answer`).
 #[derive(Debug)]
 #[must_use]
-pub struct Binding<U> {
+pub struct Binding {
     mark: Option<Class>,
     /// Whether the statement binds a constant: its value is one the
     /// checker computes.
     constant: bool,
     /// Where the position of the value was entered.
     entry: crate::rules::count::Entry,
-    declared: Option<Value<U>>,
+    declared: Option<Value>,
     /// The type the statement writes, typed.
-    written: Option<Typed<U>>,
+    written: Option<Typed>,
     raised: Raised,
     /// Where the statement writes no type: the value as a subject, and
     /// whether its position is counted.
     untyped: Option<(Subject, bool)>,
 }
 
-impl<U: Copy> Binding<U> {
+impl Binding {
     /// The type the statement declares, which its value is checked
     /// against.
     #[must_use]
-    pub fn declared(&self) -> Option<Value<U>> {
+    pub fn declared(&self) -> Option<Value> {
         self.declared
     }
 
     /// The type the statement declares, as the type its value is asked
     /// at.
     #[must_use]
-    pub fn expected(&self) -> Option<Expected<U>> {
+    pub fn expected(&self) -> Option<Expected> {
         self.declared.map(Expected::of)
     }
 }
 
-impl<U: Copy + PartialEq> Binding<U> {
+impl Binding {
     /// The value, walked in the position of the name: compared with the
     /// type the statement declares, before anything of it is taken.
     ///
     /// # Errors
     ///
     /// `Mismatch`, and the unknown the comparison waits on.
-    pub fn answer<'s, R: Run<'s, Unknown = U>>(
-        self,
-        check: &mut Check<'s, R>,
-        value: Typed<U>,
-    ) -> Rule<'s, Next<'s, R, Valued<U>>, R> {
+    pub fn answer<'s>(self, check: &mut Check<'s>, value: Typed) -> Rule<Next<Valued>> {
         let valued = Valued {
             binding: self,
             value,
@@ -329,7 +326,7 @@ impl<U: Copy + PartialEq> Binding<U> {
     }
 
     /// The position of the name, left.
-    fn left<'s, R: Run<'s, Unknown = U>>(&self, check: &mut Check<'s, R>, type_: Value<U>) {
+    fn left<'s>(&self, check: &mut Check<'s>, type_: Value) {
         match &self.untyped {
             None => check.leave(),
             Some((subject, counted)) => {
@@ -344,14 +341,14 @@ impl<U: Copy + PartialEq> Binding<U> {
 /// The first step of a statement that binds one name: the position of
 /// its type is entered, and the driver walks the type it writes there.
 #[must_use]
-pub struct DeclaringBinding<U> {
+pub struct DeclaringBinding {
     inside: Environment,
     mark: Option<Class>,
     constant: bool,
-    of: std::marker::PhantomData<U>,
+    of: std::marker::PhantomData<Unknown>,
 }
 
-impl<U: Copy> DeclaringBinding<U> {
+impl DeclaringBinding {
     /// The environment the type is walked in.
     #[must_use]
     pub fn inside(&self) -> Environment {
@@ -365,11 +362,7 @@ impl<U: Copy> DeclaringBinding<U> {
     ///
     /// `Misplaced`, `NotAType`, and what the class of the type refuses
     /// of the mark.
-    pub fn answer<'s, R: Run<'s, Unknown = U>>(
-        self,
-        check: &mut Check<'s, R>,
-        written: Option<Typed<U>>,
-    ) -> Rule<'s, Binding<U>, R> {
+    pub fn answer<'s>(self, check: &mut Check<'s>, written: Option<Typed>) -> Rule<Binding> {
         let Self { mark, constant, .. } = self;
         let taken = match &written {
             Some(written) => check.take(written),
@@ -425,12 +418,12 @@ impl<U: Copy> DeclaringBinding<U> {
 /// A statement that binds one name, its value compared with its type and
 /// not taken yet: what is left is to bind the name in the sequence.
 #[must_use]
-pub struct Valued<U> {
-    binding: Binding<U>,
-    value: Typed<U>,
+pub struct Valued {
+    binding: Binding,
+    value: Typed,
 }
 
-impl<U: Copy + PartialEq> Valued<U> {
+impl Valued {
     /// The value, taken in the position of the name, and the name bound
     /// from the next statement on, named `name`: the answer is the
     /// binding. The name's binder is open in the writer, and the writer
@@ -439,12 +432,12 @@ impl<U: Copy + PartialEq> Valued<U> {
     /// # Errors
     ///
     /// `Misplaced`, and what the class of the type refuses of the mark.
-    pub fn bound<'s, R: Run<'s, Unknown = U>>(
+    pub fn bound<'s>(
         self,
-        check: &mut Check<'s, R>,
-        sequence: &mut Sequence<U>,
+        check: &mut Check<'s>,
+        sequence: &mut Sequence,
         name: Option<Name>,
-    ) -> Rule<'s, Value<U>, R> {
+    ) -> Rule<Value> {
         let Self { binding, mut value } = self;
         let type_ = binding.declared.unwrap_or(value.type_());
         let holding = check.holds_bound(&mut value);
@@ -476,7 +469,7 @@ impl<U: Copy + PartialEq> Valued<U> {
             &members,
         )?;
         check.local_holds(named, holding);
-        if Check::<'s, R>::WRITES && sequence.writes {
+        if check.writes() && sequence.writes {
             let at = sequence.next_at();
             let stated = match &binding.written {
                 Some(written) => check.statement_part(at, 0, written)?,
@@ -499,30 +492,26 @@ impl<U: Copy + PartialEq> Valued<U> {
 
     /// A refused comparison: the position of the name is left, and the
     /// refusal is the answer.
-    fn refusing<'s, R: Run<'s, Unknown = U>>(
-        self,
-        check: &mut Check<'s, R>,
-        refusal: Refusal<U>,
-    ) -> Refusal<U> {
+    fn refusing<'s>(self, check: &mut Check<'s>, refusal: Refusal) -> Refusal {
         let type_ = self.binding.declared.unwrap_or(self.value.type_());
         self.binding.left(check, type_);
         refusal
     }
 }
 
-impl<'s, R: Run<'s>> GoesOn<'s, R> for Valued<R::Unknown> {
+impl GoesOn for Valued {
     type Step = Self;
 
-    fn go_on(self, _: &mut Check<'s, R>) -> Rule<'s, Self, R> {
+    fn go_on<'s>(self, _: &mut Check<'s>) -> Rule<Self> {
         Ok(self)
     }
 
-    fn refused(self, check: &mut Check<'s, R>, refusal: Refusal<R::Unknown>) -> Rule<'s, Self, R> {
+    fn refused<'s>(self, check: &mut Check<'s>, refusal: Refusal) -> Rule<Self> {
         Err(self.refusing(check, refusal))
     }
 }
 
-impl<U> crate::rules::undecided::sealed::Sealed for Valued<U> {}
+impl crate::rules::undecided::sealed::Sealed for Valued {}
 
 /// The first step of the rule of a type read for its value alone
 /// (`Check::read_type`): its position is entered.
@@ -537,11 +526,7 @@ impl ReadingType {
     /// # Errors
     ///
     /// `Misplaced`, `NotAType`, and the unknown its type waits on.
-    pub fn answer<'s, R: Run<'s>>(
-        self,
-        check: &mut Check<'s, R>,
-        typed: Typed<R::Unknown>,
-    ) -> Rule<'s, Value<R::Unknown>, R> {
+    pub fn answer<'s>(self, check: &mut Check<'s>, typed: Typed) -> Rule<Value> {
         let Self { entered: () } = self;
         let taken = check.take(&typed);
         check.leave();
@@ -554,16 +539,16 @@ impl ReadingType {
 /// The end of a sequence whose result is compared with the type
 /// expected of it (`Check::sequence_ends`): what the statements opened is
 /// in force until the comparison is answered.
-pub struct SequenceEnds<'s, R: Run<'s>> {
-    node: Over<'s, R>,
-    sequence: Sequence<R::Unknown>,
-    result: Typed<R::Unknown>,
+pub struct SequenceEnds {
+    node: Fresh,
+    sequence: Sequence,
+    result: Typed,
 }
 
-impl<'s, R: Run<'s>> SequenceEnds<'s, R> {
+impl<'s> SequenceEnds {
     /// The result, at the type of the sequence: taken, and then what the
     /// statements opened ends, and the node is written.
-    fn ended(self, check: &mut Check<'s, R>) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn ended(self, check: &mut Check<'s>) -> Rule<Typed> {
         let Self {
             node,
             mut sequence,
@@ -604,9 +589,9 @@ impl<'s, R: Run<'s>> SequenceEnds<'s, R> {
     /// the labels close, whatever the answer of the result; the writer
     /// stands where the sequence does.
     fn closed(
-        check: &mut Check<'s, R>,
-        node: Over<'s, R>,
-        sequence: &mut Sequence<R::Unknown>,
+        check: &mut Check<'s>,
+        node: Fresh,
+        sequence: &mut Sequence,
         held: &mut Vec<Holding>,
     ) -> Result<(), Wrong> {
         let mut closed = Ok(());
@@ -626,33 +611,25 @@ impl<'s, R: Run<'s>> SequenceEnds<'s, R> {
 
     /// A refused comparison of the result: what the statements opened
     /// ends, and the refusal is the answer.
-    fn refusing(
-        mut self,
-        check: &mut Check<'s, R>,
-        refusal: Refusal<R::Unknown>,
-    ) -> Refusal<R::Unknown> {
+    fn refusing(mut self, check: &mut Check<'s>, refusal: Refusal) -> Refusal {
         let _ = Self::closed(check, self.node, &mut self.sequence, &mut Vec::new());
         refusal
     }
 }
 
-impl<'s, R: Run<'s>> GoesOn<'s, R> for SequenceEnds<'s, R> {
-    type Step = Typed<R::Unknown>;
+impl GoesOn for SequenceEnds {
+    type Step = Typed;
 
-    fn go_on(self, check: &mut Check<'s, R>) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn go_on<'s>(self, check: &mut Check<'s>) -> Rule<Typed> {
         self.ended(check)
     }
 
-    fn refused(
-        self,
-        check: &mut Check<'s, R>,
-        refusal: Refusal<R::Unknown>,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn refused<'s>(self, check: &mut Check<'s>, refusal: Refusal) -> Rule<Typed> {
         Err(self.refusing(check, refusal))
     }
 }
 
-impl<'s, R: Run<'s>> crate::rules::undecided::sealed::Sealed for SequenceEnds<'s, R> {}
+impl crate::rules::undecided::sealed::Sealed for SequenceEnds {}
 
 /// The fields of a record type, for whoever reads their names.
 #[derive(Debug)]
@@ -694,21 +671,21 @@ impl Record {
 /// What a driver answers for a binder of a function type or of a tuple
 /// type: its name, its mark, and its type typed.
 #[derive(Debug)]
-pub struct BinderPart<U> {
+pub struct BinderPart {
     pub name: Option<Name>,
     pub mark: Option<Class>,
     /// Whether its type is written `constant T`: a key.
     pub constant: bool,
-    pub type_: Typed<U>,
+    pub type_: Typed,
 }
 
 /// What a binder writes for a call that leaves it out: nothing, `= _`,
 /// or a default typed, which has the type of the binder.
 #[derive(Debug)]
-pub enum DefaultPart<U> {
+pub enum DefaultPart {
     Written,
     Found,
-    Given(Typed<U>),
+    Given(Typed),
 }
 
 /// A statement of a sequence of a finished term, with nothing borrowed.
@@ -744,21 +721,21 @@ enum Statement {
     },
 }
 
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
 /// A refusal of a rule, as the error of whoever drives it.
-pub(crate) fn refusal<U, E: From<Refusal<U>>>(wrong: Wrong) -> E {
+pub(crate) fn refusal<E: From<Refusal>>(wrong: Wrong) -> E {
     Refusal::Wrong(wrong).into()
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// The value with definitions opened until its head is none, and a
     /// call that is then stuck read by a rule of computation.
     ///
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn weak_head(&mut self, value: Value<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
+    pub fn weak_head(&mut self, value: Value) -> Result<Value, Wrong> {
         let mut from = value;
         loop {
             // What the neutral is found whole by rests on all that is read
@@ -825,7 +802,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn waits_on(&mut self, value: Value<R::Unknown>) -> Result<Option<R::Unknown>, Wrong> {
+    pub fn waits_on(&mut self, value: Value) -> Result<Option<Unknown>, Wrong> {
         let start = self.reading_starts();
         let weak = self.weak_head(value)?;
         // A rule that would read the head once an unknown is solved.
@@ -834,7 +811,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Why a value is not what a rule asks: it waits on the unknown at its
     /// head, or it is wrong.
-    pub(crate) fn refuse(&self, value: Value<R::Unknown>, wrong: Wrong) -> Refusal<R::Unknown> {
+    pub(crate) fn refuse(&self, value: Value, wrong: Wrong) -> Refusal {
         match self.state.flexible(value) {
             Some(unknown) => Refusal::Stuck(unknown),
             None => Refusal::Wrong(wrong),
@@ -847,15 +824,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `NotAFunction` where the type is no function type, and where it
     /// waits on an unknown, that unknown.
-    pub fn telescope(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Telescope, R> {
+    pub fn telescope(&mut self, type_: Value) -> Rule<Telescope> {
         self.telescope_or(type_, Wrong::NotAFunction)
     }
 
-    pub(crate) fn telescope_or(
-        &mut self,
-        type_: Value<R::Unknown>,
-        wrong: Wrong,
-    ) -> Rule<'s, Telescope, R> {
+    pub(crate) fn telescope_or(&mut self, type_: Value, wrong: Wrong) -> Rule<Telescope> {
         match self.weak_head(type_)? {
             Value::FunctionType(closure) => Ok(self.telescope_of(closure)?),
             Value::Over(over) => Ok(self.over_telescope(over)?),
@@ -872,7 +845,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The fields of a type, where it is a record: a tuple type, or a
     /// `type` of one constructor applied to its parameters.
-    pub(crate) fn record(&mut self, type_: Value<R::Unknown>) -> Result<Option<Record>, Wrong> {
+    pub(crate) fn record(&mut self, type_: Value) -> Result<Option<Record>, Wrong> {
         let former = match self.weak_head(type_)? {
             Value::TupleType(closure) => {
                 return Ok(Some(Record {
@@ -949,9 +922,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The unknown the type or an index waits on, and the bound.
     pub(crate) fn record_by_constructor(
         &mut self,
-        type_: Value<R::Unknown>,
-        value: Option<Value<R::Unknown>>,
-    ) -> Rule<'s, Option<(Record, u32)>, R> {
+        type_: Value,
+        value: Option<Value>,
+    ) -> Rule<Option<(Record, u32)>> {
         if let Some(record) = self.record(type_)? {
             return Ok(Some((record, 0)));
         }
@@ -1011,7 +984,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The fields of a type that must be a record.
-    pub(crate) fn record_or_refuse(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Record, R> {
+    pub(crate) fn record_or_refuse(&mut self, type_: Value) -> Rule<Record> {
         match self.record(type_)? {
             Some(record) => Ok(record),
             None => {
@@ -1042,7 +1015,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn telescope_with_row(
         &mut self,
         mut telescope: Telescope,
-        row: crate::rules::value::RowNode<R::Unknown>,
+        row: crate::rules::value::RowNode,
     ) -> Telescope {
         if matches!(row, crate::rules::value::RowNode::Pointwise { .. }) {
             // A proof of an equality of two functions is erased.
@@ -1058,7 +1031,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// holds how many are given.
     fn side_telescope(
         &mut self,
-        type_: Value<R::Unknown>,
+        type_: Value,
         constructor: Option<u32>,
     ) -> Result<(Telescope, u32), Wrong> {
         match (self.weak_head(type_)?, constructor) {
@@ -1084,7 +1057,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// proof of it is erased.
     pub(crate) fn over_telescope(
         &mut self,
-        over: crate::rules::value::Over<R::Unknown>,
+        over: crate::rules::value::Over,
     ) -> Result<Telescope, Wrong> {
         let crate::rules::value::RowNode::Over {
             left,
@@ -1109,8 +1082,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn over_result(
         &mut self,
         telescope: &Telescope,
-        node: crate::rules::value::RowNode<R::Unknown>,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+        node: crate::rules::value::RowNode,
+    ) -> Result<Value, Wrong> {
         let crate::rules::value::RowNode::Over {
             former,
             sort,
@@ -1144,7 +1117,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(self.equal_at(former, sort, of_one, of_other))
     }
 
-    fn row_of(&self, telescope: &Telescope) -> Option<crate::rules::value::RowNode<R::Unknown>> {
+    fn row_of(&self, telescope: &Telescope) -> Option<crate::rules::value::RowNode> {
         let row = luminus_structures::Id::from_index(telescope.row? as usize);
         Some(self.state.region.rows[row])
     }
@@ -1208,10 +1181,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `ArgumentCount` where every binder has a value.
-    pub fn parameter_expected(
-        &mut self,
-        telescope: &Telescope,
-    ) -> Result<Expected<R::Unknown>, Wrong> {
+    pub fn parameter_expected(&mut self, telescope: &Telescope) -> Result<Expected, Wrong> {
         Ok(Expected::of(self.parameter(telescope)?))
     }
 
@@ -1220,7 +1190,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `ArgumentCount` where every binder has a value.
-    pub fn parameter(&mut self, telescope: &Telescope) -> Result<Value<R::Unknown>, Wrong> {
+    pub fn parameter(&mut self, telescope: &Telescope) -> Result<Value, Wrong> {
         if let Some(crate::rules::value::RowNode::Fields { types, parameters }) =
             self.row_of(telescope)
         {
@@ -1248,11 +1218,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `ArgumentCount` where every binder has a value.
-    pub(crate) fn give(
-        &mut self,
-        telescope: &mut Telescope,
-        value: Value<R::Unknown>,
-    ) -> Result<(), Wrong> {
+    pub(crate) fn give(&mut self, telescope: &mut Telescope, value: Value) -> Result<(), Wrong> {
         if telescope.given == telescope.count {
             return Err(Wrong::ArgumentCount);
         }
@@ -1267,7 +1233,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `ArgumentCount` where every binder has a value.
-    pub fn bind(&mut self, telescope: &mut Telescope) -> Result<Value<R::Unknown>, Wrong> {
+    pub fn bind(&mut self, telescope: &mut Telescope) -> Result<Value, Wrong> {
         let type_ = self.parameter(telescope)?;
         let local = self.state.region.local(type_);
         self.give(telescope, local)?;
@@ -1280,7 +1246,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `ArgumentCount` where a binder has none.
-    pub fn result(&mut self, telescope: &Telescope) -> Result<Value<R::Unknown>, Wrong> {
+    pub fn result(&mut self, telescope: &Telescope) -> Result<Value, Wrong> {
         if telescope.given != telescope.count {
             return Err(Wrong::ArgumentCount);
         }
@@ -1320,11 +1286,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `Mismatch`, `Level` where the levels refuse.
-    pub fn fits(
-        &mut self,
-        found: Value<R::Unknown>,
-        expected: Value<R::Unknown>,
-    ) -> Rule<'s, Fitted<R::Unknown, ()>, R> {
+    pub fn fits(&mut self, found: Value, expected: Value) -> Rule<Fitted<()>> {
         let waiting = match self.fit_or_waits(found, expected)? {
             Compared::Holds => Vec::new(),
             Compared::Waits(blocked, comparison) => vec![(blocked, comparison)],
@@ -1335,11 +1297,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a type found fits the type expected, as `fits`, where the
     /// comparison is not blocked; where it is, the pairs and the two
     /// types, for whoever goes on from them (`fitted_after`).
-    pub(crate) fn fit_or_waits(
-        &mut self,
-        found: Value<R::Unknown>,
-        expected: Value<R::Unknown>,
-    ) -> Rule<'s, Compared<R::Unknown>, R> {
+    pub(crate) fn fit_or_waits(&mut self, found: Value, expected: Value) -> Rule<Compared> {
         self.level_refused = false;
         let comparison = Comparison { found, expected };
         match self.conversion_fit(found, expected)? {
@@ -1360,9 +1318,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// unknown a blocked answer waits on.
     pub(crate) fn fitted_after(
         &mut self,
-        Comparison { found, expected }: Comparison<R::Unknown>,
-        answer: Conversion<R::Unknown>,
-    ) -> Rule<'s, (), R> {
+        Comparison { found, expected }: Comparison,
+        answer: Conversion,
+    ) -> Rule<()> {
         match answer {
             Conversion::Equal => Ok(()),
             // A comparison that a fact about levels refused is refused
@@ -1388,12 +1346,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `Mismatch`, `Level` where the levels refuse, and what `value`
     /// refuses.
-    pub(crate) fn has_type_or_waits<E: From<Refusal<R::Unknown>>>(
+    pub(crate) fn has_type_or_waits<E: From<Refusal>>(
         &mut self,
-        found: Value<R::Unknown>,
-        expected: Value<R::Unknown>,
-        value: impl FnOnce(&mut Self) -> Result<Value<R::Unknown>, E>,
-    ) -> Result<Compared<R::Unknown>, E> {
+        found: Value,
+        expected: Value,
+        value: impl FnOnce(&mut Self) -> Result<Value, E>,
+    ) -> Result<Compared, E> {
         let sorts = (
             self.weak_head(found).map_err(refusal)?,
             self.weak_head(expected).map_err(refusal)?,
@@ -1421,7 +1379,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `NotAType`, and the unknown the type waits on.
-    pub fn is_sort(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Found, R> {
+    pub fn is_sort(&mut self, type_: Value) -> Rule<Found> {
         match self.weak_head(type_)? {
             Value::Sort(_, level) => Ok(level),
             other => Err(self.refuse(other, Wrong::NotAType)),
@@ -1435,13 +1393,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `Malformed` where the node read is no sort.
-    pub fn sort(
-        &mut self,
-        node: Over<'s, R>,
-        class: Option<Class>,
-        lowest: bool,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let site = match Check::<'s, R>::existing(node) {
+    pub fn sort(&mut self, node: Fresh, class: Option<Class>, lowest: bool) -> Rule<Typed> {
+        let site = match Check::<'s>::existing(node) {
             Some((term, _)) => match self.work.form(term) {
                 Form::Sort(_, site) => site,
                 _ => return Err(Wrong::Malformed.into()),
@@ -1460,8 +1413,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `Undeclared` where the member has no type yet.
-    pub fn mention(&mut self, node: Over<'s, R>, target: Target) -> Rule<'s, Typed<R::Unknown>, R> {
-        let site = match Check::<'s, R>::existing(node) {
+    pub fn mention(&mut self, node: Fresh, target: Target) -> Rule<Typed> {
+        let site = match Check::<'s>::existing(node) {
             Some((term, _)) => match self.work.form(term) {
                 Form::Mention(_, site) => site,
                 _ => return Err(Wrong::Malformed.into()),
@@ -1495,11 +1448,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `Undeclared` where the member has no type yet.
-    pub fn mention_type(
-        &mut self,
-        target: Target,
-        site: Option<Site>,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+    pub fn mention_type(&mut self, target: Target, site: Option<Site>) -> Result<Value, Wrong> {
         let root = self.state.root;
         let mention = self.state.mention_of(&self.work, root, target, site)?;
         let global = mention.global();
@@ -1549,11 +1498,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `NotARecord`, `FieldCount`, and the unknown the type waits on.
     pub fn projection(
         &mut self,
-        node: Over<'s, R>,
-        value: Typed<R::Unknown>,
+        node: Fresh,
+        value: Typed,
         subject: &Subject,
         field: u32,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    ) -> Rule<Typed> {
         let holding = self.take_passing(&value)?;
         let value_type = value.type_();
         let whole = self.value(&value)?;
@@ -1589,10 +1538,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `NotARecord`, `FieldCount`, and the unknown the type waits on.
     pub fn field_type(
         &mut self,
-        value_type: Value<R::Unknown>,
-        whole: Value<R::Unknown>,
+        value_type: Value,
+        whole: Value,
         field: u32,
-    ) -> Rule<'s, (Option<Class>, Value<R::Unknown>), R> {
+    ) -> Rule<(Option<Class>, Value)> {
         let Some((record, _)) = self.record_by_constructor(value_type, Some(whole))? else {
             let weak = self.weak_head(value_type)?;
             return Err(self.refuse(weak, Wrong::NotARecord));
@@ -1619,18 +1568,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// The unknown the type or the type of a field waits on.
-    pub fn one_value(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+    pub fn one_value(&mut self, type_: Value) -> Rule<Option<Value>> {
         self.one_value_inside(type_, &mut Vec::new())
     }
 
-    fn one_value_inside(
-        &mut self,
-        type_: Value<R::Unknown>,
-        inside: &mut Vec<Global>,
-    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+    fn one_value_inside(&mut self, type_: Value, inside: &mut Vec<Global>) -> Rule<Option<Value>> {
         let type_ = self.weak_head(type_)?;
         if let Some(unknown) = self.state.flexible(type_) {
             return Err(Refusal::Stuck(unknown));
@@ -1710,9 +1652,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn give_name(
         &mut self,
         sequence: &mut Names,
-        type_: Value<R::Unknown>,
-        value: Value<R::Unknown>,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+        type_: Value,
+        value: Value,
+    ) -> Result<Value, Wrong> {
         let binding = self.state.region.binding(type_, value);
         self.give_value(sequence, binding)?;
         Ok(binding)
@@ -1723,7 +1665,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// written: where it takes fewer, a frame at least twice as large
     /// goes on inside it, so n names cost O(n) slots. A sequence read
     /// from a finished term states its names and is never given room.
-    pub fn room(&mut self, sequence: &mut Sequence<R::Unknown>, names: usize) {
+    pub fn room(&mut self, sequence: &mut Sequence, names: usize) {
         self.room_in(&mut sequence.names, names);
     }
 
@@ -1734,11 +1676,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    pub(crate) fn give_value(
-        &mut self,
-        sequence: &mut Names,
-        value: Value<R::Unknown>,
-    ) -> Result<(), Wrong> {
+    pub(crate) fn give_value(&mut self, sequence: &mut Names, value: Value) -> Result<(), Wrong> {
         if sequence.given == sequence.slots {
             return Err(Wrong::Malformed);
         }
@@ -1754,19 +1692,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// here, and what the sequence owes is asked when it ends
     /// (`sequence_ends`). O(1) in time, and one slot of the region for
     /// each name.
-    pub fn sequence(
-        &mut self,
-        node: Over<'s, R>,
-        expected: Option<Expected<R::Unknown>>,
-        slots: usize,
-    ) -> Sequence<R::Unknown> {
+    pub fn sequence(&mut self, node: Fresh, expected: Option<Expected>, slots: usize) -> Sequence {
         let environment = self.work.environment(node);
         Sequence {
             outside: environment,
             names: self.names(environment, slots),
             expected,
             owes: false,
-            writes: Check::<'s, R>::WRITES && Check::<'s, R>::existing(node).is_none(),
+            writes: self.writes() && Check::<'s>::existing(node).is_none(),
             written: Statements::default(),
             opened: Vec::new(),
             depth: self.work.depth(),
@@ -1804,10 +1737,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// closed.
     pub fn bind_type(
         &mut self,
-        node: Over<'s, R>,
+        node: Fresh,
         mark: Option<Class>,
         constant: bool,
-    ) -> DeclaringBinding<R::Unknown> {
+    ) -> DeclaringBinding {
         let inside = self.work.environment(node);
         self.enter_type();
         DeclaringBinding {
@@ -1830,7 +1763,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         at: StatementAt,
         under: u32,
-        typed: &Typed<R::Unknown>,
+        typed: &Typed,
     ) -> Result<luminus_terms::Term, Wrong> {
         let made = (typed.made.depth, typed.made.environment);
         self.statement_term(at, under, typed.term, made, typed.type_)
@@ -1846,7 +1779,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         at: StatementAt,
         term: luminus_terms::Term,
-        type_: Value<R::Unknown>,
+        type_: Value,
     ) -> Result<luminus_terms::Term, Wrong> {
         let writing = &mut self.work;
         let made = (writing.depth(), writing.environment_now());
@@ -1862,7 +1795,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         under: u32,
         written: luminus_terms::Term,
         made: (u32, Environment),
-        type_: Value<R::Unknown>,
+        type_: Value,
     ) -> Result<luminus_terms::Term, Wrong> {
         let (depth, environment) = made;
         let Some((term, unknown)) = self.work.raise_to(written, depth, at.0 + under) else {
@@ -1877,8 +1810,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Opens, in the writer, the binder of the next name of a sequence a
     /// rule writes, and stands the writer inside it.
-    pub(crate) fn named_in(&mut self, sequence: &mut Sequence<R::Unknown>, name: Option<Name>) {
-        let Some(node) = Check::<'s, R>::fresh() else {
+    pub(crate) fn named_in(&mut self, sequence: &mut Sequence, name: Option<Name>) {
+        let Some(node) = self.fresh() else {
             return;
         };
         // The name the writer binds is the value at its level inside the
@@ -1895,8 +1828,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// of the binder (`Check::level_in`). O(1).
     pub(crate) fn bind_local(
         &mut self,
-        node: Over<'s, R>,
-        local: Option<Value<R::Unknown>>,
+        node: Fresh,
+        local: Option<Value>,
     ) -> Option<luminus_terms::Variable> {
         let variable = self.work.bind(node)?;
         if let Some(Value::Local(local)) = local {
@@ -1912,11 +1845,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         sequence: &mut Names,
         (mark, constant, entry): (Option<Class>, bool, crate::rules::count::Entry),
-        type_: Value<R::Unknown>,
-        value: Value<R::Unknown>,
+        type_: Value,
+        value: Value,
         verdict: Verdict,
-        members: &[crate::rules::action::Leaned<R::Unknown>],
-    ) -> Result<Value<R::Unknown>, Wrong> {
+        members: &[crate::rules::action::Leaned],
+    ) -> Result<Value, Wrong> {
         let name = match verdict {
             Verdict::NoTerm => {
                 let variable = self.state.region.local(type_);
@@ -1959,11 +1892,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// type waits on.
     pub fn open_statement(
         &mut self,
-        sequence: &mut Sequence<R::Unknown>,
-        value: Typed<R::Unknown>,
+        sequence: &mut Sequence,
+        value: Typed,
         subject: &Subject,
         names: &[Option<Name>],
-    ) -> Rule<'s, Vec<Value<R::Unknown>>, R> {
+    ) -> Rule<Vec<Value>> {
         let count = names.len();
         // A statement that opens a value takes what holds a frame mark:
         // its names are the mark and what goes with it.
@@ -1994,7 +1927,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 None => false,
             };
         self.room(sequence, count);
-        if Check::<'s, R>::WRITES && sequence.writes {
+        if self.writes() && sequence.writes {
             let value = self.statement_part(sequence.next_at(), 0, &value)?;
             sequence.push_written(luminus_terms::Bound::Open {
                 value,
@@ -2080,10 +2013,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// waits on.
     pub fn sequence_ends(
         &mut self,
-        node: Over<'s, R>,
-        sequence: Sequence<R::Unknown>,
-        result: Typed<R::Unknown>,
-    ) -> Rule<'s, Next<'s, R, SequenceEnds<'s, R>>, R> {
+        node: Fresh,
+        sequence: Sequence,
+        result: Typed,
+    ) -> Rule<Next<SequenceEnds>> {
         let ends = SequenceEnds {
             node,
             sequence,
@@ -2115,7 +2048,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `DataOutOfProof`, and the unknown the type waits on.
-    pub fn gives_a_proof(&mut self, type_: Value<R::Unknown>) -> Rule<'s, (), R> {
+    pub fn gives_a_proof(&mut self, type_: Value) -> Rule<()> {
         if self.is_proposition(type_)? {
             Ok(())
         } else {
@@ -2132,11 +2065,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn field_of(
-        &mut self,
-        value: Value<R::Unknown>,
-        field: u32,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+    pub fn field_of(&mut self, value: Value, field: u32) -> Result<Value, Wrong> {
         self.state.project(&self.work, value, field)
     }
 
@@ -2145,7 +2074,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check, and for a type no typed term has.
-    pub fn fields(&mut self, type_: Value<R::Unknown>) -> Result<Option<Fields>, Wrong> {
+    pub fn fields(&mut self, type_: Value) -> Result<Option<Fields>, Wrong> {
         Ok(self.record(type_)?.map(|record| Fields {
             count: record.fields() as usize,
             telescope: record.telescope,
@@ -2165,9 +2094,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The unknown the type or an index waits on, and the bound.
     pub fn fields_by_constructor(
         &mut self,
-        type_: Value<R::Unknown>,
-        value: Option<Value<R::Unknown>>,
-    ) -> Result<Option<Fields>, Refusal<R::Unknown>> {
+        type_: Value,
+        value: Option<Value>,
+    ) -> Result<Option<Fields>, Refusal> {
         Ok(self
             .record_by_constructor(type_, value)?
             .map(|(record, constructor)| Fields {
@@ -2180,24 +2109,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The type of a term of the block in work, in an environment whose
     /// values are variables. The part carries the record of its walk,
-    /// which the rule that takes it places (`Check::walked`).
+    /// which the rule that takes it places (`Check::part_begins`).
     ///
     /// # Errors
     ///
     /// What the rules refuse, and the unknown a rule waits on.
-    pub fn infer(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    pub fn infer(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         self.walked(|check| check.walk_inferred(term, environment))
     }
 
-    fn walk_inferred(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn walk_inferred(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         self.try_alternatives(term, environment, None);
         let closed = self.work.free_range(term) == 0;
         let key = (
@@ -2239,16 +2160,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-        type_: Value<R::Unknown>,
+        type_: Value,
         holding: Option<Box<crate::rules::holds::Holding>>,
-    ) -> Typed<R::Unknown> {
+    ) -> Typed {
         self.typed(Self::read_node(term, environment), type_, holding, |_| term)
     }
 
     /// Why the kernel's driver finds no type for a term of this form, but
     /// checks it against one: a function and a tuple, whose binders and
     /// fields a type gives. O(1).
-    fn checked_only<U>(form: &Form<'_, U>) -> Option<Wrong> {
+    fn checked_only(form: &Form<'_, Unknown>) -> Option<Wrong> {
         match form {
             Form::Function { .. } => Some(Wrong::FunctionUnexpected),
             Form::Tuple { .. } => Some(Wrong::TupleUnexpected),
@@ -2262,7 +2183,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// of those. A driver that writes a part where the kernel's driver
     /// infers binds it with its type where it is not. A loop down the
     /// results of sequences: O(their statements).
-    pub fn inferable(&self, part: &Typed<R::Unknown>) -> bool {
+    pub fn inferable(&self, part: &Typed) -> bool {
         self.inferable_term(part.term)
     }
 
@@ -2286,11 +2207,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    fn infer_form(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn infer_form(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let node = Self::read_node(term, environment);
         let form = self.work.form(term);
         if let Some(wrong) = Self::checked_only(&form) {
@@ -2335,11 +2252,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// is the mention of the `type`, and that of a list the `type`
     /// applied.
     #[inline(never)]
-    fn infer_literal(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn infer_literal(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let (stated, number, items) = match self.work.form(term) {
             Form::Number {
                 type_,
@@ -2425,11 +2338,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The type of an array of a finished term: the type it states,
     /// whose cells are the type it states of them.
     #[inline(never)]
-    fn infer_array(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn infer_array(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Array {
             type_,
             cells,
@@ -2448,7 +2357,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.is_sort(sort)?;
                 stated[place] = self.evaluate(written, environment)?;
             }
-            Ok::<_, Refusal<R::Unknown>>(())
+            Ok::<_, Refusal>(())
         })();
         self.leave();
         walked?;
@@ -2462,11 +2371,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The type of a list of cells seen as an array, of a finished term.
     #[inline(never)]
-    fn infer_sized(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn infer_sized(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Sized {
             type_,
             cells,
@@ -2494,11 +2399,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// walk nests once for each level of a term, and a build that is not
     /// optimized gives every arm of a `match` its own place in the frame.
     #[inline(never)]
-    fn infer_tuple_type(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn infer_tuple_type(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::TupleType { binders } = self.work.form(term) else {
             return Err(Wrong::Malformed.into());
         };
@@ -2510,11 +2411,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The kernel's driver of a telescope of binders (`binders.rs`): each
     /// binder and its default as the finished term writes them. Its last
     /// step is the one after the last binder.
-    fn binders_walked<E: Closing<'s, R>>(
+    fn binders_walked<E: Closing>(
         &mut self,
-        mut step: BindersStep<'s, R, E>,
+        mut step: BindersStep<E>,
         binders: &[Binder],
-    ) -> Rule<'s, E::Closed, R> {
+    ) -> Rule<E::Closed> {
         loop {
             step = match step {
                 BindersStep::Binder(asking) => {
@@ -2532,12 +2433,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The type of a variable of a finished term.
     #[inline(never)]
-    fn infer_variable(
-        &mut self,
-        term: Term,
-        index: u32,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn infer_variable(&mut self, term: Term, index: u32, environment: Environment) -> Rule<Typed> {
         match self.state.lookup(environment, index)? {
             Value::Local(local) => self.variable(Self::read_node(term, environment), local),
             _ => Err(Wrong::Malformed.into()),
@@ -2552,12 +2448,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `Malformed` where a run that writes has the local out of scope.
-    pub fn variable(
-        &mut self,
-        node: Over<'s, R>,
-        local: crate::rules::value::Local<R::Unknown>,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let level = match Check::<'s, R>::existing(node) {
+    pub fn variable(&mut self, node: Fresh, local: crate::rules::value::Local) -> Rule<Typed> {
+        let level = match Check::<'s>::existing(node) {
             Some(_) => 0,
             None => self.local_level(local, None).ok_or(Wrong::Malformed)?,
         };
@@ -2572,11 +2464,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The type of a sequence of a finished term where none is expected.
     #[inline(never)]
-    fn infer_sequence(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn infer_sequence(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let (sequence, result) = self.statements(term, environment, None)?;
         let inside = sequence.inside();
         let result = self.infer(result, inside)?;
@@ -2586,11 +2474,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The type of a field of a value of a finished term.
     #[inline(never)]
-    fn infer_projection(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn infer_projection(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Projection { value, field } = self.work.form(term) else {
             return Err(Wrong::Malformed.into());
         };
@@ -2601,11 +2485,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The type of the address of a field of a finished term.
     #[inline(never)]
-    fn infer_field(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn infer_field(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Field { at, type_, field } = self.work.form(term) else {
             return Err(Wrong::Malformed.into());
         };
@@ -2616,11 +2496,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The type of a cut of a finished term.
     #[inline(never)]
-    fn infer_cut(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn infer_cut(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Cut { access, pieces } = self.work.form(term) else {
             return Err(Wrong::Malformed.into());
         };
@@ -2636,11 +2512,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The type of a mend of a finished term.
     #[inline(never)]
-    fn infer_mend(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn infer_mend(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Mend {
             type_,
             shell,
@@ -2663,11 +2535,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The type of a call of a finished term.
     #[inline(never)]
-    fn infer_application(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn infer_application(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Application {
             function,
             arguments,
@@ -2690,10 +2558,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// rule waits: the rule is answered what it was given.
     fn driven(
         &mut self,
-        mut step: CallStep<'s, R>,
+        mut step: CallStep,
         arguments: &[Term],
         environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    ) -> Rule<Typed> {
         loop {
             step = match step {
                 CallStep::Asks(asking) => {
@@ -2724,17 +2592,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The kernel's answer to a step that waits: it has no unknown, so
     /// what conversion left blocked stays blocked, and the rule refuses
     /// on the unknown it waits on.
-    fn waited<S: GoesOn<'s, R>>(
-        &mut self,
-        waiting: Waiting<R::Unknown, S>,
-    ) -> Rule<'s, S::Step, R> {
+    fn waited<S: GoesOn>(&mut self, waiting: Waiting<S>) -> Rule<S::Step> {
         let blocked = Conversion::Blocked(waiting.blocked());
         waiting.answered(self, blocked)
     }
 
     /// The step after one that compared, as the kernel's driver answers
     /// it (`waited`).
-    fn went_on<S: GoesOn<'s, R>>(&mut self, next: Next<'s, R, S>) -> Rule<'s, S::Step, R> {
+    fn went_on<S: GoesOn>(&mut self, next: Next<S>) -> Rule<S::Step> {
         match next {
             Next::Step(step) => Ok(step),
             Next::Waits(waiting) => self.waited(*waiting),
@@ -2746,15 +2611,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// part the rule asks, walked by `part_of`. It has no unknown, so no
     /// comparison of the rule waits: the rule is answered what it was
     /// given.
-    fn parts_driven<P: Parts<'s, R>>(
+    fn parts_driven<P: Parts>(
         &mut self,
-        mut step: PartStep<'s, R, P>,
-        mut part: impl FnMut(
-            &mut Self,
-            P::Part,
-            Option<Expected<R::Unknown>>,
-        ) -> Rule<'s, Typed<R::Unknown>, R>,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        mut step: PartStep<P>,
+        mut part: impl FnMut(&mut Self, P::Part, Option<Expected>) -> Rule<Typed>,
+    ) -> Rule<Typed> {
         loop {
             step = match step {
                 PartStep::Asks(asking) => {
@@ -2773,8 +2634,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-        expected: Option<Expected<R::Unknown>>,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        expected: Option<Expected>,
+    ) -> Rule<Typed> {
         match expected {
             Some(expected) => self.check(term, environment, expected.type_()),
             None => self.infer(term, environment),
@@ -2783,11 +2644,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The type of a `match` of a finished term.
     #[inline(never)]
-    fn infer_match(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn infer_match(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Match {
             scrutinee,
             motive,
@@ -2842,12 +2699,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// sequence of one: each hypothesis the type the branch states, each
     /// branch its body checked against the type it has. It has no
     /// unknown, so no comparison waits.
-    fn split_driven<K: SplitKind<'s, R>>(
+    fn split_driven<K: SplitKind>(
         &mut self,
-        mut step: SplitStep<'s, R, K>,
+        mut step: SplitStep<K>,
         term: Term,
         statement: Option<StatementCursor>,
-    ) -> Rule<'s, K::Ends, R> {
+    ) -> Rule<K::Ends> {
         loop {
             step = match step {
                 SplitStep::AsksHypothesis(asking) => {
@@ -2866,11 +2723,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The type of a `cast` of a finished term.
     #[inline(never)]
-    fn infer_cast(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn infer_cast(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Cast {
             from,
             to,
@@ -2895,11 +2748,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The type of a decided hole of a finished term: its goal is read
     /// where no local is visible, so the term reads nothing of the scope.
     #[inline(never)]
-    fn infer_decided(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn infer_decided(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Decided {
             goal,
             locals,
@@ -2918,7 +2767,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The type of an `ap` of a finished term, apart as `infer_cast` is.
     #[inline(never)]
-    fn infer_ap(&mut self, term: Term, environment: Environment) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn infer_ap(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Ap {
             family,
             left,
@@ -2981,8 +2830,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         statement: Option<StatementCursor>,
-        offer: &Offer<'_, R::Unknown>,
-    ) -> Rule<'s, BranchPart<R::Unknown>, R> {
+        offer: &Offer<'_>,
+    ) -> Rule<BranchPart> {
         let branch = self.branch_of(term, statement, offer.arm)?;
         let form = self
             .work
@@ -3002,11 +2851,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The proof a `match` of a finished term on a class of a quotient
     /// holds that related values give one value, typed under the three
     /// names the rule gave.
-    fn stated_respects(
-        &mut self,
-        term: Term,
-        inside: Environment,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    fn stated_respects(&mut self, term: Term, inside: Environment) -> Rule<Typed> {
         let Form::Match {
             respects: Some(proof),
             ..
@@ -3028,8 +2873,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         statement: Option<StatementCursor>,
-        hypothesis: &Hypothesis<'_, R::Unknown>,
-    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+        hypothesis: &Hypothesis<'_>,
+    ) -> Rule<Option<Value>> {
         let taken = match (self.work.form(term), statement) {
             (Form::Sequence { statements, .. }, Some(cursor)) => match statements.read(cursor) {
                 Some((
@@ -3072,7 +2917,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the hypothesis of a branch, which a driver that writes makes as a
     /// value: walked in the position the rule entered for it and taken
     /// there, a type, and its value.
-    fn stated_type(&mut self, typed: Typed<R::Unknown>) -> Rule<'s, Value<R::Unknown>, R> {
+    fn stated_type(&mut self, typed: Typed) -> Rule<Value> {
         self.take(&typed)?;
         self.is_sort(typed.type_())?;
         Ok(self.value(&typed)?)
@@ -3089,7 +2934,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: Term,
         environment: Environment,
         builds: Option<usize>,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    ) -> Rule<Typed> {
         self.infer_function_type_levels(term, environment, builds)
             .map(|(typed, _)| typed)
     }
@@ -3101,7 +2946,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: Term,
         environment: Environment,
         builds: Option<usize>,
-    ) -> Rule<'s, (Typed<R::Unknown>, Vec<Found>), R> {
+    ) -> Rule<(Typed, Vec<Found>)> {
         let Form::FunctionType {
             kind,
             binders,
@@ -3130,8 +2975,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-        expected: Option<Expected<R::Unknown>>,
-    ) -> Rule<'s, (Sequence<R::Unknown>, Term), R> {
+        expected: Option<Expected>,
+    ) -> Rule<(Sequence, Term)> {
         let Form::Sequence { statements, result } = self.work.form(term) else {
             return Err(Wrong::Malformed.into());
         };
@@ -3305,11 +3150,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// One binder of a function or of a function type of a finished term,
     /// typed in the environment of the binders before it.
-    fn binder(
-        &mut self,
-        binder: Binder,
-        inside: Environment,
-    ) -> Rule<'s, BinderPart<R::Unknown>, R> {
+    fn binder(&mut self, binder: Binder, inside: Environment) -> Rule<BinderPart> {
         Ok(BinderPart {
             name: binder.name,
             mark: binder.mark,
@@ -3324,8 +3165,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         binder: Binder,
         inside: Environment,
-        asked: Expected<R::Unknown>,
-    ) -> Rule<'s, DefaultPart<R::Unknown>, R> {
+        asked: Expected,
+    ) -> Rule<DefaultPart> {
         Ok(match binder.default {
             Default::Written => DefaultPart::Written,
             Default::Found => DefaultPart::Found,
@@ -3342,12 +3183,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What the rules refuse, and the unknown a rule waits on.
-    pub fn check(
-        &mut self,
-        term: Term,
-        environment: Environment,
-        expected: Value<R::Unknown>,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    pub fn check(&mut self, term: Term, environment: Environment, expected: Value) -> Rule<Typed> {
         self.walked(|check| check.walk_checked(term, environment, expected))
     }
 
@@ -3355,8 +3191,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-        expected: Value<R::Unknown>,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        expected: Value,
+    ) -> Rule<Typed> {
         self.try_alternatives(term, environment, Some(expected));
         match self.work.form(term) {
             Form::Function { .. } => {
@@ -3395,8 +3231,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-        expected: Value<R::Unknown>,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        expected: Value,
+    ) -> Rule<Typed> {
         let Form::Function {
             kind,
             binders,
@@ -3436,8 +3272,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-        expected: Value<R::Unknown>,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        expected: Value,
+    ) -> Rule<Typed> {
         let Form::Tuple { fields } = self.work.form(term) else {
             return Err(Wrong::Malformed.into());
         };
@@ -3453,8 +3289,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-        expected: Value<R::Unknown>,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        expected: Value,
+    ) -> Rule<Typed> {
         let asked = self.expected(expected);
         let (sequence, result) = self.statements(term, environment, Some(asked))?;
         let inside = sequence.inside();
@@ -3493,8 +3329,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-        value: Value<R::Unknown>,
-    ) -> Result<Value<R::Unknown>, Wrong> {
+        value: Value,
+    ) -> Result<Value, Wrong> {
         let frame = self.state.region.frame(environment, 1);
         let start = self.state.region.frames[frame.0].start;
         self.state.region.give(start, value);

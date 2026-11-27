@@ -13,7 +13,6 @@
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_kernel::{Fault, FaultKind};
-use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, node as at_node};
 use crate::names::{At, Place};
@@ -218,7 +217,7 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
 /// What stopped a part the checker computes (LUS2029).
 pub(crate) enum Stopped<'a> {
     /// What the kernel found it stuck at.
-    At(Option<luminus_kernel::StuckAt<Unknown>>),
+    At(Option<luminus_kernel::StuckAt>),
     /// What an operation owes does not hold: the call as the source
     /// writes it, where the hole is a binder it leaves out.
     Operation(Option<&'a str>),
@@ -229,7 +228,7 @@ pub(crate) enum Stopped<'a> {
 /// the call as `call`. Every writer of LUS2029 goes through it, so each
 /// carries the same data.
 pub(crate) fn stuck(
-    check: &mut Ck<'_>,
+    check: &mut Ck<'_, '_>,
     place: Place,
     message: &'static str,
     stopped: Stopped<'_>,
@@ -271,11 +270,11 @@ fn note(kind: FaultKind) -> &'static str {
 
 /// The local of a fault as the source names it, with the fields of the
 /// path.
-fn named(check: &mut Ck<'_>, fault: &Fault<Unknown>) -> String {
+fn named(check: &mut Ck<'_, '_>, fault: &Fault) -> String {
     let Some(local) = fault.local else {
         return String::new();
     };
-    let mut text = check.run().named_local(local).to_owned();
+    let mut text = check.elaboration.named_local(local).to_owned();
     let mut type_ = check.local_type(local);
     let mut value = luminus_kernel::Value::Local(local);
     for &field in &fault.path {
@@ -302,10 +301,10 @@ fn named(check: &mut Ck<'_>, fault: &Fault<Unknown>) -> String {
 }
 
 /// What stopped a part the checker computes, in words.
-fn stuck_at(check: &mut Ck<'_>, stuck: Option<luminus_kernel::StuckAt<Unknown>>) -> String {
+fn stuck_at(check: &mut Ck<'_, '_>, stuck: Option<luminus_kernel::StuckAt>) -> String {
     match stuck {
         Some(luminus_kernel::StuckAt::Local(local)) => {
-            let run = check.run();
+            let run = &*check.elaboration;
             let name = run
                 .locals
                 .get(&local)
@@ -324,9 +323,9 @@ fn stuck_at(check: &mut Ck<'_>, stuck: Option<luminus_kernel::StuckAt<Unknown>>)
 
 /// Replays the log of the statement in work and writes what it refuses.
 /// The answer is whether the statement stands.
-pub(crate) fn settle(check: &mut Ck<'_>) -> bool {
-    let root = check.run().statement.root();
-    let whole = check.run().place(at_node(root));
+pub(crate) fn settle(check: &mut Ck<'_, '_>) -> bool {
+    let root = check.elaboration.statement.root();
+    let whole = check.elaboration.place(at_node(root));
     let faults = match check.settle() {
         Ok(faults) => faults,
         Err(wrong) => {
@@ -343,17 +342,18 @@ pub(crate) fn settle(check: &mut Ck<'_>) -> bool {
 /// Writes what the classes and the count of uses refused, and answers
 /// whether nothing but a warning was said. A fault with no place of its
 /// own is said at `whole`.
-fn report(check: &mut Ck<'_>, faults: Vec<Fault<Unknown>>, whole: Place) -> bool {
+fn report(check: &mut Ck<'_, '_>, faults: Vec<Fault>, whole: Place) -> bool {
     let mut stands = true;
     for fault in faults {
         stands &= fault.kind.is_warning();
         // A refusal the term shows is the kernel's to make again
         // (`definition.rs`, `judged`).
-        check.run_mut().refused_for_a_rule |= !fault.kind.is_warning() && fault.kind.of_the_term();
+        check.elaboration.refused_for_a_rule |=
+            !fault.kind.is_warning() && fault.kind.of_the_term();
         let place = Place::of_spot(fault.place).unwrap_or(whole);
         if fault.kind == FaultKind::Stuck {
             let diagnostic = stuck(check, place, text(fault.kind), Stopped::At(fault.stuck));
-            check.run_mut().logs.diagnostics.push(diagnostic);
+            check.elaboration.logs.diagnostics.push(diagnostic);
             continue;
         }
         let name = named(check, &fault);
@@ -411,7 +411,7 @@ fn report(check: &mut Ck<'_>, faults: Vec<Fault<Unknown>>, whole: Place) -> bool
         {
             // The fix writes `ghost`: in place of `tracked`, or before a
             // type that writes no mark.
-            let statement = check.run().statement;
+            let statement = check.elaboration.statement;
             let first = statement.first_token(written);
             let at = Place {
                 statement: place.statement,
@@ -423,7 +423,7 @@ fn report(check: &mut Ck<'_>, faults: Vec<Fault<Unknown>>, whole: Place) -> bool
             };
             diagnostic = diagnostic.with_edit(at, replacement);
         }
-        check.run_mut().logs.diagnostics.push(diagnostic);
+        check.elaboration.logs.diagnostics.push(diagnostic);
     }
     stands
 }
@@ -446,9 +446,9 @@ fn class_word(class: luminus_kernel::TypeClass) -> Option<&'static str> {
 /// Asks, when the block ends, what the rules owed of a class that read a
 /// `type` whose constructors were not all written, and writes what is
 /// refused. The answer is whether the block stands.
-pub(crate) fn settle_owed(check: &mut Ck<'_>) -> bool {
-    let root = check.run().statement.root();
-    let whole = check.run().place(at_node(root));
+pub(crate) fn settle_owed(check: &mut Ck<'_, '_>) -> bool {
+    let root = check.elaboration.statement.root();
+    let whole = check.elaboration.place(at_node(root));
     match check.settle_owed() {
         Ok(faults) => report(check, faults, whole),
         Err(wrong) => {

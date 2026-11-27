@@ -93,8 +93,8 @@ pub(crate) struct Cycles {
 
 /// Takes in the bodies a statement gave, with the mentions the rules
 /// logged for them, and closes each cycle that is whole now.
-pub(crate) fn bodies_written(check: &mut Ck<'_>, bodies: &[Member], mentions: Vec<Mention>) {
-    let (run, writer) = check.run_and_writer();
+pub(crate) fn bodies_written(check: &mut Ck<'_, '_>, bodies: &[Member], mentions: Vec<Mention>) {
+    let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
     let mut waited_for = false;
     for &member in bodies {
         waited_for |= run.cycles.awaited.remove(&member);
@@ -125,18 +125,18 @@ pub(crate) fn bodies_written(check: &mut Ck<'_>, bodies: &[Member], mentions: Ve
 
 /// Closes what is left when the block ends: a member that never got its
 /// body is assumed by then, and holds no one back.
-pub(crate) fn block_ends(check: &mut Ck<'_>) {
-    let open = check.run().cycles.open.clone();
+pub(crate) fn block_ends(check: &mut Ck<'_, '_>) {
+    let open = check.elaboration.cycles.open.clone();
     close(check, &open);
 }
 
 /// Closes each strongly connected part of the candidates that reaches
 /// only definitions that are whole or close with it.
-fn close(check: &mut Ck<'_>, candidates: &[Member]) {
+fn close(check: &mut Ck<'_, '_>, candidates: &[Member]) {
     if candidates.is_empty() {
         return;
     }
-    let (run, writer) = check.run_and_writer();
+    let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
     let index: Map<Member, usize> = candidates
         .iter()
         .enumerate()
@@ -189,9 +189,9 @@ fn close(check: &mut Ck<'_>, candidates: &[Member]) {
 /// Finds the lists of one part that is whole, and tells the builder; or
 /// says which call is not seen to go down, and leaves the definitions
 /// assumed at their types, so that nothing unfolds what may not end.
-fn close_part(check: &mut Ck<'_>, members: &[Member]) {
+fn close_part(check: &mut Ck<'_, '_>, members: &[Member]) {
     let (holds, ends) = holds_of_part(check, members);
-    let (run, writer) = check.run_and_writer();
+    let (run, writer) = (&mut *check.elaboration, check.check.writer_mut());
     let index: Map<Member, usize> = members
         .iter()
         .enumerate()
@@ -503,8 +503,8 @@ fn fits_a_column(
 /// they stand (a least fixed point, each place added once). A member of
 /// another part that never closed holds nothing. O(rounds × asked ×
 /// the places read).
-fn holds_of_part(check: &mut Ck<'_>, members: &[Member]) -> (Vec<Box<[Holds]>>, Vec<Place>) {
-    let run = check.run_mut();
+fn holds_of_part(check: &mut Ck<'_, '_>, members: &[Member]) -> (Vec<Box<[Holds]>>, Vec<Place>) {
+    let run = &mut *check.elaboration;
     let mut candidates = Candidates::default();
     let mut asked = Vec::new();
     for member in members {

@@ -18,8 +18,8 @@ use crate::elaboration::Ck;
 
 /// Walks the copies the block demanded and says what stops each. Whether
 /// none stopped.
-pub(crate) fn settle(check: &mut Ck<'_>) -> bool {
-    if check.run().cycles.copies_without_end {
+pub(crate) fn settle(check: &mut Ck<'_, '_>) -> bool {
+    if check.elaboration.cycles.copies_without_end {
         check.take_demanded();
         return true;
     }
@@ -27,12 +27,12 @@ pub(crate) fn settle(check: &mut Ck<'_>) -> bool {
         Ok(walked) => (walked.stopped, walked.crossed),
         Err(_) => return true,
     };
-    let errors = check.run().logs.diagnostics.len();
+    let errors = check.elaboration.logs.diagnostics.len();
     // A C function a copy calls has a C type there, which the table of
     // the run compares with its other ones (LUS6006). A declared function
     // of the library is an instruction, which the table holds none of.
     for (crossed, place) in crossed {
-        let run = check.run_mut();
+        let run = &mut *check.elaboration;
         let member = Some(crossed.member);
         let symbol = match &crossed.block {
             None if !run.names.header.library => run
@@ -89,9 +89,9 @@ pub(crate) fn settle(check: &mut Ck<'_>) -> bool {
             place,
         });
     }
-    let none = stopped.is_empty() && check.run().logs.diagnostics.len() == errors;
+    let none = stopped.is_empty() && check.elaboration.logs.diagnostics.len() == errors;
     for (fails, member, place) in stopped {
-        let run = check.run_mut();
+        let run = &mut *check.elaboration;
         let Some(place) = crate::names::Place::of_spot(place)
             .or_else(|| member.map(|member| run.places[member.index()]))
         else {
@@ -104,7 +104,7 @@ pub(crate) fn settle(check: &mut Ck<'_>) -> bool {
                 "the copy this call makes, at the values of its keys, computes a constant that is stuck there, at {name}",
                 crate::usage::Stopped::At(Some(at)),
             );
-            check.run_mut().logs.diagnostics.push(diagnostic);
+            check.elaboration.logs.diagnostics.push(diagnostic);
             continue;
         }
         let (code, section, text) = error_of(fails.stopped());

@@ -48,11 +48,12 @@
 //! holds its level: the binding forms nested between the two.
 //! Space: two words and a tag a row.
 
+use luminus_terms::Unknown;
 use luminus_terms::{Kind, Read as _, Term};
 
 use crate::rules::action::{Leaned, Verdict};
 use crate::rules::check::Check;
-use crate::rules::run::{Given, Refusal, Run, Wrong};
+use crate::rules::run::{Given, Refusal, Wrong};
 use crate::rules::typed::Work;
 use crate::rules::value::{Environment, Value};
 
@@ -77,10 +78,10 @@ impl Numbered for luminus_terms::Never {
 
 /// A row of the table.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Entry<U> {
+pub(crate) enum Entry {
     /// An entry of a type, of the scope whose environment this is.
     Of {
-        type_: Value<U>,
+        type_: Value,
         environment: Environment,
     },
     /// The kind of a function type not found yet (`count.rs`, `kind_of`):
@@ -97,20 +98,20 @@ pub(crate) enum Entry<U> {
 /// (`Check::give_entry`). Anyone may show nothing, or a part, which only
 /// a rule makes; only the kernel says a type a rule gave the term.
 #[derive(Clone, Copy)]
-pub struct Showing<'a, U>(Shows<'a, U>);
+pub struct Showing<'a>(Shows<'a>);
 
 #[derive(Clone, Copy)]
-enum Shows<'a, U> {
+enum Shows<'a> {
     /// Nothing: the kernel's driver checks the term.
     Nothing,
     /// A part a rule typed, at the entry's type in the entry's scope.
-    Part(&'a crate::rules::typed::Typed<U>),
+    Part(&'a crate::rules::typed::Typed),
     /// The type a rule gave the term, which the entry was made at: the
     /// binding of a statement, or another entry made at that type.
-    Type(Value<U>),
+    Type(Value),
 }
 
-impl<'a, U> Showing<'a, U> {
+impl<'a> Showing<'a> {
     /// Nothing shows the type: the term is checked.
     #[must_use]
     pub fn nothing() -> Self {
@@ -119,68 +120,68 @@ impl<'a, U> Showing<'a, U> {
 
     /// A part a rule typed at the entry's type, in the entry's scope.
     #[must_use]
-    pub fn part(part: &'a crate::rules::typed::Typed<U>) -> Self {
+    pub fn part(part: &'a crate::rules::typed::Typed) -> Self {
         Self(Shows::Part(part))
     }
 
     /// The type a rule of the kernel gave the term.
-    pub(crate) fn of_type(type_: Value<U>) -> Self {
+    pub(crate) fn of_type(type_: Value) -> Self {
         Self(Shows::Type(type_))
     }
 }
 
 /// The open entries of the block in work, and those given a value since
 /// the outermost checkpoint open.
-pub(crate) struct Entries<U> {
-    rows: Vec<Entry<U>>,
+pub(crate) struct Entries {
+    rows: Vec<Entry>,
     /// How many rows are of a type and given no value.
     open: usize,
     /// The entries given a value while a checkpoint is open, in the
     /// order given: giving it up takes each value back.
-    given: Vec<U>,
+    given: Vec<Unknown>,
     /// The entries given a value since the driver last took them, in the
     /// order given (`Check::take_given`): what waits on each wakes.
-    told: Vec<U>,
+    told: Vec<Unknown>,
     /// The kinds found while a checkpoint is open, each with what it
     /// stood for before: giving it up writes each back.
-    kinds_found: Vec<(U, Option<(Kind, bool)>)>,
+    kinds_found: Vec<(Unknown, Option<(Kind, bool)>)>,
     /// The questions of a kind that wait on an open entry since the
     /// driver last took them, in the order asked (`Check::take_kinds_waiting`).
-    kinds_waiting: Vec<KindWaits<U>>,
+    kinds_waiting: Vec<KindWaits>,
     /// The values a node states that could not be written yet, each with
     /// the entry written in its place, since the driver last took them,
     /// in the order kept (`Check::take_stated_waiting`).
-    stated_waiting: Vec<StatedWaits<U>>,
+    stated_waiting: Vec<StatedWaits>,
     /// What the part of each statement reserved in front gave, by the
     /// entry that stands for the statement's value, given with that value
     /// (`settle_reserved`) and taken back with it.
-    verdicts: luminus_structures::Map<U, (Verdict, Vec<Leaned<U>>)>,
+    verdicts: luminus_structures::Map<Unknown, (Verdict, Vec<Leaned>)>,
     /// The entries made since the driver last took them, in the order
     /// made (`Check::take_made`). No checkpoint takes one back: an entry
     /// an attempt gave up keeps its number.
-    made: Vec<Made<U>>,
+    made: Vec<Made>,
 }
 
 /// An entry the kernel made, told to the driver (`Check::take_made`):
 /// how, where the driver stood (`Check::at`), and the refinement in
 /// force there.
 #[derive(Clone, Copy, Debug)]
-pub struct Made<U> {
-    pub unknown: U,
-    pub as_: MadeAs<U>,
+pub struct Made {
+    pub unknown: Unknown,
+    pub as_: MadeAs,
     pub spot: crate::rules::count::Spot,
-    pub refined: Option<crate::rules::value::Refinement<U>>,
+    pub refined: Option<crate::rules::value::Refinement>,
 }
 
 /// Why the kernel made an entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MadeAs<U> {
+pub enum MadeAs {
     /// In the scope now, for a node a rule writes: what the end of its
     /// statement must see given.
     Here,
     /// In the scope of another entry, at the type of one of a deeper
     /// scope (quote's restriction).
-    Beside(U),
+    Beside(Unknown),
     /// To stand for a part written under fewer binders, given its value
     /// at once (the raise).
     Raised,
@@ -192,10 +193,10 @@ pub enum MadeAs<U> {
 /// entry: asked again once that one is given its value
 /// (`Check::kind_asked`), under the refinement it was asked under.
 #[derive(Clone, Debug)]
-pub struct KindWaits<U> {
-    pub question: crate::rules::run::KindQuestion<U>,
-    pub on: U,
-    pub refined: Option<crate::rules::value::Refinement<U>>,
+pub struct KindWaits {
+    pub question: crate::rules::run::KindQuestion,
+    pub on: Unknown,
+    pub refined: Option<crate::rules::value::Refinement>,
 }
 
 /// A value a node states that could not be written yet, which waits on
@@ -203,15 +204,15 @@ pub struct KindWaits<U> {
 /// compared by the driver once that one is given its value
 /// (`Check::stated_value`), under the refinement it was kept under.
 #[derive(Clone, Copy, Debug)]
-pub struct StatedWaits<U> {
+pub struct StatedWaits {
     /// The entry written in the value's place.
-    pub entry: U,
+    pub entry: Unknown,
     /// The value of the entry where it was written.
-    pub written: Value<U>,
+    pub written: Value,
     /// The value the node states.
-    pub value: Value<U>,
-    pub on: U,
-    pub refined: Option<crate::rules::value::Refinement<U>>,
+    pub value: Value,
+    pub on: Unknown,
+    pub refined: Option<crate::rules::value::Refinement>,
 }
 
 /// Where the table stood at a checkpoint.
@@ -225,7 +226,7 @@ pub(crate) struct EntriesMark {
     stated_waiting: usize,
 }
 
-impl<U: Numbered + Eq + std::hash::Hash> Entries<U> {
+impl Entries {
     pub(crate) fn new() -> Self {
         Self {
             rows: Vec::new(),
@@ -242,7 +243,7 @@ impl<U: Numbered + Eq + std::hash::Hash> Entries<U> {
 
     /// Makes the row of an entry. A number the writer gave no row is
     /// none: no open entry. O(1), amortized.
-    pub(crate) fn make(&mut self, unknown: U, entry: Entry<U>) {
+    pub(crate) fn make(&mut self, unknown: Unknown, entry: Entry) {
         let at = unknown.number();
         if self.rows.len() <= at {
             self.rows.resize(at + 1, Entry::GivenUp);
@@ -259,7 +260,7 @@ impl<U: Numbered + Eq + std::hash::Hash> Entries<U> {
     }
 
     /// The row of an entry; given up where the table made none. O(1).
-    pub(crate) fn row(&self, unknown: U) -> Entry<U> {
+    pub(crate) fn row(&self, unknown: Unknown) -> Entry {
         self.rows
             .get(unknown.number())
             .copied()
@@ -267,7 +268,7 @@ impl<U: Numbered + Eq + std::hash::Hash> Entries<U> {
     }
 
     /// The type of an entry of a type. O(1).
-    pub(crate) fn type_of(&self, unknown: U) -> Option<Value<U>> {
+    pub(crate) fn type_of(&self, unknown: Unknown) -> Option<Value> {
         match self.row(unknown) {
             Entry::Of { type_, .. } => Some(type_),
             Entry::Kind { .. } | Entry::GivenUp => None,
@@ -275,7 +276,7 @@ impl<U: Numbered + Eq + std::hash::Hash> Entries<U> {
     }
 
     /// The environment of the scope of an entry of a type. O(1).
-    pub(crate) fn environment(&self, unknown: U) -> Option<Environment> {
+    pub(crate) fn environment(&self, unknown: Unknown) -> Option<Environment> {
         match self.row(unknown) {
             Entry::Of { environment, .. } => Some(environment),
             Entry::Kind { .. } | Entry::GivenUp => None,
@@ -283,14 +284,14 @@ impl<U: Numbered + Eq + std::hash::Hash> Entries<U> {
     }
 
     /// Gives up an open entry: nothing will give it a value. O(1).
-    pub(crate) fn give_up(&mut self, unknown: U) {
+    pub(crate) fn give_up(&mut self, unknown: Unknown) {
         self.open -= 1;
         self.rows[unknown.number()] = Entry::GivenUp;
     }
 
     /// Notes an entry given a value, for a checkpoint open to take back
     /// and for the driver to take.
-    pub(crate) fn note_given(&mut self, unknown: U, attempts: u32) {
+    pub(crate) fn note_given(&mut self, unknown: Unknown, attempts: u32) {
         self.open -= 1;
         if attempts > 0 {
             self.given.push(unknown);
@@ -314,11 +315,7 @@ impl<U: Numbered + Eq + std::hash::Hash> Entries<U> {
     /// made and given since is open no more either way. What the driver
     /// was not told of them it is never told; what it took inside the
     /// attempt it takes back itself.
-    pub(crate) fn back<'s>(
-        &mut self,
-        mark: EntriesMark,
-        work: &mut impl crate::rules::typed::Work<'s, Unknown = U>,
-    ) {
+    pub(crate) fn back<'s>(&mut self, mark: EntriesMark, work: &mut Work<'s>) {
         self.told.truncate(mark.told);
         self.kinds_waiting.truncate(mark.kinds_waiting);
         self.stated_waiting.truncate(mark.stated_waiting);
@@ -350,7 +347,7 @@ impl<U: Numbered + Eq + std::hash::Hash> Entries<U> {
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Makes the row of an open entry of a type, in the scope whose
     /// environment is given. Only the writer makes an unknown, and each
     /// of its makers makes the row with it. The environment holds a value
@@ -364,8 +361,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the unknown has binders around it.
     pub(crate) fn entry_made(
         &mut self,
-        unknown: R::Unknown,
-        type_: Value<R::Unknown>,
+        unknown: Unknown,
+        type_: Value,
         environment: Environment,
     ) -> Result<(), Wrong> {
         if self.state.region.depth(environment) != Work::unknown_depth(&self.work, unknown) {
@@ -377,14 +374,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Makes the row of an entry that stands for the kind of a function
     /// type not found yet. O(1).
-    pub(crate) fn kind_entry_made(&mut self, unknown: R::Unknown) {
+    pub(crate) fn kind_entry_made(&mut self, unknown: Unknown) {
         self.entries.make(unknown, Entry::Kind { last: false });
         self.made_as(unknown, MadeAs::Kind);
     }
 
     /// Tells the driver of an entry made, with where it stands and the
     /// refinement in force. O(1).
-    pub(crate) fn made_as(&mut self, unknown: R::Unknown, as_: MadeAs<R::Unknown>) {
+    pub(crate) fn made_as(&mut self, unknown: Unknown, as_: MadeAs) {
         let made = Made {
             unknown,
             as_,
@@ -396,7 +393,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The kind an entry stands for, and whether it is final: none while
     /// the classes it rests on wait on an open entry. O(1).
-    pub(crate) fn kind_standing(&mut self, unknown: R::Unknown) -> Option<(Kind, bool)> {
+    pub(crate) fn kind_standing(&mut self, unknown: Unknown) -> Option<(Kind, bool)> {
         let Entry::Kind { last } = self.entries.row(unknown) else {
             return None;
         };
@@ -408,7 +405,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// what waits on it is told, as for an entry given a value
     /// (`take_given`), where it changed. A checkpoint given up writes
     /// back what it stood for. O(1).
-    pub(crate) fn kind_stands(&mut self, unknown: R::Unknown, kind: Kind, last: bool) {
+    pub(crate) fn kind_stands(&mut self, unknown: Unknown, kind: Kind, last: bool) {
         let before = self.kind_standing(unknown);
         if before == Some((kind, last)) {
             return;
@@ -425,11 +422,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Keeps a question of a kind that waits on an open entry, for the
     /// driver to ask again once that one is given (`take_kinds_waiting`).
-    pub(crate) fn kind_waits_on(
-        &mut self,
-        question: crate::rules::run::KindQuestion<R::Unknown>,
-        on: R::Unknown,
-    ) {
+    pub(crate) fn kind_waits_on(&mut self, question: crate::rules::run::KindQuestion, on: Unknown) {
         let refined = self.refinement();
         self.entries.kinds_waiting.push(KindWaits {
             question,
@@ -443,10 +436,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// one is given (`take_stated_waiting`).
     pub(crate) fn stated_waits_on(
         &mut self,
-        entry: R::Unknown,
-        written: Value<R::Unknown>,
-        value: Value<R::Unknown>,
-        on: R::Unknown,
+        entry: Unknown,
+        written: Value,
+        value: Value,
+        on: Unknown,
     ) {
         let refined = self.refinement();
         self.entries.stated_waiting.push(StatedWaits {
@@ -463,9 +456,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// given it at once (`settle_reserved`). O(the members).
     pub(crate) fn reserved_gave(
         &mut self,
-        reserved: R::Unknown,
+        reserved: Unknown,
         verdict: Verdict,
-        members: &[Leaned<R::Unknown>],
+        members: &[Leaned],
     ) {
         self.entries
             .verdicts
@@ -473,12 +466,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Whether what a verdict leaned on makes the call a new value, where
+    /// a member is an action where `acts` holds at its number, as the end
+    /// of the block found them (`leaned_decided`).
+    pub fn leaned_decided_as(&self, leaned: Leaned, acts: &[bool]) -> bool {
+        self.leaned_decided(leaned, |member| Some(acts[member.index()]))
+            .unwrap_or(false)
+    }
+
+    /// Whether what a verdict leaned on makes the call a new value, where
     /// each member is as `acts` says: none where something is not decided
     /// yet. A statement reserved in front is what its part gave, which may
     /// lean on others in turn: a walk of those, O(what it reaches).
-    pub fn leaned_decided(
+    pub(crate) fn leaned_decided(
         &self,
-        leaned: Leaned<R::Unknown>,
+        leaned: Leaned,
         acts: impl Fn(luminus_terms::Member) -> Option<bool>,
     ) -> Option<bool> {
         let mut open = false;
@@ -504,7 +505,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The entries the kernel made since this was last asked, in the
     /// order made, given up or not: whoever drives keeps what it knows of
     /// each by its number. O(1) beside the list.
-    pub fn take_made(&mut self) -> Vec<Made<R::Unknown>> {
+    pub fn take_made(&mut self) -> Vec<Made> {
         std::mem::take(&mut self.entries.made)
     }
 
@@ -512,7 +513,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// in the order asked: whoever drives asks each again once what it
     /// waits on is given (`kind_asked`). An attempt given up takes back
     /// those it kept. O(1) beside the list.
-    pub fn take_kinds_waiting(&mut self) -> Vec<KindWaits<R::Unknown>> {
+    pub fn take_kinds_waiting(&mut self) -> Vec<KindWaits> {
         std::mem::take(&mut self.entries.kinds_waiting)
     }
 
@@ -520,14 +521,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// asked, in the order kept: whoever drives compares each with the
     /// entry written in its place once what it waits on is given. An
     /// attempt given up takes back those it kept. O(1) beside the list.
-    pub fn take_stated_waiting(&mut self) -> Vec<StatedWaits<R::Unknown>> {
+    pub fn take_stated_waiting(&mut self) -> Vec<StatedWaits> {
         std::mem::take(&mut self.entries.stated_waiting)
     }
 
     /// The entries given a value since this was last asked, in the order
     /// given: what waits on each may go on. An attempt given up takes back
     /// those it gave. O(1) beside the list.
-    pub fn take_given(&mut self) -> Vec<R::Unknown> {
+    pub fn take_given(&mut self) -> Vec<Unknown> {
         std::mem::take(&mut self.entries.told)
     }
 
@@ -546,7 +547,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `Given::NotOpen` where it is no open entry of a type, and
     /// `Given::Twice` where it has a value.
-    pub fn give_up_entry(&mut self, unknown: R::Unknown) -> Result<(), Wrong> {
+    pub fn give_up_entry(&mut self, unknown: Unknown) -> Result<(), Wrong> {
         let Entry::Of { .. } = self.entries.row(unknown) else {
             return Err(Wrong::Given(Given::NotOpen));
         };
@@ -560,13 +561,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether an entry was given up: made in an attempt given up, or
     /// given up as no term holds it (`give_up_entry`). Nothing may give
     /// it a value, and no stage answers for it. O(1).
-    pub fn entry_given_up(&self, unknown: R::Unknown) -> bool {
+    pub fn entry_given_up(&self, unknown: Unknown) -> bool {
         matches!(self.entries.row(unknown), Entry::GivenUp)
     }
 
     /// The type of an open entry; none for one of a kind, or given up.
     /// O(1).
-    pub fn entry_type(&self, unknown: R::Unknown) -> Option<Value<R::Unknown>> {
+    pub fn entry_type(&self, unknown: Unknown) -> Option<Value> {
         self.entries.type_of(unknown)
     }
 
@@ -576,7 +577,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the level).
     pub(crate) fn level_in(
         &self,
-        local: crate::rules::value::Local<R::Unknown>,
+        local: crate::rules::value::Local,
         environment: Environment,
     ) -> Option<u32> {
         let level = self.state.region.locals[local.0].level?;
@@ -588,8 +589,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// entry, or where the writer stands now. O(the frames walked).
     pub fn local_level(
         &mut self,
-        local: crate::rules::value::Local<R::Unknown>,
-        seen_from: Option<R::Unknown>,
+        local: crate::rules::value::Local,
+        seen_from: Option<Unknown>,
     ) -> Option<u32> {
         let environment = match seen_from {
             None => self.work.environment_now(),
@@ -600,17 +601,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// How many values the scope of an entry of a type holds; none for
     /// an entry of no type. O(1).
-    pub fn scope_depth(&self, unknown: R::Unknown) -> Option<u32> {
+    pub fn scope_depth(&self, unknown: Unknown) -> Option<u32> {
         Some(self.state.region.depth(self.entry_environment(unknown)?))
     }
 
     /// The local at a level of the scope of an entry of a type, where the
     /// value there is one. O(the frames walked).
-    pub fn scope_local(
-        &self,
-        unknown: R::Unknown,
-        level: u32,
-    ) -> Option<crate::rules::value::Local<R::Unknown>> {
+    pub fn scope_local(&self, unknown: Unknown, level: u32) -> Option<crate::rules::value::Local> {
         let environment = self.entry_environment(unknown)?;
         match self.state.region.at_level(environment, level)? {
             Value::Local(local) => Some(local),
@@ -621,7 +618,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether the scope of an entry is the scope now, or one it goes
     /// on from: the writer stands where every value of its environment
     /// is. False for an entry of no type. O(the frames walked).
-    pub fn scope_open(&mut self, unknown: R::Unknown) -> bool {
+    pub fn scope_open(&mut self, unknown: Unknown) -> bool {
         let now = self.work.environment_now();
         self.entry_environment(unknown)
             .is_some_and(|home| self.environment_within(home, now))
@@ -631,7 +628,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// it: the environment of `inner` holds the innermost value of that
     /// of `outer` at its level. False for an entry of no type. O(the
     /// frames walked).
-    pub fn scope_within(&self, outer: R::Unknown, inner: R::Unknown) -> bool {
+    pub fn scope_within(&self, outer: Unknown, inner: Unknown) -> bool {
         let (Some(outer), Some(inner)) =
             (self.entry_environment(outer), self.entry_environment(inner))
         else {
@@ -652,7 +649,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The environment of the scope of an open entry of a type. O(1).
-    pub fn entry_environment(&self, unknown: R::Unknown) -> Option<Environment> {
+    pub fn entry_environment(&self, unknown: Unknown) -> Option<Environment> {
         self.entries.environment(unknown)
     }
 
@@ -677,10 +674,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the check; and the unknown the check waits on.
     pub fn give_entry(
         &mut self,
-        unknown: R::Unknown,
+        unknown: Unknown,
         value: Term,
-        showing: Showing<'_, R::Unknown>,
-    ) -> Result<(), Refusal<R::Unknown>> {
+        showing: Showing<'_>,
+    ) -> Result<(), Refusal> {
         let (type_, environment) = self.open_entry(unknown, value)?;
         let shown = match showing.0 {
             Shows::Nothing => return self.checked_given(unknown, value, type_, environment),
@@ -698,11 +695,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// entry's environment shows of that type (`shown`).
     fn checked_given(
         &mut self,
-        unknown: R::Unknown,
+        unknown: Unknown,
         value: Term,
-        type_: Value<R::Unknown>,
+        type_: Value,
         environment: Environment,
-    ) -> Result<(), Refusal<R::Unknown>> {
+    ) -> Result<(), Refusal> {
         self.shown(value, environment, type_)?;
         self.filled(unknown, value);
         Ok(())
@@ -721,8 +718,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         value: Term,
         environment: Environment,
-        type_: Value<R::Unknown>,
-    ) -> Result<(), Refusal<R::Unknown>> {
+        type_: Value,
+    ) -> Result<(), Refusal> {
         let trial = self.tentative();
         // A value given is checked here, and a comparison that waits says
         // what it waits on: none is handed back.
@@ -740,11 +737,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The type and the environment of an open entry that `value` may
     /// be given to: one of a type, with no value yet, whose scope the
     /// value reads within. O(1).
-    fn open_entry(
-        &mut self,
-        unknown: R::Unknown,
-        value: Term,
-    ) -> Result<(Value<R::Unknown>, Environment), Wrong> {
+    fn open_entry(&mut self, unknown: Unknown, value: Term) -> Result<(Value, Environment), Wrong> {
         let Entry::Of { type_, environment } = self.entries.row(unknown) else {
             return Err(Wrong::Given(Given::NotOpen));
         };
@@ -761,7 +754,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Writes the value of an entry and notes it given, for a checkpoint
     /// to take back: the one writer of a value, behind `give_entry` and
     /// `give_part`. O(1).
-    fn filled(&mut self, unknown: R::Unknown, value: Term) {
+    fn filled(&mut self, unknown: Unknown, value: Term) {
         self.work.fill(unknown, value);
         self.entries.note_given(unknown, self.attempts);
     }
@@ -780,8 +773,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-        expected: Option<Value<R::Unknown>>,
-    ) -> Result<crate::rules::typed::Typed<R::Unknown>, Refusal<R::Unknown>> {
+        expected: Option<Value>,
+    ) -> Result<crate::rules::typed::Typed, Refusal> {
         let held = self.hold_body();
         self.enter_erased();
         self.count.read_back += 1;
@@ -806,9 +799,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// depth. O(1).
     pub(crate) fn give_part(
         &mut self,
-        unknown: R::Unknown,
+        unknown: Unknown,
         term: Term,
-        type_: Value<R::Unknown>,
+        type_: Value,
         environment: Environment,
     ) {
         // Given at once, so no solution is ever written over its depth:

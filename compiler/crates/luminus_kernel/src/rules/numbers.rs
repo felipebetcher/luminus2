@@ -81,13 +81,14 @@
 //! and O(1) for a list. Space: the result.
 
 use luminus_structures::natural;
+use luminus_terms::Unknown;
 use luminus_terms::{Declaration, Form, Known, NumberOf, Operation, Read, Target};
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::State;
-use crate::rules::run::{Part, Refusal, Run, Wrong};
+use crate::rules::run::{Part, Refusal, Wrong};
 use crate::rules::typed::Work;
-use crate::rules::typed::{Expected, Over, Typed};
+use crate::rules::typed::{Expected, Fresh, Typed};
 use crate::rules::value::{
     Arguments, Elimination, Global, Head, Literal, LiteralNode, Magnitude, Neutral, Rigid,
     RigidNode, Value,
@@ -95,15 +96,15 @@ use crate::rules::value::{
 
 /// A value of a `Natural` read one layer deep: a closed part, and what
 /// it is more than, where it is not closed.
-pub(crate) struct Layer<U> {
+pub(crate) struct Layer {
     /// The words of the closed part.
     pub(crate) closed: Vec<u32>,
-    pub(crate) rest: Option<Value<U>>,
+    pub(crate) rest: Option<Value>,
     /// The `Natural` it is of, where the layer says.
     pub(crate) of: Option<Rigid>,
 }
 
-impl<U> Layer<U> {
+impl Layer {
     /// Whether it is the closed number zero.
     fn is_zero(&self) -> bool {
         self.rest.is_none() && self.closed.is_empty()
@@ -150,14 +151,14 @@ pub(crate) fn computed_operands(operation: Operation) -> Option<(u32, u32)> {
 
 /// A call of a function the rules compute, as the machine met it.
 #[derive(Clone, Copy)]
-pub(crate) struct Call<U> {
+pub(crate) struct Call {
     pub(crate) computed: Computed,
     /// The number system the function is of: the `Natural`, or the
     /// `Integer` of `IntegerOf`, as its block writes it.
     system: Target,
     /// The function, where it is a definition: the neutral of its
     /// mention, which a call on other arguments eliminates.
-    function: Option<Neutral<U>>,
+    function: Option<Neutral>,
     /// The member called.
     global: Global,
     arguments: Arguments,
@@ -166,7 +167,7 @@ pub(crate) struct Call<U> {
     pub(crate) operands: u32,
 }
 
-impl<U> Call<U> {
+impl Call {
     /// Whether the function called is a definition, which answers in
     /// place of the computation where the shortcut is not taken.
     pub(crate) fn is_definition(&self) -> bool {
@@ -174,13 +175,9 @@ impl<U> Call<U> {
     }
 }
 
-impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
+impl<'s> State<'s> {
     /// The known name a member is stated to be. O(1).
-    pub(crate) fn known<W: Work<'s, Unknown = U>>(
-        &self,
-        work: &W,
-        global: Global,
-    ) -> Option<Known> {
+    pub(crate) fn known(&self, work: &Work<'s>, global: Global) -> Option<Known> {
         match self.block_of(global) {
             None => work.known(global.member),
             Some(block) => {
@@ -192,9 +189,9 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
 
     /// The member a known name names beside itself: `target` is written
     /// in the block of `of`.
-    pub(crate) fn companion<W: Work<'s, Unknown = U>>(
+    pub(crate) fn companion(
         &mut self,
-        work: &W,
+        work: &Work<'s>,
         of: Global,
         target: Target,
     ) -> Result<Global, Wrong> {
@@ -218,20 +215,20 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     }
 
     /// A definition alone as a value, mentioned by a rule (`by_rule`).
-    pub(crate) fn defined(&mut self, global: Global) -> Result<Value<U>, Wrong> {
+    pub(crate) fn defined(&mut self, global: Global) -> Result<Value, Wrong> {
         let head = Head::Definition(self.by_rule(global)?);
         Ok(self.region.neutral(head, None, None))
     }
 
     /// The constructor of that number of the type a rigid value is,
     /// over a run of arguments.
-    pub(crate) fn constructed<W: Work<'s, Unknown = U>>(
+    pub(crate) fn constructed(
         &mut self,
-        work: &W,
+        work: &Work<'s>,
         of: Rigid,
         number: usize,
         arguments: Arguments,
-    ) -> Result<Value<U>, Wrong> {
+    ) -> Result<Value, Wrong> {
         let former = self.region.rigids[of.0];
         let mention = self
             .constructor_mention(work, former.mention, number)
@@ -245,7 +242,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     }
 
     /// A run of these values.
-    pub(crate) fn run_of(&mut self, values: &[Value<U>]) -> Arguments {
+    pub(crate) fn run_of(&mut self, values: &[Value]) -> Arguments {
         let run = self.region.reserve(values.len());
         for (position, value) in values.iter().enumerate() {
             self.region.give(run.start + position as u32, *value);
@@ -270,7 +267,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     }
 
     /// The closed number of these words, of a `Natural`.
-    pub(crate) fn number(&mut self, of: Rigid, words: &[u32]) -> Result<Value<U>, Wrong> {
+    pub(crate) fn number(&mut self, of: Rigid, words: &[u32]) -> Result<Value, Wrong> {
         let magnitude = self.magnitude(words)?;
         Ok(self.region.literal(LiteralNode::Natural { of, magnitude }))
     }
@@ -279,12 +276,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// the value is itself a number, or a number more than another
     /// value, the two are one node: a value shared by two sums is then
     /// read once, and not once for each sum over it.
-    pub(crate) fn more(
-        &mut self,
-        of: Rigid,
-        words: &[u32],
-        rest: Value<U>,
-    ) -> Result<Value<U>, Wrong> {
+    pub(crate) fn more(&mut self, of: Rigid, words: &[u32], rest: Value) -> Result<Value, Wrong> {
         if words.is_empty() {
             return Ok(rest);
         }
@@ -312,12 +304,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// # Errors
     ///
     /// `Malformed` where the value is no closed number that large.
-    pub(crate) fn less<W: Work<'s, Unknown = U>>(
-        &mut self,
-        work: &W,
-        value: Value<U>,
-        by: u32,
-    ) -> Result<Value<U>, Wrong> {
+    pub(crate) fn less(&mut self, work: &Work<'s>, value: Value, by: u32) -> Result<Value, Wrong> {
         if by == 0 {
             return Ok(value);
         }
@@ -333,7 +320,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     }
 
     /// A layer as a value again.
-    fn rebuilt(&mut self, layer: &Layer<U>, of: Rigid) -> Result<Value<U>, Wrong> {
+    fn rebuilt(&mut self, layer: &Layer, of: Rigid) -> Result<Value, Wrong> {
         match layer.rest {
             None => self.number(of, &layer.closed),
             Some(rest) => self.more(of, &layer.closed, rest),
@@ -342,11 +329,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
 
     /// Which constructor of a `type` stated to be `Natural` a rigid
     /// value is written with, and the type.
-    fn natural_constructor<W: Work<'s, Unknown = U>>(
-        &mut self,
-        work: &W,
-        rigid: RigidNode,
-    ) -> Option<(u32, Rigid)> {
+    fn natural_constructor(&mut self, work: &Work<'s>, rigid: RigidNode) -> Option<(u32, Rigid)> {
         let Declaration::Constructor { number, .. } =
             self.declaration(work, rigid.global(), Part::Kind)?
         else {
@@ -362,11 +345,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// A value whose head is opened, read as a number one layer deep. A
     /// value that is no number is zero more than itself. O(the words of
     /// its closed part).
-    pub(crate) fn layer<W: Work<'s, Unknown = U>>(
-        &mut self,
-        work: &W,
-        value: Value<U>,
-    ) -> Layer<U> {
+    pub(crate) fn layer(&mut self, work: &Work<'s>, value: Value) -> Layer {
         let other = Layer {
             closed: Vec::new(),
             rest: Some(value),
@@ -424,7 +403,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// `Bound` where the number one less cannot be held (`magnitude`).
     pub(crate) fn constructor_parts(
         &mut self,
-        value: Value<U>,
+        value: Value,
     ) -> Result<Option<(u32, Arguments)>, Wrong> {
         let Value::Literal(literal) = value else {
             return Ok(None);
@@ -499,11 +478,11 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
 
     /// A literal as the value written with the constructor it stands
     /// for; any other value as it is.
-    pub(crate) fn constructor_form<W: Work<'s, Unknown = U>>(
+    pub(crate) fn constructor_form(
         &mut self,
-        work: &W,
-        value: Value<U>,
-    ) -> Result<Value<U>, Wrong> {
+        work: &Work<'s>,
+        value: Value,
+    ) -> Result<Value, Wrong> {
         let Value::Literal(literal) = value else {
             return Ok(value);
         };
@@ -543,11 +522,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
 
     /// Whether a neutral is a call, with every argument, of a function
     /// the rules compute. O(1).
-    pub(crate) fn computed_call<W: Work<'s, Unknown = U>>(
-        &mut self,
-        work: &W,
-        neutral: Neutral<U>,
-    ) -> Option<Call<U>> {
+    pub(crate) fn computed_call(&mut self, work: &Work<'s>, neutral: Neutral) -> Option<Call> {
         if !self.computing {
             return None;
         }
@@ -600,28 +575,24 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     }
 
     /// The member of the number system a call computed in binary is of.
-    pub(crate) fn call_system<W: Work<'s, Unknown = U>>(
-        &mut self,
-        work: &W,
-        call: &Call<U>,
-    ) -> Result<Global, Wrong> {
+    pub(crate) fn call_system(&mut self, work: &Work<'s>, call: &Call) -> Result<Global, Wrong> {
         self.companion(work, call.global, call.system)
     }
 
     /// The argument of a call at an operand.
     /// An argument of a call, a number or not, by its place.
     /// How many arguments a call is given.
-    pub(crate) fn arguments_given(call: &Call<U>) -> u32 {
+    pub(crate) fn arguments_given(call: &Call) -> u32 {
         call.arguments.count
     }
 
-    pub(crate) fn argument_of(&self, call: &Call<U>, position: u32) -> Result<Value<U>, Wrong> {
+    pub(crate) fn argument_of(&self, call: &Call, position: u32) -> Result<Value, Wrong> {
         self.region
             .value(call.arguments.start + position)
             .ok_or(Wrong::Malformed)
     }
 
-    pub(crate) fn operand(&self, call: &Call<U>, position: u32) -> Result<Value<U>, Wrong> {
+    pub(crate) fn operand(&self, call: &Call, position: u32) -> Result<Value, Wrong> {
         self.region
             .value(call.arguments.start + call.first + position)
             .ok_or(Wrong::Malformed)
@@ -632,12 +603,12 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// number is more than. A tower of `.Successor` and of sums over one
     /// value comes out as one closed part over it. O(the words of the
     /// closed part) a layer.
-    pub(crate) fn operand_opened<W: Work<'s, Unknown = U>>(
+    pub(crate) fn operand_opened(
         &mut self,
-        work: &W,
+        work: &Work<'s>,
         slot: u32,
-        value: Value<U>,
-    ) -> Result<Option<Value<U>>, Wrong> {
+        value: Value,
+    ) -> Result<Option<Value>, Wrong> {
         let above = match self.region.value(slot) {
             Some(Value::Literal(literal)) => match self.region.literals[literal.0] {
                 LiteralNode::Offset { of, by, .. } => Some((of, self.region.words(by).to_vec())),
@@ -668,12 +639,12 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     }
 
     /// How many operands a call needs opened before it is computed.
-    pub(crate) fn operands_read(call: &Call<U>) -> u32 {
+    pub(crate) fn operands_read(call: &Call) -> u32 {
         call.operands
     }
 
     /// The same function called on other numbers.
-    fn called(&mut self, call: &Call<U>, values: &[Value<U>]) -> Result<Value<U>, Wrong> {
+    fn called(&mut self, call: &Call, values: &[Value]) -> Result<Value, Wrong> {
         let function = call.function.ok_or(Wrong::Malformed)?;
         let arguments = self.run_of(values);
         Ok(self.region.neutral(
@@ -692,12 +663,12 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     ///
     /// `Bound` where a power of two would not fit the bytes of the
     /// check.
-    pub(crate) fn operate<W: Work<'s, Unknown = U>>(
+    pub(crate) fn operate(
         &mut self,
-        work: &W,
-        call: &Call<U>,
+        work: &Work<'s>,
+        call: &Call,
         opened: Arguments,
-    ) -> Result<Option<Value<U>>, Wrong> {
+    ) -> Result<Option<Value>, Wrong> {
         let mut layers = Vec::with_capacity(opened.count as usize);
         for position in 0..Self::operands_read(call) {
             let value = self
@@ -868,7 +839,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
 
     /// Drops from two layers the lesser of their closed parts, and says
     /// whether anything was dropped.
-    fn drop_common(&self, layers: &mut [Layer<U>]) -> bool {
+    fn drop_common(&self, layers: &mut [Layer]) -> bool {
         let lesser = match natural::compare(&layers[0].closed, &layers[1].closed) {
             std::cmp::Ordering::Greater => layers[1].closed.clone(),
             _ => layers[0].closed.clone(),
@@ -880,14 +851,14 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     }
 
     /// The constructor of that number of an `Integer`, over a number.
-    fn signed<W: Work<'s, Unknown = U>>(
+    fn signed(
         &mut self,
-        work: &W,
-        call: &Call<U>,
+        work: &Work<'s>,
+        call: &Call,
         integer: Target,
         constructor: usize,
-        value: Value<U>,
-    ) -> Result<Value<U>, Wrong> {
+        value: Value,
+    ) -> Result<Value, Wrong> {
         let integer = self.companion(work, call.global, integer)?;
         let of = self.bare(integer)?;
         let arguments = self.run_of(&[value]);
@@ -896,12 +867,12 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
 
     /// The number of a literal of a fixed type: its magnitude, and for
     /// `integer` the constructor its sign asks.
-    fn number_of_word<W: Work<'s, Unknown = U>>(
+    fn number_of_word(
         &mut self,
-        work: &W,
-        call: &Call<U>,
-        word: Literal<U>,
-    ) -> Result<Option<Value<U>>, Wrong> {
+        work: &Work<'s>,
+        call: &Call,
+        word: Literal,
+    ) -> Result<Option<Value>, Wrong> {
         let LiteralNode::Word {
             negative,
             magnitude,
@@ -987,16 +958,16 @@ pub enum Numeric {
     Other,
 }
 
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// What a type is to a number written at it
     /// (`language/values.md`, Literals). O(1) past the head of the type.
     ///
     /// # Errors
     ///
     /// The unknown the type waits on, and the bound of the check.
-    pub fn numeric(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Numeric, R> {
+    pub fn numeric(&mut self, type_: Value) -> Rule<Numeric> {
         let head = self.weak_head(type_)?;
         if let Some(unknown) = self.state.flexible(head) {
             return Err(Refusal::Stuck(unknown));
@@ -1065,7 +1036,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn numeric_waits(&mut self, type_: Value<R::Unknown>) -> Result<Option<R::Unknown>, Wrong> {
+    pub fn numeric_waits(&mut self, type_: Value) -> Result<Option<Unknown>, Wrong> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -1101,11 +1072,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// unknown the type waits on.
     pub fn number(
         &mut self,
-        node: Over<'s, R>,
-        expected: Expected<R::Unknown>,
+        node: Fresh,
+        expected: Expected,
         negative: bool,
         magnitude: &[u32],
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
+    ) -> Rule<Typed> {
         let type_ = expected.type_();
         self.number_fits(type_, negative, magnitude)?;
         // The type of a `Natural` is written as the `type` itself, which
@@ -1128,10 +1099,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// zero, and an integer type holds it in its width.
     pub(crate) fn number_fits(
         &mut self,
-        type_: Value<R::Unknown>,
+        type_: Value,
         negative: bool,
         magnitude: &[u32],
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<()> {
         use luminus_structures::natural;
         match self.numeric(type_)? {
             Numeric::Natural if negative => Err(Wrong::Mismatch.into()),

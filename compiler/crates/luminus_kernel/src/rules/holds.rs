@@ -44,7 +44,7 @@ use luminus_terms::{Declaration, Holds, Member, Read, Target};
 use crate::rules::check::Check;
 use crate::rules::count::Spot;
 use crate::rules::evaluate::State;
-use crate::rules::run::{Part, Run, Wrong};
+use crate::rules::run::{Part, Wrong};
 use crate::rules::typed::{Typed, Work};
 use crate::rules::value::{Global, Value};
 use luminus_structures::{Map, Set};
@@ -103,7 +103,7 @@ pub struct HoldsQuestion {
 }
 
 /// The type and the value of a part that is taken.
-type PartRead<U> = (Value<U>, Value<U>);
+type PartRead = (Value, Value);
 
 /// Where a part asked of stood.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,14 +124,14 @@ pub enum HeldWhere {
 /// that a question reads in place of none.
 pub type Candidates = Map<Member, Vec<Holds>>;
 
-impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
+impl<'s> State<'s> {
     /// What a definition holds below `path`, reading the places of the
     /// block in work not stated yet from `candidates`. One stack of
     /// questions, each a definition, a path and whether only something
     /// at all is asked; a question met again adds nothing.
-    pub(crate) fn below<W: Work<'s, Unknown = U>>(
+    pub(crate) fn below(
         &mut self,
-        work: &W,
+        work: &Work<'s>,
         (global, path): (Global, &[u32]),
         candidates: &Candidates,
     ) -> Below {
@@ -206,21 +206,17 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
 
     /// Whether a definition may not end: its whole value holds what may
     /// not end. Such a definition never unfolds.
-    pub(crate) fn not_ending<W: Work<'s, Unknown = U>>(
-        &mut self,
-        work: &W,
-        global: Global,
-    ) -> bool {
+    pub(crate) fn not_ending(&mut self, work: &Work<'s>, global: Global) -> bool {
         self.below(work, (global, &[]), &Candidates::default()) == Below::Whole
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Whether the places a definition of the block in work holds are
     /// not stated yet: one of the cycle in work of a run that writes the
     /// block. The kernel's run reads every one as the block states it.
     fn places_unknown(&mut self, global: Global) -> bool {
-        Check::<'s, R>::WRITES
+        self.writes()
             && self.state.block_of(global).is_none()
             && self.work.termination(global.member).is_none()
             && matches!(
@@ -354,7 +350,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A part that holds what may not end, taken where it stands.
-    pub(crate) fn part_holds_taken(&mut self, part: &Typed<R::Unknown>) -> Result<(), Wrong> {
+    pub(crate) fn part_holds_taken(&mut self, part: &Typed) -> Result<(), Wrong> {
         match part.holding() {
             Some(holding) => {
                 let holding = holding.clone();
@@ -367,11 +363,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// `of` is the type and the value of the part, a record whose fields
     /// a path may pass, read where code has to end.
-    fn holding_taken(
-        &mut self,
-        holding: Holding,
-        of: Option<PartRead<R::Unknown>>,
-    ) -> Result<(), Wrong> {
+    fn holding_taken(&mut self, holding: Holding, of: Option<PartRead>) -> Result<(), Wrong> {
         let member = self.member_in_work().map(|(member, _)| member);
         let held = self.held_here();
         let ends = self.count.erased > 0 || self.count.tracked > 0;
@@ -467,8 +459,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// such field. None for a type that is no record.
     fn fields_never_called(
         &mut self,
-        type_: Value<R::Unknown>,
-        whole: Value<R::Unknown>,
+        type_: Value,
+        whole: Value,
     ) -> Result<Option<(u32, Vec<u32>)>, Wrong> {
         let Ok(record) = self.record_or_refuse(type_) else {
             return Ok(None);
@@ -544,7 +536,7 @@ fn declared_function(reader: &impl Read, term: luminus_terms::Term, position: us
         )
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// What a definition of the block in work states it holds against
     /// what its body logged: each place logged is covered by one stated,
     /// a prefix of its path with everything below, or the same path
@@ -592,7 +584,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// What a member of the block in work holds below `path`, reading
     /// those not stated yet from `candidates`: for the run that writes
     /// the block, when a cycle closes.
@@ -603,17 +595,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// A part bound to a name. What it holds in its fields is the
     /// name's, and stands where the name is taken, as the value of a
     /// binding is read where its name is ("followed through the values
     /// that hold it"). What it is whole, a function that may not end or
     /// a value that does not end, is a mention where the binding stands:
     /// a mention is enough, and a local holds no field it is under.
-    pub(crate) fn holds_bound(
-        &mut self,
-        part: &mut Typed<R::Unknown>,
-    ) -> Result<Option<Box<Holding>>, Wrong> {
+    pub(crate) fn holds_bound(&mut self, part: &mut Typed) -> Result<Option<Box<Holding>>, Wrong> {
         let Some(holding) = part.holding_taken() else {
             return Ok(None);
         };
@@ -639,7 +628,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Gives a binding what its value held.
-    pub(crate) fn local_holds(&mut self, local: Value<R::Unknown>, holding: Option<Box<Holding>>) {
+    pub(crate) fn local_holds(&mut self, local: Value, holding: Option<Box<Holding>>) {
         if let (Value::Local(local), Some(holding)) = (local, holding) {
             let region = &mut self.state.region;
             region.locals[local.0].holding = Some(region.holdings.len() as u32);
@@ -648,10 +637,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// What a mention of a local holds: what its value held.
-    pub(crate) fn local_holding(
-        &self,
-        local: crate::rules::value::Local<R::Unknown>,
-    ) -> Option<Box<Holding>> {
+    pub(crate) fn local_holding(&self, local: crate::rules::value::Local) -> Option<Box<Holding>> {
         let region = &self.state.region;
         let index = region.locals[local.0].holding?;
         Some(Box::new(region.holdings[index as usize].clone()))

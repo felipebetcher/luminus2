@@ -83,7 +83,7 @@ use luminus_terms::{
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::State;
-use crate::rules::run::{Refusal, Run, Wrong};
+use crate::rules::run::{Refusal, Wrong};
 use crate::rules::typed::Work;
 use crate::rules::value::{Global, Instance, InstanceNode, Mention, Region, Source, Value};
 use luminus_structures::Set;
@@ -116,7 +116,7 @@ impl Found {
     }
 }
 
-impl<U> Value<U> {
+impl Value {
     /// A sort of a class at the lowest level, for whoever stands a sort
     /// where no rule reads its level.
     #[must_use]
@@ -129,7 +129,7 @@ impl<U> Value<U> {
 /// it.
 pub(crate) type Parts = Vec<(Option<Level>, u32)>;
 
-impl<U: Copy + Eq + std::hash::Hash> Region<U> {
+impl Region {
     /// The parts of a found level: a level, or the lowest one, and how
     /// far above it. The lowest level has none.
     pub(crate) fn parts(&self, found: Found) -> Vec<(Option<Level>, u32)> {
@@ -201,7 +201,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     }
 }
 
-impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
+impl<'s> State<'s> {
     /// The instance under a mention: one for each instance and site, and
     /// for a mention with no site one for each block. `Malformed` where
     /// one site names two blocks.
@@ -231,12 +231,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         Ok(instance)
     }
 
-    fn path_of<W: Work<'s, Unknown = U>>(
-        &self,
-        work: &W,
-        instance: Instance,
-        site: Site,
-    ) -> Option<(Site, Site)> {
+    fn path_of(&self, work: &Work<'s>, instance: Instance, site: Site) -> Option<(Site, Site)> {
         match self.block(instance) {
             None => work.of_site(site).path,
             Some(block) => block.of_site(site).path,
@@ -245,9 +240,9 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
 
     /// The instance the mention at a site of the block of an instance
     /// reads, the site being a path or not.
-    fn instance_at<W: Work<'s, Unknown = U>>(
+    fn instance_at(
         &mut self,
-        work: &W,
+        work: &Work<'s>,
         at: Instance,
         site: Site,
     ) -> Result<Instance, Wrong> {
@@ -272,9 +267,9 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// stands at the block's levels, and the reading under the mention
     /// otherwise. A site that is a path names the reading it is the path
     /// of.
-    pub(crate) fn instance_of<W: Work<'s, Unknown = U>>(
+    pub(crate) fn instance_of(
         &mut self,
-        work: &W,
+        work: &Work<'s>,
         global: Global,
         at: Instance,
         site: Option<Site>,
@@ -295,12 +290,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     }
 
     /// The level of the sort a site of the block of an instance writes.
-    fn level<W: Work<'s, Unknown = U>>(
-        &mut self,
-        work: &W,
-        instance: Instance,
-        site: Site,
-    ) -> Result<Level, Wrong> {
+    fn level(&mut self, work: &Work<'s>, instance: Instance, site: Site) -> Result<Level, Wrong> {
         let (instance, site) = match self.path_of(work, instance, site) {
             Some((parent, inner)) => (self.instance_at(work, instance, parent)?, inner),
             None => (instance, site),
@@ -316,9 +306,9 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// The level a sort stands at. A sort its block defines as a `max`
     /// is read as that `max` where a rule compares it (`defined_parts`),
     /// and not before.
-    pub(crate) fn sort_level<W: Work<'s, Unknown = U>>(
+    pub(crate) fn sort_level(
         &mut self,
-        work: &W,
+        work: &Work<'s>,
         instance: Instance,
         site: Site,
     ) -> Result<Found, Wrong> {
@@ -329,9 +319,9 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// under the instance of the level; none for a level that is defined
     /// as nothing. A part may be defined in its turn, in the block it is
     /// read in.
-    pub(crate) fn defined_parts<W: Work<'s, Unknown = U>>(
+    pub(crate) fn defined_parts(
         &mut self,
-        work: &W,
+        work: &Work<'s>,
         level: Level,
     ) -> Result<Option<Parts>, Wrong> {
         let LevelNode { instance, site } = self.region.levels[level.0];
@@ -382,7 +372,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// The path of a level: the sites of the mentions from the block in
     /// work, then the site of its sort. None where a mention on the way
     /// writes no site.
@@ -611,7 +601,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What reading the path of the sort refuses.
-    pub fn type_of_sort(&mut self, site: Option<Site>) -> Result<Value<R::Unknown>, Wrong> {
+    pub fn type_of_sort(&mut self, site: Option<Site>) -> Result<Value, Wrong> {
         let root = self.state.root;
         let found = match site {
             Some(site) => self.state.sort_level(&self.work, root, site)?,
@@ -652,11 +642,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// part that is the sort of another `type` stays one part. Where a
     /// block states the `max`, each part of a field is a part of it, read
     /// one `max` deep.
-    pub(crate) fn fields_at_most(
-        &mut self,
-        fields: &[Found],
-        sort: Found,
-    ) -> Result<(), Refusal<R::Unknown>> {
+    pub(crate) fn fields_at_most(&mut self, fields: &[Found], sort: Found) -> Result<(), Refusal> {
         // A sort that is one level may be defined as a `max`, or be
         // being defined; any other is compared as it is.
         let Some(level) = self.one_level(sort) else {

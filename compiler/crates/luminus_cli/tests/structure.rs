@@ -284,7 +284,7 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
-    // The head of a goal is read by one reader, `Check::goal_head`: a
+    // The head of a goal is read by one reader, `Check::goal_read`: a
     // step of a value that waits is taken here only by a reader of another
     // question.
     (
@@ -310,8 +310,8 @@ const DECIDERS: &[Decider] = &[
         "luminus_kernel/src/rules/",
         &[
             (
-                "luminus_kernel/src/rules/shape.rs method goal_head",
-                "the one reader of a goal's head",
+                "luminus_kernel/src/rules/shape.rs method goal_read",
+                "the one reader of a goal's head, a step at a time",
             ),
             (
                 "luminus_kernel/src/rules/convert.rs method compare_waiting",
@@ -726,7 +726,7 @@ const DECIDERS: &[Decider] = &[
         "luminus_elaborator/",
         &[
             (
-                "luminus_elaborator/src/walk.rs free take_up",
+                "luminus_elaborator/src/walk.rs free take_up_alone",
                 "a step kept with the place it stood in, taken up there",
             ),
             (
@@ -1406,8 +1406,11 @@ fn the_elaborator_writes_through_the_rules_alone() {
 }
 
 /// The kernel's oracle and the rules every run runs name nothing of the
-/// writer: what only a run that writes a block reaches is no code that
-/// `Kernel::admit` can reach.
+/// writer but its type, as the arm of the block in work (`typed.rs`,
+/// `Work::Writer`): the one door from the rules to the writer, whose arm
+/// for a frozen block writes nothing and holds no open entry. So what
+/// only a run that writes a block reaches is reached through that door,
+/// and `Kernel::admit`, whose work is frozen, reaches none of it.
 #[test]
 fn the_oracle_and_the_rules_name_nothing_of_the_writer() {
     let mut found = Vec::new();
@@ -1419,11 +1422,100 @@ fn the_oracle_and_the_rules_name_nothing_of_the_writer() {
             continue;
         }
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
-        if text.contains("crate::writer") {
-            found.push(name);
+        let door = name == "luminus_kernel/src/rules/typed.rs";
+        for line in text.lines().filter(|line| line.contains("crate::writer")) {
+            if !(door && line.contains("crate::writer::builder::Writer<'s>")) {
+                found.push(format!("{name}: {}", line.trim()));
+            }
         }
     }
     assert!(found.is_empty(), "these name the writer: {found:?}");
+}
+
+/// The functions of the kernel a driver may hand code of its own, each
+/// with why it may. Every other one answers, and calls nothing of
+/// whoever drives it: a driver runs its own code between the two ends of
+/// a bracket (`count.rs`, `Bracket`), or advances a step, or gives data.
+const HANDED_CODE: &[(&str, &str)] = &[
+    (
+        "luminus_kernel/src/rules/judgment.rs judge_type",
+        "the facts of the scope, asked as the walk of a judgment reaches each part: a premise \
+         that is no judgment is a search of the driver's",
+    ),
+    (
+        "luminus_kernel/src/rules/facts.rs kept",
+        "a visitor of the facts kept, handed each edge: whoever finds the ranks reads through it",
+    ),
+    (
+        "luminus_kernel/src/rules/facts.rs linked",
+        "a visitor of the facts kept, handed each edge: whoever finds the ranks reads through it",
+    ),
+    (
+        "luminus_kernel/src/rules/facts.rs twin",
+        "a visitor of the facts kept, handed each edge: whoever finds the ranks reads through it",
+    ),
+    (
+        "luminus_kernel/src/rules/facts.rs read",
+        "a visitor of the facts kept, handed each edge: whoever finds the ranks reads through it",
+    ),
+    (
+        "luminus_kernel/src/rules/level.rs read_whole",
+        "a visitor of the levels a block states, handed each part: no check is open",
+    ),
+    (
+        "luminus_kernel/src/rules/level.rs leaving",
+        "a visitor of the levels a block states, handed each edge: no check is open",
+    ),
+    (
+        "luminus_kernel/src/writer/rule_stands.rs rule_stands",
+        "the proposer's own question, which `Kernel::admit` never asks: two orders it states, \
+         read by a shared reference",
+    ),
+];
+
+/// No public function of the kernel takes code of whoever drives it but
+/// those of `HANDED_CODE`: a closure, a function, or a name of one.
+#[test]
+fn the_kernel_runs_no_code_of_whoever_drives_it() {
+    let markers = [
+        "impl Fn",
+        "dyn Fn",
+        "FnMut",
+        "FnOnce",
+        "JudgedFacts",
+        "Edge<",
+        "Opens<",
+        "Stops<",
+    ];
+    let mut found = Vec::new();
+    for file in sources() {
+        let name = name_of(&file);
+        if !name.starts_with("luminus_kernel/src/") {
+            continue;
+        }
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find("pub fn ") {
+            let signature = &rest[at..];
+            let end = signature.find(['{', ';']).unwrap_or(signature.len());
+            let signature = &signature[..end];
+            let function: String = signature["pub fn ".len()..]
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            if markers.iter().any(|marker| signature.contains(marker)) {
+                found.push(format!("{name} {function}"));
+            }
+            rest = &rest[at + "pub fn ".len()..];
+        }
+    }
+    let listed: Vec<String> = HANDED_CODE.iter().map(|(at, _)| (*at).to_owned()).collect();
+    let unlisted: Vec<&String> = found.iter().filter(|at| !listed.contains(at)).collect();
+    let stale: Vec<&String> = listed.iter().filter(|at| !found.contains(at)).collect();
+    assert!(
+        unlisted.is_empty() && stale.is_empty(),
+        "handed code where it is not listed: {unlisted:?}; listed and not found: {stale:?}"
+    );
 }
 
 /// The kernel's driver of a finished term names every part of each form

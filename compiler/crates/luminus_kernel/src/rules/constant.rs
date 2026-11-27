@@ -73,40 +73,36 @@ use luminus_terms::{Declaration, Known};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::StuckAt;
-use crate::rules::run::{Part, Refusal, Run, Wrong};
+use crate::rules::run::{Part, Refusal, Wrong};
 use crate::rules::spine::{DefinitionCalled, Spine, Stepped};
 use crate::rules::value::{Elimination, Head, LiteralNode, Origin, Value};
 
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
 /// A value to read, and its type where it is known.
-type Walked<U> = (Value<U>, Option<Value<U>>);
+type Walked = (Value, Option<Value>);
 
 /// What a `match` takes apart: a neutral, or the head of a spine alone.
 #[derive(Clone, Copy)]
-enum Subject<U> {
-    Node(crate::rules::value::Neutral<U>),
-    Head(Head<U>),
+enum Subject {
+    Node(crate::rules::value::Neutral),
+    Head(Head),
 }
 
 /// What stops a subject, read off its head.
-enum Stops<U> {
+enum Stops {
     /// Nothing: it is a value form, or each copy computes it.
     Not,
     /// It is the address of a field inside the rigid, which is read on.
     Reads(crate::rules::value::Rigid),
-    At(StuckAt<U>),
+    At(StuckAt),
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// What stops a part the checker computes from coming to a value
     /// form, of a type where it is known; none where it does, or where it
     /// is stuck only at a constant of the definition in work.
-    pub(crate) fn stuck_at(
-        &mut self,
-        value: Value<R::Unknown>,
-        type_: Option<Value<R::Unknown>>,
-    ) -> Rule<'s, Option<StuckAt<R::Unknown>>, R> {
+    pub(crate) fn stuck_at(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
         // What the checker computes runs with its memory.
         let outer = std::mem::replace(&mut self.state.checker, true);
         let stuck = self.stuck_in_checker(value, type_);
@@ -114,11 +110,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         stuck
     }
 
-    fn stuck_in_checker(
-        &mut self,
-        value: Value<R::Unknown>,
-        type_: Option<Value<R::Unknown>>,
-    ) -> Rule<'s, Option<StuckAt<R::Unknown>>, R> {
+    fn stuck_in_checker(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
         let mut work = vec![(value, type_)];
         while let Some((value, type_)) = work.pop() {
             let value = self.weak_head(value)?;
@@ -246,10 +238,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// is no such call. The value is one neutral's cell, so a check
     /// computes it once. O(the steps of the run, and the nodes of the
     /// value).
-    pub(crate) fn checked_call(
-        &mut self,
-        spine: &Spine<R::Unknown>,
-    ) -> Result<Option<Stepped<R::Unknown>>, Wrong> {
+    pub(crate) fn checked_call(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
         let Some(DefinitionCalled {
             at,
             mention,
@@ -289,11 +278,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the checker runs: a constructor, a tuple and a list of value
     /// forms. What stops stays as it is, for whoever reads it to say
     /// where. O(the nodes of the value), nesting with it.
-    fn value_form(&mut self, value: Value<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
+    fn value_form(&mut self, value: Value) -> Result<Value, Wrong> {
         self.nested(|check| check.value_form_here(value))
     }
 
-    fn value_form_here(&mut self, value: Value<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
+    fn value_form_here(&mut self, value: Value) -> Result<Value, Wrong> {
         self.state.step()?;
         let value = self.weak_head(value)?;
         let parts = |check: &mut Self, given: crate::rules::value::Arguments| {
@@ -337,11 +326,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the type is known.
     fn held_parts(
         &mut self,
-        work: &mut Vec<Walked<R::Unknown>>,
+        work: &mut Vec<Walked>,
         parts: crate::rules::value::Arguments,
         mut telescope: Option<crate::rules::typing::Telescope>,
         parameters: u32,
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<()> {
         for at in 0..parts.count {
             let part = self
                 .state
@@ -369,7 +358,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether every elimination on the spine of a neutral is the address
     /// of a field (`Elimination::Address`). O(the spine).
-    fn fields_of_address(&self, neutral: crate::rules::value::Neutral<R::Unknown>) -> bool {
+    fn fields_of_address(&self, neutral: crate::rules::value::Neutral) -> bool {
         let mut at = neutral;
         loop {
             let node = self.state.region.neutrals[at.0];
@@ -385,7 +374,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a declared member gives a type: the result of its type,
     /// under a variable for each binder, is a sort. O(the binders).
-    fn gives_a_type(&mut self, node: crate::rules::value::RigidNode) -> Rule<'s, bool, R> {
+    fn gives_a_type(&mut self, node: crate::rules::value::RigidNode) -> Rule<bool> {
         let type_ = self.state.declared_type(&self.work, node.mention)?;
         Ok(self.chosen_at_compile_time(type_)?
             && matches!(self.weak_head(type_)?, Value::FunctionType(_)))
@@ -395,7 +384,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// variable that is no constant, a call that does not unfold and
     /// names more than constants, or nothing, where each copy computes
     /// it (`copies.rs`). O(the value, for a call).
-    fn neutral_stops(&mut self, subject: Subject<R::Unknown>) -> Rule<'s, Stops<R::Unknown>, R> {
+    fn neutral_stops(&mut self, subject: Subject) -> Rule<Stops> {
         let (head, elimination) = match subject {
             Subject::Node(neutral) => {
                 let node = self.state.region.neutrals[neutral.0];
@@ -444,7 +433,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A subject as a value: its neutral, or its head alone.
-    fn subject_value(&mut self, subject: Subject<R::Unknown>) -> Value<R::Unknown> {
+    fn subject_value(&mut self, subject: Subject) -> Value {
         match subject {
             Subject::Node(neutral) => Value::Neutral(neutral),
             Subject::Head(Head::Local(local)) => Value::Local(local),
@@ -458,10 +447,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the neutral itself where there is none. The lowest node of a spine
     /// holds its head and the first elimination, so a `match` there is on
     /// the head alone. O(the spine).
-    fn lowest_branch(
-        &self,
-        neutral: crate::rules::value::Neutral<R::Unknown>,
-    ) -> (Subject<R::Unknown>, bool) {
+    fn lowest_branch(&self, neutral: crate::rules::value::Neutral) -> (Subject, bool) {
         let mut lowest = (Subject::Node(neutral), false);
         let mut at = neutral;
         loop {
@@ -486,7 +472,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// definition in work: it names at least one, and every local it
     /// names is one (`is_constant`). Each copy gives them values and
     /// computes it again (`language/values.md`, Keys). O(the value).
-    fn stuck_only_at_constants(&mut self, value: Value<R::Unknown>) -> Rule<'s, bool, R> {
+    fn stuck_only_at_constants(&mut self, value: Value) -> Rule<bool> {
         let named = self.locals_named(value)?;
         Ok(!named.is_empty() && named.into_iter().all(|local| self.is_constant(local)))
     }
@@ -497,7 +483,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// to one (`language/values.md`, What is closed). O(the fields and
     /// names it is inside).
     #[must_use]
-    pub fn is_constant(&self, local: crate::rules::value::Local<R::Unknown>) -> bool {
+    pub fn is_constant(&self, local: crate::rules::value::Local) -> bool {
         let mut at = local;
         loop {
             let node = self.state.region.locals[at.0];
@@ -519,15 +505,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Whether a binder of a type is chosen where a definition is
     /// compiled with no `constant` written: its type is a sort, or a
     /// family of types, a function type whose result is a sort
     /// (`language/values.md`, Keys). O(the binders of the family).
-    pub(crate) fn chosen_at_compile_time(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> Result<bool, Wrong> {
+    pub(crate) fn chosen_at_compile_time(&mut self, type_: Value) -> Result<bool, Wrong> {
         match self.weak_head(type_)? {
             Value::Sort(..) => Ok(true),
             Value::FunctionType(_) => {
@@ -552,7 +535,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn chooses_at_compile_time(
         &mut self,
         closure: crate::rules::value::Closure,
-    ) -> Rule<'s, bool, R> {
+    ) -> Rule<bool> {
         let mut telescope = self.telescope_of(closure)?;
         while telescope.given() < telescope.count() {
             if self.next_binder(&telescope)?.constant {
@@ -574,10 +557,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check, or where the type cannot be read.
-    pub fn type_chooses_at_compile_time(
-        &mut self,
-        type_: Value<R::Unknown>,
-    ) -> Result<bool, Wrong> {
+    pub fn type_chooses_at_compile_time(&mut self, type_: Value) -> Result<bool, Wrong> {
         match self.weak_head(type_)? {
             Value::FunctionType(closure) => match self.chooses_at_compile_time(closure) {
                 Ok(chooses) => Ok(chooses),
@@ -591,7 +571,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a value of a type holds a function type with what is
     /// chosen at compile time: the property of the walk of a type
     /// (`walk.rs`, `HoldsChosen`).
-    pub(crate) fn holds_chosen(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+    pub(crate) fn holds_chosen(&mut self, type_: Value) -> Rule<bool> {
         self.walk(&mut crate::rules::walk::HoldsChosen, type_)
     }
 
@@ -603,13 +583,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// At the bound of the check.
     pub fn names_any(
         &mut self,
-        value: Value<R::Unknown>,
-        locals: &[crate::rules::value::Local<R::Unknown>],
+        value: Value,
+        locals: &[crate::rules::value::Local],
     ) -> Result<bool, Wrong> {
         if locals.is_empty() {
             return Ok(false);
         }
-        let mut sought = |found: crate::rules::mentions::Met<R::Unknown>| matches!(found, crate::rules::mentions::Met::Local(met) if locals.contains(&met));
+        let mut sought = |found: crate::rules::mentions::Met| matches!(found, crate::rules::mentions::Met::Local(met) if locals.contains(&met));
         let mut walk = crate::rules::mentions::Walk::new(&mut sought);
         Ok(matches!(
             self.mentions(&mut walk, value, false)?,
@@ -625,12 +605,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn locals_named(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Result<Vec<crate::rules::value::Local<R::Unknown>>, Wrong> {
+    pub fn locals_named(&mut self, value: Value) -> Result<Vec<crate::rules::value::Local>, Wrong> {
         let mut named = Vec::new();
-        let mut sought = |found: crate::rules::mentions::Met<R::Unknown>| {
+        let mut sought = |found: crate::rules::mentions::Met| {
             if let crate::rules::mentions::Met::Local(local) = found
                 && !named.contains(&local)
             {
@@ -644,7 +621,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// The positions of the keys among the binders of a telescope not
     /// given yet, counted from the first of them. O(the binders).
     pub(crate) fn keys(

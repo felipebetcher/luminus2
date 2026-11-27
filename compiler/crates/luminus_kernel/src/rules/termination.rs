@@ -64,7 +64,7 @@ use luminus_terms::{Declaration, Measure, Member, Read};
 
 use crate::rules::check::Check;
 use crate::rules::count::Spot;
-use crate::rules::run::{Part, Run, Wrong};
+use crate::rules::run::{Part, Wrong};
 use crate::rules::value::{Arguments, Elimination, Global, Head, Local, Neutral, Value};
 
 /// What an argument of a call is of the parameters of the definition
@@ -108,34 +108,34 @@ pub struct Handed {
 /// What an argument of a call is: read where the call stands, or, for
 /// an unknown that the end of its statement fills, read then.
 #[derive(Clone, Copy, Debug)]
-enum Argument<U> {
+enum Argument {
     Read(Passed),
-    Later(Value<U>),
+    Later(Value),
 }
 
 /// A mention that is the function of a call: the mention, where the
 /// parameters it is read against are in `Recursion::parameters`, the
 /// arguments, and where the call is compiled each argument of an
 /// instance binder of the callee, by its position.
-type MentionCall<U> = (usize, usize, Box<[Argument<U>]>, Instances<U>);
+type MentionCall = (usize, usize, Box<[Argument]>, Instances);
 
 /// The argument of each instance binder of a callee, by its position.
-pub(crate) type Instances<U> = Box<[(u32, Value<U>)]>;
+pub(crate) type Instances = Box<[(u32, Value)]>;
 
 /// What a body in work is the body of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Body<U> {
+enum Body {
     /// A definition of the block in work.
     Member(Member),
     /// A join point of a sequence (`join.rs`): its name, which a call of
     /// it is through.
-    Join(Local<U>),
+    Join(Local),
 }
 
 /// A body in work.
 #[derive(Clone)]
-struct Caller<U> {
-    body: Body<U>,
+struct Caller {
+    body: Body,
     /// Where its parameters are, in `Recursion::parameters`.
     parameters: usize,
     /// Whether the body is a function whose rule has not started.
@@ -146,20 +146,20 @@ struct Caller<U> {
     /// of the body.
     awaits_signature: bool,
     /// For a join point, the arguments of each call of it.
-    calls: Vec<Box<[Argument<U>]>>,
+    calls: Vec<Box<[Argument]>>,
 }
 
 /// The calls of the bodies in work.
 /// The arguments of a call of a label, in the order of its parameters.
-type LabelCall<U> = Box<[Value<U>]>;
+type LabelCall = Box<[Value]>;
 
-pub(crate) struct Recursion<U> {
-    callers: Vec<Caller<U>>,
+pub(crate) struct Recursion {
+    callers: Vec<Caller>,
     /// The binders of each body begun since the mentions were last
     /// taken, which what an argument is is read against.
-    parameters: Vec<Vec<Local<U>>>,
+    parameters: Vec<Vec<Local>>,
     mentions: Vec<CycleMention>,
-    calls: Vec<MentionCall<U>>,
+    calls: Vec<MentionCall>,
     /// The mention typed last, which the call typed next may be of.
     callee: Option<usize>,
     /// Each place a body holds what may not end, with its definition
@@ -173,7 +173,7 @@ pub(crate) struct Recursion<U> {
     pub(crate) branch_held: Vec<crate::rules::holds::Holding>,
     /// Each label whose entry is walked, with the arguments of each
     /// call of it there.
-    labels: Vec<(Local<U>, Vec<LabelCall<U>>)>,
+    labels: Vec<(Local, Vec<LabelCall>)>,
     /// How many mentions of members of the block in work a value
     /// written back wrote (`quote.rs`): no rule wrote those, so whoever
     /// hands such a value to a rule has it read (`Check::written_back`).
@@ -181,29 +181,29 @@ pub(crate) struct Recursion<U> {
     /// Each parameter of a label or of a join point, with what each call
     /// of it gave it: what it is of the binders of a body is the least of
     /// those.
-    stands_for: Vec<(Local<U>, Vec<Value<U>>)>,
+    stands_for: Vec<(Local, Vec<Value>)>,
     /// Each join point whose function was walked, with its binders: a
     /// call of it after gives each binder a value it stands for.
-    joins_walked: Vec<(Local<U>, Vec<Local<U>>)>,
+    joins_walked: Vec<(Local, Vec<Local>)>,
 }
 
 /// What `Recursion::mark` keeps, to come back to.
-pub(crate) struct RecursionMark<U> {
-    callers: Vec<Caller<U>>,
-    parameters: Vec<Vec<Local<U>>>,
+pub(crate) struct RecursionMark {
+    callers: Vec<Caller>,
+    parameters: Vec<Vec<Local>>,
     mentions: usize,
     calls: usize,
     callee: Option<usize>,
     not_ending: usize,
     asked: usize,
     branch_held: Vec<crate::rules::holds::Holding>,
-    labels: Vec<(Local<U>, Vec<LabelCall<U>>)>,
+    labels: Vec<(Local, Vec<LabelCall>)>,
     own_written: u64,
-    stands_for: Vec<(Local<U>, Vec<Value<U>>)>,
-    joins_walked: Vec<(Local<U>, Vec<Local<U>>)>,
+    stands_for: Vec<(Local, Vec<Value>)>,
+    joins_walked: Vec<(Local, Vec<Local>)>,
 }
 
-impl<U> Recursion<U> {
+impl Recursion {
     pub(crate) fn new() -> Self {
         Self {
             callers: Vec::new(),
@@ -223,10 +223,8 @@ impl<U> Recursion<U> {
 
     /// The state to come back to (`Check::checkpoint`): what is logged
     /// by its length, and the rest by a copy.
-    pub(crate) fn mark(&self) -> RecursionMark<U>
-    where
-        U: Copy,
-    {
+    pub(crate) fn mark(&self) -> RecursionMark
+where {
         let Self {
             callers,
             parameters,
@@ -257,7 +255,7 @@ impl<U> Recursion<U> {
         }
     }
 
-    pub(crate) fn back(&mut self, mark: RecursionMark<U>) {
+    pub(crate) fn back(&mut self, mark: RecursionMark) {
         let RecursionMark {
             callers,
             parameters,
@@ -287,7 +285,7 @@ impl<U> Recursion<U> {
     }
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Says that what is walked until `caller_ends` is the body of a
     /// definition of the block in work. `function` says the body is a
     /// function: the binders of the next function typed are then the
@@ -296,7 +294,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.body_begins(Body::Member(member), function);
     }
 
-    fn body_begins(&mut self, body: Body<R::Unknown>, function: bool) {
+    fn body_begins(&mut self, body: Body, function: bool) {
         self.recursion.parameters.push(Vec::new());
         self.recursion.callers.push(Caller {
             body,
@@ -323,7 +321,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Says that what is walked until `join_body_ends` is the function
     /// of the join point `local`.
-    pub(crate) fn join_body_begins(&mut self, local: Local<R::Unknown>) {
+    pub(crate) fn join_body_begins(&mut self, local: Local) {
         self.body_begins(Body::Join(local), true);
     }
 
@@ -364,8 +362,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// What each argument is, those left to be read read now.
     fn read_later(
         &mut self,
-        arguments: &[Argument<R::Unknown>],
-        parameters: &[Local<R::Unknown>],
+        arguments: &[Argument],
+        parameters: &[Local],
     ) -> Result<Box<[Passed]>, Wrong> {
         arguments
             .iter()
@@ -469,7 +467,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A binder of the function that is the body in work.
-    pub(crate) fn parameter_of_caller(&mut self, local: Value<R::Unknown>) {
+    pub(crate) fn parameter_of_caller(&mut self, local: Value) {
         if let (Some(caller), Value::Local(local)) = (self.recursion.callers.last(), local) {
             self.recursion.parameters[caller.parameters].push(local);
         }
@@ -550,10 +548,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The mention the function of a call is, where it was logged: the
     /// function is the definition alone, mentioned last.
-    pub(crate) fn callee_in_cycle(
-        &mut self,
-        function: Value<R::Unknown>,
-    ) -> Result<Option<usize>, Wrong> {
+    pub(crate) fn callee_in_cycle(&mut self, function: Value) -> Result<Option<usize>, Wrong> {
         let Some(mention) = self.recursion.callee.take() else {
             return Ok(None);
         };
@@ -577,7 +572,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         mention: usize,
         arguments: Arguments,
-        instances: Instances<R::Unknown>,
+        instances: Instances,
     ) -> Result<(), Wrong> {
         let (_, parameters) = self.member_in_work().ok_or(Wrong::Malformed)?;
         let mut read = self.arguments_of(arguments, parameters)?;
@@ -614,19 +609,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a callee is a label whose entry is walked: a call of it is
     /// a jump to the rest of its sequence, and no call of a function.
     /// O(the labels in work).
-    pub(crate) fn jumps_to(&self, function: Value<R::Unknown>) -> bool {
+    pub(crate) fn jumps_to(&self, function: Value) -> bool {
         matches!(function, Value::Local(local)
             if self.recursion.labels.iter().any(|(label, _)| *label == local))
     }
 
-    pub(crate) fn label_entry_begins(&mut self, label: Local<R::Unknown>) {
+    pub(crate) fn label_entry_begins(&mut self, label: Local) {
         self.recursion.labels.push((label, Vec::new()));
     }
 
     /// The entry of the label walked last ends: each of its parameters,
     /// in order, stands for what the calls of the entry gave it. A label
     /// is called nowhere else, so that is every value it takes.
-    pub(crate) fn label_entered(&mut self, parameters: &[Value<R::Unknown>]) {
+    pub(crate) fn label_entered(&mut self, parameters: &[Value]) {
         let Some((_, calls)) = self.recursion.labels.pop() else {
             return;
         };
@@ -646,7 +641,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// parameters.
     pub(crate) fn join_called(
         &mut self,
-        function: Value<R::Unknown>,
+        function: Value,
         arguments: Arguments,
     ) -> Result<(), Wrong> {
         let Value::Local(local) = function else {
@@ -716,7 +711,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         arguments: Arguments,
         parameters: usize,
-    ) -> Result<Box<[Argument<R::Unknown>]>, Wrong> {
+    ) -> Result<Box<[Argument]>, Wrong> {
         let parameters = self.recursion.parameters[parameters].clone();
         (0..arguments.count)
             .map(|position| {
@@ -742,8 +737,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// (`language/values.md`, Keys). O(each argument).
     fn handed(
         &mut self,
-        instances: &[(u32, Value<R::Unknown>)],
-        parameters: &[Local<R::Unknown>],
+        instances: &[(u32, Value)],
+        parameters: &[Local],
     ) -> Result<Box<[Handed]>, Wrong> {
         let mut handed = Vec::new();
         for &(to, value) in instances {
@@ -783,11 +778,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// What a value is of `parameters`. O(the depth of the piece).
-    fn passed(
-        &mut self,
-        mut value: Value<R::Unknown>,
-        parameters: &[Local<R::Unknown>],
-    ) -> Result<Passed, Wrong> {
+    fn passed(&mut self, mut value: Value, parameters: &[Local]) -> Result<Passed, Wrong> {
         // Whether the value is below what the walk stands at, and
         // whether it is so only if what the walk stands at is a piece:
         // it was reached by applying it.
@@ -870,7 +861,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The variable a value that waits is made of by projections and
     /// applications alone, and whether the first of them is a
     /// projection. O(the eliminations).
-    fn made_of(&self, neutral: Neutral<R::Unknown>) -> Option<(Local<R::Unknown>, bool)> {
+    fn made_of(&self, neutral: Neutral) -> Option<(Local, bool)> {
         let local = self.state.region.piece_of(Value::Neutral(neutral))?;
         let mut at = neutral;
         while let Some(of) = self.state.region.neutrals[at.0].of {

@@ -57,32 +57,32 @@ use luminus_terms::Declaration;
 use crate::rules::arithmetic::Cancelled;
 use crate::rules::check::Check;
 use crate::rules::mentions::{Mentions, Met, Walk};
-use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
+use crate::rules::run::{Conversion, Part, Refusal, Wrong};
 use crate::rules::typing::Telescope;
 
 use crate::rules::value::{Arguments, Local, Value};
 
 /// Two values a branch takes to be one, each with its type.
 #[derive(Clone, Copy, Debug)]
-pub struct Equation<U> {
-    pub left: Value<U>,
-    pub right: Value<U>,
-    pub left_type: Value<U>,
-    pub right_type: Value<U>,
+pub struct Equation {
+    pub left: Value,
+    pub right: Value,
+    pub left_type: Value,
+    pub right_type: Value,
 }
 
 /// Whether a constructor fits.
 #[derive(Debug)]
-pub(crate) enum Fit<U> {
+pub(crate) enum Fit {
     /// It fits: the variables defined on the way are in force, and these
     /// equations are left, in order.
-    Fits { left: Vec<Equation<U>> },
+    Fits { left: Vec<Equation> },
     /// No value of the constructor is at the type: nothing is in force.
     Never,
 }
 
 /// What one rule does with one equation.
-enum Step<U> {
+enum Step {
     /// No rule fits it now.
     Waits,
     Dropped,
@@ -90,21 +90,21 @@ enum Step<U> {
     /// a rule now.
     Defined,
     /// Replaced by these, which go after the others.
-    Split(Vec<Equation<U>>),
+    Split(Vec<Equation>),
     Never,
 }
 
-type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+type Rule<T> = Result<T, Refusal>;
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s> Check<'s> {
     /// Unifies a list of equations. `defined` is told each variable
     /// defined, with its value. Where the answer is `Never`, or an error,
     /// the refinements in force are those of before.
     pub(crate) fn unify_indices(
         &mut self,
-        mut equations: Vec<Equation<R::Unknown>>,
-        mut defined: impl FnMut(&mut Self, Local<R::Unknown>, Value<R::Unknown>),
-    ) -> Rule<'s, Fit<R::Unknown>, R> {
+        mut equations: Vec<Equation>,
+        mut defined: impl FnMut(&mut Self, Local, Value),
+    ) -> Rule<Fit> {
         let before = self.state.region.refined();
         let outcome = self.unify_from(&mut equations, &mut defined);
         match outcome {
@@ -124,9 +124,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// in the list.
     fn unify_from(
         &mut self,
-        equations: &mut Vec<Equation<R::Unknown>>,
-        defined: &mut impl FnMut(&mut Self, Local<R::Unknown>, Value<R::Unknown>),
-    ) -> Rule<'s, bool, R> {
+        equations: &mut Vec<Equation>,
+        defined: &mut impl FnMut(&mut Self, Local, Value),
+    ) -> Rule<bool> {
         let mut at = 0;
         while at < equations.len() {
             self.state.step()?;
@@ -151,9 +151,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     fn unify_step(
         &mut self,
-        equation: Equation<R::Unknown>,
-        defined: &mut impl FnMut(&mut Self, Local<R::Unknown>, Value<R::Unknown>),
-    ) -> Rule<'s, Step<R::Unknown>, R> {
+        equation: Equation,
+        defined: &mut impl FnMut(&mut Self, Local, Value),
+    ) -> Rule<Step> {
         let left = self.weak_head(equation.left)?;
         let right = self.weak_head(equation.right)?;
         for side in [left, right] {
@@ -191,8 +191,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if !sides.is_empty() {
             let mut waits = None;
             for (local, value) in sides {
-                let mut sought =
-                    |met: Met<R::Unknown>| matches!(met, Met::Local(met) if met == local);
+                let mut sought = |met: Met| matches!(met, Met::Local(met) if met == local);
                 let mut walk = Walk::new(&mut sought).through_types_after(local);
                 match self.mentions(&mut walk, value, true)? {
                     Mentions::No => {
@@ -276,10 +275,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// is left otherwise is one equation. O(the words of the numbers).
     fn unify_numbers(
         &mut self,
-        equation: Equation<R::Unknown>,
-        left: Value<R::Unknown>,
-        right: Value<R::Unknown>,
-    ) -> Rule<'s, Option<Step<R::Unknown>>, R> {
+        equation: Equation,
+        left: Value,
+        right: Value,
+    ) -> Rule<Option<Step>> {
         if !self.is_natural_literal(left) && !self.is_natural_literal(right) {
             return Ok(None);
         }
@@ -306,7 +305,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         parameters: u32,
         one: Arguments,
         other: Arguments,
-    ) -> Result<Vec<Equation<R::Unknown>>, Wrong> {
+    ) -> Result<Vec<Equation>, Wrong> {
         if one.count != other.count {
             return Err(Wrong::Malformed);
         }
