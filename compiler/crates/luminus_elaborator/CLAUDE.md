@@ -181,8 +181,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the order they are answered in (`mod.rs`), what a request is and which
   candidates answer it (`request.rs`), what the path used, read from
   an index of the kernel's log of its own (`index.rs`), the answer by an address
-  (`address.rs`), the mend (`mend.rs`), a `Frozen` thawed (`frozen.rs`),
-  the moves written (`moves.rs`) and the errors (`report.rs`).
+  (`address.rs`), the mend (`mend.rs`), a fact thawed (`frozen.rs`),
+  the moves written, each a call through the instance of a trait of
+  `memory.lus` at the token's former (`moves.rs`: `split`, `joined`,
+  `forgotten`, `moved_through`), and the errors (`report.rs`).
 - `tuples`: a tuple type and a tuple value.
 - `unify`: going on from what conversion left blocked (an unknown
   alone, applied to variables, or inverted, and the pairs asked again),

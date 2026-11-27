@@ -211,7 +211,19 @@ elaborator searches for the token at that step, among the tokens no use on the
 path spent (`luminus_elaborator`, `tokens/`), so what a later argument
 bound in front gave back is in scope, and so is each move it writes. A
 token no candidate answers is built where the module may write its
-constructor. An unknown made for a binder left out
+constructor. Each thing the search does to a token is a move, a call
+through an instance of a trait of `memory.lus` at the token's former,
+bound in front of the statement (`luminus_elaborator`, `tokens/moves.rs`):
+`split` and `joined` through `Fractional`, `forgotten` through
+`Forgettable`, `thawed` and the freeze after it through `Freezable`. The
+instance is the one the table holds at the former, or, at a spine head
+`r.f`, the field of `r` whose type is the trait at a family headed by
+`r.f` (`instance_of`); its binders are the token's arguments but those
+its family abstracts, and its premises are decided where the move's
+statement ends. A unit that adds a move adds a trait and its instances,
+and calls `moved_through` with a `Held`; the search names no token former
+but the kernel's cut of an access (`luminus_cli/tests/structure.rs`,
+`TOKEN_ROLES`). An unknown made for a binder left out
 carries what fills it. When its
 statement ends, each unknown the statement made that unification left
 open is given to the first stage that answers for it, from one list run
@@ -667,7 +679,8 @@ Two instances at one type are two values, and a call that names one runs
 that one. A binder of a trait left out takes the instance of the table
 (`language/tokens.md`, The table of instances): the declaration written
 `#[instance]` at the slot of the trait and the former at the head of the
-type. The table is the elaborator's (`luminus_elaborator`,
+type, or of the body of a family of types, as `Fractional` of a token as a
+function of its part (`Check::family_head`). The table is the elaborator's (`luminus_elaborator`,
 `operators.rs`). Each module holds the instances it declares by slot, and
 only the module of the trait or of the former may declare one, so a slot
 is read in at most two modules and coherence needs no check across the

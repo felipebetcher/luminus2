@@ -61,9 +61,11 @@
 //! (`Found::Refuted`). A content
 //! `.Uninitialized` asked of one of class `free` is forgotten first, and
 //! of one used once is LUS4006. Where no access answers a request that
-//! leaves its part open, a `Frozen` at the address does: `thaw` gives an
+//! leaves its part open, a fact at the address does, of the former the
+//! instance of `Freezable` at the request's former names: `thaw` gives an
 //! access of some part, and after the statement `freeze` takes back what
-//! the call gave back (`refrozen`).
+//! the call gave back (`refrozen`). A token with a part, with an address
+//! or none, is taken by part of the pieces that answer it (`taken`).
 //!
 //! **Where the address is read.** An address is read as a root and steps
 //! (`addresses.rs`). The candidates at the roots of the class of the
@@ -79,10 +81,11 @@
 //! type is a tuple type or leaves one constructor that can be built
 //! (`buildable`, `Check::alone`).
 //!
-//! **Moves.** Each thing the search does to a token is a call of a
-//! `tracked function` of `memory.lus` it writes, bound in front of the
-//! statement (`split_part`, `join_part`, `forget`, `thaw`), given each token it
-//! moves by its name, so the kernel counts and types it as any call.
+//! **Moves.** Each thing the search does to a token is a call through the
+//! instance of a trait of `memory.lus` at its former (`Fractional`,
+//! `Forgettable`, `Freezable`), bound in front of the statement
+//! (`moves.rs`), given each token it moves by its name, so the kernel
+//! counts and types it as any call.
 //!
 //! **Loops and join points.** A loop and a join point are handed every
 //! token the search could take inside (`loops.rs`, `handed_locals`, never

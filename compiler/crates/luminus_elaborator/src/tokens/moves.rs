@@ -1,11 +1,28 @@
-//! The moves the search writes: each a call of a `tracked function` of
-//! `memory.lus`, bound in front of the statement, and what a request
-//! takes of a token by part and by content.
+//! The moves the search writes, and what a request takes of a token by
+//! part and by content (`language/tokens.md`, The moves).
 //!
-//! Time: a move is one call of a member of `memory.lus`, bound in front
-//! of the statement; a part taken asks two decided goals at most, a
-//! content one; the arithmetic of two closed parts is O(the words of
-//! their numbers). Space: the arguments of the call.
+//! A move is a call through the instance of a trait of `memory.lus` at
+//! the token's former, bound in front of the statement: `split` and
+//! `joined` through `Fractional`, `forgotten` through `Forgettable`, and
+//! `thaw` and `freeze` through `Freezable` (`frozen.rs`). The instance is
+//! the one the table holds at the former's slot, or at a spine head `r.f`
+//! the field of `r` whose type is the trait at a family headed by `r.f`
+//! (`instance_of`); it is applied to the token's arguments but those its
+//! family abstracts, which are the former's binders but its part for
+//! `Fractional`, as the kernel checks (`known.rs`, `is_instance`), and its
+//! premises are decided where the move's statement ends. So no move names
+//! a former: Iris's proof mode splits any predicate with a `Fractional`
+//! instance by one rule (`bi/lib/fractional.v`), and Lean writes an
+//! operation as the projection of the instance it found,
+//! `@HAdd.hAdd α β γ inst a b` (`Elab/App.lean`). The search knows the
+//! part of a token by the type of its binder, so it abstracts the family
+//! itself where Iris asks `AsFractional`.
+//!
+//! Time: a move is the instance, a lookup of the table or a read of the
+//! fields of the record a spine projects from, and one call through it,
+//! each bound in front of the statement; a part taken asks two decided
+//! goals at most, a content one; the arithmetic of two closed parts is
+//! O(the words of their numbers). Space: the arguments of the call.
 
 use super::*;
 
