@@ -360,6 +360,19 @@ trait Analysis<'s> {
         Ok(())
     }
 
+    /// The position of the result of a function, of this type, was
+    /// entered: a result that is counted, which a value of the program
+    /// fills, of the function at `place`.
+    fn result_entered(
+        &mut self,
+        _check: &mut Check<'s>,
+        _paths: &Paths,
+        _type_: Value,
+        _place: Spot,
+    ) -> Rule<()> {
+        Ok(())
+    }
+
     /// The last binder of the scope was bound at the event `index`.
     fn bound(
         &mut self,
@@ -719,7 +732,7 @@ impl<'s> Check<'s> {
                 replay.paths.enter(at, index);
                 each_checked!(replay, self, entered(index))?;
             }
-            Event::EnterResult { type_ } => {
+            Event::EnterResult { type_, place } => {
                 // The result of a tracked function is held as the field
                 // of a value held `tracked`: nothing is counted of a
                 // `free` one.
@@ -737,6 +750,9 @@ impl<'s> Check<'s> {
                 };
                 replay.paths.enter(at, index);
                 each_checked!(replay, self, entered(index))?;
+                if matches!(at, At::Result) {
+                    each_checked!(replay, self, result_entered(type_, place))?;
+                }
             }
             Event::EnterSubject { kind, place, .. } => {
                 self.count.place = place;

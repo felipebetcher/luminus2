@@ -139,6 +139,8 @@ struct Quote {
     /// converts with it is written as: the scrutinee of a `match`, in
     /// its motive.
     abstracted: Option<(Value, u32)>,
+    /// Whether a value was written as that binder.
+    occurred: bool,
     /// Whether a local with a value that is not bound is written as its
     /// value where it is mentioned: a term closed over its locals
     /// (`quote_closed`).
@@ -189,6 +191,7 @@ pub fn quote_settled<'s>(
         naming: 0,
         named: Vec::new(),
         abstracted: None,
+        occurred: false,
         defines: false,
         in_place: false,
         escaped: Set::default(),
@@ -221,6 +224,7 @@ pub fn quote_naming<'s>(
         naming: naming.len(),
         named: Vec::new(),
         abstracted: None,
+        occurred: false,
         defines: false,
         in_place: false,
         escaped: Set::default(),
@@ -251,6 +255,7 @@ pub fn quote_within<'s>(
         naming: naming.len(),
         named: Vec::new(),
         abstracted: None,
+        occurred: false,
         defines: false,
         in_place: true,
         escaped: Set::default(),
@@ -279,6 +284,7 @@ pub fn quote_closed<'s>(
         naming: naming.len(),
         named: Vec::new(),
         abstracted: None,
+        occurred: false,
         defines: true,
         in_place: false,
         escaped: Set::default(),
@@ -305,6 +311,7 @@ pub fn quote_renamed<'s>(
         naming,
         named: Vec::new(),
         abstracted: None,
+        occurred: false,
         defines: false,
         in_place: false,
         escaped: Set::default(),
@@ -341,6 +348,7 @@ pub fn quote_over_spine<'s>(
         naming: 0,
         named: Vec::new(),
         abstracted: None,
+        occurred: false,
         defines: false,
         in_place: false,
         escaped: Set::default(),
@@ -394,6 +402,7 @@ pub fn quote_over_locals<'s>(
         naming: 0,
         named: Vec::new(),
         abstracted: None,
+        occurred: false,
         defines: false,
         in_place: false,
         escaped: Set::default(),
@@ -408,11 +417,20 @@ pub fn quote_over_locals<'s>(
     term
 }
 
+/// A type written over the scrutinee of a `match`, and whether the
+/// scrutinee occurs in it: where it does not, the term is the type as
+/// `quote` writes it.
+#[derive(Clone, Copy, Debug)]
+pub struct Abstracted {
+    pub family: Term,
+    pub occurs: bool,
+}
+
 /// Writes a type as the motive of a `match`, in the scope as it is now:
-/// each value in it that converts with the scrutinee, which waits, is
-/// written as the binder of the motive, at `level`
-/// (`language/syntax.md`, Refinement). A `match` in the type on the
-/// scrutinee, or on a local whose value it is, is so a `match` on the
+/// each value in it that converts with the scrutinee, as `occurs_as`
+/// reads an occurrence, is written as the binder of the motive, at
+/// `level` (`language/syntax.md`, Refinement). A `match` in the type on
+/// the scrutinee, or on a local whose value it is, is so a `match` on the
 /// variable, and its branches state no equation of the scrutinee
 /// (`match_written`). One comparison for each value of the type that
 /// waits. The comparison is untyped, so the caller gives a scrutinee whose
@@ -423,8 +441,8 @@ pub fn quote_abstracting<'s>(
     type_: Value,
     scrutinee: Value,
     level: u32,
-) -> Result<Term, Escape> {
-    Quote {
+) -> Result<Abstracted, Escape> {
+    let mut state = Quote {
         target: Target::Here,
         hidden: Vec::new(),
         read: None,
@@ -432,13 +450,18 @@ pub fn quote_abstracting<'s>(
         naming: 0,
         named: Vec::new(),
         abstracted: Some((scrutinee, level)),
+        occurred: false,
         defines: false,
         in_place: false,
         escaped: Set::default(),
         unfolding: 0,
         settled: false,
-    }
-    .write(check, type_)
+    };
+    let family = state.write(check, type_)?;
+    Ok(Abstracted {
+        family,
+        occurs: state.occurred,
+    })
 }
 
 impl Quote {
@@ -481,6 +504,7 @@ impl Quote {
         if let Some((scrutinee, level)) = self.abstracted
             && check.occurs_as(value, scrutinee)?
         {
+            self.occurred = true;
             return Ok(Self::builder(check).at(level));
         }
         check.nested(|check| self.of_shape(check, value))
@@ -1353,7 +1377,10 @@ impl Quote {
                 _ => false,
             };
         let inner = match shape.of {
-            Some(_) if let Some(level) = abstracted => Self::builder(check).at(level),
+            Some(_) if let Some(level) = abstracted => {
+                self.occurred = true;
+                Self::builder(check).at(level)
+            }
             Some(of) => check.nested(|check| self.of_neutral(check, of))?,
             // The scrutinee at the head of a call is its binder, as it is
             // anywhere: `x(n)` over `x`.
@@ -1361,6 +1388,7 @@ impl Quote {
                 (&shape.head, self.abstracted)
                 && Value::Local(*local) == scrutinee =>
             {
+                self.occurred = true;
                 Self::builder(check).at(level)
             }
             None => match shape.head {
@@ -1549,6 +1577,7 @@ impl Quote {
             let (body, mut stated) =
                 check.branch_body(closure, Arm::Constructor(number), &locals)?;
             if solved {
+                self.occurred = true;
                 stated.pop();
             }
             let mut names: Vec<_> = variables.into_iter().map(|bound| (bound, None)).collect();

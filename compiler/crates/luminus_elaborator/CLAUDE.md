@@ -316,7 +316,8 @@ thousands of actions with the rank of each, which ends by a list the
 block states, the lists found for a cycle, a `match` of a few rows over a
 type of thousands of constructors, thousands of bindings with `else` in
 one sequence, a pattern nested sixty deep, a `cast` and an `ap` written
-by hand that the kernel admits or refuses, programs shaped like
+by hand that the kernel admits or refuses, a `match` written by hand
+whose branches the kernel checks at the motive at their constructors, programs shaped like
 mathematics at a size and at twice it, with what their blocks state of
 levels, and what a number costs: a sum and a product of numbers of
 thousands of digits within one bound of steps, a computation in steps

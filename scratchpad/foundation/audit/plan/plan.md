@@ -131,6 +131,10 @@ Stage 1, the defects and the structures their fixes need, is done.
   the log and the open entries (`entries.rs`). Lean postpones an
   instance problem and retries it only when a metavariable in its type is
   assigned (`Elab/SyntheticMVars.lean`, `isStuckTCUnchanged`).
+- **Where it stands.** The second item landed. The first is built on
+  the branch `unit/26c-moves` and fails the meetings where the request
+  stands in a join point or where paths meet: what is left, and what to
+  do, is in `unit-26c.md`.
 - **Needs.** Unit 26 (landed).
 - **Size.** L.
 
@@ -531,67 +535,6 @@ Stage 1, the defects and the structures their fixes need, is done.
 - **Library and model.** None.
 - **Needs.** Units 20, 32 and 47.
 - **Size.** M, about 2,500 lines.
-
-#### 65. A `match` on a name whose value is known
-
-- **Subject.** A `match` on a name or a path whose value the checker
-  knows, a top-level definition such as `target`, refines it as it
-  stands in each branch (`syntax.md`, Refinement: "a name or a path is
-  refined as it stands"; "a `match` reads alike where its scrutinee is a
-  variable and where its value is known"). Today the branch of a
-  constructor the value omits is checked at the type expected with the
-  name read as its value: in `match flag { .A { 1 } .B { .A } }` at
-  `F(flag)`, the branch `.B` is checked at `F(.A)`, so `.A` is LUS2024.
-  Over a local the same rows stand.
-- **Compiler.** `luminus_elaborator`: `rows.rs`, `meetings.rs`,
-  `loops.rs`; `luminus_kernel`: `rules/convert.rs` (`occurs_as`),
-  `writer/quote.rs` (`quote_abstracting`).
-- **The causes, as unit 50 found them.**
-  - Where nothing runs, `rows.rs` reads the type expected over the
-    scrutinee (`quote_abstracting`, then `family_motive`) only where the
-    scrutinee waits (`waits`: its weak head is a neutral), and the
-    kernel's `occurs_as` finds only a value that waits, so a mention of
-    a member with a body never occurs.
-  - Where code runs, the ends of every `match` meet
-    (`loops.rs`, `writing_part`; `meetings.rs`, `begin`): the `match` is
-    given an unknown result, so no motive is read off the type expected,
-    and each end is checked against that type as it stands
-    (`meetings.rs`, `end`, `value_asked`). A variable is refined in the
-    branch by the kernel's refinement; a global name has no variable for
-    a refinement to define, so nothing reads it as the constructor.
-- **What unit 50 tried, and took back.** It read the motive off the type
-  expected for every scrutinee (`abstracted` in place of `waits` in
-  `rows.rs`) and let `occurs_as` take a mention of a member alone as an
-  occurrence of a mention of the same member, compared by block and
-  member after forcing both (the scrutinee's value is a suspension, not
-  a rigid). The occurrence is then found (`F(flag)` abstracts to a
-  family), but where code runs the meeting gives the `match` an unknown
-  result first, so no motive is read; and where nothing runs the branch
-  `.B` is still checked at `F(flag)`. So the change of `occurs_as` alone
-  is no fix: a branch is checked at the type expected, not at the
-  motive's instance, wherever the scrutinee is no variable. The cut is a
-  rule of the elaborator's `match` over a scrutinee that is no variable,
-  read in both places: the type each branch and each end is checked at
-  is the type expected with the scrutinee, as it stands, read as the
-  branch's constructor.
-- **Rows.**
-  - a5.37, its sentence "each branch is checked at the type of its own
-    machine" (`library.md`, The target): `a5/m2/refine_name.lus`, and
-    the same over `target` in `tests/modules/std_target`.
-- **Beside it.** An open point (`scratchpad/foundation/README.md`,
-  Open), whether a name the
-  elaborator adds for a value given straight back is a binder that runs,
-  is in the same code, the ends of a `match` that meet and the name an
-  end is bound as (`meetings.rs`, `EndValue::Named`), but it is another
-  question: the class of a binder the elaborator adds, where this one is
-  the type an end is checked at. A session that changes how ends are
-  checked meets both.
-- **Who reads it.** A program that branches on `target` with a type that
-  differs between targets: the library's (unit 51; `system.lus` today
-  branches only at one type) and code generation, where only the
-  branch of the target is code (unit 57).
-- **Needs.** Nothing structural.
-- **Size.** M, about 1,000 lines.
 
 #### 51. The library and the examples check whole
 
@@ -1001,7 +944,6 @@ that change the same mechanism or the same large file:
 | 46 static memory | places (13), roles (17) | 14 (`places.rs`) |
 | 47 bytes | moves (26), steps (33), rules (31) | 34, 35 (`tokens/`); 48 |
 | 48 the rest of `Valid` | the layout decoder (39), `Full` (32), bytes (47) | 47 |
-| 65 a `match` on a known name | the rows (`rows.rs`), the meetings of ends (`meetings.rs`), `occurs_as` | none |
 | 51 the library as root | everything | everything |
 | 54, 55 the cache | the records and the store (`luminus_records`, `luminus_cache`), the copies (10), the table of shapes (6), `Kernel::admit_shape` | each other |
 | 56 to 61 code | copies (10), the layout decoder (39), the C prototype (7), instances (25) | each the next |
@@ -1017,7 +959,6 @@ out of the lanes: units with no section left.
    48 [47], one at a time.
 2. **Functions, loops and waits:** 41 → 42 → 44 → 45 [42, 44] →
    46 [45].
-3. **Alone:** 65.
 
 Then 51 alone, and the language is whole. Then 54 and 55, and the code
 (56 to 61) in sequence.
@@ -1066,7 +1007,6 @@ unit not yet done. These are starting points, not answers.
 | 44, 45 | Reinhard and Jacobs, *Ghost Signals* (CAV 2021). Jacobs, ISoLA 2020. `model/theories/waits/`. |
 | 46 | The global universe-constraint graphs of Rocq and Lean, checked by lookup. |
 | 47, 48 | CompCert's memory model (Leroy and Blazy). The validity invariants of RustBelt and Miri. RefinedC. |
-| 65 | Agda's and Lean's elaboration of a `match` on a term that is no variable: the term generalized in the goal (`generalizing`), and Coq's `match ... as ... return`. |
 | 54, 55 | salsa and rustc's red-green. *Build systems à la carte* (Mokhov, Mitchell and Peyton Jones). Hashing modulo alpha (Maziarz et al., PLDI 2021); `cache.md`. |
 | 56 to 61 | Cranelift and `rustc_codegen_llvm`. The LLVM LangRef. The System V AMD64 and AAPCS64 calling conventions. The mapping of C11 atomics to hardware (Batty et al.). |
 
@@ -1238,8 +1178,8 @@ but none of these builds the compiler.
 ## 4. The total, and where the estimate is weakest
 
 The measure of what is left is the rows of the maps the units hold, not
-the units: 79 rows in 27 entries, of which the tokens lane has
-ten entries, the functions lane seven, 65 alone, 51, the cache two and
+the units: 78 rows in 26 entries, of which the tokens lane has
+ten entries, the functions lane seven, 51, the cache two and
 the code six. A unit that cannot finish in one session stays open and
 is continued (`units.md`, A unit makes no unit), so an entry is more
 than one session where it is large. A third of a session is builds and

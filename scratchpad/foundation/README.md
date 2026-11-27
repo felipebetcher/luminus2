@@ -82,6 +82,11 @@ built yet, and what is open.
 
 ## Open
 
+- The number of the format of a block's bytes (`FORMAT`, `luminus_terms`
+  `bytes.rs`) is raised by hand, and two units that each raise it to the
+  same number merge with no conflict (units 33 and 26b both wrote 3).
+  A number made from what the format is, or a test that fails where the
+  bytes of a kept block changed and the number did not, would refuse it.
 - Nothing proves that a program the checker accepts has a proof in the
   logic of the model. The model proves each `external` and that the logic
   is sound for the machine; the rules of the checker, the pairing of an
@@ -360,6 +365,10 @@ built yet, and what is open.
 - The join of a `match` (`syntax.md`, `match`) still names an access and the
   `Effects`. Where its scrutinee is not a variable it could open the parts that
   differ as a loop does, for every token.
+- A part asked as a closed fraction against a part held that is no number,
+  `keep(p = 2/3)` with `h: Access(at, v, part = p)`, passes the budget of
+  the arithmetic (LUS9002) where it is short (LUS4019): reading `2/3` as a
+  quotient of parts costs the refutation of `2/3 < p` more than the budget.
 - The search chooses a candidate by its address for a list of formers of the
   library (`tokens.md`). A loop's choice of the token that comes back is
   general; the search's could be the same.

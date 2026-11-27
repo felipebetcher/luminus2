@@ -1,6 +1,8 @@
-// An order between operands whose type is not known yet waits for it:
-// the type of `y` is fixed by the statement after the comparison, and the
-// order is read at `u8` then, not at the numbers of the checker.
+// A comparison between operands whose type is not known yet waits for it,
+// an equation as an order: the type of `y` is fixed by the statement after
+// the comparison, and the comparison is read at `u8` then, not at the
+// numbers of the checker. Where it decides, the instance that decides it
+// is the one at `u8`.
 
 external make: function (T: free Type = _) -> T;
 
@@ -16,4 +18,39 @@ too_large = ghost function () -> Type {
     c: Type = y < 300; //~ ERROR LUS2015
     z: u8 = y;
     c
+};
+
+equation = ghost function () -> Type {
+    y = make();
+    c: Type = y == 3;
+    z: u8 = y;
+    c
+};
+
+decided = function () -> u8 {
+    y = make();
+    w = make();
+    c = y == w;
+    z: u8 = y;
+    match c {
+        .Yes { z }
+        .No { w }
+    }
+};
+
+// Written back as the value of a block that waited, the `match` on `c` is
+// written over the value `c` names: its branches state the equation of
+// `c`, a name bound to a value, which a new variable would not ask.
+in_a_block = function () -> u8 {
+    kept: u8 = {
+        y = make();
+        w = make();
+        c = y < w;
+        z: u8 = y;
+        match c {
+            .Yes { z }
+            .No { w }
+        }
+    };
+    kept
 };

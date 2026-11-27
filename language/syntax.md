@@ -918,7 +918,8 @@ and every other one does (LUS2014). A branch for a constructor that
 unification omits is accepted and is no code: its fields are bound as the
 constructor declares them, and the equations of its indices with those of
 the scrutinee are its hypotheses, which contradict. It is checked as a
-branch where code runs, and it never returns, since no value reaches it: a
+branch where code runs, at the expected type with the scrutinee read as
+its constructor, as every branch is, and it never returns, since no value reaches it: a
 call that is no term stands in it, a value used once is used at most once
 in it, and it need not use what the other branches use. So a `match` reads
 alike where its scrutinee is a variable and where its value is known: the
@@ -941,7 +942,14 @@ value mentions nothing the branch bound or refined; otherwise the error is
 "cannot infer", and the binding declares its type.
 
 **Refinement.** In each branch the scrutinee is its constructor in the whole
-context. A name or a path is refined as it stands. Any other expression `e`
+context. A name or a path is refined as it stands. A name of the top level
+has its value, which no branch changes: its occurrences in the expected type,
+as written, are read as the constructor, as those of an expression are
+below, and a branch no value reaches is checked at that type too. An
+occurrence is a name, a path or a value that waits: a constructor written out
+is a value form, and the same constructor in the expected type is no
+occurrence of it, so `match Flag.A` at `F(.A)` checks its branch `.B` at
+`F(.A)`. Any other expression `e`
 is first a binding with no name: its occurrences in the expected type are
 read as that binding where the abstracted type still checks (where it does
 not, a type mismatch names what stayed unrefined), and in the branch the

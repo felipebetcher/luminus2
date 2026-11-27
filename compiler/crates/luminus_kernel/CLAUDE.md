@@ -274,7 +274,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   (`ProofPart::Sequence`): it is the one writer of the proof of a
   hole. A binder a part writes carries its mark (`PartBinder`). `over_variable` reads a type with a value in it
   taken over by a variable, for a proof by cases on a value that is no
-  variable. Decided equality writes its explanation so (`luminus_elaborator`, `equality.rs`); the
+  variable, and `occurs_in` whether the value occurs in the type as the
+  motive of a `match` abstracts it (`quote_abstracting`, which says
+  whether it wrote the binder). Decided equality writes its explanation so (`luminus_elaborator`, `equality.rs`); the
   kernel types it as any term and trusts nothing of it. `head_type` is
   the type of the member at the head of a value as its mention reads it,
   and `quote_within` writes a value in the scope of the hole where the
@@ -753,7 +755,9 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   deletion, solution, cycle, injectivity, conflict, tried in one order
   over one list, with no search). A constructor that does not fit needs
   no branch; the branch of one that fits is checked with the variables
-  the unification defined in force. A `match` holds its branches by the
+  the unification defined in force. Each branch is checked at the motive
+  at its constructor, one that does not fit too, but at the scrutinee
+  where the constructor is of another type. A `match` holds its branches by the
   number of their constructor, with a default branch for the
   constructors that have none. The default branch does not take the
   value apart: the use the `match` made of a scrutinee used once is the
@@ -1216,7 +1220,8 @@ arm of the work (`luminus_cli/tests/structure.rs`).
   function crosses and is given no binder its declaration holds in the
   program that the copy erases, a `match` of several arms looks at no
   binder the copy erases). `replay/compiled.rs` also asks the layout of
-  each binder that runs (`has_layout`, LUS6002), stuck only at constants
+  each binder that runs and of the result of each function that runs
+  (`has_layout`, LUS6002), and so does each copy, stuck only at constants
   of the definition being no error. `Cycles` is the graph of instance
   binders of a block whose growing cycles are LUS6004, its edges read
   by `termination.rs` from each compiled call inside a cycle
