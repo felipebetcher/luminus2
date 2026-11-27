@@ -53,8 +53,7 @@ instances.
      test holds a binary on one thread.
 4. **One decision in one place, enforced** (causes 2 and 3 of
    `audit/s4/review.md`). What is left is in the count of uses and its
-   replay, and waits for `refactor/front-opened-first`, which changes
-   them: three answers to "this value is closed" in the kernel
+   replay: three answers to "this value is closed" in the kernel
    (`constant.rs` `is_constant`; `replay/closed.rs`; `replay.rs`
    `closed_by_origin`); and how a part is held inside the value it is
    given to, decided while the walk logs (`count.rs`, `held_inside`) and
@@ -63,7 +62,13 @@ instances.
    (`enter_held` erases a `ghost` binder, `held_position` makes a
    `ghost` name `Unheld`). What refuses each principle of `CLAUDE.md`
    broken, or why nothing can, is in `compiler/CLAUDE.md`.
-5. **Tables of the compiler that repeat the library** (cause 4).
+5. **Tables of the compiler that repeat the library** (cause 4). One
+   that no unit removes: `Sign`, `Width` and the precision of a float
+   are read by the place of their constructors (`numeric`,
+   `vector_shape`), and `is_enumeration` checks only how many there are,
+   so a library that reorders `Width` changes layouts with no error.
+   `Vector` reads its count through a definition its row names
+   (`count`), computed: the same way serves them.
 
 ## 1. The units, in order
 
