@@ -2,6 +2,13 @@
 //! (`language/syntax.md`, Application). A call, a constructor, a tuple, a
 //! lambda and a pattern read their entries here, so the rule has one text.
 //!
+//! **The driver of a call.** The rule of a call and of a tuple is a value
+//! the elaborator advances (`luminus_kernel`, `call.rs`), here alone
+//! (`driven`): each binder it asks is answered by the caller's walk of
+//! its entry or operand, the search for what is given last runs where
+//! the others are walked, and a comparison it finds blocked goes to
+//! unification (`unify.rs`, `undecided`) before the rule goes on.
+//!
 //! **One order.** The entries stand in the order of the declaration and
 //! each is read by its place: one walk over the entries with a cursor
 //! over the binders. `name = e` fills the binder of that name, which

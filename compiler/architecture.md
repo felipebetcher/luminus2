@@ -72,10 +72,11 @@ given only where nothing read waits on an unknown, so a later solution
 never turns a no into a yes. Conversion goes on past a pair it cannot
 decide, so a pair apart decides whatever the order of the pairs. Apart
 says only that the two differ: it holds no pair, and a comparison that
-answers it has caused nothing to be solved. A rule
-that needs the answer to go on hands a blocked one to its run
-(`Run::undecided`), from one place: the elaborator solves from the
-pairs and asks the rest again, never the two values whole. Whoever
+answers it has caused nothing to be solved. A rule that is a value
+answers a blocked comparison to its driver as a step (below); a rule
+that takes a closure hands it to its run (`Run::undecided`), from one
+place. Either way the elaborator solves from the pairs and asks the
+rest again, never the two values whole. Whoever
 needs more than the answer asks for it: where two types differ is the
 same comparison, going on past every pair apart, which gives the pairs
 blocked beside them (`Check::blocked_beside`). What an answer that two
@@ -84,7 +85,21 @@ one text and a caller that asks only the answer pays nothing for it.
 
 Typing is shared in full. A rule of typing owns its steps and its checks
 and is given each part by its driver. The kernel's driver walks a
-finished term; the elaborator's walks the source. A rule writes its own
+finished term; the elaborator's walks the source. A rule whose premises
+depend on the premises before it is a value its driver advances, as a
+rule is in Andromeda's nucleus (`luminus_kernel`, `call.rs`: the rule of
+a call and of a tuple). Its first step says what it asks next; the
+driver walks that part its own way and answers the step with it; the
+rule checks the part and answers its next step, and the last answers
+the whole typed. Each value is taken by the method that advances it,
+so a driver gives a part only where a step asks it, and once, and has
+the result only from the last step. A step whose comparison conversion
+leaves blocked answers that it waits, with the pairs and the two types,
+having done nothing it must undo: the driver solves from the pairs or
+keeps them to ask again, answers what came of it, and the rule goes on
+from that step, with nothing walked again. The rule calls nothing of
+its driver, which holds it between two steps. The other rules take
+their driver as a closure, which they call for each part. A rule writes its own
 node, through the `Writing` of its run: the elaborator's `Writer`, which
 holds the builder of the block and gives no one else a term of it, or
 the kernel's `Reads`, which reads the node that is there. So the
@@ -99,7 +114,9 @@ part walked apart is taken once or given up, which the replay of the
 count checks (`Unplaced`). A
 part is not `Send` and a closure a rule calls is, so a part walked
 before the rule entered its position cannot be handed in by a closure;
-the few that cross one are a `Walked`, named where they do. The
+the few that cross one are a `Walked`, named where they do. A rule that
+is a value enters the position of a part before the step that asks it,
+and takes the part where it is given. The
 type a rule asks a part at is an `Expected`, which only a rule makes. A
 value written back as a term is quote, which is in the kernel behind
 what the elaborator answers for its unknowns (`Writes`); its answer is
@@ -111,17 +128,18 @@ the kernel's walk of the frozen block checks it.
 
 The kernel is shown every argument of a call and searches for none. What
 a call of the source leaves out, the elaborator finds and writes. The
-rule of a call hands its driver each binder with its type under the
+rule of a call asks its driver each binder, with its type under the
 arguments before it and its default as a value there; the elaborator's
-driver answers the entry the source writes, or an unknown for a binder
-left out. The entries of a call, a constructor, a tuple, a lambda and a
+driver (`luminus_elaborator`, `call.rs`, `driven`) answers the entry
+the source writes, or an unknown for a binder left out. The entries of a call, a constructor, a tuple, a lambda and a
 pattern are read against the binders in one place: by name, a bare name
 as the binder of its name where the callee is counted, and the rest by
 position over the binders that write no default.
 
 A token left out is given last, with the binders left out its type
-reads: the rule asks them once the other arguments are walked, and the
-elaborator searches for the token then, among the tokens no use on the
+reads: a variable stands for each while the other arguments are walked,
+the rule answers a step there before it asks them again, and the
+elaborator searches for the token at that step, among the tokens no use on the
 path spent (`luminus_elaborator`, `tokens/`), so what a later argument
 bound in front gave back is in scope, and so is each move it writes. A
 token no candidate answers is built where the module may write its

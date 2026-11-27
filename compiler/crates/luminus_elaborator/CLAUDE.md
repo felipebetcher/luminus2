@@ -30,7 +30,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `blocks`: the statements of a file grouped into blocks, and the paths a
   file writes from a root.
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
-  pattern read against the binders of the callee.
+  pattern read against the binders of the callee, and the one driver of
+  the rule of a call and of a tuple (`driven`), which answers each step.
 - `cases`: proof by cases, the stage of the driver where no decider
   proved a goal that waits on a `match`: what it waits on split, each
   case asked of the driver again; the splits a decider names

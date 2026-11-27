@@ -51,12 +51,17 @@ of a decider keeps what its message is made from. The counts are in
 `reference/notes/09-counts.md`: the waves are done for the structure,
 since moving the analyses out of the typing walk saves almost no time.
 
+Wave 2 is on `refactor/call-as-a-value`. The rule of a call and of a
+tuple is a value its driver advances (`luminus_kernel`, `call.rs`, whose
+top says the pattern), and it hands nothing to its run. `wave3.md` lists
+the rules left, in two groups, with what each needs that the call did
+not.
+
 ## Open
 
-- `Run::undecided` is the one call up left from a comparison: a rule
-  hands it what conversion left blocked. It goes when a rule is a value
-  its driver advances (waves 2 and 3), which gives the blocked answer
-  to its driver.
+- `Run::undecided` is the one call up left from a comparison, for the
+  rules that take a closure (`wave3.md` lists who reaches it). It goes
+  once they are values, which give the blocked answer to their driver.
 - A comparison kept to wait (`Waits::Comparison`) holds the two types
   whole and is asked whole when woken. Its pairs would be enough.
 - The places a cast goes along come from the cast's own walk of the two

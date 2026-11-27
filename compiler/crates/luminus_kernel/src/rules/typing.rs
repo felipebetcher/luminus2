@@ -1,17 +1,20 @@
 //! Typing: the rules, and the type of a finished term.
 //!
 //! A rule is a method that owns the order of its steps and its checks, and
-//! takes each part it types from whoever drives it, as a function: the
-//! type of an argument, of a binder, of a branch. So a rule is written
-//! once and has two drivers. The kernel's, `infer` and `check` below,
-//! walks a finished term. An elaborator's walks the source, and writes the
-//! term as each part is typed. The rules are `is_sort`, `call`,
-//! `function` and `function_type`, `eliminate` and `take_statement` in
-//! `matching.rs`, and the rules of a declaration in `admit.rs`; and, for
-//! sequences, tuples and records, `sequence` with `bind_statement` and
-//! `open_statement`, `tuple_type`, `tuple` and `projection`. Whether a call is a term, and what a
-//! definition runs, are the rules of `action.rs`, which `call`,
-//! `mention_type` and `function` ask.
+//! takes each part it types from whoever drives it: the type of an
+//! argument, of a binder, of a branch. So a rule is written once and has
+//! two drivers. The kernel's, `infer` and `check` below, walks a finished
+//! term. An elaborator's walks the source, and writes the term as each
+//! part is typed. The rule of a call and of a tuple is a value its driver
+//! advances, a step at a time (`call.rs`); the others take their driver
+//! as a function, which they call for each part. The rules are
+//! `is_sort`, `function` and `function_type`; `call` and `tuple` in
+//! `call.rs`; `eliminate` and `take_statement` in `matching.rs`; the
+//! rules of a declaration in `admit.rs`; and, for sequences, tuples and
+//! records, `sequence` with `bind_statement` and `open_statement`,
+//! `tuple_type` and `projection`. Whether a call is a
+//! term, and what a definition runs, are the rules of `action.rs`, which
+//! `call`, `mention_type` and `function` ask.
 //!
 //! A sort holds the level it stands at (`level.rs`): the type of a sort
 //! is a sort one level up, a function type and a tuple type stand at the
@@ -45,11 +48,7 @@
 //! its type found, a statement of a sequence binds it with its type.
 //!
 //! The rule of a call asks its driver for every argument and searches for
-//! none: it hands the driver each binder as a `Parameter`, with the type
-//! under the arguments before it and the default the binder writes, as a
-//! value there, so that a driver which reads a source that leaves the
-//! binder out has what to answer. A default is a part of the function
-//! type: the rules of a function type and of a tuple type ask their
+//! none (`call.rs`). A default is a part of the function type: the rules of a function type and of a tuple type ask their
 //! driver for it and check it against its binder, in both runs. A type
 //! that has one value is built by `one_value`, for a binder or a hole of
 //! such a type.

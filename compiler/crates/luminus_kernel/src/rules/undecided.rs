@@ -40,14 +40,19 @@
 //! the answer pays nothing for the question, since which of the two a
 //! comparison is is fixed where it is compiled.
 //!
-//! A rule that compares and needs the answer before it goes on asks
-//! `convert`, `convert_fit` or `convert_at_last` here: conversion, then
-//! what it left blocked handed to whoever runs the rules
-//! (`Run::undecided`), which solves what it can from the pairs and asks
-//! the rest again. A rule that asks a part at a type hands the comparison
-//! too (`Comparison`), so that a run that can wait keeps it and the rule
-//! goes on. That call goes once a rule hands its driver what it waits on
-//! instead of asking it.
+//! **Who goes on from a blocked answer.** A rule that is a value
+//! (`call.rs`) answers its driver that a step waits (`Waiting`): the
+//! pairs and the two types it compared, with what it was given held and
+//! not taken. The driver solves what it can from the pairs, keeps what
+//! still waits to ask again, and answers what came of it; the rule then
+//! goes on from that step, and the answer is refused or told the run
+//! from the one place a fit is (`Check::fitted_after`). A rule that takes
+//! its driver as a closure cannot give a blocked answer back and be
+//! taken up after, so it asks `convert` or `convert_at_last` here, or a
+//! fit, which hand what conversion left blocked to whoever runs the
+//! rules from one place (`handed_on`, `Run::undecided`), with the
+//! comparison where the rule asks a part at a type (`Comparison`), so
+//! that a run that can wait keeps it and the rule goes on.
 //!
 //! The pairs hold values of the check, so they are kept in its region
 //! (`Region::blocked`), a pair or two lists joined in each node, and a
