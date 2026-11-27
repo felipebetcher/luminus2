@@ -436,17 +436,7 @@ impl Rows {
             let node = check.run().statement.root();
             crate::meetings::decided_before(check, node, writing.ends)?;
         }
-        let mut bindings = Vec::with_capacity(names.len());
-        check.open_statement(
-            &mut writing.sequence,
-            value,
-            subject,
-            names.len(),
-            |_, field, binding| {
-                bindings.push(binding);
-                interned[field]
-            },
-        )?;
+        let bindings = check.open_statement(&mut writing.sequence, value, subject, &interned)?;
         Ok(bindings
             .into_iter()
             .zip(written)

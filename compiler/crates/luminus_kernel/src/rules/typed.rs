@@ -455,6 +455,10 @@ impl<U> From<Mismatched<U>> for Refusal<U> {
     }
 }
 
+/// What the rule of a part found where a type is asked answers: the part
+/// at the type or given back, or that its comparison waits.
+pub type Checking<'s, R> = Next<'s, R, CheckedWaits<<R as Run<'s>>::Unknown>>;
+
 /// Where the rule of a part found where a type is asked stopped at a
 /// comparison that is blocked: the part, and the type asked.
 pub struct CheckedWaits<U> {
@@ -783,7 +787,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         found: Typed<R::Unknown>,
         expected: Expected<R::Unknown>,
-    ) -> Result<Next<'s, R, CheckedWaits<R::Unknown>>, Refusal<R::Unknown>> {
+    ) -> Result<Checking<'s, R>, Refusal<R::Unknown>> {
         let waits = CheckedWaits { found, expected };
         if waits.found.type_ == expected.0 {
             return Ok(Next::Step(Ok(waits.at_type())));

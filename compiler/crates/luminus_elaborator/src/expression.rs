@@ -2418,16 +2418,9 @@ fn refined_path<'s>(
         let opened = check.in_front(writing.statement, (), |check, ()| {
             let subject = check.subject();
             let whole = check.variable(Fresh::NEW, at)?;
-            Ok::<_, Stop>(check.open_statement(
-                &mut writing.sequence,
-                whole,
-                &subject,
-                fields.count,
-                |_, _, binding| {
-                    bindings.push(binding);
-                    None
-                },
-            )?)
+            let names = vec![None; fields.count];
+            bindings = check.open_statement(&mut writing.sequence, whole, &subject, &names)?;
+            Ok::<_, Stop>(())
         });
         for binding in &bindings {
             writing.entered(check, None, *binding);

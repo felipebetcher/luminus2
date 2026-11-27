@@ -147,7 +147,9 @@ fn converted(
         return crate::expression::checked(check, node, built, expected);
     }
     // The type is read where nothing runs, and written back.
-    let word = check.read_type(|check| word_type(check, node, negative, form))?;
+    let reading = check.read_type();
+    let word = word_type(check, node, negative, form)?;
+    let word = reading.answer(check, word)?;
     let word = check.written_typed(word)?;
     let at_word = check.as_expected(&word)?;
     let number = check.walked_apart(|check| {

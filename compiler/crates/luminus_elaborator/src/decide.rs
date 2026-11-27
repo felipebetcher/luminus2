@@ -31,7 +31,9 @@ use crate::roles::Role;
 
 /// `decide(P)` at `node`, `P` written at `proposition`.
 pub(crate) fn decided(check: &mut Ck<'_>, node: Node, proposition: Node) -> Elab<Typed<Unknown>> {
-    let proposition = check.read_type(|check| crate::expression::type_form(check, proposition))?;
+    let reading = check.read_type();
+    let proposition = crate::expression::type_form(check, proposition)?;
+    let proposition = reading.answer(check, proposition)?;
     let Some(decision) = decision(check, node, proposition)? else {
         let printed = crate::printer::printed(check, proposition);
         return Err(check.run_mut().error(

@@ -155,12 +155,14 @@ impl<'s> Writing<'s> {
         written: Option<&'s str>,
     ) -> Elab<Value<Unknown>> {
         self.reserve(check, 1);
-        let binding = check.bind_type(Fresh::NEW, mark, false, |check, _| {
-            Ok::<_, Stop>(Some(check.written_typed(type_)?))
-        })?;
+        let declaring = check.bind_type(Fresh::NEW, mark, false);
+        let written_type = check.written_typed(type_)?;
+        let binding = declaring.answer(check, Some(written_type))?;
         let value = value(check)?;
+        let valued = binding.value(check, value)?;
+        let valued = crate::unify::next(check, valued)?;
         let name = written.map(|written| check.run_mut().writer.name(written));
-        Ok(check.bind_value(&mut self.sequence, binding, value, name)?)
+        Ok(valued.bound(check, &mut self.sequence, name)?)
     }
 
     /// The text of a name a pattern binds, refused where the pattern binds
@@ -250,13 +252,16 @@ impl<'s> Writing<'s> {
         }
         check.gives(&holds);
         let took = self.sequence.took();
-        let ended = check.sequence_ends(Fresh::NEW, self.sequence, result);
+        let ended = check
+            .sequence_ends(Fresh::NEW, self.sequence, result)
+            .map_err(Stop::from)
+            .and_then(|ended| crate::unify::next(check, ended));
         // What a statement that took a value apart learned held to here.
         if took {
             crate::elaboration::sync_refinement(check);
         }
         check.run_mut().leave(depth);
-        Ok(ended?)
+        ended
     }
 
     /// Starts a new statement: a name may be bound once in each.
@@ -945,16 +950,7 @@ pub(crate) fn opened_statement<'s>(
     let opened = (|| {
         let subject = check.subject();
         let part = check.variable(Fresh::NEW, whole)?;
-        check.open_statement(
-            &mut writing.sequence,
-            part,
-            &subject,
-            count,
-            |_, field, binding| {
-                bindings.push(binding);
-                interned[field]
-            },
-        )?;
+        bindings = check.open_statement(&mut writing.sequence, part, &subject, &interned)?;
         Ok::<_, Stop>(())
     })();
     let mut locals = Vec::with_capacity(count);
@@ -1001,11 +997,13 @@ fn bind_with<'s>(
     // The declared type is filled as at the end of a statement before
     // the value is read against it, as a signature is.
     let since = Since::begin(check);
-    let binding = check.bind_type(Fresh::NEW, mark, constant, |check, _| match declared {
-        Some(Declared::Written(type_node)) => Ok::<_, Stop>(Some(written_type(check, type_node)?)),
-        Some(Declared::Of(type_, _)) => Ok(Some(check.written_typed(type_)?)),
-        None => Ok(None),
-    })?;
+    let declaring = check.bind_type(Fresh::NEW, mark, constant);
+    let written = match declared {
+        Some(Declared::Written(type_node)) => Some(written_type(check, type_node)?),
+        Some(Declared::Of(type_, _)) => Some(check.written_typed(type_)?),
+        None => None,
+    };
+    let binding = declaring.answer(check, written)?;
     settle_statement(check, since)?;
     let run = check.run_mut();
     run.statements_made += 1;
@@ -1033,7 +1031,9 @@ fn bind_with<'s>(
     writing.reserve(check, 1);
     let named = writing.written(check, name).and_then(|written| {
         let name = written.map(|written| check.run_mut().writer.name(written));
-        let binding = check.bind_value(&mut writing.sequence, binding, typed, name)?;
+        let valued = binding.value(check, typed)?;
+        let valued = crate::unify::next(check, valued)?;
+        let binding = valued.bound(check, &mut writing.sequence, name)?;
         Ok((writing.entered(check, written, binding), binding))
     });
     front::put(check, writing);

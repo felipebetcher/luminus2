@@ -285,16 +285,9 @@ pub(crate) fn opened(
     let outcome = check.in_front(statement, (), |check, ()| {
         let subject = check.subject();
         let whole = check.variable(Fresh::NEW, local)?;
-        Ok::<_, Stop>(check.open_statement(
-            &mut writing.sequence,
-            whole,
-            &subject,
-            count,
-            |_, _, binding| {
-                bindings.push(binding);
-                None
-            },
-        )?)
+        bindings =
+            check.open_statement(&mut writing.sequence, whole, &subject, &vec![None; count])?;
+        Ok::<_, Stop>(())
     });
     for binding in &bindings {
         writing.entered(check, None, *binding);

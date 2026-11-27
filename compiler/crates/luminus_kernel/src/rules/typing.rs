@@ -295,6 +295,357 @@ impl<U: Copy> Binding<U> {
     }
 }
 
+impl<U: Copy + PartialEq> Binding<U> {
+    /// The value, walked in the position of the name: compared with the
+    /// type the statement declares, before anything of it is taken.
+    ///
+    /// # Errors
+    ///
+    /// `Mismatch`, and the unknown the comparison waits on.
+    pub fn value<'s, R: Run<'s, Unknown = U>>(
+        self,
+        check: &mut Check<'s, R>,
+        value: Typed<U>,
+    ) -> Rule<'s, Next<'s, R, Valued<U>>, R> {
+        let valued = Valued {
+            binding: self,
+            value,
+        };
+        let Some(declared) = valued.binding.declared else {
+            return Ok(Next::Step(valued));
+        };
+        if valued.value.type_() == declared {
+            return Ok(Next::Step(valued));
+        }
+        let compared = check.has_type_or_waits(valued.value.type_(), declared, |check| {
+            check.value(&valued.value).map_err(Refusal::from)
+        });
+        match compared {
+            Ok(Compared::Holds) => Ok(Next::Step(valued)),
+            Ok(Compared::Waits(blocked, comparison)) => Ok(Next::Waits(Box::new(Waiting::new(
+                valued, blocked, comparison,
+            )))),
+            Err(refusal) => Err(valued.refusing(check, refusal)),
+        }
+    }
+
+    /// The position of the name, left.
+    fn left<'s, R: Run<'s, Unknown = U>>(&self, check: &mut Check<'s, R>, type_: Value<U>) {
+        match &self.untyped {
+            None => check.leave(),
+            Some((subject, counted)) => {
+                check.leave_untyped(*counted);
+                let mark = self.mark;
+                check.take_subject(subject, SubjectKind::Held { type_, mark });
+            }
+        }
+    }
+}
+
+/// The first step of a statement that binds one name: the position of
+/// its type is entered, and the driver walks the type it writes there.
+#[must_use]
+pub struct DeclaringBinding<U> {
+    inside: Environment,
+    mark: Option<Class>,
+    constant: bool,
+    of: std::marker::PhantomData<U>,
+}
+
+impl<U: Copy> DeclaringBinding<U> {
+    /// The environment the type is walked in.
+    #[must_use]
+    pub fn inside(&self) -> Environment {
+        self.inside
+    }
+
+    /// The type the statement writes, walked in the position entered,
+    /// or none: the position of the value is entered, at that type.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced`, `NotAType`, and what the class of the type refuses
+    /// of the mark.
+    pub fn answer<'s, R: Run<'s, Unknown = U>>(
+        self,
+        check: &mut Check<'s, R>,
+        written: Option<Typed<U>>,
+    ) -> Rule<'s, Binding<U>, R> {
+        let Self { mark, constant, .. } = self;
+        let taken = match &written {
+            Some(written) => check.take(written),
+            None => Ok(()),
+        };
+        check.leave();
+        taken?;
+        let declared = match &written {
+            Some(written) => {
+                check.is_sort(written.type_())?;
+                Some(check.value(written)?)
+            }
+            None => None,
+        };
+        let raised = check.raised();
+        let entry = check.entry();
+        let untyped = match (constant, declared) {
+            (true, type_) => {
+                let type_ = type_.unwrap_or(Value::sort(None));
+                let entry = check.enter_constant(type_, crate::rules::count::Computes::Always);
+                return Ok(Binding {
+                    mark,
+                    constant,
+                    entry,
+                    declared,
+                    written,
+                    raised,
+                    untyped: None,
+                });
+            }
+            (false, Some(type_)) => {
+                check.enter_held(type_, mark, Given::Name)?;
+                None
+            }
+            (false, None) => {
+                // The value stands where its type says, once it is found.
+                let subject = check.subject();
+                Some((subject, check.enter_untyped()))
+            }
+        };
+        Ok(Binding {
+            mark,
+            constant,
+            entry,
+            declared,
+            written,
+            raised,
+            untyped,
+        })
+    }
+}
+
+/// A statement that binds one name, its value compared with its type and
+/// not taken yet: what is left is to bind the name in the sequence.
+#[must_use]
+pub struct Valued<U> {
+    binding: Binding<U>,
+    value: Typed<U>,
+}
+
+impl<U: Copy + PartialEq> Valued<U> {
+    /// The value, taken in the position of the name, and the name bound
+    /// from the next statement on, named `name`: the answer is the
+    /// binding. The name's binder is open in the writer, and the writer
+    /// stands inside it.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced`, and what the class of the type refuses of the mark.
+    pub fn bound<'s, R: Run<'s, Unknown = U>>(
+        self,
+        check: &mut Check<'s, R>,
+        sequence: &mut Sequence<U>,
+        name: Option<Name>,
+    ) -> Rule<'s, Value<U>, R> {
+        let Self { binding, mut value } = self;
+        let type_ = binding.declared.unwrap_or(value.type_());
+        let holding = check.holds_bound(&mut value);
+        let taken = holding.and_then(|holding| {
+            check.take(&value)?;
+            Ok((holding, check.value(&value)?))
+        });
+        let mark = binding.mark;
+        if binding.constant
+            && let Ok((_, computed)) = taken
+        {
+            check.constant_ends(binding.entry, computed, type_);
+        }
+        binding.left(check, type_);
+        let (holding, bound) = taken?;
+        if let Some(mark) = mark {
+            check.oblige(Obligation::Fits { mark, type_ })?;
+        }
+        // The calls of the value stay those of the block around: what
+        // holds a new value gives one.
+        let verdict = check.verdict_since(binding.raised);
+        let members = check.undecided_since(binding.raised).to_vec();
+        let named = check.name_value(
+            &mut sequence.names,
+            (mark, binding.constant, binding.entry),
+            type_,
+            bound,
+            verdict,
+            &members,
+        )?;
+        check.local_holds(named, holding);
+        if <R::Writing as Writing>::WRITES && sequence.writes {
+            let at = sequence.next_at();
+            let stated = match &binding.written {
+                Some(written) => check.statement_part(at, 0, written)?,
+                None => {
+                    let written = R::written_back(check, type_, Value::sort(None), &[])?;
+                    check.statement_written(at, written, Value::sort(None))?
+                }
+            };
+            let value = check.statement_part(at, 0, &value)?;
+            sequence.push_written(luminus_terms::Bound::Bind {
+                type_: stated,
+                mark,
+                constant: binding.constant,
+                value,
+            });
+            check.named_in(sequence, name);
+        }
+        Ok(named)
+    }
+
+    /// A refused comparison: the position of the name is left, and the
+    /// refusal is the answer.
+    fn refusing<'s, R: Run<'s, Unknown = U>>(
+        self,
+        check: &mut Check<'s, R>,
+        refusal: Refusal<U>,
+    ) -> Refusal<U> {
+        let type_ = self.binding.declared.unwrap_or(self.value.type_());
+        self.binding.left(check, type_);
+        refusal
+    }
+}
+
+impl<'s, R: Run<'s>> GoesOn<'s, R> for Valued<R::Unknown> {
+    type Step = Self;
+
+    fn go_on(self, _: &mut Check<'s, R>) -> Rule<'s, Self, R> {
+        Ok(self)
+    }
+
+    fn refused(self, check: &mut Check<'s, R>, refusal: Refusal<R::Unknown>) -> Rule<'s, Self, R> {
+        Err(self.refusing(check, refusal))
+    }
+}
+
+impl<U> crate::rules::undecided::sealed::Sealed for Valued<U> {}
+
+/// The first step of the rule of a type read for its value alone
+/// (`Check::read_type`): its position is entered.
+#[must_use]
+pub struct ReadingType {
+    entered: (),
+}
+
+impl ReadingType {
+    /// The type, walked in the position entered: its value.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced`, `NotAType`, and the unknown its type waits on.
+    pub fn answer<'s, R: Run<'s>>(
+        self,
+        check: &mut Check<'s, R>,
+        typed: Typed<R::Unknown>,
+    ) -> Rule<'s, Value<R::Unknown>, R> {
+        let Self { entered: () } = self;
+        let taken = check.take(&typed);
+        check.leave();
+        taken?;
+        check.is_sort(typed.type_())?;
+        Ok(check.value(&typed)?)
+    }
+}
+
+/// The end of a sequence whose result is compared with the type
+/// expected of it (`Check::sequence_ends`): what the statements opened is
+/// in force until the comparison is answered.
+pub struct SequenceEnds<'s, R: Run<'s>> {
+    node: Over<'s, R>,
+    sequence: Sequence<R::Unknown>,
+    result: Typed<R::Unknown>,
+}
+
+impl<'s, R: Run<'s>> SequenceEnds<'s, R> {
+    /// The result, at the type of the sequence: taken, and then what the
+    /// statements opened ends, and the node is written.
+    fn ended(self, check: &mut Check<'s, R>) -> Rule<'s, Typed<R::Unknown>, R> {
+        let Self {
+            node,
+            mut sequence,
+            mut result,
+        } = self;
+        // What the result holds that may not end is the sequence's.
+        let holding = result.holding_taken();
+        let type_ = sequence
+            .expected
+            .map_or(result.type_(), |expected| expected.type_());
+        let taken = check.take(&result);
+        let closed = Self::closed(check, node, &mut sequence);
+        taken?;
+        closed?;
+        if sequence.owes {
+            check.gives_a_proof(type_)?;
+        }
+        let result = check.here(&result);
+        let Statements { statements, names } = sequence.written;
+        let typed = check.typed(node, type_, holding, |builder| {
+            match statements.is_empty() {
+                true => result,
+                false => builder.sequence(&statements, &names, result),
+            }
+        });
+        Ok(typed)
+    }
+
+    /// What the statements that took a value apart learned ends, and the
+    /// bodies of the labels close, whatever the answer of the result; the
+    /// writer stands where the sequence does.
+    fn closed(
+        check: &mut Check<'s, R>,
+        node: Over<'s, R>,
+        sequence: &mut Sequence<R::Unknown>,
+    ) -> Result<(), Wrong> {
+        let mut closed = Ok(());
+        for opened in sequence.opened.drain(..).rev() {
+            match opened {
+                Opened::Taking(taking) => check.take_ends(taking),
+                Opened::Refined(before) => check.state.region.restore(before),
+                Opened::Label(frame) => {
+                    let ended = check.label_frame_ends(frame);
+                    closed = closed.and(ended);
+                }
+            }
+        }
+        check.run.writing().stand_in(node, sequence.outside);
+        closed
+    }
+
+    /// A refused comparison of the result: what the statements opened
+    /// ends, and the refusal is the answer.
+    fn refusing(
+        mut self,
+        check: &mut Check<'s, R>,
+        refusal: Refusal<R::Unknown>,
+    ) -> Refusal<R::Unknown> {
+        let _ = Self::closed(check, self.node, &mut self.sequence);
+        refusal
+    }
+}
+
+impl<'s, R: Run<'s>> GoesOn<'s, R> for SequenceEnds<'s, R> {
+    type Step = Typed<R::Unknown>;
+
+    fn go_on(self, check: &mut Check<'s, R>) -> Rule<'s, Typed<R::Unknown>, R> {
+        self.ended(check)
+    }
+
+    fn refused(
+        self,
+        check: &mut Check<'s, R>,
+        refusal: Refusal<R::Unknown>,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        Err(self.refusing(check, refusal))
+    }
+}
+
+impl<'s, R: Run<'s>> crate::rules::undecided::sealed::Sealed for SequenceEnds<'s, R> {}
+
 /// The fields of a record type, for whoever reads their names.
 #[derive(Clone, Copy, Debug)]
 pub struct Fields {
@@ -1532,31 +1883,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// proposition): walked in an erased position, so nothing of it runs,
     /// and taken there. Its term stands nowhere in the block: the driver
     /// writes what it finds from the value, and the kernel checks that.
-    ///
-    /// # Errors
-    ///
-    /// What the walk refuses, and `NotAType`.
-    pub fn read_type<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
-    ) -> Result<Value<R::Unknown>, E> {
+    /// Its first step: the position is entered, and the driver walks the
+    /// type there and answers it (`ReadingType::answer`).
+    pub fn read_type(&mut self) -> ReadingType {
         self.enter_type();
-        let walked = walk(self).and_then(|typed| {
-            self.take(&typed).map_err(refusal)?;
-            Ok(typed)
-        });
-        self.leave();
-        let typed = walked?;
-        self.is_sort(typed.type_())?;
-        Ok(self.value(&typed).map_err(refusal)?)
+        ReadingType { entered: () }
     }
 
     /// The rule of a statement that binds one name: its type, where it
     /// writes one, is a type, and its value has that type; the name is a
-    /// binding of that type and value from the next statement on. The
-    /// rule is `bind_type`, the walk of the value, then `bind_value`, so
-    /// that a driver may bind other names of the sequence in front of
-    /// this statement while it walks the value.
+    /// binding of that type and value from the next statement on. Its
+    /// steps: the type, where the statement writes one, walked in the
+    /// position `bind_type` entered (`DeclaringBinding::answer`); the
+    /// value, walked in the position of the name and compared with the
+    /// type (`Binding::value`); then the name bound in the sequence
+    /// (`Valued::bound`). So a driver may bind other names of the
+    /// sequence in front of this statement while it walks the value, and
+    /// only the last step reads the sequence, which the driver holds.
     ///
     /// The value stands where the name holds it, by the mark of the
     /// statement and the class of the type. Where the value is, or runs,
@@ -1564,142 +1907,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// alone (`language/syntax.md`, Blocks). The value of a `constant`
     /// is one the checker computes (`constant.rs`), and its name is
     /// closed.
-    ///
-    /// # Errors
-    ///
-    /// `NotAType`, and what `declared` refuses.
-    pub fn bind_type<E: From<Refusal<R::Unknown>>>(
+    pub fn bind_type(
         &mut self,
         node: Over<'s, R>,
         mark: Option<Class>,
         constant: bool,
-        declared: impl FnOnce(&mut Self, Environment) -> Result<Option<Typed<R::Unknown>>, E> + Send,
-    ) -> Result<Binding<R::Unknown>, E> {
+    ) -> DeclaringBinding<R::Unknown> {
         let inside = self.run.writing().environment(node);
         self.enter_type();
-        let written = declared(self, inside).and_then(|declared| {
-            if let Some(declared) = &declared {
-                self.take(declared).map_err(refusal)?;
-            }
-            Ok(declared)
-        });
-        self.leave();
-        let written = written?;
-        let declared = match &written {
-            Some(written) => {
-                self.is_sort(written.type_())?;
-                Some(self.value(written).map_err(refusal)?)
-            }
-            None => None,
-        };
-        let raised = self.raised();
-        let entry = self.entry();
-        let untyped = match (constant, declared) {
-            (true, type_) => {
-                let type_ = type_.unwrap_or(Value::sort(None));
-                let entry = self.enter_constant(type_, crate::rules::count::Computes::Always);
-                return Ok(Binding {
-                    mark,
-                    constant,
-                    entry,
-                    declared,
-                    written,
-                    raised,
-                    untyped: None,
-                });
-            }
-            (false, Some(type_)) => {
-                self.enter_held(type_, mark, Given::Name).map_err(refusal)?;
-                None
-            }
-            (false, None) => {
-                // The value stands where its type says, once it is found.
-                let subject = self.subject();
-                Some((subject, self.enter_untyped()))
-            }
-        };
-        Ok(Binding {
+        DeclaringBinding {
+            inside,
             mark,
             constant,
-            entry,
-            declared,
-            written,
-            raised,
-            untyped,
-        })
-    }
-
-    /// The second half: the value was walked, in the position the first
-    /// half entered, at the type declared where there is one. The answer
-    /// is the binding; the name's binder is open in the writer, named
-    /// `name`, and the writer stands inside it.
-    ///
-    /// # Errors
-    ///
-    /// `Misplaced`, `Mismatch`, and what the class of the type refuses
-    /// of the mark.
-    pub fn bind_value(
-        &mut self,
-        sequence: &mut Sequence<R::Unknown>,
-        binding: Binding<R::Unknown>,
-        mut value: Typed<R::Unknown>,
-        name: Option<Name>,
-    ) -> Rule<'s, Value<R::Unknown>, R> {
-        let holding = self.holds_bound(&mut value)?;
-        let type_ = match binding.declared {
-            Some(declared) => declared,
-            None => value.type_(),
-        };
-        let taken = self.value_at::<Refusal<R::Unknown>>(&value, self.expected(type_));
-        let mark = binding.mark;
-        if binding.constant
-            && let Ok(computed) = taken
-        {
-            self.constant_ends(binding.entry, computed, type_);
+            of: std::marker::PhantomData,
         }
-        match binding.untyped {
-            None => self.leave(),
-            Some((subject, counted)) => {
-                self.leave_untyped(counted);
-                self.take_subject(&subject, SubjectKind::Held { type_, mark });
-            }
-        }
-        let bound = taken?;
-        if let Some(mark) = mark {
-            self.oblige(Obligation::Fits { mark, type_ })?;
-        }
-        // The calls of the value stay those of the block around: what
-        // holds a new value gives one.
-        let verdict = self.verdict_since(binding.raised);
-        let members = self.undecided_since(binding.raised).to_vec();
-        let named = self.name_value(
-            &mut sequence.names,
-            (mark, binding.constant, binding.entry),
-            type_,
-            bound,
-            verdict,
-            &members,
-        )?;
-        self.local_holds(named, holding);
-        if <R::Writing as Writing>::WRITES && sequence.writes {
-            let at = sequence.next_at();
-            let stated = match &binding.written {
-                Some(written) => self.statement_part(at, 0, written)?,
-                None => {
-                    let written = R::written_back(self, type_, Value::sort(None), &[])?;
-                    self.statement_written(at, written, Value::sort(None))?
-                }
-            };
-            let value = self.statement_part(at, 0, &value)?;
-            sequence.push_written(luminus_terms::Bound::Bind {
-                type_: stated,
-                mark,
-                constant: binding.constant,
-                value,
-            });
-            self.named_in(sequence, name);
-        }
-        Ok(named)
     }
 
     /// The term of a part of a statement, as it stands where the statement
@@ -1802,8 +2023,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The rule of a statement that opens a value: the type of the value
     /// is a record of `count` fields, and each name is a binding of the
     /// type of its field, under the names before it, whose value is that
-    /// field of the value. `bound` is told each binding, and answers its
-    /// name. The value is what the driver walked as `subject`, and each
+    /// field of the value. Each name is `names` at its field, and the
+    /// answer is the bindings, in the order of the fields. The value is what the driver walked as `subject`, and each
     /// name holds its field as the value holds it. Opening a local, or a
     /// field of one, uses nothing of it: a name is that field of it, used
     /// where the name is, and a field no name takes stays in it, reached
@@ -1821,9 +2042,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         sequence: &mut Sequence<R::Unknown>,
         value: Typed<R::Unknown>,
         subject: &Subject,
-        count: usize,
-        mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>) -> Option<Name>,
-    ) -> Rule<'s, (), R> {
+        names: &[Option<Name>],
+    ) -> Rule<'s, Vec<Value<R::Unknown>>, R> {
+        let count = names.len();
         // A statement that opens a value takes what holds a frame mark:
         // its names are the mark and what goes with it.
         self.frame_taken = true;
@@ -1873,7 +2094,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             _ => None,
         };
-        for field in 0..count {
+        let mut bindings = Vec::with_capacity(count);
+        for (field, &name) in names.iter().enumerate() {
             let Some(telescope) = &mut record.telescope else {
                 return Err(Wrong::Malformed.into());
             };
@@ -1900,7 +2122,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Err(Wrong::Malformed.into());
             };
             self.give(telescope, binding)?;
-            let name = bound(self, field, binding);
+            bindings.push(binding);
             self.named_in(sequence, name);
             match variable {
                 // A name opened out of a variable is a piece of it.
@@ -1921,13 +2143,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.state.region.refine(local, built);
             sequence.opened.push(Opened::Refined(before));
         }
-        Ok(())
+        Ok(bindings)
     }
 
     /// The end of a sequence: its result, at the type expected of the
     /// sequence where one is, and then what the statements that took a
     /// value apart learned ends, and what the sequence owes is asked of
-    /// its type. The node holds the statements and the result.
+    /// its type. The node holds the statements and the result. A rule of
+    /// one step: the sequence typed, or that the comparison of the result
+    /// waits (`Next::Waits`), with what the statements learned still in
+    /// force, since the comparison is asked under it.
     ///
     /// # Errors
     ///
@@ -1936,48 +2161,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn sequence_ends(
         &mut self,
         node: Over<'s, R>,
-        mut sequence: Sequence<R::Unknown>,
-        mut result: Typed<R::Unknown>,
-    ) -> Rule<'s, Typed<R::Unknown>, R> {
-        // What the result holds that may not end is the sequence's.
-        let holding = result.holding_taken();
-        // The result is compared under what the statements learned, which
-        // ends whatever the answer.
-        let type_ = match sequence.expected {
-            Some(expected) => self
-                .part_at::<Refusal<R::Unknown>>(&result, expected)
-                .map(|_| expected.type_()),
-            None => self
-                .take(&result)
-                .map(|()| result.type_())
-                .map_err(Refusal::from),
+        sequence: Sequence<R::Unknown>,
+        result: Typed<R::Unknown>,
+    ) -> Rule<'s, Next<'s, R, SequenceEnds<'s, R>>, R> {
+        let ends = SequenceEnds {
+            node,
+            sequence,
+            result,
         };
-        let mut closed = Ok(());
-        for opened in sequence.opened.drain(..).rev() {
-            match opened {
-                Opened::Taking(taking) => self.take_ends(taking),
-                Opened::Refined(before) => self.state.region.restore(before),
-                Opened::Label(frame) => {
-                    let ended = self.label_frame_ends(frame);
-                    closed = closed.and(ended);
-                }
-            }
+        let Some(expected) = ends.sequence.expected else {
+            return ends.ended(self).map(Next::Step);
+        };
+        if ends.result.type_() == expected.type_() {
+            return ends.ended(self).map(Next::Step);
         }
-        self.run.writing().stand_in(node, sequence.outside);
-        let type_ = type_?;
-        closed?;
-        if sequence.owes {
-            self.gives_a_proof(type_)?;
-        }
-        let result = self.here(&result);
-        let Statements { statements, names } = sequence.written;
-        let typed = self.typed(node, type_, holding, |builder| {
-            match statements.is_empty() {
-                true => result,
-                false => builder.sequence(&statements, &names, result),
-            }
+        // The result is compared under what the statements learned.
+        let compared = self.has_type_or_waits(ends.result.type_(), expected.type_(), |check| {
+            check.value(&ends.result).map_err(Refusal::from)
         });
-        Ok(typed)
+        match compared {
+            Ok(Compared::Holds) => ends.ended(self).map(Next::Step),
+            Ok(Compared::Waits(blocked, comparison)) => Ok(Next::Waits(Box::new(Waiting::new(
+                ends, blocked, comparison,
+            )))),
+            Err(refusal) => Err(ends.refusing(self, refusal)),
+        }
     }
 
     /// What a sequence that opened a proof with a field of data owes,
@@ -3039,7 +3247,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let (sequence, result) = self.statements(term, environment, None)?;
         let inside = sequence.inside();
         let result = self.infer(result, inside)?;
-        self.sequence_ends(Self::read_node(term, environment), sequence, result)
+        let ended = self.sequence_ends(Self::read_node(term, environment), sequence, result)?;
+        self.went_on(ended)
     }
 
     /// The type of a field of a value of a finished term.
@@ -3601,16 +3810,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     value,
                 } => {
                     let inside = sequence.inside();
-                    let binding = self.bind_type(
-                        Self::read_node(term, inside),
-                        mark,
-                        constant,
-                        |check, inside| check.infer(type_, inside).map(Some),
-                    )?;
+                    let declaring = self.bind_type(Self::read_node(term, inside), mark, constant);
+                    let written = self.infer(type_, declaring.inside())?;
+                    let binding = declaring.answer(self, Some(written))?;
                     let declared = binding.declared().ok_or(Wrong::Malformed)?;
                     let inside = sequence.inside();
                     let value = self.check(value, inside, declared)?;
-                    self.bind_value(&mut sequence, binding, value, None)?;
+                    let valued = binding.value(self, value)?;
+                    let valued = self.went_on(valued)?;
+                    valued.bound(self, &mut sequence, None)?;
                 }
                 Statement::Join {
                     type_,
@@ -3644,7 +3852,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let inside = sequence.inside();
                     let subject = self.subject();
                     let value = self.infer(value, inside)?;
-                    self.open_statement(&mut sequence, value, &subject, count, |_, _, _| None)?;
+                    self.open_statement(&mut sequence, value, &subject, &vec![None; count])?;
                 }
                 Statement::Take {
                     value,
@@ -3845,7 +4053,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Err(refused);
             }
         };
-        self.sequence_ends(Self::read_node(term, environment), sequence, result)
+        let ended = self.sequence_ends(Self::read_node(term, environment), sequence, result)?;
+        self.went_on(ended)
     }
 
     /// The value of a term of the block in work under one more value

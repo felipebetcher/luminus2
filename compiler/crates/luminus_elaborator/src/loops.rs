@@ -1937,16 +1937,8 @@ fn opened<'s>(
     let outcome = check.in_front(statement, (), |check, ()| {
         let subject = check.subject();
         let result = check.variable(Fresh::NEW, local)?;
-        Ok::<_, Stop>(check.open_statement(
-            &mut writing.sequence,
-            result,
-            &subject,
-            names.len(),
-            |_, field, binding| {
-                bindings.push(binding);
-                interned[field]
-            },
-        )?)
+        bindings = check.open_statement(&mut writing.sequence, result, &subject, &interned)?;
+        Ok::<_, Stop>(())
     });
     let value = bindings.get(written.len()).copied();
     for (field, (binding, name)) in bindings.iter().zip(&names).enumerate() {
