@@ -671,6 +671,7 @@ fn part_fits(
     // What the comparison does is never kept: it only reads whether the
     // two fit.
     let tried = crate::elaboration::attempt(check, |check| {
+        let forming = check.forming(None);
         let run = check.run_mut();
         let statement = std::mem::replace(&mut run.statement, statement);
         let of_statement = std::mem::take(&mut run.of_statement);
@@ -687,6 +688,7 @@ fn part_fits(
         run.statement = statement;
         run.of_statement = of_statement;
         run.context = context;
+        check.forming(forming);
         Ok(crate::elaboration::Tried::<(), _>::GivenUp((
             matches!(fits, Ok(true)),
             missing,

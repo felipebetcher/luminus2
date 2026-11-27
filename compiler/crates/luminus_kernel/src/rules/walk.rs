@@ -59,7 +59,7 @@
 //! - **provisional answers**. An answer that leaned on the assumption of a
 //!   type further out is not kept, since that type may yet add to it, and
 //!   neither is one that read a `type` of the block in work that lacks
-//!   constructors (`Run::former_whole`). These are the provisional
+//!   constructors (`Check::forming`). These are the provisional
 //!   results of rustc's search graph
 //!   (`rustc_next_trait_solver/src/solve/search_graph`), whose structural
 //!   traits read the parts of a type from one table
@@ -662,7 +662,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: RigidNode,
     ) -> Rule<'s, P::Answer, R> {
         let own = self.state.own(node.global());
-        self.walking.unwhole |= own && !self.run.former_whole(node.global().member);
+        self.walking.unwhole |= own && !self.state.former_whole(node.global().member);
         let asked = property.asked();
         for at in 0..self.walking.inside.len() {
             let (met, Inside::Former(global, arguments, made)) = self.walking.inside[at] else {

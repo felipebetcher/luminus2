@@ -79,8 +79,9 @@ environment has one value. What the wave did not reach is one piece,
 below: the search for a token still keeps its own account of the
 statement in work.
 
-Wave 5 is next: an unknown as an entry of the context, and the kernel
-no longer generic.
+Wave 5 is in work on `refactor/unknowns-are-entries`: an unknown as an
+entry of the context, and the kernel no longer generic. `wave5.md` has
+its design, the order of its steps and where it stands.
 
 ## The piece wave 4 left
 

@@ -272,10 +272,6 @@ impl<'s> Run<'s> for Proposal<'s> {
         self.writer.builder.solution(unknown)
     }
 
-    fn whole(&self, _member: Member) -> bool {
-        true
-    }
-
     fn rules(&self, head: Symbol) -> Option<&'s Rules> {
         (self.beyond)(head).or(Some(self.rules))
     }

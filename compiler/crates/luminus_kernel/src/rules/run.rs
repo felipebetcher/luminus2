@@ -6,7 +6,7 @@ use std::hash::Hash;
 
 use std::sync::Arc;
 
-use luminus_terms::{Block, Declaration, Import, Member, OneKind, Read, Site, Stating, Term};
+use luminus_terms::{Block, Import, Member, OneKind, Read, Site, Stating, Term};
 
 use crate::rules::check::Check;
 use crate::rules::convert::No;
@@ -89,11 +89,6 @@ pub trait Run<'s>: Sized {
     /// names.
     fn imported(&self, import: Import) -> (&'s Arc<Block>, Member);
 
-    /// What a member of the block in work is, where a mention may read it.
-    fn declared(&self, member: Member) -> Option<Declaration> {
-        self.root().declaration(member)
-    }
-
     /// The term an unknown was solved to, of the block in work, under the
     /// binders the unknown was made under.
     fn solution(&self, unknown: Self::Unknown) -> Option<Term>;
@@ -115,20 +110,6 @@ pub trait Run<'s>: Sized {
             crate::rules::action::Leaned::Member(member) => self.acts(member),
             crate::rules::action::Leaned::Reserved(_) => None,
         }
-    }
-
-    /// Whether the cycle of calls of a definition of the block in work
-    /// is whole where the rules stand: its body and the bodies of all it
-    /// mentions are written and seen to end (`termination.rs`). Only
-    /// then does it unfold inside its block.
-    fn whole(&self, member: Member) -> bool;
-
-    /// Whether a `type` of the block in work has every constructor it
-    /// will have. A run that writes the block answers no while the type
-    /// is declared ahead or its constructors are being written: its
-    /// class is then not final.
-    fn former_whole(&self, _member: Member) -> bool {
-        true
     }
 
     /// A new unknown to stand for the kind of a function type that is

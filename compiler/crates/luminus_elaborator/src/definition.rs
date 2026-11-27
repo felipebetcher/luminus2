@@ -196,6 +196,7 @@ pub fn elaborate<'s>(
     let mut whole = true;
     for &index in &source.statements {
         check.run_mut().start(statements[index as usize], index);
+        check.forming(None);
         // No reading is open between two top-level statements.
         check.forget_met();
         // Each statement spends within the budgets of the run, and its
@@ -2155,7 +2156,7 @@ fn type_labelled(
         run.context.push(label);
     }
     run.own_types.insert(former, Vec::new());
-    run.of_statement.forming = Some(former);
+    check.forming(Some(former));
 
     // The value parameters and the indices, which a some-type leaves out
     // and reaches by name as it reaches a field.
@@ -2267,7 +2268,7 @@ fn type_labelled(
         );
         constructors.push(written);
     }
-    check.run_mut().of_statement.forming = None;
+    check.forming(None);
     // The type has its last constructor: the kinds that read it while it
     // lacked some are found, which wakes what waited on them.
     check

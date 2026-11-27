@@ -205,6 +205,35 @@ pub(crate) struct State<'s, U> {
     pub(crate) rows_in_work: Vec<[Value<U>; 2]>,
     /// How many rows of equalities a comparison is inside of.
     pub(crate) rows_depth: u32,
+    /// Where the rules stand on the clock of the block in work.
+    pub(crate) standing: Standing,
+}
+
+/// Where the rules stand on the clock of the block in work
+/// (`luminus_terms`, `Written`): what a mention of a member of it reads
+/// depends on it. Whoever drives the rules says it (`Check::stand_at`,
+/// `Check::forming`): the kernel at the type or the body of each member
+/// in turn, an elaborator after all it wrote, which is where a check
+/// stands until told otherwise.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Standing {
+    /// The position on the clock: a definition unfolds inside its block
+    /// only after the position its cycle closed at.
+    position: u32,
+    /// How many members have their declared type checked: a mention
+    /// reads only those.
+    declared: u32,
+    /// The `type` whose constructors are being written, which lacks some
+    /// of them: its class is not final.
+    forming: Option<luminus_terms::Member>,
+}
+
+impl Standing {
+    const AFTER_ALL: Self = Self {
+        position: u32::MAX,
+        declared: u32::MAX,
+        forming: None,
+    };
 }
 
 /// What is known of the kind of a function type.
@@ -443,7 +472,62 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             rows_in_work: Vec::new(),
             rows_depth: 0,
             levels_aside: 0,
+            standing: Standing::AFTER_ALL,
         }
+    }
+
+    /// Stands at a position of the clock of the block in work, with the
+    /// first `declared` members declared.
+    pub(crate) fn stand_at(&mut self, position: u32, declared: u32) {
+        self.standing.position = position;
+        self.standing.declared = declared;
+    }
+
+    /// Says which `type` of the block in work has its constructors being
+    /// written, if one has.
+    pub(crate) fn forming(
+        &mut self,
+        former: Option<luminus_terms::Member>,
+    ) -> Option<luminus_terms::Member> {
+        std::mem::replace(&mut self.standing.forming, former)
+    }
+
+    /// Whether the cycle of calls of a definition of the block in work
+    /// is whole where the rules stand: the block states how it ends, at
+    /// a position before this one (`termination.rs`). Only then does it
+    /// unfold inside its block. O(1).
+    pub(crate) fn whole(&self, root: &impl Read, member: luminus_terms::Member) -> bool {
+        root.termination(member)
+            .is_some_and(|termination| termination.closed < self.standing.position)
+    }
+
+    /// Whether a `type` of the block in work has every constructor it
+    /// will have where the rules stand. O(1).
+    pub(crate) fn former_whole(&self, member: luminus_terms::Member) -> bool {
+        self.standing.forming != Some(member)
+    }
+
+    /// What a member of the block in work is where the rules stand: none
+    /// before its type is declared, and a `type` declared ahead is its
+    /// type alone before its statement, as where the block was written,
+    /// so nothing is known yet of its class there. A definition declared
+    /// ahead is told apart by whether its cycle is whole (`whole`). O(1).
+    fn declared_here(
+        &self,
+        root: &impl Read,
+        member: luminus_terms::Member,
+    ) -> Option<Declaration> {
+        let written = root.written(member)?;
+        let standing = self.standing;
+        if member.index() >= standing.declared as usize || written.declared > standing.position {
+            return None;
+        }
+        Some(match root.declaration(member)? {
+            Declaration::Former { type_, .. } if written.defined > standing.position => {
+                Declaration::Declared { type_ }
+            }
+            declaration => declaration,
+        })
     }
 
     /// The state to come back to (`Check::checkpoint`), apart from the
@@ -473,6 +557,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             levels_aside,
             rows_in_work,
             rows_depth,
+            // The driver says where it stands, between its attempts.
+            standing: _,
         } = self;
         StateMark {
             limits: *limits,
@@ -1176,7 +1262,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         match self.sources[global.source.0 as usize].block {
             None => {
                 self.region.read_position();
-                run.declared(global.member)
+                self.declared_here(run.root(), global.member)
             }
             Some(block) => {
                 run.read(block, global.member, part);
@@ -3058,7 +3144,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             (None, Head::Definition(mention))
                 if self.block_of(mention.global()).is_none() && {
                     self.region.read_position();
-                    !run.whole(mention.global().member)
+                    !self.whole(run.root(), mention.global().member)
                 } =>
             {
                 Control::Kept(neutral)

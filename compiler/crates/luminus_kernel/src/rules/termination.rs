@@ -30,7 +30,7 @@
 //!
 //! **Which calls.** A mention, in the declared type or the body of a
 //! definition, of a definition of the block in work whose cycle is not
-//! whole there (`Run::whole`) is logged with the definition in work, and
+//! whole where the rules stand (`Check::stand_at`) is logged with the definition in work, and
 //! the rule of a call adds what each argument is of the parameters of
 //! that definition: the binders of the function its body is, and in its
 //! declared type the binders of the function type it is as written
@@ -527,7 +527,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some((caller, _)) = self.member_in_work() else {
             return;
         };
-        if self.state.block_of(global).is_some() || self.run.whole(global.member) {
+        if self.state.block_of(global).is_some() || self.state.whole(self.run.root(), global.member)
+        {
             return;
         }
         // A `type` declared ahead, before its statement, is no

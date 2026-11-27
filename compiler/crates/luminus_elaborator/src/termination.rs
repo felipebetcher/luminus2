@@ -63,8 +63,6 @@ type Mention = CycleMention<Option<Place>>;
 /// The cycles of calls of the block in work.
 #[derive(Default)]
 pub(crate) struct Cycles {
-    /// Whether the cycle of each member is whole, by the member.
-    whole: Vec<bool>,
     /// The definitions that have their bodies and are not whole, in the
     /// order written.
     open: Vec<Member>,
@@ -91,12 +89,6 @@ pub(crate) struct Cycles {
     /// While a cycle is walked again, each of its definitions with the
     /// definition with a fuel that its name stands for there.
     pub(crate) renamed: Vec<(Member, Member)>,
-}
-
-impl Cycles {
-    pub(crate) fn whole(&self, member: Member) -> bool {
-        self.whole.get(member.index()).copied().unwrap_or(false)
-    }
 }
 
 /// Takes in the bodies a statement gave, with the mentions the rules
@@ -161,7 +153,10 @@ fn close(check: &mut Ck<'_>, candidates: &[Member]) {
                 continue;
             }
             held[at] |= match run.writer.declaration(mention.callee) {
-                Some(Declaration::Definition { .. }) => !run.cycles.whole(mention.callee),
+                // Whole where the block states how it ends.
+                Some(Declaration::Definition { .. }) => {
+                    run.writer.termination(mention.callee).is_none()
+                }
                 Some(Declaration::Declared { .. }) => true,
                 _ => false,
             };
@@ -299,12 +294,6 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
                 ));
             }
             closed_one = true;
-            for member in members {
-                if run.cycles.whole.len() <= member.index() {
-                    run.cycles.whole.resize(member.index() + 1, false);
-                }
-                run.cycles.whole[member.index()] = true;
-            }
         }
         None => {
             for &member in members {

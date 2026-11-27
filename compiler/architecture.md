@@ -796,9 +796,10 @@ where the argument is a piece or the rank is lower
 A block has a clock, which advances at each declaration, each body and
 each cycle closed, and it states where each member was written. A
 definition unfolds inside its block only at a position after the one its
-cycle was closed at: whoever runs the rules answers it (`Run::whole`), the
-kernel from what the block states, the elaborator from the cycles it has
-closed. So nothing unfolds before it is known to end, the typing of a
+cycle was closed at. The rules read it off what the block in work states,
+at the position whoever drives them says they stand at (`Check::stand_at`):
+the kernel at the type or the body of each member in turn, the elaborator
+after all it wrote, where a cycle it closed is stated. So nothing unfolds before it is known to end, the typing of a
 body does not lean on whether its own cycle ends, and the kernel and the
 elaborator compare the same. The kernel takes the types of a block and
 then its bodies, so it keeps no answer from one position to another.

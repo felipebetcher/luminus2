@@ -299,7 +299,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   takes or gives a value used once. A `type` that mentions itself at
   other arguments adds nothing where the arguments that differ are
   types of one known class (`walk.rs`). A class found from a `type` of the block in
-  work that lacks constructors (`Run::former_whole`) is not final: it is
+  work that lacks constructors (`Check::forming`) is not final: it is
   not kept, what a rule owes of it is asked when the block ends
   (`settle_owed`), and a kind that reads it stands at the least one
   until the type has its last constructor, when all such kinds are
@@ -307,7 +307,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   branches on such a kind waits on it meanwhile (`kind_read`). The
   kernel's own run has every constructor from the start, but for a
   `type` declared ahead, which is its type alone before its statement
-  as where the block was written (`Admission::declared`), and reads
+  as where the block was written (`Check::stand_at`), and reads
   the kind a term holds as stated.
   A rule that reads only whether a type is in the program and whether it
   is used once asks `Check::counted_class`: the whole class of a function
@@ -527,7 +527,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   list of parameters and ranks and the position its cycle of calls was
   whole at. The rule of a mention logs a mention, in a declared type or
   a body, of a definition of the block whose cycle is not whole
-  (`Run::whole`); the binders of a declared type that is a function type
+  where the rules stand (`Check::stand_at`); the binders of a declared type that is a function type
   as written are the parameters there (`signature_first`). A
   value the writer writes back as a part where nothing is counted, and
   a type it writes back, are read there by the kernel's driver

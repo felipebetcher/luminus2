@@ -603,12 +603,6 @@ pub(crate) struct Admission<'s, T = &'s Block> {
     block: &'s Block,
     /// Who reads its terms.
     pub(crate) reading: T,
-    /// How many members have their declared type checked. A mention reads
-    /// only those.
-    declared: usize,
-    /// The position, on the clock of the block, of the type or of the
-    /// body in work.
-    position: u32,
     /// The facts about levels the walk asked and that can stand.
     pub(crate) levels: Facts<'s>,
     /// Who finds the ranks, handed in by whoever proposes the block.
@@ -676,8 +670,6 @@ impl<'s, T: Reading<'s>> Admission<'s, T> {
         Self {
             block,
             reading,
-            declared: 0,
-            position: 0,
             levels,
             ranks,
             stated: None,
@@ -717,30 +709,6 @@ impl<'s, T: Reading<'s>> Run<'s> for Admission<'s, T> {
 
     fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
         self.block.imported(import)
-    }
-
-    fn declared(&self, member: Member) -> Option<Declaration> {
-        let written = self.block.written(member)?;
-        if member.index() >= self.declared || written.declared > self.position {
-            return None;
-        }
-        let declaration = self.block.declaration(member)?;
-        // A `type` declared ahead has no constructor before its
-        // statement, as where the block was written: nothing is known yet
-        // of its class there. A definition declared ahead is told apart
-        // by whether its cycle is whole (`whole`).
-        Some(match declaration {
-            Declaration::Former { type_, .. } if written.defined > self.position => {
-                Declaration::Declared { type_ }
-            }
-            declaration => declaration,
-        })
-    }
-
-    fn whole(&self, member: Member) -> bool {
-        self.block
-            .termination(member)
-            .is_some_and(|termination| termination.closed < self.position)
     }
 
     fn solution(&self, unknown: Never) -> Option<Term> {
@@ -1079,6 +1047,8 @@ impl Kernel {
             let run = Admission::new(&block, reading.make(&block), facts, Box::new(ranks))
                 .reading(&stated);
             let mut check = Check::new(run, std::mem::take(&mut self.region), self.limits);
+            // Before the first member, where the block was begun.
+            check.stand_at(0, 0);
             let walked = Self::check_members(&mut check, &block);
             let (mut run, region) = check.finish();
             self.region = region;
@@ -1210,17 +1180,20 @@ impl Kernel {
         // What the declared type of each member mentions of its own
         // cycle, read against its binders, beside what its body does.
         let mut mentioned = Vec::new();
+        let (mut declared, mut at) = (0, 0);
         for member in block.members() {
             within(check, member);
-            check.run_mut().position = position(member)?.declared;
-            check.position_moved();
+            at = position(member)?.declared;
+            check.stand_at(at, declared);
             check.declare(member).map_err(refused(member))?;
             mentioned.push(check.take_mentions().map_err(|reason| Refused {
                 member: Some(member),
                 reason,
             })?);
-            check.run_mut().declared += 1;
+            declared += 1;
         }
+        // Every member is declared where what they owe is asked.
+        check.stand_at(at, declared);
         check.declaring(false);
         if let Some(last) = block.members().last() {
             settle(check, last)?;
@@ -1231,8 +1204,7 @@ impl Kernel {
             .members()
             .filter(|member| matches!(block.declaration(*member), Some(Declaration::Former { .. })))
             .collect();
-        check.run_mut().position = u32::MAX;
-        check.position_moved();
+        check.stand_at(u32::MAX, u32::MAX);
         if let Some(last) = formers.last() {
             let broken = check.positive(&formers).map_err(refused(*last))?;
             if let Some((constructor, _)) = broken {
@@ -1264,8 +1236,7 @@ impl Kernel {
         let mut instances = crate::rules::copies::Cycles::default();
         for (member, mut mentions) in block.members().zip(mentioned) {
             within(check, member);
-            check.run_mut().position = position(member)?.defined;
-            check.position_moved();
+            check.stand_at(position(member)?.defined, u32::MAX);
             check.define(member).map_err(refused(member))?;
             settle(check, member)?;
             // Each call inside a cycle, in the declared type or the body,

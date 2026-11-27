@@ -494,12 +494,6 @@ struct Trial<'s> {
     blocks: &'s [Arc<Block>],
     /// The term of each value the test may solve an unknown to.
     terms: Map<Value<Unknown>, Term>,
-    /// Where the test says it, whether every definition of the block is
-    /// known to end where the rules stand.
-    ended: Option<bool>,
-    /// A member that reads as declared ahead, its type alone, as the
-    /// kernel's own run reads a `type` before its statement.
-    ahead: Option<Member>,
 }
 
 impl<'s> Run<'s> for Trial<'s> {
@@ -524,21 +518,6 @@ impl<'s> Run<'s> for Trial<'s> {
 
     fn solution(&self, unknown: Unknown) -> Option<Term> {
         self.writer.solution(unknown)
-    }
-
-    fn declared(&self, member: Member) -> Option<Declaration> {
-        let declaration = self.writer.declaration(member)?;
-        Some(match declaration {
-            Declaration::Former { type_, .. } if self.ahead == Some(member) => {
-                Declaration::Declared { type_ }
-            }
-            declaration => declaration,
-        })
-    }
-
-    fn whole(&self, member: Member) -> bool {
-        self.ended
-            .unwrap_or_else(|| self.writer.termination(member).is_some())
     }
 }
 
@@ -593,8 +572,6 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
         writer: Writer::over(builder),
         blocks: &blocks,
         terms: Map::default(),
-        ended: None,
-        ahead: None,
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
     let mut value = |term| {
@@ -647,7 +624,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
 /// What a definition of the block opened to where it unfolds is not read
 /// where the rules stand at a position it does not unfold at: the cell of
 /// its mention, which a definition mentioned again shares, read the
-/// position (`Check::position_moved`).
+/// position (`Check::stand_at`).
 #[test]
 fn a_definition_opened_where_it_unfolds_is_shut_where_it_does_not() {
     let mut kernel = Kernel::default();
@@ -658,21 +635,20 @@ fn a_definition_opened_where_it_unfolds_is_shut_where_it_does_not() {
     let natural = naturals.type_(&mut builder);
     let zero = naturals.number(&mut builder, 0);
     builder.define(member, natural, zero);
+    builder.close_cycle(&[(member, &[], Box::default())]);
+    let closed = builder.clock();
     let mention = builder.mention(Target::Own(member), None);
     let trial = Trial {
         writer: Writer::over(builder),
         blocks: &blocks,
         terms: Map::default(),
-        ended: Some(true),
-        ahead: None,
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
     let zero = check.evaluate(zero, Environment::EMPTY).unwrap();
     let opened = check.evaluate(mention, Environment::EMPTY).unwrap();
     let weak = check.weak_head(opened).unwrap();
     assert_eq!(check.conversion(weak, zero), Ok(Conversion::Equal));
-    check.position_moved();
-    check.run_mut().ended = Some(false);
+    check.stand_at(closed, u32::MAX);
     let shut = check.evaluate(mention, Environment::EMPTY).unwrap();
     assert!(matches!(check.weak_head(shut), Ok(Value::Neutral(_))));
 }
@@ -689,8 +665,6 @@ fn with_a_type<'s>(builder: TermBuilder, blocks: &'s [Arc<Block>]) -> Check<'s, 
         writer: Writer::over(builder),
         blocks,
         terms: Map::default(),
-        ended: None,
-        ahead: None,
     };
     Check::new(trial, Region::new(), Limits::default())
 }
@@ -735,8 +709,6 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
         writer: Writer::over(builder),
         blocks: &blocks,
         terms: Map::default(),
-        ended: None,
-        ahead: None,
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
     let one = value_of(&mut check, one);
@@ -749,7 +721,7 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
 }
 
 /// What the walk of a type found where it read a member of the block in
-/// work is not read once the position moves (`Check::position_moved`):
+/// work is not read once the position moves (`Check::stand_at`):
 /// the class of `(x: T)` where `T` is its type alone, before its
 /// statement, is not its class where `T` is a `type` with no
 /// constructor.
@@ -758,16 +730,17 @@ fn a_class_found_where_a_type_was_declared_ahead_is_not_read_where_it_is_written
     let mut builder = TermBuilder::new();
     let member = builder.reserve();
     let sort = plain_type(&mut builder);
+    builder.declare_ahead(member, sort);
+    let ahead_at = builder.clock();
     builder.former(member, sort, 0, None);
     let mention = builder.mention(Target::Own(member), None);
     let field = builder.bind();
     let tuple_type = builder.tuple_type(&[(field, binder(mention))]);
     let mut check = with_a_type(builder, &[]);
-    check.run_mut().ahead = Some(member);
+    check.stand_at(ahead_at, u32::MAX);
     let tuple_type = check.evaluate(tuple_type, Environment::EMPTY).unwrap();
     let ahead = check.class_of(tuple_type).unwrap();
-    check.position_moved();
-    check.run_mut().ahead = None;
+    check.stand_at(u32::MAX, u32::MAX);
     let written = check.class_of(tuple_type).unwrap();
     assert_ne!(ahead, written);
 }
@@ -781,6 +754,8 @@ fn a_value_forced_where_a_type_was_declared_ahead_is_forced_again_where_it_is_wr
     let mut builder = TermBuilder::new();
     let member = builder.reserve();
     let sort = plain_type(&mut builder);
+    builder.declare_ahead(member, sort);
+    let ahead_at = builder.clock();
     builder.former(member, sort, 0, None);
     let mention = builder.mention(Target::Own(member), None);
     let pair = builder.tuple(&[mention]);
@@ -788,11 +763,10 @@ fn a_value_forced_where_a_type_was_declared_ahead_is_forced_again_where_it_is_wr
     let mention_again = builder.mention(Target::Own(member), Some(site));
     let pair_again = builder.tuple(&[mention_again]);
     let mut check = with_a_type(builder, &[]);
-    check.run_mut().ahead = Some(member);
+    check.stand_at(ahead_at, u32::MAX);
     let ahead = check.evaluate(pair, Environment::EMPTY).unwrap();
     assert!(matches!(check.weak_head(ahead), Ok(Value::Tuple(_))));
-    check.position_moved();
-    check.run_mut().ahead = None;
+    check.stand_at(u32::MAX, u32::MAX);
     let written = check.evaluate(pair, Environment::EMPTY).unwrap();
     let again = check.evaluate(pair_again, Environment::EMPTY).unwrap();
     assert_eq!(check.conversion(written, again), Ok(Conversion::Equal));
@@ -823,8 +797,6 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
         writer: Writer::over(builder),
         blocks: &blocks,
         terms: Map::default(),
-        ended: None,
-        ahead: None,
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
     let (zero_value, one_value) = (value_of(&mut check, zero), value_of(&mut check, one));
@@ -855,8 +827,6 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
         writer: Writer::default(),
         blocks: &[],
         terms: Map::default(),
-        ended: None,
-        ahead: None,
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
 
@@ -886,8 +856,6 @@ fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
         writer: Writer::default(),
         blocks: &[],
         terms: Map::default(),
-        ended: None,
-        ahead: None,
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
     let dropped = check
@@ -907,8 +875,6 @@ fn a_part_walked_is_taken_or_given_up() {
         writer: Writer::default(),
         blocks: &[],
         terms: Map::default(),
-        ended: None,
-        ahead: None,
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
     // Given up, they stand nowhere, said so.

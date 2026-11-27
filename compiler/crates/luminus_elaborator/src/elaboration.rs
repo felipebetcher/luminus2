@@ -416,8 +416,6 @@ pub(crate) struct OfStatement<'s> {
     /// The part in work each block, `match` or loop ends, by its node
     /// (`loops.rs`, `hand_on`).
     pub(crate) ends_at: Map<Node, usize>,
-    /// The `type` whose constructors are being written.
-    pub(crate) forming: Option<Member>,
     /// Where the binders of the function type whose result is written
     /// next start in the scope: a bare name of that result names one.
     pub(crate) result_parameters: Option<usize>,
@@ -1074,14 +1072,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
 
     fn acts(&self, member: Member) -> Option<bool> {
         self.decided.get(&member).copied()
-    }
-
-    fn whole(&self, member: Member) -> bool {
-        self.cycles.whole(member)
-    }
-
-    fn former_whole(&self, member: Member) -> bool {
-        self.of_statement.forming != Some(member)
     }
 
     fn fitted(check: &mut Ck<'s>, differ: Option<luminus_kernel::Differ<Unknown>>) {

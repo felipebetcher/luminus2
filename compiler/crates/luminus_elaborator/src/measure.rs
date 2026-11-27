@@ -25,7 +25,7 @@
 //! there (`expression.rs`, `own`); then each `f` is its function calling
 //! its definition with a fuel at the fuel of its measure. The first body
 //! was never read, since a definition unfolds only once its cycle is
-//! whole (`Run::whole`), and the new one replaces it
+//! whole (`Check::stand_at`), and the new one replaces it
 //! (`TermBuilder::rewrite_body`). The scopes of a statement end with it,
 //! so the walk of the source is the one that has the hypotheses of each
 //! call. What the second walk says but the measure's verdict the first
@@ -1622,6 +1622,7 @@ fn again_part<'s>(
     run.start(statements[first as usize], first);
     let limits = run.kernel.limits();
     check.within(limits);
+    check.forming(None);
     let run = check.run_mut();
     let diagnostics = run.logs.diagnostics.len();
     let declared = run.places.len();
@@ -1840,6 +1841,7 @@ fn rewritten<'s>(
     run.start(statements[index as usize], index);
     let limits = run.kernel.limits();
     check.within(limits);
+    check.forming(None);
     let run = check.run_mut();
     let diagnostics = run.logs.diagnostics.len();
     let declared = run.places.len();

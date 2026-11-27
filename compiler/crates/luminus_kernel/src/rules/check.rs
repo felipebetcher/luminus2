@@ -173,6 +173,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.commit();
     }
 
+    /// Stands at a position of the clock of the block in work, with its
+    /// first `declared` members declared: what a mention of a member of
+    /// it reads there (`Read::written`). A check stands after all the
+    /// block wrote until told otherwise. What was found at another
+    /// position is not read here (`position_moved`).
+    pub fn stand_at(&mut self, position: u32, declared: u32) {
+        self.state.stand_at(position, declared);
+        self.position_moved();
+    }
+
+    /// Says which `type` of the block in work has its constructors being
+    /// written, if one has: its class is not final until it has the
+    /// last. Gives the one said before.
+    pub fn forming(
+        &mut self,
+        former: Option<luminus_terms::Member>,
+    ) -> Option<luminus_terms::Member> {
+        self.state.forming(former)
+    }
+
     /// The limits of the definition in work: each budget of the run, or
     /// `n` times each under `budget(n)`.
     #[must_use]
