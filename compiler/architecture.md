@@ -12,7 +12,7 @@ crate depends on one below it.
 | `luminus_syntax` | tokens and the tree of the source | diagnostics, structures |
 | `luminus_decide` | the search that decides a hole | terms, kernel, structures |
 | `luminus_elaborator` | the source into terms | syntax, terms, kernel, decide, diagnostics, structures |
-| `luminus_cache` | what a run keeps for the next | nothing |
+| `luminus_cache` | what a run keeps for the next: bytes under the hash of a question | nothing |
 | `luminus_backend` | erasure and code | nothing |
 | `luminus_cli` | the program `luminus` | elaborator, decide, kernel, syntax, diagnostics, terms, structures |
 
@@ -1042,3 +1042,16 @@ and no output is read back, so what is checked once, as the library
 is, can be shared by every program. Every program is given the root
 `std` at `library/`, and a program of several files is a folder
 (`tests/CLAUDE.md`).
+
+## What a run keeps
+
+`luminus_cache` is a store of bytes under a key on the disk, in a folder
+its caller gives. A key is the BLAKE3 hash of a question. A key may hold
+several values, and the store does not decide whether one still holds:
+whoever reads checks each value's reads, and the first that holds is
+used. A read gives back exactly what was written, or a miss. The threads
+of a run and several runs at once share one store, a SQLite database in
+WAL mode, and no lock is held while a check runs. The store keeps under a
+limit in bytes. When it is full it drops the value whose saved steps per
+byte held, aged by a clock, are least (`worth.rs`). No run reads or
+writes the store yet.

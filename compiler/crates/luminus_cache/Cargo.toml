@@ -9,3 +9,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+blake3 = { version = "1.8", default-features = false, features = ["std"] }
+rusqlite = { version = "0.37", default-features = false, features = ["bundled"] }
