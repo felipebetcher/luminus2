@@ -1882,7 +1882,7 @@ fn signature(
         Marking::Kind(_, operand) => operand,
         _ => node,
     };
-    check.caller_begins(member, false);
+    check.caller_begins(member);
     if let Expression::Function { body: None, .. } = statement.expression(form) {
         check.signature_first();
     }
@@ -1952,14 +1952,25 @@ fn body(check: &mut Elaborator<'_>, member: Member, value: Node, first: usize) -
     }
     // The calls of a part walked when the statement ends are of this
     // body too. A function that writes its signature is walked as one
-    // with its type declared: the signature first, then the body.
-    let function = is_function(check, value);
-    check.caller_begins(member, function);
-    if function {
-        check.signature_first();
-    }
-    let body = body_driven(check, member, |check, expected| {
-        check_against(check, value, expected)
+    // with its type declared: the signature first, then the body, whose
+    // rule is given the body the member awaits.
+    let function = own_function(check.elaboration.statement, value);
+    let awaited = match function {
+        Some(_) => {
+            let awaited = check.function_caller_begins(member);
+            check.signature_first();
+            Some(awaited)
+        }
+        None => {
+            check.caller_begins(member);
+            None
+        }
+    };
+    let body = body_driven(check, member, |check, expected| match (function, awaited) {
+        (Some(function), Some(awaited)) => {
+            crate::expression::own_body(check, (value, function), expected, awaited)
+        }
+        _ => check_against(check, value, expected),
     })
     .and_then(|body| finish(check, first).map(|()| body));
     check.caller_ends();
@@ -1972,15 +1983,9 @@ fn body(check: &mut Elaborator<'_>, member: Member, value: Node, first: usize) -
     Ok(())
 }
 
-/// Whether the value of a definition is a function written with its
-/// body: its binders are then the parameters its calls are compared
-/// with (`luminus_kernel`, `termination.rs`).
-fn is_function(check: &Elaborator<'_>, value: Node) -> bool {
-    own_function(check.elaboration.statement, value).is_some()
-}
-
 /// The function a value is, under its mark, where it is one written
-/// with its body.
+/// with its body: its binders are then the parameters its calls are
+/// compared with (`luminus_kernel`, `termination.rs`).
 fn own_function(statement: Statement<'_>, value: Node) -> Option<Node> {
     let form = match marking(statement, value) {
         Marking::Kind(_, operand) => operand,
@@ -2060,7 +2065,7 @@ fn definition_of<'s>(
         };
         // The signature is walked first, as the declared type of the
         // member, and then the body.
-        check.caller_begins(reserved, true);
+        let awaited = check.function_caller_begins(reserved);
         check.signature_first();
         let subject = check.subject();
         let written = check
@@ -2070,6 +2075,7 @@ fn definition_of<'s>(
                     form,
                     kind,
                     crate::functions::Before::Declare(&mut declare),
+                    Some(awaited),
                 )
             })
             .and_then(|written| {
@@ -2090,7 +2096,7 @@ fn definition_of<'s>(
         return top_level_class(check, written.typed.type_(), false, None, value);
     }
     let subject = check.subject();
-    check.caller_begins(reserved, false);
+    check.caller_begins(reserved);
     let walked = check
         .definition_walked(|check| infer(check, value))
         .and_then(|typed| {

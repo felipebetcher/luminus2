@@ -99,6 +99,7 @@ use crate::rules::matching::{
 use crate::rules::numbers::Numeric;
 use crate::rules::parts::{PartStep, Parts};
 use crate::rules::run::{Conversion, Differ, Part, Refusal, Wrong};
+use crate::rules::termination::AwaitedBody;
 use crate::rules::typed::{Expected, Fresh, Typed};
 use crate::rules::undecided::{Compared, Comparison, Fitted, GoesOn, Next, Waiting};
 use crate::rules::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
@@ -3075,9 +3076,9 @@ impl<'s> Check<'s> {
                     let inside = sequence.inside();
                     let declaring = self.join_begins(Self::read_node(term, inside), None);
                     let written = self.infer(type_, declaring.inside())?;
-                    let binding = declaring.answer(self, &mut sequence, written)?;
+                    let (binding, body) = declaring.answer(self, &mut sequence, written)?;
                     let inside = sequence.inside();
-                    let value = self.check(value, inside, binding.type_())?;
+                    let value = self.check_body(value, inside, binding.type_(), body)?;
                     let walked = binding.function(self, value)?;
                     let walked = self.went_on(walked)?;
                     walked.ends(self, &mut sequence, order.as_deref())?;
@@ -3184,7 +3185,26 @@ impl<'s> Check<'s> {
     ///
     /// What the rules refuse, and the unknown a rule waits on.
     pub fn check(&mut self, term: Term, environment: Environment, expected: Value) -> Rule<Typed> {
-        self.walked(|check| check.walk_checked(term, environment, expected))
+        self.walked(|check| check.walk_checked(term, environment, expected, None))
+    }
+
+    /// `check` of the function that is the body `body` awaits: its rule
+    /// is given the body (`termination.rs`, `AwaitedBody`).
+    ///
+    /// # Errors
+    ///
+    /// As `check`, and `Malformed` where the term is no function.
+    pub(crate) fn check_body(
+        &mut self,
+        term: Term,
+        environment: Environment,
+        expected: Value,
+        body: AwaitedBody,
+    ) -> Rule<Typed> {
+        if !matches!(self.work.form(term), Form::Function { .. }) {
+            return Err(Wrong::Malformed.into());
+        }
+        self.walked(|check| check.walk_checked(term, environment, expected, Some(body)))
     }
 
     fn walk_checked(
@@ -3192,11 +3212,13 @@ impl<'s> Check<'s> {
         term: Term,
         environment: Environment,
         expected: Value,
+        body: Option<AwaitedBody>,
     ) -> Rule<Typed> {
         self.try_alternatives(term, environment, Some(expected));
         match self.work.form(term) {
             Form::Function { .. } => {
-                return self.nested(|check| check.check_function(term, environment, expected));
+                return self
+                    .nested(|check| check.check_function(term, environment, expected, body));
             }
             Form::Tuple { .. } => {
                 return self.nested(|check| check.check_tuple(term, environment, expected));
@@ -3232,6 +3254,7 @@ impl<'s> Check<'s> {
         term: Term,
         environment: Environment,
         expected: Value,
+        awaited: Option<AwaitedBody>,
     ) -> Rule<Typed> {
         let Form::Function {
             kind,
@@ -3246,7 +3269,7 @@ impl<'s> Check<'s> {
         let kind = self.kind_value(kind)?;
         let expected = self.expected(expected);
         let node = Self::read_node(term, environment);
-        let mut step = self.function(node, expected, Some(kind), binders.len())?;
+        let mut step = self.function(node, expected, (Some(kind), binders.len()), awaited)?;
         loop {
             step = match step {
                 FunctionStep::Binder(asking) => {

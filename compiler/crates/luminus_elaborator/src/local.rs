@@ -342,7 +342,7 @@ fn function_member<'s>(
     signature: Signature,
 ) -> Elab<Member> {
     check.member_begins(member);
-    check.caller_begins(member, true);
+    let awaited = check.function_caller_begins(member);
     check.signature_first();
     // It is the whole value of a definition, where a function may
     // have keys.
@@ -359,7 +359,10 @@ fn function_member<'s>(
         crate::functions::function_read(
             check,
             node,
-            crate::functions::Before::Settled(&mut declare),
+            (
+                crate::functions::Before::Settled(&mut declare),
+                Some(awaited),
+            ),
             signature,
         )
     });

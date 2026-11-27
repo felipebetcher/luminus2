@@ -66,7 +66,7 @@ use crate::rules::action::FunctionMark;
 use crate::rules::check::Check;
 use crate::rules::count::Given;
 use crate::rules::run::{Refusal, Wrong};
-use crate::rules::termination::goes_down;
+use crate::rules::termination::{AwaitedBody, goes_down};
 use crate::rules::typed::{Fresh, Typed};
 use crate::rules::typing::{Opened, Sequence, StatementAt};
 use crate::rules::undecided::{Compared, GoesOn, Next, Waiting};
@@ -179,7 +179,8 @@ impl DeclaringJoin {
 
     /// The type of a join point, walked: its name is bound from here on,
     /// its own function included, which the driver walks next against
-    /// the type (`JoinBinding::function`). The writer stands inside the
+    /// the type (`JoinBinding::function`), giving its rule the body the
+    /// answer holds (`Check::function`). The writer stands inside the
     /// name.
     ///
     /// # Errors
@@ -190,7 +191,7 @@ impl DeclaringJoin {
         check: &mut Check<'s>,
         sequence: &mut Sequence,
         written: Typed,
-    ) -> Result<JoinBinding, Refusal> {
+    ) -> Result<(JoinBinding, AwaitedBody), Refusal> {
         let type_ = declared_taken(check, &written)?;
         let entry = check.entry();
         check.room(sequence, 1);
@@ -208,14 +209,15 @@ impl DeclaringJoin {
             false => None,
         };
         check.named_in(sequence, self.name);
-        check.join_body_begins(local);
+        let body = check.join_body_begins(local);
         check.enter_held(type_, None, Given::name())?;
-        Ok(JoinBinding {
+        let binding = JoinBinding {
             local,
             type_,
             at,
             written,
-        })
+        };
+        Ok((binding, body))
     }
 }
 
@@ -530,8 +532,8 @@ impl LabelEntry {
             });
         }
         // The rest of the sequence is the body of the label.
-        check.join_body_begins(binding.local);
-        let of_caller = check.function_of_caller();
+        let body = check.join_body_begins(binding.local);
+        check.function_of_caller(body)?;
         let begun = check.function_begins(Kinded::Is(kind), crate::rules::count::Framed::Label);
         if kind == Kind::Erased {
             check.enter_erased();
@@ -545,9 +547,7 @@ impl LabelEntry {
             check.give(&mut telescope, parameter)?;
             check.give_value(&mut sequence.names, parameter)?;
             check.bound(parameter, mark, None, 0);
-            if of_caller.is_some() {
-                check.parameter_of_caller(parameter);
-            }
+            check.parameter_of_caller(parameter);
             check.named_in(sequence, name);
         }
         check.label_entered(&bound);
