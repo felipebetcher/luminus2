@@ -164,6 +164,7 @@ context holds.
 | the tip of `refactor/kernel-shape` | 21.77 G | 45.4 MB |
 | step 1 | 21.77 G | 46.1 to 46.3 MB |
 | step 2 | 21.71 to 21.77 G | 45.3 to 46.2 MB |
+| step 3, with step 6 | 21.78 to 21.82 G | 45.2 to 46.3 MB |
 
 The footprint moves by about a megabyte between two runs of the same
 binary, so step 1 holds nothing new: a `Standing` is twelve bytes in
@@ -225,6 +226,74 @@ lemmas of blocks before it, which name none of its members.
 **What step 2 showed.** Nothing in the cost moves: the rules are read
 through two references the check holds, and the program's map shares
 each module's `Rules`.
+
+**Step 3 is done, but for `site_made`, which moved to step 4.**
+
+- A place of the driver is a `Spot`, a number it gives and reads back:
+  the count, the replay and their analyses lost their type parameter,
+  and `Run::Place` is gone. The kernel's own driver gives zero; the
+  elaborator packs its statement, whether it is a node, and the token
+  or the node into 64 bits (`Place::spot`, `Place::of_spot`), so it
+  keeps no table. A text is under 2^32 bytes, so no statement number
+  reaches the 31 bits it has. `Cycles` stays generic over what an edge
+  carries, since the kernel's own walk keys its edges by member.
+- What the rules read of other blocks goes through one door of the
+  evaluation state (`State::read_of`), each part once in the order it
+  was first read, and the elaborator takes it from the check
+  (`Check::take_reads`). Five places read another block; three of them
+  were in `value.rs` and `evaluate.rs`, which the note did not list.
+- The leans are a list on the check, taken back with a checkpoint as
+  the elaborator's logs were (`Check::lean`, `take_leans`). The
+  elaborator's own lean, where a call stands where it is
+  (`front.rs`), goes through the same door, so there is one list.
+- A fit that refuses answers the two types with its refusal
+  (`Refusal::Differs(Wrong, Differ)`, `Mismatch` or `Unfitted`), and a
+  part given back for a cast carries the type asked
+  (`Mismatched(part, expected)`). `Run::fitted` and the elaborator's
+  `differ` are gone. `Run::read`, `Run::leans` and `Run::fitted` are
+  gone with it.
+
+**What step 3 settled that this file had not.**
+
+- *`site_made` moves to step 4.* A site is made by the writer where a
+  rule asks (`new_site`) and by the elaborator where `Run::stated`
+  writes the mention of a member it states it read (`stated_read`).
+  The second is inside the call up that step 4 removes, so the kernel
+  cannot see it made until `stated` is data and the kernel writes that
+  mention through the writer itself. Done before, the list of sites
+  would have two writers, or the check would guess which site is new.
+  Step 4 makes every site pass through the check, and the list of
+  sites at the spot the driver stands is then one.
+- *A driver asks for the reads.* Kept by the kernel's own walk too,
+  the reads cost 0.35 G instructions (1.7 %) and a megabyte on the
+  base of the library, read by no one: the kernel's walk reads no more
+  than the walk that wrote the block. So a check keeps them where its
+  driver asks (`Check::keep_reads`), which the elaborator does.
+- *What leaves an attempt given up.* A refusal now may hold two values
+  of the region, and a refusal leaves an attempt given up (`stopped`,
+  `Tried::GivenUp`). The elaborator's `differ` was emptied at give-up
+  by hand. Now what may leave says what of it leaves (`Leaves::left`):
+  a refusal leaves bare (`Refusal::bare`), and each container passes it
+  on, so a value of an attempt given up cannot be named after it. The
+  kernel's one give-up that returns its refusal (`proof.rs`) does the
+  same.
+- *A refusal that carries the types is matched with the bare one.*
+  About fifty exhaustive matches turn a refusal into a `Wrong`; each
+  takes the new case with an or-pattern. Two matches tested a bare
+  `Mismatch` beside a catch-all, which the compiler cannot flag, and 33
+  programs said a mismatch they should not have until both were found
+  (`expression.rs`, `matches!`; `unify.rs`). A refusal answers
+  `is_mismatch` for the one test of a mismatch whatever it carries.
+
+**What step 3 cost.** Nothing that a run of the same binary does not
+move. A `Spot` is eight bytes in an event where the kernel's place had
+none and the elaborator's twelve or sixteen; the elaborator's reads
+cost what they cost when its run kept them.
+
+**What step 3 showed.** The elaborator named a mismatch with the last
+pair a fit refused, which a bare `Mismatch` of another rule could find
+stale; the types now come with the refusal that has them. No program
+changed what it says.
 
 ## Step 6
 
@@ -301,28 +370,55 @@ run of the kernel's tests did not change.
 
 ## What the next step needs
 
-**Step 3, what a rule tells.** Read by this session; not begun.
+**Step 4, roles and instances, and the sites made.** Not begun, and it
+needs one piece of step 7 first.
 
-- `Place` becomes a number the driver gives: the count, the replay and
-  their analyses are generic over it (`Count<U, P>`, `Event<U, P>`,
-  `Paths<U, P>`, about 250 places). The elaborator's place is a
-  statement, a token or a node and a number of each, so it packs into a
-  `u64` with no table: the number read back is the place.
-- `Check::at` sets the place the count blames (`count.place`), which
-  `resume` swaps for the place of a part walked later. The elaborator
-  reads a lean with no place, and a site made, at where it says it
-  stands (`standing_at`), which `resume` does not move. So the check
-  needs both: the place the count blames and where the driver stands.
-- `leans` is in the elaborator's logs, which an attempt given up
-  truncates: on the check it is taken back by `checkpoint`. `read` is
-  not, nor are the sites made.
-- A site is made through the writer (`new_site`) and by the elaborator
-  itself where it states a read (`stated_read`), which `Run::stated`
-  calls: until step 4 makes `stated` data, the one list of sites made
-  is the writer's, at the place the driver stands.
-- `fitted`: the elaborator keeps the two types beside its run
-  (`differ`) and takes them where it blames `Mismatch` or `Unfitted`.
-  The refusal can carry them; a refusal then holds values, so it is no
-  `Leaves` an attempt hands out.
-- `read` is a no-op in the kernel's run. Kept on the check, the
-  kernel's walk keeps a set of what it read too: measure it.
+- *The imports go first.* Made data, a stated member and a role
+  applied (`content_of`, `cells_of`) are members of other blocks that
+  the kernel itself must write a mention of, which imports them into
+  the block in work. Today every import is written twice: in the
+  builder's table and in a table of `&'s` references beside it that
+  `Run::imported` reads (`Elaboration::import`, `imported`; the same in
+  `rule_stands.rs`, `Proposal`). A rule of the kernel that imports
+  through the writer leaves the second table short, and one that
+  imports through `Run` is a call up. So the import through the check,
+  one table the check holds and `Run::imported` gone (of step 7), comes
+  before step 4. The kernel's own run has no writer: where it is given
+  a member it reads the mention its block states (`Stated::mentions`),
+  and its `cells_of` reads the companions the role `Array` states.
+
+- `stated` answers the mention of a member the block states it read,
+  in the role `Stating` of a member: the lemma of a rule names itself;
+  the instance of a judgment at a former and the instance of `View` at
+  a former come from the table of instances, by the slot of the role
+  and the former (`Program::instance`, through the module of the trait
+  or of the former); every other from the role that `Names::stated`
+  maps the kind and the member named to, and the run's table of roles.
+  An instance whose declaration failed answers that the asking rests
+  on that failure (`resolve::untyped`): what a rule tells, kept by the
+  check.
+- The kernel's run answers from the mentions its block states
+  (`Stated::mentions`); the elaborator writes the mention
+  (`stated_read`, `Writer::state_read`, once a member) and makes a site
+  where the block has levels. As data, the check is given the member
+  each row names, and writes or reads the mention itself: the writer's
+  or the frozen block's, the `Work` of step 7.
+- `content_of` and `cells_of` apply the members of the roles `Content`
+  and `List` (`role_applied`): the same data, applied by the kernel.
+- What the lookups read moves while the block is written, so the data
+  is a version the driver gives again where it moves, as `stand_at`:
+  the roles of the file so far (`Names::roles`) and of the modules of
+  roles below it (`Below::reaches_roles_of`, `Program::roles`); the
+  instances of the file so far, of the block in work
+  (`instances_in_work`, a member of the block in work, not yet an
+  import), and of the modules of the trait and of the former. Two are
+  told, not read: each role read (`roles_read`, which the record of the
+  block keeps beside its reads), and an instance whose declaration
+  failed (`InTable::RestsOn`). The first is a read of the one door of
+  step 3; the second the asking's own refusal.
+- `site_made`: once the kernel writes the stated mention, the sites
+  made are one list on the check, each at the spot the driver stands.
+  The elaborator reads a site at where it stands (`standing_at`), which
+  `resume` does not move, while the count's spot (`count.place`) is
+  swapped by `resume`. So the check needs the spot the driver stands at
+  beside the one the count blames.
