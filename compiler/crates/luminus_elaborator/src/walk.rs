@@ -58,7 +58,7 @@ use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, blame};
 use crate::expression::{call, check_against, checked, match_on, project};
-use crate::names::{At, Place};
+use crate::names::At;
 use crate::tuples::tuple_of_its_fields;
 use crate::unify::fits;
 use crate::unknowns::{Purpose, Waiting, Waits};
@@ -118,7 +118,7 @@ pub(crate) struct Walk<'s> {
     /// The unknown that stands for its term, and the type of that term.
     placeholder: Unknown,
     type_: Value<Unknown>,
-    later: Later<Unknown, Option<Place>>,
+    later: Later<Unknown>,
     /// The statement whose value it stood in; none at the top of a
     /// definition.
     statement: Option<u32>,

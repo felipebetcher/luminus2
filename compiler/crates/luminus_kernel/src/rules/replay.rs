@@ -87,6 +87,7 @@ use luminus_terms::{Class, Kind};
 
 use crate::rules::check::Check;
 use crate::rules::class::Held;
+use crate::rules::count::Spot;
 use crate::rules::count::{Computes, Event, FaultKind, Faults, Framed, Given, SubjectKind};
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::value::{Holding, Local, Origin, Refinement, Value};
@@ -150,7 +151,7 @@ struct Entered<U> {
 }
 
 /// A local bound on the path, by the order it was bound in.
-struct Binder<U, P> {
+struct Binder<U> {
     local: Local<U>,
     held: Held,
     /// Whether it ended the path it was bound on: its type has no
@@ -159,7 +160,7 @@ struct Binder<U, P> {
     ends: bool,
     /// How many functions stood around it.
     depth: u32,
-    place: P,
+    place: Spot,
 }
 
 /// A function around the point of the replay.
@@ -199,7 +200,7 @@ struct Computing {
 }
 
 /// Where the replay stands on the paths.
-struct Paths<U, P> {
+struct Paths<U> {
     positions: Vec<Entered<U>>,
     /// For each statement bound in front being replayed, the positions
     /// it stands outside of, given back at its end.
@@ -207,7 +208,7 @@ struct Paths<U, P> {
     /// How many positions stood where each statement began, by the event
     /// that marks it.
     begun: Map<u32, u32>,
-    binders: Vec<Binder<U, P>>,
+    binders: Vec<Binder<U>>,
     of_local: Map<Local<U>, u32>,
     functions: Vec<Frame>,
     /// The position among `functions` of each that is no join point,
@@ -229,7 +230,7 @@ struct Paths<U, P> {
     subjects: Map<u32, (Held, Held)>,
 }
 
-impl<U: Copy + Eq + std::hash::Hash, P: Copy> Paths<U, P> {
+impl<U: Copy + Eq + std::hash::Hash> Paths<U> {
     fn new() -> Self {
         Self {
             positions: Vec::new(),
@@ -310,16 +311,16 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Paths<U, P> {
 /// A use of a local, as the engine resolved it: the local whose binder
 /// it fills, through the refinements in force, the fields read of it, the
 /// first read first, and the position below them.
-struct Using<U, P> {
+struct Using<U> {
     local: Local<U>,
     binder: u32,
     parts: Vec<(u32, Value<U>, Option<Class>)>,
     base: At<U>,
-    place: P,
+    place: Spot,
 }
 
 /// A use as the engine resolved it, in a run of the rules.
-type Use<'s, R> = Using<<R as Run<'s>>::Unknown, <R as Run<'s>>::Place>;
+type Use<'s, R> = Using<<R as Run<'s>>::Unknown>;
 
 /// An analysis of the paths. Each hook is called where the engine stands
 /// at its event; the default is to do nothing.
@@ -328,7 +329,7 @@ trait Analysis<'s, R: Run<'s>> {
     fn entered(
         &mut self,
         _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown, R::Place>,
+        _paths: &Paths<R::Unknown>,
         _index: usize,
     ) -> Rule<'s, (), R> {
         Ok(())
@@ -338,8 +339,8 @@ trait Analysis<'s, R: Run<'s>> {
     fn left(
         &mut self,
         _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown, R::Place>,
-        _events: &[Event<R::Unknown, R::Place>],
+        _paths: &Paths<R::Unknown>,
+        _events: &[Event<R::Unknown>],
         _entered: Entered<R::Unknown>,
     ) -> Rule<'s, (), R> {
         Ok(())
@@ -349,8 +350,8 @@ trait Analysis<'s, R: Run<'s>> {
     fn bound(
         &mut self,
         _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown, R::Place>,
-        _events: &[Event<R::Unknown, R::Place>],
+        _paths: &Paths<R::Unknown>,
+        _events: &[Event<R::Unknown>],
         _index: usize,
     ) -> Rule<'s, (), R> {
         Ok(())
@@ -359,9 +360,9 @@ trait Analysis<'s, R: Run<'s>> {
     fn used(
         &mut self,
         _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown, R::Place>,
-        _events: &[Event<R::Unknown, R::Place>],
-        _using: &Using<R::Unknown, R::Place>,
+        _paths: &Paths<R::Unknown>,
+        _events: &[Event<R::Unknown>],
+        _using: &Using<R::Unknown>,
     ) -> Rule<'s, (), R> {
         Ok(())
     }
@@ -370,22 +371,22 @@ trait Analysis<'s, R: Run<'s>> {
     fn called(
         &mut self,
         _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown, R::Place>,
-        _events: &[Event<R::Unknown, R::Place>],
+        _paths: &Paths<R::Unknown>,
+        _events: &[Event<R::Unknown>],
         _index: usize,
     ) -> Rule<'s, (), R> {
         Ok(())
     }
 
     /// A function began: its frame is the last of the engine's.
-    fn function_begins(&mut self, _paths: &Paths<R::Unknown, R::Place>) {}
+    fn function_begins(&mut self, _paths: &Paths<R::Unknown>) {}
 
     /// A function ends, at `place`: the engine still stands in it.
     fn function_ends(
         &mut self,
         _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown, R::Place>,
-        _place: R::Place,
+        _paths: &Paths<R::Unknown>,
+        _place: Spot,
     ) -> Rule<'s, (), R> {
         Ok(())
     }
@@ -394,35 +395,35 @@ trait Analysis<'s, R: Run<'s>> {
     /// is the last of the engine's.
     fn branches_begin(
         &mut self,
-        _paths: &Paths<R::Unknown, R::Place>,
-        _events: &[Event<R::Unknown, R::Place>],
+        _paths: &Paths<R::Unknown>,
+        _events: &[Event<R::Unknown>],
         _index: usize,
     ) {
     }
 
     /// A branch of the innermost `match` begins.
-    fn branch_begins(&mut self, _paths: &Paths<R::Unknown, R::Place>) {}
+    fn branch_begins(&mut self, _paths: &Paths<R::Unknown>) {}
 
     /// The branch in work ends, at `place`: the engine still stands in it,
     /// and has counted it among those that return where it does.
     fn branch_ends(
         &mut self,
         _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown, R::Place>,
-        _place: R::Place,
+        _paths: &Paths<R::Unknown>,
+        _place: Spot,
     ) -> Rule<'s, (), R> {
         Ok(())
     }
 
     /// The branches of `ended` ended: the engine stands after it.
-    fn branches_end(&mut self, _paths: &Paths<R::Unknown, R::Place>, _ended: &Match<R::Unknown>) {}
+    fn branches_end(&mut self, _paths: &Paths<R::Unknown>, _ended: &Match<R::Unknown>) {}
 
     /// An event the engine does not read.
     fn event(
         &mut self,
         _check: &mut Check<'s, R>,
-        _paths: &Paths<R::Unknown, R::Place>,
-        _events: &[Event<R::Unknown, R::Place>],
+        _paths: &Paths<R::Unknown>,
+        _events: &[Event<R::Unknown>],
         _index: usize,
     ) -> Rule<'s, (), R> {
         Ok(())
@@ -430,12 +431,12 @@ trait Analysis<'s, R: Run<'s>> {
 }
 
 /// The engine and its analyses.
-struct Replay<U, P> {
-    paths: Paths<U, P>,
+struct Replay<U> {
+    paths: Paths<U>,
     closed: Closed,
-    runs: Runs<P>,
-    uses: Uses<P>,
-    region: Region<U, P>,
+    runs: Runs,
+    uses: Uses,
+    region: Region<U>,
     compiled: Compiled,
 }
 
@@ -443,8 +444,8 @@ struct Replay<U, P> {
 /// between its runs: each statement is read once, where it is finished
 /// (`Check::count_finished`), and what is left where the member is whole
 /// (`Check::settle`).
-pub(crate) struct Engine<U, P> {
-    replay: Replay<U, P>,
+pub(crate) struct Engine<U> {
+    replay: Replay<U>,
     /// The record it reads, and the event it read last there: none yet
     /// where it is `u32::MAX`.
     record: u32,
@@ -463,7 +464,7 @@ pub(crate) struct Engine<U, P> {
     outcome: Result<(), Wrong>,
 }
 
-impl<U: Copy + Eq + std::hash::Hash, P: Copy> Engine<U, P> {
+impl<U: Copy + Eq + std::hash::Hash> Engine<U> {
     fn new() -> Self {
         Self {
             replay: Replay {
@@ -590,7 +591,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// member is `whole`, else to the end of the first record still in
     /// work. The engine stands under refinements of its own, and the
     /// walk's are in force again after.
-    fn run_engine(&mut self, engine: &mut Engine<R::Unknown, R::Place>, whole: bool) {
+    fn run_engine(&mut self, engine: &mut Engine<R::Unknown>, whole: bool) {
         if engine.ended {
             return;
         }
@@ -657,8 +658,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// One event of the log, where the engine stands.
     fn replay(
         &mut self,
-        replay: &mut Replay<R::Unknown, R::Place>,
-        events: &[Event<R::Unknown, R::Place>],
+        replay: &mut Replay<R::Unknown>,
+        events: &[Event<R::Unknown>],
         index: usize,
     ) -> Rule<'s, (), R> {
         match events[index] {
@@ -896,7 +897,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     returning: 0,
                     refined: None,
                 });
-                let events: &[Event<R::Unknown, R::Place>] = events;
+                let events: &[Event<R::Unknown>] = events;
                 each!(replay, branches_begin(events, index));
             }
             Event::Branch => {
@@ -972,8 +973,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// second says.
     fn subject_held(
         &mut self,
-        paths: &mut Paths<R::Unknown, R::Place>,
-        events: &[Event<R::Unknown, R::Place>],
+        paths: &mut Paths<R::Unknown>,
+        events: &[Event<R::Unknown>],
         event: u32,
     ) -> Rule<'s, (), R> {
         let Event::EnterSubject {
@@ -998,7 +999,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Enters the outermost constant standing at the event `index`, where
     /// none is in work.
-    fn computing(&self, paths: &mut Paths<R::Unknown, R::Place>, index: usize) {
+    fn computing(&self, paths: &mut Paths<R::Unknown>, index: usize) {
         if paths.constant.is_none() {
             paths.constant = Some(Computing {
                 event: index as u32,
@@ -1010,7 +1011,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Where a part given to a binder of a type and a mark stands.
     fn held_position(
         &mut self,
-        paths: &Paths<R::Unknown, R::Place>,
+        paths: &Paths<R::Unknown>,
         type_: Value<R::Unknown>,
         mark: Option<Class>,
         to: Given,
@@ -1054,9 +1055,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// its.
     fn resolve(
         &mut self,
-        paths: &mut Paths<R::Unknown, R::Place>,
+        paths: &mut Paths<R::Unknown>,
         local: Local<R::Unknown>,
-        place: R::Place,
+        place: Spot,
     ) -> Rule<'s, Option<Use<'s, R>>, R> {
         // The fields read of it, the first read first.
         let mut parts = Vec::new();

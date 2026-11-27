@@ -30,7 +30,7 @@ pub use rules::copies::{
     Copied, Copies, CopiesWalked, Copy, CopyFails, Crossed, Cycles, Demanded, Stopped,
 };
 pub use rules::count::{
-    Began, Fault, FaultKind, Faults, Holds, Later, Logged, Raised, Standing, StatementDepth,
+    Began, Fault, FaultKind, Faults, Holds, Later, Logged, Raised, Spot, Standing, StatementDepth,
     StuckAt, Subject,
 };
 pub use rules::crossing::{CType, Crossing, CrossingRefused, Place, Prototype};

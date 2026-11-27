@@ -163,7 +163,7 @@ pub(crate) fn stand_at(check: &mut Ck<'_>, at: crate::names::At) {
     let run = check.run_mut();
     run.standing_at = at;
     let place = run.place(at);
-    check.at(Some(place));
+    check.at(place.spot());
 }
 
 /// An expression, typed.

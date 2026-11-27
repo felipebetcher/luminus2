@@ -33,17 +33,14 @@ type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// Judges what the lambdas of the member captured, each a fault where
     /// its type is not capturable.
-    pub(super) fn judge_captures(
-        &mut self,
-        captures: Vec<Capture<R::Unknown, R::Place>>,
-    ) -> Rule<'s, (), R> {
+    pub(super) fn judge_captures(&mut self, captures: Vec<Capture<R::Unknown>>) -> Rule<'s, (), R> {
         let around = self.refinement();
         let judged = self.judge_each(captures);
         self.refine_to(around);
         judged
     }
 
-    fn judge_each(&mut self, captures: Vec<Capture<R::Unknown, R::Place>>) -> Rule<'s, (), R> {
+    fn judge_each(&mut self, captures: Vec<Capture<R::Unknown>>) -> Rule<'s, (), R> {
         for capture in captures {
             // Under the refinement it was met under: a branch's variables
             // read as their constructors there.

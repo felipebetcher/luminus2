@@ -46,7 +46,7 @@ use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::Diagnostic;
-use luminus_kernel::{Part, Rules, RulesByBlock};
+use luminus_kernel::{Part, Rules, RulesByBlock, Spot};
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{Block, Known, Member, Read as _, Stating, Target};
@@ -71,6 +71,34 @@ pub struct Place {
 }
 
 impl Place {
+    /// The spot the kernel keeps for this place (`luminus_kernel`,
+    /// `Spot`): the statement above the 33 low bits, then whether it is
+    /// a node, then the token or the node, which is never zero, so no
+    /// place is the spot zero. A statement holds two bytes of its text
+    /// at least, and a text fewer than 2^32, so its number fits.
+    #[must_use]
+    pub(crate) fn spot(self) -> Spot {
+        let (node, word) = match self.at {
+            At::Token(token) => (0, token.word()),
+            At::Node(node) => (1, node.word()),
+        };
+        debug_assert!(self.statement < 1 << 31, "a statement number past 2^31");
+        Spot(u64::from(self.statement) << 33 | node << 32 | u64::from(word))
+    }
+
+    /// The place a spot the elaborator gave names; none for zero, which
+    /// stands for no place.
+    #[must_use]
+    pub(crate) fn of_spot(spot: Spot) -> Option<Self> {
+        #[allow(clippy::cast_possible_truncation)]
+        let (statement, node, word) = ((spot.0 >> 33) as u32, spot.0 >> 32 & 1, spot.0 as u32);
+        let at = match node {
+            0 => At::Token(Token::from_word(word)?),
+            _ => At::Node(Node::from_word(word)?),
+        };
+        Some(Self { statement, at })
+    }
+
     /// The bytes of the place, given its statement.
     #[must_use]
     pub fn bytes(self, statement: Statement<'_>) -> Range<u32> {

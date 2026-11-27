@@ -44,6 +44,7 @@
 use luminus_terms::{Class, Form, Known, Memory, Operation, Read, Stating, Term};
 
 use crate::rules::check::Check;
+use crate::rules::count::Spot;
 use crate::rules::count::{Given, Obligation};
 use crate::rules::parts::{PartAt, PartStep, Parts};
 use crate::rules::run::{Refusal, Run, Wrong};
@@ -1170,7 +1171,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// A move gives a new value, and emits no code: it moves tokens, as a
     /// tracked function does. `place` is where it began.
-    fn moved(&mut self, place: R::Place) {
+    fn moved(&mut self, place: Spot) {
         self.called(
             place,
             luminus_terms::Kind::Tracked,
@@ -1305,11 +1306,11 @@ pub enum CutPart {
 pub enum Cut<'s, R: Run<'s>> {
     Pieces {
         node: Over<'s, R>,
-        place: R::Place,
+        place: Spot,
     },
     Access {
         node: Over<'s, R>,
-        place: R::Place,
+        place: Spot,
         pieces: Typed<R::Unknown>,
         stated: Value<R::Unknown>,
     },
@@ -1398,19 +1399,19 @@ pub enum MendPart {
 pub enum Mend<'s, R: Run<'s>> {
     Type {
         node: Over<'s, R>,
-        place: R::Place,
+        place: Spot,
         count: usize,
     },
     Shell {
         node: Over<'s, R>,
-        place: R::Place,
+        place: Spot,
         count: usize,
         type_: Typed<R::Unknown>,
         access: Value<R::Unknown>,
     },
     Pieces {
         node: Over<'s, R>,
-        place: R::Place,
+        place: Spot,
         type_: Typed<R::Unknown>,
         access: Value<R::Unknown>,
         shell: Typed<R::Unknown>,

@@ -253,7 +253,6 @@ struct Proposal<'s> {
 
 impl<'s> Run<'s> for Proposal<'s> {
     type Unknown = Unknown;
-    type Place = ();
     type Root = TermBuilder;
     type Writing = Writer;
 

@@ -27,24 +27,25 @@ use luminus_terms::Member;
 use super::{Analysis, At, Entered, Match, Paths, Rule, Using};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
+use crate::rules::count::Spot;
 use crate::rules::count::{Event, FaultKind, SubjectKind};
 use crate::rules::run::{Run, Wrong};
 use luminus_structures::Set;
 
-pub(super) struct Runs<P> {
+pub(super) struct Runs {
     /// The members whose functions stand around this point.
     members: Vec<Member>,
     /// A `match` on a value out of the program where a value nothing
     /// keeps flows, until its branches end: how many `match`es stood
     /// around it, and where it stands. It runs nothing where its
     /// branches run nothing, and is refused where one runs.
-    ghost_match: Option<(usize, P)>,
+    ghost_match: Option<(usize, Spot)>,
     /// The subjects, by their event, that are a constant: a `match` on
     /// one is decided in each copy, whatever the class of its type.
     decided: Set<u32>,
 }
 
-impl<P: Copy> Runs<P> {
+impl Runs {
     pub(super) fn new() -> Self {
         Self {
             members: Vec::new(),
@@ -56,7 +57,7 @@ impl<P: Copy> Runs<P> {
     /// Says that what stands here runs: a `match` on a value out of the
     /// program around it, where a value nothing keeps flows, looks at a
     /// value that is not there. The answer is where that `match` stands.
-    fn runs_here<U>(&mut self, paths: &Paths<U, P>) -> Option<P> {
+    fn runs_here<U>(&mut self, paths: &Paths<U>) -> Option<Spot> {
         match self.ghost_match {
             Some((depth, place)) if paths.matches.len() > depth => {
                 self.ghost_match = None;
@@ -67,12 +68,12 @@ impl<P: Copy> Runs<P> {
     }
 }
 
-impl<'s, R: Run<'s>> Analysis<'s, R> for Runs<R::Place> {
+impl<'s, R: Run<'s>> Analysis<'s, R> for Runs {
     fn left(
         &mut self,
         check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown, R::Place>,
-        events: &[Event<R::Unknown, R::Place>],
+        paths: &Paths<R::Unknown>,
+        events: &[Event<R::Unknown>],
         entered: Entered<R::Unknown>,
     ) -> Rule<'s, (), R> {
         if let At::Taken { event } | At::Opened { event } = entered.at {
@@ -84,9 +85,9 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs<R::Place> {
     fn used(
         &mut self,
         check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown, R::Place>,
-        _events: &[Event<R::Unknown, R::Place>],
-        using: &Using<R::Unknown, R::Place>,
+        paths: &Paths<R::Unknown>,
+        _events: &[Event<R::Unknown>],
+        using: &Using<R::Unknown>,
     ) -> Rule<'s, (), R> {
         // A value used once used here runs.
         if paths.binders[using.binder as usize].held.once()
@@ -109,8 +110,8 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs<R::Place> {
     fn called(
         &mut self,
         check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown, R::Place>,
-        events: &[Event<R::Unknown, R::Place>],
+        paths: &Paths<R::Unknown>,
+        events: &[Event<R::Unknown>],
         index: usize,
     ) -> Rule<'s, (), R> {
         let Event::Call {
@@ -152,7 +153,7 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs<R::Place> {
         Ok(())
     }
 
-    fn branches_end(&mut self, paths: &Paths<R::Unknown, R::Place>, _ended: &Match<R::Unknown>) {
+    fn branches_end(&mut self, paths: &Paths<R::Unknown>, _ended: &Match<R::Unknown>) {
         // A `match` on a value out of the program whose branches ran
         // nothing ran nothing.
         if self
@@ -166,8 +167,8 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs<R::Place> {
     fn event(
         &mut self,
         check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown, R::Place>,
-        events: &[Event<R::Unknown, R::Place>],
+        paths: &Paths<R::Unknown>,
+        events: &[Event<R::Unknown>],
         index: usize,
     ) -> Rule<'s, (), R> {
         match events[index] {
@@ -207,14 +208,14 @@ impl<'s, R: Run<'s>> Analysis<'s, R> for Runs<R::Place> {
     }
 }
 
-impl<P: Copy> Runs<P> {
+impl Runs {
     /// The end of a subject taken apart: how it is held, for its fields,
     /// and whether a `match` that runs may look at it.
-    fn taken<'s, R: Run<'s, Place = P>>(
+    fn taken<'s, R: Run<'s>>(
         &mut self,
         check: &mut Check<'s, R>,
-        paths: &Paths<R::Unknown, P>,
-        events: &[Event<R::Unknown, P>],
+        paths: &Paths<R::Unknown>,
+        events: &[Event<R::Unknown>],
         event: u32,
     ) -> Rule<'s, (), R> {
         let Event::EnterSubject { kind, place, .. } = events[event as usize] else {

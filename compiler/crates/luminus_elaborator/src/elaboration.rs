@@ -235,7 +235,7 @@ pub(crate) struct LateComparison {
 }
 
 pub(crate) struct Attempt<'s> {
-    kernel: Checkpoint<'s, Unknown, Option<Place>>,
+    kernel: Checkpoint<'s, Unknown>,
     unknowns: crate::unknowns::Mark,
     logs: crate::logs::Mark,
     /// Where the writer stood: the binders open and the environment of
@@ -1015,7 +1015,6 @@ impl<'s> Elaboration<'s> {
 impl<'s> Run<'s> for Elaboration<'s> {
     type Unknown = Unknown;
     /// None before the first place is said.
-    type Place = Option<Place>;
     type Root = Writer;
     type Writing = Writer;
 
@@ -1164,8 +1163,8 @@ impl<'s> Run<'s> for Elaboration<'s> {
         )
     }
 
-    fn leans(&mut self, leaned: crate::front::Leaned, place: Option<Place>) {
-        let place = place.unwrap_or_else(|| self.place(self.standing_at));
+    fn leans(&mut self, leaned: crate::front::Leaned, place: luminus_kernel::Spot) {
+        let place = Place::of_spot(place).unwrap_or_else(|| self.place(self.standing_at));
         self.logs.leans.push((leaned, place));
     }
 

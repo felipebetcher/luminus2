@@ -2189,7 +2189,7 @@ pub(crate) fn spent_whole(
     type_: Value<Unknown>,
 ) -> Elab<Option<Option<crate::names::Place>>> {
     if let Some(place) = check.spent(local, path) {
-        return Ok(Some(place));
+        return Ok(Some(crate::names::Place::of_spot(place)));
     }
     // A record a statement opened into names holds its fields there.
     if path.is_empty() && check.opened_into_names(local) {

@@ -61,7 +61,7 @@ pub(crate) fn settle(check: &mut Ck<'_>) -> bool {
                 }
             }
         };
-        let (Some(symbol), Some(place)) = (symbol, place) else {
+        let (Some(symbol), Some(place)) = (symbol, crate::names::Place::of_spot(place)) else {
             continue;
         };
         // A C function crosses at the copy, or the call is refused there.
@@ -101,7 +101,9 @@ pub(crate) fn settle(check: &mut Ck<'_>) -> bool {
     let none = stopped.is_empty() && check.run().logs.diagnostics.len() == errors;
     for (fails, member, place) in stopped {
         let run = check.run_mut();
-        let Some(place) = place.or_else(|| member.map(|member| run.places[member.index()])) else {
+        let Some(place) = crate::names::Place::of_spot(place)
+            .or_else(|| member.map(|member| run.places[member.index()]))
+        else {
             continue;
         };
         let (code, text) = match fails {

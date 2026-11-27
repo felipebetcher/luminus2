@@ -42,6 +42,7 @@
 use luminus_terms::{Declaration, Holds, Member, Read, Target};
 
 use crate::rules::check::Check;
+use crate::rules::count::Spot;
 use crate::rules::evaluate::State;
 use crate::rules::run::{Part, Run, Wrong};
 use crate::rules::typed::{Typed, Writing};
@@ -90,7 +91,7 @@ struct Place {
 /// definition of the cycle in work of the run that writes the block,
 /// asked when the cycle closes.
 #[derive(Clone, Debug)]
-pub struct HoldsQuestion<P> {
+pub struct HoldsQuestion {
     /// The definition in work.
     pub member: Member,
     /// The definition mentioned, of the block in work.
@@ -98,7 +99,7 @@ pub struct HoldsQuestion<P> {
     pub path: Vec<u32>,
     pub applied: bool,
     pub at: HeldWhere,
-    pub place: P,
+    pub place: Spot,
 }
 
 /// The type and the value of a part that is taken.

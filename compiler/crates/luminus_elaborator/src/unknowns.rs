@@ -73,7 +73,7 @@ pub(crate) enum Purpose {
     /// where the token found is used.
     Token {
         name: Option<String>,
-        later: luminus_kernel::Later<Unknown, Option<Place>>,
+        later: luminus_kernel::Later<Unknown>,
     },
     /// One the checker made on the way: the type of a `_`, an unknown of
     /// a shallower scope that another was solved to, a type that is

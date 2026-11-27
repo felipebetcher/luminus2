@@ -63,6 +63,7 @@
 use luminus_terms::{Declaration, Measure, Member, Read};
 
 use crate::rules::check::Check;
+use crate::rules::count::Spot;
 use crate::rules::run::{Part, Run, Wrong};
 use crate::rules::value::{Arguments, Elimination, Global, Head, Local, Neutral, Value};
 
@@ -81,10 +82,10 @@ pub enum Passed {
 /// A mention, in the body of `caller`, of a definition of the block in
 /// work whose cycle was not whole there.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct CycleMention<P> {
+pub struct CycleMention {
     pub caller: Member,
     pub callee: Member,
-    pub place: P,
+    pub place: Spot,
     /// Where the mention is the function of a call: what each argument
     /// is, read when the mentions are taken.
     pub call: Option<Box<[Passed]>>,
@@ -152,12 +153,12 @@ struct Caller<U> {
 /// The arguments of a call of a label, in the order of its parameters.
 type LabelCall<U> = Box<[Value<U>]>;
 
-pub(crate) struct Recursion<U, P> {
+pub(crate) struct Recursion<U> {
     callers: Vec<Caller<U>>,
     /// The binders of each body begun since the mentions were last
     /// taken, which what an argument is is read against.
     parameters: Vec<Vec<Local<U>>>,
-    mentions: Vec<CycleMention<P>>,
+    mentions: Vec<CycleMention>,
     calls: Vec<MentionCall<U>>,
     /// The mention typed last, which the call typed next may be of.
     callee: Option<usize>,
@@ -166,7 +167,7 @@ pub(crate) struct Recursion<U, P> {
     pub(crate) not_ending: Vec<(Member, luminus_terms::Holds)>,
     /// What a body held of a definition whose places were not stated
     /// yet, for the run that writes the block to answer (`holds.rs`).
-    pub(crate) asked: Vec<crate::rules::holds::HoldsQuestion<P>>,
+    pub(crate) asked: Vec<crate::rules::holds::HoldsQuestion>,
     /// What the branches of the `match`es in work hold that may not end,
     /// innermost last: the value of a `match` holds what each holds.
     pub(crate) branch_held: Vec<crate::rules::holds::Holding>,
@@ -187,7 +188,7 @@ pub(crate) struct Recursion<U, P> {
 }
 
 /// What `Recursion::mark` keeps, to come back to.
-pub(crate) struct RecursionMark<U, P> {
+pub(crate) struct RecursionMark<U> {
     callers: Vec<Caller<U>>,
     parameters: Vec<Vec<Local<U>>>,
     mentions: usize,
@@ -200,10 +201,9 @@ pub(crate) struct RecursionMark<U, P> {
     own_written: u64,
     stands_for: Vec<(Local<U>, Vec<Value<U>>)>,
     joins_walked: Vec<(Local<U>, Vec<Local<U>>)>,
-    _place: std::marker::PhantomData<P>,
 }
 
-impl<U, P> Recursion<U, P> {
+impl<U> Recursion<U> {
     pub(crate) fn new() -> Self {
         Self {
             callers: Vec::new(),
@@ -223,10 +223,9 @@ impl<U, P> Recursion<U, P> {
 
     /// The state to come back to (`Check::checkpoint`): what is logged
     /// by its length, and the rest by a copy.
-    pub(crate) fn mark(&self) -> RecursionMark<U, P>
+    pub(crate) fn mark(&self) -> RecursionMark<U>
     where
         U: Copy,
-        P: Clone,
     {
         let Self {
             callers,
@@ -255,11 +254,10 @@ impl<U, P> Recursion<U, P> {
             own_written: *own_written,
             stands_for: stands_for.clone(),
             joins_walked: joins_walked.clone(),
-            _place: std::marker::PhantomData,
         }
     }
 
-    pub(crate) fn back(&mut self, mark: RecursionMark<U, P>) {
+    pub(crate) fn back(&mut self, mark: RecursionMark<U>) {
         let RecursionMark {
             callers,
             parameters,
@@ -273,7 +271,6 @@ impl<U, P> Recursion<U, P> {
             own_written,
             stands_for,
             joins_walked,
-            _place: _,
         } = mark;
         self.callers = callers;
         self.parameters = parameters;
@@ -394,7 +391,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn take_mentions(&mut self) -> Result<Vec<CycleMention<R::Place>>, Wrong> {
+    pub fn take_mentions(&mut self) -> Result<Vec<CycleMention>, Wrong> {
         self.recursion.callers.clear();
         self.recursion.callee = None;
         // What an argument is of the parameters is read now, when what
@@ -502,7 +499,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// What the bodies held of definitions whose places were not stated
     /// yet, since they were last taken.
-    pub fn take_asked(&mut self) -> Vec<crate::rules::holds::HoldsQuestion<R::Place>> {
+    pub fn take_asked(&mut self) -> Vec<crate::rules::holds::HoldsQuestion> {
         std::mem::take(&mut self.recursion.asked)
     }
 
@@ -899,7 +896,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn stated_termination(
         &self,
         member: Member,
-        mentions: &[CycleMention<R::Place>],
+        mentions: &[CycleMention],
     ) -> Result<(), Wrong> {
         let root = self.run.root();
         let Some(Declaration::Definition { .. }) = root.declaration(member) else {

@@ -58,7 +58,7 @@ use crate::elaboration::Ck;
 use crate::names::Place;
 use luminus_structures::{Map, Set};
 
-type Mention = CycleMention<Option<Place>>;
+type Mention = CycleMention;
 
 /// The cycles of calls of the block in work.
 #[derive(Default)]
@@ -76,7 +76,7 @@ pub(crate) struct Cycles {
     pub(crate) not_ending: Map<Member, Vec<Holds>>,
     /// What those bodies held of definitions whose places were not
     /// stated yet, by the definition that held it.
-    pub(crate) asked: Map<Member, Vec<HoldsQuestion<Option<Place>>>>,
+    pub(crate) asked: Map<Member, Vec<HoldsQuestion>>,
     /// Whether an instance binder grows around a cycle (LUS6004): the
     /// copies of the block are then not walked, since they have no end.
     pub(crate) copies_without_end: bool,
@@ -205,7 +205,7 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
             let Some(&to) = index.get(&mention.callee) else {
                 continue;
             };
-            let place = mention.place.unwrap_or(run.places[member.index()]);
+            let place = Place::of_spot(mention.place).unwrap_or(run.places[member.index()]);
             for handed in &mention.handed {
                 instances.hands(
                     (mention.caller, handed.from),
@@ -568,7 +568,7 @@ fn holds_of_part(check: &mut Ck<'_>, members: &[Member]) -> (Vec<Box<[Holds]>>, 
             }
             _ => false,
         })
-        .filter_map(|ask| ask.place)
+        .filter_map(|ask| Place::of_spot(ask.place))
         .collect();
     let holds = members
         .iter()

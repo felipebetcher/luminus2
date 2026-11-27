@@ -508,7 +508,7 @@ pub(super) fn sorted(
             .iter()
             .position(|held| held.local == field && held.path.is_empty())
         {
-            spent.push((live.remove(at), place));
+            spent.push((live.remove(at), crate::names::Place::of_spot(place)));
         }
     }
     Ok((live, spent))

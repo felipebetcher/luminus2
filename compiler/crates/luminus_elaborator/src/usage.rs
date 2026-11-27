@@ -223,7 +223,7 @@ fn note(kind: FaultKind) -> &'static str {
 
 /// The local of a fault as the source names it, with the fields of the
 /// path.
-fn named(check: &mut Ck<'_>, fault: &Fault<Unknown, Option<Place>>) -> String {
+fn named(check: &mut Ck<'_>, fault: &Fault<Unknown>) -> String {
     let Some(local) = fault.local else {
         return String::new();
     };
@@ -295,11 +295,11 @@ pub(crate) fn settle(check: &mut Ck<'_>) -> bool {
 /// Writes what the classes and the count of uses refused, and answers
 /// whether nothing but a warning was said. A fault with no place of its
 /// own is said at `whole`.
-fn report(check: &mut Ck<'_>, faults: Vec<Fault<Unknown, Option<Place>>>, whole: Place) -> bool {
+fn report(check: &mut Ck<'_>, faults: Vec<Fault<Unknown>>, whole: Place) -> bool {
     let mut stands = true;
     for fault in faults {
         stands &= fault.kind.is_warning();
-        let place = fault.place.unwrap_or(whole);
+        let place = Place::of_spot(fault.place).unwrap_or(whole);
         if fault.kind == FaultKind::Stuck {
             let diagnostic = stuck(check, place, text(fault.kind), Stopped::At(fault.stuck));
             check.run_mut().logs.diagnostics.push(diagnostic);
@@ -330,7 +330,7 @@ fn report(check: &mut Ck<'_>, faults: Vec<Fault<Unknown, Option<Place>>>, whole:
             .with("type", Named::Text(type_));
         }
         let mut diagnostic = Diagnostic::new(code(fault.kind), place, message);
-        if let Some(other) = fault.other.flatten() {
+        if let Some(other) = fault.other.and_then(Place::of_spot) {
             diagnostic = diagnostic.with_note(other, Message::new(note(fault.kind)));
         }
         if fault.kind.is_warning()

@@ -612,7 +612,6 @@ struct Trial<'s> {
 
 impl<'s> Run<'s> for Trial<'s> {
     type Unknown = Unknown;
-    type Place = ();
     type Root = Writer;
     type Writing = Writer;
 

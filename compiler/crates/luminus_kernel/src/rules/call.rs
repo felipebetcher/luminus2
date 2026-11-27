@@ -150,6 +150,7 @@ use luminus_terms::{Binder, Class, Declaration, Kind, Known, Term};
 use crate::rules::action::{Leaned, Verdict};
 use crate::rules::check::Check;
 use crate::rules::class::Held;
+use crate::rules::count::Spot;
 use crate::rules::count::{Computes, Entry, Given, Obligation, Raised, Subject, SubjectKind};
 use crate::rules::holds::Holding;
 use crate::rules::run::{Part, Refusal, Run, Wrong};
@@ -273,7 +274,7 @@ enum Ends<'s, R: Run<'s>> {
 /// for its verdict and for the count, from its callee on.
 struct Function<'s, R: Run<'s>> {
     /// Where the call begins, not where its arguments end.
-    place: R::Place,
+    place: Spot,
     called: Value<R::Unknown>,
     function_type: Value<R::Unknown>,
     in_cycle: Option<usize>,

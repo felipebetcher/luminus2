@@ -11,6 +11,7 @@ use luminus_terms::{Block, Import, Member, OneKind, Read, Site, Stating, Term};
 use crate::rules::check::Check;
 use crate::rules::convert::No;
 use crate::rules::count::FaultKind;
+use crate::rules::count::Spot;
 use crate::rules::level::Level;
 use crate::rules::typed::Writing;
 use crate::rules::undecided::{Blocked, Difference};
@@ -23,10 +24,6 @@ use crate::rules::value::{Environment, Instance, Value};
 pub trait Run<'s>: Sized {
     /// What an unknown is. The kernel's has no value.
     type Unknown: Copy + Eq + Ord + Hash + Debug;
-
-    /// Where a use stands, for whoever writes an error: the kernel's has
-    /// one value.
-    type Place: Copy + Debug + Default;
 
     /// Where the terms of the block in work are read.
     type Root: Read<Unknown = Self::Unknown>;
@@ -145,8 +142,7 @@ pub trait Run<'s>: Sized {
     /// Told that what stands at a place is refused where a member not
     /// decided yet is an action: a call of it where nothing runs. Only
     /// who answers `acts` with none is told.
-    fn leans(&mut self, _leaned: crate::rules::action::Leaned<Self::Unknown>, _place: Self::Place) {
-    }
+    fn leans(&mut self, _leaned: crate::rules::action::Leaned<Self::Unknown>, _place: Spot) {}
 
     /// Told each time a rule reads a part of a member of another block.
     /// Every such read goes through here, so whoever keeps what a block

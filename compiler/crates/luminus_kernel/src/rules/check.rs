@@ -15,7 +15,7 @@ pub struct Check<'s, R: Run<'s>> {
     pub(crate) run: R,
     pub(crate) state: State<'s, R::Unknown>,
     /// The log of the count of uses of the member in work.
-    pub(crate) count: Count<R::Unknown, R::Place>,
+    pub(crate) count: Count<R::Unknown>,
     /// Whether a `type` that lacks constructors is read at the least
     /// class, for a kind found from below (`count.rs`, `kind_of`).
     pub(crate) class_least: bool,
@@ -26,7 +26,7 @@ pub struct Check<'s, R: Run<'s>> {
     pub(crate) level_refused: bool,
     /// The mentions, in the bodies in work, of definitions whose cycle
     /// of calls is not whole (`termination.rs`).
-    pub(crate) recursion: Recursion<R::Unknown, R::Place>,
+    pub(crate) recursion: Recursion<R::Unknown>,
     /// The reading of the turn of conversion in work, which a difference
     /// found in it rests on (`convert.rs`, `different`).
     pub(crate) comparing: Option<crate::rules::convert::Comparing<R::Unknown>>,
@@ -44,14 +44,14 @@ pub struct Check<'s, R: Run<'s>> {
 }
 
 /// The state of a check to come back to (`Check::checkpoint`).
-pub struct Checkpoint<'s, U, P> {
+pub struct Checkpoint<'s, U> {
     region: RegionMark<U>,
     state: StateMark<'s, U>,
-    count: CountMark<U, P>,
+    count: CountMark<U>,
     class_least: bool,
     walking: crate::rules::walk::Walking<U>,
     level_refused: bool,
-    recursion: RecursionMark<U, P>,
+    recursion: RecursionMark<U>,
     comparing: Option<crate::rules::convert::Comparing<U>>,
     frame_taken: bool,
     layout_stuck: Option<crate::rules::layout::Stuck<U>>,
@@ -109,7 +109,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// field of the check is named here, so one added does not compile
     /// until it says how it comes back. O(the depth of the walk), and
     /// what the region's checkpoint costs.
-    pub fn checkpoint(&mut self) -> Checkpoint<'s, R::Unknown, R::Place> {
+    pub fn checkpoint(&mut self) -> Checkpoint<'s, R::Unknown> {
         let Self {
             run: _,
             state,
@@ -146,7 +146,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// not be used again, and the rest of the check is as it was. The
     /// steps spent stay spent. Whoever runs the rules takes back the
     /// unknowns it solved since.
-    pub fn rollback(&mut self, checkpoint: Checkpoint<'s, R::Unknown, R::Place>) {
+    pub fn rollback(&mut self, checkpoint: Checkpoint<'s, R::Unknown>) {
         let Checkpoint {
             region,
             state,
@@ -173,7 +173,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Keeps what was done since a checkpoint.
-    pub fn commit(&mut self, _checkpoint: Checkpoint<'s, R::Unknown, R::Place>) {
+    pub fn commit(&mut self, _checkpoint: Checkpoint<'s, R::Unknown>) {
         self.attempts -= 1;
         self.state.region.commit();
     }

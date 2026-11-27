@@ -6,6 +6,7 @@
 //! kernel's own run searches nothing.
 
 use crate::rules::check::Check;
+use crate::rules::count::Spot;
 use crate::rules::count::{Event, Later, SubjectKind};
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::value::{Environment, Local, Refinement, Value};
@@ -24,11 +25,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// Reads the path where `later` stood while `read` runs: `spent` and
     /// `opened_into_names` answer of the uses before it, on the path to
     /// it, as a search answered later than where it stood asks. O(1).
-    pub fn as_at<T>(
-        &mut self,
-        later: &Later<R::Unknown, R::Place>,
-        read: impl FnOnce(&mut Self) -> T,
-    ) -> T {
+    pub fn as_at<T>(&mut self, later: &Later<R::Unknown>, read: impl FnOnce(&mut Self) -> T) -> T {
         let Some((splice, _)) = later.splice else {
             return read(self);
         };
@@ -59,7 +56,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// written there would be. O(1) beside the walk.
     pub fn found_at<T>(
         &mut self,
-        later: &Later<R::Unknown, R::Place>,
+        later: &Later<R::Unknown>,
         walk: impl FnOnce(&mut Self) -> T,
     ) -> T {
         self.resume(later, (), |check, ()| walk(check)).0
@@ -125,7 +122,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// taken as one too: what asks is a search, which the replay checks.
     /// O(the uses of the local, each the fields read of it).
     #[must_use]
-    pub fn spent(&self, local: Local<R::Unknown>, path: &[u32]) -> Option<R::Place> {
+    pub fn spent(&self, local: Local<R::Unknown>, path: &[u32]) -> Option<Spot> {
         self.spent_reading(local, path, true)
     }
 
@@ -133,7 +130,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// the field at `path` of a record a statement opened is the name it
     /// gave the field, and a use of the record whole is the opening's.
     #[must_use]
-    pub fn spent_through_field(&self, local: Local<R::Unknown>, path: &[u32]) -> Option<R::Place> {
+    pub fn spent_through_field(&self, local: Local<R::Unknown>, path: &[u32]) -> Option<Spot> {
         self.spent_reading(local, path, false)
     }
 
@@ -142,12 +139,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// the branch `.Some(one)` of a `match` on `b` uses `one`, as the
     /// replay sends it there (`replay.rs`, `through_refined`). A loop up
     /// the values each field is out of, O(those values) beside the uses.
-    fn spent_reading(
-        &self,
-        local: Local<R::Unknown>,
-        path: &[u32],
-        whole: bool,
-    ) -> Option<R::Place> {
+    fn spent_reading(&self, local: Local<R::Unknown>, path: &[u32], whole: bool) -> Option<Spot> {
         let (mut local, mut path, mut after) = (local, path.to_vec(), None);
         loop {
             if let Some(place) = self.spent_after(local, &path, whole, after) {
@@ -167,7 +159,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         path: &[u32],
         whole: bool,
         after: Option<u32>,
-    ) -> Option<R::Place> {
+    ) -> Option<Spot> {
         let uses = self.count.uses.get(&local)?;
         let (until, open) = self.path_read();
         'uses: for &(event, stands) in uses.iter().rev() {

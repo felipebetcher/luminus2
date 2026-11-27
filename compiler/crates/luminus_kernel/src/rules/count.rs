@@ -232,17 +232,25 @@ impl FaultKind {
     }
 }
 
+/// Where the driver stands in what it walks, a number it gives
+/// (`Check::at`): the count keeps it with what it logs, and gives it back
+/// with each fault, lean and site. What the number names is the driver's:
+/// the elaborator's packs a place of the source, and the kernel's own
+/// driver gives none, zero.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct Spot(pub u64);
+
 /// One refusal of the classes or of the count.
 #[derive(Clone, Debug)]
-pub struct Fault<U, P> {
+pub struct Fault<U> {
     pub kind: FaultKind,
     /// The local it is about, where it is about one.
     pub local: Option<Local<U>>,
     /// The fields from the local to the part it is about.
     pub path: Vec<u32>,
-    pub place: P,
+    pub place: Spot,
     /// The first use, or where the path ends.
-    pub other: Option<P>,
+    pub other: Option<Spot>,
     /// What a part the checker computes stopped at, for `Stuck`.
     pub stuck: Option<StuckAt<U>>,
     /// The type of the value the fault is about, where the rule had it:
@@ -360,7 +368,7 @@ pub(crate) enum Position {
 /// `Check::resume` once it can.
 #[derive(Clone, Copy, Debug)]
 #[must_use]
-pub struct Later<U, P> {
+pub struct Later<U> {
     /// The `Part` event that stands for the part, and the record of its
     /// walk; none where it is erased.
     pub(crate) splice: Option<(u32, u32)>,
@@ -369,14 +377,14 @@ pub struct Later<U, P> {
     /// it is taken where it was walked.
     serial: u32,
     standing: Standing<U>,
-    place: P,
+    place: Spot,
     /// The `match`es whose branches were being walked where it stood, by
     /// its place among `Count::paths`: the path to it, which a search
     /// answered later reads (`Check::as_at`).
     pub(crate) path: u32,
 }
 
-impl<U, P> Later<U, P> {
+impl<U> Later<U> {
     /// Whether the part stands in the log at or after `event`: inside a
     /// part or a statement that began there. A part that is erased stands
     /// nowhere.
@@ -574,7 +582,7 @@ pub(crate) enum Computes {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Event<U, P> {
+pub(crate) enum Event<U> {
     /// A subject no rule took.
     Nothing,
     /// The position of a part given to a binder of this type and mark.
@@ -593,11 +601,11 @@ pub(crate) enum Event<U, P> {
         type_: Value<U>,
         value: Option<Value<U>>,
         computes: Computes,
-        place: P,
+        place: Spot,
     },
     EnterSubject {
         kind: SubjectKind<U>,
-        place: P,
+        place: Spot,
     },
     Leave,
     Bind {
@@ -611,18 +619,18 @@ pub(crate) enum Event<U, P> {
         /// position of its value: the binding is closed where the value
         /// is.
         value: Option<u32>,
-        place: P,
+        place: Spot,
     },
     Use {
         local: Local<U>,
-        place: P,
+        place: Spot,
     },
     /// A statement of a sequence begins here: the replay keeps how many
     /// positions stand here.
     Begins,
     /// What may not end stands here.
     MayNotEnd {
-        place: P,
+        place: Spot,
     },
     /// The events up to the next `EndFront` are a statement bound in
     /// front of the statement in work, which began at the event `began`:
@@ -633,7 +641,7 @@ pub(crate) enum Event<U, P> {
     EndFront,
     /// A mention of an erased function.
     ErasedMention {
-        place: P,
+        place: Spot,
     },
     /// A call compiled where it stands, of a function with instance
     /// binders: the function and its arguments, which the replay reads
@@ -642,7 +650,7 @@ pub(crate) enum Event<U, P> {
         function: Value<U>,
         arguments: crate::rules::value::Arguments,
         member: Option<Member>,
-        place: P,
+        place: Spot,
     },
     Call {
         erased: bool,
@@ -658,7 +666,7 @@ pub(crate) enum Event<U, P> {
         /// The instruction of the target the callee is, where it is one,
         /// with the address a sequential one takes.
         instruction: Option<Instructed<U>>,
-        place: P,
+        place: Spot,
     },
     /// A reason the member in work is an action, where this runs.
     Reason(Reason),
@@ -671,14 +679,14 @@ pub(crate) enum Event<U, P> {
     Leans {
         start: u32,
         end: u32,
-        place: P,
+        place: Spot,
     },
     Function {
         kind: Kinded<U>,
         framed: Framed,
     },
     EndFunction {
-        place: P,
+        place: Spot,
     },
     /// The branches of a `match`.
     Branches,
@@ -712,10 +720,10 @@ pub(crate) enum Event<U, P> {
         value: Value<U>,
     },
     EndBranch {
-        place: P,
+        place: Spot,
     },
     EndBranches,
-    Oblige(Obligation<U>, P),
+    Oblige(Obligation<U>, Spot),
     /// A part walked apart or later stands here: the replay reads the
     /// events of its record here, and nowhere else. One taken where
     /// nothing is counted is read for what its walk owes alone
@@ -832,14 +840,14 @@ impl Logged {
 }
 
 /// The log of the count of one member, as the rules write it.
-pub(crate) struct Count<U, P> {
-    pub(crate) events: Vec<Event<U, P>>,
+pub(crate) struct Count<U> {
+    pub(crate) events: Vec<Event<U>>,
     /// How many positions known to be erased stand around what is typed
     /// now. Nothing is logged inside one.
     pub(crate) erased: u32,
     /// The place the rules blame.
-    pub(crate) place: P,
-    pub(crate) faults: Vec<Fault<U, P>>,
+    pub(crate) place: Spot,
+    pub(crate) faults: Vec<Fault<U>>,
     /// The positions entered that are not known to be erased, innermost
     /// last: where a `_` written now would stand, and the serial of each,
     /// which the stamp of a typed term reads (`Position`).
@@ -899,7 +907,7 @@ pub(crate) struct Count<U, P> {
     /// The kinds a rule branched on that were the least so far.
     /// What a rule owes of a class that read a `type` that lacked
     /// constructors, asked again when the block ends.
-    pub(crate) owed: Vec<(Obligation<U>, P)>,
+    pub(crate) owed: Vec<(Obligation<U>, Spot)>,
     /// Each use logged, by its local: the event of the use and the event
     /// it stands at, which differ for a part walked later (`resume`), for
     /// whoever asks whether a path used a value (`Check::spent`).
@@ -937,7 +945,7 @@ pub(crate) struct Count<U, P> {
     /// The engine of the replay, where it ran over the statements
     /// finished so far (`Check::count_finished`). It runs only where no
     /// attempt is open, so an attempt given up leaves it as it was.
-    pub(crate) engine: Option<Box<crate::rules::replay::Engine<U, P>>>,
+    pub(crate) engine: Option<Box<crate::rules::replay::Engine<U>>>,
     /// Where a part walked later stands while it is walked: the uses
     /// logged then stand there.
     standing_at: Option<u32>,
@@ -953,7 +961,7 @@ pub(crate) struct Count<U, P> {
     /// The copies the replays of the block demanded, each with the
     /// member in work and the place of its call, walked when the block
     /// ends (`copies.rs`).
-    pub(crate) demanded: Vec<crate::rules::copies::Demanded<U, P>>,
+    pub(crate) demanded: Vec<crate::rules::copies::Demanded<U>>,
     /// The lambdas open around what is typed now, innermost last, erased
     /// or not: what a mention inside one captures (`Check::captured`).
     lambdas: Vec<Lambda<U>>,
@@ -963,7 +971,7 @@ pub(crate) struct Count<U, P> {
     types: Option<u32>,
     /// What the lambdas of the member captured, judged when it is whole
     /// (`replay/captured.rs`).
-    pub(crate) captures: Vec<Capture<U, P>>,
+    pub(crate) captures: Vec<Capture<U>>,
     /// How many reads of a term written back stand around what is typed
     /// now (`writes.rs`, `read_back`): such a read logs mentions, and is
     /// no position of the program a call leans on a member at.
@@ -989,9 +997,9 @@ pub(crate) struct Lambda<U> {
 /// the kind and the result of the innermost lambda it crosses, and how
 /// long the log was, for an attempt given up.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Capture<U, P> {
+pub(crate) struct Capture<U> {
     pub(crate) local: Local<U>,
-    pub(crate) place: P,
+    pub(crate) place: Spot,
     pub(crate) environment: crate::rules::value::Environment,
     pub(crate) refinement: Option<crate::rules::value::Refinement<U>>,
     pub(crate) kind: Kinded<U>,
@@ -1000,7 +1008,7 @@ pub(crate) struct Capture<U, P> {
 }
 
 /// What `Count::mark` keeps of the count, to come back to.
-pub(crate) struct CountMark<U, P> {
+pub(crate) struct CountMark<U> {
     events: usize,
     records: usize,
     nowhere: usize,
@@ -1009,7 +1017,7 @@ pub(crate) struct CountMark<U, P> {
     taken_early: usize,
     writing: Vec<u32>,
     erased: u32,
-    place: P,
+    place: Spot,
     faults: usize,
     flows: Vec<(Standing<U>, u32)>,
     fronts: Vec<(u32, u32)>,
@@ -1050,12 +1058,12 @@ pub(crate) struct OwedKind<U> {
     now: Kind,
 }
 
-impl<U, P: Default> Count<U, P> {
+impl<U> Count<U> {
     pub(crate) fn new() -> Self {
         Self {
             events: Vec::new(),
             erased: 0,
-            place: P::default(),
+            place: Spot::default(),
             faults: Vec::new(),
             flows: Vec::new(),
             fronts: Vec::new(),
@@ -1133,13 +1141,13 @@ impl<U, P: Default> Count<U, P> {
     }
 
     /// Logs an event at the end of the record being written: O(1).
-    pub(crate) fn push(&mut self, event: Event<U, P>) -> u32 {
+    pub(crate) fn push(&mut self, event: Event<U>) -> u32 {
         let record = self.writing.last().copied().unwrap_or(0);
         self.push_into(record, event)
     }
 
     /// Logs an event at the end of a record: O(1).
-    fn push_into(&mut self, record: u32, event: Event<U, P>) -> u32 {
+    fn push_into(&mut self, record: u32, event: Event<U>) -> u32 {
         let index = self.events.len() as u32;
         self.events.push(event);
         let last = self.records[record as usize].last;
@@ -1242,10 +1250,10 @@ impl<U, P: Default> Count<U, P> {
     /// The state of the count to come back to (`Check::checkpoint`):
     /// what grows with the member by its length, and what nests by a
     /// copy, which is as deep as the walk.
-    pub(crate) fn mark(&self) -> CountMark<U, P>
+    pub(crate) fn mark(&self) -> CountMark<U>
     where
         U: Copy,
-        P: Copy,
+        Spot: Copy,
     {
         let Self {
             events,
@@ -1336,7 +1344,7 @@ impl<U, P: Default> Count<U, P> {
     /// Comes back to a mark: O(the events logged since, and the depth
     /// of the walk), whatever ended the walk since, a refusal included,
     /// which leaves what was open as it stood.
-    pub(crate) fn back(&mut self, mark: CountMark<U, P>)
+    pub(crate) fn back(&mut self, mark: CountMark<U>)
     where
         U: Copy + Eq + std::hash::Hash,
     {
@@ -1499,7 +1507,7 @@ pub(crate) enum Framed {
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
 /// What a replay refuses, for whoever runs the rules.
-pub type Faults<'s, R> = Vec<Fault<<R as Run<'s>>::Unknown, <R as Run<'s>>::Place>>;
+pub type Faults<'s, R> = Vec<Fault<<R as Run<'s>>::Unknown>>;
 
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// Says where what the driver walks next stands in the source: the
@@ -1515,7 +1523,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.oblige(Obligation::Unchanged { mark, type_ })
     }
 
-    pub fn at(&mut self, place: R::Place) {
+    pub fn at(&mut self, place: Spot) {
         self.count.place = place;
     }
 
@@ -1579,7 +1587,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    fn log(&mut self, event: Event<R::Unknown, R::Place>) {
+    fn log(&mut self, event: Event<R::Unknown>) {
         if self.count.erased == 0 {
             self.count.push(event);
         }
@@ -1589,7 +1597,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         kind: FaultKind,
         local: Option<Local<R::Unknown>>,
-        other: Option<R::Place>,
+        other: Option<Spot>,
     ) {
         let place = self.count.place;
         self.count.faults.push(Fault {
@@ -2137,7 +2145,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Marks where a part stands that is walked later. O(1).
-    pub fn later(&mut self) -> Later<R::Unknown, R::Place> {
+    pub fn later(&mut self) -> Later<R::Unknown> {
         let splice = (self.count.erased == 0).then(|| {
             let record = self.count.new_record(true);
             (self.count.place(record, false), record)
@@ -2162,7 +2170,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `later` stands the walk in again.
     pub fn resume<K, T>(
         &mut self,
-        later: &Later<R::Unknown, R::Place>,
+        later: &Later<R::Unknown>,
         kept: K,
         walk: impl FnOnce(&mut Self, K) -> T,
     ) -> (T, Verdict) {
@@ -2463,7 +2471,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// for what is said of its binder: a rule binds the fields before the
     /// driver is offered the branch, where the place in force is still
     /// that of what came before. O(the fields of the branch).
-    pub fn field_stands_at(&mut self, field: u32, place: R::Place) {
+    pub fn field_stands_at(&mut self, field: u32, place: Spot) {
         let (first, count) = self.count.branch_fields;
         let end = (first + count).min(self.count.events.len() as u32);
         for event in &mut self.count.events[first as usize..end as usize] {
@@ -2635,7 +2643,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// moved the place in force to the last of them.
     pub(crate) fn called(
         &mut self,
-        place: R::Place,
+        place: Spot,
         kind: Kind,
         verdict: Verdict,
         members: &[Leaned<R::Unknown>],

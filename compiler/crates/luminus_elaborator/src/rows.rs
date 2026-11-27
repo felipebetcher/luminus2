@@ -817,7 +817,7 @@ impl Rows {
             if let Some(pattern) = written {
                 let run = check.run_mut();
                 let place = run.place(at_node(pattern));
-                check.field_stands_at(position as u32, Some(place));
+                check.field_stands_at(position as u32, place.spot());
             }
         }
         let statement = check.run().statement;

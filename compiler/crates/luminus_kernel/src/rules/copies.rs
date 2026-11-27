@@ -56,6 +56,7 @@ use luminus_terms::{Class, Declaration, Form, Kind, Kinded, SequenceStatement, T
 
 use crate::rules::check::Check;
 use crate::rules::class::Held;
+use crate::rules::count::Spot;
 use crate::rules::count::StuckAt;
 use crate::rules::crossing::Prototype;
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
@@ -106,19 +107,19 @@ pub struct Copied<U> {
 
 /// A copy a call demanded: the copy, the member whose body holds the
 /// call, and the place of the call.
-pub type Demanded<U, P> = (Copy<U>, Option<luminus_terms::Member>, P);
+pub type Demanded<U> = (Copy<U>, Option<luminus_terms::Member>, Spot);
 
 /// What stopped a copy demanded: what, the member whose body demanded
 /// it, and the place of the call.
-pub type Stopped<U, P> = (CopyFails<U>, Option<luminus_terms::Member>, P);
+pub type Stopped<U> = (CopyFails<U>, Option<luminus_terms::Member>, Spot);
 
 /// What the copies a block demanded gave: each that stopped, and each
 /// declared function they call, as it crosses.
-pub struct CopiesWalked<U, P> {
-    pub stopped: Vec<Stopped<U, P>>,
+pub struct CopiesWalked<U> {
+    pub stopped: Vec<Stopped<U>>,
     /// Each declared function a copy calls, with the place of the call
     /// that demanded the first copy of its chain.
-    pub crossed: Vec<(Crossed, P)>,
+    pub crossed: Vec<(Crossed, Spot)>,
 }
 
 /// The copies a check walked, each once, with what stopped it.
@@ -255,7 +256,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The copies the replays of the block demanded since they were last
     /// taken, each with the member whose body demanded it and the place
     /// of its call.
-    pub fn take_demanded(&mut self) -> Vec<Demanded<R::Unknown, R::Place>> {
+    pub fn take_demanded(&mut self) -> Vec<Demanded<R::Unknown>> {
         std::mem::take(&mut self.count.demanded)
     }
 
@@ -268,7 +269,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn copies_demanded(&mut self) -> Result<CopiesWalked<R::Unknown, R::Place>, Wrong> {
+    pub fn copies_demanded(&mut self) -> Result<CopiesWalked<R::Unknown>, Wrong> {
         let demanded = self.take_demanded();
         if demanded.is_empty() {
             return Ok(CopiesWalked {
