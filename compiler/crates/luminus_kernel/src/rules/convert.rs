@@ -144,8 +144,11 @@
 //! convert and they agree on what their term reads of its environment,
 //! a variable read only through fields at those fields (`reads.rs`); two
 //! of two terms where their motives and branches are one under the same
-//! new variables. A `match` on a proof is its branch once its indices
-//! convert (`proposition.rs`).
+//! new variables, but that a pair of the same two terms met again inside
+//! its own branches is not one (`matches_begin`): a branch that calls its
+//! function opens two more `match`es there, and the comparison would
+//! never end. A `match` on a proof is its branch once its indices convert
+//! (`proposition.rs`).
 //!
 //! **Equalities and casts.** Two `Equal`s are compared as written, and
 //! by what each stands for where that would say they differ
@@ -780,6 +783,7 @@ impl<'s> Check<'s> {
         let levels_aside = self.state.levels_aside;
         let rows_depth = self.state.rows_depth;
         let rows_in_work = self.state.rows_in_work.len();
+        let matches_in_work = self.state.matches_in_work.len();
         let mut rests = Vec::new();
         let answer = match begins(self, &mut rests) {
             Ok(step) => self.machine(&mut rests, step),
@@ -790,6 +794,7 @@ impl<'s> Check<'s> {
             self.state.levels_aside = levels_aside;
             self.state.rows_depth = rows_depth;
             self.state.rows_in_work.truncate(rows_in_work);
+            self.state.matches_in_work.truncate(matches_in_work);
         }
         answer
     }
@@ -1105,14 +1110,14 @@ impl<'s> Check<'s> {
             Rest::Takes(mut rest) => {
                 rest.answer = self.and(rest.answer, answer);
                 if rest.answer.ends() {
-                    return Ok(Step::Answer(rest.answer));
+                    return self.matches_end(rest.answer);
                 }
                 self.takes_next(rests, rest)
             }
             Rest::Arms(mut rest) => {
                 rest.answer = self.and(rest.answer, answer);
                 if rest.answer.ends() {
-                    return Ok(Step::Answer(rest.answer));
+                    return self.matches_end(rest.answer);
                 }
                 self.arms_next(rests, rest)
             }
@@ -2556,19 +2561,25 @@ impl<'s> Check<'s> {
             let before = self.state.names_before(&self.work, one, stopped)?;
             return self.reads_begin(rests, left, right, before, None, mode);
         }
+        if !self.matches_begin(one, other) {
+            return Ok(Step::Answer(self.different()));
+        }
         let (constructor, mut others, default) = self.state.take_arms(&self.work, one, stopped)?;
         let (other_constructor, mut other_others, other_default) =
             self.state.take_arms(&self.work, other, at)?;
         others.sort_unstable();
         other_others.sort_unstable();
         if (constructor, &others, default) != (other_constructor, &other_others, other_default) {
-            return Ok(Step::Answer(self.different()));
+            let different = self.different();
+            return self.matches_end(different);
         }
         let Some(type_) = self.matched_type(waited)? else {
-            return Ok(Step::Answer(self.different()));
+            let different = self.different();
+            return self.matches_end(different);
         };
         let Value::Rigid(former) = self.weak_head(type_)? else {
-            return Ok(Step::Answer(self.different()));
+            let different = self.different();
+            return self.matches_end(different);
         };
         let former = self.state.region.rigids[former.0];
         let constructors = self.state.constructor_mentions(&self.work, former.mention);
@@ -2601,7 +2612,7 @@ impl<'s> Check<'s> {
         mut rest: TakesRest<A>,
     ) -> Answer<Step<A>> {
         let Some(at) = rest.cursor.next() else {
-            return Ok(Step::Answer(rest.answer));
+            return self.matches_end(rest.answer);
         };
         let number = rest.arms[at as usize];
         let Some(&constructor) = rest.constructors.get(number as usize) else {
@@ -2640,15 +2651,21 @@ impl<'s> Check<'s> {
         waited: Value,
         mode: Mode,
     ) -> Answer<Step<A>> {
-        let (branches, default) = self.state.match_branches(&self.work, left)?;
-        if (branches.clone(), default) != self.state.match_branches(&self.work, right)? {
+        if !self.matches_begin(left, right) {
             return Ok(Step::Answer(self.different()));
         }
+        let (branches, default) = self.state.match_branches(&self.work, left)?;
+        if (branches.clone(), default) != self.state.match_branches(&self.work, right)? {
+            let different = self.different();
+            return self.matches_end(different);
+        }
         let Some(type_) = self.matched_type(waited)? else {
-            return Ok(Step::Answer(self.different()));
+            let different = self.different();
+            return self.matches_end(different);
         };
         let Value::Rigid(former) = self.weak_head(type_)? else {
-            return Ok(Step::Answer(self.different()));
+            let different = self.different();
+            return self.matches_end(different);
         };
         let former = self.state.region.rigids[former.0];
         let constructors = self.state.constructor_mentions(&self.work, former.mention);
@@ -2683,13 +2700,42 @@ impl<'s> Check<'s> {
         self.arms_next(rests, rest)
     }
 
+    /// Two `match`es of two terms, or two sequences of two terms
+    /// stopped at a statement that takes a value apart, are compared by
+    /// their branches: whether they may be, and their two terms in work
+    /// from here on. A pair of the same two terms met again inside its
+    /// own branches is not one: on data, a branch that calls its
+    /// function opens two more there at each level, and the comparison
+    /// would never end. So two functions of one shape that call
+    /// themselves are not one at a variable, which only induction shows.
+    /// O(the pairs in work).
+    fn matches_begin(
+        &mut self,
+        left: crate::rules::value::ClosureNode,
+        right: crate::rules::value::ClosureNode,
+    ) -> bool {
+        let pair = [(left.instance, left.term), (right.instance, right.term)];
+        if self.state.matches_in_work.contains(&pair) {
+            return false;
+        }
+        self.state.matches_in_work.push(pair);
+        true
+    }
+
+    /// The answer of the branches of two `match`es, their terms out of
+    /// work.
+    fn matches_end<A>(&mut self, answer: Conversion<A>) -> Answer<Step<A>> {
+        self.state.matches_in_work.pop();
+        Ok(Step::Answer(answer))
+    }
+
     fn arms_next<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
         mut rest: ArmsRest<A>,
     ) -> Answer<Step<A>> {
         let Some(at) = rest.cursor.next() else {
-            return Ok(Step::Answer(rest.answer));
+            return self.matches_end(rest.answer);
         };
         let (arm, variables) = &rest.arms[at as usize];
         let one = self

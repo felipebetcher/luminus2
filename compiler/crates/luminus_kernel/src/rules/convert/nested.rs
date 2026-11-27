@@ -1342,6 +1342,24 @@ impl<'s> Check<'s> {
             let before = self.state.names_before(&self.work, one, stopped)?;
             return self.nested_compare_matches(left, right, before, None, mode);
         }
+        if !self.matches_begin(one, other) {
+            return Ok(self.different());
+        }
+        let answer =
+            self.nested_takes_of_two(one, other, (left, stopped), (right, at), waited, mode);
+        self.state.matches_in_work.pop();
+        answer
+    }
+
+    fn nested_takes_of_two<A: Difference>(
+        &mut self,
+        one: crate::rules::value::ClosureNode,
+        other: crate::rules::value::ClosureNode,
+        (left, stopped): (Closure, u32),
+        (right, at): (Closure, u32),
+        waited: Value,
+        mode: Mode,
+    ) -> Answer<Conversion<A>> {
         let (constructor, mut others, default) = self.state.take_arms(&self.work, one, stopped)?;
         let (other_constructor, mut other_others, other_default) =
             self.state.take_arms(&self.work, other, at)?;
@@ -1394,6 +1412,21 @@ impl<'s> Check<'s> {
     }
 
     fn nested_compare_arms<A: Difference>(
+        &mut self,
+        left: crate::rules::value::ClosureNode,
+        right: crate::rules::value::ClosureNode,
+        waited: Value,
+        mode: Mode,
+    ) -> Answer<Conversion<A>> {
+        if !self.matches_begin(left, right) {
+            return Ok(self.different());
+        }
+        let answer = self.nested_compare_arms_of_two(left, right, waited, mode);
+        self.state.matches_in_work.pop();
+        answer
+    }
+
+    fn nested_compare_arms_of_two<A: Difference>(
         &mut self,
         left: crate::rules::value::ClosureNode,
         right: crate::rules::value::ClosureNode,

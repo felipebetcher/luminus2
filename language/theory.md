@@ -616,7 +616,12 @@ arguments, fields and items declared of a proposition, compares two
 compares two closures of one body by their captures, skipping those whose
 type is a proposition. Two `match`es of one term that do not reduce are one
 where they wait on the same value and read the same of their scope, a
-variable read only through fields being compared at those fields.
+variable read only through fields being compared at those fields. Two
+`match`es of two terms that wait on one value are one where their motives
+and their branches are one under the same new variables; a pair of the same
+two terms met again inside its own branches is not one, so the comparison
+ends, and two functions of one shape that call themselves are not one at a
+variable, which only induction shows.
 
 **Lemmas.** A function whose result type is a proposition is a **lemma**. A
 call of it never unfolds: what uses it depends on its type alone.
