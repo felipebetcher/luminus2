@@ -39,8 +39,9 @@
 //! shape: beta makes new values no table shares (smalltt, `README.md`,
 //! On hash consing). A forced value is kept only where its forcing read
 //! no refinement and not the position, as a cell of a neutral is
-//! (`Region::keep_forced`), and one whose head is an unknown is read only
-//! while the unknown has no solution. O(1) expected for each term asked,
+//! (`Region::keep_forced`). One whose head is an unknown is that unknown,
+//! read through its solution as any value given before it was solved.
+//! O(1) expected for each term asked,
 //! and a suspension and an entry for each term a rule asks in an
 //! environment, which go with the check, with a rollback, or, for what a
 //! run made, at a collection.
@@ -1358,14 +1359,12 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
         let suspended = self.suspension(closure);
         let node = self.region.suspensions[suspended.0];
-        // A value whose head is an unknown read that the unknown had no
-        // solution, and holds only while it has none: a term evaluated
-        // once it is solved is the solution there.
-        if let Some(forced) = node.forced
-            && self
-                .flexible(forced)
-                .is_none_or(|unknown| run.solution(unknown).is_none())
-        {
+        // A value whose head is an unknown is that unknown, which reads
+        // its solution wherever a rule reads the head (`forced`,
+        // `force`), as a value a frame was given before the unknown was
+        // solved does: the value forced before a solution is the value
+        // after it.
+        if let Some(forced) = node.forced {
             return Ok(forced);
         }
         let forced = Pending::Forced {
