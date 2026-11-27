@@ -53,7 +53,8 @@ use luminus_diagnostics::{Code, Severity, Sources as _};
 use luminus_structures::Map;
 use luminus_syntax::{SyntaxTree, parse};
 use rewrites::{
-    Expectation, FIRST_MODULE, Moved, Rewrite, Site, cut_of, mentions, name_of, render, sites,
+    Equality, Expectation, FIRST_MODULE, Moved, Rewrite, Site, cut_of, mentions, name_of, render,
+    sites,
 };
 
 /// What a run asks of the test of meetings.
@@ -538,12 +539,14 @@ struct Stage {
     program: Program,
     files: Vec<StageFile>,
     folder: Option<Arc<Folder>>,
+    /// The `Equal` of the run, as the program writes it.
+    equality: Option<Equality>,
 }
 
 impl Stage {
     /// The program as it is on disk. The files of its own `std` are not
     /// rewritten.
-    fn original(name: &str, path: &Path) -> Result<Self, String> {
+    fn original(name: &str, path: &Path, sources: &luminus_cli::Sources) -> Result<Self, String> {
         let program = Program::new(name, path)?;
         let library = program
             .roots
@@ -571,6 +574,7 @@ impl Stage {
             program,
             files,
             folder: None,
+            equality: Equality::of(sources),
         })
     }
 
@@ -617,9 +621,15 @@ impl Stage {
             };
             if file.tree.errors().is_empty() {
                 found.extend(
-                    sites(rewrite, &file.tree, prelude, &named_elsewhere)
-                        .into_iter()
-                        .map(|site| (index, site)),
+                    sites(
+                        rewrite,
+                        &file.tree,
+                        prelude,
+                        &named_elsewhere,
+                        self.equality.as_ref(),
+                    )
+                    .into_iter()
+                    .map(|site| (index, site)),
                 );
             }
         }
@@ -646,7 +656,7 @@ impl Stage {
                     .map(|(_, site)| site)
                     .collect();
                 let preamble = (!own.is_empty())
-                    .then(|| rewrite.preamble(&file.tree))
+                    .then(|| rewrite.preamble(&file.tree, self.equality.as_ref()))
                     .flatten();
                 let mut own = own;
                 own.extend(&preamble);
@@ -665,6 +675,7 @@ impl Stage {
             program: self.program.clone(),
             files,
             folder: self.folder.clone(),
+            equality: self.equality.clone(),
         }
     }
 
@@ -715,6 +726,7 @@ impl Stage {
             program,
             files,
             folder: Some(Arc::new(Folder(folder))),
+            equality: self.equality.clone(),
         }
     }
 }
@@ -1241,7 +1253,7 @@ impl Original {
             ..Outcome::default()
         };
         let waits = &options.waits;
-        let stage = Stage::original(name, path).map_err(fails)?;
+        let stage = Stage::original(name, path, &checked.sources).map_err(fails)?;
         let statements = Statements::new(&stage);
         let before = answer(&stage, checked, &statements);
         let mut met = Met {

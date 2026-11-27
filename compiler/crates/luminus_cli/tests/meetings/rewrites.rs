@@ -116,19 +116,58 @@ pub enum Rewrite {
 }
 
 /// What the rewrites that match on a value declare, at the top of the
-/// file, each by the name it declares: a type of two constructors, a
+/// file, each by the name it declares: a type of two constructors, and a
 /// declared function that gives a value of it that waits (a declared
-/// value in the program is an address), and a proof about it, which
-/// never unfolds.
+/// value in the program is an address). The proof about it is
+/// `Equality::proof`.
 const MEETING: (&str, &str) = ("Meeting", "Meeting = free type { Here, There };\n");
 const WAITING: (&str, &str) = (
     "meeting_where",
     "external meeting_where: function () -> Meeting;\n",
 );
-const PROOF: (&str, &str) = (
-    "meeting_same",
-    "meeting_same = function (m: Meeting) -> Equal(m, m) { .Reflexivity };\n",
-);
+/// The name of the proof `under-proof` declares.
+const PROOF: &str = "meeting_same";
+
+/// How a program writes the `Equal` of its run: the declaration that
+/// plays the role, behind the path of its module, and its constructor.
+/// The run says which declaration it is (`Sources::role_declaration`), so
+/// a program whose library plays `Equal` under another name is rewritten
+/// in its own names (`language/library.md`, Roles).
+#[derive(Clone)]
+pub struct Equality {
+    type_: String,
+    constructor: String,
+}
+
+impl Equality {
+    /// The `Equal` of a run, where a declaration plays it and is a `type`
+    /// whose first constructor has a name.
+    pub fn of(sources: &luminus_cli::Sources) -> Option<Self> {
+        let (module, statement) = sources.role_declaration(luminus_elaborator::Role::Equal)?;
+        let StatementForm::Definition { name, value, .. } = statement.statement(statement.root())
+        else {
+            return None;
+        };
+        let Expression::Type { constructors, .. } = statement.expression(value) else {
+            return None;
+        };
+        let first = constructors.into_iter().next()?;
+        let constructor = statement.constructor(first).name?;
+        Some(Self {
+            type_: format!("{module}.{}", statement.token_text(name)),
+            constructor: statement.token_text(constructor).to_owned(),
+        })
+    }
+
+    /// The proof about a `Meeting` that `under-proof` declares, which
+    /// never unfolds.
+    fn proof(&self) -> String {
+        format!(
+            "{PROOF} = function (m: Meeting) -> {}(m, m) {{ .{} }};\n",
+            self.type_, self.constructor
+        )
+    }
+}
 
 impl Rewrite {
     pub const ALL: [Self; 21] = [
@@ -195,15 +234,17 @@ impl Rewrite {
     /// The site that declares what it needs in a file it has a site in,
     /// but for what the file declares already: at the top of the file,
     /// or after the type where the file declares that.
-    pub fn preamble(self, tree: &SyntaxTree) -> Option<Site> {
-        let declarations: &[(&str, &str)] = match self {
-            Self::UnderMatch => &[MEETING],
+    pub fn preamble(self, tree: &SyntaxTree, equality: Option<&Equality>) -> Option<Site> {
+        let proof = equality.map(|equality| (PROOF, equality.proof()));
+        let proof = proof.as_ref().map(|(name, text)| (*name, text.as_str()));
+        let declarations: Vec<(&str, &str)> = match self {
+            Self::UnderMatch => vec![MEETING],
             Self::UnderWaitingMatch
             | Self::UnderDefault
             | Self::UnderOrPattern
-            | Self::BindingWithElse => &[MEETING, WAITING],
-            Self::UnderProof => &[MEETING, PROOF],
-            _ => &[],
+            | Self::BindingWithElse => vec![MEETING, WAITING],
+            Self::UnderProof => [MEETING].into_iter().chain(proof).collect(),
+            _ => Vec::new(),
         };
         let declared: String = declarations
             .iter()
@@ -528,6 +569,7 @@ pub fn sites(
     tree: &SyntaxTree,
     prelude: bool,
     named_elsewhere: &dyn Fn(&str) -> bool,
+    equality: Option<&Equality>,
 ) -> Vec<Site> {
     let places = places(tree, named_elsewhere);
     let each = |site: &dyn Fn(&Place) -> Option<Site>| places.iter().filter_map(site).collect();
@@ -549,7 +591,8 @@ pub fn sites(
         }),
         Rewrite::UnderProof => each(&|place| {
             place.waits()?;
-            Some(place.around(&["match meeting_same(.Here) { .Reflexivity ", " }"], true))
+            let opened = format!("match {PROOF}(.Here) {{ .{} ", equality?.constructor);
+            Some(place.around(&[&opened, " }"], true))
         }),
         Rewrite::BindingWithElse => each(&|place| {
             place.waits()?;

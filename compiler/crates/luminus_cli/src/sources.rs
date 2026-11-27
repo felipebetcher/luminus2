@@ -39,7 +39,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Source, Value};
-use luminus_elaborator::{Reached, Roles, reaches, roles_declared};
+use luminus_elaborator::{Reached, Role, Roles, reaches, roles_declared};
 use luminus_structures::Lines;
 use luminus_syntax::{Statement, SyntaxTree, parse};
 
@@ -543,6 +543,18 @@ impl Sources {
                 roles_declared(&statements),
             )
         }))
+    }
+
+    /// The declaration that plays a role in the run, where one does: the
+    /// name of its module and its statement (`language/library.md`,
+    /// Roles). O(the attributes of the modules of roles).
+    #[must_use]
+    pub fn role_declaration(&self, role: Role) -> Option<(&str, Statement<'_>)> {
+        let roles = self.roles();
+        let (module, statement) = roles.declaration(role)?;
+        let file = &self.files[roles.file(module) as usize];
+        let statement = file.tree.statements().nth(statement as usize)?;
+        Some((&file.module, statement))
     }
 
     /// Whether a file is a module of the library, the root `std`: its

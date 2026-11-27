@@ -429,12 +429,14 @@ impl Roles {
 
     /// The module of roles, by its number, and the statement that
     /// declare a role.
-    pub(crate) fn declaration(&self, role: Role) -> Option<(u32, u32)> {
+    #[must_use]
+    pub fn declaration(&self, role: Role) -> Option<(u32, u32)> {
         self.declared.get(&role).copied()
     }
 
     /// The file of a module of roles, by its number among them.
-    pub(crate) fn file(&self, module: u32) -> u32 {
+    #[must_use]
+    pub fn file(&self, module: u32) -> u32 {
         self.modules[module as usize].0
     }
 
