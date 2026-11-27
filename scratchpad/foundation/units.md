@@ -14,8 +14,9 @@ needs built first. `audit/` holds what the plan cites:
 - `owed.md`: what the phases before the plan owed.
 
 The coordinator is the session that sends a unit its brief. It starts
-the units, reads their plans, reads the diff of what each hands back,
-and lands it.
+the lanes, reads the plans and the diff of what each unit lands, and
+asks. It decides nothing of a design and stands in no unit's way: a
+unit never waits for it.
 
 ## How a unit runs
 
@@ -56,10 +57,18 @@ each defect, which of these now refuses it; a defect with none is not
 fixed, and says why none can be written. The coordinator reads the diff
 of what lands for this.
 
-Where it is another
-unit's subject and too large to carry, tell the coordinator the cause
-and the program before you go on, and the plan gives it a unit that
-yours then waits for where it needs it.
+What you find, you fix, then and there, in a commit of its own: a
+defect beside your subject, a name that is wrong, a duplicate, a
+message with no data, a table that trails the code, a line of the plan
+or of a document that is no longer true. You hold its cause in your
+head now; a session sent for it later starts from nothing and pays two
+whole runs of the tests to land a change of minutes. "Outside my unit"
+is no reason to leave a thing. The one reason is size: a fix that would
+be a unit of its own. Then write its entry in `plan.md` yourself (its
+subject, the cause as you found it, its program, what you tried), tell
+the coordinator in a line, and go on. If your unit needs it, build it
+first; if not, and no lane in work owns it, it is yours once your unit
+has landed, while you still hold the cause.
 
 Research the best known way to do each part before you design it, and
 design for every program that can be written, not for the library. The
@@ -94,7 +103,12 @@ Send your plan to the coordinator when it is written, and go on
 building: it reads the plan, and writes only where something in it is
 unclear or seems off course; it does not decide for you. The decisions
 are yours, including which programs the language accepts: research,
-decide, and write the decision and its reason where it belongs. Ask the
+decide, write the decision and its reason where it belongs, and go on.
+Never end a turn to wait for a decision, an answer or a go-ahead: where
+two ways stand, take the one you would recommend and say why in the
+report. A question the coordinator sends is answered in passing, in
+the plan file or the report. What changes `language/` is said in the
+report, with its program, since the user reads it as news. Ask the
 user, through the coordinator, only where what you would decide
 contradicts what the user said.
 
@@ -105,21 +119,48 @@ now: what was done, moved or tried is in git.
 
 Up to three units run at once, never two of one lane (`plan.md`, What
 may run side by side). A unit works in the worktree its brief gives, on
-a branch cut there from the branch the brief names. Commit as you go
-and push the branch.
+a branch cut there from `origin/main`. Commit as you go and push the
+branch.
 
-While you iterate, run the one test a change concerns. When the work is
-whole, run `compiler/check.sh`, about two minutes, and then the closing
-run (`tests/CLAUDE.md`), seven to ten, each once and one at a time, in
-the background. A unit does not land itself. With both passing on the
-tip of its branch, the tree clean and the branch pushed, it hands back
-and reports. The coordinator lands it on the branch it was cut from,
-by a merge that is fast-forward, and runs the closing run on what landed
-wherever it lands, a stage branch as `main`: `check.sh` checks each kind
-of meeting once, on the smallest program that has it, and on the round
-on the kernel's shape five pieces each broke a meeting of features that
-showed only on a larger program. A commit on `main` by hand of a path a test reads is
-refused by the hook: `main` moves only by such a merge.
+**Tests, at their cost.** `compiler/check.sh` whole and the closing
+run (`tests/CLAUDE.md`) are the dearest things a unit does, so each is
+run whole as few times as the work allows:
+
+- While you iterate, run the one test a change concerns.
+- After a change to something every program passes through (a net of
+  the tests, a rewrite of the meetings, the printer, the form of a
+  diagnostic, a role), run that one net over every program before
+  anything whole: it takes a minute and shows what one program hides.
+- `check.sh` stops at its first failure. Fix it, rerun what failed and
+  nothing else, and go through the rest of what `check.sh` runs by
+  hand, each part once; then `check.sh` whole once more only before
+  landing.
+- Merge `origin/main` before the whole runs, never after them: a result
+  on a tip without `main` does not carry over.
+- Run them in the background and keep working on what does not need
+  their answer: the documents, the plan file, the report.
+
+**A unit lands itself.** With `origin/main` merged in, `check.sh` and
+the closing run passing on that commit, and the tree clean:
+
+    git push origin HEAD:main
+
+If the push is refused, `main` moved: merge it, run both again, push
+again. `main` moves only so, forward, on a commit both runs passed.
+The closing run is run at every landing, since `check.sh` checks each
+kind of meeting once, on the smallest program that has it, and on the
+round on the kernel's shape five pieces each broke a meeting that
+showed only on a larger program. Then report, and delete your plan
+file and your entry in `plan.md` in the commit that lands, with what
+the unit left open placed where its next reader looks.
+
+**Then go on down your lane.** The lanes are in `plan.md`, What may run
+side by side. When your unit has landed, start the next unit of your
+lane whose needs are met, in the same session: you know the code the
+next one builds on. Say in the report that you did. If what you hold
+of the earlier unit has worn thin, say that instead and stop, and the
+coordinator starts the next with a session that reads from the
+documents.
 
 A change that fixes a defect lands with what refuses it (above), in the
 same commit. A list every piece adds to (`DECIDERS` and its like, a
