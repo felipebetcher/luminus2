@@ -1,9 +1,9 @@
-//! Who runs the rules for a block being written: the builder, the scope,
-//! the unknowns and what waits on them.
+//! The elaborator at work over a block being written: the kernel's check
+//! and the elaboration side by side, the scope, the unknowns and what
+//! waits on them.
 //!
 //! **Lifetimes.** `Elaboration` lives for one block, and holds what lives
-//! as long: the writer and what is aligned with it, the scope, what the
-//! block read and what it gives. What lives shorter is held apart, each
+//! as long: the scope, what the block read and what it gives. What lives shorter is held apart, each
 //! with its own way to end: the unknowns and their trail (`unknowns.rs`),
 //! what the block appends, which an attempt drops (`logs.rs`), the parts
 //! in work, which nest (`context.rs`), and what lives for one statement
@@ -32,10 +32,17 @@
 //! Baker): O(the binders between the two scopes), and nothing where the
 //! walk stood in a scope that is still open around this one.
 //!
-//! **The writer.** `Elaboration` is what the kernel's `Check` runs over
-//! (`Ck`): it holds the kernel's `Writer`, the builder of the block and
-//! the environment of the scope the next node stands in, and writes what
-//! the rules write. The rest is what the walk keeps beside it.
+//! **The check beside.** `elaborate` owns the kernel's `Check`, whose
+//! block in work is the `Writer`, and the `Elaboration`, and lends both
+//! to the walk side by side (`Ck`), as Idris 2's elaborator takes each
+//! state it reads as a `Ref` of its own. A function of the elaborator is
+//! given both; a function of the kernel the check alone. The kernel runs
+//! no code of the elaborator: what the check does around code of the
+//! elaborator is a bracket, a method of `Ck` here that opens it, runs the
+//! code and closes it with what the code answered, as Lean's `MetaM`
+//! closes `withNewMCtxDepth` in a `finally`. The one place the kernel
+//! still asks the elaborator is the facts of a judgment (`judgment.rs`),
+//! lent the elaboration beside the check it hands.
 //!
 //! **Unknowns.** An unknown belongs to the scope it was made in, which
 //! is the kernel's: the environment of its entry (`luminus_kernel`,
@@ -495,7 +502,7 @@ pub(crate) struct BinderRecord<'s> {
     /// The binder outside it.
     pub(crate) parent: Option<u32>,
     pub(crate) local: Value,
-    /// The local it stands for (`Run::origin_of`).
+    /// The local it stands for (`Elaboration::origin_of`).
     origin: Option<Local>,
 }
 

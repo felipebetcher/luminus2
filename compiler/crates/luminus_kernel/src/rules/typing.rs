@@ -2109,7 +2109,7 @@ impl<'s> Check<'s> {
 
     /// The type of a term of the block in work, in an environment whose
     /// values are variables. The part carries the record of its walk,
-    /// which the rule that takes it places (`Check::walked`).
+    /// which the rule that takes it places (`Check::part_begins`).
     ///
     /// # Errors
     ///

@@ -1056,7 +1056,7 @@ fn a_block_with_an_entry_open_does_not_freeze() {
         check
     };
     let freezes = |check: Check<'_>| {
-        let (frozen, _) = check.freeze(&[], |_, _, _| unreachable!("no group is set apart"));
+        let (frozen, _) = check.freeze(&[]);
         frozen.map(|_| ())
     };
     assert_eq!(freezes(with_an_entry()), Err(NotFrozen::Open));

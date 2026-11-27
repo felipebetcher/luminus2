@@ -75,7 +75,7 @@
 //! name stands, as the kernel walks the term there.
 //!
 //! **Where the scrutinee is counted.** The scrutinee, and the value a
-//! pattern opens, is walked as a part of its own (`Check::walked`), and the rows
+//! pattern opens, is walked as a part of its own (`Check::part_begins`), and the rows
 //! keep it so (`scrutinee_apart`): its uses count where it stands in the
 //! term written, in the subject of the split that looks at it or as the
 //! value of the binding of the name a row gives it, by the rule of a

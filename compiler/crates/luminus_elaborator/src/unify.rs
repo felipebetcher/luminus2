@@ -296,7 +296,7 @@ pub(crate) fn converted(
     }
 }
 
-/// `converted` at last (`Check::at_last`): two calls of one definition
+/// `converted` at last (`Check::at_last_begins`): two calls of one definition
 /// that wait are one where their arguments are, and the pairs are gone on
 /// from so too.
 ///

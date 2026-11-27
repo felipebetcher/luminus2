@@ -1693,7 +1693,7 @@ pub(crate) fn carried<'s>(
 /// A local a part in work hands on, as a binder of its join point or
 /// its label and as a field of its result: the local it stands for,
 /// which finds what stands for it where the walk is
-/// (`Run::standing_for`), and the name the source reads it by, where one
+/// (`Elaboration::standing_for`), and the name the source reads it by, where one
 /// does. A local with no name, or whose name a later binder hides, is
 /// handed as any other.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

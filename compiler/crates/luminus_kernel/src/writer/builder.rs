@@ -459,8 +459,11 @@ impl<'s> crate::rules::check::Check<'s> {
     /// Ends the check and freezes the block in work, with groups of
     /// members set apart in blocks of their own
     /// (`TermBuilder::freeze_apart`): the value of each entry is written
-    /// where the entry stood. Gives back the region, for the next check.
-    /// This is the one way the writer leaves a check.
+    /// where the entry stood. `apart` holds each group that may be set
+    /// apart with the block that is it, shared already; the answer says
+    /// which were, by their place there, in the order set apart. Gives
+    /// back the region, for the next check. This is the one way the
+    /// writer leaves a check.
     ///
     /// # Errors
     ///
@@ -469,22 +472,30 @@ impl<'s> crate::rules::check::Check<'s> {
     /// (`give_up_open`), and what the builder refuses.
     pub fn freeze(
         self,
-        groups: &[Vec<Member>],
-        apart: impl FnMut(&[Member], Block, Vec<Option<Site>>) -> Arc<Block>,
+        apart: &[(Vec<Member>, Arc<Block>)],
     ) -> (
-        Result<luminus_terms::Apart, NotFrozen>,
+        Result<(luminus_terms::Apart, Vec<usize>), NotFrozen>,
         crate::rules::value::Region,
     ) {
         let open = self.entries_open();
         let (work, region) = self.finish();
+        let groups: Vec<Vec<Member>> = apart.iter().map(|(group, _)| group.clone()).collect();
+        let mut set_apart = Vec::new();
         let frozen = match (open, work) {
             (0, Work::Writer(writer)) => writer
                 .builder
-                .freeze_apart(groups, apart)
+                .freeze_apart(&groups, |group, _, _| {
+                    let at = apart
+                        .iter()
+                        .position(|(members, _)| members.as_slice() == group)
+                        .expect("a group set apart is one of those given");
+                    set_apart.push(at);
+                    Arc::clone(&apart[at].1)
+                })
                 .map_err(NotFrozen::Refused),
             _ => Err(NotFrozen::Open),
         };
-        (frozen, region)
+        (frozen.map(|frozen| (frozen, set_apart)), region)
     }
 
     /// Makes the row of an unknown of a block written by hand, which the

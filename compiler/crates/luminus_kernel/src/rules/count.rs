@@ -75,12 +75,12 @@
 //! **Placed early.** The engine reads a statement finished inside parts
 //! still being walked: the value of a definition, the body of the
 //! function it is, a branch of the `match` it is. Each such part was
-//! walked where its rule asked it (`Check::walked`), so the engine places
+//! walked where its rule asked it (`Check::part_begins`), so the engine places
 //! its record at the end of the record it was opened inside
 //! (`Count::place_early`), and the rule takes it there, with nothing
 //! logged between; one taken elsewhere, or given up, is refused
 //! (`Wrong::Misplaced`). A part a later rule places
-//! (`Check::walked_apart`) is never placed early, and no statement inside
+//! (`Check::part_apart_begins`) is never placed early, and no statement inside
 //! it is read before it is taken.
 //!
 //! Time: O(1) for each event logged; a question of the path costs the
@@ -464,7 +464,7 @@ pub(crate) enum Position {
 /// A part a driver walks later than where it stands: where its events
 /// go in the log, and where it stood. A driver that reads a source asks
 /// for one where a part waits on an unknown, and walks the part inside
-/// `Check::resume` once it can.
+/// `Check::resume_begins` once it can.
 #[derive(Clone, Copy, Debug)]
 #[must_use]
 pub struct Later {
@@ -852,10 +852,10 @@ pub(crate) struct Record {
     /// still come to it, so the engine stops at its end.
     pub(crate) open: bool,
     /// Whether its part is walked where the rule that takes it asked it
-    /// (`Check::walked`), so that it stands at the end of `within` as
+    /// (`Check::part_begins`), so that it stands at the end of `within` as
     /// that was when it opened, and the engine may place it there before
     /// it is taken (`placed_early`). One a later rule places
-    /// (`Check::walked_apart`) is read only once taken.
+    /// (`Check::part_apart_begins`) is read only once taken.
     pub(crate) where_asked: bool,
     /// Whether nothing is counted where it was opened.
     pub(crate) erased: bool,
@@ -910,7 +910,7 @@ impl Record {
 #[must_use]
 pub struct Entry(Option<u32>);
 
-/// The events of the walk of a part (`Check::walked`): a record of their
+/// The events of the walk of a part (`Check::part_begins`): a record of their
 /// own, which the rule that takes the part places (`Check::stands`).
 #[derive(Clone, Copy, Debug)]
 pub struct Logged {
@@ -1837,7 +1837,7 @@ impl<'s> Check<'s> {
     }
 
     /// The same rule where the type was found from the value: the driver
-    /// walked the value as `subject`, inside `definition_walked`.
+    /// walked the value as `subject`, inside `definition_walk_begins`.
     pub fn defined(&mut self, subject: &Subject, typed: &Typed) -> Result<(), Wrong> {
         self.take_place(typed)?;
         let type_ = typed.type_();

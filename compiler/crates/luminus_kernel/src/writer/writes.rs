@@ -1,7 +1,7 @@
 //! The rules only a run that writes its block runs: a value written back
 //! where a node states it, a hole, and a part bound in front of the
 //! statement in work. `Kernel::admit`'s check does not write, so it
-//! reaches none of these, by type: its unknowns are `Never`.
+//! reaches none of these: its work is `Frozen`.
 //!
 //! Time: each is O(1) beside the quote of the value it writes back.
 
@@ -707,7 +707,7 @@ impl<'s> Check<'s> {
     /// source, to the part, of the type the rule found for it, which the
     /// statement states. The answer is the binding; the name's binder is
     /// open in the writer, and the scope stands inside it. A `constant`
-    /// is a part the checker computed (`Check::computed`). `began` is
+    /// is a part the checker computed (`Check::computed_begins`). `began` is
     /// where the walk of the part began: the name is closed where what
     /// was walked since is, as the kernel reads the statement.
     ///

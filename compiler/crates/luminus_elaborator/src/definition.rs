@@ -273,16 +273,15 @@ pub fn elaborate<'s>(
     // in a block of its own where it mentions no other member, and is
     // that shape's block of the run (`Kernel::admit_shape`).
     let shapes = std::mem::take(&mut check.elaboration.shapes);
-    let groups: Vec<Vec<Member>> = shapes.iter().map(|(group, _)| group.clone()).collect();
-    let mut set_apart: Vec<(Arc<Block>, Vec<Member>)> = Vec::new();
-    let (frozen, region) = block_check.freeze(&groups, |group, _, _| {
-        let (_, block) = shapes
-            .iter()
-            .find(|(members, _)| members.as_slice() == group)
-            .expect("each group set apart was admitted with its last constructor");
-        set_apart.push((Arc::clone(block), group.to_vec()));
-        Arc::clone(block)
-    });
+    let (frozen, region) = block_check.freeze(&shapes);
+    let (frozen, set_apart) = match frozen {
+        Ok((frozen, at)) => (Ok(frozen), at),
+        Err(refused) => (Err(refused), Vec::new()),
+    };
+    let set_apart: Vec<(Arc<Block>, Vec<Member>)> = set_apart
+        .into_iter()
+        .map(|at| (Arc::clone(&shapes[at].1), shapes[at].0.clone()))
+        .collect();
     let mut run = elaboration;
     // A block of no member is none.
     let frozen = (!run.places.is_empty()).then_some(frozen);

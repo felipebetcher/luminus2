@@ -18,7 +18,7 @@
 //! a statement since opens one more, and the rule that writes the node
 //! raises the part over it (`Check::here`), so nobody has to remember to.
 //! And what the count of uses holds of its walk: a part a driver walks
-//! through `Check::walked`, as each driver walks every part, carries the
+//! between `Check::part_begins` and `part_ends`, as each driver walks every part, carries the
 //! record of the events of its walk, and the rule that takes it places
 //! the record where it stands, wherever and whenever the part was walked.
 //! A part a rule made with no walk of its own is taken only in the
@@ -27,11 +27,10 @@
 //!
 //! **Who writes.** The block in work is the check's (`Work`): the writer
 //! of a block with unknowns, the elaborator's, or a finished block, the
-//! kernel's, named by the unknowns of the run (`Unknowns::Work`). The
-//! trait is sealed: `Writer` holds the builder of the block and writes
-//! each node a rule makes, and `Frozen` answers the node the kernel's
-//! driver read, with no builder at all. So
-//! `Kernel::admit` reaches no constructor of a term, by type, and the
+//! kernel's, the two arms of one enum. `Writer` holds the builder of the
+//! block and writes each node a rule makes, and `Frozen` answers the
+//! node the kernel's driver read, with no builder at all, and writes
+//! nothing. So `Kernel::admit` reaches no constructor of a term, and the
 //! constructors of terms are reached from outside this crate only through
 //! the rules. A rule says what a node states that is a value it holds (the
 //! type of a statement, a motive, the type of a hypothesis) through
@@ -630,7 +629,7 @@ pub(crate) struct Made {
     /// The position of the count of uses it was made in.
     pub(crate) position: Position,
     /// The events of its walk, where a driver walked it as a part
-    /// (`Check::walked`): the rule that takes it places them.
+    /// (`Check::part_begins`): the rule that takes it places them.
     pub(crate) logged: Option<Logged>,
     /// Whether it is a local that holds the mark of a cell in the frame,
     /// which only `end_cell` and the statement that opens what `cell`
@@ -683,7 +682,7 @@ impl Typed {
     }
 
     /// The part, where a rule may take it anywhere: its walk has a
-    /// record of its own (`Check::walked`), or logged nothing. A part a
+    /// record of its own (`Check::part_begins`), or logged nothing. A part a
     /// rule made in a counted position with no walk of its own is given
     /// back: its events stand where it was made.
     ///
