@@ -146,6 +146,10 @@ was seen on the way and left, for a round that will be about speed:
 - The engine of the count waits on any unknown open, so a quarter of
   the statements of the base are counted later than where they end.
 - A message's term gives each value it settles a whole budget of steps.
+- A walk of a spine spends no step (`Check::spine`, `head_call`), so
+  no bound of steps catches a walk repeated at each level: only the
+  time of the tests of depth shows it. A step for each level would, and
+  moves every count of steps.
 
 ## Open
 
