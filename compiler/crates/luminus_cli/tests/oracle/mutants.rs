@@ -144,6 +144,7 @@ impl Part {
             | Edit::Inline
             | Edit::Variable(_)
             | Edit::SortClass(_)
+            | Edit::OwnSort { .. }
             | Edit::ShorterCertificate
             | Edit::FewerFacts
             | Edit::SurplusHypothesis
@@ -167,6 +168,12 @@ pub enum Operator {
     /// kernel reads the type with the facts the term holds alone, so the
     /// part it answered holds by nothing.
     Fact,
+    /// A definition whose type is a sort, or a function type whose
+    /// result is one, given that sort, at its own site, as its value or
+    /// as the body of its function. A sort is a value of the sort one
+    /// level above it, so its level is asked one step above itself: a
+    /// cycle of levels, which no ranks satisfy.
+    OwnSort,
     /// An occurrence is `poison`, a value of a type nothing else has.
     /// Every place of a finished term is typed against something, and
     /// `Poison` converts with no type but itself: no place takes it.
@@ -376,6 +383,12 @@ pub enum Operator {
     /// rank is forced by a fact about levels, which the one lowered
     /// breaks.
     Ranks,
+    /// A mutant of each kind refused for a fact about levels, shown with
+    /// ranks that answer yes to every fact and give every level the
+    /// highest rank. The mutant closes a cycle of levels, or asks what
+    /// no level can be: no ranks make it stand, so the check of the
+    /// table refuses it, a step above the highest rank included.
+    Agreeing,
 }
 
 /// Whether a binder of the type of a member is a key.
@@ -531,6 +544,9 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
         && let Some(member) = seen.member
     {
         roots(block, seen, member, found, members);
+    }
+    if let Some(edit) = own_sort(block, seen) {
+        term(found, block, Operator::OwnSort, seen, edit);
     }
     match seen.form {
         Form::Mend { pieces, .. } if !pieces.is_empty() => {
@@ -878,6 +894,33 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
             seen,
             Edit::Other(Other::PoisonType),
         );
+    }
+}
+
+/// At the value of a definition whose type is a sort with a site, or a
+/// function type whose result is one and whose value is a function of as
+/// many binders: that sort, as the value or as the body of the function.
+fn own_sort(block: &Block, seen: &Seen<'_>) -> Option<Edit> {
+    let member = seen.member?;
+    let Some(Declaration::Definition { type_, body }) = block.declaration(member) else {
+        return None;
+    };
+    if seen.term != body || seen.parent.is_some() || seen.in_type {
+        return None;
+    }
+    let sort = match (block.form(type_), seen.form) {
+        (Form::Sort(..), _) => type_,
+        (
+            Form::FunctionType {
+                binders, result, ..
+            },
+            Form::Function { binders: taken, .. },
+        ) if binders.len() == taken.len() => result,
+        _ => return None,
+    };
+    match block.form(sort) {
+        Form::Sort(class, Some(site)) => Some(Edit::OwnSort { class, site }),
+        _ => None,
     }
 }
 

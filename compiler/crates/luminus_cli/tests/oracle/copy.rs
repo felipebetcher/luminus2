@@ -118,6 +118,9 @@ pub enum Edit {
     Variable(u32),
     /// A sort of another class.
     SortClass(Option<Class>),
+    /// The value of a definition, or the body of the function that is its
+    /// value, is the sort its type gives, at the same site.
+    OwnSort { class: Option<Class>, site: Site },
     /// A decided hole whose certificate lacks its last step.
     ShorterCertificate,
     /// A decided hole without its last hypothesis, the last binder of its
@@ -868,6 +871,10 @@ impl<'b> Copy<'b> {
                 let function = self.form(form, None, None);
                 return self.builder.application(function, &[]);
             }
+            Some(Edit::OwnSort { class, site }) if !matches!(form, Form::Function { .. }) => {
+                let site = self.site(*site);
+                return self.builder.sort(*class, Some(site));
+            }
             Some(Edit::Grown) => {
                 let inner = self.form(form, None, None);
                 let grow = self.other(Other::Grow);
@@ -965,7 +972,13 @@ impl<'b> Copy<'b> {
                 }
                 self.kinds.push(kind);
                 self.join_bodies += usize::from(join);
-                let body = self.term(body);
+                let body = match edit {
+                    Some(Edit::OwnSort { class, site }) => {
+                        let site = self.site(site);
+                        self.builder.sort(class, Some(site))
+                    }
+                    _ => self.term(body),
+                };
                 self.join_bodies -= usize::from(join);
                 self.kinds.pop();
                 self.close(binders.len());

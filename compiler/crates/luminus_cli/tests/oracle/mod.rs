@@ -553,7 +553,7 @@ fn block(unit: &Unit, options: &Options, found: &mut Found) {
         (Change::Names, "its copy with other names"),
     ] {
         for limits in [Limits::default(), plain()] {
-            if let Err(why) = shown(kernel, block, &change, others, limits, None) {
+            if let Err(why) = shown(kernel, block, &change, others, limits, Proposer::Least) {
                 fail(found, format!("{said} is refused ({why:?})"));
             }
         }
@@ -572,7 +572,14 @@ fn block(unit: &Unit, options: &Options, found: &mut Found) {
             steps: 0,
             ..Limits::default()
         };
-        let verdict = shown(kernel, block, &Change::Nothing, others, at_no_step, None);
+        let verdict = shown(
+            kernel,
+            block,
+            &Change::Nothing,
+            others,
+            at_no_step,
+            Proposer::Least,
+        );
         record(found, Operator::Bound, &[verdict]);
         if verdict != Err(Wrong::Bound(luminus_kernel::Budget::Steps)) {
             fail(
@@ -589,7 +596,7 @@ fn block(unit: &Unit, options: &Options, found: &mut Found) {
             &Change::Nothing,
             others,
             Limits::default(),
-            None,
+            Proposer::Least,
         );
         record(found, Operator::NotAdmitted, &[verdict]);
         if verdict != Err(Wrong::NotAdmitted) {
@@ -611,7 +618,7 @@ fn block(unit: &Unit, options: &Options, found: &mut Found) {
             &Change::Nothing,
             others,
             Limits::default(),
-            Some(&lowered),
+            Proposer::Lowered(&lowered),
         );
         if lowered.load(Ordering::Relaxed) {
             record(found, Operator::Ranks, &[verdict]);
@@ -680,7 +687,7 @@ fn mutate(unit: &Unit, run: Range<usize>, options: &Options, found: &mut Found) 
             .map(|(limits, answers)| {
                 let answer = answers[index];
                 *found.tries.entry(format!("{answer:?}")).or_default() += 1;
-                let whole = || shown(kernel, block, &mutant.change, others, *limits, None);
+                let whole = || shown(kernel, block, &mutant.change, others, *limits, Proposer::Least);
                 match answer {
                     Some(Tried::Refused(reason)) => {
                         if evidence {
@@ -701,6 +708,28 @@ fn mutate(unit: &Unit, run: Range<usize>, options: &Options, found: &mut Found) 
             })
             .collect();
         record(found, mutant.operator, &verdicts);
+        // A mutant of each kind refused for its levels is shown again
+        // with ranks that lie: it closes a cycle, or asks what no level
+        // can be, and no ranks make either stand.
+        if evidence && verdicts[0] == Err(Wrong::Level) && options.wants(Operator::Agreeing) {
+            let verdict = shown(
+                kernel,
+                block,
+                &mutant.change,
+                others,
+                Limits::default(),
+                Proposer::Agreeing,
+            );
+            record(found, Operator::Agreeing, &[verdict]);
+            if verdict.is_ok() {
+                found.failures.push(format!(
+                    "{program}, block {print:x}: a mutant refused for its levels is admitted with every rank at the highest: {:?}, {:?}{}",
+                    mutant.operator,
+                    mutant.change,
+                    place(block, &mutant.change, others),
+                ));
+            }
+        }
         if verdicts.iter().any(Result::is_ok) {
             found.failures.push(format!(
                 "{program}, block {print:x}: a mutant is admitted: {:?}, {:?} ({}){}",
@@ -806,22 +835,36 @@ fn record(found: &mut Found, operator: Operator, verdicts: &[Result<(), Wrong>])
     }
 }
 
+/// Who finds the ranks a copy of a block is shown with.
+#[derive(Clone, Copy)]
+enum Proposer<'a> {
+    /// The least ranks (`LeastRanks`).
+    Least,
+    /// The least ranks with one lowered (`Lowered`), which sets the flag
+    /// where it lowers one.
+    Lowered(&'a Arc<AtomicBool>),
+    /// Yes to every fact and the highest rank for every level
+    /// (`Agreeing`).
+    Agreeing,
+}
+
 /// What a kernel beside the first answers of a copy of a block, with the
-/// ranks it finds or with one of them lowered.
+/// ranks a proposer gives.
 fn shown(
     kernel: &Kernel,
     block: &Arc<Block>,
     change: &Change,
     others: &Others,
     limits: Limits,
-    lower: Option<&Arc<AtomicBool>>,
+    proposer: Proposer<'_>,
 ) -> Result<(), Wrong> {
     let builder = copy(block, change.clone(), others);
     let frozen = builder.freeze().map_err(|_| Wrong::Malformed)?;
     let mut beside = kernel.beside_within(limits);
     let ranks = LeastRanks::new(limits);
-    let shown = match lower {
-        Some(lowered) => beside.admit(
+    let shown = match proposer {
+        Proposer::Least => beside.admit(frozen, ranks),
+        Proposer::Lowered(lowered) => beside.admit(
             frozen,
             Lowered {
                 ranks,
@@ -829,9 +872,43 @@ fn shown(
                 lowered: Arc::clone(lowered),
             },
         ),
-        None => beside.admit(frozen, ranks),
+        Proposer::Agreeing => beside.admit(frozen, Agreeing::default()),
     };
     shown.admitted.map(|_| ()).map_err(|refused| refused.reason)
+}
+
+/// Ranks that answer yes to every fact and give every level named the
+/// highest rank a table can hold: a proposer that lies. The walk then
+/// keeps every fact the block asks, a cycle included, and the check of
+/// the table is all that stands between the ranks and a cycle admitted.
+/// The highest rank satisfies every fact of no step, so only the
+/// arithmetic of a step at the top refuses the cycle.
+#[derive(Default)]
+struct Agreeing {
+    named: Set<Node>,
+}
+
+impl Ranks for Agreeing {
+    fn holds(
+        &mut self,
+        _facts: &mut Facts<'_>,
+        lower: Option<Node>,
+        _steps: u32,
+        upper: Option<Node>,
+    ) -> Result<bool, Wrong> {
+        self.named.extend([lower, upper].into_iter().flatten());
+        Ok(true)
+    }
+
+    fn mark(&self) -> usize {
+        0
+    }
+
+    fn undo(&mut self, _mark: usize) {}
+
+    fn ranks(&self) -> Vec<(Node, u32)> {
+        self.named.iter().map(|node| (*node, u32::MAX)).collect()
+    }
 }
 
 /// The ranks a proposer finds, with the first above zero of a sort of
