@@ -40,6 +40,12 @@ stage 2 closes.
 - **A record of a module** (`Below`, the text of the file) above the
   records of its blocks, as note 08 proposes, so a file that changed
   nothing below verifies once.
+- **What noting the reads costs a run with records.** A run that keeps
+  none notes no read (`Reads`); one that keeps them notes each part
+  once a source, a bit for a repeat. One check of the base noted 8.31 M
+  reads of 66,034 distinct parts, 80% the kind of a member through
+  `gives_proof`, `only_when_closed`, `height` and `known`. Not measured
+  since.
 - **The hashes of the base are made again in every run.** `Naming` and
   `Hashes` are memos of a run, one for each thread at work. A test
   process makes thousands of runs over one base, and each hashes again

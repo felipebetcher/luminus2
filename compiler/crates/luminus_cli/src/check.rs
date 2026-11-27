@@ -60,8 +60,8 @@
 
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, Value};
 use luminus_elaborator::{
-    Below, Elaborated, Failure, Gives, Header, Module, Names, Program, Stands, blocks, elaborate,
-    written,
+    Below, Elaborated, Failure, Gives, Header, Module, Names, Program, Reads, Stands, blocks,
+    elaborate, written,
 };
 use luminus_kernel::{AdmittedBlocks, Kernel, Limits, Prototype, Region, Rule};
 use std::ops::Range;
@@ -245,8 +245,8 @@ pub fn check_with(sources: &Sources, kernel: &Kernel, base: &Base) -> Report {
 
 /// What a run shows of each block it elaborates, where it is asked to:
 /// the block's names and program, as it was elaborated under them, what
-/// it gave, and the kernel it was admitted by. A test reads it; no stage
-/// does.
+/// it gave with what it read, and the kernel it was admitted by. A test
+/// reads it; no stage does.
 pub struct Elaborating<'a> {
     pub statements: &'a [luminus_syntax::Statement<'a>],
     pub source: &'a luminus_elaborator::BlockSource,
@@ -931,6 +931,13 @@ fn check_file(
                     region,
                     limits,
                     &mut kernel,
+                    // A block is noted what it read where a record of it may
+                    // be written: by the run, or by whoever it is shown to.
+                    if keeping.is_some() || observer.is_some() {
+                        Reads::Kept
+                    } else {
+                        Reads::Unkept
+                    },
                 );
                 region = used;
                 if let Some(observer) = observer {

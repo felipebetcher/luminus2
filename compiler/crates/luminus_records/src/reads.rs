@@ -582,7 +582,12 @@ pub(crate) fn questions(
         });
     }
     questions.push(Question::RulesInForce);
-    for read in &elaborated.reads {
+    // An elaboration that kept no reads has no record: it would hold
+    // wherever its block is.
+    let Some(reads) = &elaborated.reads else {
+        return Err(Refused::Unread);
+    };
+    for read in reads {
         let number = outside.member(&read.block, read.member, naming, scope);
         questions.push(Question::Part(number, read.part));
     }

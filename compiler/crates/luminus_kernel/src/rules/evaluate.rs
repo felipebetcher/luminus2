@@ -222,10 +222,16 @@ pub(crate) struct State<'s, U> {
 /// keeps it from here (`Check::take_reads`). Only a driver that asks for
 /// them keeps them: the kernel's own walk reads what the walk that wrote
 /// the block read, or less. A read stays read when an
-/// attempt is given up: what an answer kept rests on it. O(1) expected a
-/// read, and one entry for each part read.
+/// attempt is given up: what an answer kept rests on it. A part read
+/// again, most of the reads, is noted again in O(1) by a bit of its
+/// member under the source it was read through, which a source keeps for
+/// the check since no source is taken back; a part first read under a
+/// source is O(1) expected. Space: a byte for each member of a source up
+/// to the last one read, and an entry for each part read.
 #[derive(Default)]
 pub(crate) struct Reads<'s> {
+    /// For each source, by member, the parts noted, a bit each.
+    noted: Vec<Vec<u8>>,
     seen: Set<(usize, luminus_terms::Member, Part)>,
     order: Vec<(&'s Arc<Block>, luminus_terms::Member, Part)>,
 }
@@ -723,7 +729,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     .is_some_and(luminus_terms::Acts::is_action)
             }
             Some(block) => {
-                self.read_of(block, global.member, Part::Acts);
+                self.read_of(block, global, Part::Acts);
                 block
                     .acts(global.member)
                     .is_some_and(luminus_terms::Acts::is_action)
@@ -758,7 +764,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         match self.sources[global.source.0 as usize].block {
             None => run.root().gives_proof(global.member),
             Some(block) => {
-                self.read_of(block, global.member, Part::Kind);
+                self.read_of(block, global, Part::Kind);
                 block.gives_proof(global.member)
             }
         }
@@ -774,7 +780,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         match self.sources[global.source.0 as usize].block {
             None => run.root().only_when_closed(global.member),
             Some(block) => {
-                self.read_of(block, global.member, Part::Kind);
+                self.read_of(block, global, Part::Kind);
                 block.only_when_closed(global.member)
             }
         }
@@ -1310,18 +1316,32 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 self.declared_here(run.root(), global.member)
             }
             Some(block) => {
-                self.read_of(block, global.member, part);
+                self.read_of(block, global, part);
                 block.declaration(global.member)
             }
         }
     }
 
-    /// Notes that a rule read a part of a member of another block.
-    pub(crate) fn read_of(&self, block: &'s Arc<Block>, member: luminus_terms::Member, part: Part) {
+    /// Notes that a rule read a part of a member of another block, the
+    /// block of the source of `global`.
+    pub(crate) fn read_of(&self, block: &'s Arc<Block>, global: Global, part: Part) {
         let Some(reads) = &self.reads else {
             return;
         };
         let mut reads = reads.borrow_mut();
+        let (source, member) = (global.source.0 as usize, global.member);
+        if reads.noted.len() <= source {
+            reads.noted.resize_with(source + 1, Vec::new);
+        }
+        let noted = &mut reads.noted[source];
+        if noted.len() <= member.index() {
+            noted.resize(member.index() + 1, 0);
+        }
+        let bit = 1 << part as u8;
+        if noted[member.index()] & bit != 0 {
+            return;
+        }
+        noted[member.index()] |= bit;
         if reads
             .seen
             .insert((Arc::as_ptr(block) as usize, member, part))
@@ -1347,7 +1367,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         match self.sources[former.source.0 as usize].block {
             None => run.root().constructors(former.member).to_vec(),
             Some(block) => {
-                self.read_of(block, former.member, Part::Constructors);
+                self.read_of(block, former, Part::Constructors);
                 block.constructors(former.member).to_vec()
             }
         }
@@ -1389,7 +1409,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         match self.sources[global.source.0 as usize].block {
             None => run.root().height(global.member),
             Some(block) => {
-                self.read_of(block, global.member, Part::Kind);
+                self.read_of(block, global, Part::Kind);
                 block.height(global.member)
             }
         }

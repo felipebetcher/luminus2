@@ -123,7 +123,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return None;
         }
         if let Some(block) = self.state.block_of(global) {
-            self.state.read_of(block, global.member, Part::Rules);
+            self.state.read_of(block, global, Part::Rules);
         }
         let symbol = self.symbol(global);
         let head = self.in_force.on(symbol)?.head(symbol)?;

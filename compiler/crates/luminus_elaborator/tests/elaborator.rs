@@ -119,6 +119,7 @@ fn checked(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel, Region<Unkno
             region,
             limits,
             &mut kernel,
+            luminus_elaborator::Reads::Kept,
         );
         region = used;
         names.add(&found);
@@ -267,6 +268,7 @@ fn what_a_block_read_of_another_is_told_by_its_part() {
         let read = |part| {
             last.reads
                 .iter()
+                .flatten()
                 .any(|read| std::sync::Arc::ptr_eq(&read.block, &add) && read.part == part)
         };
         assert!(read(Part::Type));

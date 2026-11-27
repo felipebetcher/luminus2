@@ -61,6 +61,8 @@ pub enum Refused {
     Unnamed,
     /// It writes a place or a name at a statement of another block.
     Elsewhere,
+    /// Its elaboration kept no reads (`luminus_elaborator::Reads`).
+    Unread,
 }
 
 /// Why a record is not taken.
@@ -589,7 +591,7 @@ pub(crate) fn take(
         places,
         diagnostics: Vec::new(),
         not_checked: Vec::new(),
-        reads: Vec::new(),
+        reads: None,
         names_read: Vec::new(),
         asked: Vec::new(),
         steps: 0,

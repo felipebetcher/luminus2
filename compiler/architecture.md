@@ -446,7 +446,10 @@ one; and what it asked of the file and the run beside those
 root, a role, a row of the library a rule asked, an instance at a slot
 the elaborator asked the table, the constructors of a `type` and the
 symbol of an external. Each question has one function that answers
-it, which the elaboration asks. A record of a block kept across runs
+it, which the elaboration asks. The parts the rules read are noted only
+where whoever elaborates asks (`Reads`): a run that keeps records, so a
+run that keeps none notes no read, and a record is written only of an
+elaboration that kept them. A record of a block kept across runs
 holds for as long as those answer the same (What a run keeps).
 
 ## Rules of computation

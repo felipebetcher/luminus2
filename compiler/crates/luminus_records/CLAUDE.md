@@ -35,7 +35,8 @@ bytes it makes are kept by `luminus_cache` under a key, and a run of
   name another run finds its member by; made the first time a part of a
   block is asked, its terms over the shared structure, each node once.
 - `reads`: each way the elaboration of the block depended on what is
-  outside it, as a question and the hash of its answer: a part of a
+  outside it (an elaboration that kept no reads has no record,
+  `Refused::Unread`), as a question and the hash of its answer: a part of a
   member a rule read (and the rules on a member), a name of another
   module, what the block asked of the file and the run
   (`luminus_elaborator`, `outside.rs`), a row of the library a rule
