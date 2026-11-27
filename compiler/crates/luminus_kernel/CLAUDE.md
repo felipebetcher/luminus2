@@ -19,8 +19,9 @@ Three kinds of thing meet in a check, and each has one place:
 
 Evaluating a term to compare it is part of checking.
 
-It depends on `luminus_terms` and `luminus_structures`. Its instance of the
-rules has no unknown, by type. `extern` is the only trust boundary.
+It depends on `luminus_terms` and `luminus_structures`. The block it
+admits holds no unknown, by the type of its forms. `extern` is the only
+trust boundary.
 
 The kernel knows no module, no name and no visibility. It is shown
 blocks whose mentions are resolved, and answers whether each is typed.
@@ -42,18 +43,28 @@ and what a proposer searches for, the ranks of levels (`ranks.rs`),
 whether a lemma states a rule (`rule_stands.rs`), the log of the count
 as a reader outside the kernel reads it (`logged.rs`), and what a search
 asks of a `match` before it is written (`search.rs`). The block in
-work is the check's (`Check::work`), and the kind of unknown names it
-(`Unknowns::Work`): the unknowns of `Kernel::admit` are `Never` and its
-work is `Frozen`, so it cannot
-reach the writer, and no file of `rules/` or `oracle/` names it
-(`luminus_cli/tests/structure.rs`).
+work is the check's (`Check::work`, `typed.rs`), an enum of a frozen
+block and the writer, whose methods are the one door from the rules to
+the writer: the arm of a frozen block writes nothing and holds no open
+entry. `Kernel::admit` holds a frozen block, whose forms read `Never`
+where an unknown would stand, and only the writer makes an open entry,
+so its walk meets none; a refusal that waits there leaves the block not
+shown typed. No file of `rules/` or `oracle/` names the writer but the
+arm of the work (`luminus_cli/tests/structure.rs`).
 
-- The rules are the methods of `Check<R>`, where `R: Run` is who runs
-  them: evaluation (`evaluate.rs`), conversion (`convert.rs`), typing and
-  the telescope (`typing.rs`), the rule of a call and of a tuple
+- The rules are the methods of `Check`, which is not generic over who
+  runs them: evaluation (`evaluate.rs`), conversion (`convert.rs`), typing
+  and the telescope (`typing.rs`), the rule of a call and of a tuple
   (`call.rs`), the rules that bind binders (`binders.rs`), and the rules
-  of a declaration (`admit.rs`). Each is written once. `Run` says only
-  what an unknown is. The check holds the block in work (`Work`), whose
+  of a declaration (`admit.rs`). Each is written once, over one type of
+  value. The check runs no code of whoever drives it: around code of
+  its driver it gives the mark of a bracket, and the function the mark
+  is given back to closes it with what the code answered, so the path
+  that failed is closed as the other (`count.rs`, `Bracket`); brackets
+  nest, and one left open where the member is settled, or closed out of
+  turn, is refused in every build (`Wrong::LeftOpen`). A public function
+  that takes code is listed with its reason
+  (`luminus_cli/tests/structure.rs`, `HANDED_CODE`). The check holds the block in work (`Work`), whose
   terms hold the value of each unknown given one (`Read::solution`); who
   runs the rules is
   handed no comparison to solve, and what a rule tells is kept on the
@@ -87,7 +98,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   answer (`Fitted`), which comes only from `Fitted::answered`, told what
   came of each: the asker goes on from the pairs as a driver does from
   a step that waits. Conversion alone (`Check::conversion`, and
-  `Check::at_last` around it) is what an asker that solves from the
+  `Check::at_last_begins` around it) is what an asker that solves from the
   pairs itself asks, and the whole of a question that solves nothing,
   as the unification of indices, a walk that asks whether it met a type
   again, the lookup of a copy walked before, whether a lemma states a
@@ -123,9 +134,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - `typed.rs` is what crosses between a rule and its driver. A part is a
   `Typed`, which only a rule makes: its term, its type, the environment
   and the binders it was made under, and what the count holds of its
-  walk. Each driver walks every part through `Check::walked` (the
-  kernel's `infer` and `check`, the elaborator's `infer` and
-  `check_against`), so a part carries the record of the events of its
+  walk. Each driver walks every part between `Check::part_begins` and
+  `part_ends` (the kernel's `infer` and `check`, the elaborator's
+  `infer` and `check_against`), so a part carries the record of the events of its
   walk, which the rule that takes it places where it stands
   (`Check::stands`), once, wherever and whenever the part was walked,
   so a part may be held across any closure. A record taken where
@@ -135,7 +146,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`Check::take`, `Misplaced`), and a part stands twice only where
   nothing is counted (`again`). A part no rule takes is given up
   (`given_up`), and a question a search asks for its answer alone is
-  walked `aside`: a record no rule placed is read nowhere. A part read
+  walked aside (`aside_begins`): a record no rule placed is read nowhere. A part read
   and never taken would leave its events counted nowhere while its term
   stands, a fault of the driver, so the replay refuses, in every build,
   a record that holds events and was neither placed nor given up, nor
@@ -386,11 +397,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `Check::settle` over what is left once the member is whole; the kernel
   over the member, at its end. It answers what it refuses. Both runs
   write the same log and replay it by the same code, so the kernel takes
-  no count on trust. A part a later rule places is walked through
-  `Check::walked_apart`, and nothing inside it is read before it is
+  no count on trust. A part a later rule places is walked from
+  `Check::part_apart_begins`, and nothing inside it is read before it is
   taken. A driver that
   walks a part later than where it stands marks the place
-  (`Check::later`) and walks it inside `Check::resume`: its events are
+  (`Check::later`) and walks it between `Check::resume_begins` and
+  `resume_ends`: its events are
   replayed where the part stands. The kernel keeps nothing of a search:
   whoever searches what a path has left reads the log through a view
   that writes nothing (`writer/logged.rs`), and each event has a stamp
@@ -566,9 +578,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`Check::erased_in_front_of`), and writes the one in front between `Check::front_opens` and the
   close of the mark it gives (`front_closes`): the replay stands its
   events where the statement began, as the kernel walks it among the
-  statements of its sequence (`Event::Front`). The mark is data, and a
-  front still open where the member is settled is refused in every
-  build (`Wrong::FrontOpen`).
+  statements of its sequence (`Event::Front`). The mark is a bracket of
+  the count's, as every other (`Bracket`).
   A statement reserved in front (`Check::reserve`, `writer/writes.rs`)
   binds its name before its part is walked: its value is an unknown of
   the scope where it stands, and the name's value is a second unknown,
@@ -1022,7 +1033,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`View::BitsOf`). A declared function whose result is a float
   named by its bits at a closed number is the float literal of them
   (`equation.rs`), with `from_bits` found as the block states it read
-  (`Run::literal_of_bits`). The row of `Equal` at two literals is `Unit` or
+  (`Stating`). The row of `Equal` at two literals is `Unit` or
   `Empty` by their bits. A call of a function the rules compute whose
   operand a rule that compares opens is opened there
   (`convert.rs`, `operands_step`, the call at the bottom of a spine
@@ -1150,7 +1161,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   layout of its type, read where a rule that compares opens the call, as
   `layout` is. An integer, an address and the cells of an array are a
   word of the library, a definition stated `RepWord` that the block
-  states it read (`Run::rep_word`) and whose type at the call is compared
+  states it read (`Stating`) and whose type at the call is compared
   with the one `rep` states, by shape; a byte is the list of itself; a
   record is the tuple of `rep` of its fields with bytes; a value of
   several constructors, where it is one, the side of its constructor.
@@ -1263,8 +1274,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   the key, in a table shared as the admitted blocks are and frozen with
   them, so the first block of a shape admitted is the one every module
   gets. A refused block is not kept.
-- `Kernel::admit` runs them over a frozen block with `Admission`, whose
-  unknown is `Never`. It is the only maker of an `Admitted`. It takes
+- `Kernel::admit` runs them over a frozen block (`Frozen`). It is the
+  only maker of an `Admitted`. It takes
   the block before it is shared, since the block states what the walk
   kept of its levels, and gives it back shared; the kernels of the
   threads of a run (`Kernel::beside`) admit into one set of blocks.
