@@ -179,6 +179,78 @@ it waits only where the class is read: `levels/stated_reads.lus` asks
 the class of an argument whose binder's type the token given last
 fixes, a class the search itself decides.
 
+**What the searches stand inside.** The parts not placed where a
+search stands, by the place of the elaborator that walks them apart or
+announces the subject, as questions of `spent` on one check (each run
+holds the base):
+
+| Part | Site | base | tokens | memory |
+|---|---|---:|---:|---:|
+| A part whose ends meet or that writes locals, bound in front as a tuple | `loops.rs`, `writing_part` | 50 | 250 | 86 |
+| The value of a binding by a pattern or with `else`, which rows take | `statements.rs`, `statement` | 8 | 16 | 8 |
+| The scrutinee of a `match`, which rows take | `expression.rs`, `match_` | 2 | 2 | 2 |
+| An operand of an operation, typed before its rule is chosen | `expression.rs`, `walked` | 0 | 0 | 12 |
+| The value written to a cell, an operand of `write` | `places.rs`, `held_at` | 0 | 2 | 25 |
+| None | | 44 | 380 | 1072 |
+
+A branch of a `match` is none of them: the step that asks it holds its
+refinement while the driver walks it, and it is placed where it is
+walked. The programs: `tests/tokens/meetings.lus` (196 questions),
+`tests/meetings/used_once.lus`, `tests/matching/unreached.lus`,
+`tests/memory/locals.lus` for the first; `tests/tokens/open_pattern.lus`
+(`(h = got) = take();`) for the second; `tests/memory/reading_is_knowing.lus`
+(`mutable total = total + 1;`) and `tests/memory/fields.lus`
+(`mutable at.left = 5;`) for the operands. The ten rewrites the reading
+got wrong are all of the first two.
+
+The subjects not taken yet that searches stand after hide no place:
+the value of a definition or of a statement whose type is found from it
+(`definition.rs`, `typing.rs`, `bind_type`), the outer postfixes of an
+expression (`expression.rs`, `operand`), a tuple a part bound in front
+is opened by, and the steps of a written place. Their kind is a class
+or a field read once the part is typed, and the reading went past them
+with no wrong answer.
+
+**What placing them where they are walked takes.** For the first two,
+the rule of the part is known before the walk (a statement in front, a
+name, rows), so nothing of the rules forbids it. What forbids it is how
+a statement in front is written: after its part, since
+
+- the statements its own walk binds in front come before it: in
+  `match pick() { .Left { step(); } .Right { } }`
+  (`tests/tokens/meetings.lus`, `erased`) the call `pick()` is bound in
+  front of the statement before the `match` that holds it is;
+- the type of the part is the result of its meeting, decided once every
+  end is walked (`meetings.rs`, `decide`), and a value that gives a new
+  value is known so only once walked (`front.rs`, `bound_local`, the
+  verdict since its mark);
+- the rows choose for a scrutinee a split, a name or the default branch
+  it is given back to, after its type is known; a body two rows share
+  is a join point whose call is given each name's place
+  (`rows.rs`, `called`).
+
+So a part is placed where it is walked only once a statement in front
+can be opened before its part, with the statements its walk binds in
+front standing before it, and its type an unknown its meeting solves:
+a reservation that is not the last statement of the sequence, or fronts
+that nest (in front of the part's own statement). That is a change of
+`front.rs`, of the statements of a sequence in the kernel and of
+`meetings.rs`, a piece of its own. The rows would then take the
+scrutinee as a subject announced before it is walked, as a postfix's
+subject is.
+
+The operands stay walked apart: their rule is chosen by their types.
+Nothing of the path a search asks is in one: an operand is a value of
+the program, which holds no token, and a call that takes a token is no
+term (rule 6), bound in front, where it is placed.
+
+**So the wave closes with the index kept.** `Check::spent` and its
+index are the search's account of the statement in work (`count.rs`,
+What a path used), checked by the replay. The reading ahead, which
+agrees with it on every program as written, waits on
+`wip/search-reads-the-count-ahead` for statements in front opened before
+their parts; steps 2 to 4 of the brief wait with it.
+
 **Step 5, a token given last.** It waits on step 4: the search would
 read the uses of the call's other arguments from their records.
 

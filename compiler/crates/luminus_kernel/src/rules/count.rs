@@ -52,6 +52,13 @@
 //! finds erased is taken as one: the answer steers a search, which the
 //! replay checks.
 //!
+//! This index is the search's own account of the statement in work, and
+//! the count is not asked there: the engine reads a part only once its
+//! rule placed it, and a search often stands inside a part not placed
+//! yet, one bound in front of its statement once it is walked, a
+//! scrutinee whose rows choose where it stands, or an operand whose
+//! rule is chosen after it is typed.
+//!
 //! **What runs.** The log also holds what rule 6 of Rules reads of where
 //! a part stands (`action.rs`): each reason a mention or a call gives the
 //! member in work to be an action, kept by the replay where code runs,
