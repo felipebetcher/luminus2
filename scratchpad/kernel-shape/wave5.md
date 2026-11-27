@@ -134,7 +134,7 @@ commit or a few.
    `site_made`, `fitted`; `Place` becomes the driver's number.
 4. **Roles and instances are data.** `stated`, `content_of`, `cells_of`.
    Done; see "Step 4".
-5. **The open entry beside the unknown.** In work; see "Step 5". The table of entries in the
+5. **The open entry beside the unknown.** Done; see "Step 5". The table of entries in the
    kernel, `give` and its refusals, freezing that refuses an entry
    open, with tests of the kernel for each refusal. Removes the methods
    of entries, the kinds, and of `Writes` all but the trial.
@@ -601,54 +601,57 @@ run of one binary does not move.
   it. A block that failed still freezes its names with entries open in
   terms it drops: blocks not whole hold up to three on the base.
 
-**What step 5 has left.** The scope, and the tells that make the
-elaborator's own entry, which go with it:
+**Done: the scope of an entry is its environment.** `Run::level_of`,
+`Writes::within` and `Writes::open` are gone, and so is the elaborator's
+clock (`Elaboration::sees`, the spans, the times a binder opened and
+closed and an unknown was made).
 
-- `Run::level_of`, `Writes::within` and `Writes::open` read the
-  elaborator's tree of binders (`Elaboration::sees`, with the clock of
-  each binder opened and closed, and spans when a binder is entered
-  again). The table holds the environment of each entry. Read so far: a
-  walk taken up elsewhere stands in the environment its `Standing` kept
-  (`elsewhere`, `stand_in`), the same value, and a binder entered again
-  keeps its `Local` (`move_to`); the spans say what an unknown made
-  while a binder was closed does not see, which an environment that
-  lacks the binder's frame says too. So the scope is the environment,
-  and the spans have no counterpart: a binder entered again is the same
-  frame. The kernel's three uses are quote (`quote.rs`, the level of a
-  local seen from the scope now or from an entry's, and whether one
-  entry's scope is within another's or is open now) and the rule of a
-  variable (`typing.rs`, `variable`, the level of the binder it
-  writes). What is left to settle is a membership test of a local in an
-  environment, and its cost. A local knows no level today (`LocalNode`
-  has none); the level of the binder that put it in the writer's
-  environment is known where the rule opens the binder, so it can be
-  kept on the local, and membership is then "the value of the
-  environment at that level is this local". `State::lookup` finds a
-  value by walking frames from the innermost, O(the frames between the
-  scope and the local's frame): the frames are binder groups and
-  sequences, not statements, so this is the nesting of binding forms
-  between the two, where the tree answers in O(1) but for spans. Count
-  the frames walked on the base before choosing; if it is past a few,
-  a frame that keeps how many values stand outside it lets the walk
-  stop at the frame that holds the level, and nothing smaller than
-  that is known that keeps environments persistent. `within(outer,
-  inner)` is then whether `inner`'s environment holds the frame of
-  `outer`'s innermost value at its level, and `open(entry)` whether the
-  environment now does.
-- `Run::made`, `Writes::made_here`, `made_beside` and `Run::kind_unknown`:
-  the elaborator makes its own entry (purpose, place, refinement, where
-  it stood) at the moment the kernel makes the row, and every reader of
-  the elaborator's entries indexes them by the unknown, so an entry
-  made later than its row would shift the rest. What it needs of where
-  it stood is the spot (`Check::standing`), the refinement in force
-  (the check's, see beside the task) and `Standing`, of which the scope
-  is the point above. Once the scope is the table's, the entry can be
-  made where the elaborator takes what the kernel told
-  (`unknowns::told`, which every reader of the steps already goes
-  through), from a list of entries made with the spot and the
-  refinement: the same door as the kinds that wait.
-- The elaborator's `UnknownEntry::standing`, whose environment is the
-  table's.
+- A frame keeps how many values stand outside it (`FrameNode::outside`),
+  so the depth of an environment is O(1) and the value at a level is a
+  walk of the frames inside the one that holds it (`Region::at_level`).
+  A local the writer binds keeps the level of its binder
+  (`LocalNode::level`, set by `Check::bind_local`, the one way a rule
+  binds in the writer). A local is in a scope where the value of the
+  environment at its level is the local (`Check::level_in`,
+  `local_level`); one scope goes on from another where it holds the
+  other's innermost value at its level (`scope_within`, `scope_open`).
+- Chosen because it is plainly right: membership is a read of the
+  environment the entry already holds, nothing is recorded beside it,
+  and a binder entered again is the same frame. Over the base, before
+  choosing, the walk was 2.4 frames a read (at most 8).
+- The kernel's answers were held against the elaborator's tree at every
+  read of the 418 programs before the tree went: the same everywhere.
+- The printer names the scope now by the scope stack, and the scope of
+  an unknown by the locals of its environment (`Check::scope_local`).
+
+**Done: the entries made are told.** `Run::made`, `Run::kind_unknown`,
+`Writes::made_here` and `Writes::made_beside` are gone. The check keeps
+each entry it makes, how (`MadeAs`: here, beside another, raised, a
+kind), the spot and the refinement in force (`Check::take_made`); no
+checkpoint takes one back, since the elaborator's entries are indexed by
+the unknown's number. The kind's unknown is the writer's
+(`Writing::kind_unknown`, none for `Reads`).
+
+- The elaborator's table has one door (`elaboration::unknowns`), which
+  makes the elaborator's entry of each made first; the field is private
+  to `elaboration.rs`. A step is read beside it (`elaboration::step`),
+  since a step holds no entry. An attempt takes the list before it
+  keeps or gives up, and a statement before it starts, so an entry is of
+  the attempt and the statement it was made in.
+- The elaborator's entry keeps where it stood in its statement
+  (`InStatement`: what `self` and `Self` named, the aliases). Its scope
+  is the kernel's: `standing_of` reads the environment of the entry and
+  names it by the innermost binder of it the walk entered.
+- *What this settled that this file had not.* The elaborator's scope is
+  not the environment: the writer's environment holds binders the
+  elaborator never enters (the depth differs in 386 programs), so the
+  scope stays the elaborator's tree for its names, and only what an
+  entry sees is the environment.
+- *The refinement copy is gone.* `Elaboration::refined` and
+  `sync_refinement` are gone; every reader reads `Check::refinement`.
+  The copy lagged the check's at six reads over the programs (four where
+  a walk waits, two where a comparison waits), and every program says
+  the same with the check's.
 
 **Costs.** One check of the base of the library: 22.10 to 22.20 G
 instructions (from 21.60 to 21.65), 44.7 to 45.6 MB. The rise is the
@@ -772,12 +775,9 @@ before.
 
 ## Beside the task
 
-- *The elaborator's refinement is a copy of the check's.*
-  `Elaboration::refined` is set from `Check::refinement` by
-  `sync_refinement` at nine places, and every unknown and step the
-  elaborator makes keeps it. A question of a kind kept by the kernel
-  now keeps the check's. One place for it is the check's, read where
-  the elaborator makes an entry or a step.
+- *A doc comment of no field.* `Elaboration` had two lines of a doc
+  comment whose field was gone, which read as the start of the next
+  field's; removed.
 - *The records of a block cost 0.85 G on the base.* The merge of
   `23ae4c15` alone moves one check of the base from 22.12 to 22.14 G to
   22.95 to 23.09 G. Not read further here: the session of the records

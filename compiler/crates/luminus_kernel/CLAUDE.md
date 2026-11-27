@@ -177,7 +177,13 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   raise makes its entry given at once (`give_part`), of the type of what
   typed its term. The checkpoint takes back the
   values given since and gives up the entries made since. A block that
-  stands has no open entry left (`Check::entries_open`).
+  stands has no open entry left (`Check::entries_open`). The scope of an
+  entry is its environment: a local the writer binds keeps the level of
+  its binder (`Check::bind_local`), and a local is in a scope where the
+  value there at its level is the local (`Check::local_level`,
+  `scope_within`). Each entry made is told to the driver with the spot
+  and the refinement (`Check::take_made`), not taken back by a
+  checkpoint.
 - `writer/writes.rs` and `writer/quote.rs` are the rules that only a run
   that writes a block with unknowns reaches (`Writes`): an unknown, a
   value written back as a term, the statements a sequence binds in front
