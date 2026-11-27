@@ -73,6 +73,7 @@
 //! O(the terms): where each site stands. The variance of a path is the
 //! place of its first site joined with the variance below it.
 
+use crate::rules::facts::Edge;
 use std::sync::Arc;
 
 use luminus_structures::Id;
@@ -688,9 +689,9 @@ fn defined_at<'b>(
     Ok(block.levels().defined(*last).map(|atoms| (block, atoms)))
 }
 
-/// Gives the levels a path comes to with every `max` read: each a path,
-/// or none for the lowest level, and how far above it. One path for a
-/// path that is a level of its own. O(the levels it comes to).
+/// The levels a path comes to with every `max` read: each a path, or
+/// none for the lowest level, and how far above it. One path for a path
+/// that is a level of its own. O(the levels it comes to).
 ///
 /// # Errors
 ///
@@ -703,21 +704,21 @@ pub fn read_whole(
     sites: &[Site],
     steps: u32,
     budget: &mut u64,
-    part: &mut impl FnMut(Option<Vec<Site>>, u32),
-) -> Result<(), Wrong> {
+) -> Result<Vec<Edge>, Wrong> {
+    let mut parts = Vec::new();
     let mut work = vec![(sites.to_vec(), steps)];
     while let Some((sites, steps)) = work.pop() {
         *budget = budget
             .checked_sub(1)
             .ok_or(Wrong::Bound(crate::Budget::Steps))?;
         let Some((read, atoms)) = defined_at(block, &sites)? else {
-            part(Some(sites), steps);
+            parts.push((Some(sites), steps));
             continue;
         };
         for atom in atoms {
             let steps = up(steps, atom.steps)?;
             match atom.level {
-                None => part(None, steps),
+                None => parts.push((None, steps)),
                 Some(site) => {
                     let mut below = sites[..sites.len() - 1].to_vec();
                     below.extend(sites_of(read, site)?);
@@ -726,7 +727,7 @@ pub fn read_whole(
             }
         }
     }
-    Ok(())
+    Ok(parts)
 }
 
 /// The block the mention at a site of a block reads.
@@ -907,8 +908,8 @@ fn suffix(
     Ok(found)
 }
 
-/// Gives each edge that leaves a path in a block: the path it goes to, or
-/// none for the lowest level, and its steps. They are the edges the block
+/// Each edge that leaves a path in a block: the path it goes to, or none
+/// for the lowest level, and its steps. They are the edges the block
 /// states from the path, the same path under each mention that is one
 /// with a mention on it, and the edges that leave the rest of the path in
 /// the block read under its first site. O(depth) lookups for each block on
@@ -916,13 +917,9 @@ fn suffix(
 ///
 /// # Errors
 ///
-/// `Malformed` where a site on the way is of no mention, and what `edge`
-/// refuses.
-pub fn leaving(
-    block: &Block,
-    sites: &[Site],
-    edge: &mut impl FnMut(Option<Vec<Site>>, u32) -> Result<(), Wrong>,
-) -> Result<(), Wrong> {
+/// `Malformed` where a site on the way is of no mention.
+pub fn leaving(block: &Block, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
+    let mut edges = Vec::new();
     let (mut block, mut before) = (block, 0);
     loop {
         let below = &sites[before..];
@@ -935,7 +932,7 @@ pub fn leaving(
                     None => None,
                     Some(upper) => Some(under(sites_of(block, upper)?)),
                 };
-                edge(upper, stated.steps)?;
+                edges.push((upper, stated.steps));
             }
         }
         for split in 1..below.len() {
@@ -961,12 +958,12 @@ pub fn leaving(
                 if leaves {
                     let mut other = sites_of(block, one.to)?;
                     other.extend(&below[split..]);
-                    edge(Some(under(other)), 0)?;
+                    edges.push((Some(under(other)), 0));
                 }
             }
         }
         if below.len() < 2 {
-            return Ok(());
+            return Ok(edges);
         }
         block = block_at(block, below[0])?.0;
         before += 1;
@@ -1060,7 +1057,7 @@ pub fn check_table(block: &Block) -> Result<(), Wrong> {
         {
             return Err(Wrong::Level);
         }
-        leaving(block, &sites, &mut |upper, steps| {
+        for (upper, steps) in leaving(block, &sites)? {
             let upper = match upper {
                 None => 0,
                 Some(upper) => rank_at(block, &upper)?,
@@ -1068,8 +1065,7 @@ pub fn check_table(block: &Block) -> Result<(), Wrong> {
             if !at_most(raised, steps, upper) {
                 return Err(Wrong::Level);
             }
-            Ok(())
-        })?;
+        }
     }
     // Two mentions that are one, read through other blocks: a level one
     // of those blocks raised under the mention has the rank of the same

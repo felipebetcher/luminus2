@@ -173,16 +173,12 @@ impl LeastRanks {
         level: Reached,
         rank: u32,
     ) -> Result<Option<VecDeque<(Reached, u32)>>, Wrong> {
-        let (mut edges, path) = (Vec::new(), self.path(level));
-        let mut edge = |upper, steps| {
-            edges.push((upper, steps));
-            Ok(())
-        };
-        facts.kept(&path, &mut edge)?;
+        let path = self.path(level);
+        let mut edges = facts.kept(&path);
         if self.through_links {
-            facts.linked(&path, &mut edge)?;
+            edges.extend(facts.linked(&path)?);
         }
-        facts.read(&path, &mut edge)?;
+        edges.extend(facts.read(&path)?);
         let mut asked = VecDeque::with_capacity(edges.len());
         for (upper, steps) in edges {
             let needed = up(rank, steps)?;
@@ -289,11 +285,7 @@ impl Ranks for LeastRanks {
             }
             for level in under {
                 let rank = self.rank(facts, level)?;
-                let mut twins = Vec::new();
-                facts.twin(&self.path(level), mention, other, &mut |twin, steps| {
-                    twins.push((twin, steps));
-                    Ok(())
-                })?;
+                let twins = facts.twin(&self.path(level), mention, other)?;
                 let mut asked = VecDeque::with_capacity(twins.len());
                 for (twin, steps) in twins {
                     if let Some(twin) = twin {

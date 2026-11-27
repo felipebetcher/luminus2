@@ -42,7 +42,9 @@ pub use rules::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
 pub use rules::join::{
     DeclaringJoin, DeclaringLabel, JoinBinding, JoinFunction, LabelBinding, LabelEntry, LabelTyped,
 };
-pub use rules::judgment::{Bound as Reached, DepthBinder, FactAsked, JudgedFacts, Judgment};
+pub use rules::judgment::{
+    Bound as Reached, DepthBinder, Fact, FactRead, JudgedFacts, Judgment, Premises,
+};
 pub use rules::layout_node::{LayoutNode, ScalarKind};
 pub use rules::level::{Found, Level};
 pub use rules::matching::{

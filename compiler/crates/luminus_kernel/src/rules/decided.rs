@@ -36,7 +36,7 @@ use luminus_terms::arithmetic::Certificate;
 use crate::rules::asked::Asked;
 use crate::rules::certificate::refutes;
 use crate::rules::check::Check;
-use crate::rules::judgment::{FactAsked, Judgment};
+use crate::rules::judgment::{Fact, FactRead, JudgedFacts, Judgment, Premises};
 use crate::rules::parts::{PartAt, PartStep, Parts};
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::typed::{Fresh, Typed};
@@ -151,16 +151,27 @@ impl<'s> Check<'s> {
         part: Value,
         types: &[Value],
     ) -> Result<Option<Vec<usize>>, Refusal> {
-        let mut read = vec![false; types.len()];
-        let mut facts = |check: &mut Self, asked: FactAsked| {
-            let first = check.first_answering(asked, types)?;
-            if let Some(place) = first {
-                read[place] = true;
+        let given: Vec<Fact> = types
+            .iter()
+            .map(|&type_| Fact { type_, over: false })
+            .collect();
+        let mut read = Vec::new();
+        let holds = self
+            .judge_type(
+                judgment,
+                part,
+                &mut JudgedFacts::Given(&given),
+                Premises::Fail,
+                &mut read,
+            )?
+            .is_none();
+        let mut places = vec![false; types.len()];
+        for read in read {
+            if let FactRead::Fact { place, .. } = read {
+                places[place] = true;
             }
-            Ok(first.is_some())
-        };
-        let holds = self.judge_type(judgment, part, &mut facts)?.is_none();
-        let places = (0..types.len()).filter(|&place| read[place]).collect();
+        }
+        let places = (0..types.len()).filter(|&place| places[place]).collect();
         Ok(holds.then_some(places))
     }
 }

@@ -345,32 +345,34 @@ const DECIDERS: &[Decider] = &[
     ),
     // What the walk of a judgment asks of the facts, a part or a premise
     // of an instance, is asked by the walk and answered by one reader of
-    // a list of fact types, the first that answers (`Check::first_answering`); the elaborator's
-    // facts are the scope's, and a premise is a part of the goal.
+    // the facts it is given as data, the first that answers
+    // (`Check::fact_answering`); a premise no fact answers the elaborator
+    // owes, and searches as a part of the goal once the walk hands it
+    // back (`FactRead::Owed`).
     (
         "FactAsked::",
         "luminus_kernel/",
         &[
             (
-                "luminus_kernel/src/rules/judgment.rs method first_answering",
-                "the one reader of facts, of whoever holds them as types: the first that answers",
+                "luminus_kernel/src/rules/judgment.rs method fact_answering",
+                "the one reader of facts, of whoever gives them: the first that answers",
             ),
             (
                 "luminus_kernel/src/rules/judgment.rs method leaf",
                 "the walk asks a part",
             ),
             (
-                "luminus_kernel/src/rules/judgment.rs method declared",
+                "luminus_kernel/src/rules/judgment.rs method premise",
                 "the walk asks a premise of an instance",
             ),
         ],
     ),
     (
-        "FactAsked::",
+        "FactRead::Owed",
         "luminus_elaborator/",
         &[(
             "luminus_elaborator/src/judgment.rs free judged",
-            "the elaborator's facts: those of the scope at a part, a premise a part of the goal (`Goal::named_part`)",
+            "a premise the walk owes, searched as a part of the goal (`Goal::named_part`)",
         )],
     ),
     // A member is paired with its block where a mention is resolved, or
@@ -764,11 +766,6 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_elaborator/src/expression.rs free unapplied",
                 "a fit tried and given up: whether a name stands for the function expected",
-            ),
-            (
-                "luminus_elaborator/src/judgment.rs free instance",
-                "a fit tried and given up: whether a fact of function type holds at a part, \
-                 its binders the unknowns the fit solves",
             ),
             (
                 "luminus_elaborator/src/measure.rs free fitted",
@@ -1426,59 +1423,36 @@ fn the_oracle_and_the_rules_name_nothing_of_the_writer() {
 }
 
 /// The functions of the kernel a driver may hand code of its own, each
-/// with why it may. Every other one answers, and calls nothing of
-/// whoever drives it: a driver runs its own code between the two ends of
-/// a bracket (`count.rs`, `Bracket`), or advances a step, or gives data.
+/// with why it may. Everywhere else the kernel answers and calls nothing
+/// of whoever drives it, which runs its own code between the two ends of
+/// a bracket (`count.rs`, `Bracket`), advances a step, or gives data, as
+/// the facts of a judgment are given (`judgment.rs`). What is listed is
+/// whoever finds the ranks, the one call of the kernel, and a search of
+/// the proposer's own in `writer/`, which the kernel never runs.
 const HANDED_CODE: &[(&str, &str)] = &[
-    (
-        "luminus_kernel/src/rules/judgment.rs judge_type",
-        "the facts of the scope, asked as the walk of a judgment reaches each part: a premise \
-         that is no judgment is a search of the driver's",
-    ),
-    (
-        "luminus_kernel/src/rules/facts.rs kept",
-        "a visitor of the facts kept, handed each edge: whoever finds the ranks reads through it",
-    ),
-    (
-        "luminus_kernel/src/rules/facts.rs linked",
-        "a visitor of the facts kept, handed each edge: whoever finds the ranks reads through it",
-    ),
-    (
-        "luminus_kernel/src/rules/facts.rs twin",
-        "a visitor of the facts kept, handed each edge: whoever finds the ranks reads through it",
-    ),
-    (
-        "luminus_kernel/src/rules/facts.rs read",
-        "a visitor of the facts kept, handed each edge: whoever finds the ranks reads through it",
-    ),
-    (
-        "luminus_kernel/src/rules/level.rs read_whole",
-        "a visitor of the levels a block states, handed each part: no check is open",
-    ),
-    (
-        "luminus_kernel/src/rules/level.rs leaving",
-        "a visitor of the levels a block states, handed each edge: no check is open",
-    ),
+    ("luminus_kernel/src/oracle/admit.rs admit", RANKS),
+    ("luminus_kernel/src/oracle/admit.rs admit_trying", RANKS),
+    ("luminus_kernel/src/oracle/admit.rs admit_shape", RANKS),
     (
         "luminus_kernel/src/writer/rule_stands.rs rule_stands",
-        "the proposer's own question, which `Kernel::admit` never asks: two orders it states, \
-         read by a shared reference",
+        "the proposer's own search for an order its rule ends under, which `Kernel::admit` never \
+         runs: it is handed the proposer's two orders, read by a shared reference",
     ),
 ];
+
+/// Why the kernel asks whoever finds the ranks (`facts.rs`, `Ranks`).
+const RANKS: &str = "whoever finds the ranks, asked as each fact about levels comes: its \
+    answer steers the walk where a rule asks whether two mentions are one, so it cannot be data \
+    given before the walk; it is handed the facts by a shared reference, holds nothing of whoever \
+    runs the rules, and is trusted for nothing, every fact checked against the ranks it states \
+    at the end";
 
 /// No public function of the kernel takes code of whoever drives it but
 /// those of `HANDED_CODE`: a closure, a function, or a name of one.
 #[test]
 fn the_kernel_runs_no_code_of_whoever_drives_it() {
     let markers = [
-        "impl Fn",
-        "dyn Fn",
-        "FnMut",
-        "FnOnce",
-        "JudgedFacts",
-        "Edge<",
-        "Opens<",
-        "Stops<",
+        "impl Fn", "dyn Fn", "FnMut", "FnOnce", "Opens<", "Stops<", "Ranks",
     ];
     let mut found = Vec::new();
     for file in sources() {

@@ -86,14 +86,36 @@
 //! chain that does not end stops at the bound of the stack (`Bound`,
 //! which only refuses).
 //!
-//! **The facts** are whoever runs the walk's: the kernel's are the types
-//! of the hypotheses of the decided term, each `J(X)` holding at a part
-//! that converts with `X`; an elaborator's are those of its scope, and it
-//! keeps the instance of each it used for the term.
+//! **The facts** are data whoever runs the walk gives it (`Fact`), in
+//! order, and the walk calls no one. The kernel's are the types of the
+//! hypotheses of the decided term, or the facts among the locals a
+//! lambda captures with; an elaborator's are those of its scope. A fact
+//! `J(X)` holds at a part that converts with `X`. A fact over
+//! parameters, a function type whose result is `J(X)`, holds at a part
+//! its binders can be found for: matched as a rule of computation's left
+//! side is (`computation.rs`), the binders that stand alone in `X` given
+//! what stands at their place in the part, and then checked, the fact at
+//! those values proving `J` of a part that converts with the part
+//! (`over_answers`). The walk answers what it read, in its order
+//! (`FactRead`), so whoever proposes the term writes the instance of each
+//! fact used.
+//!
+//! **A premise that is no judgment**, as `0 < size(T)`, is answered by
+//! a fact that converts with it. Where none does, the kernel's walk
+//! fails there; an elaborator's walk takes it to hold and hands it back
+//! where it read it (`Premises::Owed`), for the elaborator to search. A
+//! walk is one conjunction and stops at its first part that fails, so a
+//! premise owed fails the judgment exactly where it would have stopped
+//! the walk: at the first owed that fails, in the order read, before
+//! anything the walk found after it. While two answers are compared to
+//! tell a `type` met again (`walk.rs`, `final_answer`), a premise makes
+//! the answer not final, so the `type` is read again, in either walk.
 //!
 //! Time: one visit of each part, each `type` at given parameters read
-//! once, each part asked of the facts by one comparison for each fact.
-//! Space: the `type`s and `match`es being read and read to their end.
+//! once, each part asked of the facts by one comparison for each fact,
+//! and for a fact over parameters a match of its result, as deep as the
+//! part. Space: the `type`s and `match`es being read and read to their
+//! end, and what was read.
 
 use luminus_terms::{AtDeclared, Class, Declaration, Kind, Known, Member, Polarity, Target};
 
@@ -104,7 +126,9 @@ use crate::rules::check::Check;
 use crate::rules::known::Premise;
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::shape::GoalHead;
-use crate::rules::value::{Arguments, Elimination, Head, RigidNode, Value};
+use crate::rules::value::{
+    Arguments, Elimination, Environment, Head, Local, Neutral, RigidNode, Value,
+};
 use crate::rules::walk::{Kept, Part, Property, Shape};
 
 type Rule<T> = Result<T, Refusal>;
@@ -114,13 +138,51 @@ pub use luminus_terms::Judgment;
 /// A goal of a judgment: the judgment, and the type it is asked of.
 pub type Asked = (Judgment, Value);
 
-/// The facts of whoever runs the walk: whether one holds of a part or of
-/// a premise.
-pub type JudgedFacts<'f, 's> = dyn FnMut(&mut Check<'s>, FactAsked) -> Rule<bool> + 'f;
-
-/// What the walk asks of the facts of whoever runs it.
+/// A fact a walk of a judgment may read: its type, and whether it is over
+/// parameters, a function type to a judgment that answers at a part its
+/// binders are found for.
 #[derive(Clone, Copy, Debug)]
-pub enum FactAsked {
+pub struct Fact {
+    pub type_: Value,
+    pub over: bool,
+}
+
+/// The facts a walk reads, in their order: given, or the facts among
+/// the locals of an environment, found the first time one is asked.
+pub enum JudgedFacts<'f> {
+    Given(&'f [Fact]),
+    Among(Environment, Option<Vec<Fact>>),
+}
+
+/// What a premise that is no judgment and no fact answers is to a walk.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Premises {
+    /// It fails: the kernel's, which searches nothing.
+    Fail,
+    /// It is taken to hold and handed back where it was read
+    /// (`FactRead::Owed`): whoever proposes searches it.
+    Owed,
+}
+
+/// What a walk of a judgment read, in its order.
+#[derive(Clone, Debug)]
+pub enum FactRead {
+    /// The fact at `place` answered a part or a premise, at the values
+    /// found for its binders (none for a fact over no parameter), and
+    /// proves `type_` there.
+    Fact {
+        place: usize,
+        binders: Vec<Value>,
+        type_: Value,
+    },
+    /// A premise no fact answered, of the instance at the part `failing`,
+    /// taken to hold: whoever proposes owes it.
+    Owed { premise: Value, failing: Value },
+}
+
+/// What the walk asks of its facts.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum FactAsked {
     /// Whether a fact `J(X)` holds at a part: of the judgment, or one that
     /// answers for it (`Judgment::answered_by`), at a type `X` that
     /// converts with the part.
@@ -142,11 +204,13 @@ pub enum Bound {
     Top,
 }
 
-/// The judgment of a walk, the facts it reads, and the bounds the reach
-/// found, in the order of the type.
-struct Judging<'a, 'f, 's> {
+/// The judgment of a walk, the facts it reads, what it read, and the
+/// bounds the reach found, in the order of the type.
+struct Judging<'a, 'f> {
     judgment: Judgment,
-    facts: &'a mut JudgedFacts<'f, 's>,
+    facts: &'a mut JudgedFacts<'f>,
+    premises: Premises,
+    read: &'a mut Vec<FactRead>,
     bounds: Vec<Bound>,
     /// Whether a value that waits holds: what a type mentions, read
     /// where it is declared, its variables given at each use.
@@ -223,6 +287,9 @@ impl<'s> Check<'s> {
 
     /// Whether `type_` has the property `judgment` under the facts:
     /// none where it does, and otherwise the first part that does not.
+    /// What it read is added to `read`, in its order: where it handed a
+    /// premise back (`Premises::Owed`), the judgment holds only where
+    /// each owed does, and fails at the first that does not.
     ///
     /// # Errors
     ///
@@ -232,11 +299,15 @@ impl<'s> Check<'s> {
         &mut self,
         judgment: Judgment,
         type_: Value,
-        facts: &mut JudgedFacts<'_, 's>,
+        facts: &mut JudgedFacts<'_>,
+        premises: Premises,
+        read: &mut Vec<FactRead>,
     ) -> Rule<Option<Value>> {
         let mut judging = Judging {
             judgment,
             facts,
+            premises,
+            read,
             bounds: Vec::new(),
             open: false,
         };
@@ -255,10 +326,12 @@ impl<'s> Check<'s> {
     /// The unknown a part waits on, `NotAType` for what is no type, and
     /// the bound of the check.
     pub fn reach(&mut self, type_: Value) -> Rule<Option<Vec<Bound>>> {
-        let mut none = |_: &mut Self, _: FactAsked| Ok(false);
+        let mut read = Vec::new();
         let mut judging = Judging {
             judgment: Judgment::Depth,
-            facts: &mut none,
+            facts: &mut JudgedFacts::Given(&[]),
+            premises: Premises::Fail,
+            read: &mut read,
             bounds: Vec::new(),
             open: false,
         };
@@ -281,39 +354,272 @@ impl<'s> Check<'s> {
         Ok(Some(judging.bounds))
     }
 
-    /// The first fact, of the types given, that answers what the walk
-    /// asks: a fact `J(X)` of the judgment asked, or of one that answers
-    /// for it, at a part that converts with `X`; a fact of a premise that
-    /// is no judgment where its type converts with the premise. The one
-    /// reader of the facts of a judgment, whoever holds them: the
-    /// hypotheses of a decided term, the locals a lambda captures with. A
-    /// fact after the first that answers is read by nothing, so a decided
-    /// term that holds it is refused (`asked.rs`). O(the facts), one
-    /// comparison each.
+    /// The first fact that answers what the walk asks: a fact `J(X)` of
+    /// the judgment asked, or of one that answers for it, at a part that
+    /// converts with `X`, or a fact over parameters whose binders are
+    /// found for the part (`over_answers`); a fact of a premise that is no
+    /// judgment where its type converts with the premise. The one reader
+    /// of the facts of a judgment, whoever gives them: the hypotheses of a
+    /// decided term, the locals a lambda captures with, the scope of an
+    /// elaborator. A fact after the first that answers is read by
+    /// nothing, so a decided term that holds it is refused (`asked.rs`).
+    /// O(the facts), one comparison each.
     ///
     /// # Errors
     ///
     /// At the bound of the check.
-    pub(crate) fn first_answering(
+    fn fact_answering(
         &mut self,
         asked: FactAsked,
-        types: &[Value],
-    ) -> Result<Option<usize>, Wrong> {
-        for (place, &type_) in types.iter().enumerate() {
-            let answers = match asked {
-                FactAsked::Part(judgment, part) => match self.judgment_goal(type_)? {
-                    Some((fact, of)) => {
-                        judgment.answered_by(fact) && self.converts_as_it_stands(of, part)?
-                    }
-                    None => false,
-                },
-                FactAsked::Premise(premise) => self.converts_as_it_stands(type_, premise)?,
+        facts: &mut JudgedFacts<'_>,
+    ) -> Rule<Option<FactRead>> {
+        if let JudgedFacts::Among(environment, None) = *facts {
+            let found = self.facts_among(environment)?;
+            *facts = JudgedFacts::Among(environment, Some(found));
+        }
+        let given: &[Fact] = match facts {
+            JudgedFacts::Given(given) => given,
+            JudgedFacts::Among(_, found) => found.as_deref().unwrap_or_default(),
+        };
+        for (place, &fact) in given.iter().enumerate() {
+            let read = match (asked, fact.over) {
+                (FactAsked::Part(judgment, part), true) => self
+                    .over_answers(judgment, fact.type_, part)?
+                    .map(|(binders, type_)| FactRead::Fact {
+                        place,
+                        binders,
+                        type_,
+                    }),
+                (FactAsked::Part(judgment, part), false) => {
+                    let answers = match self.judgment_goal(fact.type_)? {
+                        Some((answering, of)) => {
+                            judgment.answered_by(answering)
+                                && self.converts_as_it_stands(of, part)?
+                        }
+                        None => false,
+                    };
+                    answers.then(|| FactRead::Fact {
+                        place,
+                        binders: Vec::new(),
+                        type_: fact.type_,
+                    })
+                }
+                (FactAsked::Premise(_), true) => None,
+                (FactAsked::Premise(premise), false) => self
+                    .converts_as_it_stands(fact.type_, premise)?
+                    .then(|| FactRead::Fact {
+                        place,
+                        binders: Vec::new(),
+                        type_: fact.type_,
+                    }),
             };
-            if answers {
-                return Ok(Some(place));
+            if read.is_some() {
+                return Ok(read);
             }
         }
         Ok(None)
+    }
+
+    /// The facts among the locals of an environment: each whose type is a
+    /// judgment or a proposition. O(the locals).
+    fn facts_among(&mut self, mut environment: Environment) -> Rule<Vec<Fact>> {
+        let mut facts = Vec::new();
+        while let Some(frame) = environment.frame {
+            let node = self.state.region.frames[frame.0];
+            for position in node.start..node.start + environment.visible {
+                let Some(Value::Local(local)) = self.state.region.value(position) else {
+                    continue;
+                };
+                let type_ = self.state.region.locals[local.0].type_;
+                if self.judgment_goal(type_)?.is_some()
+                    || matches!(self.class_of(type_), Ok(class) if class.proposition)
+                {
+                    facts.push(Fact { type_, over: false });
+                }
+            }
+            environment = node.parent;
+        }
+        Ok(facts)
+    }
+
+    /// The values for the binders of a fact over parameters at which it
+    /// proves `judgment` of `part`, and what it proves there: its result
+    /// matched against `J(part)`, each binder given what stands at its
+    /// place (`matched`), and then checked, the fact at those values
+    /// proving the judgment of a part that converts with `part`. None
+    /// where a binder is not found or the check fails: the binders are
+    /// found by a match, and nothing is taken on it. O(the binders and
+    /// the nodes of the part matched).
+    fn over_answers(
+        &mut self,
+        judgment: Judgment,
+        fact: Value,
+        part: Value,
+    ) -> Rule<Option<(Vec<Value>, Value)>> {
+        if !matches!(self.weak_head(fact)?, Value::FunctionType(_)) {
+            return Ok(None);
+        }
+        let mut telescope = self.telescope(fact)?;
+        let mut binders = Vec::new();
+        while telescope.given() < telescope.count() {
+            let type_ = self.parameter(&telescope)?;
+            let variable = self.state.region.local(type_);
+            let Value::Local(local) = variable else {
+                return Err(Wrong::Malformed.into());
+            };
+            self.give(&mut telescope, variable)?;
+            binders.push(local);
+        }
+        let result = self.result(&telescope)?;
+        let Some((answering, of)) = self.judgment_goal(result)? else {
+            return Ok(None);
+        };
+        if !judgment.answered_by(answering) {
+            return Ok(None);
+        }
+        let mut found = vec![None; binders.len()];
+        if !self.matched(of, part, &binders, &mut found)? {
+            return Ok(None);
+        }
+        let Some(values) = found.into_iter().collect::<Option<Vec<Value>>>() else {
+            return Ok(None);
+        };
+        let mut telescope = self.telescope(fact)?;
+        for &value in &values {
+            self.give(&mut telescope, value)?;
+        }
+        let proved = self.result(&telescope)?;
+        let Some((_, of)) = self.judgment_goal(proved)? else {
+            return Ok(None);
+        };
+        Ok(self
+            .converts_as_it_stands(of, part)?
+            .then_some((values, proved)))
+    }
+
+    /// Whether `pattern`, a value over the variables `binders`, matches
+    /// `target`: a binder is given the value at its place, or, given one
+    /// already, that value converts with this one; a mention of one
+    /// former, and a call of one variable, are matched argument by
+    /// argument; anything else converts. A match only proposes, and
+    /// whoever asks checks what it found. O(the nodes of the pattern), a
+    /// level of the stack for each level of it.
+    fn matched(
+        &mut self,
+        pattern: Value,
+        target: Value,
+        binders: &[Local],
+        found: &mut [Option<Value>],
+    ) -> Rule<bool> {
+        self.nested(|check| {
+            let pattern = check.weak_head(pattern)?;
+            if let Value::Local(local) = pattern
+                && let Some(at) = binders.iter().position(|&binder| binder == local)
+            {
+                return match found[at] {
+                    None => {
+                        found[at] = Some(target);
+                        Ok(true)
+                    }
+                    Some(value) => Ok(check.converts_as_it_stands(value, target)?),
+                };
+            }
+            let target = check.weak_head(target)?;
+            match (pattern, target) {
+                (Value::Rigid(one), Value::Rigid(other)) => {
+                    let (one, other) = (
+                        check.state.region.rigids[one.0],
+                        check.state.region.rigids[other.0],
+                    );
+                    if check.state.same_global(one.global(), other.global()) {
+                        let none = Arguments::NONE;
+                        let (one, other) = (
+                            one.arguments.unwrap_or(none),
+                            other.arguments.unwrap_or(none),
+                        );
+                        return check.arguments_matched(one, other, binders, found);
+                    }
+                }
+                (Value::Neutral(one), Value::Neutral(other)) => {
+                    if let Some(answer) = check.spine_matched(one, other, binders, found)? {
+                        return Ok(answer);
+                    }
+                }
+                _ => {}
+            }
+            Ok(check.converts_as_it_stands(pattern, target)?)
+        })
+    }
+
+    /// Two runs of arguments matched one by one (`matched`).
+    fn arguments_matched(
+        &mut self,
+        pattern: Arguments,
+        target: Arguments,
+        binders: &[Local],
+        found: &mut [Option<Value>],
+    ) -> Rule<bool> {
+        if pattern.count != target.count {
+            return Ok(false);
+        }
+        for position in 0..pattern.count {
+            let (Some(one), Some(other)) = (
+                self.state.region.value(pattern.start + position),
+                self.state.region.value(target.start + position),
+            ) else {
+                return Err(Wrong::Malformed.into());
+            };
+            if !self.matched(one, other, binders, found)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Two calls of one variable matched argument by argument, the calls
+    /// they apply first first (`matched`); none for two neutrals of
+    /// another kind, which convert or not.
+    fn spine_matched(
+        &mut self,
+        pattern: Neutral,
+        target: Neutral,
+        binders: &[Local],
+        found: &mut [Option<Value>],
+    ) -> Rule<Option<bool>> {
+        let (one, other) = (
+            self.state.region.neutrals[pattern.0],
+            self.state.region.neutrals[target.0],
+        );
+        let (Head::Local(head), Head::Local(other_head)) = (one.head, other.head) else {
+            return Ok(None);
+        };
+        let (Some(Elimination::Apply(arguments)), Some(Elimination::Apply(other_arguments))) =
+            (one.elimination, other.elimination)
+        else {
+            return Ok(None);
+        };
+        if head != other_head {
+            return Ok(Some(false));
+        }
+        match (one.of, other.of) {
+            (None, None) => {}
+            (Some(inner), Some(other_inner)) => {
+                match self
+                    .nested(|check| check.spine_matched(inner, other_inner, binders, found))?
+                {
+                    Some(true) => {}
+                    Some(false) => return Ok(Some(false)),
+                    None => return Ok(None),
+                }
+            }
+            _ => return Ok(Some(false)),
+        }
+        Ok(Some(self.arguments_matched(
+            arguments,
+            other_arguments,
+            binders,
+            found,
+        )?))
     }
 
     /// The first part of a type that mentions a former of its thread
@@ -325,10 +631,12 @@ impl<'s> Check<'s> {
     ///
     /// The unknown a part waits on, and the bound of the check.
     pub fn mentions_of_its_thread(&mut self, type_: Value) -> Rule<Option<Value>> {
-        let mut none = |_: &mut Self, _: FactAsked| Ok(false);
+        let mut read = Vec::new();
         let mut judging = Judging {
             judgment: Judgment::NoMask,
-            facts: &mut none,
+            facts: &mut JudgedFacts::Given(&[]),
+            premises: Premises::Fail,
+            read: &mut read,
             bounds: Vec::new(),
             open: true,
         };
@@ -399,7 +707,7 @@ impl<'s> Check<'s> {
 /// otherwise the first part that does not.
 type Judged = Option<Value>;
 
-impl<'s> Property<'s> for Judging<'_, '_, 's> {
+impl<'s> Property<'s> for Judging<'_, '_> {
     type Answer = Judged;
 
     fn asked(&self) -> crate::rules::walk::Asked {
@@ -416,7 +724,11 @@ impl<'s> Property<'s> for Judging<'_, '_, 's> {
             return Err(Refusal::Stuck(unknown));
         }
         // A fact that holds at a part decides it before the rules look.
-        if judgment != Judgment::Depth && (self.facts)(check, FactAsked::Part(judgment, type_))? {
+        if judgment != Judgment::Depth
+            && let Some(read) =
+                check.fact_answering(FactAsked::Part(judgment, type_), self.facts)?
+        {
+            self.read.push(read);
             return Ok(Some(None));
         }
         let holds = Ok(Some(None));
@@ -562,7 +874,7 @@ impl<'s> Property<'s> for Judging<'_, '_, 's> {
     }
 }
 
-impl<'s> Judging<'_, '_, 's> {
+impl<'s> Judging<'_, '_> {
     /// A variable, an application of one, a projection and a call that
     /// does not reduce hold only by a fact, but for `Splits` one whose
     /// sort is `free Type` or `ghost Type`; each reaches `depth` of
@@ -630,16 +942,43 @@ impl<'s> Judging<'_, '_, 's> {
         for premise in premises {
             let failed = match premise {
                 Premise::Judged(premise, part) if premise == judgment => check.walk(self, part)?,
-                Premise::Judged(premise, part) => check.judge_type(premise, part, self.facts)?,
-                Premise::Fact(fact) => {
-                    (!(self.facts)(check, FactAsked::Premise(fact))?).then_some(type_)
+                Premise::Judged(premise, part) => {
+                    check.judge_type(premise, part, self.facts, self.premises, self.read)?
                 }
+                Premise::Fact(fact) => self.premise(check, fact, type_)?,
             };
             if failed.is_some() {
                 return Ok(Some(failed));
             }
         }
         Ok(Some(None))
+    }
+
+    /// A premise that is no judgment, of the instance at `type_`: answered
+    /// by a fact, or else failing, or taken to hold and owed
+    /// (`Premises`). Where two answers are compared it makes the answer
+    /// not final (`Walking::owed`), whatever the facts, so both walks read
+    /// the `type` again. None where it holds or is owed, and otherwise
+    /// the part that fails.
+    fn premise(&mut self, check: &mut Check<'s>, premise: Value, type_: Value) -> Rule<Judged> {
+        if check.walking.comparing {
+            check.walking.owed = true;
+            return Ok(None);
+        }
+        if self.premises == Premises::Owed {
+            self.read.push(FactRead::Owed {
+                premise,
+                failing: type_,
+            });
+            return Ok(None);
+        }
+        match check.fact_answering(FactAsked::Premise(premise), self.facts)? {
+            Some(read) => {
+                self.read.push(read);
+                Ok(None)
+            }
+            None => Ok(Some(type_)),
+        }
     }
 
     /// A `type` at its arguments. Of sort `proposition` as its declaration

@@ -24,9 +24,8 @@ use luminus_terms::Kind;
 
 use crate::rules::check::Check;
 use crate::rules::count::{Capture, FaultKind};
-use crate::rules::judgment::{FactAsked, Judgment};
+use crate::rules::judgment::{JudgedFacts, Judgment, Premises};
 use crate::rules::run::Refusal;
-use crate::rules::value::{Environment, Value};
 
 type Rule<T> = Result<T, Refusal>;
 
@@ -46,26 +45,32 @@ impl<'s> Check<'s> {
             // read as their constructors there.
             self.refine_to(capture.refinement);
             // A capture is judged by the facts among the locals of its
-            // environment, read the first time one is asked.
-            let mut facts = None;
-            let mut answer = |check: &mut Self, asked: FactAsked| {
-                if facts.is_none() {
-                    facts = Some(check.facts_of(capture.environment)?);
-                }
-                let facts = facts.as_deref().unwrap_or_default();
-                Ok(check.first_answering(asked, facts)?.is_some())
-            };
+            // environment, found the first time one is asked.
+            let mut facts = JudgedFacts::Among(capture.environment, None);
+            let mut read = Vec::new();
             if self.kind_value(capture.kind)? == Kind::Erased
                 && let Some(result) = capture.result
                 && self
-                    .judge_type(Judgment::Objective, result, &mut answer)?
+                    .judge_type(
+                        Judgment::Objective,
+                        result,
+                        &mut facts,
+                        Premises::Fail,
+                        &mut read,
+                    )?
                     .is_none()
             {
                 continue;
             }
             let type_ = self.state.region.locals[capture.local.0].type_;
             if self
-                .judge_type(Judgment::Capturable, type_, &mut answer)?
+                .judge_type(
+                    Judgment::Capturable,
+                    type_,
+                    &mut facts,
+                    Premises::Fail,
+                    &mut read,
+                )?
                 .is_some()
             {
                 self.count.place = capture.place;
@@ -77,28 +82,5 @@ impl<'s> Check<'s> {
             }
         }
         Ok(())
-    }
-
-    /// The types of the locals of an environment that are facts, of a
-    /// type of class `proposition`, as a judgment of a type is. O(the
-    /// locals of the environment).
-    fn facts_of(&mut self, mut environment: Environment) -> Rule<Vec<Value>> {
-        let mut facts = Vec::new();
-        while let Some(frame) = environment.frame {
-            let node = self.state.region.frames[frame.0];
-            for position in node.start..node.start + environment.visible {
-                let Some(Value::Local(local)) = self.state.region.value(position) else {
-                    continue;
-                };
-                let type_ = self.state.region.locals[local.0].type_;
-                if self.judgment_goal(type_)?.is_some()
-                    || matches!(self.class_of(type_), Ok(class) if class.proposition)
-                {
-                    facts.push(type_);
-                }
-            }
-            environment = node.parent;
-        }
-        Ok(facts)
     }
 }
