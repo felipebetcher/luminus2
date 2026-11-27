@@ -61,19 +61,19 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
-    Budget, Check, Checkpoint, Environment, KindQuestion, Local, Refinement, Refusal, Run, Value,
-    Writer, Writes, Writing, Wrong,
+    Budget, Check, Checkpoint, Environment, Local, Refinement, Refusal, Run, Value, Writer, Writes,
+    Writing, Wrong,
 };
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
-use luminus_terms::{Acts, Block, Class, Kind, Member, Read as _, Target, Term, Unknown};
+use luminus_terms::{Acts, Block, Class, Member, Read as _, Target, Term, Unknown};
 
 use crate::context::Context;
 use crate::logs::Logs;
 use crate::names::{
     At, Constructor, Failure, Found, Module, NameRead, Names, Place, Program, Stands,
 };
-use crate::unknowns::{Purpose, UnknownEntry, Unknowns, Waiting, Waits};
+use crate::unknowns::{Purpose, UnknownEntry, Unknowns};
 use luminus_structures::{Map, Set};
 
 pub(crate) type Ck<'s> = Check<'s, Elaboration<'s>>;
@@ -999,27 +999,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
         Some(unknown)
     }
 
-    fn kind_found(&self, unknown: Unknown) -> Option<(Kind, bool)> {
-        let kind = self.writer.kind_found(unknown)?;
-        Some((kind, !self.unknowns.kind_least(unknown)))
-    }
-
-    fn kind_stands(&mut self, unknown: Unknown, kind: Kind, last: bool) {
-        let before = self.kind_found(unknown);
-        if before == Some((kind, last)) {
-            return;
-        }
-        self.unknowns
-            .kind_stands(&mut self.writer, unknown, kind, last, before);
-    }
-
-    fn kind_waits(&mut self, question: KindQuestion<Unknown>, on: Unknown) {
-        let place = self.unknowns.entry(question.unknown()).place;
-        let refined = self.refined;
-        self.unknowns
-            .wait_new(on, Waiting::new(Waits::Kind(question), place, refined));
-    }
-
     fn reserved_decided(&self, reserved: Unknown) -> Option<bool> {
         crate::front::decided(
             self.logs.reserved.map(),
@@ -1226,7 +1205,7 @@ pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
     let (depth, environment) = attempt.writer;
     run.writer.abandon(depth);
     run.writer.stand_in(luminus_kernel::Fresh::NEW, environment);
-    run.unknowns.give_up(&mut run.writer, attempt.unknowns);
+    run.unknowns.give_up(attempt.unknowns);
     run.logs.truncate(attempt.logs);
     check.rollback(attempt.kernel);
     // What the attempt read stays read, for the answer that leaves it;

@@ -3040,8 +3040,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// then makes an unknown for it (`Run::kind_unknown`); the term
     /// holds the unknown, so the kind has one place.
     ///
-    /// - A class it reads waits on an unknown: the question is kept on
-    ///   that unknown and asked again when it is solved (`kind_asked`).
+    /// - A class it reads waits on an unknown: the question is kept for
+    ///   the driver (`take_kinds_waiting`), which asks it again when that
+    ///   unknown is solved (`kind_asked`).
     ///   A rule that reads the kind meanwhile waits (`kind_read`), but
     ///   the rule of a function, which logs it for the replay.
     /// - It reads a `type` of the block that lacks constructors: the
@@ -3095,16 +3096,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         unwhole: bool,
     ) -> Rule<'s, (), R> {
         match found {
-            Err(Refusal::Stuck(on)) => self.run.kind_waits(question, on),
+            Err(Refusal::Stuck(on)) => self.kind_waits_on(question, on),
             Err(wrong) => return Err(wrong),
             Ok(kind) if unwhole => {
-                self.run.kind_stands(question.unknown, kind, false);
+                self.kind_stands(question.unknown, kind, false);
                 self.count.owed_kinds.push(OwedKind {
                     question,
                     now: kind,
                 });
             }
-            Ok(kind) => self.run.kind_stands(question.unknown, kind, true),
+            Ok(kind) => self.kind_stands(question.unknown, kind, true),
         }
         Ok(())
     }
@@ -3119,11 +3120,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.kind_kept(question, found, unwhole)
     }
 
+    /// The kind of a function or of a function type, as far as it is
+    /// found. This is the one read of a kind: every rule that needs one
+    /// comes through it (`kind_read`, `kind_of_class`, `kind_waits`).
+    fn kind_now(&mut self, closure: ClosureNode) -> Result<Kinding<R::Unknown>, Wrong> {
+        Ok(match self.state.shape(&self.run, closure)?.0 {
+            Kinded::Is(kind) => Kinding::Is(kind),
+            Kinded::Waits(unknown) => match self.kind_standing(unknown) {
+                Some((kind, true)) => Kinding::Is(kind),
+                Some((kind, false)) => Kinding::Least(kind, unknown),
+                None => Kinding::Waits(unknown),
+            },
+        })
+    }
+
     /// The kind of a function or of a function type for a rule that
     /// branches on it: the rule waits where the kind does, and where it
     /// is the least so far, which is no answer yet.
     pub(crate) fn kind_read(&mut self, closure: ClosureNode) -> Rule<'s, Kind, R> {
-        match self.state.kind(&self.run, closure)? {
+        match self.kind_now(closure)? {
             Kinding::Is(kind) => Ok(kind),
             Kinding::Least(_, unknown) | Kinding::Waits(unknown) => Err(Refusal::Stuck(unknown)),
         }
@@ -3132,7 +3147,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The kind of a function type for its class: a class read from a
     /// kind that is the least so far is not final.
     pub(crate) fn kind_of_class(&mut self, closure: ClosureNode) -> Rule<'s, Kind, R> {
-        match self.state.kind(&self.run, closure)? {
+        match self.kind_now(closure)? {
             Kinding::Is(kind) => Ok(kind),
             Kinding::Least(kind, _) => {
                 self.walking.unwhole = true;
@@ -3148,7 +3163,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Kinded::Is(kind) => return Ok(kind),
             Kinded::Waits(unknown) => unknown,
         };
-        match self.run.kind_found(unknown) {
+        match self.kind_standing(unknown) {
             Some((kind, true)) => Ok(kind),
             Some((_, false)) | None => Err(Refusal::Stuck(unknown)),
         }
@@ -3166,7 +3181,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let closure = self.state.region.closures[closure.0];
-        Ok(match self.state.kind(&self.run, closure)? {
+        Ok(match self.kind_now(closure)? {
             Kinding::Waits(unknown) => Some(unknown),
             Kinding::Is(_) | Kinding::Least(..) => None,
         })
@@ -3226,7 +3241,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let found = check.kind_found(&kind.question.binders, kind.question.result)?;
                     if found != kind.now {
                         kind.now = found;
-                        check.run.kind_stands(kind.question.unknown, found, false);
+                        check.kind_stands(kind.question.unknown, found, false);
                         rose = true;
                     }
                 }
@@ -3238,7 +3253,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         });
         turns.value()?;
         for kind in owed {
-            self.run.kind_stands(kind.question.unknown, kind.now, true);
+            self.kind_stands(kind.question.unknown, kind.now, true);
         }
         Ok(())
     }

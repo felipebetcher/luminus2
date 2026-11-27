@@ -2778,7 +2778,7 @@ fn finished(check: &mut Ck<'_>, first: usize) -> Elab<()> {
     // The literals are decided first: a number that still waits on its
     // type is of the numbers the checker reasons with, where nothing
     // runs.
-    for kept in 0..check.run().unknowns.steps() {
+    for kept in 0..crate::unknowns::steps(check) {
         let waiting = check.run().unknowns.step(kept as u32);
         if let Waits::Walk(walk) = &waiting.what
             && walk.step().is_number(check)
@@ -2787,7 +2787,7 @@ fn finished(check: &mut Ck<'_>, first: usize) -> Elab<()> {
             drain(check)?;
         }
     }
-    let every = (0..check.run().unknowns.steps()).collect();
+    let every = (0..crate::unknowns::steps(check)).collect();
     ask_at_last(check, every, true)?;
     // A type that an unknown fixed since may have one value.
     stages(check, Over::Made(first), Ending::Definition)?;

@@ -23,14 +23,17 @@
 //! way.
 //!
 //! **Kinds.** The kind of a function type whose result or binders are left
-//! to be found waits on them: the question hangs on the unknown it waits
-//! on (`Waits::Kind`), finding the kind wakes what waited on it, and a
-//! call through such a type waits as a step of the walk (`walk.rs`).
+//! to be found waits on them: the kernel keeps the question and the kind
+//! found (`luminus_kernel`, `entries.rs`), the question becomes a step
+//! that hangs on the unknown it waits on (`Waits::Kind`, `told`), finding
+//! the kind wakes what waited on it, and a call through such a type waits
+//! as a step of the walk (`walk.rs`).
 //!
 //! **Steps that wait.** A step waits on one unknown at a time, in a list
 //! that hangs on the unknown, newest first: linking one is O(1), and
 //! solving the unknown moves its whole list to `ready`. A step is linked
-//! only by `wait`, and only `woken` and `kind_stands` take a list off.
+//! only by `wait`, and only `wake` takes a list off, for each entry the
+//! kernel says it gave a value or a kind (`told`).
 //!
 //! **Giving up.** Inside an attempt each change to an entry, to a list or
 //! to a step is put on the trail with what it was, and giving up undoes
@@ -43,12 +46,11 @@
 
 use luminus_kernel::{KindQuestion, Refinement, Value, Woken, Writer};
 use luminus_terms::Read as _;
-use luminus_terms::{Class, Kind, Unknown};
+use luminus_terms::{Class, Unknown};
 
 use crate::elaboration::{Ck, Standing};
 use crate::names::Place;
 use crate::walk::Walk;
-use luminus_structures::Set;
 
 /// What an unknown stands for: which stage of the end of its statement
 /// fills it, and what is said where nothing does.
@@ -155,8 +157,6 @@ pub(crate) enum Waits<'s> {
 enum Undo<'s> {
     /// A step that waited, answered since, with what it was.
     Settled(u32, Waits<'s>),
-    /// The kind an unknown stood for before it was told another.
-    Kind(Unknown, Option<(Kind, bool)>),
     /// The list an unknown held before it was woken.
     Woke(Unknown, Option<u32>),
     /// A step linked to an unknown, with the list the unknown held and
@@ -203,10 +203,6 @@ pub(crate) struct Unknowns<'s> {
     /// at those made since it began, and takes them off.
     unsettled: Vec<u32>,
     unsettled_walks: Vec<u32>,
-    /// The unknowns that stand for a kind which is the least so far: it
-    /// reads a `type` of the block that lacks constructors, and is
-    /// final when the block ends.
-    kinds_least: Set<Unknown>,
     trail: Vec<Undo<'s>>,
     attempts: u32,
     floor: Floor,
@@ -350,33 +346,6 @@ impl<'s> Unknowns<'s> {
         }
     }
 
-    pub(crate) fn kind_least(&self, unknown: Unknown) -> bool {
-        self.kinds_least.contains(&unknown)
-    }
-
-    /// The kind of an unknown is found, the least so far or the last:
-    /// what waited on it goes on, as on an unknown solved. `before` is
-    /// what it stood for.
-    pub(crate) fn kind_stands(
-        &mut self,
-        writer: &mut Writer<'_>,
-        unknown: Unknown,
-        kind: Kind,
-        last: bool,
-        before: Option<(Kind, bool)>,
-    ) {
-        writer.find_kind(unknown, Some(kind));
-        if last {
-            self.kinds_least.remove(&unknown);
-        } else {
-            self.kinds_least.insert(unknown);
-        }
-        if self.attempts > 0 {
-            self.trail.push(Undo::Kind(unknown, before));
-        }
-        self.wake(unknown);
-    }
-
     /// A new step that waits on an unknown; its number.
     pub(crate) fn wait_new(&mut self, on: Unknown, step: Waiting<'s>) -> u32 {
         self.steps.push(step);
@@ -415,7 +384,7 @@ impl<'s> Unknowns<'s> {
         &mut self.steps[kept as usize]
     }
 
-    pub(crate) fn steps(&self) -> usize {
+    fn steps(&self) -> usize {
         self.steps.len()
     }
 
@@ -530,16 +499,9 @@ impl<'s> Unknowns<'s> {
     /// kinds found, the lists woken and linked, and the steps answered;
     /// the unknowns made wait on nothing, the kernel's checkpoint having
     /// given them up, and what was appended is dropped.
-    pub(crate) fn give_up(&mut self, writer: &mut Writer<'_>, mark: Mark) {
+    pub(crate) fn give_up(&mut self, mark: Mark) {
         for undo in self.trail.drain(mark.trail..).rev() {
             match undo {
-                Undo::Kind(unknown, before) => {
-                    writer.find_kind(unknown, before.map(|(kind, _)| kind));
-                    match before {
-                        Some((_, false)) => self.kinds_least.insert(unknown),
-                        _ => self.kinds_least.remove(&unknown),
-                    };
-                }
                 Undo::Woke(unknown, waiting) => self.entries[unknown.index()].waiting = waiting,
                 Undo::Linked {
                     unknown,
@@ -570,14 +532,30 @@ impl<'s> Unknowns<'s> {
     }
 }
 
-/// Wakes what waits on each entry the kernel gave a value since this was
-/// last done (`Check::take_given`), in the order given. Every reader of
-/// what is woken below goes through it first, so none reads `ready`
-/// short of a value given. O(the entries given and what waited on them).
+/// Takes what the kernel told since this was last done: each question of
+/// a kind that waits becomes a step that waits on its entry
+/// (`Check::take_kinds_waiting`), then what waits on each entry given a
+/// value or a kind wakes (`Check::take_given`), in the order given. So a
+/// question kept before the entry it waits on was given wakes with it.
+/// Every reader of the steps and of what is woken below goes through it
+/// first, so none reads them short of what the kernel told. O(what was
+/// told and what waited on it).
 pub(crate) fn told(check: &mut Ck<'_>) {
+    for waits in check.take_kinds_waiting() {
+        let unknowns = &mut check.run_mut().unknowns;
+        let place = unknowns.entry(waits.question.unknown()).place;
+        let step = Waiting::new(Waits::Kind(waits.question), place, waits.refined);
+        unknowns.wait_new(waits.on, step);
+    }
     for unknown in check.take_given() {
         check.run_mut().unknowns.wake(unknown);
     }
+}
+
+/// How many steps wait or waited, what the kernel told taken first.
+pub(crate) fn steps(check: &mut Ck<'_>) -> usize {
+    told(check);
+    check.run().unknowns.steps()
 }
 
 /// How many steps are woken and not taken up, what the kernel gave since

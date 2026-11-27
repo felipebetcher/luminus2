@@ -269,10 +269,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.rollback(region);
         self.state.back(state);
         self.count.back(count);
-        let writing = self.run.writing();
-        self.entries.back(entries, |unknown| {
-            crate::rules::typed::Writing::take_back(writing, unknown);
-        });
+        self.entries.back(entries, self.run.writing());
         self.class_least = class_least;
         self.walking = walking;
         self.level_refused = level_refused;

@@ -83,22 +83,6 @@ pub trait Run<'s>: Sized {
     fn kind_unknown(&mut self) -> Option<Self::Unknown> {
         None
     }
-
-    /// The kind an unknown stands for, with whether it is final: one
-    /// that is not is the least kind so far of a function type that
-    /// reads a `type` of the block that lacks constructors. None while
-    /// the classes it rests on wait on an unknown.
-    fn kind_found(&self, _unknown: Self::Unknown) -> Option<(luminus_terms::Kind, bool)> {
-        None
-    }
-
-    /// Told the kind an unknown stands for, and whether it is final.
-    fn kind_stands(&mut self, _unknown: Self::Unknown, _kind: luminus_terms::Kind, _last: bool) {}
-
-    /// Told that the kind an unknown stands for waits on `on`: the
-    /// question is asked again (`Check::kind_asked`) once that one is
-    /// solved.
-    fn kind_waits(&mut self, _question: KindQuestion<Self::Unknown>, _on: Self::Unknown) {}
 }
 
 /// What a rule reads of a member of another block.

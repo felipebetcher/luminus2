@@ -995,24 +995,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
-    /// The kind of a function or of a function type, as far as it is
-    /// found. This is the one read of a kind: every rule that needs one
-    /// comes through it (`count.rs`, `kind_read` and `kind_of_class`).
-    pub(crate) fn kind<R: Run<'s, Unknown = U>>(
-        &self,
-        run: &R,
-        closure: ClosureNode,
-    ) -> Result<Kinding<U>, Wrong> {
-        Ok(match self.shape(run, closure)?.0 {
-            Kinded::Is(kind) => Kinding::Is(kind),
-            Kinded::Waits(unknown) => match run.kind_found(unknown) {
-                Some((kind, true)) => Kinding::Is(kind),
-                Some((kind, false)) => Kinding::Least(kind, unknown),
-                None => Kinding::Waits(unknown),
-            },
-        })
-    }
-
     pub(crate) fn binder<R: Run<'s, Unknown = U>>(
         &self,
         run: &R,

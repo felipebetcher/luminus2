@@ -174,6 +174,7 @@ context holds.
 | the records of a block merged (`23ae4c15`) | 22.95 to 23.09 G | 45.7 to 51.2 MB |
 | step 5, the given up read off the table | 22.96 to 23.00 G | 45.0 to 45.3 MB |
 | step 5, the entries given told | 22.92 to 22.96 G | 44.8 to 44.9 MB |
+| step 5, the kinds the check's | 22.94 to 23.06 G | 43.9 to 44.8 MB |
 
 The footprint moves by about a megabyte between two runs of the same
 binary, so step 1 holds nothing new: a `Standing` is twelve bytes in
@@ -624,11 +625,10 @@ run of one binary does not move.
   refinement in force and `Standing`, of which the scope is the point
   above. They go with the scope.
 - `Writes::now_solved`: done, see "The entries given are told" below.
-- The kinds (`kind_unknown`, `kind_found`, `kind_stands`,
-  `kind_waits`): the row is made (`Entry::Kind`); the kind found is the
-  builder's (`find_kind`), so `kind_found` can be read off the block in
-  work as the value is; `kind_stands` and `kind_waits` are tells as
-  the entries given are.
+- The kinds: `kind_found`, `kind_stands` and `kind_waits` done, see
+  "The kinds are the check's" below. `kind_unknown` is left: the
+  elaborator makes its own entry for it at once (its place), as for
+  `made`, so it goes with the scope.
 - `reserved_decided`, which reads the elaborator's log of statements
   reserved in front.
 - The elaborator's `UnknownEntry::standing`, whose environment is the
@@ -716,6 +716,27 @@ list. A step that links itself to an unknown given and not yet told is
 woken with the rest, where before it would have hung on a list already
 moved; no pair waits on an unknown solved (`Check::waiting_on`), so
 none did. No program changed what it says; nothing in the cost moves.
+
+**Done: the kinds are the check's.** `Run::kind_found`,
+`Run::kind_stands` and `Run::kind_waits` are gone. The kind found is
+the builder's, written through the writer (`Writing::find_kind`, which
+`Writer` no longer offers anyone else), and whether it is final is the
+row's (`Entry::Kind { last }`): one place each. The rules read and say
+a kind through the check (`Check::kind_standing`, `kind_stands`, and
+`kind_now`, the one read of a kind, moved from `State::kind`, which read
+`Run`). A kind said is told as an entry given (`take_given`), and
+written back by the checkpoint, which keeps what each stood for while
+an attempt is open; the elaborator's `kinds_least` and `Undo::Kind` are
+gone. A question of a kind that waits is kept on the check with the
+entry it waits on and the refinement it was asked under
+(`Check::take_kinds_waiting`, `KindWaits`); the elaborator makes it a
+step where it takes what the kernel told (`unknowns::told`), questions
+first, then the entries given, so a question kept before its entry was
+given wakes with it. Every reader of the steps goes through `told`
+(`unknowns::steps` for the end of a definition). The refinement kept is
+the check's (`Check::refinement`), where the elaborator's step held its
+own `refined`, which is a copy of the check's that `sync_refinement`
+keeps (see beside the task). No program changed what it says.
 
 ## What the next step needs
 

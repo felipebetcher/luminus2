@@ -37,7 +37,7 @@
 //! checkpoint given up costs the rows made and the values given since.
 //! Space: two words and a tag a row.
 
-use luminus_terms::{Read as _, Term};
+use luminus_terms::{Kind, Read as _, Term};
 
 use crate::rules::check::Check;
 use crate::rules::run::{Given, Refusal, Run, Wrong};
@@ -71,8 +71,11 @@ pub(crate) enum Entry<U> {
         type_: Value<U>,
         environment: Environment,
     },
-    /// The kind of a function type not found yet (`count.rs`, `kind_of`).
-    Kind,
+    /// The kind of a function type not found yet (`count.rs`, `kind_of`):
+    /// the kind found so far is the builder's (`Writing::kind_found`),
+    /// and `last` says it is final, not the least so far of a function
+    /// type that reads a `type` of the block that lacks constructors.
+    Kind { last: bool },
     /// Made in an attempt given up: its type was a value of the attempt,
     /// released with it.
     GivenUp,
@@ -126,6 +129,22 @@ pub(crate) struct Entries<U> {
     /// The entries given a value since the driver last took them, in the
     /// order given (`Check::take_given`): what waits on each wakes.
     told: Vec<U>,
+    /// The kinds found while a checkpoint is open, each with what it
+    /// stood for before: giving it up writes each back.
+    kinds_found: Vec<(U, Option<(Kind, bool)>)>,
+    /// The questions of a kind that wait on an open entry since the
+    /// driver last took them, in the order asked (`Check::take_kinds_waiting`).
+    kinds_waiting: Vec<KindWaits<U>>,
+}
+
+/// A question of the kind of a function type that waits on an open
+/// entry: asked again once that one is given its value
+/// (`Check::kind_asked`), under the refinement it was asked under.
+#[derive(Clone, Debug)]
+pub struct KindWaits<U> {
+    pub question: crate::rules::run::KindQuestion<U>,
+    pub on: U,
+    pub refined: Option<crate::rules::value::Refinement<U>>,
 }
 
 /// Where the table stood at a checkpoint.
@@ -134,6 +153,8 @@ pub(crate) struct EntriesMark {
     rows: usize,
     given: usize,
     told: usize,
+    kinds_found: usize,
+    kinds_waiting: usize,
 }
 
 impl<U: Numbered> Entries<U> {
@@ -143,6 +164,8 @@ impl<U: Numbered> Entries<U> {
             open: 0,
             given: Vec::new(),
             told: Vec::new(),
+            kinds_found: Vec::new(),
+            kinds_waiting: Vec::new(),
         }
     }
 
@@ -176,7 +199,7 @@ impl<U: Numbered> Entries<U> {
     pub(crate) fn type_of(&self, unknown: U) -> Option<Value<U>> {
         match self.row(unknown) {
             Entry::Of { type_, .. } => Some(type_),
-            Entry::Kind | Entry::GivenUp => None,
+            Entry::Kind { .. } | Entry::GivenUp => None,
         }
     }
 
@@ -184,7 +207,7 @@ impl<U: Numbered> Entries<U> {
     pub(crate) fn environment(&self, unknown: U) -> Option<Environment> {
         match self.row(unknown) {
             Entry::Of { environment, .. } => Some(environment),
-            Entry::Kind | Entry::GivenUp => None,
+            Entry::Kind { .. } | Entry::GivenUp => None,
         }
     }
 
@@ -209,6 +232,8 @@ impl<U: Numbered> Entries<U> {
             rows: self.rows.len(),
             given: self.given.len(),
             told: self.told.len(),
+            kinds_found: self.kinds_found.len(),
+            kinds_waiting: self.kinds_waiting.len(),
         }
     }
 
@@ -217,10 +242,21 @@ impl<U: Numbered> Entries<U> {
     /// made and given since is open no more either way. What the driver
     /// was not told of them it is never told; what it took inside the
     /// attempt it takes back itself.
-    pub(crate) fn back(&mut self, mark: EntriesMark, mut take_back: impl FnMut(U)) {
+    pub(crate) fn back(
+        &mut self,
+        mark: EntriesMark,
+        writing: &mut impl crate::rules::typed::Writing<Unknown = U>,
+    ) {
         self.told.truncate(mark.told);
+        self.kinds_waiting.truncate(mark.kinds_waiting);
+        for (unknown, before) in self.kinds_found.drain(mark.kinds_found..).rev() {
+            writing.find_kind(unknown, before.map(|(kind, _)| kind));
+            if let Some(Entry::Kind { last }) = self.rows.get_mut(unknown.number()) {
+                *last = before.is_some_and(|(_, last)| last);
+            }
+        }
         for unknown in self.given.drain(mark.given..).rev() {
-            take_back(unknown);
+            writing.take_back(unknown);
             self.open += 1;
         }
         let made = mark.rows.min(self.rows.len());
@@ -236,6 +272,7 @@ impl<U: Numbered> Entries<U> {
     /// can take them back.
     pub(crate) fn settled(&mut self) {
         self.given.clear();
+        self.kinds_found.clear();
     }
 }
 
@@ -255,7 +292,59 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Makes the row of an entry that stands for the kind of a function
     /// type not found yet. O(1).
     pub(crate) fn kind_entry_made(&mut self, unknown: R::Unknown) {
-        self.entries.make(unknown, Entry::Kind);
+        self.entries.make(unknown, Entry::Kind { last: false });
+    }
+
+    /// The kind an entry stands for, and whether it is final: none while
+    /// the classes it rests on wait on an open entry. O(1).
+    pub(crate) fn kind_standing(&mut self, unknown: R::Unknown) -> Option<(Kind, bool)> {
+        let Entry::Kind { last } = self.entries.row(unknown) else {
+            return None;
+        };
+        let kind = self.run.writing().kind_found(unknown)?;
+        Some((kind, last))
+    }
+
+    /// Says the kind an entry stands for, the least so far or the last:
+    /// what waits on it is told, as for an entry given a value
+    /// (`take_given`), where it changed. A checkpoint given up writes
+    /// back what it stood for. O(1).
+    pub(crate) fn kind_stands(&mut self, unknown: R::Unknown, kind: Kind, last: bool) {
+        let before = self.kind_standing(unknown);
+        if before == Some((kind, last)) {
+            return;
+        }
+        self.run.writing().find_kind(unknown, Some(kind));
+        if let Some(Entry::Kind { last: row }) = self.entries.rows.get_mut(unknown.number()) {
+            *row = last;
+        }
+        if self.attempts > 0 {
+            self.entries.kinds_found.push((unknown, before));
+        }
+        self.entries.told.push(unknown);
+    }
+
+    /// Keeps a question of a kind that waits on an open entry, for the
+    /// driver to ask again once that one is given (`take_kinds_waiting`).
+    pub(crate) fn kind_waits_on(
+        &mut self,
+        question: crate::rules::run::KindQuestion<R::Unknown>,
+        on: R::Unknown,
+    ) {
+        let refined = self.refinement();
+        self.entries.kinds_waiting.push(KindWaits {
+            question,
+            on,
+            refined,
+        });
+    }
+
+    /// The questions of a kind that wait, kept since this was last asked,
+    /// in the order asked: whoever drives asks each again once what it
+    /// waits on is given (`kind_asked`). An attempt given up takes back
+    /// those it kept. O(1) beside the list.
+    pub fn take_kinds_waiting(&mut self) -> Vec<KindWaits<R::Unknown>> {
+        std::mem::take(&mut self.entries.kinds_waiting)
     }
 
     /// The entries given a value since this was last asked, in the order
